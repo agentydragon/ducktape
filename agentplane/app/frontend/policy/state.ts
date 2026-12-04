@@ -7,14 +7,9 @@ export interface BindingState {
   reasons: string[];
 }
 
-const retiredReaderConditions = new Set(["ActionsReady", "EgressReady"]);
-
 /** Conditions belong to policy readers, and only apply to the binding generation they observed. */
 export function bindingState(binding: PolicyBinding, sets: ReadonlyMap<string, PolicySet>): BindingState {
-  // Old PolicyService replicas can still send their persisted observations during a rolling update.
-  const conditions = (binding.status?.conditions ?? []).filter(
-    (condition) => !retiredReaderConditions.has(condition.type)
-  );
+  const conditions = binding.status?.conditions ?? [];
   const diagnostics = binding.egressDiagnostics;
   const egressNotes = diagnostics
     ? diagnostics.resolvedSets

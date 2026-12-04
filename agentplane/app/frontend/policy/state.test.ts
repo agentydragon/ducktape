@@ -42,17 +42,8 @@ describe("bindingState", () => {
   it.each([0n, 1n, 3n])("waits when a refusal judged a different generation (%s)", (generation) => {
     expect(bindingState(binding("False", generation), sets).kind).toBe("pending");
   });
-  it("ignores retired reader reports and shows the rules that resolve despite broken siblings", () => {
-    const partial = binding("False");
-    partial.status!.conditions[0].type = "EgressReady";
-    partial.status!.conditions.push({
-      ...partial.status!.conditions[0],
-      type: "ActionsReady",
-      status: "False",
-      reason: "PolicySetUnavailable",
-      message: "legacy persisted Action report",
-      observedGeneration: 2n,
-    });
+  it("shows the rules that resolve even when other selected sets are missing or invalid", () => {
+    const partial = binding(null);
     partial.egressDiagnostics = create(EgressBindingDiagnosticsSchema, {
       missingSets: ["missing"],
       invalidSets: [{ identity: { name: "bad" }, reason: "rules[1]: hosts is invalid" }],

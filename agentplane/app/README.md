@@ -693,9 +693,8 @@ The Sandbox page's Policies tab, carried in the live snapshot frame, lists every
 the ServiceAccount the Sandbox runs as, from the generated PolicyService watch.
 A row is the binding's provenance (git; the Sandbox's own, which its controller keeps equal to the
 Sandbox's policy sets; or an operator's grant), its expiry, and the sets it names. Its icon summarizes
-catalog issues and current conditions from readers that still own PolicyBinding status, such as
-`KubernetesReady` and `EnvironmentReady`. Persisted `ActionsReady` and `EgressReady` reports are
-ignored. Expand **Rules** for missing sets, invalid egress rules and their errors, and the specific
+catalog issues and current PolicyBinding conditions, such as `KubernetesReady` and `EnvironmentReady`.
+Expand **Rules** for missing sets, invalid egress rules and their errors, and the specific
 egress rules that still resolve. A binding can have issues and still grant access through its valid
 sets. These catalog diagnostics do not check credentials or propagation to a proxy; verify actual
 access through the proxy you are using.

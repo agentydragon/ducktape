@@ -262,13 +262,8 @@ to the supplied set UID and generation; compare these before annotating rules fr
 set watch. Diagnostics are catalog data; they do not check subject liveness, binding expiry,
 credentials, or propagation to a proxy.
 
-For the egress condition cutover, update consumers to read diagnostics or probe their own proxy
-for propagation. Roll out the proxy that no longer reports `EgressReady` before deploying the
-PolicyService migration, to avoid retry noise from old proxies. Migration 6 removes only that
-condition, and the database rejects attempts from overlapping old PolicyService replicas to
-reintroduce it. New PolicyService replicas deny the proxy's condition reports but still allow its
-all-binding watch. The app tolerates missing diagnostics during the rollout and ignores legacy
-egress conditions. Rolling back the database constraint does not restore the removed observations.
+The database rejects persisted `EgressReady` and `ActionsReady` conditions. The proxy
+can watch all bindings. Consumers can probe a proxy to check which grants it has applied.
 
 The Kubernetes Go resource types and their validation markers remain authoritative. Explicit `proto`
 field numbers on those types generate the resource protobuf messages at build time. Do not renumber
