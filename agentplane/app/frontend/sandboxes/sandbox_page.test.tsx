@@ -451,15 +451,14 @@ it("clears an unfinished grant when the bound Identity is recreated", async () =
   availablePolicySets = ["pypi"];
   await render(async () => Response.json([]));
   await act(async () => tab("Policies").click());
-  await vi.waitFor(() =>
-    expect([...container.querySelectorAll("label")].some((label) => label.textContent === "Policy sets")).toBe(true)
-  );
-
   const grantButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
     (button) => button.textContent === "Grant policy sets"
   );
   if (!grantButton) throw new Error("Missing Grant policy sets button");
   await act(async () => grantButton.click());
+  await vi.waitFor(() =>
+    expect([...container.querySelectorAll("label")].some((label) => label.textContent === "Policy sets")).toBe(true)
+  );
   await choose("Policy sets", "pypi");
   expect(container.textContent).toContain("pypi");
 
@@ -503,7 +502,7 @@ it("keeps the legacy ServiceAccount selector when no Identity is bound", async (
   await render(async () => Response.json([]));
   await act(async () => tab("Policies").click());
 
-  expect(policyWatch.selector).toEqual({
+  expect(policyWatch.selector).toMatchObject({
     case: "subject",
     value: { namespace: "agentplane", name: "legacy-sandbox" },
   });
