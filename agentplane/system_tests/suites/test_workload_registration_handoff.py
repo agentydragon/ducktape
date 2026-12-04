@@ -44,6 +44,7 @@ _FENCE_PROBE_ROLE = "registration-handoff-fence-probe"
 _OWNER_MARK = "agentplane.allegedly.works/registration-owner"
 _POD_CREDENTIAL = "agentplane.allegedly.works/environment-runtime-credential"
 _REGISTRATION_UID = "agentplane.allegedly.works/workload-credential-uid"
+_ACTION_BOX_REGISTRATION_UID = "sandbox-actions.agentplane.allegedly.works/workload-credential-uid"
 _ISSUANCE_GATE = "systest-hold-workload-tls-secret"
 _ISSUANCE_MESSAGE = "The fixture is holding publication of this workload TLS Secret."
 _CERTIFICATE_CREDENTIAL = "agentplane.allegedly.works/workload-credential-id"
@@ -809,13 +810,12 @@ async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSessi
             binding_spec = {"podUID": pod_uid}
             assert not registration["revoked"]
             assert record_spec["subject"]["identity"] == requester_identity
-            assert record_spec["pod"] == {"name": box_pod, "uid": pod_uid}
+            assert record["metadata"]["name"] == box_pod
             assert record_spec["binding"] == binding_spec
             assert record["status"]["acceptedBinding"] == binding_spec
-            assert any(
-                owner["uid"] == registration["uid"] and owner["name"] == box_pod
-                for owner in pod["metadata"]["ownerReferences"]
-            )
+            assert pod["metadata"]["annotations"][_ACTION_BOX_REGISTRATION_UID] == registration["uid"]
+            # This PolicyService record has no native object for Kubernetes garbage collection to follow.
+            assert not pod["metadata"].get("ownerReferences")
 
             # The SVID is available to the egress sidecar only. The box uses it for an authenticated
             # Egress rules read and an ordinary proxy decision without printing credentials.
