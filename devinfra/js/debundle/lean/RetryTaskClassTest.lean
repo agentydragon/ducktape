@@ -18,7 +18,7 @@ private def plan : EsmSplit.Plan :=
 
 -- Identical code and export cell, different lexical input to the stored field.
 private def checkFieldCapture : Except String Unit := do
-  let stmt := Stmt.decl .let_ "C" (.cls "C" true (Func.mk "C" .classCtor false [] [])
+  let stmt := Stmt.decl .let_ "C" (.cls (.fixed "C") true (Func.mk (.fixed "C") .classCtor false [] [])
     [.field false (.str "field") (.var "captured")])
   let unit (capture : Addr) : LinkedUnit :=
     (0, stmt, { vars := [("C", ⟨1, 0⟩), ("captured", capture)], this := .undef })

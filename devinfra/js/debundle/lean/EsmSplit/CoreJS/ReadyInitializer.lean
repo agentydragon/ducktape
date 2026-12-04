@@ -96,7 +96,7 @@ theorem neverThrows_addPrototype (a : Addr) (kind : FuncKind) :
   unfold addPrototype
   exact (neverThrows_alloc _).bind fun _ => neverThrows_modifyObj _ _
 
-theorem neverThrows_makeFunc (env : Env) (f : Func) (displayName : String) :
+theorem neverThrows_makeFunc (env : Env) (f : Func) (displayName : DisplayName) :
     NeverThrows (makeFunc env f displayName : M W Val) := by
   unfold makeFunc
   refine (neverThrows_selfScope _ _ _).bind fun _ => (neverThrows_alloc _).bind fun _ => ?_
@@ -318,6 +318,15 @@ private theorem applyDesc_configurable {cur : Option Property}
       · exact DescResult.some (by simp [Property.configurable])
       · exact DescResult.after (differs_noError _ _)
           (DescResult.after (differs_noError _ _) (DescResult.some (by simp [Property.configurable])))
+    | named key w e c =>
+      simp only [Property.configurable] at conf
+      subst conf
+      unfold applyDesc
+      simp only [Property.configurable, Bool.not_true, Bool.false_and, Bool.false_eq_true,
+        ↓reduceIte, hd, Option.getD_some]
+      split
+      · exact DescResult.some (by simp [Property.configurable])
+      · split <;> exact DescResult.some (by simp [Property.configurable])
 
 /-- An ordinary extensible object whose properties are all configurable,
 except properties named in `K`. -/
@@ -694,7 +703,7 @@ theorem ready_noThrow (n : Nat) :
           fun v s1 h1 => noThrow_lift (localUnary_noError hr.1 h1 _) s1
       case var x => exact readVar_noThrow (hi.sub fun _ h => by simpa [Expr.readsNow] using h)
       case cls name self ctor members =>
-        refine noThrow_bind (neverThrows_selfScope env self name s) fun env1 s1 _ => ?_
+        refine noThrow_bind (neverThrows_selfScope env self name.spelling s) fun env1 s1 _ => ?_
         refine noThrow_bind (noThrow_alloc _ s1) fun proto s2 h2 => ?_
         refine noThrow_bind (noThrow_alloc _ s2) fun c s3 h3 => ?_
         have protoAt := alloc_objAt h2
@@ -711,7 +720,7 @@ theorem ready_noThrow (n : Nat) :
           exact ⟨distinct,
             ⟨_, modifyObj_self ((alloc_ok h3).2.objs _ _ protoAt) h4, rfl, rfl,
               by simp [Property.configurable]⟩,
-            ⟨_, hc4, rfl, rfl, by simp [Property.configurable]⟩⟩
+            ⟨_, hc4, rfl, rfl, by cases name <;> simp [Property.configurable, DisplayName.property]⟩⟩
         obtain ⟨membersSafe, membersKeep⟩ := evalMembers_noThrow env1 proto c n members hr s4 opened
         refine noThrow_bind membersSafe fun keys s5 h5 => ?_
         have keysOk := evalMembers_keys env1 proto c n members s4 s5 keys hr h5

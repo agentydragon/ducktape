@@ -318,6 +318,7 @@ theorem reachFrame_getFrom {r R cells A} (away : Away r R A) (call : Call W)
       case undef =>
         exact reachFrame_pure r R cells A (P := SafeVal A) Val.undef (by simp [SafeVal, Val.nodes])
       all_goals exact framed _ _ hg hb
+    | named key => exact reachFrame_displayName key
 
 private theorem reachFrame_protoProp {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
@@ -526,6 +527,15 @@ private theorem applyDesc_nodes {A : HeapNode → Prop} (d : Desc) (hd : SafeDes
           first
           | exact data .undef _ _ _ undef
           | exact accessor _ _ _ _ gg ss
+    | named key w e c =>
+      simp [applyDesc, pure, Except.pure] at h
+      repeat' (split at h)
+      all_goals
+        cases h <;>
+          first
+          | exact accessor .undef .undef _ _ undef undef
+          | exact fun n hn => hd.1 _ (by assumption) n hn
+          | exact fun n hn => by cases hn
 
 private theorem setOwn_nodes (o : Obj) (k : PropertyKey) (p : Property) :
     ∀ node ∈ ({ o with props := setOwn o.props k p }).nodes, node ∈ o.nodes ∨ node ∈ p.nodes := by
@@ -620,10 +630,10 @@ theorem reachFrame_setOnReceiver {r R cells A} (away : Away r R A) (receiver : V
     apply (reachFrame_getObj away ht).bind
     intro o _
     split
-    · exact reachFrame_throwErr r R cells A _ _ _
-    · exact reachFrame_throwErr r R cells A _ _ _
-    · exact reachFrame_defineOwn away ht k _ ⟨opt, empty, empty⟩
-    · exact reachFrame_defineOwn away ht k _ ⟨opt, empty, empty⟩
+    all_goals
+      first
+      | exact reachFrame_throwErr r R cells A _ _ _
+      | exact reachFrame_defineOwn away ht k _ ⟨opt, empty, empty⟩
 
 theorem reachFrame_setFrom {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
@@ -643,7 +653,7 @@ theorem reachFrame_setFrom {r R cells A} (away : Away r R A) (call : Call W)
   | some p =>
     have hp := accessible p rfl
     cases p with
-    | data _ writable =>
+    | data _ writable | named _ writable =>
       cases writable
       · exact reachFrame_throwErr r R cells A _ _ _
       · exact define

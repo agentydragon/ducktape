@@ -129,6 +129,7 @@ def start (w : World) : State w where
   region := 0
   out := #[]
   world := { state := w.init, handed := #[] }
+  display := []
 
 def reached (w : World) : State w :=
   { start w with

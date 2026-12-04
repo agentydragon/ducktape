@@ -33,7 +33,7 @@ private def worker :=
   "worker.mjs"
 
 private def readUnit : Nat × Stmt :=
-  (0, .funDecl (.mk "read" .normal false [] [.ret (path "env" "MODE")]))
+  (0, .funDecl (.mk (.fixed "read") .normal false [] [.ret (path "env" "MODE")]))
 
 private def observe : Nat × Stmt :=
   (1, .decl .var "observed" (.call (.var "read") []))
@@ -67,7 +67,7 @@ private def receiver (env : Env) : M (world live) Addr := do
     { proto := none, props := [],
       code :=
         some
-          (.closure (.mk "MODE" .method false [] [.ret (.var "pivot")]) (env.capture ["pivot"])
+          (.closure (.mk (.fixed "MODE") .method false [] [.ret (.var "pivot")]) (env.capture ["pivot"])
             []) }
   let plain : Obj := { proto := none, props := [] }
   let hasGetter : Bool := (← getState).world.state

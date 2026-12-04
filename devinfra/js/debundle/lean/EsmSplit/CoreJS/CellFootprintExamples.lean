@@ -14,6 +14,7 @@ private def store (value : Option Val) (mutable : Bool := true) : State readOnce
   region := 7
   out := #[]
   world := { state := false, handed := #[] }
+  display := []
 
 /-- The sequential rule certifies copying arbitrary values, without a primitive-value premise. -/
 theorem copy_footprint (src dst : Addr) :

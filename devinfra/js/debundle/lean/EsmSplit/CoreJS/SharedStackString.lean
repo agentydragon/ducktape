@@ -35,6 +35,7 @@ def initial (W : World) : State W where
   region := 0
   out := #[]
   world := { state := W.init, handed := #[] }
+  display := []
 
 def final (W : World) (key : String) (v : Val) : State W where
   heap := #[#[{ proto := none, props := [(.str key, .data v true true true)] }]]
@@ -42,6 +43,7 @@ def final (W : World) (key : String) (v : Val) : State W where
   region := 0
   out := #[]
   world := { state := W.init, handed := #[] }
+  display := []
 
 def noCall : Call W := fun _ _ _ => unknown "unexpected accessor"
 
@@ -137,6 +139,7 @@ def getterState (W : World) : State W where
   region := 0
   out := #[]
   world := { state := W.init, handed := #[] }
+  display := []
 
 def throwingGetter : Call W := fun _ _ _ => throwVal (.str "getter threw")
 

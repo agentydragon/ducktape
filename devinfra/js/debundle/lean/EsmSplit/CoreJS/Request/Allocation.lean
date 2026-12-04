@@ -277,7 +277,7 @@ theorem access_newCallback {r R cells A} (away : Away r R A) (call : Call W)
   simp only [perform, makeOpaque, Bool.false_eq_true, ↓reduceIte, M.bind_assoc, M.pure_bind]
   apply access_alloc_publish away _ _ s hs hr
   intro node hn
-  simp [Obj.nodes, Property.nodes, Val.nodes] at hn
+  simp [Obj.nodes, DisplayName.property, Property.nodes, Val.nodes] at hn
   exact hn.elim (fun h => h ▸ root) (opaqueCapturesAccessible hs code part false node)
 
 /-- Constructible functions allocate their own prototype object and set both links
@@ -332,7 +332,7 @@ theorem access_newConstructor {r R cells A} (away : Away r R A) (call : Call W)
       · exact Or.inl objectRoot
       · exact Or.inr rfl
   · intro node hn
-    simp [Obj.nodes, Property.nodes, Val.nodes] at hn
+    simp [Obj.nodes, DisplayName.property, Property.nodes, Val.nodes] at hn
     exact hn.elim (fun h => h ▸ functionRoot) (opaqueCapturesAccessible hs code part true node)
 
 /-- The largest envelope excluding the protected region and the initializer's read cells.

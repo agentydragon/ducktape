@@ -23,11 +23,11 @@ private def body (callback cache : Name) : Expr :=
 
 /-- The actual returned arrow, including its live cache and callback references. -/
 def loader (callback cache : Name) : Func :=
-  .mk "" .arrow false [] [.ret (body callback cache)]
+  .mk (.fixed "") .arrow false [] [.ret (body callback cache)]
 
 /-- The provider unit checked by the pinned source probe. -/
 def factory (binding callback cache : Name) : Stmt :=
-  .decl .var binding (.func (wrapperFactory binding [callback, cache] (loader callback cache)))
+  .decl .var binding (.func (wrapperFactory (.fixed binding) [callback, cache] (loader callback cache)))
 
 private def exportsGet {W : World} (fuel : Nat) (receiver : Val) : M W Val :=
   getProp (callFn fuel) receiver (.str "exports")

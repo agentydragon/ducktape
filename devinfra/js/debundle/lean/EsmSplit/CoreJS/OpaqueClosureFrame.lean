@@ -11,7 +11,7 @@ variable {W : World}
 private theorem reachFrame_makeOpaque {r R cells A} (away : Away r R A)
     (objects : ∀ a : Addr, a.region ≠ r → A (.obj a)) (objectRoot : A (.obj objectProto))
     (functionRoot : A (.obj functionProto)) (code part : Nat) (captures : List (Option Addr))
-    (roots : ∀ a, some a ∈ captures → A (.cell a)) (name : String) (length : Nat)
+    (roots : ∀ a, some a ∈ captures → A (.cell a)) (name : DisplayName) (length : Nat)
     (constructor : Bool) :
     ReachFrame r R cells A (SafeVal A)
       (makeOpaque code part captures name length constructor : M W Val) := by
@@ -28,11 +28,12 @@ private theorem reachFrame_makeOpaque {r R cells A} (away : Away r R A)
             (fun o hs => reachFrame_alloc o hs objects) a ha
     exact prototypeFrame.bind fun _ _ => reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
   · intro n hn
-    simp [Obj.nodes, Property.nodes, Code.nodes, Val.nodes] at hn
-    rcases hn with rfl | member
-    · exact functionRoot
-    · obtain ⟨a, ha, b, eq, rfl⟩ := member
-      exact roots b (eq ▸ ha)
+    cases name <;> simp [Obj.nodes, DisplayName.property, Property.nodes, Code.nodes, Val.nodes] at hn
+    all_goals
+      rcases hn with rfl | member
+      · exact functionRoot
+      · obtain ⟨a, ha, b, eq, rfl⟩ := member
+        exact roots b (eq ▸ ha)
 
 private theorem reachFrame_initClosures {r R cells A} (away : Away r R A)
     (objects : ∀ a : Addr, a.region ≠ r → A (.obj a)) (objectRoot : A (.obj objectProto))
@@ -54,7 +55,7 @@ private theorem reachFrame_initClosures {r R cells A} (away : Away r R A)
       obtain ⟨name, length, ctor⟩ := f
       simp only [initClosures]
       apply
-        (reachFrame_makeOpaque away objects objectRoot functionRoot code part captures roots name
+        (reachFrame_makeOpaque away objects objectRoot functionRoot code part captures roots (.fixed name)
             length ctor).bind
       intro v hv
       have write :

@@ -340,7 +340,7 @@ theorem reachFrame_makeFunc {r R cells A} (away : Away r R A)
       ∀ o : Obj,
         (∀ node ∈ o.nodes, A node) →
           ReachFrame r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
-    (env : Env) (safe : ∀ node ∈ env.nodes, A node) (f : Func) (displayName : String := f.name) :
+    (env : Env) (safe : ∀ node ∈ env.nodes, A node) (f : Func) (displayName : DisplayName := f.display) :
     ReachFrame r R cells A (SafeVal A) (makeFunc env f displayName : M W Val) := by
   unfold makeFunc
   apply (reachFrame_selfScope away outside env f.self f.name safe).bind
@@ -359,13 +359,15 @@ theorem reachFrame_makeFunc {r R cells A} (away : Away r R A)
       (reachFrame_initSelf away e f.self f.name (.obj a) he (safeVal_obj.2 ha)).bind fun _ _ =>
         reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
   · intro node hn
-    simp [Obj.nodes, Property.nodes, Val.nodes, Code.nodes] at hn
-    rcases hn with rfl | captures
-    · exact functionRoot f
-    · have closed := Env.nodes_capture he f.closes
-      split at captures
-      · exact Env.nodes_setHome closed none (by simp) node captures
-      · exact closed node captures
+    cases displayName <;>
+      simp [Obj.nodes, DisplayName.property, Property.nodes, Val.nodes, Code.nodes] at hn
+    all_goals
+      rcases hn with rfl | captures
+      · exact functionRoot f
+      · have closed := Env.nodes_capture he f.closes
+        split at captures
+        · exact Env.nodes_setHome closed none (by simp) node captures
+        · exact closed node captures
 
 private theorem ReachFrame.forM {r R cells A} {α : Type} {f : α → M W PUnit} (xs : List α)
     (step : ∀ x ∈ xs, ReachFrame r R cells A (fun _ => True) (f x)) :

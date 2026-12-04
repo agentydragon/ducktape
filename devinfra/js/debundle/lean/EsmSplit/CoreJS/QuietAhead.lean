@@ -8,7 +8,7 @@ namespace CoreJS
 
 variable {W : World}
 
-theorem neverThrows_makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : String)
+theorem neverThrows_makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : DisplayName)
     (length : Nat) (constructor : Bool) (proto : Addr) :
     NeverThrows (makeOpaque code part cells name length constructor proto : M W Val) := by
   unfold makeOpaque
@@ -49,7 +49,7 @@ theorem setCell_writable {s t : State W} {a c : Addr} {v : Val} (h : Writable s 
   · cases run
     exact ⟨old, (cellAt_modify s c _ a same).trans hc⟩
 
-theorem makeOpaque_cells {code part : Nat} {cells : List (Option Addr)} {name : String}
+theorem makeOpaque_cells {code part : Nat} {cells : List (Option Addr)} {name : DisplayName}
     {length : Nat} {constructor : Bool} {proto : Addr} {s t : State W} {v : Val}
     (run : makeOpaque code part cells name length constructor proto s = .ok v t) :
     ∀ a b, s.cellAt a = some b → t.cellAt a = some b := by

@@ -81,13 +81,30 @@ instance : ToString PropertyKey where
 inductive Property where
   | data (value : Val) (writable enumerable configurable : Bool)
   | accessor (get set : Val) (enumerable configurable : Bool)
+  /-- A data property whose value is the display name of a module-scope binding, a string the state's
+  presentation gives (`Display.render`). `SetFunctionName` makes one for a function or class named after the
+  binding. The heap keeps the key, so only reading the value consults the presentation. -/
+  | named (key : DisplayKey) (writable enumerable configurable : Bool)
   deriving DecidableEq
 
 def Property.enumerable : Property → Bool
-  | .data _ _ e _ | .accessor _ _ e _ => e
+  | .data _ _ e _ | .accessor _ _ e _ | .named _ _ e _ => e
 
 def Property.configurable : Property → Bool
-  | .data _ _ _ c | .accessor _ _ _ c => c
+  | .data _ _ _ c | .accessor _ _ _ c | .named _ _ _ c => c
+
+/-- A presentation: the display name of each renamed module-scope binding. Every other binding displays its
+original spelling. A list, so that states stay comparable. -/
+abbrev Display :=
+  List (DisplayKey × String)
+
+def Display.render (d : Display) (key : DisplayKey) : String :=
+  (d.lookup key).getD key.spelling
+
+/-- The `name` property `SetFunctionName` gives. -/
+def DisplayName.property : DisplayName → Property
+  | .binding key => .named key false false true
+  | .fixed text => .data (.str text) false false true
 
 /-- Names to bindings, innermost first, and the receiver and home object for member access. -/
 structure Env where
@@ -279,6 +296,8 @@ structure State (W : World) where
   out : Array String
   /-- The state of the world. -/
   world : Host W
+  /-- How binding-derived names read. Nothing writes it. -/
+  display : Display
 
 /-- How a computation ends. `unknown`: it reached code the model does not define. `fuel`: the bound ran out. -/
 inductive Res (W : World) (α : Type) where
@@ -582,7 +601,7 @@ def regexpPrototype : Obj :=
 
 def regexpGetterObject (name : String) (getter : RegExpGetter) : Obj :=
   let label := "get " ++ name
-  let f := Func.mk label .method false [] [.ret (.prim (.regExpGet getter) [.this])]
+  let f := Func.mk (.fixed label) .method false [] [.ret (.prim (.regExpGet getter) [.this])]
   { proto := some functionProto, code := some (.closure f ⟨[], .undef, none⟩ []),
     props :=
       [("length", .data (.num 0) false false true), ("name", .data (.str label) false false true)] }
@@ -1024,6 +1043,21 @@ def applyDesc (current : Option Property) (d : Desc) : Except Abort (Option Prop
           pure none
         else
           pure (some (.accessor (d.get.getD g) (d.set.getD st) e c))
+      | .named key w _ _ =>
+        if isAccessor then
+          pure
+              (if cur.configurable then some (.accessor (d.get.getD .undef) (d.set.getD .undef) e c)
+              else none)
+        else if !cur.configurable && !w && d.writable == some true then
+          pure none
+        else if !cur.configurable && !w && d.value.isSome then
+          throw (.unknown "a value is compared with a fixed display name")
+        else
+          pure <|
+              some <|
+              match d.value with
+              | some v => .data v (d.writable.getD w) e c
+              | none => .named key (d.writable.getD w) e c
 
 /-- An ECMAScript array-index property name: canonical decimal spelling, excluding `2^32 - 1`. -/
 def arrayIndex? (key : String) : Option Nat := do
@@ -1108,6 +1142,8 @@ abbrev getFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     pure .undef
   | some (.accessor getter ..) =>
     call getter base []
+  | some (.named key ..) =>
+    return .str ((← sync getState).display.render key)
 
 /-- State-only instantiation of the shared read rule. -/
 def getFrom (call : Call W) (a : Addr) (base : Val) (k : PropertyKey) : M W Val :=
@@ -1210,7 +1246,7 @@ def setOnReceiver (receiver : Val) (k : PropertyKey) (v : Val) : M W Unit := do
     match (← getObj r).props.lookup k with
     | some (.accessor ..) =>
       throwErr .type s!"cannot set property {k}, which is an accessor of the receiver"
-    | some (.data _ false ..) =>
+    | some (.data _ false ..) | some (.named _ false ..) =>
       throwErr .type s!"cannot assign to read only property {k}"
     | some _ =>
       defineOwn r k { value := some v }
@@ -1230,7 +1266,7 @@ def setFrom (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : V
     throwErr .type s!"cannot set property {k}, which has only a getter"
   | some (.accessor _ setter ..) =>
     discard (call setter receiver [v])
-  | some (.data _ false ..) =>
+  | some (.data _ false ..) | some (.named _ false ..) =>
     throwErr .type s!"cannot assign to read only property {k}"
   | _ =>
     setOnReceiver receiver k v

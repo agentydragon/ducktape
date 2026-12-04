@@ -90,7 +90,7 @@ def addPrototype (a : Addr) (kind : FuncKind := .normal) : M W Unit := do
           o.props ++ [(PropertyKey.str "prototype", Property.data (.obj p) true false false)] }
 
 /-- A function object for `f`, closed over the bindings of `env` that its code can mean. -/
-def makeFunc (env : Env) (f : Func) (displayName : String := f.name) : M W Val := do
+def makeFunc (env : Env) (f : Func) (displayName : DisplayName := f.display) : M W Val := do
   let env ← selfScope env f.self f.name
   let closed := env.capture f.closes
   let closed := if f.kind == .normal then { closed with home := none } else closed
@@ -99,7 +99,7 @@ def makeFunc (env : Env) (f : Func) (displayName : String := f.name) : M W Val :
         { proto := some f.intrinsicProto, code := some (.closure f closed []),
           props :=
             [("length", .data (.num (Float.ofNat f.length)) false false true),
-              ("name", .data (.str displayName) false false true)] }
+              ("name", displayName.property)] }
   (if f.kind.hasOwnPrototype then addPrototype a f.kind else pure ())
   initSelf env f.self f.name (.obj a)
   pure (.obj a)
@@ -109,27 +109,27 @@ visible name and the closure's lexical name are independent. -/
 def makeClassMethod (env : Env) (home : Addr) (key : PropertyKey) (affix : String) (f : Func) :
     M W Val :=
   match key with
-  | .str name => makeFunc { env with home := some home } f (affix ++ name)
+  | .str name => makeFunc { env with home := some home } f (.fixed (affix ++ name))
   | .wellKnownSymbol sym =>
-    makeFunc { env with home := some home } f (affix ++ s!"[{sym.description}]")
+    makeFunc { env with home := some home } f (.fixed (affix ++ s!"[{sym.description}]"))
   | .symbol _ => unknown "computed class method needs an unmodeled symbol description"
 
 /-- A function whose body is part `part` of the opaque code `code`, closed over `cells`. -/
-def makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : String) (length : Nat)
+def makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : DisplayName) (length : Nat)
     (constructor : Bool) (proto : Addr := functionProto) : M W Val := do
   let a ←
     alloc
         { proto := some proto, code := some (.opaque code part cells constructor),
           props :=
             [("length", .data (.num (Float.ofNat length)) false false true),
-              ("name", .data (.str name) false false true)] }
+              ("name", name.property)] }
   (if constructor then addPrototype a else pure ())
   pure (.obj a)
 
 /-- An opaque generator declaration's function object. Like a concrete
 generator (`makeFunc`), it is not a constructor and has its own `prototype`,
 from which the world's generator objects inherit. -/
-def makeOpaqueGenerator (code part : Nat) (cells : List (Option Addr)) (name : String) (length : Nat)
+def makeOpaqueGenerator (code part : Nat) (cells : List (Option Addr)) (name : DisplayName) (length : Nat)
     (async : Bool) : M W Val := do
   let a ←
     alloc
@@ -137,7 +137,7 @@ def makeOpaqueGenerator (code part : Nat) (cells : List (Option Addr)) (name : S
           code := some (.opaque code part cells false),
           props :=
             [("length", .data (.num (Float.ofNat length)) false false true),
-              ("name", .data (.str name) false false true)] }
+              ("name", name.property)] }
   addPrototype a (if async then .asyncGenerator else .generator)
   pure (.obj a)
 
@@ -198,7 +198,7 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
         some <$> requireObj "object prototype" (← fromW p)
     pure (.value (← toW (.obj (← alloc { proto := parent, props := [] }))))
   | .newFunction part name length constructor => do
-    pure (.value (← toW (← makeOpaque code part cells name length constructor)))
+    pure (.value (← toW (← makeOpaque code part cells (.fixed name) length constructor)))
   | .prim (.privateSlot _) _ => unknown "private element operations require lexical access"
   | .prim p args => do
     pure (.value (← toW (← prim call p (← args.mapM fromW))))
@@ -221,7 +221,7 @@ def initClosures (code : Nat) (cells : List (Option Addr)) (env : Env) :
     List (Name × DeclKind) → List (String × Nat × Bool) → Nat → M W Unit
   | [], [], _ => pure ()
   | (x, kind) :: decls, (name, length, constructor) :: fns, part => do
-    let v ← makeOpaque code part cells name length constructor
+    let v ← makeOpaque code part cells (.fixed name) length constructor
     (if kind == .var then writeVar env x v else initVar env x v)
     initClosures code cells env decls fns (part + 1)
   | _, _, _ => unknown "model: an opaque statement has as many functions as declarations"
@@ -383,12 +383,12 @@ def derivedScope (before : List Stmt) (args : SuperCall) (body : Func) (captured
     if captured then .decl .let_ derivedReceiverName .undef :: statements else statements
   match body with
   | .withRest name _ _ fixed rest _ => .withRest name .classCtor false fixed rest statements
-  | _ => .mk body.name .classCtor false body.params statements
+  | _ => .mk body.display .classCtor false body.params statements
 
 /-- Build the class after evaluating and checking its heritage. -/
 def finishDerived
     (runMembers : Env → Addr → Addr → List ClassMember → M W (List (Bool × PropertyKey)))
-    (env : Env) (name : Name) (self : Bool) (members : List ClassMember)
+    (env : Env) (name : DisplayName) (self : Bool) (members : List ClassMember)
     (parents : Addr × Option Addr) (ctor : Option (List Stmt × SuperCall × Func) := none)
     (initStatic : Addr → List (Bool × PropertyKey) → M W Unit := fun _ _ => pure ()) : M W Val := do
   let proto ← alloc { proto := parents.2, props := [] }
@@ -399,7 +399,7 @@ def finishDerived
         { proto := some parents.1, code := some code,
           props :=
             [("length", .data (.num (Float.ofNat arity)) false false true),
-              ("name", .data (.str name) false false true),
+              ("name", name.property),
               ("prototype", .data (.obj proto) false false false)] }
   modifyObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
   let keys ← runMembers env proto c members
@@ -409,7 +409,7 @@ def finishDerived
   (if fields.isEmpty then pure ()
       else modifyObj c fun o => { o with code := some (derivedCtorCode ctorEnv ctor fields).1 }) >>=
       fun _ => do
-      initSelf env self name (.obj c)
+      initSelf env self name.spelling (.obj c)
       initStatic c keys
       pure (.obj c)
 
@@ -671,7 +671,7 @@ def evalExpr : Nat → Env → Expr → M W Val
       pure (.obj a)
     | .spreadArg _ => unknown "spread outside an element or argument list"
     | .cls name self ctor members => do
-      let env ← selfScope env self name
+      let env ← selfScope env self name.spelling
       let proto ← alloc { proto := some objectProto, props := [] }
       let closed := { env with home := some proto }.capture (ctor.free ++ freeMembers members)
       let c ←
@@ -679,7 +679,7 @@ def evalExpr : Nat → Env → Expr → M W Val
             { proto := some functionProto, code := some (.closure ctor closed []),
               props :=
                 [("length", .data (.num (Float.ofNat ctor.length)) false false true),
-                  ("name", .data (.str name) false false true),
+                  ("name", name.property),
                   ("prototype", .data (.obj proto) false false false)] }
       modifyObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
       -- methods and accessors in order; then the class has its name; then the static fields in order
@@ -688,7 +688,7 @@ def evalExpr : Nat → Env → Expr → M W Val
       let perInstance :=
         fields.filterMap fun ((static, k), init) => if static then none else some (k, init)
       modifyObj c fun o => { o with code := some (.closure ctor closed perInstance) }
-      initSelf env self name (.obj c)
+      initSelf env self name.spelling (.obj c)
       evalStaticInitializers
           (evalExpr n
             { env with
@@ -696,7 +696,7 @@ def evalExpr : Nat → Env → Expr → M W Val
           c (staticInitializers members keys)
       pure (.obj c)
     | .derived name self parent members ctor => do
-      let env ← selfScope env self name
+      let env ← selfScope env self name.spelling
       let base ← evalExpr n env parent
       let parents ← classParents (callFn n) base
       finishDerived (evalMembers n) env name self members parents ctor fun c keys =>
@@ -1346,6 +1346,7 @@ def initialState (W : World) (regions : Nat) : State W where
   region := 0
   out := #[]
   world := { state := W.init, handed := #[] }
+  display := []
 
 def Program.find (P : Program) (name : String) : Option Module :=
   P.modules.find? (·.name == name)
@@ -1614,11 +1615,11 @@ def initOpaque (code : Nat) (cells : List (Option Addr)) (env : Env) :
     let v ←
       match kind with
       | .ordinary constructor =>
-        makeOpaque code part cells x length constructor
+        makeOpaque code part cells (.fixed x) length constructor
       | .asyncFn =>
-        makeOpaque code part cells x length false asyncFunctionProto
+        makeOpaque code part cells (.fixed x) length false asyncFunctionProto
       | .generator async =>
-        makeOpaqueGenerator code part cells x length async
+        makeOpaqueGenerator code part cells (.fixed x) length async
     initVar env x v
     initOpaque code cells env rest (part + 1)
 

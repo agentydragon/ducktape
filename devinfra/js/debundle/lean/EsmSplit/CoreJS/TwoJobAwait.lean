@@ -12,9 +12,9 @@ private def tailBody (label : String) (ending : Stmt) : List Stmt :=
   [.expr (.assignOp (.var "trace") .add (.binary .add (.str label) (.var "current"))), ending]
 
 private def awaitDecl (name : Name) (ordinal : Nat) (tail : List Stmt) : DeferredAwait :=
-  ⟨.opaque name .asyncFn false 0 ordinal 1 ["trace", "current"]
+  ⟨.opaque (.fixed name) .asyncFn false 0 ordinal 1 ["trace", "current"]
       (some "async invocation requires Promise semantics"),
-    ⟨.mk name .asyncFn false [] (.expr (.num 0) :: tail), [], .num 0, tail⟩⟩
+    ⟨.mk (.fixed name) .asyncFn false [] (.expr (.num 0) :: tail), [], .num 0, tail⟩⟩
 
 private def fixture : TurnProgram :=
   let left := awaitDecl "left" 2 (tailBody "A" (.throw (.str "left")))
@@ -25,7 +25,7 @@ private def fixture : TurnProgram :=
             (2, .funDecl left.deferred), (3, .funDecl right.deferred),
             (4,
               .funDecl
-                (.mk "setValue" .normal false ["next"]
+                (.mk (.fixed "setValue") .normal false ["next"]
                   [.expr (.assign (.var "current") (.var "next"))])),
             (5, .decl .const "first" (.call (.var "left") [])),
             (6, .decl .const "second" (.call (.var "right") [])),
@@ -48,7 +48,7 @@ private def rightDecl :=
   awaitDecl "right" 3 (tailBody "B" (.ret (.var "current")))
 
 private def setValue : Func :=
-  .mk "setValue" .normal false ["next"] [.expr (.assign (.var "current") (.var "next"))]
+  .mk (.fixed "setValue") .normal false ["next"] [.expr (.assign (.var "current") (.var "next"))]
 
 private def leftClose : Env :=
   ⟨[("trace", ⟨1, 0⟩), ("current", ⟨2, 0⟩)], .undef, none⟩
@@ -66,7 +66,7 @@ private def fnObj (f : Func) (env : Env) (extra : List (PropertyKey × Property)
   { proto := some f.intrinsicProto, code := some (.closure f env []),
     props :=
       [(PropertyKey.str "length", Property.data (.num (Float.ofNat f.length)) false false true),
-          (PropertyKey.str "name", Property.data (.str f.name) false false true)] ++
+          (PropertyKey.str "name", f.display.property)] ++
         extra }
 
 private def ready (w : World) : State w :=
@@ -82,7 +82,7 @@ private def ready (w : World) : State w :=
     cells :=
       #[#[], bound none, bound none, bound (some (.obj ⟨3, 0⟩)), bound (some (.obj ⟨4, 0⟩)),
         bound (some (.obj ⟨5, 0⟩)), bound none false, bound none false, #[], bound none false],
-    region := 0, out := #[], world := ⟨w.init, #[]⟩ }
+    region := 0, out := #[], world := ⟨w.init, #[]⟩, display := [] }
 
 attribute [local cbv_opaque] builtins Num.toString String.append
 

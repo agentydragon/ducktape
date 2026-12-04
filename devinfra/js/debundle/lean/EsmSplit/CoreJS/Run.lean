@@ -389,6 +389,7 @@ def showAddr (a : Addr) : String :=
 def showProperty : Property → String
   | .data v w e c => s!"data {showVal v} {w} {e} {c}"
   | .accessor g st e c => s!"accessor {showVal g} {showVal st} {e} {c}"
+  | .named key w e c => s!"named {key.unit} {(Json.str key.spelling).compress} {w} {e} {c}"
 
 def showCode : Code → String
   | .derived => "derived"

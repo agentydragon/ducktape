@@ -42,6 +42,10 @@ deriving instance Lean.ToExpr for OpaqueRun
 
 deriving instance Lean.ToExpr for OpaqueHoistKind
 
+deriving instance Lean.ToExpr for DisplayKey
+
+deriving instance Lean.ToExpr for DisplayName
+
 deriving instance Lean.ToExpr for Expr, SuperCall, Target, PropDef, ClassMember, Func,
   BindingPattern, Stmt
 

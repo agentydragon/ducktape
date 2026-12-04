@@ -68,13 +68,13 @@ private def filterReceiver (consumer : Addr) (fails : Bool) : M World.probe Json
     let sentinelCell ← newCell ⟨some (.obj sentinel), false⟩
     let getter ←
       makeFunc { vars := [("sentinel", sentinelCell)], this := .undef }
-          (.mk "" .normal false [] [.throw (.var "sentinel")])
+          (.mk (.fixed "") .normal false [] [.throw (.var "sentinel")])
     defineOwn firstAddr "isDeleted" { get := some getter }
   let fld (name : String) := Expr.get .this (.str name)
   let assign (name : String) (value : Expr) := Stmt.expr (.assign (.member .this (.str name)) value)
   let callOn (name : String) := Expr.call (.var "callback") [fld name]
   let method : Func :=
-    .mk "" .normal false ["callback"]
+    .mk (.fixed "") .normal false ["callback"]
       [assign "trace" (.num 1), .decl .const "keepFirst" (callOn "first"),
         assign "firstDecision" (.var "keepFirst"), assign "trace" (.num 12),
         .decl .const "keepSecond" (callOn "second"),

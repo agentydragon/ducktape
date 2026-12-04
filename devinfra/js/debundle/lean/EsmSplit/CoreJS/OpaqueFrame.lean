@@ -434,6 +434,7 @@ private def readOnceState (value : Option Val) : State readOnceWorld where
   region := 2
   out := #[]
   world := { state := false, handed := #[] }
+  display := []
 
 /-- The example really executes a request and updates the world, rather than exhausting its fuel. -/
 theorem readOnceWorld_initialized :

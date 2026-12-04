@@ -64,11 +64,11 @@ private def observeMemoCall (program : Program) : Except String Json := do
     runUnits fuel (units.take (units.length - 1))
     let closed : Env := ⟨[], .undef, none⟩
     let logText (text : String) := Stmt.expr (.prim .log [.str text])
-    let method ← makeFunc closed (.mk "replacement" .method false ["callback"] [
+    let method ← makeFunc closed (.mk (.fixed "replacement") .method false ["callback"] [
       logText "call", .expr (.assign (.member .this (.str "callback")) (.var "callback")),
       .throw (.str "stop")])
     let scope ← declare closed [("replacement", ⟨some method, false⟩)]
-    let getter ← makeFunc scope (.mk "get then" .method false [] [
+    let getter ← makeFunc scope (.mk (.fixed "get then") .method false [] [
       logText "lookup", .expr (.assign (.member .this (.str "seen")) (.bool true)),
       .ret (.var "replacement")])
     modifyObj promiseProto fun obj =>

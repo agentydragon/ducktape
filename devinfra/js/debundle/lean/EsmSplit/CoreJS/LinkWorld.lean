@@ -14,6 +14,7 @@ def linkState (w : World) (s : State World.probe) : State w where
   region := s.region
   out := s.out
   world := { state := w.init, handed := s.world.handed }
+  display := s.display
 
 private def transportResult {α : Type} (w : World) : Res World.probe α → Res w α
   | .ok a s => .ok a (linkState w s)
@@ -113,7 +114,7 @@ private theorem wi_makeFunc (w : World) (env : Env) (f : Func) :
   exact init.bind fun _ => wi_pure _ _
 
 private theorem wi_makeOpaque (w : World) (code part : Nat) (cells : List (Option Addr))
-    (name : String) (length : Nat) (constructor : Bool) (proto : Addr) :
+    (name : DisplayName) (length : Nat) (constructor : Bool) (proto : Addr) :
     WorldIndependent w (makeOpaque code part cells name length constructor proto)
       (makeOpaque code part cells name length constructor proto) := by
   unfold makeOpaque
@@ -138,15 +139,15 @@ private theorem wi_initOpaque (w : World) (code : Nat) (cells : List (Option Add
     cases kind with
     | ordinary constructor =>
       exact
-        (wi_makeOpaque w code part cells name length constructor functionProto).bind fun value =>
+        (wi_makeOpaque w code part cells (.fixed name) length constructor functionProto).bind fun value =>
           (wi_initVar w env name value).bind fun _ => ih (part + 1)
     | asyncFn =>
       exact
-        (wi_makeOpaque w code part cells name length false asyncFunctionProto).bind fun value =>
+        (wi_makeOpaque w code part cells (.fixed name) length false asyncFunctionProto).bind fun value =>
           (wi_initVar w env name value).bind fun _ => ih (part + 1)
     | generator async =>
-      have make : WorldIndependent w (makeOpaqueGenerator code part cells name length async)
-          (makeOpaqueGenerator code part cells name length async) := by
+      have make : WorldIndependent w (makeOpaqueGenerator code part cells (.fixed name) length async)
+          (makeOpaqueGenerator code part cells (.fixed name) length async) := by
         unfold makeOpaqueGenerator
         exact (wi_alloc w _).bind fun a =>
           (wi_addPrototype w a _).bind fun _ => wi_pure _ _

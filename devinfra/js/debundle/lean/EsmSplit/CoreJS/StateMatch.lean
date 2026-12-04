@@ -56,15 +56,16 @@ private def objMatch : MatchEq Obj
 /- Match a complete state, including heap addresses, objects, the host state,
 and the world's handed handles. -/
 def state {w : World} [DecidableEq w.σ] : MatchEq (State w)
-  | ⟨heap, cells, region, out, ⟨worldState, handed⟩⟩,
-    ⟨heap', cells', region', out', ⟨worldState', handed'⟩⟩ => do
+  | ⟨heap, cells, region, out, ⟨worldState, handed⟩, display⟩,
+    ⟨heap', cells', region', out', ⟨worldState', handed'⟩, display'⟩ => do
     let ⟨h⟩ ← arrayMatch (arrayMatch objMatch) heap heap'
     let ⟨c⟩ ← scalarEq cells cells'
     let ⟨r⟩ ← scalarEq region region'
     let ⟨o⟩ ← scalarEq out out'
     let ⟨w⟩ ← scalarEq worldState worldState'
     let ⟨i⟩ ← scalarEq handed handed'
-    return ⟨h ▸ c ▸ r ▸ o ▸ w ▸ i ▸ rfl⟩
+    let ⟨d⟩ ← scalarEq display display'
+    return ⟨h ▸ c ▸ r ▸ o ▸ w ▸ i ▸ d ▸ rfl⟩
 
 /- The ordinary probe has Unit host state, so the generic matcher's equality
 instance is available without additional assumptions. -/

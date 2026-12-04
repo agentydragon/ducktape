@@ -294,8 +294,9 @@ private def opaqueConstInitializer : ESTree.Stmt → Bool
     | _ => false
   | _ => false
 
+/-- `declaring` is as for `FromESTree.linkedUnit`. -/
 private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (imports : List Name)
-    (origin : Nat) (providerSite : Option (String × Nat)) (j : ESTree.Stmt) (exported : Bool) :
+    (declaring : List (Name × Nat)) (origin : Nat) (providerSite : Option (String × Nat)) (j : ESTree.Stmt) (exported : Bool) :
     Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
   let retain (loaderNames : Option (List Name)) := do
     let s ←
@@ -330,7 +331,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       -- Concretely, so that a move carries the resolved requests.
       located := some path
       if pinned then
-        if let .ok concrete := (BodyFormat.operations path false).lower profile imports origin providerSite j
+        if let .ok concrete := (BodyFormat.operations path false).lower profile imports declaring origin providerSite j
             exported then
           return concrete
         located := none
@@ -349,12 +350,12 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
         -- Concrete lowering resolves names statically, so it never sees the cells a
         -- direct `eval` reaches.
         checkOperationsDeclarationContext (.stmt j) "expression statement" located
-        return ((← (FromESTree.linkedUnit imports ast profile located).mapError StructuralRefusal.unclassified),
+        return ((← (FromESTree.linkedUnit imports declaring ast profile located).mapError StructuralRefusal.unclassified),
           [], [])
       -- Lower concretely under the declaration context check; retain what doesn't lower.
       if sites.templates.isEmpty &&
           (checkOperationsDeclarationContext (.stmt j) "expression statement").toBool then
-        if let .ok stmt := FromESTree.linkedUnit imports ast profile then
+        if let .ok stmt := FromESTree.linkedUnit imports declaring ast profile then
           return (stmt, [], [])
       return ← retain none
     if !exported && j matches .switch .. | .labeled .. | .throw _ then
@@ -363,7 +364,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located
       let (ast, sites) := numberSites origin format.scripts j
       let concrete :=
-        if sites.templates.isEmpty then FromESTree.linkedUnit imports ast profile located
+        if sites.templates.isEmpty then FromESTree.linkedUnit imports declaring ast profile located
         else .error "template sites"
       match concrete with
       | .ok stmt => return (stmt, [], [])
@@ -387,21 +388,21 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
     if origin == ordinal then
       unless !exported && sites.templates.isEmpty do
         throw (.unclassified "expected a local class declaration without template sites")
-      let stmt ← (FromESTree.linkedDeferredInstanceClass imports ast).mapError StructuralRefusal.unclassified
+      let stmt ← (FromESTree.linkedDeferredInstanceClass imports declaring ast).mapError StructuralRefusal.unclassified
       return (stmt, [], [])
   if exported then
     let .declaration d := ast | throw (.unclassified "expected a module declaration")
     let (bindings, s) ←
-      (FromESTree.linkedDeclaration imports d profile located).mapError StructuralRefusal.unclassified
+      (FromESTree.linkedDeclaration imports declaring d profile located).mapError StructuralRefusal.unclassified
     return (s, bindings, sites.templates.toList)
-  return (← (FromESTree.linkedUnit imports ast profile located).mapError StructuralRefusal.unclassified, [],
+  return (← (FromESTree.linkedUnit imports declaring ast profile located).mapError StructuralRefusal.unclassified, [],
       sites.templates.toList)
 
 /-- A named default declaration exports its module binding. A retained named
 declaration uses the same checked captures and execution as the corresponding
 ordinary declaration. Anonymous defaults still require concrete lowering. -/
 private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile)
-    (imports : List Name) (origin : Nat) (providerSite : Option (String × Nat)) (d : ESTree.DefaultExport) :
+    (imports : List Name) (declaring : List (Name × Nat)) (origin : Nat) (providerSite : Option (String × Nat)) (d : ESTree.DefaultExport) :
     Except StructuralRefusal (Stmt × Name × List TemplateSite) := do
   if let .structural pivots _ _ := format then
     unless pivots.contains origin do
@@ -411,7 +412,7 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
         | .class_ c@{ id := some id, .. } => pure (.class_ c, id)
         | _ => throw (.unclassified "unsupported opaque default export")
       let name ← (FromESTree.moduleBinding id).mapError StructuralRefusal.unclassified
-      let (s, bindings, sites) ← format.lower profile imports origin providerSite (.declaration declaration) true
+      let (s, bindings, sites) ← format.lower profile imports declaring origin providerSite (.declaration declaration) true
       unless bindings == [name] do
         throw (.unclassified "expected one named default binding")
       return (s, name, sites)
@@ -430,7 +431,7 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
     checkOperationsDeclarationContext node kind location
   let (ast, sites) := numberDefaultSites origin format.scripts d
   let (name, s) ←
-    (FromESTree.linkedDefaultExport imports ast profile location).mapError StructuralRefusal.unclassified
+    (FromESTree.linkedDefaultExport imports declaring ast profile location).mapError StructuralRefusal.unclassified
   return (s, name, sites.templates.toList)
 
 /-- Lower one linked statement with the parser's callable and template
@@ -440,11 +441,11 @@ def lowerLinkedStatement (profile : HostProfile) (imports : List Name) (ordinal 
   match item with
   | .exportDefault d =>
     return (←
-          (BodyFormat.lowerDefault .linked profile imports ordinal none d).mapError
+          (BodyFormat.lowerDefault .linked profile imports [] ordinal none d).mapError
               StructuralRefusal.reason).1
   | .statement s =>
     return (←
-          (BodyFormat.lower .linked profile imports ordinal none s namedExport).mapError
+          (BodyFormat.lower .linked profile imports [] ordinal none s namedExport).mapError
               StructuralRefusal.reason).1
   | item => throw s!"unsupported statement {(ESTree.Node.ofModuleItem item).type}"
 
@@ -486,6 +487,31 @@ private def namespaceCaptures (captures : List (Name × List Name)) (stmt : Stmt
       throw "namespace access requires a retained opaque unit"
     return stmt
 
+/-- The least original unit ordinal that declares each module-scope binding of `nodes`, numbered as `parse`
+numbers its executable units. -/
+private def declaringUnits (nodes : Array ESTree.TopLevel) (base : Nat) (origins : Option (Array Nat)) :
+    List (Name × Nat) := Id.run do
+  let mut table : List (Name × Nat) := []
+  let mut executables := 0
+  for (j, i) in nodes.zipIdx do
+    let executable :=
+      match j.item with
+      | .import_ _ | .statement .empty | .statement .debugger | .exportAll _ => false
+      | .exportNamed e => e.declaration.isSome
+      | .exportDefault _ | .statement _ => true
+    unless executable do
+      continue
+    let origin :=
+      match origins with
+      | none => some (base + i)
+      | some ids => ids[executables]?
+    executables := executables + 1
+    let some origin := origin | continue
+    for x in Lower.topDefs j.item do
+      if (table.lookup x).all (origin < ·) then
+        table := (x, origin) :: table.filter (·.1 != x)
+  return table
+
 private def parse (format : BodyFormat) (profile : HostProfile) (path : String) (nodes : Array ESTree.TopLevel)
     (base : Nat := 0) (origins : Option (Array Nat) := none) (provider : Option String := none) :
     Except StructuralRefusal (Parsed nodes.size) := do
@@ -504,6 +530,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
         imports.push (← (ModuleInput.importDecl path d).mapError StructuralRefusal.unclassified)
   let names :=
     namespaces.toList.map Prod.fst ++ imports.toList.flatMap fun i => i.names.map Prod.snd
+  let declaring := declaringUnits nodes base origins
   let mut exports := #[]
   let mut sourceItems : Array ParsedSourceItem := Array.replicate nodes.size .omitted
   let mut templates := #[]
@@ -520,7 +547,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
     let decode (ast : ESTree.Stmt) (exported : Bool) :
       Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
       let unitOrigin ← origin
-      format.lower profile names unitOrigin
+      format.lower profile names declaring unitOrigin
           (provider.map fun referrer => (referrer, unitOrigin - base)) ast exported
     match j.item with
     | .import_ _ =>
@@ -555,7 +582,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
     | .exportDefault d =>
       let unitOrigin ← origin
       let lowered :=
-        format.lowerDefault profile names unitOrigin
+        format.lowerDefault profile names declaring unitOrigin
           (provider.map fun referrer => (referrer, unitOrigin - base)) d
       let (s, name, sites) ←
         lowered.mapError (StructuralRefusal.mapReason fun why => s!"statement {i}: {why}")

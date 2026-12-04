@@ -158,7 +158,7 @@ theorem terminal_fuel_counterexample :
   constructor <;> cbv
 
 private def hoisted (padded : Bool) : Program :=
-  let f := Stmt.funDecl (.mk "f" .arrow false [] [.ret (.var "f")])
+  let f := Stmt.funDecl (.mk (.fixed "f") .arrow false [] [.ret (.var "f")])
   ⟨"main.mjs",
     [⟨"main.mjs", [], if padded then [(0, f), (1, .block [])] else [(0, f)], [("f", "f")]⟩]⟩
 

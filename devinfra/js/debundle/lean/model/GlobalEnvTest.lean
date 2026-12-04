@@ -46,7 +46,7 @@ private def scenario : M World.probe (List String) := do
   let getterObj : Obj :=
     { proto := some functionProto, props := [],
       code :=
-        some (.closure (.mk "get" .method false [] [.ret (.str "getter")]) ⟨[], .undef, none⟩ []) }
+        some (.closure (.mk (.fixed "get") .method false [] [.ret (.str "getter")]) ⟨[], .undef, none⟩ []) }
   let getter ← alloc getterObj
   defineOwn globalObject (.str "accessor") { get := some (.obj getter), configurable := some true }
   let a ← outcome (read "lexical")
