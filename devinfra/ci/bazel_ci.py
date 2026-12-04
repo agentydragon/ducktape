@@ -256,6 +256,9 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
 
     cache_dir = temp_dir / "bd-cache"
     cache_dir.mkdir()
+    selector_bazelrc = cache_dir / "bazel-diff.bazelrc"
+    # Bazel 9.3.3 strips bytes from mod's streamed protobuf when color is disabled on a pipe.
+    selector_bazelrc.write_text("mod --color=yes\n")
     base_hashes = cache_dir / "base.json"
     head_hashes = cache_dir / "head.json"
     affected_raw = temp_dir / "affected-raw.txt"
@@ -275,7 +278,8 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
         # There is no WORKSPACE, so `//external` does not exist. Without this, bazel-diff queries it, fails with
         # "no such package 'external'" and retries without it, twice per run.
         "--excludeExternalTargets",
-        "-co=--proto:include_synthetic_attribute_hash",
+        "--bazelCommandOptions=--proto:include_synthetic_attribute_hash",
+        f"--bazelStartupOptions=--bazelrc={selector_bazelrc}",
         "-w",
         str(Path.cwd()),
         "-b",
