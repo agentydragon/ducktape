@@ -66,7 +66,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := WithServiceCallers(Methods(nil), []string{readerID}, []string{managerID}, []string{launcherID}, []string{operatorID})
+	methods, err := WithServiceCallers(Methods(nil), []string{readerID}, []string{managerID}, []string{launcherID}, []string{operatorID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := WithServiceCallers(Methods(nil), []string{actionsID}, nil, nil, nil)
+	methods, err := WithServiceCallers(Methods(nil), []string{actionsID}, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

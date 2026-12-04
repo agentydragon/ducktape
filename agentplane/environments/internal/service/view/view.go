@@ -22,7 +22,7 @@ const PresetLabel = "agentplane.allegedly.works/preset"
 
 func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
 	configuration := &environmentpb.EnvironmentConfiguration{
-		Template: resource.Spec.Template, WakeOnSend: resource.Spec.WakeOnSend,
+		Template: resource.Spec.Template, WakeOnSend: resource.Spec.WakeOnSend, InboxTags: resource.Spec.InboxTags,
 	}
 	observedState := &environmentpb.EnvironmentObservedState{
 		Phase: sandboxPhase(resource), StopStage: string(resource.Status.StopStage),

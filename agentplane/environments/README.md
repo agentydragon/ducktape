@@ -5,9 +5,10 @@ existing Sandbox Controller service SVID; reconcilers and lifecycle-fact observa
 See [the serving contract](SPEC.md#environmentservice-listener). App and Actions use this receiver with
 service SVIDs. Actions preserves effective-Identity delegation for list/get/resume and the separate
 launcher grant for reviewed orchestration. Managed Sandbox CLIs use the dedicated local EnvironmentService route.
-Explicit resume is implemented in `internal/resume` without a wake-budget dependency. Dispatcher
-owns automatic wake execution and budgeting; the two owners share `environments/lifecycle` policy
-and guarded writes, with independent policy views and no Environments-to-Sessions call.
+Explicit resume and `WakeEnvironment` are implemented in `internal/resume` without a wake-budget
+dependency. Dispatcher owns automatic wake budgeting and still executes automatic wake in-process;
+both share `environments/lifecycle` policy and guarded writes, with independent policy views and no
+Environments-to-Sessions call. `wake_executors` grants `WakeEnvironment` to exact service SVIDs.
 Enabling `environment_service` requires the accepting Controller image to be pinned first; remove
 that configuration before rolling back to an image that cannot decode it.
 

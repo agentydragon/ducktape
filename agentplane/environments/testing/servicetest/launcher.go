@@ -39,7 +39,7 @@ func Launcher(t *testing.T, namespace string, objects client.WithWatch, policy *
 		t.Fatal(err)
 	}
 	actions := []string{peertls.ActionsURI}
-	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(nil), actions, nil, actions, nil)
+	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(nil), actions, nil, actions, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

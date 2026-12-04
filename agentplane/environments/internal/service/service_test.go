@@ -97,7 +97,7 @@ func serveDiscoveryWithDelegation(
 
 func fixtureMethods(t *testing.T) auth.Methods {
 	t.Helper()
-	methods, err := WithServiceCallers(Methods(nil), []string{peertls.ActionsURI, peertls.NotificationsURI}, []string{peertls.ActionsURI}, []string{peertls.RuntimeProxyURI}, nil)
+	methods, err := WithServiceCallers(Methods(nil), []string{peertls.ActionsURI, peertls.NotificationsURI}, []string{peertls.ActionsURI}, []string{peertls.RuntimeProxyURI}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

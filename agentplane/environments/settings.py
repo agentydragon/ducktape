@@ -46,6 +46,11 @@ class EnvironmentService(BaseModel):
     service_operators: tuple[ServiceSPIFFEID, ...] = ()
     # Read-only automatic-wake eligibility must match the Sessions broker grants.
     wake_service_callers: tuple[ServiceSPIFFEID, ...] = ()
+    wake_executors: tuple[ServiceSPIFFEID, ...] = Field(
+        default=(),
+        exclude_if=lambda value: not value,
+        description="Exact service SVIDs that may call WakeEnvironment after reserving their own wake budget.",
+    )
     service_delegation: ServiceDelegation | None = None
     runtime_proxy: RuntimeProxy | None = Field(default=None, exclude_if=lambda value: value is None)
     runtime_catalog: Catalog | None = None

@@ -576,3 +576,24 @@ func (s *Policy) ApplyAutomaticWake(ctx context.Context, target *Target, caller 
 	}
 	return s.applyResume(ctx, target, caller, "", false, true, reserve), nil
 }
+
+// ApplyReservedWake applies automatic policy for a wake executor that already reserved its budget
+// for expectedGeneration+1. It writes only while the wake generation still equals
+// expectedGeneration, so the reserved attempt is the only one this call can spend; a later
+// generation returns NOT_EVALUATED with TARGET_CHANGED. Unknown patch outcomes are not replayed.
+func (s *Policy) ApplyReservedWake(ctx context.Context, target *Target, caller WakeCaller, expectedGeneration int64) (*environmentlifecyclepb.WakeAssessment, error) {
+	if !ValidTarget(target) {
+		return nil, errInvalidTarget
+	}
+	if !validWakeCaller(caller) {
+		return nil, errInvalidCaller
+	}
+	if expectedGeneration < 0 {
+		return nil, errors.New("expected wake generation must not be negative")
+	}
+	if target.Namespace != s.namespace {
+		return assessment(environmentlifecyclepb.WakeState_WAKE_STATE_FAILED, environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED, nil), nil
+	}
+	reserved := func(context.Context, int64) (time.Duration, error) { return 0, nil }
+	return s.applyResume(ctx, target, caller, NewResumeToken(target, expectedGeneration), false, true, reserved), nil
+}

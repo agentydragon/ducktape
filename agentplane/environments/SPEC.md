@@ -17,8 +17,10 @@ Deployment when the cdk8s-authored settings ConfigMap changes.
 `environment_service` optionally enables EnvironmentService on every replica, independently of
 leadership. Reconcilers and the Controller's observe-only Runtime facts remain leader-only. RPCs use an uncached
 Kubernetes client, including watch streams and guarded desired-state mutations; they never use the
-leader's Runtime facts as inventory. Explicit resume has no database or wake-budget dependency.
-Automatic wake execution and its budget remain with Sessions.
+leader's Runtime facts as inventory. Explicit resume and `WakeEnvironment` have no database or
+wake-budget dependency: a configured wake executor reserves its own automatic-wake budget before it
+calls `WakeEnvironment`. Sessions still executes automatic wake in-process through the shared
+lifecycle package.
 
 The listener uses `spiffe://agentplane/sandbox-controller`; configured per-method service roles,
 workload Identity resolution, typed delegation and handler authorization retain their existing

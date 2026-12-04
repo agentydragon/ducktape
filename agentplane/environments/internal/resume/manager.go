@@ -1,4 +1,5 @@
-// Package resume implements EnvironmentService explicit resume without an automatic-wake budget.
+// Package resume implements EnvironmentService explicit resume and executor-reserved automatic wake.
+// Neither holds an automatic-wake budget.
 package resume
 
 import (
@@ -13,7 +14,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Manager owns explicit-resume RPC handling; automatic wake execution stays in Dispatcher.
+// Manager owns explicit-resume and WakeEnvironment RPC handling. The wake executor that calls
+// WakeEnvironment owns the automatic-wake budget.
 type Manager struct{ policy *lifecycle.Policy }
 
 func NewManager(options lifecycle.Options) (*Manager, error) {
@@ -107,6 +109,29 @@ func (s *Manager) ResumeEnvironment(
 	default:
 		return nil, status.Error(codes.Unavailable, "resume state is unavailable")
 	}
+}
+
+// WakeEnvironment applies the requester's automatic-wake policy for an attempt the admitted wake
+// executor already reserved. The caller authorizes the executor; every policy outcome, including
+// denial and an unknown patch outcome, is a typed assessment rather than an RPC error.
+func (s *Manager) WakeEnvironment(
+	ctx context.Context,
+	request *environmentpb.WakeEnvironmentRequest,
+) (*environmentpb.WakeEnvironmentResponse, error) {
+	var requester lifecycle.WakeCaller
+	switch named := request.GetRequester().(type) {
+	case *environmentpb.WakeEnvironmentRequest_Identity:
+		requester = lifecycle.IdentityWakeCaller{Identity: named.Identity}
+	case *environmentpb.WakeEnvironmentRequest_ServiceSpiffeId:
+		requester = lifecycle.ServiceWakeCaller{SPIFFEID: named.ServiceSpiffeId}
+	default:
+		return nil, status.Error(codes.InvalidArgument, "requester is required")
+	}
+	wake, err := s.policy.ApplyReservedWake(ctx, request.GetTarget(), requester, request.GetExpectedWakeGeneration())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	return &environmentpb.WakeEnvironmentResponse{Wake: wake}, nil
 }
 
 func rpcWithAssessment(code codes.Code, message string, assessment *environmentlifecyclepb.WakeAssessment) error {
