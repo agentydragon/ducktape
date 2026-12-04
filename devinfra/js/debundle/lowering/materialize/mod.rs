@@ -61,7 +61,6 @@ use spec_resolution::LogicalRequest;
 use staged_analysis::chunk_facts::{
     ChunkFacts, ChunkFactsContext, LogicalChunkFacts, compute_logical_chunk_facts,
 };
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Per-chunk inputs that identify the chunk and where its outputs
@@ -362,13 +361,8 @@ pub(super) fn finish_logical_chunk(
         .into_iter()
         .map(|(path, module)| (path.to_string(), module))
         .collect::<BTreeMap<_, _>>();
-    // Keep the canonical census for the later placement-only solve. This is
-    // one bounded preparation copy for a chunk with placement claims, never a
-    // reparse, a second structural analysis, or work repeated per peel seed.
-    let placement_source = (!placement_modules.is_empty()).then(|| {
-        let census = Cow::Owned(structural_analysis.clone());
-        selector_resolve::Chunk::new(chunk_id, &runtime_ast.module, census)
-    });
+    let placement_source = (!placement_modules.is_empty())
+        .then(|| selector_resolve::Chunk::new(chunk_id, &runtime_ast.module));
     let graph_inputs = graph_context
         .chunk_inputs
         .get(chunk_id)
@@ -378,7 +372,6 @@ pub(super) fn finish_logical_chunk(
     let commuting_statements = resolve_chunk_commuting_statements(
         chunk_id,
         &runtime_ast.module,
-        &structural_analysis,
         &graph_inputs.commuting_statements,
         graph_context.graph_provenance,
         graph_context.resolved_member_sites,

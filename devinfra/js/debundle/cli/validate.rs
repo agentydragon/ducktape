@@ -497,7 +497,7 @@ fn validate_modules_against_source(
         }
         modules.push(spec_module(module_path, members, anonymous_statements));
     }
-    let source_chunk = selector_resolve::Chunk::analyze(chunk, &parsed.module);
+    let source_chunk = selector_resolve::Chunk::new(chunk, &parsed.module);
     let resolution = resolve_chunk(&source_chunk, &modules, elimination)?;
     for resolved in resolution.outcomes {
         validation.record(matches!(

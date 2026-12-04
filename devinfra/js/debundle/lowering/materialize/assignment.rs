@@ -26,7 +26,6 @@ use rename_ledger::{RenameLedger, SealValidation};
 use source_identity::{ChunkId, StatementId};
 use spec::{ChunkRenames, UnassignedMode};
 use spec_resolution::LogicalRequest;
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use swc_common::Mark;
 use swc_ecma_ast::*;
@@ -489,10 +488,8 @@ pub(crate) fn finalize_claimed_selected_assignment<'a, 'p, 's>(
         .into_iter()
         .map(|(path, module)| (path.to_string(), module))
         .collect::<BTreeMap<_, _>>();
-    let placement_source = (!placement_modules.is_empty()).then(|| {
-        let census = Cow::Borrowed(&structural_analysis);
-        selector_resolve::Chunk::new(chunk_id, &runtime_ast.module, census)
-    });
+    let placement_source = (!placement_modules.is_empty())
+        .then(|| selector_resolve::Chunk::new(chunk_id, &runtime_ast.module));
     let graph = graph.with_source_declarations(&structural_analysis.per_statement)?;
     let dependency_graph = graph.graph().clone();
     let precomputed = graph::atomic_groups::DependencyGraphAndAtomicGroups {

@@ -36,6 +36,29 @@ Planning hygiene: keep active dispatch order here. When a plan's core work is
 complete, summarize only its remaining tail here instead of leaving the plan as
 a second priority queue.
 
+### Selector reference census
+
+Owner-requested (option C). `selector_resolve` keeps its own narrow census
+(`selectors/resolution/source_unit_census.rs`) only to feed `cross_ref` and
+`intrinsic_alias` the `SourceUnitReferencesBinding` facts.
+`//devinfra/js/debundle:source_unit_census_equivalence_test` holds it equal to
+the analysis collector's buckets while both exist.
+
+- **Goal:** no reference census at all.
+- **Step 1:** pilot replacing `intrinsic_alias` (113 uses, all Tana web). All 66
+  esbuild decorator-helper copies have the shape
+  `var A = Object.defineProperty, B = Object.getOwnPropertyDescriptor, D = (n,e,t,r) => {…}; class X {…}`.
+  Replace their 2 `intrinsic_alias` + 1 `makes_decorate_call` entries with one
+  template spanning the `var` statement plus the adjacent decorated class.
+  Measure unique resolution, and how often the class does not directly follow
+  the helper.
+- **Step 2:** add an `AST_CONTAINS_BINDING(@Anchor)` template hole, computed by
+  the matcher without the census. Migrate the 66 `cross_ref` uses (Claude web
+  52, Tana web 10, Claude CLI 4), then delete `cross_ref`, `intrinsic_alias`
+  and the census.
+- **Done when** `selector_resolve` has no census and the equivalence test is
+  gone.
+
 ### Remaining dispatch order
 
 Safety evidence outranks speculative deletion counts. Source inspection is not

@@ -231,9 +231,7 @@ fn resolve_claim_sets(
         // Every source is a chunk every module is scoped to.
         let chunks = parsed_by_source
             .iter()
-            .map(|(source_path, parsed)| {
-                selector_resolve::Chunk::analyze(source_path, &parsed.module)
-            })
+            .map(|(source_path, parsed)| selector_resolve::Chunk::new(source_path, &parsed.module))
             .collect::<Vec<_>>();
         record_direct_binding_checks(claim_sets, &mut resolved, |binding| {
             parsed_by_source

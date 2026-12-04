@@ -30,6 +30,21 @@ rust_test(
     edition = "2024",
 )
 
+# The selector resolver's own source-unit census (kinds, declarations, references).
+rust_library(
+    name = "source_unit_census",
+    srcs = ["source_unit_census.rs"],
+    crate_root = "source_unit_census.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle:binding_targets",
+        "//devinfra/js/debundle:source_identity",
+        "//devinfra/js/debundle/analysis_domain",
+        "@crates//:swc_ecma_ast",
+        "@crates//:swc_ecma_visit",
+    ],
+)
+
 rust_library(
     name = "selector_outcome",
     srcs = [

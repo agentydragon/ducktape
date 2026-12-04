@@ -19,7 +19,6 @@ use spec::{ChunkRenames, LogicalModule, UnassignedMode};
 use spec_resolution::{
     LogicalRequest, ProjectedChunk, ResolvedChunk, logical_requests_for_chunk, project_chunk,
 };
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use swc_common::GLOBALS;
 use swc_ecma_ast::ModuleItem;
@@ -42,7 +41,7 @@ pub(super) fn solve_selectors<'a>(
     placement_chunks: &BTreeSet<String>,
     fail_fast: bool,
     elimination: selector_resolve::Elimination,
-) -> Result<Vec<(PreparedChunk<'a>, ResolvedChunk<'a>)>> {
+) -> Result<Vec<(PreparedChunk<'a>, ResolvedChunk)>> {
     let mut prepared = GLOBALS
         .with(|globals| {
             inputs
@@ -113,19 +112,7 @@ fn prepare_chunk<'a>(
             }
         }
     }
-    let line_index = runtime_ast.line_index();
-    let structural_analysis = analysis::facts::analyze::collect_chunk_source_facts(
-        &runtime_ast.module,
-        Some(SourceLocator {
-            source_path: &runtime_file.metadata.source_path,
-            lines: &line_index,
-        }),
-    );
-    let selectors = SelectorChunk::new(
-        chunk_id,
-        &runtime_ast.module,
-        Cow::Owned(structural_analysis),
-    );
+    let selectors = SelectorChunk::new(chunk_id, &runtime_ast.module);
     let resolved_members = eligible_member_indices(
         chunk_id,
         &explicit_requests,
@@ -264,7 +251,7 @@ impl PreparedChunk<'_> {
 
 pub(super) fn finish_frontend_chunk<'a>(
     prepared: PreparedChunk<'a>,
-    resolved: ResolvedChunk<'a>,
+    resolved: ResolvedChunk,
     chunk_renames: &BTreeMap<String, ChunkRenames>,
     fail_fast: bool,
     diagnostics: &analysis::diagnostics::Diagnostics,
@@ -272,9 +259,17 @@ pub(super) fn finish_frontend_chunk<'a>(
     let ResolvedChunk {
         resolution,
         resolved_members,
-        structural_analysis,
+        census: _,
         placement_anchors,
     } = resolved;
+    let line_index = prepared.runtime_ast.line_index();
+    let structural_analysis = analysis::facts::analyze::collect_chunk_source_facts(
+        &prepared.runtime_ast.module,
+        Some(SourceLocator {
+            source_path: &prepared.runtime_file.metadata.source_path,
+            lines: &line_index,
+        }),
+    );
     let mut warnings = Vec::new();
     let member_claims = prepared.claims(&resolution, &resolved_members, fail_fast, &mut warnings);
     diagnostics.record_selector_warnings(warnings);

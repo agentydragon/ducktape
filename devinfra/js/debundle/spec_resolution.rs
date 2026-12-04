@@ -1,6 +1,5 @@
 //! Compile spec claims into request types and resolve those requests against source chunks.
 
-use analysis::facts::statement_facts::StructuralChunkSourceFacts;
 use analysis_vocabulary::inputs::KnownEffect;
 use anyhow::{Result, bail};
 use selector_outcome::{
@@ -11,6 +10,7 @@ use selector_resolve::{
     PlacementAnchors, Projection, Resolution, SpecModule,
 };
 use source_match::ParsedSourceMatchSelector;
+use source_unit_census::SourceUnit;
 use spec::annotations::BindingAnnotation;
 use spec::{LogicalModule, MemberEffect, UnassignedMode};
 use std::collections::{BTreeMap, BTreeSet};
@@ -335,12 +335,12 @@ pub struct ProjectedChunk<'a> {
     placement_import_anchors: Option<Vec<FrozenImportAnchor>>,
 }
 
-/// The selector result, source structure, and request indices lowering needs
+/// The selector result, source-unit census, and request indices lowering needs
 /// to apply the resolved ownership claims.
-pub struct ResolvedChunk<'a> {
+pub struct ResolvedChunk {
     pub resolution: Resolution,
     pub resolved_members: Vec<Vec<usize>>,
-    pub structural_analysis: StructuralChunkSourceFacts<'a>,
+    pub census: Vec<SourceUnit>,
     pub placement_anchors: Option<PlacementAnchors>,
 }
 
@@ -436,7 +436,7 @@ pub fn project_chunk<'a>(
 pub fn solve_projected_chunks<'a>(
     chunks: Vec<ProjectedChunk<'a>>,
     elimination: Elimination,
-) -> Result<Vec<ResolvedChunk<'a>>> {
+) -> Result<Vec<ResolvedChunk>> {
     let mut source_chunks = Vec::with_capacity(chunks.len());
     let mut modules = Vec::with_capacity(chunks.len());
     let mut projections = Vec::with_capacity(chunks.len());
@@ -483,7 +483,7 @@ pub fn solve_projected_chunks<'a>(
                 Ok(ResolvedChunk {
                     resolution,
                     resolved_members,
-                    structural_analysis: chunk.into_structural(),
+                    census: chunk.into_census(),
                     placement_anchors,
                 })
             },

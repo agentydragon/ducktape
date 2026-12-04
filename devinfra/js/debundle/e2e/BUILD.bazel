@@ -1360,6 +1360,7 @@ corpus_files(
     name = "corpus_files",
     srcs = glob(["cases/**"]),
     visibility = [
+        "//devinfra/js/debundle:__pkg__",
         "//devinfra/js/debundle/lean/debundle_cases:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
     ],
