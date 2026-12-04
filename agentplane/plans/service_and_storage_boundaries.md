@@ -1066,10 +1066,12 @@ write permissions. Action boxes and standing workloads have separate writers.
 **Action-box writer.** In disposable k3s, Actions bound a box Pod to its PostgreSQL
 registration, the box authenticated to Egress, and disposal revoked the same registration.
 The Pod carries the registration UID in an annotation because Kubernetes garbage-collects
-Pods whose owner reference names a missing registration CR. Staging still uses the native
-writer. Before switching, verify that every Actions replica serves the compatible image
-and every PolicyService replica has loaded the staging grant. Test the switch against
-Kubernetes-backed registrations, including existing boxes, revocation and rollback.
+Pods whose owner reference names a missing registration CR. Both staging Actions replicas now
+serve that image and still use the native writer. Before switching, verify that every
+PolicyService replica has loaded the staging grant. One rollback case still needs a test
+with Kubernetes-backed registrations. If a box created through PolicyService has only the
+UID annotation, the native writer skips that annotation during disposal. Check that the
+rolled-back writer revokes the original registration when it deletes the box.
 [Action-box registration and lifecycle test](https://github.com/agentydragon/ducktape/pull/21966) ·
 [Staging writer grant](https://github.com/agentydragon/ducktape/pull/21983)
 
