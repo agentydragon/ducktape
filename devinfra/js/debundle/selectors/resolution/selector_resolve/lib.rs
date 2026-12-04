@@ -24,11 +24,9 @@ pub use placement::{FrozenImportAnchor, PlacementAnchors};
 pub use projection::Projection;
 
 use source_identity::SourceUnitOrdinal;
-use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use analysis::facts::statement_facts::StructuralChunkSourceFacts;
 use analysis_domain::item_views::StatementKind;
 use anyhow::{Context, Result};
 use js_ast::statement_for_source_unit_ordinal;
@@ -42,6 +40,7 @@ use selector_outcome::{
 use source_identity::SourceUnitId;
 use source_match::ParsedSourceMatchSelector;
 use source_match::chunk_resolver::ChunkResolver;
+use source_unit_census::{SourceUnit, source_unit_census};
 use spec::BindingSourceKind;
 use spec::annotations::AnonymousStatementSelector;
 use spec::member_selectors::{BindingSelector, MemberSelectorSpec};
@@ -56,7 +55,7 @@ use projection::Resolve;
 pub struct Chunk<'m> {
     name: String,
     module: &'m Module,
-    structural: Cow<'m, StructuralChunkSourceFacts<'m>>,
+    census: Vec<SourceUnit>,
     matcher: OnceCell<ChunkResolver<'m>>,
     places: OnceCell<Places>,
     near_miss_indices: OnceCell<source_match_diagnostics::ItemMatchIndices>,
@@ -252,30 +251,25 @@ pub fn member_outcome(
 }
 
 impl<'m> Chunk<'m> {
-    /// The source facts must come from `module`. `name` labels the selector program and outcomes.
-    pub fn new(
-        name: impl Into<String>,
-        module: &'m Module,
-        structural: Cow<'m, StructuralChunkSourceFacts<'m>>,
-    ) -> Self {
+    /// `name` labels the selector program and outcomes.
+    pub fn new(name: impl Into<String>, module: &'m Module) -> Self {
         Self {
             name: name.into(),
             module,
-            structural,
+            census: source_unit_census(&module.body),
             matcher: OnceCell::new(),
             places: OnceCell::new(),
             near_miss_indices: OnceCell::new(),
         }
     }
 
-    /// Collect a census when there are no prepared facts for this module.
-    pub fn analyze(name: impl Into<String>, module: &'m Module) -> Self {
-        let structural = analysis::facts::analyze::collect_chunk_source_facts(module, None);
-        Self::new(name, module, Cow::Owned(structural))
+    /// Every source unit of the chunk, in source order.
+    pub fn census(&self) -> &[SourceUnit] {
+        &self.census
     }
 
-    pub fn into_structural(self) -> StructuralChunkSourceFacts<'m> {
-        self.structural.into_owned()
+    pub fn into_census(self) -> Vec<SourceUnit> {
+        self.census
     }
 
     /// The shape matcher, for callers that rank candidate selectors by how
@@ -294,7 +288,7 @@ impl<'m> Chunk<'m> {
                 imports: import_bindings(self.module),
                 shadowing: BTreeSet::new(),
             };
-            for statement in &self.structural.per_statement {
+            for statement in &self.census {
                 for binding in &statement.declared {
                     places
                         .declarations
@@ -320,8 +314,7 @@ impl<'m> Chunk<'m> {
                 }
             }
             places.shadowing = self
-                .structural
-                .per_statement
+                .census
                 .iter()
                 .flat_map(|statement| statement.declared.iter().map(|id| id.0.to_string()))
                 .chain(places.imports.keys().cloned())

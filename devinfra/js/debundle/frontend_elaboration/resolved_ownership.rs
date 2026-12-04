@@ -57,7 +57,7 @@ pub fn resolve_ownership(
             true,
             warnings,
         )?;
-        let facts = &resolved.structural_analysis.per_statement;
+        let facts = &resolved.census;
         let locations = &chunk.ast_analysis.source_unit_syntax_locations;
         ensure!(
             locations.len() == facts.len(),

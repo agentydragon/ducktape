@@ -116,6 +116,7 @@ run_binary(
     out_dirs = ["chunks"],
     tool = ":gen_inputs_bin",
     visibility = [
+        "//devinfra/js/debundle:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/perf:__pkg__",
     ],

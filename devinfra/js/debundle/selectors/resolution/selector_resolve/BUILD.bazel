@@ -10,7 +10,6 @@ rust_library(
     crate_root = "lib.rs",
     edition = "2024",
     deps = [
-        "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:js_ast",
         "//devinfra/js/debundle:source_identity",
         "//devinfra/js/debundle/analysis_domain",
@@ -23,6 +22,7 @@ rust_library(
         "//devinfra/js/debundle/selectors/resolution:selector_ir_lowering",
         "//devinfra/js/debundle/selectors/resolution:selector_ortools_cpsat_backend",
         "//devinfra/js/debundle/selectors/resolution:selector_outcome",
+        "//devinfra/js/debundle/selectors/resolution:source_unit_census",
         "//devinfra/js/debundle/spec",
         "@crates//:anyhow",
         "@crates//:rayon",

@@ -239,8 +239,7 @@ impl<'m> Chunk<'m> {
             }
         }
         let known_source_ordinals = self
-            .structural
-            .per_statement
+            .census
             .iter()
             .map(|statement| statement.ordinal)
             .collect::<BTreeSet<_>>();
