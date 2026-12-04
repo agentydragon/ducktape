@@ -7301,8 +7301,12 @@ data:
       service_operators:
         - spiffe://agentplane/app
       wake_service_callers:
+        - spiffe://agentplane/actions
         - spiffe://agentplane/app
         - spiffe://agentplane/notifications
+        - spiffe://agentplane/sessions
+      wake_executors:
+        - spiffe://agentplane/sessions
       service_delegation:
         actors:
           - spiffe_id: spiffe://agentplane/actions

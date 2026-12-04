@@ -1,62 +1,87 @@
-// Package wake executes Dispatcher automatic wake with a shared reservation budget.
+// Package wake executes Dispatcher automatic wake: it reserves the requester's shared wake budget, then asks
+// EnvironmentService to wake the Sandbox at the generation that reservation is for.
 package wake
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// Options grant automatic wake only; explicit-resume roles and policy belong to Environments.
-type Options struct {
-	Namespace string
-	Objects   client.Client
-	// Identities resolves the Identities Sandboxes in Namespace name.
-	Identities         auth.IdentityUIDReader
-	WakeBudget         WakeBudget
-	WakeServiceCallers []string
-}
-
 type Manager struct {
+	environments environmentpb.EnvironmentServiceClient
+	// namespace is the Sandbox namespace, which also scopes Identity budgets.
 	namespace string
-	policy    *lifecycle.Policy
 	budget    WakeBudget
 }
 
-func NewManager(options Options) (*Manager, error) {
-	if options.WakeBudget == nil {
-		return nil, errors.New("Sandbox namespace, uncached Kubernetes client, and shared wake budget are required")
+func NewManager(environments environmentpb.EnvironmentServiceClient, namespace string, budget WakeBudget) (*Manager, error) {
+	if environments == nil || namespace == "" || budget == nil {
+		return nil, errors.New("EnvironmentService client, Sandbox namespace and shared wake budget are required")
 	}
-	policy, err := lifecycle.NewPolicy(lifecycle.Options{
-		Namespace: options.Namespace, Objects: options.Objects, Identities: options.Identities,
-		WakeServiceCallers: options.WakeServiceCallers,
-	})
+	return &Manager{environments: environments, namespace: namespace, budget: budget}, nil
+}
+
+// RequestWake reserves the requester's attempt to advance the request's expected generation, then asks Environments
+// to wake only while the Sandbox is still at that generation. A failed call is a FAILED assessment the caller retries:
+// a repeat cannot wake twice, since Environments writes only at the expected generation and leaves a woken Sandbox
+// alone. Only the end of ctx leaves the outcome unknown.
+func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
+	key, err := s.budgetKey(request)
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{namespace: options.Namespace, policy: policy, budget: options.WakeBudget}, nil
-}
-
-// RequestWake evaluates an admitted caller, reserves automatic budget and applies a guarded write.
-func (s *Manager) RequestWake(ctx context.Context, target *lifecycle.Target, caller lifecycle.WakeCaller) (*environmentlifecyclepb.WakeAssessment, error) {
-	return s.policy.ApplyAutomaticWake(ctx, target, caller, func(ctx context.Context, nextGeneration int64) (time.Duration, error) {
-		return s.budget.ReserveWakeAttempt(ctx, s.budgetKey(caller), target.Uid, nextGeneration)
-	})
-}
-
-func (s *Manager) budgetKey(caller lifecycle.WakeCaller) WakeBudgetKey {
-	switch caller := caller.(type) {
-	case lifecycle.IdentityWakeCaller:
-		return WakeBudgetKey{Namespace: s.namespace, Name: caller.Identity.GetName(), UID: caller.Identity.GetUid()}
-	case lifecycle.ServiceWakeCaller:
-		return WakeBudgetKey{ServiceSPIFFEID: caller.SPIFFEID}
-	default:
-		panic(fmt.Sprintf("unknown wake caller %T", caller))
+	generation := request.GetExpectedWakeGeneration()
+	if generation < 0 || generation == math.MaxInt64 {
+		return nil, fmt.Errorf("expected wake generation %d cannot advance", generation)
 	}
+	delay, err := s.budget.ReserveWakeAttempt(ctx, key, request.GetTarget().GetUid(), generation+1)
+	if err != nil {
+		return failed(generation, status.New(codes.Unavailable, "shared wake budget is unavailable")), nil
+	}
+	if delay > 0 {
+		result := observed(environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED, environmentlifecyclepb.WakeReason_WAKE_REASON_WAKE_BUDGET_EXHAUSTED, generation)
+		result.RetryAt = timestamppb.New(result.GetObservedAt().AsTime().Add(delay))
+		return result, nil
+	}
+	response, err := s.environments.WakeEnvironment(ctx, request)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		return failed(generation, status.Convert(err)), nil
+	}
+	return response.GetWake(), nil
+}
+
+func (s *Manager) budgetKey(request *environmentpb.WakeEnvironmentRequest) (WakeBudgetKey, error) {
+	switch requester := request.GetRequester().(type) {
+	case *environmentpb.WakeEnvironmentRequest_Identity:
+		return WakeBudgetKey{Namespace: s.namespace, Name: requester.Identity.GetName(), UID: requester.Identity.GetUid()}, nil
+	case *environmentpb.WakeEnvironmentRequest_ServiceSpiffeId:
+		return WakeBudgetKey{ServiceSPIFFEID: requester.ServiceSpiffeId}, nil
+	default:
+		return WakeBudgetKey{}, errors.New("wake requester is required")
+	}
+}
+
+func observed(state environmentlifecyclepb.WakeState, reason environmentlifecyclepb.WakeReason, generation int64) *environmentlifecyclepb.WakeAssessment {
+	return &environmentlifecyclepb.WakeAssessment{
+		State: state, Reason: reason, ObservedAt: timestamppb.New(time.Now().UTC()), TargetGeneration: proto.Int64(generation),
+	}
+}
+
+func failed(generation int64, cause *status.Status) *environmentlifecyclepb.WakeAssessment {
+	result := observed(environmentlifecyclepb.WakeState_WAKE_STATE_FAILED, environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE, generation)
+	result.Error = cause.Proto()
+	return result
 }

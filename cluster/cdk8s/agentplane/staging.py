@@ -177,12 +177,6 @@ _KUBERNETES_MCP_SERVICE_URL = f"{kubectl_passthrough_mcp.SERVICE.url}/mcp"
 _GROCY_SF_MCP_URL = "https://grocy-mcp-sf.allegedly.works/mcp"
 _GOOGLE_MCP_ORIGIN = f"http://{google_mcp.SERVICE.authority}"
 _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.json"
-# Action-attributed Dispatcher sends use the Actions service's independent broker grant. The
-# Environments service keeps its own wake allowlist from sandbox_controller.WAKE_SERVICE_CALLERS. The
-# Dispatcher's own SVID attributes its mailbox notices.
-DISPATCHER_WAKE_SERVICE_CALLERS = sandbox_controller.WAKE_SERVICE_CALLERS | frozenset(
-    {ACTIONS_URI, GATEWAY_SESSIONS_URI}
-)
 
 
 # Official OpenAI routes use Responses Lite and freeform Code mode.
@@ -1132,7 +1126,11 @@ def _add_standing_identity_access(
 
 
 def delivery_chart(app: App, env: Environment = ENV) -> Chart:
-    return runner_gateway_workload.serving_chart(app, env=env, wake_service_callers=DISPATCHER_WAKE_SERVICE_CALLERS)
+    # CLEANUP(added 2026-12-04): Sessions images from #22029 on leave wake_service_callers unread; drop it once
+    #   such an image is pinned, with the Dispatcher setting itself.
+    return runner_gateway_workload.serving_chart(
+        app, env=env, wake_service_callers=sandbox_controller.WAKE_SERVICE_CALLERS
+    )
 
 
 def _add_session_secret(scope: Chart) -> None:

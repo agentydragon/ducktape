@@ -71,7 +71,9 @@ _ENVIRONMENT_SERVICE_DELEGATED_METHODS = (
     f"{_ENVIRONMENT_SERVICE}ResumeEnvironment",
 )
 OPERATOR_SERVICE_CALLERS = frozenset({APP_URI})
-WAKE_SERVICE_CALLERS = frozenset({APP_URI, NOTIFICATIONS_URI})
+# Service requesters whose sends may wake a Sandbox: the App and Notifications, Action-attributed sends (the Actions
+# broker grant), and the Session Dispatcher's own mailbox notices.
+WAKE_SERVICE_CALLERS = frozenset({APP_URI, NOTIFICATIONS_URI, ACTIONS_URI, GATEWAY_SESSIONS_URI})
 
 
 @dataclass(frozen=True)
@@ -83,6 +85,7 @@ class EnvironmentServiceAuthority:
     service_launchers: frozenset[ServiceSPIFFEID]
     service_operators: frozenset[ServiceSPIFFEID]
     wake_service_callers: frozenset[ServiceSPIFFEID]
+    wake_executors: frozenset[ServiceSPIFFEID]
     service_delegation: ServiceDelegation | None
 
 
@@ -108,6 +111,8 @@ def environment_service_authority(
         service_launchers=orchestration,
         service_operators=operator_service_callers,
         wake_service_callers=wake_service_callers,
+        # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.
+        wake_executors=frozenset({GATEWAY_SESSIONS_URI}),
         service_delegation=(
             ServiceDelegation(
                 actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=_ENVIRONMENT_SERVICE_DELEGATED_METHODS
@@ -241,6 +246,7 @@ class SandboxController(Construct):
             service_launchers=tuple(sorted(authority.service_launchers)),
             service_operators=tuple(sorted(authority.service_operators)),
             wake_service_callers=tuple(sorted(authority.wake_service_callers)),
+            wake_executors=tuple(sorted(authority.wake_executors)),
             service_delegation=authority.service_delegation,
             runtime_proxy=RuntimeProxy(
                 runner_security=MTLS(tls=proxy_client),

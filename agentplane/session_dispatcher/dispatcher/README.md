@@ -116,7 +116,7 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
 - **Inbox notices**: after `mailbox_notice_quiet_seconds` without a new entry, or at most
   `mailbox_notice_max_wait_seconds` after the oldest, the Dispatcher queues one `SubmitInput` naming the
   unacknowledged entries (`covered` advances in the same transaction). It is an ordinary command from the
-  Dispatcher's own service identity, so wake follows `wakeOnSend` and `wake_service_callers`. The next
+  Dispatcher's own service identity, so wake follows `wakeOnSend` and Environments' `wake_service_callers`. The next
   notice waits until the previous one is runner-admitted, failed, cancelled or unknown; harness
   confirmation is not tracked.
   `WatchMailboxStatus` streams the mailbox counters and the latest notice with its delivery state and why the next
@@ -146,9 +146,9 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   Native Session materialization uses the separate outcome contract above; an arbitrary error is not
   proof of rejection.
 - **Automatic wake**: `wakeOnSend` opts a Sandbox into wake attempts; it is not a permission grant.
-  Before each automatic attempt, the shared lifecycle service checks the live target UID and the
-  row's retained caller or configured service broker. Action-attributed rows use their Actions
-  service actor's Dispatcher broker grant; the effective Identity remains stored for Session
+  Each automatic attempt calls `WakeEnvironment`, where Environments checks the live target UID and
+  expected generation and the row's retained caller or a configured service broker. Action-attributed
+  rows request as their Actions service actor; the effective Identity remains stored for Session
   authority. Admission-time eligibility does not grant wake authority. A `SuspendedBy=Requested`
   stop stays sticky for ordinary sends and automatic wakes. Interrupts follow the same wake rules as
   other queued commands.
@@ -157,10 +157,13 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   The receipt remains `QUEUED_IN_DISPATCHER` through disabled, denied, rate-limited, failed and
   uncertain wake outcomes; those observations never become command failures. `observed_at`, target
   generation, optional retry time and structured status details describe the latest decision. A
-  rate-limited result is retried at its shared-budget `retry_at`. An uncertain patch response is not
+  rate-limited result is retried at its shared-budget `retry_at`. An uncertain wake outcome is not
   repeated for the same observed generation; the worker reassesses after that generation changes.
-  The lifecycle service and PostgreSQL budget adapter share a limit of 10 distinct guarded wake
-  generations per caller principal in a rolling 60-second window. Identities use their
+  A failed `WakeEnvironment` call is a failed assessment, retried with backoff: Environments writes
+  only at the expected generation, so a repeat cannot wake twice.
+  The PostgreSQL budget allows 10 distinct guarded wake generations per caller principal in a
+  rolling 60-second window. The reservation precedes Environments' decision, so a denied attempt
+  spends its generation's reservation. Identities use their
   namespace/name/UID and services use their SPIFFE ID; every reservation
   is scoped by target Sandbox UID and generation. Retries of a generation reuse its reservation. After a successful wake
   request, delivery waits for the Sandbox to become `Ready`; if it remains unready for ten minutes,
@@ -195,7 +198,7 @@ Sessions image at `//agentplane/session_dispatcher:image`. See the
 opening the listener. Run the same binary with `--migrate-only` for explicit fixture or
 maintenance use. The startup probe waits for initialization before `grpc.health.v1` readiness.
 
-Automatic wake execution and its budget contract live in [`wake`](wake/manager.go). Environments
-owns explicit resume; both use the shared [`lifecycle` policy and guarded writes](../../environments/lifecycle/SPEC.md).
-Only automatic wake reserves the shared PostgreSQL budget, after current authorization and before
-an optimistic patch; an uncertain patch outcome is never replayed.
+Automatic wake execution and its budget contract live in [`wake`](wake/manager.go): it reserves the
+requester's attempt at the next generation, then calls `WakeEnvironment`, which applies the
+[`lifecycle` policy](../../environments/lifecycle/SPEC.md) and writes only at the expected generation.
+Environments owns explicit resume, which reserves no budget. An uncertain outcome is never replayed.

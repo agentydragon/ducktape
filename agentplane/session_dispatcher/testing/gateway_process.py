@@ -194,7 +194,6 @@ async def run_gateway(
                 policy_namespace=policy_controller.namespace,
                 identity_claims=IdentityClaims.DISABLED,
                 policy_service=policy_controller.peer(runtime_transport.GATEWAY_SESSIONS_URI),
-                kubeconfig=kubeconfig,
                 rpc=rpc_settings,
                 gateway_tls=environment_service.tls_for(runtime_transport.GATEWAY_SESSIONS_URI),
                 runner_control_target_template=environment_service.target,

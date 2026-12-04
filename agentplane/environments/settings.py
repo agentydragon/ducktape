@@ -44,7 +44,7 @@ class EnvironmentService(BaseModel):
     service_managers: tuple[ServiceSPIFFEID, ...] = ()
     service_launchers: tuple[ServiceSPIFFEID, ...] = ()
     service_operators: tuple[ServiceSPIFFEID, ...] = ()
-    # Read-only automatic-wake eligibility must match the Sessions broker grants.
+    # Service requesters automatic wake accepts, in WakeEnvironment and in read-only eligibility.
     wake_service_callers: tuple[ServiceSPIFFEID, ...] = ()
     wake_executors: tuple[ServiceSPIFFEID, ...] = Field(
         default=(),

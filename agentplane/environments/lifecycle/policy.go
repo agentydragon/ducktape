@@ -48,8 +48,8 @@ type Options struct {
 	PolicyReady            func() error
 }
 
-// Policy shares permission checks and optimistic Sandbox writes between the explicit-resume
-// handler and Dispatcher wake executor. It owns neither RPC handling nor wake budgets.
+// Policy holds the permission checks and optimistic Sandbox writes behind explicit resume and
+// WakeEnvironment. It owns neither RPC handling nor wake budgets.
 // Objects must be an uncached API client so every authorization and patch uses
 // current target, caller and execution-principal facts. Identity grants use the policy reader
 // observation and readiness contract.
@@ -128,7 +128,6 @@ func (s *Policy) applyResume(
 	resumeToken string,
 	operator bool,
 	automatic bool,
-	reserve func(context.Context, int64) (time.Duration, error),
 ) *environmentlifecyclepb.WakeAssessment {
 	for attempt := 0; attempt < maxPatchAttempts; attempt++ {
 		view, err := s.ReadTarget(ctx, target)
@@ -172,15 +171,6 @@ func (s *Policy) applyResume(
 		}
 
 		nextGeneration := view.Spec.WakeGeneration + 1
-		if automatic {
-			delay, err := reserve(ctx, nextGeneration)
-			if err != nil {
-				return failureAssessment(codes.Unavailable, "shared wake budget is unavailable", environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE, view.Spec.WakeGeneration)
-			}
-			if delay > 0 {
-				return rateLimited(delay, view.Spec.WakeGeneration)
-			}
-		}
 		updated := view.DeepCopy()
 		updated.Spec.Running = true
 		updated.Spec.WakeGeneration = nextGeneration
@@ -540,14 +530,6 @@ func unknownAssessment(generation int64) *environmentlifecyclepb.WakeAssessment 
 	return result
 }
 
-func rateLimited(delay time.Duration, generation int64) *environmentlifecyclepb.WakeAssessment {
-	result := AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED, environmentlifecyclepb.WakeReason_WAKE_REASON_WAKE_BUDGET_EXHAUSTED, generation)
-	if delay > 0 {
-		result.RetryAt = timestamppb.New(time.Now().Add(delay).UTC())
-	}
-	return result
-}
-
 func permissionDenied(eligibility *environmentlifecyclepb.ResumeEligibility) error {
 	result := status.New(codes.PermissionDenied, "caller is not authorized to resume this Sandbox")
 	withDetails, err := result.WithDetails(eligibility)
@@ -560,25 +542,7 @@ func permissionDenied(eligibility *environmentlifecyclepb.ResumeEligibility) err
 // ApplyExplicitResume reauthorizes an admitted caller on every guarded write attempt. The caller
 // must capture the token before this operation, including tokenless operator requests.
 func (s *Policy) ApplyExplicitResume(ctx context.Context, target *Target, caller WakeCaller, token string, operator bool) *environmentlifecyclepb.WakeAssessment {
-	return s.applyResume(ctx, target, caller, token, operator, false, nil)
-}
-
-// ApplyAutomaticWake applies automatic policy and invokes the Dispatcher reservation immediately
-// before each optimistic patch. A reservation is required; unknown patch outcomes are not replayed.
-func (s *Policy) ApplyAutomaticWake(ctx context.Context, target *Target, caller WakeCaller, reserve func(context.Context, int64) (time.Duration, error)) (*environmentlifecyclepb.WakeAssessment, error) {
-	if !ValidTarget(target) {
-		return nil, errInvalidTarget
-	}
-	if !validWakeCaller(caller) {
-		return nil, errInvalidCaller
-	}
-	if reserve == nil {
-		return nil, errors.New("automatic wake reservation is required")
-	}
-	if target.Namespace != s.namespace {
-		return assessment(environmentlifecyclepb.WakeState_WAKE_STATE_FAILED, environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED, nil), nil
-	}
-	return s.applyResume(ctx, target, caller, "", false, true, reserve), nil
+	return s.applyResume(ctx, target, caller, token, operator, false)
 }
 
 // ApplyReservedWake applies automatic policy for a wake executor that already reserved its budget
@@ -598,6 +562,5 @@ func (s *Policy) ApplyReservedWake(ctx context.Context, target *Target, caller W
 	if target.Namespace != s.namespace {
 		return assessment(environmentlifecyclepb.WakeState_WAKE_STATE_FAILED, environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED, nil), nil
 	}
-	reserved := func(context.Context, int64) (time.Duration, error) { return 0, nil }
-	return s.applyResume(ctx, target, caller, NewResumeToken(target, expectedGeneration), false, true, reserved), nil
+	return s.applyResume(ctx, target, caller, NewResumeToken(target, expectedGeneration), false, true), nil
 }

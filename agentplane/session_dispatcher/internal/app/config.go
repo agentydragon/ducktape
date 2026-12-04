@@ -3,10 +3,8 @@ package app
 import (
 	"errors"
 	"fmt"
-	"math"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/configfile"
@@ -35,14 +33,17 @@ type config struct {
 	PolicyService               *identitycache.Peer `mapstructure:"policy_service"`
 	DispatcherDatabaseURL       string              `mapstructure:"-"`
 	RunnerTokenFile             string              `mapstructure:"runner_token_file"`
-	Kubeconfig                  string              `mapstructure:"kubeconfig"`
-	KubernetesClientQPS         float32             `mapstructure:"kubernetes_client_qps"`
 	RPC                         listener.Config     `mapstructure:"rpc"`
 	GatewayTLS                  *peertls.ClientTLS  `mapstructure:"gateway_tls"`
 	RunnerControlTargetTemplate string              `mapstructure:"runner_control_target_template"`
 	// EnvironmentServiceTarget is the EnvironmentService target, or a template naming {namespace}, dialed with
-	// gateway_tls. It supplies the Sandbox inventory and the uncached reads behind authorization and cleanup.
-	EnvironmentServiceTarget    string                        `mapstructure:"environment_service_target"`
+	// gateway_tls. It supplies the Sandbox inventory, the uncached reads behind authorization and cleanup, and
+	// automatic wake.
+	EnvironmentServiceTarget string `mapstructure:"environment_service_target"`
+	// CLEANUP(added 2026-12-04): Nothing reads these since automatic wake moved to WakeEnvironment; they stay
+	//   accepted while the Sessions manifests still set them for the previous image. Remove them here and from
+	//   session_dispatcher/settings.py once a Sessions image with this comment is pinned.
+	KubernetesClientQPS         float32                       `mapstructure:"kubernetes_client_qps"`
 	WakeServiceCallers          []string                      `mapstructure:"wake_service_callers"`
 	DispatcherServiceCallers    []string                      `mapstructure:"dispatcher_service_callers"`
 	DispatcherServiceDelegation *auth.ServiceDelegationConfig `mapstructure:"dispatcher_service_delegation"`
@@ -92,14 +93,8 @@ func loadConfig() (config, error) {
 }
 
 func (c *config) validate() error {
-	serviceCallers := map[string][]string{
-		"dispatcher_service_callers": c.DispatcherServiceCallers,
-		"wake_service_callers":       c.WakeServiceCallers,
-	}
-	for name, callers := range serviceCallers {
-		if err := auth.ValidateServiceCallers(callers); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
+	if err := auth.ValidateServiceCallers(c.DispatcherServiceCallers); err != nil {
+		return fmt.Errorf("dispatcher_service_callers: %w", err)
 	}
 	if d := c.DispatcherServiceDelegation; d != nil {
 		if err := d.Validate(); err != nil {
@@ -160,12 +155,6 @@ func (c *config) validate() error {
 	if err := c.PolicyService.Validate(peertls.SessionsURI); err != nil {
 		return err
 	}
-	if math.IsNaN(float64(c.KubernetesClientQPS)) || math.IsInf(float64(c.KubernetesClientQPS), 0) {
-		return errors.New("kubernetes_client_qps must be finite")
-	}
-	if c.KubernetesClientQPS < 0 && c.KubernetesClientQPS != -1 {
-		return errors.New("kubernetes_client_qps must be -1 or nonnegative")
-	}
 	for _, positive := range []struct {
 		name  string
 		value int
@@ -185,12 +174,6 @@ func (c *config) validate() error {
 	}
 	if c.MailboxNoticeMaxWaitSeconds <= 0 || c.MailboxNoticeMaxWaitSeconds > 3600 {
 		return errors.New("mailbox_notice_max_wait_seconds must be above 0 and at most 3600")
-	}
-	for _, service := range c.WakeServiceCallers {
-		// The Dispatcher's own identity attributes its mailbox notices in-process; it is never an RPC caller.
-		if service != peertls.SessionsURI && !slices.Contains(c.DispatcherServiceCallers, service) {
-			return fmt.Errorf("wake service caller %s is not a Dispatcher service caller", service)
-		}
 	}
 	if target := c.CentralSampler; target != nil {
 		if target.Target == "" {

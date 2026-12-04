@@ -37,8 +37,8 @@ go_test(
     embed = [":sandboxinventory"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/environments/lifecycle",
         "//agentplane/environments/testing/servicetest",
+        "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",

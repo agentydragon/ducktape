@@ -5,11 +5,12 @@ go_library(
     testonly = True,
     srcs = [
         "launcher.go",
-        "reader.go",
+        "sessions.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest",
     visibility = [
         "//agentplane/action_service/orchestration_v1:__pkg__",
+        "//agentplane/session_dispatcher/dispatcher:__pkg__",
         "//agentplane/session_dispatcher/internal/sandboxinventory:__pkg__",
     ],
     deps = [

@@ -17,23 +17,27 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Reader serves production inventory handlers over TLS to the exact Sessions service SVID, as deployment grants the
-// Session Dispatcher, resolving Identities through policy, the PolicyService of namespace.
-func Reader(t *testing.T, namespace string, objects client.WithWatch, policy *policyservicetesting.Fixture) environmentpb.EnvironmentServiceClient {
+// Sessions serves production EnvironmentService handlers over TLS to the exact Sessions service SVID with the roles
+// deployment grants the Session Dispatcher: service reader and wake executor. Identities resolve through policy, the
+// PolicyService of namespace; wakeServiceCallers are the services whose automatic wake Environments accepts.
+func Sessions(t *testing.T, namespace string, objects client.WithWatch, policy *policyservicetesting.Fixture, wakeServiceCallers []string) environmentpb.EnvironmentServiceClient {
 	t.Helper()
 	identities := policy.View()
-	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: objects, Identities: identities})
+	manager, err := resume.NewManager(lifecycle.Options{
+		Namespace: namespace, Objects: objects, Identities: identities, WakeServiceCallers: wakeServiceCallers,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	service, err := environmentservice.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
 		Claims:         sandboxclaims.Disabled(),
 		ServiceReaders: sets.New(peertls.SessionsURI),
+		WakeExecutors:  sets.New(peertls.SessionsURI),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(nil), []string{peertls.SessionsURI}, nil, nil, nil, nil)
+	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(nil), []string{peertls.SessionsURI}, nil, nil, nil, []string{peertls.SessionsURI})
 	if err != nil {
 		t.Fatal(err)
 	}
