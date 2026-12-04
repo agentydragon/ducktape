@@ -908,7 +908,7 @@ spec:
                   args:
                     - --v=5
                     - --leader-election=true
-                    - --feature-gates=VolumeGroupSnapshot=false
+                    - --feature-gates=CSIVolumeGroupSnapshot=false
               nodeSelector:
                 topology.kubernetes.io/zone: hil-ovh
               affinity:
