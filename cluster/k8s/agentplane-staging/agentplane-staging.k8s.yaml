@@ -10163,40 +10163,6 @@ data:
       webhook_concurrency: 8
 immutable: false
 ---
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: notifications
-  namespace: agentplane-staging
-rules:
-  - apiGroups:
-      - ""
-    resources:
-      - serviceaccounts
-    verbs:
-      - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: notifications
-  namespace: agentplane-staging
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: notifications
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: notifications
-    namespace: agentplane-staging
----
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -10225,8 +10191,6 @@ spec:
               protocol: TCP
           serverNames:
             - api.github.com
-    - toEntities:
-        - kube-apiserver
     - toEndpoints:
         - matchLabels:
             app.kubernetes.io/name: actions

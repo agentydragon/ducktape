@@ -76,7 +76,18 @@ def test_notifications_use_the_configured_backend_targets(staging_manifests: lis
         for rule in policy["egress"]
         for endpoint in rule.get("toEndpoints", [])
     }
-    assert dispatcher.name in egress_services
+    assert {actions.name, dispatcher.name, "policy-controller"} <= egress_services
+    deployment = find_resource(staging_manifests, "Deployment", notifications.NAME)
+    pod_labels = deployment["spec"]["template"]["metadata"]["labels"]
+    # Include staging policies with broader label selectors, such as telemetry egress.
+    assert not any(
+        not rule or {"kube-apiserver", "all", "cluster"}.intersection(rule.get("toEntities", []))
+        for doc in staging_manifests
+        if doc["kind"] == "CiliumNetworkPolicy"
+        and doc["metadata"]["namespace"] == staging.ENV.namespace
+        and doc["spec"]["endpointSelector"].get("matchLabels", {}).items() <= pod_labels.items()
+        for rule in doc["spec"].get("egress", [])
+    )
     proxy_ingress = one(
         rule
         for rule in policy["ingress"]
