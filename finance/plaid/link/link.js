@@ -182,31 +182,33 @@ async function refreshLinks() {
   const tbody = document.getElementById("links");
   tbody.innerHTML = "";
   if (links.length === 0) {
-    tbody.innerHTML = '<tr><td class="empty" colspan="4">No active Plaid links.</td></tr>';
+    tbody.innerHTML = '<tr role="row"><td role="cell" class="empty" colspan="4">No active Plaid links.</td></tr>';
     return;
   }
   for (const link of links) {
     const tr = document.createElement("tr");
+    tr.setAttribute("role", "row");
     tr.dataset.item = link.item_id;
     if (link.institution_id) tr.dataset.institution = link.institution_id;
     tr.innerHTML = `
-      <td>
+      <td role="cell">
         <div class="name">${escapeHtml(link.label || link.institution_name || link.item_id)}</div>
         <div class="muted">${escapeHtml(link.institution_name || "")}</div>
         <div class="meta muted">${escapeHtml(link.item_id)}</div>
         <div class="meta">Status: ${escapeHtml(link.status)}</div>
       </td>
-      <td>
+      <td role="cell">
         <div>Requested ${pills(link.products_requested)}</div>
         <div class="meta">${historySummary(link)}</div>
         <div class="meta muted">Authorized ${pills(link.products_authorized)}</div>
         <div class="meta muted">Billed ${pills(link.products_billed)}</div>
       </td>
-      <td>
+      <td role="cell">
+        <span class="cell-label muted" aria-hidden="true">Sync</span>
         <div>${link.sync_running ? "sync in progress…" : escapeHtml(link.last_synced_at || "not synced yet")}</div>
         <div class="meta muted">Secret: ${escapeHtml(link.access_token_secret)}</div>
       </td>
-      <td>
+      <td role="cell">
         <div class="actions">
           ${addProductsButton(link)}
           <button class="secondary" data-action="repair">Repair link</button>
@@ -286,7 +288,7 @@ async function refreshInventory() {
   const tbody = document.getElementById("account-inventory");
   tbody.innerHTML = "";
   if (items.length === 0) {
-    tbody.innerHTML = '<tr><td class="empty" colspan="5">No linked Items.</td></tr>';
+    tbody.innerHTML = '<tr role="row"><td role="cell" class="empty" colspan="5">No linked Items.</td></tr>';
     return;
   }
   for (const item of items) {
@@ -297,9 +299,10 @@ async function refreshInventory() {
       ? `Last successful sync: ${escapeHtml(displayTime(item.last_successful_sync_at))}`
       : "Last successful sync: none recorded";
     const header = document.createElement("tr");
+    header.setAttribute("role", "row");
     header.className = "inventory-item";
     header.innerHTML = `
-      <td colspan="5">
+      <td role="cell" colspan="5">
         <div class="name">${escapeHtml(item.label || item.institution_name || item.item_id)}</div>
         <div class="meta muted">${escapeHtml(item.institution_name || "Institution unknown")} · Item: ${escapeHtml(
           item.item_id
@@ -309,10 +312,11 @@ async function refreshInventory() {
     tbody.appendChild(header);
     if (item.accounts.length === 0) {
       const empty = document.createElement("tr");
+      empty.setAttribute("role", "row");
       const message = item.accounts_observed_at
         ? `Plaid returned no accounts in the last complete listing at ${displayTime(item.accounts_observed_at)}.`
         : "No account rows are recorded; membership is unknown until a complete listing succeeds.";
-      empty.innerHTML = `<td class="empty" colspan="5">${escapeHtml(message)}</td>`;
+      empty.innerHTML = `<td role="cell" class="empty" colspan="5">${escapeHtml(message)}</td>`;
       tbody.appendChild(empty);
       continue;
     }
@@ -326,23 +330,24 @@ async function refreshInventory() {
             ? "Membership not yet confirmed"
             : "Present in last complete listing";
       const row = document.createElement("tr");
+      row.setAttribute("role", "row");
       row.dataset.item = item.item_id;
       row.dataset.account = account.account_id;
       row.innerHTML = `
-        <td>
+        <td role="cell">
           <div class="name">${escapeHtml(account.name)}${account.mask ? ` ···${escapeHtml(account.mask)}` : ""}</div>
           ${account.official_name ? `<div class="meta muted">${escapeHtml(account.official_name)}</div>` : ""}
           <div class="meta muted">${escapeHtml(account.type)}${account.subtype ? ` / ${escapeHtml(account.subtype)}` : ""}</div>
           <div class="meta muted">Account: ${escapeHtml(account.account_id)}</div>
         </td>
-        <td>
+        <td role="cell">
           <div>${state}</div>
           <div class="meta muted">${escapeHtml(stateDetail)}</div>
           <div class="meta muted">Last seen: ${escapeHtml(displayTime(account.last_seen_at))}</div>
         </td>
-        <td>${accountBalanceSummary(account, membership)}</td>
-        <td>${accountHistorySummary(account)}</td>
-        <td>${
+        <td role="cell">${accountBalanceSummary(account, membership)}</td>
+        <td role="cell">${accountHistorySummary(account)}</td>
+        <td role="cell">${
           membership === "detached"
             ? '<button type="button" class="danger" data-action="delete-account-data">Delete local data</button>'
             : `<span class="muted">${membership === "current" ? "Available after detachment" : "Unavailable until membership is confirmed"}</span>`

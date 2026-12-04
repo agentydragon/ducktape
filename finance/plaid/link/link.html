@@ -37,39 +37,39 @@
         <div id="status" class="status" role="status"></div>
       </section>
       <section>
-        <h2>Active Links</h2>
+        <h2 id="links-heading">Active Links</h2>
         <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Institution</th>
-                <th>Access</th>
-                <th>Sync</th>
-                <th>Actions</th>
+          <table role="table" aria-labelledby="links-heading">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">Institution</th>
+                <th role="columnheader" scope="col">Access</th>
+                <th role="columnheader" scope="col">Sync</th>
+                <th role="columnheader" scope="col">Actions</th>
               </tr>
             </thead>
-            <tbody id="links"></tbody>
+            <tbody id="links" role="rowgroup"></tbody>
           </table>
         </div>
       </section>
       <section>
-        <h2>Account Inventory</h2>
+        <h2 id="inventory-heading">Account Inventory</h2>
         <div class="muted">
           Account membership reflects the last complete Plaid account listing. Balances are the latest stored Plaid
           snapshots, not live bank balances.
         </div>
         <div class="table-wrap">
-          <table class="inventory-table">
-            <thead>
-              <tr>
-                <th>Account</th>
-                <th>State and last seen</th>
-                <th>Latest balance</th>
-                <th>Transaction history</th>
-                <th>Local data</th>
+          <table role="table" aria-labelledby="inventory-heading">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">Account</th>
+                <th role="columnheader" scope="col">State and last seen</th>
+                <th role="columnheader" scope="col">Latest balance</th>
+                <th role="columnheader" scope="col">Transaction history</th>
+                <th role="columnheader" scope="col">Local data</th>
               </tr>
             </thead>
-            <tbody id="account-inventory"></tbody>
+            <tbody id="account-inventory" role="rowgroup"></tbody>
           </table>
         </div>
       </section>

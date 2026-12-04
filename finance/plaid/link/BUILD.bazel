@@ -98,6 +98,29 @@ py_test(
     ],
 )
 
+py_test(
+    name = "visual_test",
+    srcs = ["visual_test.py"],
+    data = [
+        "link.css",
+        "link.html",
+        "link.js",
+    ],
+    tags = ["visual"],
+    deps = [
+        "//:conftest",
+        "//devinfra/testing:output_writer",
+        "//testing/frontend_visual:capture",
+        "//testing/frontend_visual:context",
+        "//testing/frontend_visual:fixtures",
+        "//util:playwright",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)
+
 py_library(
     name = "webhooks",
     srcs = ["webhooks.py"],

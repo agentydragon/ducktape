@@ -61,6 +61,10 @@ button {
   background: Canvas;
   color: CanvasText;
 }
+input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+}
 button {
   cursor: pointer;
   background: #276ef1;
@@ -151,12 +155,15 @@ button:disabled {
 }
 table {
   width: 100%;
-  min-width: 980px;
   border-collapse: collapse;
   margin-top: 12px;
+  overflow-wrap: anywhere;
 }
-.inventory-table {
-  min-width: 1160px;
+.table-wrap button {
+  max-width: 100%;
+  min-height: 38px;
+  height: auto;
+  white-space: normal;
 }
 th,
 td {
@@ -205,9 +212,14 @@ th {
 }
 .actions {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) repeat(4, auto);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  align-items: center;
+}
+.actions [data-action="update"] {
+  grid-column: 1 / -1;
+}
+.cell-label {
+  display: none;
 }
 .empty {
   padding: 18px 8px;
@@ -220,9 +232,45 @@ th {
   .checks {
     grid-template-columns: 1fr;
   }
-  table {
-    min-width: 760px;
+}
+@media (max-width: 680px) {
+  .table-wrap table,
+  .table-wrap tbody {
+    display: block;
   }
+  .table-wrap thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .table-wrap tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 12px 8px;
+    border-bottom: 1px solid color-mix(in srgb, CanvasText 14%, Canvas);
+  }
+  .table-wrap tbody td {
+    padding: 0;
+    border: 0;
+  }
+  .table-wrap tbody td:first-child,
+  .table-wrap tbody td[colspan],
+  #links td:last-child {
+    grid-column: 1 / -1;
+  }
+  .inventory-item {
+    background: color-mix(in srgb, CanvasText 5%, Canvas);
+  }
+  .cell-label {
+    display: block;
+    margin-bottom: 3px;
+  }
+}
+@media (max-width: 340px) {
   .actions {
     grid-template-columns: 1fr;
   }
