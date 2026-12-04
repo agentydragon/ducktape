@@ -302,6 +302,13 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 				return err
 			}
 		}
+		// The sampler's own drain says nothing about the provider: grant the drained attempt's
+		// replacement so a rollout cannot spend the step's budget.
+		if failure.Class == ProviderAttemptDraining && attemptNo < math.MaxInt16 && budget <= attemptNo {
+			if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET provider_attempt_budget=$2 WHERE id=$1`, intentID, attemptNo+1); err != nil {
+				return err
+			}
+		}
 		abandonedSources, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, intentID, intent.Kind.progressKind(), eventpb.ExecutionProgress_PHASE_ABANDONED, abandoned)
 		if err != nil {
 			return err
