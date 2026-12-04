@@ -4,14 +4,14 @@ Gaps to close if a workflow needs them; none is committed.
 
 ## Identity grants in the Sandbox launch form
 
-Prefer showing grants directly below the Identity picker. A grant applies to the selected
-Identity and can affect other Sandboxes that use it.
+Today the form can grant selected policy sets to a newly created Identity. Selecting an existing
+Identity uses its current grants. After launch the Sandbox Policies tab can show, grant and revoke
+bindings. A change to a shared Identity affects every Sandbox that uses it.
 
-- For an existing Identity, should the form show its current grants read-only? In that design,
-  choosing a preset would leave those grants as they are, even if the preset suggests more.
-- Should the form also let the operator explicitly add grants? If so, should that control appear
-  only when creating an Identity, or also when selecting an existing one? The form should make
-  clear which grants the Identity already has and which the operator is proposing to add.
+- Should the launch form list an existing Identity's bindings read-only and keep preset suggestions
+  confined to new Identities, or offer an explicit way to add grants to an existing Identity?
+- Should the same grant control appear for new and existing Identities? Place it below the Identity
+  picker and distinguish existing bindings from proposed additions.
 
 ## Thread tool schemas generated from their implementations
 

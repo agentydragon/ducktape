@@ -3935,9 +3935,9 @@ UID). Not decided; the claim code stays and its `identity_claims` settings stay 
 database, and behind the same service, so that invariants spanning them can be checked in one
 transaction instead of straddling authorities. Seams seen so far:
 
-- [Delete one Session by ID](service_and_storage_boundaries.md#delete-one-session-by-id). Trace the writes
-  across Dispatcher (including its mailbox), Notifications subscriptions, History and the harness
-  or sampler. Compare how many owners must coordinate and what a partial deletion leaves behind.
+- Session deletion vs provider subscriptions: the Dispatcher owns the inbox and Notification Service
+  owns subscriptions. Decide how explicit Session deletion retires those subscriptions
+  (`SESSION_AND_INBOX_LIFETIME`).
 - Teardown order across Identity, Sandbox and Session, and the delete rule's reference check, which
   spans Kubernetes and the Dispatcher non-transactionally (`IDENTITY_OWNERSHIP_DESIGN`).
 - Sandbox-owned launcher grants and Session-owned inbox, History and receipts: decide how deletion

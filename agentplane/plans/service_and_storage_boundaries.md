@@ -10,21 +10,23 @@ requirements to judge a proposed split or consolidation. Extend them as further 
 The [21-entry checklist](#service-and-database-review-checklist) marks the coverage of each boundary
 in this document. The following parts still need a data or process decision.
 
-- **Notifications, History and the central sampler.** Notifications and History have switched their authentication readers in staging. The retention and transaction boundaries for subscriptions, mailboxes, raw History, projections and sampler continuation still need a review together. [Delete one Session by ID](#delete-one-session-by-id)
+- **Notifications, History and the central sampler.** The Dispatcher owns Session mailboxes, notices and acknowledgements. Notifications owns provider subscriptions and checkpoints. The retention and transaction boundaries for subscriptions, mailboxes, raw History, projections and sampler continuation still need a review together. [Delete one Session by ID](#delete-one-session-by-id)
 - **Runtime, executors and relays.** Review which workspace and harness state survives losing its Environment, where Pod and VM process isolation belongs, and which relay duties must stay beside a workload. [Environment execution, networking and provisioning](#environment-execution-networking-and-provisioning)
 - **Integration app, frontend, CLI and Electric.** Review ownership of app-only records, frontend hosting, CLI operation with the app absent and the lifetime of Electric's shape cache. The launch form already has a narrower [Identity grant UI question](../app/frontend/TODO.md#identity-grants-in-the-sandbox-launch-form).
 - **Deferred topics.** The Git index is parked. Authored conversations are a proposal. Revisit their ownership if either becomes an active feature. [UI, replication and optional components](#ui-replication-and-optional-components)
 
 ### Agreed work still pending
 
-| Area                      | Already in place                                                                                                                                             | Next work                                                                                                                                                                                                                                                                                      |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workload registrations    | All seven staging receivers use PolicyService. The Sandbox controller now writes through its API. Kubernetes still holds the authoritative registrations.    | Verify a fresh Sandbox binding and revocation in staging. Move Action-box and standing writers, verify issuer rollback and the PostgreSQL handoff, then remove obsolete clients, settings, CRs and the CRD. [Migration sequence](#where-does-workload-registration-end-and-provisioning-begin) |
-| Durable Environments      | Sessions address an Environment by UID. The Sandbox CR holds the durable record today.                                                                       | Agree on the records and their owner before migrating the durable record to an Agentplane database. [Environment model](#what-is-an-environment-across-backends)                                                                                                                               |
-| Inference                 | The egress binary can serve the inference listener.                                                                                                          | Route staging clients to it, verify an existing Session through cutover and rollback, then retire the standalone deployment. [Inference cutover](#should-llm-ingress-run-in-the-central-egress-proxy)                                                                                          |
-| Command execution         | Dispatcher checks the execution Identity UID at admission and again before delivering queued Session commands. Standalone shell Actions run in Action boxes. | Choose the API for running a standalone command in an Environment. Enforce its Identity binding when accepting the command and again before executing queued work. [Command authorization](#who-can-run-commands-in-an-environment)                                                            |
-| Kubernetes-free operation | An external MCP client completes a remote Action without an API server in the integration test.                                                              | Choose which other workflows a cluster-free installation must support and exercise their full paths. [Deployment examples and evidence](#which-capabilities-can-run-on-their-own)                                                                                                              |
-| Database migrations       | Services run versioned Goose migrations at startup.                                                                                                          | Squash the migrations after the cutovers settle. Verify fresh and already-deployed schemas. [Later database cleanup](#what-the-review-can-change)                                                                                                                                              |
+| Area                      | Already in place                                                                                                                                             | Next work                                                                                                                                                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workload authentication   | All seven staging receivers use PolicyService.                                                                                                               | Finish removing obsolete Kubernetes clients, settings and access from History and standalone inference. [Reader inventory](#staging-readers)                                                                                                 |
+| Registration writers      | Staging Sandboxes write through the API. The Actions grant is deployed and the Crossplane standing-workload adapter exists.                                  | Verify fresh Sandbox binding and revocation in staging. Prove Action-box rollback before its writer switch. Transfer the four standing registrations. [Writer gates](#writers-before-the-database-handoff)                                   |
+| Registration storage      | Kubernetes still owns live registrations. Import, renewal and issuer failover passed in disposable k3s.                                                      | Replace launcher admission's native proof, fence old writers and issuers, and verify the PostgreSQL handoff in staging before removing native CRs, the CRD and obsolete access. [Handoff and retirement](#postgresql-handoff-and-retirement) |
+| Durable Environments      | Sessions address an Environment by UID. The Sandbox CR holds the durable record today.                                                                       | Agree on the records and their owner before migrating the durable record to an Agentplane database. [Environment model](#what-is-an-environment-across-backends)                                                                             |
+| Inference                 | The combined binary is on `devel`. Staging serves standalone inference.                                                                                      | Land the opt-in endpoint, verify the hosted and sampler paths through staging cutover and rollback, then retire the standalone deployment. [Inference cutover](#should-llm-ingress-run-in-the-central-egress-proxy)                          |
+| Command execution         | Dispatcher checks the execution Identity UID at admission and again before delivering queued Session commands. Standalone shell Actions run in Action boxes. | Choose the API for running a standalone command in an Environment. Enforce its Identity binding when accepting the command and again before executing queued work. [Command authorization](#who-can-run-commands-in-an-environment)          |
+| Kubernetes-free operation | An external MCP client completes a remote Action without an API server in the integration test.                                                              | Choose which other workflows a cluster-free installation must support and exercise their full paths. [Deployment examples and evidence](#which-capabilities-can-run-on-their-own)                                                            |
+| Database migrations       | Services run versioned Goose migrations at startup.                                                                                                          | Squash the migrations after the cutovers settle. Verify fresh and already-deployed schemas. [Later database cleanup](#what-the-review-can-change)                                                                                            |
 
 For completed work, see the [Identity and policy migrations](#boundaries-discussed-so-far), [Kubernetes account and grant migration](#who-owns-requests-for-kubernetes-accounts-and-access) and [egress credential migration](#where-does-an-egress-credential-get-its-value). Git-provisioned Identities already follow Crossplane → PolicyService → PostgreSQL. Identity deletion still checks native workload registrations until their handoff.
 
@@ -91,6 +93,10 @@ When a service loses its last Kubernetes operation, remove its client, kubeconfi
 API server network access and token mount. Verify its normal startup and an authenticated
 request with no API server or kubeconfig. A Kubernetes backend that still provisions a Pod or
 a Certificate needs a client for that work.
+
+Warn before a rollout if a running Session could lose work or need someone to resume it. Include
+what triggers the disruption and how to recover. Routine reconnections or retries that complete
+on their own belong in rollout notes when relevant.
 
 **Later database cleanup.** Once the cutovers have settled, squash the accumulated Goose
 migrations in a separate change. Verify both a fresh database and startup against the schema
@@ -229,7 +235,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **MCP edge — `mcp_edge`.** _Discussed._ External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
 - [ ] **Egress proxy — `egress`.** _Decision recorded._ Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Agentplane owns the [credential definitions](#where-does-an-egress-credential-get-its-value). The proxy writes and [serves its decision history](#what-happens-if-the-proxy-cannot-record-a-decision). [Proxy placement](#where-should-the-proxy-run)
 - [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** _Discussed._ Session identity and placement, commands, delivery leases, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
-- [ ] **Notifications — `notifications`.** _Inventoried._ Subscriptions, source receipts, progress and delivery work. Where should subscription lifetime meet the Dispatcher-owned mailbox? Should source ingestion run independently of message delivery?
+- [ ] **Notifications — `notifications`.** _Inventoried._ Provider subscriptions, source receipts and checkpoints. Events are appended to Dispatcher, which owns the mailbox and schedules notices. What should happen to subscriptions on Session deletion?
 - [ ] **History Service — `sandbox_service`.** _Discussed._ Retained events, settlements and derived Thread views. Which data needs durable retention, which can be rebuilt, and when should a deployment need History at all?
 - [ ] **Central sampler — `central_sampler`.** _Discussed._ Provider continuation, commands, leases and journal outbox. Which state must survive to resume sampling, and what belongs to the Session as a whole? Preserve the option to run native harnesses without the sampler.
 - [ ] **Integration app — `app`.** _Inventoried._ Thread titles and archive flags, operator browser sessions and UI acknowledgements. Launch presets come from app configuration. Which data is specific to the UI? If a backend needs a record, who should own it when the app is absent?
@@ -260,44 +266,27 @@ retention and operating costs. Record which deployments need each dependency whe
 
 ## Boundaries discussed so far
 
-[PolicySets and PolicyBindings moved to PostgreSQL in #21170](https://github.com/agentydragon/ducktape/pull/21170).
-Crossplane recreates Git-authored declarations through ordinary PolicyService CRUD; Kubernetes
-holds the managed resources and their reconciliation status. Existing PostgreSQL Identity records
-retained their UIDs. [#21211](https://github.com/agentydragon/ducktape/pull/21211) removed the native
-Identity CRD from GitOps, and [#21213](https://github.com/agentydragon/ducktape/pull/21213) retired
-native policy backends from the tests.
+Git-provisioned Identities, PolicySets and PolicyBindings go from Crossplane managed resources
+through PolicyService to PostgreSQL. PolicyService owns the records and preserves Identity UIDs.
+The native Identity CRD, implementation and storage selector have been retired. The Crossplane
+Identity CRD remains the Git declaration and reports reconciliation status.
+[Policy records](https://github.com/agentydragon/ducktape/pull/21170) · [Native Identity retirement](https://github.com/agentydragon/ducktape/pull/21783) · [Selector removal](https://github.com/agentydragon/ducktape/pull/21848)
 
 ### Who owns requests for Kubernetes accounts and access?
 
-[The account and grant migration](https://github.com/agentydragon/ducktape/pull/21212) moved
-`ManagedServiceAccount`, `ServiceAccountGrant` and `KubernetesRoleSet` intent to PostgreSQL.
-Crossplane writes the Git declarations through PolicyService; staging retired the three native
-CRDs after verifying the replacement grants. The records describe an account Agentplane should manage, the
-roles to grant it and where those roles apply. For example, granting an agent log access in one
-namespace asks Agentplane to maintain a ServiceAccount and a RoleBinding in the target cluster.
-Kubernetes owns those native objects and enforces the resulting access.
+PolicyService stores `ManagedServiceAccount`, `ServiceAccountGrant` and `KubernetesRoleSet`
+intent in PostgreSQL. Crossplane reconciles Git declarations through that API. Staging retired
+the three native Agentplane CRDs after verifying the replacement grants. A grant for log access
+in one namespace still results in a ServiceAccount and a RoleBinding in the target cluster.
+That cluster enforces the access. [Account and grant migration](https://github.com/agentydragon/ducktape/pull/21212)
 
-The same distinction would apply if Agentplane provisioned an account and group membership in
-a directory service: Agentplane would store the request and call the directory's API to fulfill
-it. This does not require choosing a common schema for different systems. Crossplane managed resources
-will create the Git-authored accounts, role sets and grants through the same Agentplane API as
-other callers. Start with fresh PostgreSQL records: the cutover can discard legacy CRs and
-their UIDs. Grants that existed only as ad hoc CRs disappear; remove any derived access that
-no surviving grant authorizes.
-
-Cut over all three kinds together: stop legacy writes before switching readers and writers to
-PostgreSQL, including during a rolling deployment. Once switched, Agentplane has no Kubernetes
-fallback for those records. The rollout is complete when the Crossplane declarations have
-reconciled, the target accounts still have the intended access, and live discovery no longer
-serves the three legacy CRDs. Removing the old definitions from Git alone cannot establish
-that last condition because the CRD Kustomization disables pruning.
-
-Recording or revoking a grant and changing a target cluster take separate commits. If the
-cluster is unreachable at expiry, Agentplane can record that the grant expired while the
-RoleBinding still allows access. The worker needs to retry removing it and distinguish pending
-cleanup from confirmed removal. Keeping the worker with PolicyService saves a deployment;
-separating it would let the API run without Kubernetes RBAC or during a worker rollout. The
-storage direction leaves that process decision open.
+Expiry and target cleanup take separate commits. The worker records expiry in PostgreSQL and
+withdraws the generated policy and credential even if the target cluster is unreachable. It
+retries native cleanup and removes the ServiceAccount and RBAC once the cluster recovers. The
+integration test exercises this sequence against a Kubernetes API server. The process decision
+remains open. Keeping the worker with PolicyService saves a deployment. Separating it would let
+the API run without the worker's cluster credentials.
+[Expiry and recovery test](../policy_controller/internal/controller/kubernetes_intents_integration_test.go)
 
 ### What is an Environment across backends?
 
@@ -625,7 +614,8 @@ until one recovers. Revisit that tradeoff if a concrete use case requires indepe
 
 ## Where should the proxy run?
 
-**Open.** An optional listener in the Identity and policy process would save a deployment and
+Staging runs Egress separately from PolicyService. Admission history belongs to the proxy.
+**Open process question.** An optional listener in the policy process would save a deployment and
 service identity. A separate proxy process could read grants and write decision logs while only
 the control plane can change grants. Both could ship in the same binary. Either layout must
 support Actions over MCP with the proxy disabled.
@@ -651,12 +641,13 @@ charge of provider routing and budgets. Keep ModelConfig and the Codex catalog b
 inference handler for now. Both can answer from local configuration during a LiteLLM outage.
 [LLM ingress](../llm_ingress/README.md) · [ModelConfig](../llm_ingress/v1/model_config.proto)
 
-**Landed on `devel`.** The egress binary can now serve egress alone, inference alone, or both
-listeners in one process. The first PR changed the binary and its tests. Routing existing
-Sessions to that process is a later rollout step. In combined mode, startup still runs the
-egress history migrations before opening either listener. The database outage check below
-therefore starts with an already-serving replica.
-[Serving capability PR](https://github.com/agentydragon/ducktape/pull/21793) · [Opt-in endpoint PR](https://github.com/agentydragon/ducktape/pull/21805)
+The egress binary on `devel` serves egress alone, inference alone, or both listeners. Staging
+still routes clients to standalone `llm-ingress`. The opt-in endpoint PR adds a Service for the
+combined process. In disposable k3s, direct sampler inference streamed through an outage of egress
+admission history while a new CONNECT was refused. A pre-existing hosted Session completed a later
+turn after an egress restart. The process was already serving when the database went away. Combined
+startup still runs egress migrations before it opens the listeners.
+[Serving capability](https://github.com/agentydragon/ducktape/pull/21793) · [Opt-in endpoint and tests](https://github.com/agentydragon/ducktape/pull/21805)
 
 **Proposed grant.** Today any live workload Identity may use the ingress's LiteLLM key. Give
 Identities the right to use funded inference through the existing PolicySet and PolicyBinding
@@ -668,8 +659,8 @@ hosted or centrally sampled agents, so the first model call needs no separate ap
 the effective Identity on each model request. When the gateway observes revocation of the last
 applicable grant or reaches its expiry, refuse new calls and
 cancel active streams. The provider may already have billed for work when cancellation reaches it.
-Staging's `litellm-cheap-experiments` credential already illustrates a grant to a budgeted,
-model-limited key. Reuse policy storage and leave the rule's wire shape open.
+Staging's `litellm-cheap-experiments` credential grants access to a budgeted, model-limited
+upstream key on the egress path. The inference handler currently authorizes any live workload Identity. Reuse policy storage and leave the rule's wire shape open.
 [Staging grant](../../cluster/cdk8s/agentplane/egress.py) · [Revocation bound](#proxy-revocation-requirement)
 
 **What the inference route does.** A hosted harness currently reaches ingress through an opaque
@@ -690,22 +681,13 @@ directly on the inference Service. The combined process serves the two ports on 
 listeners. Change the backend for the inference Service after validating the new listener.
 [Service addresses](../../cluster/cdk8s/agentplane/llm_ingress.py) · [Forward proxy](../../cluster/cdk8s/agentplane/egress.py)
 
-In an isolated deployment, start a hosted Session before
-the switch and send it another turn afterward using its original address and TLS settings.
-Exercise the direct sampler path as well. During a normal central egress roll, the retiring
-replica may close existing CONNECT tunnels, including one carrying an inference stream.
-Verify that a pre-existing hosted Session can reconnect through a healthy replica on its
-original address and credentials and accept its next turn, both after cutover and after
-routing back. Drain the standalone ingress before retiring it.
-
-**Failure test for the merge.** Take down only the egress admission database with both features
-enabled. An external request must be refused before forwarding. A direct sampler call with
-healthy inference authorization should still stream a response. A hosted harness opening a
-fresh CONNECT takes the egress admission path today and would still be refused there. Exercise
-these through the deployed service addresses because two ports on a Pod still share its readiness.
-During a normal gateway roll, verify that an interrupted model stream leaves the Session able
-to accept its next input without duplicating a model call whose outcome is unknown.
-[Egress admission](#what-happens-if-the-proxy-cannot-record-a-decision) · [Session resilience](../docs/principles.md#components-roll-and-fail-independently)
+Route staging clients only after both authentication paths work on the new listener. Through
+cutover and rollback, check that an existing hosted Session reconnects at its original address
+with its original credential and accepts another input, and that a direct sampler call succeeds.
+A replica roll can close a CONNECT or interrupt a model stream. Preserve the outcome of an
+ambiguous provider request and avoid duplicate spend. Drain and retire the standalone deployment
+after verifying those paths. Alert the operator if Session recovery requires intervention.
+[Staging inference route](../../cluster/cdk8s/agentplane/llm_ingress.py) · [Session resilience](../docs/principles.md#components-roll-and-fail-independently)
 
 **Process boundary.** Today the inference process has narrow network access. Moving its handler
 into the proxy also gives that code access to the proxy's interception CA key and other upstream
@@ -795,12 +777,10 @@ another live UID on its allowed methods, subject to the receiver's checks. A pro
 identifies a record. By itself it does not prove to the receiver that the named caller
 authorized this request.
 
-**Open question for the central sampler.** Should the sampler obtain a client certificate
-for each execution Identity it acts for? Today it presents its own service certificate and
-asserts the Session's recorded Identity. With a certificate for Identity X, what would entitle
-the sampler to obtain or renew it, and which operations could it perform while holding the
-key? How would a receiver distinguish the sampler from another caller acting as X and attribute
-the call to the correct Session when two Sessions share X?
+**Sampler delegation.** The implemented contract uses the sampler's service SVID and a typed
+assertion of the Session's recorded Identity. The sampler holds no key for that Identity. A
+future change to per-Identity client certificates would need a separate authority decision. That decision would need to cover issuance, renewal, scope and attribution when two Sessions
+share an Identity.
 
 Related powers matter when reviewing this list. Runtime and the sidecar can use the workload
 certificate for their bound Identity. The Sandbox Controller and Actions request workload
@@ -902,243 +882,75 @@ policy _change_ says nothing about freshness: unchanged grants can remain valid 
 
 ## Where does workload registration end and provisioning begin?
 
-**Decision.** PolicyService will own `WorkloadCredential` registrations in its existing
-PostgreSQL database. Egress, Actions, History and Notifications already depend on
-PolicyService for Identities. Each receiver will continue to verify the caller's certificate over mTLS.
-PolicyService will answer whether the credential in that certificate is currently accepted,
-which Identity it represents and which Sandbox or runtime binding it proves. A verifier needs
-read access. Binding a credential to an Identity grants authority to act as that Identity and
-needs a separately authorized writer. The Kubernetes issuer can continue to request certificates
-from cert-manager and deliver keys through Secrets.
-[Workload authentication](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)
+**Decision.** PolicyService will own workload registrations in PostgreSQL. Today it resolves
+registrations from native Kubernetes `WorkloadCredential` objects in staging. All seven receivers
+verify the peer certificate over mTLS and ask PolicyService which Identity and workload binding it
+proves. Only a separately authorized writer may create or change that binding. Certificate issuance,
+renewal and key delivery on Kubernetes remain with the provisioner and cert-manager. An external
+MCP-only installation can omit workload registration and issuance.
+[Verifier contract](../docs/workload_authentication.md#policyservice-lookup) · [Cutover runbook](../docs/workload_registration_cutover.md)
 
-Egress, inference, Actions, History, Notifications, Session Dispatcher and EnvironmentService
-use `ResolveWorkloadCredential` in staging. Notifications, the Session Dispatcher, Actions and
-EnvironmentService have removed their direct Kubernetes authentication readers.
-[Dispatcher cleanup](https://github.com/agentydragon/ducktape/pull/21906) ·
-[Actions cleanup](https://github.com/agentydragon/ducktape/pull/21912) ·
-[EnvironmentService cleanup](https://github.com/agentydragon/ducktape/pull/21910)
+### Staging readers
 
-All three staging Egress replicas now run with the direct reader removed. An existing Sandbox
-read its Rules as the original Identity, made a credentialed GitHub request and authenticated
-to Kubernetes as its granted ServiceAccount. The Dispatcher admitted one new command to an
-existing hosted Session. After all three replicas rolled to settings without the reader selector,
-a fresh Rules call returned the same Identity and an existing Session completed a turn with its
-earlier History intact. All three serving replicas now run the decoder that rejects the old
-key. Flux removed the direct registration grants. Kubernetes now denies the Egress
-ServiceAccount `get workloadcredentials` in `agentplane-staging`, `haku-ci` and
-`haku-sandbox`. A fresh Rules call returned the original Identity, and the same Session
-completed a turn started after pruning. Its earlier History was still readable. Egress
-can still look up ServiceAccounts and watch credential Secrets.
-[Egress reader removal](https://github.com/agentydragon/ducktape/pull/21929) ·
-[Settings rollout](https://github.com/agentydragon/ducktape/pull/21949) ·
-[Decoder cleanup](https://github.com/agentydragon/ducktape/pull/21958) ·
-[Registration RBAC cleanup](https://github.com/agentydragon/ducktape/pull/21959)
+Egress can resolve credentials in `agentplane-staging`, `haku-sandbox` and
+`haku-ci`. Actions can resolve the first two. The other five receivers can resolve only
+`agentplane-staging`. The namespace in an existing credential URI must survive import. Whether
+future non-Kubernetes registrations need a grouping remains open.
+[Scoped lookup](https://github.com/agentydragon/ducktape/pull/21846)
 
-After both inference replicas switched to PolicyService, the same Sandbox fetched the
-model catalog at the existing hostname and an existing hosted Session completed its next turn. After both History
-replicas switched, an existing hosted Session accepted a fresh input. History returned its reply
-and the matching completed turn. After both Notifications replicas switched, the same Sandbox
-opened a fresh connection and retrieved an existing subscription by ID. A stream on a departing
-inference pod can still be cut off at its shutdown deadline. PolicyService still reads registrations
-from Kubernetes.
-[Staging egress switch](https://github.com/agentydragon/ducktape/pull/21844) · [Staging inference switch](https://github.com/agentydragon/ducktape/pull/21850) ·
-[Staging History switch](https://github.com/agentydragon/ducktape/pull/21857) ·
-[Staging Notifications switch](https://github.com/agentydragon/ducktape/pull/21872) ·
-[Egress and inference readers](https://github.com/agentydragon/ducktape/pull/21827) · [Platform readers](https://github.com/agentydragon/ducktape/pull/21831)
+| Receiver                                | Kubernetes dependencies after the reader switch                                                                                                                                                                                                                                                                                                  |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Egress                                  | The direct reader, selector and registration GET grant are gone in all three namespaces. Upstream credential Secrets and ServiceAccount lookups still require Kubernetes. [Staging verification](https://github.com/agentydragon/ducktape/pull/21959)                                                                                            |
+| Notifications                           | Both replicas serve without a Kubernetes client, API token, reader selector, Role or API-server egress. An existing Sandbox retrieved its original subscription. [Runtime cleanup](https://github.com/agentydragon/ducktape/pull/21886) · [Settings cleanup](https://github.com/agentydragon/ducktape/pull/21904)                                |
+| Session Dispatcher                      | The direct reader, selector and registration GET grant are gone. Waking a Sandbox and looking up its ServiceAccount still use Kubernetes. [Role cleanup](https://github.com/agentydragon/ducktape/pull/21901) · [Settings cleanup](https://github.com/agentydragon/ducktape/pull/21921)                                                          |
+| EnvironmentService / Sandbox Controller | The direct authentication reader and selector are gone. The controller provisions Kubernetes compute and retains direct registration permissions for writer rollback. [Reader cleanup](https://github.com/agentydragon/ducktape/pull/21955) · [Writer rollout](https://github.com/agentydragon/ducktape/pull/21922)                              |
+| Actions                                 | The direct authentication reader, selector and remote registration GET grant are gone. Action-box lifecycle operations still need registration CRUD in `agentplane-staging`. [Reader cleanup](https://github.com/agentydragon/ducktape/pull/21938) · [Registration RBAC](https://github.com/agentydragon/ducktape/pull/21895)                    |
+| History                                 | Staging has removed registration GET. The server still initializes a Kubernetes client. Roll out the client removal, then retire its selector, token and unused access. [Role cleanup](https://github.com/agentydragon/ducktape/pull/21864) · [Client removal](https://github.com/agentydragon/ducktape/pull/21950)                              |
+| Standalone inference                    | Both replicas run without a Kubernetes client. An existing Session completed its next turn. Finish removing the settings selector and decoder, then retire unused token, RBAC and API-server access. [Client rollout](https://github.com/agentydragon/ducktape/pull/21936) · [Chart change](https://github.com/agentydragon/ducktape/pull/21994) |
 
-**Reader authorization.** Preserve each receiver's existing read scope. PolicyService now supports
-checking the namespace in a workload URI against a grant for the authenticated service SVID
-before reading the registration. Staging egress can read `agentplane-staging`, `haku-sandbox`
-and `haku-ci`. Actions can read the first two. Standalone inference, History, Notifications,
-Sessions and Environments can read only `agentplane-staging`.
-[Scoped lookup implementation](https://github.com/agentydragon/ducktape/pull/21846)
+### Writers before the database handoff
 
-Both staging PolicyService replicas grant scoped lookups to all seven receivers. Session
-Dispatcher presents `spiffe://agentplane/sessions` and EnvironmentService presents
-`spiffe://agentplane/sandbox-controller`. Both grants cover only `agentplane-staging`.
-The Dispatcher reader migration is complete in staging. Both serving replicas run a binary
-that has removed the direct reader and its configuration field. The rendered settings omit
-the selector. A Sandbox submitted one marked input to its existing Session through that deployment.
-History recorded one admission, the expected reply and the completed turn. Earlier History
-events retained their contents. Kubernetes denies direct registration reads to the Dispatcher
-ServiceAccount and still allows Sandbox patch and ServiceAccount get. Returning to a direct
-reader would require restoring registration GET and deploying a binary that supports it.
-[Dispatcher and Environments grants](https://github.com/agentydragon/ducktape/pull/21896) ·
-[Staging Dispatcher switch](https://github.com/agentydragon/ducktape/pull/21899) ·
-[Dispatcher Role cleanup and rollback test](https://github.com/agentydragon/ducktape/pull/21901) ·
-[Dispatcher configuration removal](https://github.com/agentydragon/ducktape/pull/21921)
+Kubernetes remains authoritative while each writer
+moves behind the PolicyService API.
 
-After both EnvironmentService replicas switched, an existing workload opened fresh List and Get
-calls. They returned the same Sandbox and Identity, and Get returned the same running Pod UID.
-The Dispatcher admitted one new input for its hosted Session. History recorded the expected
-reply and the matching completed turn, with the same first event and Session incarnation.
-After the direct reader was removed, both serving replicas ran the new image and one of them
-held the controller lease. An existing Sandbox again listed its Environment and retrieved it
-by its original UID. The response reported the same Identity and a connected, Ready Environment.
-An existing hosted Session then started and completed a turn. History retained its earlier
-events, Sandbox UID and execution Identity UID.
-Both staging replicas now serve with the reader selector absent and the decoder that rejects
-the old key. One holds the Sandbox controller lease. Authenticated List and Get returned the
-original Environment and Pod, and a hosted Session completed a turn with its earlier History
-intact. The independent Sandbox writer setting controls registration writes. EnvironmentService
-still uses Kubernetes to provision Sandboxes.
-[Staging EnvironmentService switch and rollback test](https://github.com/agentydragon/ducktape/pull/21903) ·
-[Reader setting removal](https://github.com/agentydragon/ducktape/pull/21946) ·
-[Decoder cleanup](https://github.com/agentydragon/ducktape/pull/21955)
+- **Sandboxes.** Both EnvironmentService replicas use the API writer, including the elected
+  controller. An existing Session continued on its original Pod. Creation, exact Pod binding,
+  revocation and writer rollback passed in disposable k3s. Before retiring direct writer RBAC,
+  exercise a fresh managed Sandbox in staging. Verify that `GetEnvironmentIdentityRecord` returns
+  the bound Identity and clears it after revocation. [Writer switch and lifecycle test](https://github.com/agentydragon/ducktape/pull/21922)
+- **Action boxes.** Both serving Actions replicas have the compatible binary, and both PolicyService
+  replicas have the writer grant. Staging still uses the direct writer. The PostgreSQL-backed test
+  revoked a live box's credential and verified that Egress rejected it while its requester could
+  still authenticate. Before switching staging, verify disposal after rolling back to the native
+  writer when a box created through the API carries only its registration UID annotation. Keep
+  Kubernetes Pod management and exact-incarnation disposal through the switch.
+  [Lifecycle implementation](https://github.com/agentydragon/ducktape/pull/21966) · [Live revocation test](https://github.com/agentydragon/ducktape/pull/21989) · [Staging grant](https://github.com/agentydragon/ducktape/pull/21983)
+- **Standing workloads.** The Crossplane `StandingWorkloadRegistration` adapter and scoped API
+  writer exist. Staging still renders four native registrations. Grant the adapter its scope and
+  transfer those registrations with their current IDs and name-following Identity semantics.
+  Verify that stale Flux reconciliation cannot prune a live registration or its Certificate.
+  [Crossplane adapter](https://github.com/agentydragon/ducktape/pull/21815) · [Writer inventory](../docs/workload_registration_cutover.md#writer-inventory)
 
-History presents `spiffe://agentplane/history-ingress` and Notifications
-presents `spiffe://agentplane/notifications`. Each can resolve registrations only in
-`agentplane-staging`. [History reader grant](https://github.com/agentydragon/ducktape/pull/21858) ·
-[Notifications reader grant](https://github.com/agentydragon/ducktape/pull/21868)
+### PostgreSQL handoff and retirement
 
-The Actions grant covers `agentplane-staging` and `haku-sandbox`. Both staging Actions
-replicas now serve with the reader selector omitted from their settings. An existing Sandbox
-submitted a read-only `sessions/get` request. Actions approved it under the Sandbox Identity's
-policy and returned the existing Session and its History. Looking up the original request by
-idempotency key returned the same successful result. The Session then completed one new turn
-under the same Identity and Session incarnation. History retained its first event and recorded
-one admission for the new command.
-Kubernetes now denies the Actions account direct registration GET in `haku-sandbox`.
-Box lifecycle operations retain get, create, update and delete in `agentplane-staging`.
-The obsolete decoder field and chart branch have been removed from source.
-A rollback to a direct reader needs its earlier binary and the remote GET grant.
-[Actions reader grant](https://github.com/agentydragon/ducktape/pull/21884) ·
-[Staging Actions switch](https://github.com/agentydragon/ducktape/pull/21891) ·
-[Actions RBAC cleanup](https://github.com/agentydragon/ducktape/pull/21895) ·
-[Actions settings rollout](https://github.com/agentydragon/ducktape/pull/21919) ·
-[Decoder and chart cleanup](https://github.com/agentydragon/ducktape/pull/21938)
+Disposable k3s has exercised import with an existing
+Session and its original credential, Certificate ownership transfer and renewal, issuer drain,
+leader replacement, and recovery after signing but before Secret publication. The same Session
+completed another turn with its earlier History. Those tests establish the behavior of the
+handoff code. The following work remains for staging.
+[Handoff](https://github.com/agentydragon/ducktape/pull/21840) · [Leader replacement](https://github.com/agentydragon/ducktape/pull/21878) · [Interrupted issuance](https://github.com/agentydragon/ducktape/pull/21897) · [Issuer drain](https://github.com/agentydragon/ducktape/pull/21905)
 
-Both standalone inference replicas now serve the image that removed the Kubernetes client.
-An existing hosted Session completed a turn through the same authenticated inference endpoint
-and retained its earlier History. Removing the reader selector from standalone inference
-settings and then from its decoder remains pending.
-[Standalone inference cleanup](https://github.com/agentydragon/ducktape/pull/21936)
-
-The staging Roles for standalone inference and History now grant only Sandbox and ServiceAccount
-reads. To roll either service back to direct registration lookup, first restore its Kubernetes
-`get` permission on `WorkloadCredential` and verify the grant. The isolated rollout test
-completed fresh turns under the same credential after removing each grant. It also restored
-History's grant, switched History back to direct reads and retrieved another completed turn.
-In staging, the same hosted Session completed a fresh turn after Flux removed History's grant.
-History returned the reply and completion without a pod restart.
-Staging Notifications has also retired its direct Role and RoleBinding. Kubernetes denied
-both `get workloadcredentials` and `get serviceaccounts` for the Notifications account after
-Flux pruned them. The live network policy dropped its API server egress rule. Both serving
-Notifications Pods now run the binary with the Kubernetes reader removed and have no
-Kubernetes API token mounted. After both became Ready, an existing Sandbox read a retained
-subscription and an existing Session received a fresh GitHub event through its subscription.
-Staging has since dropped the reader selector from the settings manifest. Both new replicas
-were Ready and serving when a Sandbox retrieved its pre-existing subscription for the same
-Session. The chart option is gone, the rendered settings omit the selector and both staging
-replicas now serve the image that removed the decoder field. An authenticated Sandbox retrieved its
-original subscription, with the same Session, source and idempotency key, while those replicas
-were the only serving endpoints.
-Restoring a direct reader would require its earlier binary, token mount, RBAC and API server egress.
-[Staging reader grants](https://github.com/agentydragon/ducktape/pull/21849) ·
-[Inference Role and rollout test](https://github.com/agentydragon/ducktape/pull/21851) ·
-[History Role and rollback test](https://github.com/agentydragon/ducktape/pull/21864) ·
-[Notifications RBAC, egress and rollback test](https://github.com/agentydragon/ducktape/pull/21876) ·
-[Notifications reader and token removal](https://github.com/agentydragon/ducktape/pull/21886) ·
-[Notifications settings manifest cleanup](https://github.com/agentydragon/ducktape/pull/21900) ·
-[Notifications decoder and chart cleanup](https://github.com/agentydragon/ducktape/pull/21904) ·
-[Flat reader grant retirement](https://github.com/agentydragon/ducktape/pull/21854)
-
-Here, namespace means the location of a Kubernetes `WorkloadCredential`. It is part of the
-SPIFFE URI on issued certificates and of the live registration name in the prepared PostgreSQL
-schema. Existing certificates must keep resolving across the handoff. Whether Agentplane needs
-a grouping for future registrations remains open. This migration requires no namespace object
-for Identities, Sessions or Environments.
-
-Serving cached registrations through an outage would need an explicit freshness bound shared
-by the verifiers. An installation serving external agents only through MCP should be able to
-omit workload registrations and issuance. The MCP edge still authenticates Connections, and
-backend services still use their service credentials.
-
-**Sandbox writer in staging.** Both serving Environments replicas loaded the PolicyService
-writer setting. One of the new replicas held the Sandbox reconciliation lease. An existing
-Session completed another turn on its original Pod. Isolated k3s verified creation, Pod binding,
-revocation while the owner still existed, and rollback. The equivalent lifecycle on a **fresh
-managed Sandbox in staging** still needs verification before removing the controller's direct
-write permissions. Action boxes and standing workloads have separate writers.
-[Sandbox writer grant](https://github.com/agentydragon/ducktape/pull/21913) · [Writer switch and lifecycle test](https://github.com/agentydragon/ducktape/pull/21922)
-
-**Action-box writer.** In disposable k3s, Actions bound a box Pod to its PostgreSQL
-registration, the box authenticated to Egress, and disposal revoked the same registration.
-The Pod carries the registration UID in an annotation because Kubernetes garbage-collects
-Pods whose owner reference names a missing registration CR. Both staging Actions replicas now
-serve that image and still use the native writer. Both serving PolicyService replicas
-have loaded the Actions writer grant for `agentplane-staging`. The PostgreSQL-backed
-test kept the box running during revocation and verified that Egress rejected its
-credential. One rollback case still needs a test with Kubernetes-backed registrations.
-If a box created through PolicyService has only the
-UID annotation, the native writer skips that annotation during disposal. Check that the
-rolled-back writer revokes the original registration when it deletes the box.
-[Action-box registration and lifecycle test](https://github.com/agentydragon/ducktape/pull/21966) ·
-[Live-box revocation test](https://github.com/agentydragon/ducktape/pull/21989) ·
-[Staging writer grant](https://github.com/agentydragon/ducktape/pull/21983)
-
-**Migration sequence**
-
-1. Release the compatible binaries and grant the receiver's service identity lookup access on every
-   PolicyService replica. Enable one receiver at a time while Kubernetes remains authoritative.
-   Check a running Sandbox's next call and verify that old and new readers refuse a revoked or
-   replaced credential. Remove direct credential-read RBAC only after every replica uses the RPC
-   and provisioning or reconciliation no longer needs that permission.
-2. Move registration writes behind the API, including Sandbox, Action-box and standing workload
-   registrations. Cut over to PostgreSQL with one authoritative writer path and preserve live
-   credential IDs, accepted bindings, owner provenance and each subject's UID-pinning behavior.
-   An existing Session should be able to make its next call with its original certificate.
-   Retire the native CRD after checking issuance, rotation and revocation against the new store.
-
-In isolated k3s, the same Pod and Session completed a turn after import with their original
-credential. A follow-up test transferred the Certificate to the PostgreSQL-backed provisioner,
-deleted the native registration, and renewed the leaf in place with stable Certificate and
-Secret UIDs. The Pod opened a fresh authenticated CONNECT, the Session completed its next turn,
-and History retained its earlier events.
-[Handoff test](https://github.com/agentydragon/ducktape/pull/21840) · [Certificate transfer and renewal run](https://app.buildbuddy.io/invocation/68f101e3-1853-431a-ac6d-4eb09bb941b4)
-
-The fixture now runs the PostgreSQL provisioner on the elected Policy Controller leader.
-After issuance, the test rolled the controller and observed a different Ready Pod acquire the
-same Lease. The new leader issued a credential for a fresh Sandbox. The original Session
-authenticated with its existing credential, completed another turn and retained its History.
-The fixture also replaced the leader after cert-manager signed a request and before it
-published the TLS Secret. Issuance completed for the original registration and credential ID.
-The handoff test now starts with the normal Policy Controller image and its Kubernetes issuer.
-Import waits until its Pods have exited and a Ready replacement holds the same leader Lease.
-The existing Session completed another turn with its original certificate on both sides of
-import. Before the staging cutover, the Kubernetes API must also refuse Certificate and Secret
-writes from an old issuer that returns after a partition or rollback. Production ownership
-transfer and cleanup still need verification.
-[Old issuer drain before import](https://github.com/agentydragon/ducktape/pull/21905) ·
-[Interrupted issuance test](https://github.com/agentydragon/ducktape/pull/21897) ·
-[Leader failover PR](https://github.com/agentydragon/ducktape/pull/21878) · [Handoff and Pod test suites](https://app.buildbuddy.io/invocation/c64c1165-2309-470f-b802-9b3fd5ee2e6e)
-
-**Issuer rollback.** The staging Policy Controller Pods use projected ServiceAccount tokens.
-Kubernetes checks the token's bound Pod UID. Once all API servers observe the old Pods' deletion
-and their authentication caches converge, those tokens can no longer authorize new writes.
-Before import, account for Certificate and Secret operations the API already accepted. A fresh
-Pod running an old image gets a new token. One option for a GitOps-managed cutover is to pin
-the compatible controller image by digest and use that digest for ordinary rollback. Whether
-to enforce compatible images at Pod admission as well is an open decision.
-[Kubernetes bound-token validation](https://github.com/kubernetes/kubernetes/blob/v1.35.1/pkg/serviceaccount/claims.go#L212-L230) ·
-[Staging image pins](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml)
-
-Before deleting a native registration, switch every receiver used by the Session, including
-History ingress. In the isolated test, Actions and Sessions admitted the calls and egress
-accepted the renewed leaf while the test still timed out waiting for a completed turn in
-History. Configuring History to resolve the registration through PolicyService let the same
-scenario complete.
-[Run before switching History](https://app.buildbuddy.io/invocation/c8253c86-78e9-4198-90e4-c1e2e31f8a15)
-
-Reserve a disruption warning in the PR title, opening paragraph and chat for a concrete risk
-that a running Session will lose work or need someone to get it going again. Examples include
-a turn that must be resubmitted, a Sandbox that must restart, or credentials that require
-operator repair. Explain what triggers the failure and how to recover before the change takes
-effect. Ordinary retries, CONNECT reconnections and delayed deliveries that catch up on their
-own belong in rollout notes when relevant.
-
-Two independent possibilities are desirable for later. Docker or a local client program could
-run an Agentplane environment and deliver its credential. An installation could also accept
-certificates from an operator-configured issuer that handles renewal without cert-manager.
-Neither is a prerequisite for the Kubernetes path.
+1. Give KubeVirt launcher admission authoritative proof of the accepted VMI after import. Fence
+   all native registration writers and prevent legacy issuers from writing Certificates or
+   Secrets, including after rollback. Whether to enforce compatible controller image digests
+   at Pod admission remains open.
+2. Import a consistent snapshot and switch registration authority, issuance and the Identity
+   deletion guard together. Preserve live credential IDs, exact owner and binding UIDs, and
+   revocations. Check a running Session's next turn with its original credential, its History,
+   renewal and fresh issuance in staging. After PostgreSQL accepts changes, returning to native
+   records requires a verified reverse migration. [Rollout order](../docs/workload_registration_cutover.md#review-and-rollout-order) · [Rollback](../docs/workload_registration_cutover.md#rollback)
+3. Transfer remaining Certificate and Action-box Pod ownership, verify exact-UID orphan cleanup
+   and revocation, then retire native clients, configuration and RBAC whose last user has moved.
+   Remove the native registration CRs and CRD from Git and the cluster and verify live API
+   discovery. Keep the Crossplane declarations for Git-provisioned records and the resources
+   that provision Kubernetes compute and certificates.
