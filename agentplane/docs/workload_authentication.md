@@ -216,7 +216,7 @@ Receivers that still support the migration selector choose their reader at start
 `resolve_workloads_via_policy_service`, those receivers use the direct Kubernetes reader. With the
 setting enabled, a failed lookup denies the request even when the receiver still has Kubernetes read
 permissions. Actions, History, Notifications, Session Dispatcher, EnvironmentService and Egress always
-resolve caller workload credentials through PolicyService.
+resolve caller workload credentials through PolicyService. Egress still renders the legacy selector.
 EnvironmentService, Actions, Notifications and Session Dispatcher omit the selector from generated
 settings and reject it in older settings files. Notifications' selector and decoder, direct-reader Role, and Kubernetes API-server egress
 path have been removed. Actions no longer has a direct WorkloadCredential read grant. Its
