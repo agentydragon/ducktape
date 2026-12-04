@@ -21,9 +21,18 @@ pub struct OwnershipClaim {
     pub selector: ClaimSelector,
 }
 
+/// What one source unit declares and which of the chunk's top-level bindings
+/// it names (`source_unit_census`), by binding spelling.
+pub struct UnitReferences {
+    pub declared: BTreeSet<String>,
+    pub referenced: BTreeSet<String>,
+}
+
 pub struct CanonicalOwnership {
     pub unit_count: usize,
     pub claims: Vec<OwnershipClaim>,
+    /// One entry per source unit, in ordinal order.
+    pub references: Vec<UnitReferences>,
 }
 
 /// Solve before selecting any owners: other modules and chunks are anchors.
@@ -96,6 +105,13 @@ pub fn resolve_ownership(
         let mut canonical = CanonicalOwnership {
             unit_count: facts.len(),
             claims: Vec::new(),
+            references: facts
+                .iter()
+                .map(|unit| UnitReferences {
+                    declared: unit.declared.iter().map(|id| id.0.to_string()).collect(),
+                    referenced: unit.referenced.iter().map(|id| id.0.to_string()).collect(),
+                })
+                .collect(),
         };
         let mut module_paths = BTreeSet::new();
         for (r, request) in chunk.explicit_requests.iter().enumerate() {
