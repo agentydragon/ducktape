@@ -39,9 +39,12 @@ py_library(
     name = "policy_service",
     srcs = ["policy_service.py"],
     deps = [
+        "//agentplane/net/peertls:config",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/testing:kubernetes_apiserver",
         "//testing:postgres",
         "//util:db_url",
+        "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
     ],
 )
