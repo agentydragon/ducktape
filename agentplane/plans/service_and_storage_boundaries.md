@@ -855,7 +855,8 @@ from cert-manager and deliver keys through Secrets.
 [Workload authentication](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)
 
 Egress, inference, Actions, History, Notifications, Session Dispatcher and EnvironmentService
-now support `ResolveWorkloadCredential`. All seven default to direct Kubernetes reads.
+support `ResolveWorkloadCredential`. Notifications always uses the RPC. The other six
+default to direct Kubernetes reads.
 Staging uses the RPC for central egress, standalone inference, History, Notifications and Actions. After
 the egress rollout, an existing Sandbox read its Rules as the same Identity and made a fresh
 credentialed GitHub request. After both inference replicas rolled, the same Sandbox fetched the
@@ -911,13 +912,18 @@ In staging, the same hosted Session completed a fresh turn after Flux removed Hi
 History returned the reply and completion without a pod restart.
 Staging Notifications has also retired its direct Role and RoleBinding. Kubernetes denied
 both `get workloadcredentials` and `get serviceaccounts` for the Notifications account after
-Flux pruned them. The live network policy dropped its API server egress rule. A fresh
-authenticated call from the existing Sandbox still returned its subscription. Restore both
-RBAC and API server egress before rolling Notifications back to a direct reader.
+Flux pruned them. The live network policy dropped its API server egress rule. Both serving
+Notifications Pods now run the binary with the Kubernetes reader removed and have no
+Kubernetes API token mounted. After both became Ready, an existing Sandbox read a retained
+subscription and an existing Session received a fresh GitHub event through its subscription.
+The deployed settings still include the obsolete reader selector. Remove the key from the
+manifests, then retire it from the parser after the new settings reach staging. Restoring a
+direct reader would require its earlier binary, token mount, RBAC and API server egress.
 [Staging reader grants](https://github.com/agentydragon/ducktape/pull/21849) ·
 [Inference Role and rollout test](https://github.com/agentydragon/ducktape/pull/21851) ·
 [History Role and rollback test](https://github.com/agentydragon/ducktape/pull/21864) ·
 [Notifications RBAC, egress and rollback test](https://github.com/agentydragon/ducktape/pull/21876) ·
+[Notifications reader and token removal](https://github.com/agentydragon/ducktape/pull/21886) ·
 [Flat reader grant retirement](https://github.com/agentydragon/ducktape/pull/21854)
 
 Here, namespace means the location of a Kubernetes `WorkloadCredential`. It is part of the
