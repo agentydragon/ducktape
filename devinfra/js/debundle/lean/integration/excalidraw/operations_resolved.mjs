@@ -66,7 +66,12 @@ const report = {
   accepted: (verdict.moves ?? []).map(owner),
   refused: verdict.refused
     .filter((refusal) => !isRename(refusal))
-    .map(({ operation, request, reason }) => ({ operation, ...owner(request), reason })),
+    .map(({ operation, request, reason, missingDependencies }) => ({
+      operation,
+      ...owner(request),
+      reason,
+      missingDependencies,
+    })),
   renames: verdict.renames ?? [],
   refusedRenames: renameRefusals.map(({ operation, request, reason, category }) => ({
     operation,
@@ -82,6 +87,12 @@ if (report.batchRefusal) {
 for (const refusal of report.refused) {
   console.log(`refused ${refusal.chunk}::${refusal.owner} (${refusal.units} units): ${refusal.reason}`);
 }
+// Back-edge refusals by why the binding stayed in its chunk (README § No back edges).
+const backEdges = {};
+for (const { missingDependencies = [] } of report.refused) {
+  for (const { status } of missingDependencies) backEdges[status] = (backEdges[status] ?? 0) + 1;
+}
+const backEdgeOwners = report.refused.filter(({ missingDependencies }) => missingDependencies).length;
 console.log(
   JSON.stringify({
     status: report.status,
@@ -92,6 +103,8 @@ console.log(
     refused: report.refused.length,
     renamed: report.renames.length,
     refusedRenames,
+    backEdgeOwners,
+    backEdges,
   })
 );
 writeFileSync(
