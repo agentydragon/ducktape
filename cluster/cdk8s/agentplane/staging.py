@@ -920,8 +920,8 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
-        # This grant covers every workload namespace. Egress already reads registrations in all of them.
-        workload_reader_services={EGRESS_PROXY_URI},
+        # Match each receiver's existing WorkloadCredential read access before enabling its client.
+        workload_reader_namespaces={EGRESS_PROXY_URI: workload_namespaces, LLM_INGRESS_URI: {env.namespace}},
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     )

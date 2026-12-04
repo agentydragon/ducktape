@@ -139,7 +139,12 @@ async def live_session_continues_after_the_reader_roll(
             "policy-controller",
             "policy-controller-settings",
             "config.yaml",
-            {"workload_reader_services": ["spiffe://agentplane/egress-proxy", "spiffe://agentplane/llm-ingress"]},
+            {
+                "workload_reader_namespaces": {
+                    "spiffe://agentplane/egress-proxy": [cluster.namespace],
+                    "spiffe://agentplane/llm-ingress": [cluster.namespace],
+                }
+            },
         ):
             replacements = await _policy_pods(cluster)
             assert len(replacements) == 2

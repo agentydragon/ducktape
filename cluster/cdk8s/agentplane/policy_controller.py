@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Set
+from collections.abc import Mapping, Set
 from pathlib import Path
 
 from cdk8s import ApiObjectMetadata, Size
@@ -86,7 +86,7 @@ class PolicyController(Construct):
         database_url: EnvValue,
         policy_manager_services: Set[ServiceSPIFFEID],
         crossplane_provider_agentplane: Pods | None,
-        workload_reader_services: Set[ServiceSPIFFEID] = frozenset(),
+        workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]],
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
@@ -113,7 +113,7 @@ class PolicyController(Construct):
             workload_issuer=WORKLOAD_ISSUER.name,
             # policy_controller_rbac.py grants the issuer the same namespaces.
             workload_namespaces=workload_namespaces,
-            workload_reader_services=workload_reader_services,
+            workload_reader_namespaces=workload_reader_namespaces,
             # The Session Dispatcher reads as the gateway Sessions SVID, its only client certificate.
             reader_services=frozenset(
                 {

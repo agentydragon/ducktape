@@ -12621,8 +12621,13 @@ data:
       spiffe://agentplane/sandbox-controller: sandbox
       spiffe://agentplane/sessions: session
       spiffe://agentplane/mcp-edge: connection
-    workload_reader_services:
-      - spiffe://agentplane/egress-proxy
+    workload_reader_namespaces:
+      spiffe://agentplane/egress-proxy:
+        - agentplane-staging
+        - haku-ci
+        - haku-sandbox
+      spiffe://agentplane/llm-ingress:
+        - agentplane-staging
     workload_issuer: agentplane-workload
     workload_namespaces:
       - agentplane-staging
