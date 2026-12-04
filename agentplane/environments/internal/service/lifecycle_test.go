@@ -720,6 +720,7 @@ func TestSameNameServiceAccountSelfWakeIsRetired(t *testing.T) {
 		t.Fatalf("AssessAutomaticWake = %+v, %v", assessment, err)
 	}
 }
+
 func TestAutomaticWakeBrokerDoesNotOverrideRequestedStop(t *testing.T) {
 	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, false, sandboxapi.SuspendedByRequested, 1)
 	objects := testObjects(t, sandbox, executionUID)
