@@ -1067,12 +1067,15 @@ write permissions. Action boxes and standing workloads have separate writers.
 registration, the box authenticated to Egress, and disposal revoked the same registration.
 The Pod carries the registration UID in an annotation because Kubernetes garbage-collects
 Pods whose owner reference names a missing registration CR. Both staging Actions replicas now
-serve that image and still use the native writer. Before switching, verify that every
-PolicyService replica has loaded the staging grant. One rollback case still needs a test
-with Kubernetes-backed registrations. If a box created through PolicyService has only the
+serve that image and still use the native writer. Both serving PolicyService replicas
+have loaded the Actions writer grant for `agentplane-staging`. The PostgreSQL-backed
+test kept the box running during revocation and verified that Egress rejected its
+credential. One rollback case still needs a test with Kubernetes-backed registrations.
+If a box created through PolicyService has only the
 UID annotation, the native writer skips that annotation during disposal. Check that the
 rolled-back writer revokes the original registration when it deletes the box.
 [Action-box registration and lifecycle test](https://github.com/agentydragon/ducktape/pull/21966) ·
+[Live-box revocation test](https://github.com/agentydragon/ducktape/pull/21989) ·
 [Staging writer grant](https://github.com/agentydragon/ducktape/pull/21983)
 
 **Migration sequence**
