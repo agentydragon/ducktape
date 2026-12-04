@@ -660,28 +660,12 @@ class Egress(Construct):
         # Credential declarations and the ServiceAccounts behind workload SVIDs are Kubernetes resources.
         role_rules = [
             RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch"]),
-            RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
             RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
         ]
         role = Role(self, "role", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), rules=role_rules)
         RoleBinding(
             self, "rolebinding", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), role=role
         ).add_subjects(service_account)
-        # A standing workload's record lives in its own namespace; its Identity subject in the policy
-        # namespace, read above.
-        for namespace in self.env.egress.standing_workload_namespaces:
-            standing = Role(
-                self,
-                f"workload-credentials-role-{namespace}",
-                metadata=ApiObjectMetadata(name=f"{NAME}-workload-credentials", namespace=namespace),
-                rules=[RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"])],
-            )
-            RoleBinding(
-                self,
-                f"workload-credentials-rolebinding-{namespace}",
-                metadata=ApiObjectMetadata(name=f"{NAME}-workload-credentials", namespace=namespace),
-                role=standing,
-            ).add_subjects(service_account)
 
     def _add_certificate_and_bundle(self) -> None:
         # The interception root the proxy issues leaves from, separate from the cluster's

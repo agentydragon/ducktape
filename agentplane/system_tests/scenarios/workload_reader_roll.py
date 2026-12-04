@@ -374,6 +374,9 @@ async def _check_actions_workload(cluster: Cluster, running: LiveWorkloadSession
 async def live_session_continues_after_the_reader_roll(
     cluster: Cluster, platform: NativePlatformClients, create: Sandboxes, scripted: ScriptedUpstream
 ) -> None:
+    # Check the direct grant before creating the Sandbox used by the continuity checks below.
+    await _wait_for_service_account_get(cluster, "egress", GROUP, "workloadcredentials", expected=False)
+    await _wait_for_service_account_get(cluster, "egress", "", "serviceaccounts", expected=True)
     async with (
         live_workload_session(
             cluster,
@@ -501,6 +504,7 @@ async def live_session_continues_after_the_reader_roll(
             await check_next_turn(
                 "after-egress-settings-restore", "Read the marker after restoring the Egress Pod template."
             )
+            await _wait_for_service_account_get(cluster, "egress", GROUP, "workloadcredentials", expected=False)
             async with _roll_settings(cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", choose_policy):
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-reader-roll", "Read the marker after the inference reader rollout.")

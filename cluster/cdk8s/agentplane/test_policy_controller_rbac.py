@@ -120,7 +120,8 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     rbac = Rbac(staging_manifests)
     egress_permissions = rbac.identity("ServiceAccount", "egress", STAGING_NAMESPACE)
     egress_namespaces = _allowed(egress_permissions, GROUP, "workloadcredentials", "get")
-    assert egress_namespaces == settings.workload_reader_namespaces[EGRESS_PROXY_URI]
+    assert not egress_namespaces
+    assert _allowed(egress_permissions, "", "serviceaccounts", "get") == {STAGING_NAMESPACE}
     history_settings = config_map_yaml(staging_manifests, "history-service-config", "config.yaml")
     assert history_settings["policy_service"]["tls"]["client_uri"] == HISTORY_SERVICE_URI
     history_permissions = rbac.identity("ServiceAccount", "history-service", STAGING_NAMESPACE)

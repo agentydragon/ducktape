@@ -2435,6 +2435,7 @@ py_test(
         ":agent_rbac_test_support",
         ":conftest",
         "//agentplane:crd_group",
+        "//agentplane/net/peertls:config",
         "//cluster/cdk8s/agentplane:actions_staging_policies",
         "//cluster/cdk8s/agentplane:staging",
         "//cluster/cdk8s/haku:namespace",
