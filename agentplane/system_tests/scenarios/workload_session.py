@@ -104,7 +104,10 @@ async def live_workload_session(
     )
     assert baseline.input_confirmed
     prefix = await platform.history.read_session_events(str(session.session_id), limit=1000)
-    action = await cli(*submission("environments", "list", {"limit": 1}, title="List fixture environments", wait=True))
+    # The fixture exposes the orchestration catalog. The subscription only needs an owned request.
+    action = await cli(
+        *submission("orchestration_v1", "list_launch_presets", {}, title="List launch presets", wait=False)
+    )
     assert isinstance(action, dict)
     request_id = action["id"]
     subscription_key = str(uuid4())
