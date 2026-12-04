@@ -409,6 +409,7 @@ class SpendService:
                 else:
                     synced_at = _as_utc(row["last_synced_at"])
                     detached_at = _as_utc(row["detached_at"])
+                    cutoff: datetime | None
                     if detached_at is not None:
                         reason = TransactionCoverageReason.DETACHED
                         # Item-level sync can continue for the account's attached siblings.

@@ -321,7 +321,9 @@ async def test_purchase_days_match_allowance_and_list_without_changing_statement
     history_7d = next(window for window in history.windows if window.period_id == PeriodId.ROLLING_7D)
     view_7d = next(period for period in view.spending.recent.periods if period.period.id == PeriodId.ROLLING_7D)
     assert history_7d.points[-1].observed_daily_minor_units == view_7d.observed_daily_minor_units
-    assert history.windows[1].points[-1].observed_daily_minor_units is None
+    point_30d = history.windows[1].points[-1]
+    assert point_30d.observed_daily_minor_units == 3_300 // 30
+    assert not point_30d.coverage_complete
     assert view.spending.allowance.posted_minor_units == 2_200
     assert view.spending.allowance.pending_minor_units == 0
     assert view.cards[0].posted_minor_units == 2_600  # original posting dates: 11 + 9 + 6
