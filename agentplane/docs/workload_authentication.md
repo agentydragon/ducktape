@@ -215,12 +215,17 @@ settings default to empty.
 Receivers that still support the migration selector choose their reader at startup. Without
 `resolve_workloads_via_policy_service`, those receivers use the direct Kubernetes reader. With the
 setting enabled, a failed lookup denies the request even when the receiver still has Kubernetes read
-permissions. Actions, Notifications, Session Dispatcher, EnvironmentService and Egress always
+permissions. Actions, History, Notifications, Session Dispatcher, EnvironmentService and Egress always
 resolve caller workload credentials through PolicyService. Egress still renders the legacy selector.
 EnvironmentService, Actions, Notifications and Session Dispatcher omit the selector from generated
 settings and reject it in older settings files. Notifications' selector and decoder, direct-reader Role, and Kubernetes API-server egress
 path have been removed. Actions no longer has a direct WorkloadCredential read grant. Its
 `ACTIONS_URI` entry in `workload_reader_namespaces` remains required for PolicyService lookup.
+History's native Kubernetes resolver has been removed. Its selector and kubeconfig fields remain
+accepted during rollout, and staging keeps the selector enabled for the prior image. After the new
+image is running, remove the selector, decoder fields, token mount and any remaining direct-reader
+RBAC/egress in a follow-up. The staging workload-reader roll scenario checks History availability and
+recovery while a Session is active.
 Remove obsolete caller registration permissions only if no other operation needs them. Embedded
 inference uses the egress process's PolicyService client when both listeners run together. Standalone
 inference uses the inference service client. Authorize the actual calling service in

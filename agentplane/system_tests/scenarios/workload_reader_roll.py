@@ -482,16 +482,18 @@ async def live_session_continues_after_the_reader_roll(
                 await check_subscription()
                 await check_next_turn("after-notifications-rbac", "Read the marker after Notifications RBAC cleanup.")
             await check_subscription()
+            # The current History image always uses PolicyService; keep the old selector setting only so
+            # this fixture can check rollout and recovery against the previous image's configuration.
             async with _roll_settings(
                 cluster, "history-service", "history-service-config", "config.yaml", choose_policy
             ):
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-history-reader-roll", "Read the marker after the History reader rollout.")
-                # Restore the direct GET grant before the enclosing context rolls the reader back.
+                # Restore the direct GET grant before restoring the previous image's selector setting.
                 async with _without_direct_registration_read(cluster, "role/history-service-service-accounts"):
                     await check_next_turn("after-history-rbac", "Read the marker after History RBAC cleanup.")
             await check_next_turn(
-                "after-history-rollback", "Read the marker after restoring the direct History reader."
+                "after-history-rollback", "Read the marker after restoring the previous History settings."
             )
             # Replace and restore the Egress Pod template with selector-free settings.
             async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", {}):

@@ -406,7 +406,6 @@ async def go_history_service(
             policy_service=policy_service,
             request_timeout_s=10,
             rpc=rpc,
-            kubeconfig=api.kubeconfig,
             ingress=IngressSettings(
                 writer_namespaces=frozenset(writer_namespaces),
                 sampler_service_actor=sampler_service_actor,

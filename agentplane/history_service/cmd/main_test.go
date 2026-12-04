@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -347,17 +346,8 @@ func duplicateListenerFD(t *testing.T, listener net.Listener) int {
 	return fd
 }
 
-// run is what main serves: the settings name the addresses, and the Kubernetes client is built from the kubeconfig.
+// run is the production startup path. A missing legacy kubeconfig must not prevent normal History startup.
 func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
-	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
-	// Workload identities are resolved lazily; this test makes no authenticated workload call.
-	const unreachableCluster = `{"apiVersion": "v1", "kind": "Config", "current-context": "test",
-		"clusters": [{"name": "test", "cluster": {"server": "http://127.0.0.1:1"}}],
-		"contexts": [{"name": "test", "context": {"cluster": "test", "user": "test"}}],
-		"users": [{"name": "test", "user": {}}]}`
-	if err := os.WriteFile(kubeconfig, []byte(unreachableCluster), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	readerListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -368,7 +358,8 @@ func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	c := svidConfig(t, ca)
 	c.RPC.ListenAddress = fmt.Sprintf("fd:%d", readerFD)
-	c.Kubeconfig = kubeconfig
+	c.Kubeconfig = filepath.Join(t.TempDir(), "missing-kubeconfig")
+	c.ResolveWorkloadsViaPolicyService = false
 	// The PolicyService is never dialed successfully; the view only starts.
 	policyClient := ca.Issue(t, peertls.HistoryIngressURI)
 	c.PolicyService = identitycache.Peer{Target: "127.0.0.1:1", TLS: peertls.ClientTLS{

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import ClassVar, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
@@ -58,11 +57,13 @@ class Settings(BaseModel):
     request_timeout_s: float = Field(default=15, gt=0, le=60)
     migration_timeout_s: float = Field(default=600, ge=0.001, le=86400)
     rpc: Listener
-    kubeconfig: Path | None = None
     resolve_workloads_via_policy_service: bool = Field(
         default=False,
         exclude_if=lambda enabled: not enabled,
-        description="Use the live PolicyService WorkloadCredential lookup for this listener.",
+        description=(
+            "Legacy reader selector retained for the previous image during rollout; "
+            "current History always uses PolicyService."
+        ),
     )
     policy_service: PolicyServicePeer = Field(description="PolicyService serving every Identity this service resolves.")
     ingress: IngressSettings
