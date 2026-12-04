@@ -141,7 +141,7 @@ flowchart LR
     actions -->|policy watches, launcher grants, workload credential resolution: Actions SVID mTLS| policy
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
     hs -->|Identity watches and workload credential resolution: History SVID mTLS| policy
-    gw -->|policy watches and mailbox / environment readiness: Sessions SVID mTLS| policy
+    gw -->|workload resolution, policy watches, mailbox and environment readiness: Sessions SVID mTLS| policy
     sandboxctl -->|policy watches and EnvironmentReady: Sandbox Controller SVID mTLS| policy
     policy -->|workload registrations, native account resources and RBAC reconciliation| k8s
     policy -->|PolicySets, PolicyBindings, Identities and claims| policydb
@@ -320,6 +320,8 @@ flowchart LR
     sandboxctl -->|Controller SVID mTLS: Quiesce via every-replica proxy| sandboxctl
     sandboxctl -->|every-replica proxy: runtime-proxy SVID; independent watches and fenced calls| runtime
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
+    dispatcher -->|resolve workload credential: Sessions SVID mTLS| policy[PolicyService]
+    policy -->|native registration lookup| k8s
     dispatcher -->|Sandbox + independent environment-policy watches| k8s
     dispatcher -->|automatic wake: budget + guarded running/generation update| k8s
     pod -.->|Session gRPC over HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| sidecar
@@ -334,8 +336,10 @@ flowchart LR
 Managed Pod and guest callers receive `AGENTPLANE_SESSIONS_URL` at
 `sessions.<namespace>.svc.cluster.local:8080`. The egress sidecar or launcher relay maps that
 origin through central CONNECT and presents its Runner SVID to the Sessions listener. The central
-proxy carries the destination TLS bytes opaquely. Sessions resolves the live workload credential and exact Identity UID
-before applying the Session method rules. No Dispatcher audience token is projected
+proxy carries the destination TLS bytes opaquely. In staging, Sessions uses its outbound service SVID
+to resolve the live workload credential through PolicyService in `agentplane-staging`. PolicyService
+still reads the Kubernetes registration. The Dispatcher checks the exact Identity UID before
+applying the Session method rules. No Dispatcher audience token is projected
 into Sandbox Pods. Backend checks of the Sandbox identity and
 object UID remain authoritative; network reachability grants no Session authority. The Action Service
 presents its service SVID on Dispatcher, History and EnvironmentService calls, including the opted-in

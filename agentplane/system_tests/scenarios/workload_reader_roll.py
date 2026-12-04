@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import yaml
 from google.protobuf.json_format import Parse
-from tenacity import AsyncRetrying, retry_if_result, stop_after_delay, wait_fixed
+from tenacity import AsyncRetrying, retry_if_exception_type, retry_if_result, stop_after_delay, wait_fixed
 
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.crd_group import GROUP
@@ -74,7 +74,13 @@ async def _overlapping_policy_replicas(cluster: Cluster) -> AsyncIterator[Callab
 
 @asynccontextmanager
 async def _roll_settings(
-    cluster: Cluster, deployment: str, config_map: str, filename: str, updates: dict[str, object]
+    cluster: Cluster,
+    deployment: str,
+    config_map: str,
+    filename: str,
+    updates: dict[str, object],
+    *,
+    watch_overlap: bool = False,
 ) -> AsyncIterator[None]:
     resource = f"deployment/{deployment}"
     original = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))
@@ -114,6 +120,8 @@ async def _roll_settings(
                 [{"op": "replace", "path": f"/spec/template/spec/volumes/{slot}/configMap/name", "value": name}]
             ),
         )
+        if watch_overlap:
+            await _wait_for_ready_overlap(cluster, deployment, config_map, replacement)
         await cluster.wait_for_rollout(resource)
 
     async def restore() -> None:
@@ -128,6 +136,45 @@ async def _roll_settings(
         raise
     else:
         await restore()
+
+
+@asynccontextmanager
+async def _hold_dispatcher_overlap(cluster: Cluster) -> AsyncIterator[None]:
+    resource = "deployment/sessions"
+    spec = json.loads(await cluster.kubectl("get", resource, "-o", "json"))["spec"]
+    original = spec.get("minReadySeconds")
+
+    async def patch(seconds: int | None) -> None:
+        await cluster.kubectl(
+            "patch", resource, "--type=merge", "-p", json.dumps({"spec": {"minReadySeconds": seconds}})
+        )
+
+    await patch(5)
+    try:
+        yield
+    except BaseException as error:
+        await cleanup_without_masking(error, lambda: patch(original))
+        raise
+    else:
+        await patch(original)
+
+
+async def _wait_for_ready_overlap(cluster: Cluster, deployment: str, original: str, replacement: str) -> None:
+    async for attempt in AsyncRetrying(
+        retry=retry_if_exception_type(AssertionError), wait=wait_fixed(0.25), stop=stop_after_delay(90), reraise=True
+    ):
+        with attempt:
+            pods = json.loads(
+                await cluster.kubectl("get", "pods", "-l", f"app.kubernetes.io/name={deployment}", "-o", "json")
+            )
+            mounted = {
+                volume.get("configMap", {}).get("name")
+                for pod in pods["items"]
+                if not pod["metadata"].get("deletionTimestamp")
+                and any(c["type"] == "Ready" and c["status"] == "True" for c in pod["status"].get("conditions", []))
+                for volume in pod["spec"]["volumes"]
+            }
+            assert {original, replacement} <= mounted, "old and new settings did not overlap on Ready Pods"
 
 
 @asynccontextmanager
@@ -322,6 +369,7 @@ async def live_session_continues_after_the_reader_roll(
             sandbox_prefix="systest-workload-reader",
             reconnect_egress=True,
             reconnect_history=True,
+            reconnect_dispatcher=True,
         ) as running,
     ):
         check_next_turn = running.check_next_turn
@@ -368,6 +416,21 @@ async def live_session_continues_after_the_reader_roll(
             await restore_policy_replicas()
             # Sessions and Environments still use the direct readers while their grants are staged.
             await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
+            # Observe the overlap in Kubernetes, then use the stable Service after the
+            # single-replica fixture converges; its k3s kernel lacks the multi-endpoint statistic rule.
+            async with (
+                _hold_dispatcher_overlap(cluster),
+                _roll_settings(
+                    cluster, "sessions", "sessions-settings", "settings.yaml", choose_policy, watch_overlap=True
+                ),
+            ):
+                assert await credential_id() == original_credential_id
+                await check_next_turn(
+                    "after-dispatcher-reader-roll", "Read the marker after the Dispatcher reader rolls."
+                )
+            assert await credential_id() == original_credential_id
+            await check_next_turn("after-dispatcher-rollback", "Read the marker after restoring the Dispatcher reader.")
+
             # Restore the standalone caller-read grant before rolling the direct reader back.
             async with (
                 _roll_settings(cluster, "actions", "actions-settings", "settings.yaml", choose_policy),
