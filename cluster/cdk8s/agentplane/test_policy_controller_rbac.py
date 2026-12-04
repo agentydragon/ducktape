@@ -161,7 +161,7 @@ def test_notifications_uses_policy_service_without_direct_reads(staging_manifest
     assert settings["resolve_workloads_via_policy_service"] is True
     assert settings["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     deployment = find_resource(staging_manifests, "Deployment", "notifications")
-    assert deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] is True
+    assert deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
     assert not any(
         obj["kind"] in {"Role", "RoleBinding"}
         and obj["metadata"]["name"] == "notifications"

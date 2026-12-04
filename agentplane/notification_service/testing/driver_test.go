@@ -22,6 +22,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
@@ -29,6 +31,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -38,23 +41,31 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 const (
-	processConfigEnv = "DUCKTAPE_NOTIFICATION_PROCESS_CONFIG"
-	testNamespace    = "notification-process-test"
+	processConfigEnv                      = "DUCKTAPE_NOTIFICATION_PROCESS_CONFIG"
+	testNamespace                         = "notification-process-test"
+	processWorkloadName                   = "notification-process-owner"
+	processWorkloadCredentialID           = "0123456789abcdef0123456789abcdef"
+	processWorkloadPodUID       types.UID = "notification-process-pod"
 )
 
 // processConfig is the explicit test-only boundary between the owning fixture and the child service process.
 type processConfig struct {
-	DatabaseURL      string             `json:"database_url"`
-	Namespace        string             `json:"namespace"`
-	PolicyService    identitycache.Peer `json:"policy_service"`
-	ServerCertFile   string             `json:"server_cert_file"`
-	ServerKeyFile    string             `json:"server_key_file"`
-	ClientCAFile     string             `json:"client_ca_file"`
-	PeerTokenFile    string             `json:"peer_token_file"`
-	SeedSubscription *subscriptionSeed  `json:"seed_subscription,omitempty"`
+	DatabaseURL        string             `json:"database_url"`
+	Namespace          string             `json:"namespace"`
+	PolicyService      identitycache.Peer `json:"policy_service"`
+	LocalPolicyService bool               `json:"local_policy_service,omitempty"`
+	ServerCertFile     string             `json:"server_cert_file"`
+	ServerKeyFile      string             `json:"server_key_file"`
+	ClientCAFile       string             `json:"client_ca_file"`
+	PeerTokenFile      string             `json:"peer_token_file"`
+	SeedSubscription   *subscriptionSeed  `json:"seed_subscription,omitempty"`
 }
 
 type subscriptionSeed struct {
@@ -245,7 +256,7 @@ func TestNotificationProcessDriver(t *testing.T) {
 			t.Fatalf("driver configuration field %q is required", name)
 		}
 	}
-	if input.SeedSubscription != nil {
+	if input.SeedSubscription != nil && !input.LocalPolicyService {
 		for name, value := range map[string]string{
 			"sandbox_name": input.SeedSubscription.SandboxName, "sandbox_uid": input.SeedSubscription.SandboxUID,
 			"identity_name": input.SeedSubscription.IdentityName, "identity_uid": input.SeedSubscription.IdentityUID,
@@ -268,7 +279,17 @@ func TestNotificationProcessDriver(t *testing.T) {
 	}
 	c.Actions = actionPeer{URL: "http://127.0.0.1:1", TokenFile: input.PeerTokenFile, RequestTimeoutSeconds: 5}
 	c.SessionDispatcher = peer{Target: "127.0.0.1:1", TokenFile: input.PeerTokenFile, RequestTimeoutSeconds: 5}
-	c.PolicyService = input.PolicyService
+	identityName, identityUID := "", ""
+	if input.SeedSubscription != nil {
+		identityName, identityUID = input.SeedSubscription.IdentityName, input.SeedSubscription.IdentityUID
+	}
+	if input.LocalPolicyService {
+		policy, identity := localProcessPolicyService(t, input.Namespace)
+		c.PolicyService = policy
+		identityName, identityUID = identity.Name, identity.UID
+	} else {
+		c.PolicyService = input.PolicyService
+	}
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +300,7 @@ func TestNotificationProcessDriver(t *testing.T) {
 		requestID := uuid.New()
 		idempotencyKey := "notification-process-" + uuid.NewString()
 		created, err := subscriptionstore.New(db, transaction.New(db), c.Quotas).Subscribe(t.Context(), subscriptionstore.Owner{
-			Identity: model.Identity{Name: input.SeedSubscription.IdentityName, UID: input.SeedSubscription.IdentityUID},
+			Identity: model.Identity{Name: identityName, UID: identityUID},
 		}, sourceadapter.Subscribe{
 			SessionID:      "notification-process-" + uuid.NewString(),
 			IdempotencyKey: idempotencyKey,
@@ -322,6 +343,40 @@ func TestNotificationProcessDriver(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func localProcessPolicyService(t *testing.T, namespace string) (identitycache.Peer, model.Identity) {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{policyapi.AddToScheme, workloadapi.AddToScheme} {
+		if err := add(scheme); err != nil {
+			t.Fatal(err)
+		}
+	}
+	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
+	policy, _ := policyservice.NewWithWorkloadReader(
+		t, objects, namespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{namespace},
+	)
+	identity := policy.CreateIdentityAndWait(t, processWorkloadName)
+	id := workloadid.ID{Namespace: namespace, Name: processWorkloadName, CredentialID: processWorkloadCredentialID}
+	uri, err := id.URI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	workload := &workloadapi.WorkloadCredential{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: processWorkloadName},
+		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{
+			Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)},
+		}, Binding: &workloadapi.Binding{PodUID: processWorkloadPodUID}},
+		Status: workloadapi.WorkloadCredentialStatus{
+			CredentialID: processWorkloadCredentialID, URI: uri,
+			AcceptedBinding: &workloadapi.Binding{PodUID: processWorkloadPodUID},
+		},
+	}
+	if err := objects.Create(t.Context(), workload); err != nil {
+		t.Fatal(err)
+	}
+	return policy.Peer(), model.Identity{Name: identity.Name, UID: identity.UID}
 }
 
 type childProcess struct {

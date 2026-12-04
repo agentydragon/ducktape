@@ -155,20 +155,15 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	watchCtx, stopWatch := context.WithTimeout(t.Context(), noKubeCallDeadline)
-	stream, err := notificationspb.NewNotificationsClient(connection).WatchSubscriptions(watchCtx,
-		&notificationspb.WatchSubscriptionsRequest{SessionId: "no-kube-startup-session"})
+	callCtx, stopCall := context.WithTimeout(t.Context(), noKubeCallDeadline)
+	defer stopCall()
+	response, err := notificationspb.NewNotificationsClient(connection).ListSubscriptions(callCtx,
+		&notificationspb.ListSubscriptionsRequest{})
 	if err != nil {
-		stopWatch()
 		t.Fatalf("authenticated Notifications call: %v", err)
 	}
-	frame, err := stream.Recv()
-	stopWatch()
-	if err != nil {
-		t.Fatalf("receive authenticated Notifications snapshot: %v", err)
-	}
-	if frame.GetSnapshot() == nil {
-		t.Fatalf("authenticated Notifications call returned %T, want a snapshot", frame.GetFrame())
+	if len(response.GetSubscriptions()) != 0 {
+		t.Fatalf("authenticated Notifications call returned %d subscriptions, want an empty list", len(response.GetSubscriptions()))
 	}
 
 	if err := stop(); !errors.Is(err, context.Canceled) {
