@@ -913,8 +913,17 @@ from cert-manager and deliver keys through Secrets.
 [Workload authentication](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)
 
 Egress, inference, Actions, History, Notifications, Session Dispatcher and EnvironmentService
-support `ResolveWorkloadCredential`. Notifications, the Session Dispatcher and Actions have retired their direct Kubernetes authentication readers. [Dispatcher cleanup](https://github.com/agentydragon/ducktape/pull/21906) · [Actions cleanup](https://github.com/agentydragon/ducktape/pull/21912)
-All seven receivers use the RPC in staging. After the egress rollout, an existing Sandbox
+use `ResolveWorkloadCredential` in staging. Notifications, the Session Dispatcher, Actions and
+EnvironmentService have removed their direct Kubernetes authentication readers.
+[Dispatcher cleanup](https://github.com/agentydragon/ducktape/pull/21906) ·
+[Actions cleanup](https://github.com/agentydragon/ducktape/pull/21912) ·
+[EnvironmentService cleanup](https://github.com/agentydragon/ducktape/pull/21910)
+
+Egress has also removed its direct authentication reader from source. Verify the resulting
+image in staging before retiring its reader setting. The proxy still uses Kubernetes to watch
+Secrets for credential substitution. [Egress reader removal](https://github.com/agentydragon/ducktape/pull/21929)
+
+After the egress rollout, an existing Sandbox
 read its Rules as the same Identity and made a fresh
 credentialed GitHub request. After both inference replicas rolled, the same Sandbox fetched the
 model catalog at the existing hostname and an existing hosted Session completed its next turn. After both History
@@ -938,22 +947,27 @@ Sessions and Environments can read only `agentplane-staging`.
 Both staging PolicyService replicas grant scoped lookups to all seven receivers. Session
 Dispatcher presents `spiffe://agentplane/sessions` and EnvironmentService presents
 `spiffe://agentplane/sandbox-controller`. Both grants cover only `agentplane-staging`.
-After both new Dispatcher replicas were Ready and serving, a Sandbox listed its existing
-Sessions and submitted one marked input. History recorded one admission, the expected reply
-and the matching completed turn. The Session retained its Identity, Sandbox, incarnation and
-first event. Kubernetes now denies the Dispatcher ServiceAccount direct registration reads
-and still allows Sandbox patch and ServiceAccount get. An existing Session completed another
-marked turn after Flux applied the Role change, with the same serving Dispatcher Pods.
-Restore the registration GET before rolling back to a direct reader.
+The Dispatcher reader migration is complete in staging. Both serving replicas run a binary
+that has removed the direct reader and its configuration field. The rendered settings omit
+the selector. A Sandbox submitted one marked input to its existing Session through that deployment.
+History recorded one admission, the expected reply and the completed turn. Earlier History
+events retained their contents. Kubernetes denies direct registration reads to the Dispatcher
+ServiceAccount and still allows Sandbox patch and ServiceAccount get. Returning to a direct
+reader would require restoring registration GET and deploying a binary that supports it.
 [Dispatcher and Environments grants](https://github.com/agentydragon/ducktape/pull/21896) ·
 [Staging Dispatcher switch](https://github.com/agentydragon/ducktape/pull/21899) ·
-[Dispatcher Role cleanup and rollback test](https://github.com/agentydragon/ducktape/pull/21901)
+[Dispatcher Role cleanup and rollback test](https://github.com/agentydragon/ducktape/pull/21901) ·
+[Dispatcher configuration removal](https://github.com/agentydragon/ducktape/pull/21921)
 
 After both EnvironmentService replicas switched, an existing workload opened fresh List and Get
 calls. They returned the same Sandbox and Identity, and Get returned the same running Pod UID.
 The Dispatcher admitted one new input for its hosted Session. History recorded the expected
 reply and the matching completed turn, with the same first event and Session incarnation.
-EnvironmentService still needs Kubernetes access for Sandbox provisioning and lifecycle operations.
+After the direct reader was removed, both serving replicas ran the new image and one of them
+held the controller lease. An existing Sandbox again listed its Environment and retrieved it
+by its original UID. The response reported the same Identity and a connected, Ready Environment.
+The deployed settings still contain the reader selector. The independent Sandbox writer setting
+controls registration writes. EnvironmentService still uses Kubernetes to provision Sandboxes.
 [Staging EnvironmentService switch and rollback test](https://github.com/agentydragon/ducktape/pull/21903)
 
 History presents `spiffe://agentplane/history-ingress` and Notifications
@@ -961,20 +975,22 @@ presents `spiffe://agentplane/notifications`. Each can resolve registrations onl
 `agentplane-staging`. [History reader grant](https://github.com/agentydragon/ducktape/pull/21858) ·
 [Notifications reader grant](https://github.com/agentydragon/ducktape/pull/21868)
 
-The Actions grant covers `agentplane-staging` and `haku-sandbox`. After both staging Actions
-replicas switched, an existing Sandbox listed Actions and submitted a read-only `sessions/get`
-request. Actions approved it under the Sandbox Identity's policy and returned the existing
-Session and its History. Looking up the original request by idempotency key returned the same
-successful result. The Session then completed one new turn under the same Identity and Session
-incarnation. History retained its first event and recorded one admission for the new command.
+The Actions grant covers `agentplane-staging` and `haku-sandbox`. Both staging Actions
+replicas now serve with the reader selector omitted from their settings. An existing Sandbox
+submitted a read-only `sessions/get` request. Actions approved it under the Sandbox Identity's
+policy and returned the existing Session and its History. Looking up the original request by
+idempotency key returned the same successful result. The Session then completed one new turn
+under the same Identity and Session incarnation. History retained its first event and recorded
+one admission for the new command.
 Kubernetes now denies the Actions account direct registration GET in `haku-sandbox`.
 Box lifecycle operations retain get, create, update and delete in `agentplane-staging`.
-After Flux updated the Roles and both Policy Controller replicas loaded the two new grants,
-a staging Sandbox made fresh egress and Actions requests and an existing Session completed
-its next turn with its earlier History intact. Restore the remote GET before a reader rollback.
+The obsolete decoder field and chart branch are the remaining Actions reader cleanup.
+A rollback to a direct reader needs its earlier binary and the remote GET grant.
 [Actions reader grant](https://github.com/agentydragon/ducktape/pull/21884) ·
 [Staging Actions switch](https://github.com/agentydragon/ducktape/pull/21891) ·
-[Actions RBAC cleanup](https://github.com/agentydragon/ducktape/pull/21895)
+[Actions RBAC cleanup](https://github.com/agentydragon/ducktape/pull/21895) ·
+[Actions settings rollout](https://github.com/agentydragon/ducktape/pull/21919) ·
+[Decoder and chart cleanup](https://github.com/agentydragon/ducktape/pull/21938)
 
 The staging Roles for standalone inference and History now grant only Sandbox and ServiceAccount
 reads. To roll either service back to direct registration lookup, first restore its Kubernetes
@@ -991,14 +1007,16 @@ Kubernetes API token mounted. After both became Ready, an existing Sandbox read 
 subscription and an existing Session received a fresh GitHub event through its subscription.
 Staging has since dropped the reader selector from the settings manifest. Both new replicas
 were Ready and serving when a Sandbox retrieved its pre-existing subscription for the same
-Session. The decode-only field and the obsolete chart option can now be removed. Restoring a
-direct reader would require its earlier binary, token mount, RBAC and API server egress.
+Session. The decoder field and chart option have since been removed from source. The remaining
+check is a retained subscription read through the resulting Notifications image in staging.
+Restoring a direct reader would require its earlier binary, token mount, RBAC and API server egress.
 [Staging reader grants](https://github.com/agentydragon/ducktape/pull/21849) ·
 [Inference Role and rollout test](https://github.com/agentydragon/ducktape/pull/21851) ·
 [History Role and rollback test](https://github.com/agentydragon/ducktape/pull/21864) ·
 [Notifications RBAC, egress and rollback test](https://github.com/agentydragon/ducktape/pull/21876) ·
 [Notifications reader and token removal](https://github.com/agentydragon/ducktape/pull/21886) ·
 [Notifications settings manifest cleanup](https://github.com/agentydragon/ducktape/pull/21900) ·
+[Notifications decoder and chart cleanup](https://github.com/agentydragon/ducktape/pull/21904) ·
 [Flat reader grant retirement](https://github.com/agentydragon/ducktape/pull/21854)
 
 Here, namespace means the location of a Kubernetes `WorkloadCredential`. It is part of the
