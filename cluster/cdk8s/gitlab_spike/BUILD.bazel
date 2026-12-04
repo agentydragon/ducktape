@@ -81,7 +81,6 @@ py_library(
 py_library(
     name = "flux",
     srcs = ["flux.py"],
-    data = ["//tf/gitops/gitlab-spike:inline_source"],
     deps = [
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",

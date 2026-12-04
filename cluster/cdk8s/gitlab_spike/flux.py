@@ -28,12 +28,11 @@ def gitops_chart(app: App) -> Chart:
         ("runner-secrets", "gitlab-spike-ci", (), ("gitlab-spike-runner",)),
     ):
         opentofu.secret_access(chart, access_id, identity=identity, namespace=namespace, read=reads, write=writes)
-    opentofu.gitops_workspace(
+    opentofu.gitops_provider_config(
         chart,
-        "workspace",
-        name="gitlab-spike",
-        provider_config_name="crossplane-gitlab-spike",
-        management_policies=["Observe", "Update"],
+        "workspace-provider-config",
+        name="crossplane-gitlab-spike",
+        module_name="gitlab-spike",
         kubernetes_identity=KUBERNETES_IDENTITY,
     )
     return chart
