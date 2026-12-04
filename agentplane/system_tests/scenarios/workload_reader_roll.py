@@ -289,7 +289,7 @@ async def _check_actions_workload(cluster: Cluster, running: LiveWorkloadSession
 
         async def dispose() -> None:
             result = await submit("sandbox", "dispose", box)
-            assert result.execution.result.fields["existed"].bool_value
+            assert result.execution.result.struct_value.fields["existed"].bool_value
 
         try:
             await submit("sandbox", "create", {**box, "template": svid_box.TEMPLATE})
