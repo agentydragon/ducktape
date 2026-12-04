@@ -6,7 +6,7 @@ images:
   - name: git.allegedly.works/ducktape-ci/platform-sessions-blueshield
     newTag: main-20261202223316-1a03b1c # {"$imagepolicy": "flux-system:platform-sessions-blueshield:tag"}
   - name: git.allegedly.works/ducktape-ci/platform-sessions-chatgpt
-    newTag: main-20261202225904-1a03b1c # {"$imagepolicy": "flux-system:platform-sessions-chatgpt:tag"}
+    newTag: main-20261204034128-5f270f8 # {"$imagepolicy": "flux-system:platform-sessions-chatgpt:tag"}
   - name: git.allegedly.works/ducktape-ci/platform-sessions-quest-scheduler
     newTag: main-20261118041222-ad349ac # {"$imagepolicy": "flux-system:platform-sessions-quest-scheduler:tag"}
   - name: git.allegedly.works/ducktape-ci/platform-sessions-myquest
