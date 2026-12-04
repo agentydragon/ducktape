@@ -3,6 +3,41 @@
 Agentplane's current services and databases are one way to deliver the behaviors below. Use these
 requirements to judge a proposed split or consolidation. Extend them as further workflows come up.
 
+## Review status
+
+### Areas still to review
+
+The [21-entry checklist](#service-and-database-review-checklist) marks the coverage of each boundary
+in this document. The following parts still need a data or process decision.
+
+- **Notifications, History and the central sampler.** Notifications and History have switched their authentication readers in staging. The retention and transaction boundaries for subscriptions, mailboxes, raw History, projections and sampler continuation still need a review together. [Delete one Session by ID](#delete-one-session-by-id)
+- **Runtime, executors and relays.** Review which workspace and harness state survives losing its Environment, where Pod and VM process isolation belongs, and which relay duties must stay beside a workload. [Environment execution, networking and provisioning](#environment-execution-networking-and-provisioning)
+- **Integration app, frontend, CLI and Electric.** Review ownership of app-only records, frontend hosting, CLI operation with the app absent and the lifetime of Electric's shape cache. The launch form already has a narrower [Identity grant UI question](../app/frontend/TODO.md#identity-grants-in-the-sandbox-launch-form).
+- **Deferred topics.** The Git index is parked. Authored conversations are a proposal. Revisit their ownership if either becomes an active feature. [UI, replication and optional components](#ui-replication-and-optional-components)
+
+### Agreed work still pending
+
+| Area                      | Already in place                                                                                                                                     | Next work                                                                                                                                                                                                                                                          |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Workload registrations    | All seven staging receivers use PolicyService. Kubernetes still owns the registrations. The PostgreSQL handoff and renewal have run in isolated k3s. | Move the writers, establish a safe issuer rollback, verify import, renewal and revocation in staging, then delete the native registrations, CRD, obsolete clients and settings. [Migration sequence](#where-does-workload-registration-end-and-provisioning-begin) |
+| Durable Environments      | Sessions address an Environment by UID. The Sandbox CR holds the durable record today.                                                               | Agree on the records and their owner before migrating the durable record to an Agentplane database. [Environment model](#what-is-an-environment-across-backends)                                                                                                   |
+| Inference                 | The egress binary can serve the inference listener.                                                                                                  | Route staging clients to it, verify an existing Session through cutover and rollback, then retire the standalone deployment. [Inference cutover](#should-llm-ingress-run-in-the-central-egress-proxy)                                                              |
+| Command execution         | Command-box Actions use Action approval policy today. The initial API design targets one Environment UID for a command.                              | Enforce the agreed same-Identity execution rule at the chosen API, including a recheck when dispatching queued work after a rebind. [Command authorization](#who-can-run-commands-in-an-environment)                                                               |
+| Kubernetes-free operation | An external MCP client completes a remote Action without an API server in the integration test.                                                      | Choose which other workflows a cluster-free installation must support and exercise their full paths. [Deployment examples and evidence](#which-capabilities-can-run-on-their-own)                                                                                  |
+| Database migrations       | Services run versioned Goose migrations at startup.                                                                                                  | Squash the migrations after the cutovers settle. Verify fresh and already-deployed schemas. [Later database cleanup](#what-the-review-can-change)                                                                                                                  |
+
+For completed work, see the [Identity and policy migrations](#boundaries-discussed-so-far), [Kubernetes account and grant migration](#who-owns-requests-for-kubernetes-accounts-and-access) and [egress credential migration](#where-does-an-egress-credential-get-its-value). Git-provisioned Identities already follow Crossplane → PolicyService → PostgreSQL. Identity deletion still checks native workload registrations until their handoff.
+
+### Open design questions
+
+- Which live references should block Identity deletion? Which records can keep the old UID for attribution after revocation? [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
+- Which Environment, attachment and provisioning facts need independent records and an owning service? Should Action boxes share this inventory, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
+- What survives Session deletion or loss of its Environment? Which central Sessions can run with zero Environments? [Session deletion](#delete-one-session-by-id) · [Simplifications to review](#simplifications-to-review-next)
+- Where should the MCP listener, Action admission and Kubernetes grant workers run? Which components may act for an Identity, including the sampler? [MCP and Actions](#who-owns-an-action-submitted-through-an-mcp-connection) · [Grant reconciliation](#who-owns-requests-for-kubernetes-accounts-and-access) · [Delegation](#who-can-act-for-an-agentplane-identity-today)
+- Should Agentplane provision grants into an egress-owned store? How long may a disconnected enforcer rely on its last policy, and who terminates existing streams? [External access provisioning](#should-agentplane-provision-egress-access-the-way-it-provisions-access-to-kubernetes) · [Revocation policy](#how-should-capability-revocation-work-across-services)
+- Where should first-party routes terminate? Who may spend through the inference gateway? [Sidecar routing](#how-should-a-sandbox-sidecar-reach-agentplane-services) · [Inference grants](#should-llm-ingress-run-in-the-central-egress-proxy)
+- For the registration handoff, is a pinned rollback image sufficient or should Pod admission enforce compatible issuer images? [Issuer rollback](#where-does-workload-registration-end-and-provisioning-begin)
+
 ## What Agentplane must support
 
 - **Agents in three settings.** Agentplane must serve agents whose turns run in its central sampler,
@@ -176,7 +211,9 @@ For each entry, record two decisions as the review progresses.
 1. **Data.** Which records does it own, where should they live, and what must commit or be deleted together? Identify any copies that can be rebuilt.
 2. **Process.** Which responsibilities belong in the same binary? Which need their own running service, permissions or failure boundary? What can the operator omit?
 
-The entries describe the current layout and include a question to start each discussion. Check an
+“Inventoried” means this review names the boundary and a question. “Discussed” means it compares
+options. “Decision recorded” means the text settles at least one part of the boundary. “Deferred”
+marks a parked or proposed feature. Implementation progress is tracked [separately](#agreed-work-still-pending). Check an
 entry when both decisions and their reasons are recorded. An open box can contain a settled
 storage decision and an open deployment question, as with policy.
 [Service map](../docs/system_overview.md#system-overview)
@@ -187,34 +224,34 @@ Staging configures nine logical databases on one CloudNativePG cluster. The name
 database names. Sharing the cluster alone does not give two databases a common transaction.
 [Database catalog](../../cluster/cdk8s/agentplane/service_database.py) · [Cluster and role configuration](../../cluster/cdk8s/agentplane/database.py)
 
-- [ ] **Policy Controller / PolicyService — `policy`.** The implementation on `devel` stores Identities, claims, policy sets and bindings in one database. Creating a grant can check the live Identity atomically, and deleting an Identity can remove its owned grants. The same process serves the policy API and, on the elected leader, reconciles Kubernetes access. [Worker placement remains open](#who-owns-requests-for-kubernetes-accounts-and-access).
-- [ ] **Actions — `actions`.** Requests, decisions, executions, events, upstream MCP linkage and Web Push delivery. Which writes belong in the approval transaction? Which executors need their own process or credentials? [Action boxes and Environments](#could-an-action-box-be-an-execution-only-environment)
-- [ ] **MCP edge — `mcp_edge`.** External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
-- [ ] **Egress proxy — `egress`.** Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Agentplane owns the [credential definitions](#where-does-an-egress-credential-get-its-value). The proxy writes and [serves its decision history](#what-happens-if-the-proxy-cannot-record-a-decision). [Proxy placement](#where-should-the-proxy-run)
-- [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** Session identity and placement, commands, delivery leases, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
-- [ ] **Notifications — `notifications`.** Subscriptions, source receipts, progress and delivery work. Where should subscription lifetime meet the Dispatcher-owned mailbox? Should source ingestion run independently of message delivery?
-- [ ] **History Service — `sandbox_service`.** Retained events, settlements and derived Thread views. Which data needs durable retention, which can be rebuilt, and when should a deployment need History at all?
-- [ ] **Central sampler — `central_sampler`.** Provider continuation, commands, leases and journal outbox. Which state must survive to resume sampling, and what belongs to the Session as a whole? Preserve the option to run native harnesses without the sampler.
-- [ ] **Integration app — `app`.** Thread titles and archive flags, operator browser sessions and UI acknowledgements. Launch presets come from app configuration. Which data is specific to the UI? If a backend needs a record, who should own it when the app is absent?
+- [ ] **Policy Controller / PolicyService — `policy`.** _Decision recorded._ The implementation on `devel` stores Identities, claims, policy sets and bindings in one database. Creating a grant can check the live Identity atomically, and deleting an Identity can remove its owned grants. The same process serves the policy API and, on the elected leader, reconciles Kubernetes access. [Worker placement remains open](#who-owns-requests-for-kubernetes-accounts-and-access).
+- [ ] **Actions — `actions`.** _Decision recorded._ Actions owns the accepted request and its outcome even after the submitting MCP Connection closes. Which writes belong in the approval transaction? Which executors need their own process or credentials? [Action boxes and Environments](#could-an-action-box-be-an-execution-only-environment)
+- [ ] **MCP edge — `mcp_edge`.** _Discussed._ External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
+- [ ] **Egress proxy — `egress`.** _Decision recorded._ Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Agentplane owns the [credential definitions](#where-does-an-egress-credential-get-its-value). The proxy writes and [serves its decision history](#what-happens-if-the-proxy-cannot-record-a-decision). [Proxy placement](#where-should-the-proxy-run)
+- [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** _Discussed._ Session identity and placement, commands, delivery leases, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
+- [ ] **Notifications — `notifications`.** _Inventoried._ Subscriptions, source receipts, progress and delivery work. Where should subscription lifetime meet the Dispatcher-owned mailbox? Should source ingestion run independently of message delivery?
+- [ ] **History Service — `sandbox_service`.** _Discussed._ Retained events, settlements and derived Thread views. Which data needs durable retention, which can be rebuilt, and when should a deployment need History at all?
+- [ ] **Central sampler — `central_sampler`.** _Discussed._ Provider continuation, commands, leases and journal outbox. Which state must survive to resume sampling, and what belongs to the Session as a whole? Preserve the option to run native harnesses without the sampler.
+- [ ] **Integration app — `app`.** _Inventoried._ Thread titles and archive flags, operator browser sessions and UI acknowledgements. Launch presets come from app configuration. Which data is specific to the UI? If a backend needs a record, who should own it when the app is absent?
       The Sandbox launch form also has an open design question about how to show and edit the selected Identity’s grants. [Frontend TODO](../app/frontend/TODO.md#identity-grants-in-the-sandbox-launch-form)
 
 ### Environment execution, networking and provisioning
 
-- [ ] **Environments and Sandbox Controller.** One binary serves EnvironmentService, Runtime proxy, HarnessHost and Executor routes and reconciles Sandboxes. Consider [how to represent an Environment across backends](#what-is-an-environment-across-backends). Review templates, placement, observed Pod/VM state and replica-local routing separately. Which need Kubernetes, and which belong in an environment-independent API?
-- [ ] **Environment Runtime and native harnesses.** The environment holds Runtime state, per-Session SQLite journals, harness continuation and workspace files on its state and workspace volumes. Which must stay near the process, survive suspension or be removable independently?
-- [ ] **Execution service and VM backends.** Runtime exposes process and filesystem operations. Pod executor companions, guest services and Firecracker host/guest helpers have different access to processes and disks. Where should the isolation boundary be for each backend?
-- [ ] **Egress sidecar and relay.** Pod sidecars, VM launcher relays and the standing `haku-ci-egress` relay present workload credentials and route traffic to central egress. Which pieces need to live beside a workload or outside a guest?
-- [ ] **Kubernetes credentials and grants.** Account requests, grants, role sets and [egress credential definitions](#where-does-an-egress-credential-get-its-value) live in the policy database. Workload credential registrations will move there under PolicyService. Which reconciliation workers should share its process and privileges? [Credential migration](#where-does-workload-registration-end-and-provisioning-begin)
-- [ ] **Agentplane Crossplane provider.** Flux applies Git-authored managed resources. The provider reconciles through Agentplane APIs and reports status in Kubernetes. Which objects benefit from this optional writer, and which state does Agentplane need when it is absent?
-- [ ] **LLM ingress.** Move inference handling into the central proxy. Which Identities may spend through the gateway is still open. [Decision and cutover](#should-llm-ingress-run-in-the-central-egress-proxy)
+- [ ] **Environments and Sandbox Controller.** _Decision recorded._ One binary serves EnvironmentService, Runtime proxy, HarnessHost and Executor routes and reconciles Sandboxes. Consider [how to represent an Environment across backends](#what-is-an-environment-across-backends). Review templates, placement, observed Pod/VM state and replica-local routing separately. Which need Kubernetes, and which belong in an environment-independent API?
+- [ ] **Environment Runtime and native harnesses.** _Inventoried._ The environment holds Runtime state, per-Session SQLite journals, harness continuation and workspace files on its state and workspace volumes. Which must stay near the process, survive suspension or be removable independently?
+- [ ] **Execution service and VM backends.** _Inventoried._ Runtime exposes process and filesystem operations. Pod executor companions, guest services and Firecracker host/guest helpers have different access to processes and disks. Where should the isolation boundary be for each backend?
+- [ ] **Egress sidecar and relay.** _Discussed._ Pod sidecars, VM launcher relays and the standing `haku-ci-egress` relay present workload credentials and route traffic to central egress. Which pieces need to live beside a workload or outside a guest?
+- [ ] **Kubernetes credentials and grants.** _Decision recorded._ Account requests, grants, role sets and [egress credential definitions](#where-does-an-egress-credential-get-its-value) live in the policy database. Workload credential registrations will move there under PolicyService. Which reconciliation workers should share its process and privileges? [Credential migration](#where-does-workload-registration-end-and-provisioning-begin)
+- [ ] **Agentplane Crossplane provider.** _Decision recorded._ Keep the Git-authored Identity declaration. The provider reconciles through the Identity API and reports status in Kubernetes. Which objects benefit from this optional writer, and which state does Agentplane need when it is absent?
+- [ ] **LLM ingress.** _Decision recorded._ Move inference handling into the central proxy. Which Identities may spend through the gateway is still open. [Decision and cutover](#should-llm-ingress-run-in-the-central-egress-proxy)
 
 ### UI, replication and optional components
 
-- [ ] **Frontend.** The static web frontend ships separately from the integration API. Which browser state is disposable, and should the frontend be served by the app binary or deployed separately?
-- [ ] **Agent CLI.** The CLI calls backend services directly. Which local configuration does it need, and which operations must work with the integration app absent?
-- [ ] **Electric.** The replication service reads History's PostgreSQL projections and keeps a local shape cache for browser sync. Should browser delivery be independently deployable, and which state can be regenerated after a restart?
-- [ ] **Git index (parked).** This standalone service keeps a bare clone and a PostgreSQL/pgvector index per repository. If revived, what would justify coupling its rebuildable search data or worker to the control plane? [Git index](../x/indexing/README.md)
-- [ ] **Authored conversations (proposed).** If built, who owns a thread another Session can take over, and does it need a separate service or store? [Session deletion](#delete-one-session-by-id)
+- [ ] **Frontend.** _Inventoried._ The static web frontend ships separately from the integration API. Which browser state is disposable, and should the frontend be served by the app binary or deployed separately?
+- [ ] **Agent CLI.** _Inventoried._ The CLI calls backend services directly. Which local configuration does it need, and which operations must work with the integration app absent?
+- [ ] **Electric.** _Inventoried._ The replication service reads History's PostgreSQL projections and keeps a local shape cache for browser sync. Should browser delivery be independently deployable, and which state can be regenerated after a restart?
+- [ ] **Git index (parked).** _Deferred._ This standalone service keeps a bare clone and a PostgreSQL/pgvector index per repository. If revived, what would justify coupling its rebuildable search data or worker to the control plane? [Git index](../x/indexing/README.md)
+- [ ] **Authored conversations (proposed).** _Deferred._ If built, who owns a thread another Session can take over, and does it need a separate service or store? [Session deletion](#delete-one-session-by-id)
 
 For each entry, also account for external systems it needs. Git and Flux supply desired
 configuration, cert-manager and trust-manager supply certificates and trust bundles, and LiteLLM
@@ -855,8 +892,7 @@ from cert-manager and deliver keys through Secrets.
 [Workload authentication](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)
 
 Egress, inference, Actions, History, Notifications, Session Dispatcher and EnvironmentService
-support `ResolveWorkloadCredential`. Notifications always uses the RPC. The other six
-default to direct Kubernetes reads.
+support `ResolveWorkloadCredential`. Notifications and the [Session Dispatcher](https://github.com/agentydragon/ducktape/pull/21906) have retired their direct Kubernetes authentication readers.
 All seven receivers use the RPC in staging. After the egress rollout, an existing Sandbox
 read its Rules as the same Identity and made a fresh
 credentialed GitHub request. After both inference replicas rolled, the same Sandbox fetched the
