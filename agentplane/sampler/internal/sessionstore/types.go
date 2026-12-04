@@ -131,13 +131,9 @@ func (kind IntentKind) valid() bool {
 }
 
 func (kind *IntentKind) UnmarshalJSON(data []byte) error {
-	var value string
-	if err := json.Unmarshal(data, &value); err != nil {
+	candidate, err := jsonKind(data, "intent", IntentKind.valid)
+	if err != nil {
 		return err
-	}
-	candidate := IntentKind(value)
-	if !candidate.valid() {
-		return fmt.Errorf("unknown intent kind %q", value)
 	}
 	*kind = candidate
 	return nil
@@ -163,13 +159,9 @@ func (kind PendingIntentKind) valid() bool {
 }
 
 func (kind *PendingIntentKind) UnmarshalJSON(data []byte) error {
-	var value string
-	if err := json.Unmarshal(data, &value); err != nil {
+	candidate, err := jsonKind(data, "pending intent", PendingIntentKind.valid)
+	if err != nil {
 		return err
-	}
-	candidate := PendingIntentKind(value)
-	if !candidate.valid() {
-		return fmt.Errorf("unknown pending intent kind %q", value)
 	}
 	*kind = candidate
 	return nil
@@ -185,6 +177,23 @@ func (pending PendingIntent) Validate() error {
 		return errors.New("pending intent requires a known kind and ID")
 	}
 	return nil
+}
+
+// jsonKind decodes a JSON string into an enum member of the accepted set. A name outside it is an
+// error, never a nearby member, so data written by a newer release fails instead of decoding into
+// the wrong kind. Callers assign only when it returns nil.
+func jsonKind[T ~string](data []byte, label string, accepted func(T) bool) (T, error) {
+	var value string
+	if err := json.Unmarshal(data, &value); err != nil {
+		var absent T
+		return absent, err
+	}
+	candidate := T(value)
+	if !accepted(candidate) {
+		var absent T
+		return absent, fmt.Errorf("unknown %s kind %q", label, value)
+	}
+	return candidate, nil
 }
 
 // Session stores the immutable launch request plus the event and command cursors.
