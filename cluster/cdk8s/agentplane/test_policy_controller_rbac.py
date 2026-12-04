@@ -141,12 +141,22 @@ def test_actions_uses_the_scoped_policy_service_reader(
     assert actions["resolve_workloads_via_policy_service"] is True
     assert actions["policy_service"]["tls"]["client_uri"] == ACTIONS_URI
     assert actions["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
+    caller_namespaces = set(actions["caller_service_account_namespaces"])
+    assert caller_namespaces == settings.workload_reader_namespaces[ACTIONS_URI]
     permissions = Rbac(staging_manifests).identity("ServiceAccount", "actions", STAGING_NAMESPACE)
-    assert (
-        _allowed(permissions, GROUP, "workloadcredentials", "get") == settings.workload_reader_namespaces[ACTIONS_URI]
-    )
-    for verb in ("create", "update", "delete"):
+    for verb in ("get", "create", "update", "delete"):
         assert _allowed(permissions, GROUP, "workloadcredentials", verb) == {STAGING_NAMESPACE}
+    for resource, verbs in {
+        "podtemplates": ("get",),
+        "pods": ("get", "list", "create", "delete"),
+        "pods/exec": ("get", "create"),
+    }.items():
+        for verb in verbs:
+            assert _allowed(permissions, "", resource, verb) == {STAGING_NAMESPACE}
+    for verb in ("get", "list", "watch"):
+        assert _allowed(permissions, "", "serviceaccounts", verb) == caller_namespaces
+    for verb in ("get", "list"):
+        assert _allowed(permissions, GROUP, "sandboxes", verb) == caller_namespaces
 
 
 def test_history_uses_policy_service_for_staging_workloads(staging_manifests: list[dict[str, Any]]) -> None:
