@@ -856,7 +856,7 @@ from cert-manager and deliver keys through Secrets.
 
 Egress, inference, Actions, History, Notifications, Session Dispatcher and EnvironmentService
 now support `ResolveWorkloadCredential`. All seven default to direct Kubernetes reads.
-Staging uses the RPC for central egress, standalone inference, History and Notifications. After
+Staging uses the RPC for central egress, standalone inference, History, Notifications and Actions. After
 the egress rollout, an existing Sandbox read its Rules as the same Identity and made a fresh
 credentialed GitHub request. After both inference replicas rolled, the same Sandbox fetched the
 model catalog at the existing hostname and an existing hosted Session completed its next turn. After both History
@@ -864,7 +864,7 @@ replicas switched, an existing hosted Session accepted a fresh input. History re
 and the matching completed turn. After both Notifications replicas switched, the same Sandbox
 opened a fresh connection and retrieved an existing subscription by ID. A stream on a departing
 inference pod can still be cut off at its shutdown deadline. PolicyService still reads registrations
-from Kubernetes. Actions, Session Dispatcher and EnvironmentService still read them directly.
+from Kubernetes. Session Dispatcher and EnvironmentService still read them directly.
 [Staging egress switch](https://github.com/agentydragon/ducktape/pull/21844) · [Staging inference switch](https://github.com/agentydragon/ducktape/pull/21850) ·
 [Staging History switch](https://github.com/agentydragon/ducktape/pull/21857) ·
 [Staging Notifications switch](https://github.com/agentydragon/ducktape/pull/21872) ·
@@ -883,12 +883,16 @@ presents `spiffe://agentplane/notifications`. Each can resolve registrations onl
 `agentplane-staging`. [History reader grant](https://github.com/agentydragon/ducktape/pull/21858) ·
 [Notifications reader grant](https://github.com/agentydragon/ducktape/pull/21868)
 
-The Actions grant covers `agentplane-staging` and `haku-sandbox`. After both PolicyService
-replicas rolled, an existing Sandbox could list Actions and make a fresh authenticated GitHub
-request. An existing Session in that Sandbox completed its next turn under the same Identity
-and Session incarnation. History retained its first event and recorded the new command once.
-Actions still reads workload registrations directly from Kubernetes. Switching the staging
-Actions reader is the next step. [Actions reader grant](https://github.com/agentydragon/ducktape/pull/21884)
+The Actions grant covers `agentplane-staging` and `haku-sandbox`. After both staging Actions
+replicas switched, an existing Sandbox listed Actions and submitted a read-only `sessions/get`
+request. Actions approved it under the Sandbox Identity's policy and returned the existing
+Session and its History. Looking up the original request by idempotency key returned the same
+successful result. The Session then completed one new turn under the same Identity and Session
+incarnation. History retained its first event and recorded one admission for the new command.
+The Kubernetes-backed box lifecycle still needs direct registration access. The reader switch
+keeps the previous RBAC for rollback.
+[Actions reader grant](https://github.com/agentydragon/ducktape/pull/21884) ·
+[Staging Actions switch](https://github.com/agentydragon/ducktape/pull/21891)
 
 The staging Roles for standalone inference and History now grant only Sandbox and ServiceAccount
 reads. To roll either service back to direct registration lookup, first restore its Kubernetes
