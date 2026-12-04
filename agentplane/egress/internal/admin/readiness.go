@@ -16,14 +16,6 @@ func Readiness(index Index, history HistoryHealth) func(context.Context) bool {
 	return func(context.Context) bool { return readyOf(index.Status(), history.Health().Available) }
 }
 
-// InferenceReadiness is the endpoint's readiness verdict: policy is available and the embedded
-// inference service is ready. Egress decision-history availability remains a separate verdict.
-func InferenceReadiness(index Index, inferenceReady func() bool) func(context.Context) bool {
-	return func(context.Context) bool {
-		return index.Status().Available && inferenceReady != nil && inferenceReady()
-	}
-}
-
 // readyOf is the readiness rule over one snapshot: policy the watches can vouch for, and admission
 // writes the history writer acknowledges. Liveness is the process answering, which rests on neither.
 func readyOf(index watchhealth.Status, writes *bool) bool {

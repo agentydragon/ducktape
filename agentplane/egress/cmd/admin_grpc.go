@@ -101,7 +101,10 @@ func newAdminServer(
 		}
 		if err := health.AddReadinessService(probes.ReadinessService{
 			Name:  admin.InferenceReadinessService,
-			Ready: admin.InferenceReadiness(options.Index, allReady),
+			Ready: func(context.Context) bool { return options.Index.Status().Available },
+			Dependencies: []probes.Dependency{
+				{Name: "embedded inference endpoint", Ready: allReady},
+			},
 		}); err != nil {
 			return nil, fmt.Errorf("register inference readiness: %w", err)
 		}
