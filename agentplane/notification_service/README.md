@@ -19,10 +19,9 @@ stops the old wake channel `agentplane_notification_inbox`; an image older than 
 `:service_image` contains `notification-service`, which applies
 [Goose migrations](../postgres/migrate/README.md) before opening listeners or starting workers.
 The startup probe waits for initialization. For migration-only startup, pass `--migrate-only` with `AGENTPLANE_NOTIFICATIONS_DATABASE_URL`.
-Serving needs a PostgreSQL database, Actions, Dispatcher and PolicyService endpoints with client TLS
-(live Identities come from PolicyService, not the API server),
-and Kubernetes reads for WorkloadCredentials. Verify an Action subscription through a newly opened harness
-after rollout.
+Serving needs a PostgreSQL database, Actions, Dispatcher and PolicyService endpoints with client TLS.
+PolicyService supplies live workload credential resolution and Identity attribution. Verify an Action
+subscription through a newly opened harness after rollout.
 
 Replicas use the environment's rolling profile: existing replicas keep accepting webhooks and serving requests
 while replacements apply migrations and start, so every migration must stay compatible with both old and new

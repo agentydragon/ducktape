@@ -149,7 +149,9 @@ var testPolicy *policyservice.Fixture
 func policyForTest(t *testing.T) *policyservice.Fixture {
 	t.Helper()
 	if testPolicy == nil {
-		testPolicy = policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI)
+		testPolicy, _ = workloadauthtesting.PolicyWithWorkloadReader(
+			t, kube, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace},
+		)
 		t.Cleanup(func() { testPolicy = nil })
 	}
 	return testPolicy
@@ -250,7 +252,6 @@ func restart(t *testing.T, tune func(*config)) running {
 		identityCredentials = grpc.WithTransportCredentials(mainCredentials)
 		otherIdentityCredentials = grpc.WithTransportCredentials(otherCredentials)
 	}
-	deps := kubeDeps{Policies: apiConfig}
 	grpcListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -261,7 +262,7 @@ func restart(t *testing.T, tune func(*config)) running {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
-	go func() { served <- serve(ctx, c, deps, grpcListener, httpListener) }()
+	go func() { served <- serve(ctx, c, grpcListener, httpListener) }()
 	var result error
 	var received sync.Once
 	wait := func() error {

@@ -62,6 +62,13 @@ def test_github_credentials_reference_the_staging_secret(
         assert not ref.get("optional", False)
 
 
+def test_notifications_do_not_mount_service_account_tokens(staging_manifests: list[dict[str, Any]]) -> None:
+    pod = find_resource(staging_manifests, "Deployment", notifications.NAME)["spec"]["template"]["spec"]
+    account = find_resource(staging_manifests, "ServiceAccount", notifications.NAME)
+    assert pod["automountServiceAccountToken"] is False
+    assert account["automountServiceAccountToken"] is False
+
+
 def test_notifications_use_the_configured_backend_targets(staging_manifests: list[dict[str, Any]]) -> None:
     settings = config_map_yaml(staging_manifests, f"{notifications.NAME}-settings", "settings.yaml")
     assert settings["operator_reader_services"] == [APP_URI]
