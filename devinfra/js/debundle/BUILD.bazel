@@ -290,6 +290,18 @@ rust_test(
 )
 
 rust_library(
+    name = "source_layout",
+    srcs = ["source_layout.rs"],
+    crate_root = "source_layout.rs",
+    edition = "2024",
+    deps = [
+        ":source_identity",
+        "@crates//:serde",
+        "@crates//:swc_ecma_ast",
+    ],
+)
+
+rust_library(
     name = "binding_targets",
     srcs = ["binding_targets.rs"],
     crate_root = "binding_targets.rs",
@@ -574,10 +586,10 @@ rust_library(
         ":graph_provenance",
         ":js_ast",
         ":source_identity",
+        ":source_layout",
         ":spec_resolution",
         "//devinfra/js/debundle/analysis_vocabulary",
         "//devinfra/js/debundle/artifacts:artifact",
-        "//devinfra/js/debundle/graph",
         "//devinfra/js/debundle/selectors/matching/source_match",
         "//devinfra/js/debundle/selectors/resolution:selector_outcome",
         "//devinfra/js/debundle/selectors/resolution/selector_resolve",
