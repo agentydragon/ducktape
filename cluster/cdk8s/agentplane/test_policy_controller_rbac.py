@@ -131,9 +131,9 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert not _allowed(history_permissions, "", "serviceaccounts", "get")
     inference_permissions = rbac.identity("ServiceAccount", "llm-ingress", STAGING_NAMESPACE)
     assert not _allowed(inference_permissions, GROUP, "workloadcredentials", "get")
-    assert _allowed(inference_permissions, GROUP, "sandboxes", "get") == {STAGING_NAMESPACE}
-    assert _allowed(inference_permissions, GROUP, "sandboxes", "list") == {STAGING_NAMESPACE}
-    assert _allowed(inference_permissions, "", "serviceaccounts", "get") == {STAGING_NAMESPACE}
+    assert not _allowed(inference_permissions, GROUP, "sandboxes", "get")
+    assert not _allowed(inference_permissions, GROUP, "sandboxes", "list")
+    assert not _allowed(inference_permissions, "", "serviceaccounts", "get")
     notifications_settings = config_map_yaml(staging_manifests, "notifications-settings", "settings.yaml")
     assert notifications_settings["policy_service"]["tls"]["client_uri"] == NOTIFICATIONS_URI
     assert notifications_settings["namespace"] == STAGING_NAMESPACE

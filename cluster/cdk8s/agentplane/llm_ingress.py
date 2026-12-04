@@ -7,23 +7,10 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath
 
 from cdk8s import ApiObjectMetadata, Duration, Size
-from cdk8s_plus_34 import (
-    ConfigMap,
-    ContainerResources,
-    Cpu,
-    CpuResources,
-    EnvValue,
-    MemoryResources,
-    Probe,
-    Role,
-    RoleBinding,
-    RolePolicyRule,
-    Volume,
-)
+from cdk8s_plus_34 import ConfigMap, ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources, Probe, Volume
 from constructs import Construct
 from pydantic import AnyHttpUrl
 
-from agentplane.crd_group import GROUP
 from agentplane.llm_ingress.settings import Settings
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, LLM_INGRESS_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
@@ -31,11 +18,10 @@ from cluster.cdk8s.agentplane import central_sampler, policy_controller, workloa
 from cluster.cdk8s.agentplane.codex_models import codex_catalog
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
-from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.probes import TlsGrpcHealth
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
@@ -67,7 +53,7 @@ def proxied_url(namespace: str) -> str:
 
 
 class LlmIngress(Construct):
-    """The LLM ingress's service workload, RBAC and settings ConfigMap.
+    """The LLM ingress's service workload and settings ConfigMap.
     Fleet Cilium policy is added separately.
     """
 
@@ -128,29 +114,13 @@ class LlmIngress(Construct):
                 cpu=CpuResources(request=Cpu.millis(50)),
                 memory=MemoryResources(request=memory_request, limit=memory_limit),
             ),
+            automount_service_account_token=False,
             tolerate_control_plane=True,
             placement=placement,
             telemetry_enabled=True,
             registry_secret_name=registry_secret_name,
         )
         public_web_pki.mount(self, workload.container)
-        reader_role_name = f"{_NAME}-sandbox-reader"
-        reader_rules = [
-            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list"]),
-            RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-        ]
-        reader_role = Role(
-            self,
-            "sandbox-reader-role",
-            metadata=ApiObjectMetadata(name=reader_role_name, namespace=env.namespace),
-            rules=reader_rules,
-        )
-        RoleBinding(
-            self,
-            "sandbox-reader-rolebinding",
-            metadata=ApiObjectMetadata(name=reader_role_name, namespace=env.namespace),
-            role=reader_role,
-        ).add_subjects(workload.account)
         if catalog_map is not None:
             workload.container.mount(
                 str(_CODEX_CATALOG_PATH.parent),
@@ -191,7 +161,6 @@ class LlmIngress(Construct):
 
     def _add_network_policy(self) -> None:
         # Existing proxy and sampler callers share the verified TLS listener.
-        # The ingress reaches DNS, the API server, and LiteLLM.
         NetworkPolicy(
             self,
             "networkpolicy",
@@ -210,7 +179,6 @@ class LlmIngress(Construct):
             ],
             egress=[
                 cilium.dns_egress(),
-                EgressRule.to_entities(Entity.KUBE_APISERVER),
                 policy_controller.tls_service(self.env.namespace).egress(),
                 EgressRule.to_endpoints(
                     {

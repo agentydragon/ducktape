@@ -210,17 +210,16 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
     assert certificate["spec"]["uris"] == [LLM_INGRESS_URI]
     assert "server auth" in certificate["spec"]["usages"]
 
-    role = find_resource(staging_manifests, "Role", "llm-ingress-sandbox-reader")
-    assert role["rules"] == [
-        {"apiGroups": [GROUP], "resources": ["sandboxes"], "verbs": ["get", "list"]},
-        {"apiGroups": [""], "resources": ["serviceaccounts"], "verbs": ["get"]},
-    ]
+    assert pod["automountServiceAccountToken"] is False
+    account = find_resource(staging_manifests, "ServiceAccount", "llm-ingress")
+    assert account["automountServiceAccountToken"] is False
 
     basic_policy = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
     allowed_hosts = [host for rule in basic_policy["spec"]["forProvider"]["rules"] for host in rule.get("hosts", [])]
     assert llm_ingress.service(staging.ENV.namespace).fqdn not in allowed_hosts
 
     network_policy = find_resource(staging_manifests, "CiliumNetworkPolicy", "llm-ingress")["spec"]
+    assert all("kube-apiserver" not in rule.get("toEntities", []) for rule in network_policy["egress"])
     assert any(
         int(port["port"]) == workload.pod_port
         for rule in network_policy["ingress"]
