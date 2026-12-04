@@ -46,6 +46,10 @@ DEFAULT_CLASSIFY_WORKERS = 8
 # Classify and safely release roots only for inactive, abandoned environments; preserve live
 # sessions and workspace changes. Report shared roots and estimate actual reclaimable space
 # without double-counting shared closures or hard links. Run Nix GC only as an explicit step.
+# TODO: Consider a manually invoked cleanup that scans dated agent scratch directories under
+# /tmp (including /tmp/<subdir>/agents/YYYY_MM_DD) and prunes old, abandoned tasks, or setting
+# TMPDIR to a dated directory in the agent wrappers. Age alone does not establish that a task is
+# inactive or its scratch work disposable; preserve live sessions and unique work.
 
 
 @dataclass(frozen=True, slots=True)
