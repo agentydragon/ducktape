@@ -14,10 +14,10 @@ from typing import Literal
 
 from pydantic import BaseModel
 from pydantic_ai import Agent
+from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.result import RunContext
 from pydantic_ai.toolsets import AbstractToolset
-from pydantic_ai.toolsets.fastmcp import FastMCPToolset
 from pydantic_ai.toolsets.function import FunctionToolset
 
 from mcp_infra.exec.docker.server import ContainerExecServer
@@ -216,7 +216,7 @@ async def run_twenty_questions(
 
     guesser_toolsets: list[AbstractToolset[None]] | None = None
     if exec_server is not None:
-        guesser_toolsets = [FastMCPToolset(exec_server)]
+        guesser_toolsets = [MCPToolset(exec_server)]
 
     result, turn, log_entries, invalid_input_count = await run_game_loop(
         model_id=model_id,

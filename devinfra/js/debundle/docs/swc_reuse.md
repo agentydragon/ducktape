@@ -17,16 +17,15 @@ No longer a standalone crate — absorbed into `swc_ecma_minifier` as a `pub(cra
 | ------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Scope analysis (eager/lazy, TDZ, at-init)   | None available externally — usage_analyzer is `pub(crate)` in the minifier | No SWC crate models the eager/lazy distinction or call-promotion semantics                               |
 | Purity analysis (call-graph SCC, PlainData) | None                                                                       | Entirely domain-specific to bundle deconstruction                                                        |
-| Realizability checking                      | None                                                                       | Incremental quotient maintenance is unique to this codebase                                              |
+| Realizability checking                      | None                                                                       | Module-quotient ESM realizability is unique to this codebase                                             |
 | Identifier renaming (flat string-keyed)     | `swc_ecma_utils::IdentRenamer` is `Id`→`Id`, not `String`→`String`         | Debundler needs flat textual rename on already-resolved hygiene contexts with string keys from spec YAML |
-| `SourceLineIndex`                           | `SourceMap::lookup_char_pos`                                               | Local version precomputes per-file line starts and binary-searches them: a perf optimization             |
+| `SourceLineIndex`                           | `SourceMap::lookup_char_pos`                                               | Uses SWC’s cached line starts to look up lines and one-based byte columns                                |
 | `member_root_id`/`member_root_sym`          | None                                                                       | No SWC utility for extracting root of member expression chains                                           |
 | Import declaration construction             | `ExprFactory` trait (partial) — individual node construction only          | Debundle-specific relative-path logic has no SWC equivalent                                              |
 | `TopLevelAwaitFinder` (`facts/analyze.rs`)  | `swc_ecma_utils::contains_top_level_await`                                 | SWC's misses `await using` and `await` in static blocks and static field initializers, which run eagerly |
 
 ## Adopted expression unwrapping
 
-Expression classifiers use `swc_ecma_ast::Expr::unwrap_parens` directly
-(same semantics as the removed local walker, verified in SWC 29.0.1).
+Expression classifiers use `swc_ecma_ast::Expr::unwrap_parens` directly.
 The separate `js_ast::strip_parens` transform mutates a whole module and is not
 interchangeable with this borrowed-expression accessor.

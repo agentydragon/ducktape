@@ -40,13 +40,13 @@ let
   # Pin the current upstream release until the locked nixpkgs package catches up.
   copilotLua = pkgs.vimPlugins.copilot-lua.overrideAttrs (
     final: _old: {
-      version = "3.2.3";
+      version = "3.2.6";
       name = "vimplugin-${final.pname}-${final.version}";
       src = pkgs.fetchFromGitHub {
         owner = "zbirenbaum";
         repo = "copilot.lua";
-        rev = "v3.2.3";
-        hash = "sha256-mbI0DKcmw1QAPwVoYQwyZY3/lPsGnW+xkxK7Rg2+kJw=";
+        rev = "v3.2.6";
+        hash = "sha256-yw3KrsbRPtdoaCZ6SUEjaKR5uo3f8gvDv22lqNmPCSs=";
       };
     }
   );

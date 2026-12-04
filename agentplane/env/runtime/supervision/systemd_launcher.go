@@ -245,6 +245,9 @@ func (p *SystemdLauncher) newSupervisor() *Supervisor {
 		return &Supervisor{commands: &prepared}
 	}
 	return &Supervisor{makeBackend: func(config ProcessConfig) processBackend {
+		if len(config.ExtraFiles) > 0 {
+			return rejectedBackend{errExtraFilesUnsupported}
+		}
 		launcher := prepared
 		launcher.BlockDevices = append([]string(nil), prepared.BlockDevices...)
 		backend := systemdops.NewBackend(systemdops.BackendConfig{

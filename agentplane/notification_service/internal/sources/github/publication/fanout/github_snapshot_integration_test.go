@@ -1,13 +1,13 @@
 package fanout
 
 import (
-	"errors"
 	"fmt"
 	"testing"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func publishSnapshotObservations(t *testing.T, g githubFixture, sub githubSubscription, event githubmodel.EventName, start, count int) {
@@ -58,28 +58,29 @@ func TestGitHubSnapshotPagesResumeInSequenceBeforeTransitions(t *testing.T) {
 				g, sub, table := snapshotSubscription(t, event, snapshots)
 				// New observations fall after the subscription's immutable creation boundary.
 				publishSnapshotObservations(t, g, sub, event, snapshots, 2)
-				claim := g.claimInbox(t, sub.InboxID)
-				var after, sequence int64
+				claim := g.claimSubscription(t, sub.ID)
+				var after int
+				var sequence int64
 				total := snapshots + 2
 				for delivered := 0; delivered < total; {
 					// No in-memory continuation is retained between worker attempts.
-					g.setQuotas(defaultQuotas())
 					if err := g.reconcile(t, claim, sub); err != nil {
 						t.Fatal(err)
 					}
-					page := g.read(t, sub.InboxID, after)
+					page := g.entries(t, sub.SessionID)[after:]
 					want := min(DeliveryPageSize, total-delivered)
-					if len(page.Entries) != want {
-						t.Fatalf("page after %d entries = %d, want %d", delivered, len(page.Entries), want)
+					if len(page) != want {
+						t.Fatalf("page after %d entries = %d, want %d", delivered, len(page), want)
 					}
-					for _, entry := range page.Entries {
+					for _, entry := range page {
 						identity, ok := entry.Event.(sourceadapter.GitHubObservationEvent)
 						if !ok || identity.AppID != g.app || identity.RepositoryID != g.repository || identity.Event != event || identity.Sequence <= sequence {
 							t.Fatalf("observation identity = %+v after sequence %d", entry.Event, sequence)
 						}
-						sequence, after = identity.Sequence, entry.Cursor
+						sequence = identity.Sequence
 					}
-					delivered += len(page.Entries)
+					delivered += len(page)
+					after += len(page)
 					remaining := max(0, snapshots-delivered)
 					if got := g.count(t, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != remaining {
 						t.Fatalf("remaining snapshots = %d, want %d", got, remaining)
@@ -89,7 +90,7 @@ func TestGitHubSnapshotPagesResumeInSequenceBeforeTransitions(t *testing.T) {
 					}
 				}
 				g.reconcileSubscription(t, sub)
-				if got := len(g.read(t, sub.InboxID, after).Entries); got != 0 {
+				if got := len(g.entries(t, sub.SessionID)[after:]); got != 0 {
 					t.Fatalf("replayed entries = %d, want none", got)
 				}
 				if g.subscriptionState(t, sub.ID).nextAttempt.Valid {
@@ -104,26 +105,20 @@ func TestGitHubSnapshotAppendFailureRetainsEntirePageForRestart(t *testing.T) {
 	for _, event := range []githubmodel.EventName{githubmodel.EventCheckRun, githubmodel.EventPullRequestReview} {
 		t.Run(string(event), func(t *testing.T) {
 			g, sub, table := snapshotSubscription(t, event, 2)
-			quotas := defaultQuotas()
-			quotas.EntriesPerInbox = 1
-			g.setQuotas(quotas)
-			claim := g.claimInbox(t, sub.InboxID)
-			var quota *inboxstore.QuotaError
-			if err := g.reconcile(t, claim, sub); !errors.As(err, &quota) || quota.Quota != inboxstore.EntriesPerInbox {
-				t.Fatalf("recording error = %v, want inbox entry quota", err)
-			}
-			if page := g.read(t, sub.InboxID, 0); len(page.Entries) != 0 || page.Inbox.LastCursor != 0 {
-				t.Fatalf("failed page retained entries: %+v", page)
+			g.mailbox.Fail(status.Error(codes.InvalidArgument, "mailbox refuses the event"))
+			claim := g.claimSubscription(t, sub.ID)
+			if err := g.reconcile(t, claim, sub); err == nil {
+				t.Fatal("recording succeeded though the mailbox refused the page")
 			}
 			if got := g.count(t, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != 2 {
-				t.Fatalf("snapshots after rollback = %d, want both", got)
+				t.Fatalf("snapshots after refusal = %d, want both", got)
 			}
-			if got := g.count(t, `SELECT count(*) FROM subscription_match WHERE subscription_id = $1`, sub.ID); got != 0 {
-				t.Fatalf("matches after rollback = %d, want none", got)
+			if got := g.count(t, `SELECT count(*) FROM github_subscription_observation WHERE subscription_id = $1`, sub.ID); got != 0 {
+				t.Fatalf("observations recorded as given after refusal = %d, want none", got)
 			}
-			g.setQuotas(defaultQuotas())
+			g.mailbox.Fail(nil)
 			g.reconcileSubscription(t, sub)
-			if got := len(g.read(t, sub.InboxID, 0).Entries); got != 2 {
+			if got := len(g.entries(t, sub.SessionID)); got != 2 {
 				t.Fatalf("entries after restart = %d, want both snapshots", got)
 			}
 			if got := g.count(t, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != 0 {
@@ -151,7 +146,7 @@ func TestGitHubSnapshotsRequireEveryAccessFenceDimension(t *testing.T) {
 					sequence = (SELECT max(sequence) FROM `+table+` WHERE subscription_id = $1)`, sub.ID)
 			}
 			g.reconcileSubscription(t, sub)
-			entries := g.read(t, sub.InboxID, 0).Entries
+			entries := g.entries(t, sub.SessionID)
 			if len(entries) != 1 {
 				t.Fatalf("fenced snapshot entries = %d, want only the accessible snapshot", len(entries))
 			}

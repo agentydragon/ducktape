@@ -8,12 +8,14 @@ import (
 	"sync/atomic"
 	"testing"
 
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	corev1 "k8s.io/api/core/v1"
@@ -38,15 +40,17 @@ var (
 
 // TestMain runs one API server for every test; each test works in namespaces of its own.
 func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(server *kubeapiserver.Server) (err error) {
-		apiConfig = server.Config
-		for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, policyapi.AddToScheme, egressapi.AddToScheme} {
-			if err := add(apiScheme); err != nil {
-				return err
+	os.Exit(policyservice.RunTests(func() int {
+		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) (err error) {
+			apiConfig = server.Config
+			for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, policyapi.AddToScheme} {
+				if err := add(apiScheme); err != nil {
+					return err
+				}
 			}
-		}
-		apiClient, err = client.New(apiConfig, client.Options{Scheme: apiScheme})
-		return err
+			apiClient, err = client.New(apiConfig, client.Options{Scheme: apiScheme})
+			return err
+		})
 	}))
 }
 
@@ -56,6 +60,7 @@ type fixture struct {
 	t        *testing.T
 	index    *policy.Index
 	informer *Informer
+	policy   *policyservice.Fixture
 
 	rules, credentials, elsewhere string
 }
@@ -69,6 +74,7 @@ func newFixture(t *testing.T) *fixture {
 	for _, namespace := range []string{f.rules, f.credentials, f.elsewhere} {
 		f.Create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}})
 	}
+	f.policy = policyservice.NewFromConfig(t, apiConfig, f.rules, peertls.EgressProxyURI)
 	return f
 }
 
@@ -85,6 +91,7 @@ func (f *fixture) startThrough(base *rest.Config) {
 	var err error
 	f.informer, err = New(base, Config{
 		Index: f.index, RulesNamespace: f.rules, CredentialsNamespace: f.credentials,
+		Identities: f.policy.View(), PolicyService: f.policy.Policy(),
 	})
 	if err != nil {
 		f.t.Fatal(err)
@@ -111,10 +118,6 @@ func (f *fixture) policyBinding(name string, sets ...string) *policyapi.PolicyBi
 	}
 }
 
-func (f *fixture) credential(name, secret string) *egressapi.EgressCredential {
-	return credentialObject(f.rules, name, secret)
-}
-
 func (f *fixture) secret(namespace, name, value string) *corev1.Secret {
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
@@ -122,14 +125,13 @@ func (f *fixture) secret(namespace, name, value string) *corev1.Secret {
 	}
 }
 
-func credentialObject(namespace, name, secret string) *egressapi.EgressCredential {
-	return &egressapi.EgressCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
-		Spec: egressapi.EgressCredentialSpec{
-			Description: "test credential",
-			Source:      egressapi.CredentialSource{SecretRef: &egressapi.SecretKeyRef{Name: secret, Key: "token"}},
-			Targets:     []egressapi.Target{{Method: egressapi.SchemeToken, Header: "Authorization", Scheme: "Bearer"}},
-		},
+func credentialSpec(secret string) *policypb.EgressCredentialSpec {
+	return &policypb.EgressCredentialSpec{
+		Description: "test credential",
+		Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{
+			SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: secret, Key: "token"},
+		}},
+		Targets: []*policypb.EgressCredentialSpec_Target{{Method: "schemeToken", Header: "Authorization", Scheme: "Bearer"}},
 	}
 }
 

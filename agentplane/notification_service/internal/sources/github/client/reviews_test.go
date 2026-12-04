@@ -11,7 +11,7 @@ import (
 
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
 
-	"github.com/google/go-github/v88/github"
+	"github.com/google/go-github/v93/github"
 )
 
 func TestPullRequestReviewsPaginatesAndPreservesReviewFacts(t *testing.T) {

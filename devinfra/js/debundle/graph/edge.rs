@@ -7,10 +7,12 @@ use source_identity::{SourceUnitId, SourceUnitOrdinal};
 use swc_atoms::Atom;
 use swc_ecma_ast::Id;
 
-use crate::ModuleId;
-use crate::analysis_inputs::CommutingStatementsRef;
-use crate::execution_evidence::AssumedEffectReason;
-use crate::facts::{CellOverlap, CellOverlapLaw, DataflowOpacityCause, EffectCell};
+use analysis::ModuleId;
+use analysis::facts::cell_overlap::{CellOverlap, CellOverlapLaw};
+use analysis::facts::statement_facts::DataflowOpacityCause;
+use analysis_vocabulary::execution_evidence::AssumedEffectReason;
+use analysis_vocabulary::inputs::CommutingStatementsRef;
+use analysis_vocabulary::report_schema::EffectCellReport;
 
 use super::build::PremiseVerdict;
 
@@ -32,7 +34,7 @@ use super::build::PremiseVerdict;
 ///   imports) are fully evaluated before the call returns; the
 ///   manufactured `R -> target-module` constraint is redundant with
 ///   the already-recorded `R -> callee-module` edge. The gate
-///   (`check_realizability`, `IncrementalQuotient`) keeps these for
+///   (`chunk_constraining_module_edges`) keeps these for
 ///   soundness: the emitter's phantom side-effect importer can reorder
 ///   ESM's link DFS so the target evaluates while the caller is still
 ///   on the stack, closing a TDZ cycle the lenient view would hide.
@@ -103,7 +105,7 @@ impl EdgeRole {
 /// what source analysis found, but [`EdgeReason::constrains_init_order`] is
 /// `false`, so no gate, quotient, linker-order or atomic-group consumer
 /// treats it as a constraint. Only `Sequenced` reasons are ever inerted
-/// (`graph/build.rs::apply_commuting_statements`).
+/// (`graph/build/commuting.rs::apply_commuting_statements`).
 #[derive(Debug, Clone)]
 pub struct EdgeReason {
     pub kind: DepKind,
@@ -116,7 +118,7 @@ pub struct EdgeReason {
     sequenced_cause: Option<Box<SequencedCause>>,
     pub(crate) inerted_by: Option<CommutingStatementsRef>,
     /// How a `commuting_statements` premise over this edge's endpoints would
-    /// treat it (`graph/build.rs::premise_verdict`); `None` for the kinds a
+    /// treat it (`graph/build/commuting.rs::premise_verdict`); `None` for the kinds a
     /// premise never considers. Boxed like `sequenced_cause`.
     pub(crate) premise_verdict: Option<Box<PremiseVerdict>>,
 }
@@ -332,26 +334,6 @@ pub enum CellConflict {
     FrontierAfterCell { cell: EffectCellReport },
 }
 
-/// Serializable projection of [`EffectCell`]: binding cells carry the
-/// name only (the hygiene context is dropped, as everywhere on the
-/// wire; see docs/wire_format.md).
-#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize, strum::Display)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum EffectCellReport {
-    #[strum(to_string = "binding `{binding}`")]
-    Binding { binding: Atom },
-    #[strum(to_string = "global property `{key}`")]
-    GlobalProp { key: String },
-    #[strum(to_string = "array contents #{origin}")]
-    ArrayContents { origin: u32 },
-    #[strum(to_string = "Set contents #{origin}")]
-    SetContents { origin: u32 },
-    #[strum(to_string = "object shape #{origin}")]
-    ObjectShape { origin: u32 },
-    #[strum(to_string = "own property `{property}` of allocation #{origin}")]
-    OwnProperty { origin: u32, property: String },
-}
-
 /// The two access footprints and the address law that joined them.
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 pub struct CellOverlapReport {
@@ -366,24 +348,6 @@ impl From<&CellOverlap> for CellOverlapReport {
             left: EffectCellReport::from(overlap.left()),
             right: EffectCellReport::from(overlap.right()),
             law: overlap.law(),
-        }
-    }
-}
-
-impl From<&EffectCell> for EffectCellReport {
-    fn from(cell: &EffectCell) -> Self {
-        match cell {
-            EffectCell::Binding(id) => Self::Binding {
-                binding: id.0.clone(),
-            },
-            EffectCell::GlobalProp(key) => Self::GlobalProp { key: key.clone() },
-            EffectCell::ArrayContents(origin) => Self::ArrayContents { origin: *origin },
-            EffectCell::SetContents(origin) => Self::SetContents { origin: *origin },
-            EffectCell::ObjectShape(origin) => Self::ObjectShape { origin: *origin },
-            EffectCell::OwnProperty { origin, property } => Self::OwnProperty {
-                origin: *origin,
-                property: property.clone(),
-            },
         }
     }
 }
@@ -535,115 +499,20 @@ impl fmt::Display for SequencedCause {
 }
 
 impl EdgeReason {
-    pub(crate) fn eager_use(so: SourceUnitOrdinal, b: Id) -> Self {
+    pub(crate) fn for_binding(
+        kind: DepKind,
+        statement_ordinal: SourceUnitOrdinal,
+        binding: Id,
+    ) -> Self {
         Self {
-            kind: DepKind::EagerUse,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
+            binding: Some(binding),
+            ..Self::synthetic(kind, statement_ordinal, EdgeRole::Direct)
         }
     }
-    pub(crate) fn lazy_use(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::LazyUse,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn hoisted_use(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::HoistedUse,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn eager_rebind(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::EagerRebind,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn lazy_rebind(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::LazyRebind,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn deferred_rebind(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::DeferredRebind,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn co_declaration(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::CoDeclaration,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn co_location(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::CoLocation,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn sequenced(so: SourceUnitOrdinal, cause: SequencedCause) -> Self {
-        Self {
-            kind: DepKind::Sequenced,
-            statement_ordinal: so,
-            binding: None,
-            role: EdgeRole::Direct,
-            sequenced_cause: Some(Box::new(cause)),
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn local_effect(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::LocalEffect,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
+
+    pub(crate) fn sequenced(statement_ordinal: SourceUnitOrdinal, cause: SequencedCause) -> Self {
+        Self::synthetic(DepKind::Sequenced, statement_ordinal, EdgeRole::Direct)
+            .with_sequenced_cause(Some(cause))
     }
 
     /// Promote this reason to `EdgeRole::PromotedAtInit`. Used by
@@ -662,7 +531,7 @@ impl EdgeReason {
     /// — every `is_*` and `constrains_init_order` predicate delegates
     /// to `kind` — so a synthetic reason without a binding is
     /// sufficient for the gate. Source-of-truth construction from
-    /// `StatementFacts` still goes through the kind-specific helpers
+    /// `StatementFacts` still goes through the binding and sequenced constructors
     /// above.
     pub fn synthetic(kind: DepKind, statement_ordinal: SourceUnitOrdinal, role: EdgeRole) -> Self {
         Self {

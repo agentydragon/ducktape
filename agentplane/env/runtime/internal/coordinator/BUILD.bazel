@@ -138,7 +138,6 @@ pid1_go_test(
         "@com_github_cosi_project_runtime//pkg/safe",
         "@com_github_cosi_project_runtime//pkg/state",
         "@com_github_cosi_project_runtime//pkg/state/impl/inmem",
-        "@com_github_cosi_project_runtime//pkg/state/impl/namespaced",
         "@com_github_cosi_project_runtime//pkg/state/owned",
         "@com_github_spiffe_go_spiffe_v2//proto/spiffe/workload",
         "@io_etcd_go_bbolt//:bbolt",

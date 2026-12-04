@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use petgraph::graphmap::DiGraphMap;
 
-use crate::ModuleId;
 use crate::module_assignment::ModuleAssignment;
+use analysis::ModuleId;
 
 use super::dependency_graph::DependencyGraph;
 use super::edge::DependencyEdgeId;
@@ -127,8 +127,7 @@ impl ChunkConstrainingEdgeSet {
 }
 
 /// Toposort of the constraining `(from, to)` pairs (the canonical edge
-/// set's [`pairs`](ChunkConstrainingEdgeSet::pairs), or the overlay
-/// realizability path's `IncrementalQuotient` pairs), deepest
+/// set's [`pairs`](ChunkConstrainingEdgeSet::pairs)), deepest
 /// dependency first. The returned `Vec<ModuleId>` is the canonical
 /// "linker order": element 0 is the deepest dependency (must evaluate
 /// before everything else); the last element is the most-dependent

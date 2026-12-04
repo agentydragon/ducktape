@@ -1,6 +1,6 @@
 import "@mantine/core/styles.css";
 import "../../shell/shell.css";
-import { mount } from "../../harness/mount";
+import { mount } from "../../testing/mount";
 import { Stack } from "@mantine/core";
 import type { JSX } from "react";
 

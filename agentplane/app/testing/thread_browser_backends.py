@@ -7,6 +7,7 @@ from playwright.async_api import Page
 
 from agentplane.app.testing.replication_source import SANDBOX
 from agentplane.history_service.testing.electric_service import ElectricService
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster, sandbox_cluster
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from devinfra.testing.output_writer import BoundTestOutputs
@@ -25,7 +26,9 @@ async def service_history_db_url(electric: ElectricService) -> str:
 
 
 @pytest.fixture
-async def sandbox(api_server: KubernetesApiServer) -> AsyncIterator[SandboxCluster]:
+async def sandbox(
+    api_server: KubernetesApiServer, policy_controllers: PolicyControllers
+) -> AsyncIterator[SandboxCluster]:
     """The `ReplicationSource`'s."""
-    async with sandbox_cluster(api_server, name=SANDBOX) as started:
+    async with sandbox_cluster(api_server, policy_controllers, name=SANDBOX) as started:
         yield started

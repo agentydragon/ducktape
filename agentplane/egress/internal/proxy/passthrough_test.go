@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -13,12 +14,9 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestPassthroughPreservesDestinationTLSWithoutPolicyOrCallerHeaders(t *testing.T) {
@@ -91,8 +89,6 @@ func TestPassthroughPreservesDestinationTLSWithoutPolicyOrCallerHeaders(t *testi
 	if string(body) != "service-authenticated" {
 		t.Fatalf("response: %q", body)
 	}
-	_ = client.Close()
-
 	// The exception is exact: neither an unconfigured authority nor an
 	// unauthenticated outer hop can reach the destination.
 	_, refused := lab.connect(t, fixtureHost+":1", "")
@@ -115,30 +111,40 @@ func TestPassthroughPreservesDestinationTLSWithoutPolicyOrCallerHeaders(t *testi
 			}
 		}
 	}
+
+	// Passthrough does not use PolicyBindings, but revoking the Identity ends the open tunnel.
+	if err := client.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	lab.index.Rules.DeleteIdentity(lab.workload.Identity.Name)
+	_, err = client.Read(make([]byte, 1))
+	var timeout net.Error
+	if err == nil || (errors.As(err, &timeout) && timeout.Timeout()) {
+		t.Fatalf("passthrough stayed open after Identity removal: %v", err)
+	}
 }
 
-// failIdentityRead lets the real credential resolve until a specific live Identity lookup fails.
+// failIdentityRead lets the real Identity source answer until a specific lookup fails; a nil err
+// then reports the Identity as gone.
 type failIdentityRead struct {
-	client.Reader
+	auth.IdentityUIDReader
 	remaining int
 	err       error
 }
 
-func (r *failIdentityRead) Get(ctx context.Context, key client.ObjectKey, object client.Object, opts ...client.GetOption) error {
-	if _, ok := object.(*policyapi.Identity); ok {
-		r.remaining--
-		if r.remaining == 0 {
-			return r.err
-		}
+func (r *failIdentityRead) GetIdentityUID(ctx context.Context, name string) (string, bool, error) {
+	r.remaining--
+	if r.remaining == 0 {
+		return "", false, r.err
 	}
-	return r.Reader.Get(ctx, key, object, opts...)
+	return r.IdentityUIDReader.GetIdentityUID(ctx, name)
 }
 
 func TestPassthroughIdentityRefusal(t *testing.T) {
 	for _, phase := range []struct {
 		name string
 		read int
-	}{{"initial", 1}, {"post-dial", 2}} {
+	}{{"initial", 1}, {"post-dial", 3}} {
 		for _, failure := range []struct {
 			name   string
 			err    error
@@ -146,11 +152,11 @@ func TestPassthroughIdentityRefusal(t *testing.T) {
 			reason decision.Reason
 		}{
 			{"unavailable", context.DeadlineExceeded, http.StatusBadGateway, decision.Unavailable},
-			{"deleted", apierrors.NewNotFound(schema.GroupResource{Resource: "identities"}, "test"), http.StatusForbidden, decision.TokenRejected},
+			{"deleted", nil, http.StatusForbidden, decision.TokenRejected},
 		} {
 			t.Run(phase.name+"/"+failure.name, func(t *testing.T) {
-				lab := newLabWithIdentityReader(t, func(reader client.Reader) client.Reader {
-					return &failIdentityRead{Reader: reader, remaining: phase.read, err: failure.err}
+				lab := newLabWith(t, 120*time.Second, 30*time.Second, func(identities auth.IdentityUIDReader) auth.IdentityUIDReader {
+					return &failIdentityRead{IdentityUIDReader: identities, remaining: phase.read, err: failure.err}
 				})
 				server, _ := lab.upstream(t, fixtureHost, false, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 					t.Error("rejected tunnel forwarded a request")
@@ -163,6 +169,12 @@ func TestPassthroughIdentityRefusal(t *testing.T) {
 					t.Errorf("CONNECT returned %s, %s", response.Status, got)
 				}
 				records := lab.records.all()
+				if phase.name == "post-dial" {
+					if len(records) != 2 || records[0].Outcome != decision.Allow {
+						t.Fatalf("commit before dialing = %+v", records)
+					}
+					records = records[1:]
+				}
 				if len(records) != 1 || records[0].Outcome != decision.Deny || records[0].Reason == nil ||
 					*records[0].Reason != failure.reason || records[0].Subject != nil {
 					t.Fatalf("refusal audit = %+v", records)

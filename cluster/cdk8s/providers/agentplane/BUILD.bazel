@@ -11,8 +11,10 @@ py_library(
     srcs = ["egress_credential.py"],
     visibility = ["//cluster/cdk8s:deployment_consumers"],
     deps = [
-        "//agentplane/crds:egresscredential",
+        "//cluster/cdk8s/providers/crossplane:egress_credential",
+        "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
+        "@pypi//constructs",
     ],
 )
 
@@ -20,7 +22,7 @@ py_library(
     name = "policy_set",
     srcs = ["policy_set.py"],
     visibility = ["//cluster/cdk8s:deployment_consumers"],
-    deps = ["//agentplane/crds:policyset"],
+    deps = ["//cluster/cdk8s/providers/crossplane:policy_set"],
 )
 
 py_library(
@@ -31,8 +33,8 @@ py_library(
         "//cluster/cdk8s:__subpackages__",
     ],
     deps = [
-        "//agentplane/crds:identity",
-        "//agentplane/crds:policybinding",
+        "//cluster/cdk8s/providers/crossplane:identity",
+        "//cluster/cdk8s/providers/crossplane:policy_binding",
         "@pypi//cdk8s",
         "@pypi//constructs",
     ],
@@ -42,7 +44,7 @@ py_library(
     name = "kubernetes_role_set",
     srcs = ["kubernetes_role_set.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
-    deps = ["//agentplane/crds:kubernetesroleset"],
+    deps = ["//cluster/cdk8s/providers/crossplane:kubernetes_role_set"],
 )
 
 py_library(
@@ -50,8 +52,8 @@ py_library(
     srcs = ["service_account_grant.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
-        "//agentplane/crds:kubernetesroleset",
-        "//agentplane/crds:serviceaccountgrant",
+        "//cluster/cdk8s/providers/crossplane:kubernetes_role_set",
+        "//cluster/cdk8s/providers/crossplane:service_account_grant",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",

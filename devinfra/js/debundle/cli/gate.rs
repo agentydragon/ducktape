@@ -34,15 +34,15 @@ use std::path::{Path, PathBuf};
 
 use ::gate::{
     AtInitReadPosition, BlockingRejection, BlockingSccEntry, CutEdgeExplanation, CycleEdge,
-    render_explanations,
+    initializer_reason, render_binding_pairs,
 };
-use analysis::{
-    CallbackFactoryBarrierReport, CallbackFactoryRejectionReport, DependencyEdgeId,
-    DependencyGraphInput, EdgeRole, EdgeRoleReport, ModuleKey, Purity, SequencedSourceUnitCause,
-    SourceUnitReport,
-};
+use analysis_vocabulary::purity::Purity;
 use anyhow::{Context, Result};
 use clap::{Args as ClapArgs, Subcommand};
+use graph::report::{
+    CallbackFactoryBarrierReport, CallbackFactoryRejectionReport, EdgeRoleReport, ModuleKey,
+};
+use graph::{DependencyEdgeId, DependencyGraphInput, EdgeRole};
 use serde::Serialize;
 use spec::ModulePath;
 use swc_atoms::Atom;
@@ -127,7 +127,7 @@ pub struct GateListArgs {
 
     /// Output format. Default `text` on tty, `json` on pipe.
     #[arg(long, value_enum)]
-    pub format: Option<peel::OutputFormat>,
+    pub format: Option<peel::output_format::OutputFormat>,
 }
 
 #[derive(Debug, ClapArgs)]
@@ -155,7 +155,7 @@ pub struct GateDescribeArgs {
 
     /// Output format. Default `text` on tty, `json` on pipe.
     #[arg(long, value_enum)]
-    pub format: Option<peel::OutputFormat>,
+    pub format: Option<peel::output_format::OutputFormat>,
 }
 
 #[derive(Debug, ClapArgs)]
@@ -168,7 +168,7 @@ pub struct GateCutArgs {
 
     /// Output format. Default `text` on tty, `json` on pipe.
     #[arg(long, value_enum)]
-    pub format: Option<peel::OutputFormat>,
+    pub format: Option<peel::output_format::OutputFormat>,
 }
 
 /// A bounded, source-backed trace for one requested binding. Paths are
@@ -201,7 +201,7 @@ pub struct GateDiagnoseArgs {
 
     /// Output format. Default `text` on tty, `json` on pipe.
     #[arg(long, value_enum)]
-    pub format: Option<peel::OutputFormat>,
+    pub format: Option<peel::output_format::OutputFormat>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -289,10 +289,10 @@ pub enum GateDiagnoseExpansion {
 pub struct GateDiagnoseTrace {
     pub ownership_target: GateDiagnoseOwnershipTarget,
     pub constraining_dependency: GateDiagnoseDependency,
-    pub call_site_source_location: Option<analysis::SourceLocation>,
+    pub call_site_source_location: Option<analysis_vocabulary::execution_evidence::SourceLocation>,
     pub coverage: GateDiagnoseCoverage,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub matched_contract: Option<analysis::CallbackFactoryContractReport>,
+    pub matched_contract: Option<graph::report::CallbackFactoryContractReport>,
     pub first_rejected_guard: GateDiagnoseGuard,
 }
 
@@ -374,7 +374,7 @@ pub struct GateDiagnoseWriteWitness {
     pub source_unit: String,
     pub statement_ordinal: SourceUnitOrdinal,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub source_location: Option<analysis::SourceLocation>,
+    pub source_location: Option<analysis_vocabulary::execution_evidence::SourceLocation>,
     pub receiver_binding: Atom,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub property: Option<String>,
@@ -386,7 +386,7 @@ pub struct GateDiagnoseWriteWitness {
 pub struct GateDiagnoseCallArgumentWitness {
     pub source_unit: String,
     pub statement_ordinal: SourceUnitOrdinal,
-    pub source_location: Option<analysis::SourceLocation>,
+    pub source_location: Option<analysis_vocabulary::execution_evidence::SourceLocation>,
     pub namespace_binding: Atom,
     pub call_span_start: u32,
     pub call_span_end: u32,
@@ -416,9 +416,7 @@ fn run_diagnose(
 ) -> Result<()> {
     let graph = DependencyGraphInput::read(&args.graph)?;
     let limit = args.limit.unwrap_or(5);
-    if limit == 0 && !args.all {
-        anyhow::bail!("--limit must be greater than zero; use --all for exhaustive output");
-    }
+    crate::ensure_explicit_limit(args.limit, args.all)?;
     let (returned, total_count, has_supported_witness) = diagnose_binding(
         &graph,
         &args,
@@ -445,7 +443,7 @@ fn run_diagnose(
         coverage_scope: GateDiagnoseCoverageScope::CallbackFactoryNamespaceWritesAndCallArguments,
         traces: returned,
     };
-    let format = peel::OutputFormat::resolve(args.format);
+    let format = peel::output_format::OutputFormat::resolve(args.format);
     command_output::write_report(&report, format, output, infallible(render_diagnose_text))
         .context("writing gate diagnose output")
 }
@@ -616,7 +614,7 @@ fn diagnose_binding(
 }
 
 fn dependency_report(
-    edge: &analysis::DependencyEdgeReport,
+    edge: &graph::report::DependencyEdgeReport,
     callee_source_unit: &str,
 ) -> GateDiagnoseDependency {
     GateDiagnoseDependency {
@@ -773,44 +771,6 @@ fn inspection_root_args(roots: &CurrentRoots) -> Vec<String> {
     args
 }
 
-#[cfg(test)]
-mod inspection_command_tests {
-    use super::inspection_root_args;
-    use graph_provenance::CurrentRoots;
-    use std::collections::BTreeMap;
-    use std::path::PathBuf;
-
-    #[test]
-    fn inspection_roots_keep_spaced_paths_whole_and_sort_package_roots() {
-        let roots = CurrentRoots {
-            spec: Some(PathBuf::from("spec root")),
-            source: Some(PathBuf::from("graph source root")),
-            ownership_subset: Some(PathBuf::from("subset root")),
-            packages: BTreeMap::from([
-                ("package one".to_owned(), PathBuf::from("package root one")),
-                ("package two".to_owned(), PathBuf::from("package root two")),
-            ]),
-        };
-
-        assert_eq!(
-            inspection_root_args(&roots),
-            [
-                "--spec-root",
-                "spec root",
-                "--graph-source-root",
-                "graph source root",
-                "--graph-ownership-subset-root",
-                "subset root",
-                "--graph-package-root",
-                "package one=package root one",
-                "--graph-package-root",
-                "package two=package root two",
-            ]
-        );
-        assert!(inspection_root_args(&CurrentRoots::default()).is_empty());
-    }
-}
-
 fn render_diagnose_text(report: &GateDiagnoseReport, out: &mut String) {
     out.push_str(&format!(
         "binding {}: returned {} of {} trace(s){}\n",
@@ -878,10 +838,7 @@ pub(crate) fn load_blocking_sccs(path: &Path) -> Result<Vec<BlockingSccEntry>> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    serde_json::from_str(&text)
-        .with_context(|| format!("parsing blocking-SCC report {}", path.display()))
+    report_io::read_json(path)
 }
 
 fn run_list(args: GateListArgs, output: &mut dyn std::io::Write) -> Result<()> {
@@ -897,7 +854,7 @@ fn run_list(args: GateListArgs, output: &mut dyn std::io::Write) -> Result<()> {
             })
             .collect(),
     };
-    let format = peel::OutputFormat::resolve(args.format);
+    let format = peel::output_format::OutputFormat::resolve(args.format);
     if command_output::write_ndjson_list(&report.blocking_sccs, format, output)? {
         return Ok(());
     }
@@ -983,7 +940,7 @@ fn run_describe(
         inert_commuting_edges: entry.inert_commuting_edges.clone(),
         sequenced_source_inspections,
     };
-    let format = peel::OutputFormat::resolve(args.format);
+    let format = peel::output_format::OutputFormat::resolve(args.format);
     command_output::write_report(&report, format, output, infallible(render_describe_text))
         .context("writing gate describe output")
 }
@@ -1020,30 +977,8 @@ fn render_describe_text(report: &GateDescribeReport, out: &mut String) {
     }
 
     if !report.evidence.is_empty() {
-        // Group evidence by binding-pair blame key, same shape as
-        // `render_cycle_summary`'s stderr block. Anonymous endpoints
-        // fall back to `<anon stmt #ord>` / `<side-effect>` so every
-        // row has a stable label.
-        let mut groups: BTreeMap<BlamePairKey, Vec<&CycleEdge>> = BTreeMap::new();
-        for edge in &report.evidence {
-            groups.entry(BlamePairKey::of(edge)).or_default().push(edge);
-        }
-        let mut ranked: Vec<(BlamePairKey, Vec<&CycleEdge>)> = groups.into_iter().collect();
-        ranked.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(&b.0)));
-
         out.push_str("  evidence (grouped by binding pair, then why each edge constrains):\n");
-        for (key, edges) in &ranked {
-            out.push_str(&format!(
-                "    {n:>4}x  {fb} ({fm})  --{k}-->  {tb} ({tm})\n",
-                n = edges.len(),
-                fb = key.from_label,
-                fm = key.from,
-                k = edges[0].kind.diagnostic_label(),
-                tb = key.to_label,
-                tm = key.to,
-            ));
-            render_explanations(edges, out);
-        }
+        render_binding_pairs(&report.evidence, None, out);
     }
 }
 
@@ -1055,7 +990,7 @@ fn run_cut(args: GateCutArgs, output: &mut dyn std::io::Write) -> Result<()> {
         cut: entry.cut.clone(),
         inert_commuting_edges: entry.inert_commuting_edges.clone(),
     };
-    let format = peel::OutputFormat::resolve(args.format);
+    let format = peel::output_format::OutputFormat::resolve(args.format);
     if command_output::write_ndjson_list(&report.cut, format, output)? {
         return Ok(());
     }
@@ -1092,34 +1027,14 @@ fn render_inert_edges(edges: &[CycleEdge], out: &mut String) {
 }
 
 fn render_edge(edge: &CycleEdge, out: &mut String) {
-    let from_b = match &edge.from_binding {
-        Some(a) => a.as_ref().to_string(),
-        None => format!("<anon stmt #{}>", edge.statement_ordinal.0),
-    };
-    let to_b = match &edge.binding {
-        Some(a) => a.as_ref().to_string(),
-        None => "<side-effect>".to_string(),
-    };
-    out.push_str(&format!(
-        "    {from_b} ({fm})  --{k}-->  {to_b} ({tm})  [stmt #{ord}]\n",
-        fm = edge.from,
-        k = edge.kind.diagnostic_label(),
-        tm = edge.to,
-        ord = edge.statement_ordinal.0,
-    ));
+    edge.render_header(out);
     if let Some(explanation) = &edge.explanation {
         out.push_str(&format!("      why: {explanation}\n"));
     }
     if let Some(premise) = &edge.commuting_premise {
         out.push_str(&format!("      inert: made inert by premise {premise}\n"));
     }
-    let target_cause = match &edge.explanation {
-        Some(CutEdgeExplanation::Sequenced {
-            target_source_unit, ..
-        }) => target_source_unit.as_deref(),
-        _ => None,
-    };
-    for cause in edge.sequenced_source_unit.iter().chain(target_cause) {
+    for cause in edge.sequenced_causes() {
         if let Some(heap_frontier) = &cause.heap_frontier {
             out.push_str(&format!("      heap frontier: {heap_frontier}\n"));
         }
@@ -1127,39 +1042,9 @@ fn render_edge(edge: &CycleEdge, out: &mut String) {
             continue;
         };
         for reason in reasons {
-            let binding = if cause.binding_names.is_empty() {
-                cause.source_unit_id.clone()
-            } else {
-                cause
-                    .binding_names
-                    .iter()
-                    .map(Atom::as_ref)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
-            let location = reason
-                .source_location
-                .as_ref()
-                .or(cause.source_location.as_ref())
-                .map(|loc| {
-                    format!(
-                        "{}:{}:{}",
-                        loc.source_path,
-                        loc.start_line,
-                        loc.start_column
-                            .map_or_else(|| "?".to_string(), |column| column.to_string())
-                    )
-                })
-                .unwrap_or_else(|| "<location unavailable>".to_string());
             out.push_str(&format!(
-                "      impure initializer `{binding}` at {location}: {}{}{}\n",
-                reason.rule,
-                reason
-                    .detail
-                    .as_deref()
-                    .map(|detail| format!(" ({detail})"))
-                    .unwrap_or_default(),
-                incomplete_execution_suffix(cause),
+                "      impure initializer {}\n",
+                initializer_reason(cause, reason)
             ));
             if let Some(guidance) = &reason.author_guidance {
                 out.push_str(&format!("        {guidance}\n"));
@@ -1294,7 +1179,7 @@ fn recompute_evidence(
                     .clone()
                     .map(|cause| CutEdgeExplanation::Sequenced {
                         cause,
-                        target_source_unit: impure_source_unit_cause(target).map(Box::new),
+                        target_source_unit: target.sequenced_endpoint_cause().map(Box::new),
                     })
             }
             _ => None,
@@ -1309,7 +1194,7 @@ fn recompute_evidence(
             from_binding,
             kind: edge_kind,
             sequenced_source_unit: (edge_kind == DepKind::Sequenced)
-                .then(|| impure_source_unit_cause(source))
+                .then(|| source.sequenced_endpoint_cause())
                 .flatten(),
             explanation,
             commuting_premise: edge.commuting_premise.clone(),
@@ -1319,66 +1204,40 @@ fn recompute_evidence(
     Ok(out)
 }
 
-/// Marks a statement whose sequencing edges are the conservative flood
-/// of an incomplete synchronous execution.
-fn incomplete_execution_suffix(cause: &SequencedSourceUnitCause) -> &'static str {
-    match cause.synchronous_execution_complete {
-        Some(false) => "; synchronous execution incomplete",
-        _ => "",
-    }
-}
+#[cfg(test)]
+mod inspection_command_tests {
+    use super::inspection_root_args;
+    use graph_provenance::CurrentRoots;
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
 
-/// Report-side twin of `analysis::reports::schema::impure_source_unit_cause`
-/// over a `dependency_graph.json.gz` node. Pure nodes are included when their
-/// report carries non-empty heap evidence.
-fn impure_source_unit_cause(node: &SourceUnitReport) -> Option<SequencedSourceUnitCause> {
-    let heap_frontier = node
-        .synchronous_execution
-        .as_ref()
-        .and_then(|execution| execution.heap_frontier.clone());
-    if matches!(&node.purity, Purity::Pure { .. }) && heap_frontier.is_none() {
-        return None;
-    }
-    Some(SequencedSourceUnitCause {
-        source_unit_id: node.id.clone(),
-        binding_names: node
-            .declared_bindings
-            .iter()
-            .map(|binding| binding.binding.clone())
-            .collect(),
-        source_location: node.source_location.clone(),
-        purity: node.purity.clone(),
-        synchronous_execution_complete: node
-            .synchronous_execution
-            .as_ref()
-            .map(|execution| execution.complete),
-        heap_frontier,
-    })
-}
-
-#[derive(Debug, Clone, Eq, PartialEq, Hash, Ord, PartialOrd)]
-struct BlamePairKey {
-    from_label: String,
-    from: ModulePath,
-    to: ModulePath,
-    to_label: String,
-}
-
-impl BlamePairKey {
-    fn of(edge: &CycleEdge) -> Self {
-        let from_label = match &edge.from_binding {
-            Some(a) => a.as_ref().to_string(),
-            None => format!("<anon stmt #{}>", edge.statement_ordinal.0),
+    #[test]
+    fn inspection_roots_keep_spaced_paths_whole_and_sort_package_roots() {
+        let roots = CurrentRoots {
+            spec: Some(PathBuf::from("spec root")),
+            source: Some(PathBuf::from("graph source root")),
+            ownership_subset: Some(PathBuf::from("subset root")),
+            packages: BTreeMap::from([
+                ("package one".to_owned(), PathBuf::from("package root one")),
+                ("package two".to_owned(), PathBuf::from("package root two")),
+            ]),
         };
-        let to_label = match &edge.binding {
-            Some(a) => a.as_ref().to_string(),
-            None => "<side-effect>".to_string(),
-        };
-        Self {
-            from_label,
-            from: edge.from.clone(),
-            to: edge.to.clone(),
-            to_label,
-        }
+
+        assert_eq!(
+            inspection_root_args(&roots),
+            [
+                "--spec-root",
+                "spec root",
+                "--graph-source-root",
+                "graph source root",
+                "--graph-ownership-subset-root",
+                "subset root",
+                "--graph-package-root",
+                "package one=package root one",
+                "--graph-package-root",
+                "package two=package root two",
+            ]
+        );
+        assert!(inspection_root_args(&CurrentRoots::default()).is_empty());
     }
 }

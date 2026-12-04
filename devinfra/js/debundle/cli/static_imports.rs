@@ -10,11 +10,11 @@ use artifact::{
     ArtifactIndexes, ChunkArtifact, ChunkBundle, ImportReferenceKind, ResolvedImportReference,
 };
 use clap::Args;
-use peel::OutputFormat;
-use pipeline::load_transform_spec_source;
+use peel::output_format::OutputFormat;
 use prepare_chunks::prepare_js_chunks;
 use serde::Serialize;
 use std::io::Write;
+use transform_inputs::load_transform_spec_source;
 
 use crate::emit_report;
 
@@ -197,13 +197,12 @@ pub(super) fn run(args: StaticImportsArgs, output: &mut dyn Write) -> Result<()>
     // realizability, and output roots are deliberately outside this query.
     let spec = load_transform_spec_source(&cli.spec_source)?;
     let loaded = artifact::load_js_chunks(&spec.inputs.input_root, &spec.inputs.js_list_path)?;
-    let prepared = prepare_js_chunks(
+    let source = prepare_js_chunks(
         &spec.materialize_chunk_ids(),
         &BTreeSet::new(),
         &spec.vendor,
         loaded,
     )?;
-    let source = prepared.program;
     let artifact = source.artifact();
     let table = &artifact.chunk_table;
     let from = table

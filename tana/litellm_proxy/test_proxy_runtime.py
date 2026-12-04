@@ -16,13 +16,16 @@ import pytest
 import pytest_bazel
 from anthropic import APIStatusError, AsyncAnthropic
 from anthropic.types import MessageParam, TextBlockParam, ToolParam, ToolUseBlockParam
+from fastapi import FastAPI, Request
 from litellm.proxy import proxy_server
 from litellm.proxy.proxy_server import ProxyConfig
 from openai.types.chat import ChatCompletionMessageParam, ChatCompletionToolParam
 from python.runfiles import Runfiles
 
 from tana.litellm_proxy import custom_handler
-from tana.litellm_proxy.provider import TanaChatResult, TanaLiteLLM, TanaProxyClient, TanaProxyConfig
+from tana.litellm_proxy.config import TanaProxyConfig
+from tana.litellm_proxy.provider import TanaLiteLLM, TanaProxyClient
+from tana.litellm_proxy.response import TanaChatResult
 from tana.litellm_proxy.testing.client import StubTanaClient
 from testing.asgi import serve_app_in_loop
 
@@ -89,39 +92,31 @@ async def test_litellm_proxy_config_registers_custom_provider_before_router_buil
 
 
 async def test_litellm_router_forwards_local_reasoning_default_in_http_payload(
-    runfiles: Runfiles, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    runfiles: Runfiles, tmp_path: Path
 ) -> None:
-    """Use the pinned LiteLLM OpenAI adapter through a mock HTTP transport."""
-    config_path = tmp_path / "config.yaml"
-    config_path.write_text((runfiles.root() / "ducktape/tana/litellm_proxy/testdata/local_reasoning.yaml").read_text())
-
+    """Use the LiteLLM OpenAI adapter against a local fake upstream."""
+    upstream = FastAPI()
     request_bodies: list[dict[str, Any]] = []
 
-    def handle_request(request: httpx.Request) -> httpx.Response:
-        request_bodies.append(json.loads(request.content))
-        return httpx.Response(
-            200,
-            json={
-                "id": "chatcmpl-test",
-                "object": "chat.completion",
-                "created": 1,
-                "model": "qwen3:4b",
-                "choices": [{"index": 0, "message": {"role": "assistant", "content": "pong"}, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
-            },
-            request=request,
-        )
+    @upstream.post("/v1/chat/completions")
+    async def handle_request(request: Request) -> dict[str, Any]:
+        request_bodies.append(await request.json())
+        return {
+            "id": "chatcmpl-test",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "qwen3:4b",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "pong"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        }
 
-    http_client = httpx.AsyncClient(transport=httpx.MockTransport(handle_request))
-    openai_client = openai.AsyncOpenAI(api_key="sk-test", base_url="http://ollama.test/v1", http_client=http_client)
-    router, _, _ = await ProxyConfig().load_config(router=None, config_file_path=str(config_path))
-    assert router is not None
-    monkeypatch.setattr(router, "_get_async_openai_model_client", lambda *, deployment, kwargs: openai_client)
-
-    try:
+    config_path = tmp_path / "config.yaml"
+    fixture = runfiles.root() / "ducktape/tana/litellm_proxy/testdata/local_reasoning.yaml"
+    async with serve_app_in_loop(upstream) as origin:
+        config_path.write_text(fixture.read_text().replace("http://ollama.test", origin))
+        router, _, _ = await ProxyConfig().load_config(router=None, config_file_path=str(config_path))
+        assert router is not None
         response = await router.acompletion(model="rugged-local", messages=[{"role": "user", "content": "hi"}])
-    finally:
-        await openai_client.close()
 
     assert response.choices[0].message.content == "pong"
     assert request_bodies[0]["reasoning_effort"] == "none"
@@ -178,7 +173,7 @@ class _KnownLiteLLMContractGapError(RuntimeError):
             marks=pytest.mark.xfail(
                 strict=True,
                 raises=_KnownLiteLLMContractGapError,
-                reason="Pinned LiteLLM 1.103.0 /v1/messages drops system cache_control before the custom provider",
+                reason="Pinned LiteLLM /v1/messages drops system cache_control before the custom provider",
             ),
         ),
         pytest.param(
@@ -188,7 +183,7 @@ class _KnownLiteLLMContractGapError(RuntimeError):
             marks=pytest.mark.xfail(
                 strict=True,
                 raises=_KnownLiteLLMContractGapError,
-                reason="Pinned LiteLLM 1.103.0 Anthropic response adapter requires ModelResponse.usage",
+                reason="Pinned LiteLLM Anthropic response adapter requires ModelResponse.usage",
             ),
         ),
     ],
@@ -280,7 +275,7 @@ async def test_anthropic_http_stream_tool_result_continuation_uses_tana_provider
             assert "ModelResponse" in error.response.text
             assert "usage" in error.response.text
             raise _KnownLiteLLMContractGapError(
-                "LiteLLM 1.103.0 Anthropic adapter fails on a provider-supported response without usage"
+                "LiteLLM Anthropic adapter fails on a provider-supported response without usage"
             ) from error
 
     text_block = next(block for block in continuation.content if block.type == "text")
@@ -307,7 +302,7 @@ async def test_anthropic_http_stream_tool_result_continuation_uses_tana_provider
     )
     if require_cache_control and "cacheControl" not in system_payload:
         raise _KnownLiteLLMContractGapError(
-            "LiteLLM 1.103.0 /v1/messages drops system cache_control before the custom provider: "
+            "LiteLLM /v1/messages drops system cache_control before the custom provider: "
             + json.dumps(system_messages, sort_keys=True)
         )
 

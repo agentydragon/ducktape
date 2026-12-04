@@ -53,7 +53,7 @@ def _databases(chart: Chart) -> None:
         size="25Gi",
         resize_in_use_volumes=False,
         instances=2,
-        image_name="ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie",
+        image_name="ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie",
         initdb=cluster.same_owner_initdb(app.GITLAB_DATABASE),
         managed=ClusterSpecManaged(
             roles=[

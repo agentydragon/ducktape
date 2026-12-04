@@ -7,7 +7,7 @@ import os
 import subprocess
 import tempfile
 from collections.abc import AsyncIterator, Callable, Sequence
-from contextlib import AbstractAsyncContextManager, ExitStack, asynccontextmanager, suppress
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -16,12 +16,23 @@ import grpc
 import yaml
 from python.runfiles import Runfiles
 
-from agentplane.environments.testing.process import EnvironmentServiceProcess, run_environment_service
+from agentplane.environments.testing.environment_service_process import (
+    EnvironmentServiceProcess,
+    run_environment_service,
+)
 from agentplane.identity.auth import listener as workload_listener
 from agentplane.net.peertls import config as runtime_transport
+from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.settings import Settings
-from agentplane.testing.go_process import GoProcess, RestartGoProcess, WhileStopped, go_process, restartable_go_process
+from agentplane.session_dispatcher.settings import IdentityClaims, Settings
+from agentplane.testing.go_process import (
+    GoProcess,
+    GrpcHealth,
+    RestartGoProcess,
+    WhileStopped,
+    go_process,
+    restartable_go_process,
+)
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.db_url import render_postgresql_url
@@ -63,6 +74,7 @@ class GatewayProcess:
     process: asyncio.subprocess.Process
     target: str
     environment_service: EnvironmentServiceProcess
+    policy_controller: PolicyController
     service_certificates: dict[str, tuple[Path, Path]]
     _restart: RestartGoProcess
     _close_listener: Callable[[], None]
@@ -127,12 +139,15 @@ async def run_gateway(
     kubeconfig: Path,
     *,
     database_url: str,
-    namespace: str,
+    policy_controller: PolicyController,
     runtime_proxy_controller_callers: Sequence[str] = (),
     runtime_proxy_executor_callers: Sequence[str] = (),
     environment_runtime_ca: CertificateAuthority | None = None,
 ) -> AsyncIterator[GatewayProcess]:
-    """Run the Dispatcher and an independent production Environments Runtime proxy peer."""
+    """Run the Dispatcher and an independent production Environments Runtime proxy peer.
+
+    Both read Identities through `policy_controller`, whose namespace is the Sandbox namespace.
+    """
     binary = Runfiles.CreateOrRaise().root() / _SESSIONS_BINARY
     migration_log = undeclared_outputs_dir() / f"go-sessions-migration-{uuid4().hex}.log"
     await asyncio.to_thread(_migrate, binary, database_url, migration_log)
@@ -142,74 +157,78 @@ async def run_gateway(
     # Exact service roles exercise the authoring schema and Go loader contract.
     if environment_runtime_ca is None:
         environment_runtime_ca = make_ca("Environment Runtime transport test CA")
-    async with run_environment_service(
-        kubeconfig,
-        namespace,
-        caller_uri=runtime_transport.APP_URI,
-        environment_runtime_ca=environment_runtime_ca,
-        runtime_proxy_controller_callers=runtime_proxy_controller_callers,
-        runtime_proxy_executor_callers=runtime_proxy_executor_callers,
-    ) as environment_service:
-        with ExitStack() as listeners:
-            rpc_listener = listeners.enter_context(listen_tcp())
-            with tempfile.TemporaryDirectory() as settings_dir:
-                settings_directory = Path(settings_dir)
-                environment_runtime_ca_file, _ = write_ca(
-                    environment_runtime_ca, settings_directory, "environment-runtime-ca"
-                )
-                rpc_tls_directory = settings_directory / "rpc-tls"
-                rpc_tls_directory.mkdir()
-                rpc_cert, rpc_key = issue_workload_leaf(
-                    environment_runtime_ca, _SESSION_DISPATCHER_URI, rpc_tls_directory, dns_name="localhost"
-                )
-                rpc_settings = workload_listener.Listener(
-                    listen_address=f"fd:{rpc_listener.socket.fileno()}",
-                    tls=workload_listener.TLS(cert_file=rpc_cert, key_file=rpc_key),
-                    auth=[workload_listener.SPIFFEAuth(ca_file=environment_runtime_ca_file)],
-                )
-                service_certificates = {}
-                for service in (runtime_transport.APP_URI, runtime_transport.CENTRAL_SAMPLER_URI):
-                    directory = settings_directory / service.rsplit("/", 1)[-1]
-                    directory.mkdir()
-                    service_certificates[service] = issue_workload_leaf(environment_runtime_ca, service, directory)
-                effective_settings = Settings(
-                    sandbox_namespace=namespace,
-                    policy_namespace=namespace,
-                    kubeconfig=kubeconfig,
-                    rpc=rpc_settings,
-                    gateway_tls=environment_service.tls_for(runtime_transport.GATEWAY_SESSIONS_URI),
-                    runner_control_target_template=environment_service.target,
-                    dispatcher_service_callers={runtime_transport.APP_URI},
-                )
-                settings = effective_settings.model_dump(mode="json", exclude_none=True)
-                settings_path = settings_directory / "settings.yaml"
-                settings_path.write_text(yaml.safe_dump(settings, sort_keys=False))
-                environment = {
-                    **os.environ,
-                    "AGENTPLANE_SESSIONS_CONFIG_FILE": str(settings_path),
-                    "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": _wire_database_url(database_url),
-                }
-                credentials = grpc.ssl_channel_credentials(root_certificates=environment_runtime_ca_file.read_bytes())
+    async with (
+        run_environment_service(
+            kubeconfig,
+            policy_controller,
+            caller_uri=runtime_transport.APP_URI,
+            environment_runtime_ca=environment_runtime_ca,
+            runtime_proxy_controller_callers=runtime_proxy_controller_callers,
+            runtime_proxy_executor_callers=runtime_proxy_executor_callers,
+        ) as environment_service,
+        AsyncExitStack() as listeners,
+    ):
+        rpc_listener = listeners.enter_context(listen_tcp())
+        with tempfile.TemporaryDirectory() as settings_dir:
+            settings_directory = Path(settings_dir)
+            environment_runtime_ca_file, _ = write_ca(
+                environment_runtime_ca, settings_directory, "environment-runtime-ca"
+            )
+            rpc_tls_directory = settings_directory / "rpc-tls"
+            rpc_tls_directory.mkdir()
+            rpc_cert, rpc_key = issue_workload_leaf(
+                environment_runtime_ca, _SESSION_DISPATCHER_URI, rpc_tls_directory, dns_name="localhost"
+            )
+            rpc_settings = workload_listener.Listener(
+                listen_address=f"fd:{rpc_listener.socket.fileno()}",
+                tls=workload_listener.TLS(cert_file=rpc_cert, key_file=rpc_key),
+                auth=[workload_listener.SPIFFEAuth(ca_file=environment_runtime_ca_file)],
+            )
+            service_certificates = {}
+            for service in (runtime_transport.APP_URI, runtime_transport.CENTRAL_SAMPLER_URI):
+                directory = settings_directory / service.rsplit("/", 1)[-1]
+                directory.mkdir()
+                service_certificates[service] = issue_workload_leaf(environment_runtime_ca, service, directory)
+            effective_settings = Settings(
+                sandbox_namespace=policy_controller.namespace,
+                policy_namespace=policy_controller.namespace,
+                identity_claims=IdentityClaims.DISABLED,
+                policy_service=policy_controller.peer(runtime_transport.GATEWAY_SESSIONS_URI),
+                kubeconfig=kubeconfig,
+                rpc=rpc_settings,
+                gateway_tls=environment_service.tls_for(runtime_transport.GATEWAY_SESSIONS_URI),
+                runner_control_target_template=environment_service.target,
+                dispatcher_service_callers={runtime_transport.APP_URI},
+            )
+            settings = effective_settings.model_dump(mode="json", exclude_none=True)
+            settings_path = settings_directory / "settings.yaml"
+            settings_path.write_text(yaml.safe_dump(settings, sort_keys=False))
+            environment = {
+                **os.environ,
+                "AGENTPLANE_SESSIONS_CONFIG_FILE": str(settings_path),
+                "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": _wire_database_url(database_url),
+            }
+            credentials = grpc.ssl_channel_credentials(root_certificates=environment_runtime_ca_file.read_bytes())
 
-                def process_context(generation: int) -> AbstractAsyncContextManager[GoProcess]:
-                    generation_log = log_path.with_name(f"{log_path.stem}-{generation}{log_path.suffix}")
-                    return go_process(
-                        binary,
-                        env=environment,
-                        stderr=generation_log,
-                        health_port=rpc_listener.port,
-                        grace_s=10,
-                        pass_fds=(rpc_listener.socket.fileno(),),
-                        health_credentials=credentials,
-                    )
+            def process_context(generation: int) -> AbstractAsyncContextManager[GoProcess]:
+                generation_log = log_path.with_name(f"{log_path.stem}-{generation}{log_path.suffix}")
+                return go_process(
+                    binary,
+                    env=environment,
+                    stderr=generation_log,
+                    readiness=GrpcHealth(port=rpc_listener.port, credentials=credentials),
+                    grace_s=10,
+                    pass_fds=(rpc_listener.socket.fileno(),),
+                )
 
-                async with restartable_go_process(process_context) as (started, restart_process):
-                    gateway = GatewayProcess(
-                        process=started.process,
-                        target=f"localhost:{rpc_listener.port}",
-                        environment_service=environment_service,
-                        service_certificates=service_certificates,
-                        _restart=restart_process,
-                        _close_listener=rpc_listener.socket.close,
-                    )
-                    yield gateway
+            async with restartable_go_process(process_context) as (started, restart_process):
+                gateway = GatewayProcess(
+                    process=started.process,
+                    target=f"localhost:{rpc_listener.port}",
+                    environment_service=environment_service,
+                    policy_controller=policy_controller,
+                    service_certificates=service_certificates,
+                    _restart=restart_process,
+                    _close_listener=rpc_listener.socket.close,
+                )
+                yield gateway

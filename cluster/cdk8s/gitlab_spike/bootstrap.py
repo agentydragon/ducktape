@@ -21,6 +21,7 @@ from cdk8s_plus_34 import (
 from python.runfiles import Runfiles
 
 from cluster.cdk8s import api_resource, namespaces, pod_policy
+from cluster.cdk8s.api_resource import as_api_resource
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.gitlab_spike.app import (
     BOOTSTRAP_CONFIG_MAP,
@@ -72,7 +73,7 @@ def chart(app: App) -> Chart:
         "role",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
         rules=[
-            RolePolicyRule(resources=[ApiResource.PODS], verbs=["get", "list", "watch"]),
+            RolePolicyRule(resources=[as_api_resource(ApiResource.PODS)], verbs=["get", "list", "watch"]),
             RolePolicyRule(resources=[api_resource.custom_resource("", "pods/exec")], verbs=["create"]),
         ],
     )
@@ -102,7 +103,7 @@ def chart(app: App) -> Chart:
     )
     job.add_container(
         name="bootstrap",
-        image="registry.gitlab.com/gitlab-org/build/cng/kubectl:v19.5.1",
+        image="registry.gitlab.com/gitlab-org/build/cng/kubectl:v19.6.2",
         command=["/bin/sh", "/scripts/bootstrap.sh"],
         env_variables={"HOME": EnvValue.from_value("/tmp")},
         volume_mounts=[

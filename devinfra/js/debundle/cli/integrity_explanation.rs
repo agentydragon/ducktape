@@ -2,21 +2,22 @@
 //! integrity slot unknown, from the saved graph and its program graph.
 
 use crate::emit_report;
-use analysis::ProgramGraphReport;
-use analysis::analysis_inputs::NativeIntrinsic;
-use analysis::execution_evidence::{
+use analysis::facts::standard_globals::is_standard_global;
+use analysis_domain::integrity::{CensusExplanation, SlotName, SlotReach};
+use analysis_vocabulary::execution_evidence::{
     ExecutionPrecisionLoss, ExecutionPrecisionLossReason, SourceLocation,
 };
-use analysis::facts::abstract_domain::integrity::{CensusExplanation, SlotName, SlotReach};
-use analysis::facts::standard_globals::is_standard_global;
-use analysis::reports::schema::{
-    BindingReport, NativeIntegrityCheck, NativeIntegrityGuard, NativeMutationOperation,
-    NativeMutationWitness, NativePrototypeMutationKind, NativeWriteSlot,
+use analysis_vocabulary::inputs::NativeIntrinsic;
+use analysis_vocabulary::report_schema::{
+    NativeIntegrityCheck, NativeIntegrityGuard, NativeMutationOperation, NativeMutationWitness,
+    NativePrototypeMutationKind, NativeWriteSlot,
 };
 use anyhow::{Context, Result, bail};
 use clap::{ArgGroup, Args as ClapArgs};
+use graph::report::BindingReport;
+use graph::report::ProgramGraphReport;
 use graph_provenance::{CurrentRoots, GraphProvenance};
-use peel::OutputFormat;
+use peel::output_format::OutputFormat;
 use peel::plan::LimitSectionReport;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

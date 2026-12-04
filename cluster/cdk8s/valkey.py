@@ -33,7 +33,7 @@ NAME = "valkey"
 NAMESPACE = "valkey-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/valkey"
 _RELEASE = "redis-operator"
-_OPERATOR_TAG = "v0.25.0"
+_OPERATOR_TAG = "v0.27.0"
 
 
 def chart(app: App) -> Chart:
@@ -53,7 +53,7 @@ def chart(app: App) -> Chart:
             chart, "ot-helm", "flux-system", url="https://ot-container-kit.github.io/helm-charts"
         ),
         chart=_RELEASE,
-        version="0.26.1",
+        version="0.27.0",
         interval="30m",
         install=HelmReleaseSpecInstall(
             crds=HelmReleaseSpecInstallCrds.CREATE_REPLACE, remediation=HelmReleaseSpecInstallRemediation(retries=3)

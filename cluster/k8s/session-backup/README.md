@@ -32,7 +32,7 @@ append-only repository even after a harness deletes its local files.
 The Claude root's `session-env/`, `.tmp/`, `cache/`, `.cache/`, `plugins/cache/`,
 `debug/`, and `logs/` and the Codex root's `worktrees/`, `.tmp/`, `tmp/`, `packages/`,
 `cache/`, `.cache/`, `plugins/cache/`, `log/`, and `logs/` are excluded from both raw
-backup and SQLite discovery. The [Claude hook](../../../devinfra/claude/claude_hook/main.rs)
+backup and SQLite discovery. The [Claude hook](../../../devinfra/claude/claude_hook/)
 (`home_session_dir`, `write_session_bazelrc`) writes per-session runtime configuration
 and Bazel output under `session-env/`. Codex's diagnostic `logs_2.sqlite` and its
 sidecars are excluded too, along with its `thread_history_1.sqlite` projection and

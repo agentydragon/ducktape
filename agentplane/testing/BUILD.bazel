@@ -2,6 +2,7 @@ load("//devinfra/python:defs.bzl", "py_library")
 
 _TEST_VISIBILITY = [
     "//agentplane/app:__pkg__",
+    "//agentplane/app/browser:__pkg__",
     "//agentplane/app/testing:__pkg__",
     "//agentplane/sampler:__pkg__",
     "//agentplane/crds:__pkg__",
@@ -11,12 +12,14 @@ _TEST_VISIBILITY = [
     "//agentplane/env/e2e:__subpackages__",
     "//agentplane/grpc:__pkg__",
     "//agentplane/history_service/testing:__pkg__",
+    "//agentplane/policy_controller/testing:__pkg__",
     "//agentplane/session_dispatcher:__subpackages__",
     "//agentplane/sandboxes:__subpackages__",
     "//agentplane/system_tests:__subpackages__",
     "//agentplane/x/runner_layering:__pkg__",
     "//cluster/cdk8s/agentplane:__pkg__",
     "//cluster/providers/buildbuddy/apis/v1alpha1:__pkg__",
+    "//cluster/providers/agentplane/apis/v1alpha1:__pkg__",
 ]
 
 package(
@@ -62,7 +65,9 @@ py_library(
         "@envtest_kubernetes_linux_amd64//:assets",  # keep: pinned control-plane executables
     ],
     visibility = _TEST_VISIBILITY + [
-        "//agentplane/notification_service/testing/process_fixture:__pkg__",
+        "//agentplane/history_service/fold:__pkg__",
+        "//agentplane/notification_service/testing:__pkg__",
+        "//agentplane/sandboxes/testing:__pkg__",
         "//cluster/cdk8s:__pkg__",
     ],
     deps = [
@@ -80,6 +85,7 @@ py_library(
     deps = [
         "@pypi//grpcio",
         "@pypi//grpcio_health_checking",
+        "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//tenacity",
     ],
@@ -122,7 +128,7 @@ py_library(
 py_library(
     name = "tls",
     srcs = ["tls.py"],
-    visibility = _TEST_VISIBILITY + ["//agentplane/notification_service/testing/process_fixture:__pkg__"],
+    visibility = _TEST_VISIBILITY + ["//agentplane/notification_service/testing:__pkg__"],
     deps = ["@pypi//cryptography"],
 )
 
@@ -136,6 +142,7 @@ py_library(
     ],
     deps = [
         ":kubernetes_apiserver",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "@pypi//pytest",
     ],
@@ -150,6 +157,8 @@ py_library(
         ":sandbox_fixtures",
         "//agentplane/env:config",
         "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:fixtures",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
@@ -189,6 +198,8 @@ py_library(
     srcs = ["kubernetes_apiserver_fixtures.py"],
     visibility = [
         "//agentplane/app:__pkg__",
+        "//agentplane/app/browser:__pkg__",
+        "//agentplane/app/testing:__pkg__",
         "//agentplane/env/e2e:__pkg__",
         "//agentplane/history_service/fold:__pkg__",
         "//agentplane/sampler:__pkg__",

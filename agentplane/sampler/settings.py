@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_serializer, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
+from agentplane.eventblock.settings import EventBlockProfile
 from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     LLM_INGRESS_URI,
@@ -148,7 +149,6 @@ class AnthropicCompactionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     max_tokens: int = Field(gt=0)
-    auto_compact_tokens: int | None = Field(default=None, gt=0)
     keep_recent_turns: int = Field(default=0, ge=0)
 
 
@@ -191,11 +191,10 @@ class ChatCompactionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     max_tokens: int = Field(gt=0)
-    keep_recent_turns: int = Field(gt=0)
-    auto_compact_tokens: int | None = Field(default=None, gt=0)
+    keep_recent_tokens: int = Field(ge=9)
 
-    summary_prompt_template: str | None = None
-    replacement: ChatCompactionReplacement | None = None
+    summary_prompt_template: str = Field(min_length=1)
+    replacement: ChatCompactionReplacement
 
 
 class ModelConfig(BaseModel):
@@ -204,6 +203,7 @@ class ModelConfig(BaseModel):
     connection: str
     provider_model: str
     response_header_timeout_seconds: int | None = Field(default=None, gt=0, le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS)
+    auto_compact_tokens: int | None = Field(default=None, gt=0)
     api: Literal["responses", "anthropic_messages", "chat_completions"]
     responses: ResponsesConfig | None = None
     anthropic_messages: AnthropicMessagesConfig | None = None
@@ -243,6 +243,12 @@ class ModelConfig(BaseModel):
                 raise ValueError("Chat Completions cannot set options for another API")
             if self.exec_encoding != "json":
                 raise ValueError("chat_completions requires exec_encoding json")
+        if self.auto_compact_tokens is not None and not (
+            (self.responses is not None and self.responses.dialect == "lite")
+            or (self.anthropic_messages is not None and self.anthropic_messages.compaction is not None)
+            or self.chat_compaction is not None
+        ):
+            raise ValueError("auto_compact_tokens requires compaction support")
         return self
 
 
@@ -290,6 +296,20 @@ class Settings(BaseModel):
     direct_executor_target: str | None = None
     direct_executor_insecure_localtest: bool = False
     max_live_sessions: int = Field(gt=0)
+    context_source_writes: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Persist source references on sampler context records after all replicas can read them.",
+    )
+    event_block_v2_writes: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Write APB v1 zstd blocks after all replicas can read them.",
+    )
+    history_export_page_entries: int | None = Field(default=None, gt=0, le=4096, exclude_if=lambda v: v is None)
+    history_export_pages_per_turn: int | None = Field(default=None, gt=0, exclude_if=lambda v: v is None)
+    follow_events_page_entries: int | None = Field(default=None, gt=0, le=4096, exclude_if=lambda v: v is None)
+    event_block_profile: EventBlockProfile | None = Field(default=None, exclude_if=lambda v: v is None)
     provider_response_header_timeout_seconds: int | None = Field(
         default=None,
         gt=0,
@@ -300,7 +320,7 @@ class Settings(BaseModel):
         default=None,
         gt=0,
         le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
-        description="Time allowed between durable semantic provider events after response headers.",
+        description="Provider silence allowed between semantic events after response headers; time spent writing evidence is excluded.",
     )
     provider_progress_lease_coalescing_seconds: int | None = Field(
         default=None,
@@ -320,11 +340,17 @@ class Settings(BaseModel):
         le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
         description="Maximum provider retry delay, including Retry-After; defaults to 30 seconds.",
     )
+    provider_capacity_retry_window_seconds: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        description="Retry Responses capacity and server errors for this many seconds after the first such failure (default 600, zero disables the extension).",
+    )
     provider_attempt_budget: int | None = Field(
         default=None,
         ge=1,
         le=16,
-        description="Maximum attempts per new provider step, including the first; defaults to 3.",
+        description="Ordinary attempts per provider step, including the first. Defaults to 3.",
     )
     turn_timeout_seconds: int | None = Field(
         default=None,
@@ -364,7 +390,6 @@ class Settings(BaseModel):
         default=55, gt=0, description="Maximum shutdown cleanup budget; must fit inside the Pod termination grace."
     )
     lease_seconds: int = Field(gt=30)
-    auto_compact_tokens: int | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
     def validate_listeners(self) -> Self:

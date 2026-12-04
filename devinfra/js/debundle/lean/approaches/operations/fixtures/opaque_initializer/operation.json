@@ -1,0 +1,4 @@
+[
+  { "source": "entry.mjs", "target": "seed.mjs", "units": [0] },
+  { "source": "entry.mjs", "target": "token.mjs", "units": [1, 2], "importOrder": ["seed.mjs"] }
+]

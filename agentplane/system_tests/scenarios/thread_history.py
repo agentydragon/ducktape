@@ -86,7 +86,13 @@ async def _open(
     """Create a Thread whose runner feed is ready for history reads."""
     thread_id = (
         await Agent.create(
-            client, dispatcher, sandbox=view.target.name, sandbox_uid=view.target.uid, harness=harness, model=model
+            client,
+            dispatcher,
+            sandbox=view.target.name,
+            sandbox_uid=view.target.uid,
+            identity_name=view.identity_name,
+            harness=harness,
+            model=model,
         )
     ).thread_id
     with tracer.start_as_current_span(

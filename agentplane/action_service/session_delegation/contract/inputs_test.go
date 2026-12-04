@@ -7,12 +7,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 )
 
 func TestInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
-	inputs, err := NewInputs()
+	inputs, err := NewInputs(time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +46,7 @@ func TestInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 }
 
 func TestInputDecoderRejectsUnknownFieldsAndInvalidEnums(t *testing.T) {
-	inputs, err := NewInputs()
+	inputs, err := NewInputs(time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +54,7 @@ func TestInputDecoderRejectsUnknownFieldsAndInvalidEnums(t *testing.T) {
 		`{"session_id":"11111111-1111-4111-8111-111111111111","command_id":"22222222-2222-4222-8222-222222222222","surprise":true}`,
 		`{"session_id":"not-a-uuid","command_id":"22222222-2222-4222-8222-222222222222"}`,
 	} {
-		if _, err := inputs.CancelInput.Decode(json.RawMessage(raw)); err == nil {
+		if _, err := inputs.CancelInput.Decode(t.Context(), json.RawMessage(raw)); err == nil {
 			t.Errorf("CancelInput.Decode(%s) unexpectedly succeeded", raw)
 		}
 	}
@@ -64,7 +65,7 @@ func TestInputDecoderRejectsUnknownFieldsAndInvalidEnums(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := inputs.ResumeEnvironment.Decode(resumeArguments); err == nil {
+	if _, err := inputs.ResumeEnvironment.Decode(t.Context(), resumeArguments); err == nil {
 		t.Fatal("ResumeEnvironment.Decode accepted an oversized token")
 	}
 	for _, harness := range []sessionpb.Harness{
@@ -80,12 +81,12 @@ func TestInputDecoderRejectsUnknownFieldsAndInvalidEnums(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := inputs.CreateSession.Decode(arguments); err != nil {
+		if _, err := inputs.CreateSession.Decode(t.Context(), arguments); err != nil {
 			t.Errorf("CreateSession.Decode rejected offered harness %s: %v", harness, err)
 		}
 	}
 	const invalidHarness = `{"target":{"namespace":"test-namespace","name":"sandbox-one","uid":"uid-1"},"session_id":"11111111-1111-4111-8111-111111111111","spec":{"harness":"HARNESS_UNSPECIFIED","model":"model","cwd":"/workspace"}}`
-	if _, err := inputs.CreateSession.Decode(json.RawMessage(invalidHarness)); err == nil {
+	if _, err := inputs.CreateSession.Decode(t.Context(), json.RawMessage(invalidHarness)); err == nil {
 		t.Fatal("CreateSession.Decode accepted the unspecified harness")
 	}
 }

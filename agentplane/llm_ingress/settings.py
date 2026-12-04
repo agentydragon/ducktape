@@ -3,12 +3,12 @@
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 
 from agentplane.identity.auth.listener import Listener
 from agentplane.llm_ingress.models import AttributionConfig, ModelConfig, default_attribution
 from agentplane.log_levels import LogLevels
-from agentplane.net.peertls.config import ServiceSPIFFEID
+from agentplane.net.peertls.config import LLM_INGRESS_URI, PolicyServicePeer, ServiceSPIFFEID
 from util.urls import HttpEndpointUrl
 
 
@@ -27,13 +27,19 @@ class Settings(BaseModel):
     def sort_allowed_service_account_namespaces(self, value: frozenset[str]) -> list[str]:
         return sorted(value)
 
-    policy_namespace: str = Field(
-        min_length=1,
-        description=(
-            "Namespace holding the Identities a Sandbox SVID may name. "
-            "Every attribution output must then carry the `identity` claim."
-        ),
+    policy_service: PolicyServicePeer = Field(description="PolicyService supplying Identities through WatchIdentities.")
+    resolve_workloads_via_policy_service: bool = Field(
+        default=False,
+        exclude_if=lambda enabled: not enabled,
+        description="Use the live PolicyService WorkloadCredential lookup for this listener.",
     )
+
+    @field_validator("policy_service")
+    @classmethod
+    def policy_service_caller_is_llm_ingress(cls, value: PolicyServicePeer) -> PolicyServicePeer:
+        value.tls.validate_caller(None, LLM_INGRESS_URI)
+        return value
+
     model_config_service_callers: list[ServiceSPIFFEID] = Field(
         exclude_if=lambda value: not value,
         default_factory=list,
@@ -81,5 +87,5 @@ class Settings(BaseModel):
         if self.central_sampler_identity_callers and not self.central_sampler_services:
             raise ValueError("central_sampler_identity_callers requires central_sampler_services")
         if not self.attribution.names_identity():
-            raise ValueError("policy_namespace requires every attribution output to carry the identity claim")
+            raise ValueError("every attribution output to carry the identity claim")
         return self

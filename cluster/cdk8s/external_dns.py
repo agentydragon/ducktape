@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from cdk8s import ApiObjectMetadata, App, Chart, Size
 from cdk8s_plus_34 import Cpu, k8s
-from external_dns_crds.io.k8s.externaldns import DnsEndpoint, DnsEndpointSpec, DnsEndpointSpecEndpoints
+from external_dns_crds.io.k8s.externaldns import (
+    DnsEndpoint,
+    DnsEndpointSpec,
+    DnsEndpointSpecEndpoints,
+    DnsEndpointSpecEndpointsRecordType,
+)
 from external_secrets_crds.io.external_secrets import ExternalSecretSpecTargetCreationPolicy
 
 from cluster.cdk8s import external_creds, namespaces, node_scheduling
@@ -63,7 +68,7 @@ def chart(app: App) -> Chart:
         NAMESPACE,
         repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://kubernetes-sigs.github.io/external-dns/"),
         chart=NAME,
-        version="1.22.0",
+        version="1.24.0",
         interval="15m",
         install=RETRY_FAILED_INSTALL,
         values={
@@ -107,23 +112,38 @@ def records_chart(app: App, mesh: nebula_mesh.Mesh) -> Chart:
         spec=DnsEndpointSpec(
             endpoints=[
                 DnsEndpointSpecEndpoints(
-                    dns_name="*.allegedly.works", record_type="A", record_ttl=300, targets=gateway_ips
+                    dns_name="*.allegedly.works",
+                    record_type=DnsEndpointSpecEndpointsRecordType.A,
+                    record_ttl=300,
+                    targets=gateway_ips,
                 ),
                 DnsEndpointSpecEndpoints(
-                    dns_name="mx.allegedly.works", record_type="A", record_ttl=300, targets=gateway_ips
+                    dns_name="mx.allegedly.works",
+                    record_type=DnsEndpointSpecEndpointsRecordType.A,
+                    record_ttl=300,
+                    targets=gateway_ips,
                 ),
                 DnsEndpointSpecEndpoints(
-                    dns_name="api.allegedly.works", record_type="A", record_ttl=60, targets=api_ips
+                    dns_name="api.allegedly.works",
+                    record_type=DnsEndpointSpecEndpointsRecordType.A,
+                    record_ttl=60,
+                    targets=api_ips,
                 ),
                 DnsEndpointSpecEndpoints(
-                    dns_name="allegedly.works", record_type="MX", record_ttl=300, targets=["10 mx.allegedly.works"]
+                    dns_name="allegedly.works",
+                    record_type=DnsEndpointSpecEndpointsRecordType.MX,
+                    record_ttl=300,
+                    targets=["10 mx.allegedly.works"],
                 ),
                 DnsEndpointSpecEndpoints(
-                    dns_name="allegedly.works", record_type="TXT", record_ttl=300, targets=['"v=spf1 -all"']
+                    dns_name="allegedly.works",
+                    record_type=DnsEndpointSpecEndpointsRecordType.TXT,
+                    record_ttl=300,
+                    targets=['"v=spf1 -all"'],
                 ),
                 DnsEndpointSpecEndpoints(
                     dns_name="_dmarc.allegedly.works",
-                    record_type="TXT",
+                    record_type=DnsEndpointSpecEndpointsRecordType.TXT,
                     record_ttl=300,
                     targets=['"v=DMARC1; p=reject; adkim=s; aspf=s"'],
                 ),
@@ -131,7 +151,7 @@ def records_chart(app: App, mesh: nebula_mesh.Mesh) -> Chart:
                 # TXT must be ours for the apex-redirect HTTPRoute's agentydragon.com A record to exist.
                 DnsEndpointSpecEndpoints(
                     dns_name="agentydragon.com",
-                    record_type="TXT",
+                    record_type=DnsEndpointSpecEndpointsRecordType.TXT,
                     record_ttl=300,
                     targets=['"openai-domain-verification=dv-hLPhfjhb8mcMp3uqUVJDmbEV"'],
                 ),

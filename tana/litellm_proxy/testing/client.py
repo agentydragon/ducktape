@@ -5,7 +5,7 @@ from typing import Any, Never
 
 from litellm.types.utils import GenericStreamingChunk
 
-from tana.litellm_proxy.provider import TanaChatResult
+from tana.litellm_proxy.response import TanaChatResult
 
 
 def _unexpected_call(method: str) -> Never:

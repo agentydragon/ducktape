@@ -2,25 +2,25 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
+
+	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
+
+	"github.com/agentydragon/ducktape/agentplane/app/internal/journalcache"
+	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 
-	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth/session"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/electricproxy"
@@ -36,27 +36,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/status"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
-	upstreamproxy "github.com/agentydragon/ducktape/agentplane/app/internal/upstream"
-	"github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
-	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
-	"github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	dbmigrate "github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
-	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
-	_ "github.com/lib/pq"
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
-
-const systemStatusTimeout = 5 * time.Second
 
 // Run owns process dependencies and their shutdown. Each API call continues to use the
 // repository's generated Kubernetes, gRPC, and protobuf APIs; the process adds only composition.
@@ -68,23 +59,17 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	defer shutdownTracing()
 
-	databaseURL := postgresDriverURL(config.DatabaseURL)
-	if err := dbmigrate.Run(ctx, databaseURL, migrations.Up); err != nil {
+	if err := dbmigrate.Run(ctx, config.DatabaseURL, migrations.Up); err != nil {
 		return fmt.Errorf("migrate app database: %w", err)
 	}
-	db, err := sql.Open("postgres", databaseURL)
+	db, err := postgres.Open(ctx, config.DatabaseURL, 16, 8)
 	if err != nil {
 		return fmt.Errorf("open app PostgreSQL database: %w", err)
 	}
 	defer db.Close()
-	db.SetMaxOpenConns(16)
-	db.SetMaxIdleConns(8)
 	db.SetConnMaxLifetime(30 * time.Minute)
-	if err := db.PingContext(ctx); err != nil {
-		return fmt.Errorf("app PostgreSQL unavailable: %w", err)
-	}
 
-	wakeupHub, err := wakeups.Listen(ctx, databaseURL, threads.UpdatesChannel, session.SessionUpdatesChannel)
+	wakeupHub, err := wakeups.Listen(ctx, config.DatabaseURL, threads.UpdatesChannel, session.SessionUpdatesChannel)
 	if err != nil {
 		return fmt.Errorf("start PostgreSQL update listener: %w", err)
 	}
@@ -95,11 +80,6 @@ func Run(ctx context.Context, config settings.Config) error {
 		return fmt.Errorf("load Kubernetes config: %w", err)
 	}
 	baseClient := &http.Client{Timeout: 10 * time.Second, Transport: observability.HTTPTransport(http.DefaultTransport)}
-	connectionTarget, err := grpcTargetFromHTTPURL(config.ConnectionServiceURL)
-	if err != nil {
-		return fmt.Errorf("configure Connection Service gRPC client: %w", err)
-	}
-
 	historyReaderClient, err := historyclient.New(historyclient.Config{
 		TLS: config.HistoryServiceTLS, Target: config.HistoryServiceTarget, TokenFile: config.HistoryServiceTokenFile,
 		Timeout: time.Duration(config.HistoryServiceRequestTimeoutSeconds * float64(time.Second)),
@@ -120,9 +100,9 @@ func Run(ctx context.Context, config settings.Config) error {
 	if err != nil {
 		return fmt.Errorf("configure Session Dispatcher: %w", err)
 	}
-	environmentPeer := config.EnvironmentServicePeer()
+	environmentPeer := config.EnvironmentService
 	environmentTimeout := time.Duration(environmentPeer.RequestTimeoutSeconds * float64(time.Second))
-	environmentConn, err := bearer.Dial(environmentPeer.Target, environmentPeer.TokenFile, environmentTimeout, environmentPeer.TLS)
+	environmentConn, err := bearer.Dial(environmentPeer.Target, "", environmentTimeout, environmentPeer.TLS)
 	if err != nil {
 		return fmt.Errorf("configure Environment Service client: %w", err)
 	}
@@ -186,95 +166,24 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	defer closeConnections([]*grpc.ClientConn{actionConnection})
 	linkageClient := linkage_servicepb.NewLinkageServiceClient(actionConnection)
+	var samplerHealth healthpb.HealthClient
+	var samplerStats statspb.JournalStatsServiceClient
+	if peer := config.SamplerStats; peer != nil {
+		conn, err := bearer.Dial(peer.Target, "", 30*time.Second, peer.TLS)
+		if err != nil {
+			return fmt.Errorf("configure sampler journal stats: %w", err)
+		}
+		defer conn.Close()
+		samplerHealth = healthpb.NewHealthClient(conn)
+		samplerStats = statspb.NewJournalStatsServiceClient(conn)
+	}
 	facadeContext, stopFacades := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopFacades()
-	actionFacade, err := facade.NewHandlerWithOptions(
-		facadeContext, actionTarget, 10*time.Second,
-		facade.HandlerOptions{TLS: config.ActionsTLS},
-		actionpb.RegisterActionServiceHandlerFromEndpoint,
-		operator_action_servicepb.RegisterOperatorActionServiceHandlerFromEndpoint,
-		web_push_servicepb.RegisterWebPushServiceHandlerFromEndpoint,
-	)
-	if err != nil {
-		return fmt.Errorf("configure generated Action Service HTTP facade: %w", err)
-	}
-	actionGateway := upstreamproxy.NewHandlerUpstream(actionFacade, "")
-	connectionFacade, err := facade.NewHandlerWithOptions(
-		facadeContext, connectionTarget, 10*time.Second,
-		facade.HandlerOptions{TLS: config.ConnectionServiceTLS},
-		connection_servicepb.RegisterConnectionServiceHandlerFromEndpoint,
-	)
-	if err != nil {
-		return fmt.Errorf("configure generated Connection Service HTTP facade: %w", err)
-	}
-	connectionGateway := upstreamproxy.NewHandlerUpstream(connectionFacade, "")
-	dispatcherFacade, err := facade.NewHandlerWithOptions(
-		facadeContext, config.SessionDispatcherTarget,
-		time.Duration(config.SessionDispatcherRequestTimeoutSecs*float64(time.Second)),
-		facade.HandlerOptions{TLS: config.SessionDispatcherTLS},
-		session_dispatcherpb.RegisterSessionDispatcherHandlerFromEndpoint,
-	)
-	if err != nil {
-		return fmt.Errorf("configure generated Session Dispatcher HTTP facade: %w", err)
-	}
-	dispatcherGateway := upstreamproxy.NewHandlerUpstream(dispatcherFacade, config.SessionDispatcherTokenFile)
-	environmentFacade, err := facade.NewHandlerWithOptions(
-		facadeContext, environmentPeer.Target, environmentTimeout,
-		facade.HandlerOptions{TLS: environmentPeer.TLS},
-		environmentpb.RegisterEnvironmentServiceHandlerFromEndpoint,
-	)
-	if err != nil {
-		return fmt.Errorf("configure generated Environment Service HTTP facade: %w", err)
-	}
-	environmentGateway := upstreamproxy.NewHandlerUpstream(environmentFacade, environmentPeer.TokenFile)
-	policyFacade, err := facade.NewHandlerWithOptions(
-		facadeContext, config.PolicyServiceTarget, 10*time.Second,
-		facade.HandlerOptions{TLS: config.PolicyServiceTLS},
-		policypb.RegisterPolicyServiceHandlerFromEndpoint,
-	)
-	if err != nil {
-		return fmt.Errorf("configure generated Policy Service HTTP facade: %w", err)
-	}
-	policyGateway := upstreamproxy.NewHandlerUpstream(policyFacade, config.PolicyServiceTokenFile)
-	historyFacade, err := facade.NewHandlerWithOptions(
-		facadeContext, config.HistoryServiceTarget,
-		time.Duration(config.HistoryServiceRequestTimeoutSeconds*float64(time.Second)),
-		facade.HandlerOptions{TLS: config.HistoryServiceTLS},
-		historypb.RegisterHistoryServiceHandlerFromEndpoint,
-	)
-	if err != nil {
-		return fmt.Errorf("configure generated History Service HTTP facade: %w", err)
-	}
-	historyGateway := upstreamproxy.NewHandlerUpstream(historyFacade, config.HistoryServiceTokenFile)
-	notificationTarget, err := grpcTargetFromHTTPURL(config.NotificationsURL)
-	if err != nil {
-		return fmt.Errorf("configure Notification Service gRPC client: %w", err)
-	}
-	notificationFacade, err := facade.NewHandlerWithOptions(
-		facadeContext, notificationTarget,
-		time.Duration(config.NotificationsRequestTimeoutSeconds*float64(time.Second)),
-		facade.HandlerOptions{RejectUnknownJSONFields: true, TLS: config.NotificationsTLS},
-		notificationspb.RegisterNotificationsHandlerFromEndpoint,
-	)
-	if err != nil {
-		return fmt.Errorf("configure generated Notification Service HTTP facade: %w", err)
-	}
-	notificationGateway := upstreamproxy.NewHandlerUpstream(notificationFacade, config.NotificationsTokenFile)
-	egressTarget, err := grpcTargetFromHTTPURL(config.EgressAdminURL)
-	if err != nil {
-		return fmt.Errorf("configure Egress Service gRPC client: %w", err)
-	}
-	egressFacade, err := facade.NewHandlerWithOptions(facadeContext, egressTarget,
-		time.Duration(config.EgressAdminTimeoutSeconds*float64(time.Second)), facade.HandlerOptions{TLS: config.EgressAdminTLS}, egress_adminpb.RegisterEgressAdminHandlerFromEndpoint)
-	if err != nil {
-		return fmt.Errorf("configure generated Egress HTTP facade: %w", err)
-	}
-	egressGateway := upstreamproxy.NewHandlerUpstream(egressFacade, config.EgressAdminTokenFile)
 	consoleConnector, err := sandboxes.NewConsoleConnector(kubeConfig)
 	if err != nil {
 		return fmt.Errorf("configure Sandbox console client: %w", err)
 	}
-	serviceStatus, healthConnections, err := newSystemStatus(config, baseClient)
+	serviceStatus, healthConnections, err := newSystemStatus(config, baseClient, samplerHealth)
 	if err != nil {
 		return err
 	}
@@ -283,7 +192,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	server := newHTTPServer(appAuth)
 	sessionHandlers := sessionhttp.NewHandler(sessionhttp.Dependencies{
 		SandboxNamespace: config.SandboxNamespace, SandboxPresets: config.SandboxPresets,
-		ThreadPresets: config.ThreadPresets, Environments: environments, SessionOpener: sessionClient,
+		ThreadPresets: config.ThreadPresets, Environments: environments, Identities: policySetNames, SessionOpener: sessionClient,
 		ThreadOpener: threadStore,
 	})
 	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
@@ -291,28 +200,25 @@ func Run(ctx context.Context, config settings.Config) error {
 		Updates: wakeupHub, UpdatesConnected: wakeupHub.Connected, DrainDone: server.DrainDone(),
 	})
 	appConfigHandler := apphttp.NewAppConfigHandler(config, policySetNames)
-	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus)
-	var electricHandler http.Handler
+	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus, journalcache.Start(facadeContext, samplerStats, historyReaderClient.JournalStats()))
+	streams := streamhttp.Dependencies{
+		Auth: appAuth, SandboxNamespace: config.SandboxNamespace, Sandboxes: environments,
+		Federator: federator, Console: consoleConnector, Logger: logger,
+	}
 	if config.ElectricURL != "" {
 		electric, electricErr := electricproxy.NewElectricProxy(baseClient, config.ElectricURL, threadEpochStore{history: history})
 		if electricErr != nil {
 			return fmt.Errorf("configure Electric thread sync: %w", electricErr)
 		}
-		electricHandler = electric.Handler()
+		streams.Electric = electric.Handler()
+	}
+	if err := configureFacades(facadeContext, config, &streams); err != nil {
+		return err
 	}
 	if err := registerRoutes(server, routeOwners{
 		appConfig: appConfigHandler, sessions: sessionHandlers, threads: threadMetadata,
 		operatorLinkage: linkageClient, systemStatus: statusHandler,
-		traceRelay: traceRelayHandler(), electric: electricHandler,
-		streams: streamhttp.Dependencies{
-			Auth:             appAuth,
-			SandboxNamespace: config.SandboxNamespace, Sandboxes: environments,
-			Federator:      federator,
-			DispatcherHTTP: dispatcherGateway, EnvironmentHTTP: environmentGateway, PolicyHTTP: policyGateway, EgressHTTP: egressGateway,
-			ActionHTTP: actionGateway, ConnectionHTTP: connectionGateway,
-			HistoryHTTP: historyGateway, NotificationHTTP: notificationGateway,
-			Console: consoleConnector, Logger: logger,
-		},
+		traceRelay: traceRelayHandler(), streams: streams,
 	}); err != nil {
 		return err
 	}
@@ -325,20 +231,21 @@ type threadEpochStore struct {
 
 func (s threadEpochStore) CurrentEpoch(ctx context.Context, rawID string) (string, bool, error) {
 	id, err := uuid.Parse(rawID)
-	if err != nil || id.String() != rawID {
-		return "", false, nil
+	if err != nil {
+		return "", false, err
 	}
 	return s.history.CurrentEpoch(ctx, id)
 }
 
-func postgresDriverURL(value string) string {
-	return strings.Replace(value, "postgresql+asyncpg://", "postgres://", 1)
-}
-
-func newSystemStatus(config settings.Config, httpClient *http.Client) (*status.Checker, []*grpc.ClientConn, error) {
+func newSystemStatus(config settings.Config, httpClient *http.Client, samplerHealth healthpb.HealthClient) (*status.Checker, []*grpc.ClientConn, error) {
 	probes := make([]status.Probe, 0, 7)
 	connections := make([]*grpc.ClientConn, 0, 5)
-	dialHealth := func(name, target string, tls *peertls.ClientTLS) error {
+	if samplerHealth != nil {
+		probe := status.GRPCHealthProbe("Sampler", samplerHealth)
+		probe.JournalStore = apppb.JournalStore_JOURNAL_STORE_SAMPLER
+		probes = append(probes, probe)
+	}
+	dialHealth := func(name, target string, tls *peertls.ClientTLS, store apppb.JournalStore) error {
 		credentials, err := tls.Credentials()
 		if err != nil {
 			return err
@@ -349,16 +256,19 @@ func newSystemStatus(config settings.Config, httpClient *http.Client) (*status.C
 			return fmt.Errorf("configure %s health client: %w", name, err)
 		}
 		connections = append(connections, connection)
-		probes = append(probes, status.GRPCHealthProbe(name, healthpb.NewHealthClient(connection)))
+		probe := status.GRPCHealthProbe(name, healthpb.NewHealthClient(connection))
+		probe.JournalStore = store
+		probes = append(probes, probe)
 		return nil
 	}
 	for _, endpoint := range []struct {
 		name, target string
+		store        apppb.JournalStore
 		tls          *peertls.ClientTLS
 	}{
-		{"Environments", config.RunnerGatewayTarget, config.RunnerGatewayTLS}, {"History Service", config.HistoryServiceTarget, config.HistoryServiceTLS},
+		{"Environments", config.RunnerGatewayTarget, apppb.JournalStore_JOURNAL_STORE_UNSPECIFIED, config.RunnerGatewayTLS}, {"History Service", config.HistoryServiceTarget, apppb.JournalStore_JOURNAL_STORE_HISTORY, config.HistoryServiceTLS},
 	} {
-		if err := dialHealth(endpoint.name, endpoint.target, endpoint.tls); err != nil {
+		if err := dialHealth(endpoint.name, endpoint.target, endpoint.tls, endpoint.store); err != nil {
 			closeConnections(connections)
 			return nil, nil, err
 		}
@@ -377,7 +287,7 @@ func newSystemStatus(config settings.Config, httpClient *http.Client) (*status.C
 			closeConnections(connections)
 			return nil, nil, fmt.Errorf("configure %s health target: %w", endpoint.name, err)
 		}
-		if err := dialHealth(endpoint.name, target, endpoint.tls); err != nil {
+		if err := dialHealth(endpoint.name, target, endpoint.tls, apppb.JournalStore_JOURNAL_STORE_UNSPECIFIED); err != nil {
 			closeConnections(connections)
 			return nil, nil, err
 		}
@@ -385,7 +295,7 @@ func newSystemStatus(config settings.Config, httpClient *http.Client) (*status.C
 	if config.ElectricURL != "" {
 		probes = append(probes, status.HTTPHealthProbe("Electric", httpClient, healthURL(config.ElectricURL, "/v1/health")))
 	}
-	checker, err := status.New(probes, systemStatusTimeout)
+	checker, err := status.New(probes, time.Duration(config.SystemStatusTimeoutSeconds)*time.Second)
 	if err != nil {
 		closeConnections(connections)
 		return nil, nil, err
@@ -428,7 +338,7 @@ func serve(ctx context.Context, config settings.Config, app *httpServer, appAuth
 	appCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	httpServer := &http.Server{
-		Handler: appHTTPHandler(app.Handler(appAuth)), ReadHeaderTimeout: 10 * time.Second,
+		Handler: appHTTPHandler(app.Handler(appAuth)), ReadHeaderTimeout: time.Duration(config.HTTPReadHeaderTimeoutSeconds) * time.Second,
 		BaseContext: func(net.Listener) context.Context { return appCtx },
 	}
 	serveErrors := make(chan error, 1)

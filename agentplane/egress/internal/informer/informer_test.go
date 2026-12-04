@@ -1,17 +1,25 @@
 package informer
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"path"
 	"reflect"
+	"sync/atomic"
 	"testing"
+
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
+	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
@@ -23,12 +31,20 @@ func TestIndexFollowsTheAPIServer(t *testing.T) {
 	f.Create(secret)
 	// Only the credentials namespace is read, and the index keys a Secret by name alone.
 	f.Create(f.secret(f.elsewhere, "test-elsewhere", "other-namespace-value"))
-	credential := f.credential("test-cred", "test-secret")
-	f.Create(credential)
-	f.Create(f.credential("test-cred-elsewhere", "test-elsewhere"))
-	f.Create(f.policySet("test-egress", egressRule("test-cred"), egressRule("test-cred-elsewhere")))
+	manager := f.policy.Manager()
+	create := func(name, secret string) *policypb.EgressCredential {
+		response, err := manager.CreateEgressCredential(t.Context(), &policypb.CreateEgressCredentialRequest{Name: name, Spec: credentialSpec(secret)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.GetRecord()
+	}
+	credential := create("test-cred", "test-secret")
+	create("test-cred-elsewhere", "test-elsewhere")
+	set := f.policySet("test-egress", egressRule("test-cred"), egressRule("test-cred-elsewhere"))
+	f.policy.SeedDatabasePolicySet(t, set.Name, set.Spec)
 	grant := f.policyBinding("test-grant", "test-egress")
-	f.Create(grant)
+	f.policy.SeedDatabasePolicyBinding(t, grant.Name, grant.Spec)
 	f.start()
 
 	allowed := func(substitution string) policy.Decision {
@@ -47,17 +63,19 @@ func TestIndexFollowsTheAPIServer(t *testing.T) {
 	f.Update(secret)
 	f.eventuallyDecides("test-cred", allowed("second-value"))
 
-	f.Delete(credential)
-	f.eventuallyDecides("test-cred", allowed(""))
+	if _, err := manager.DeleteEgressCredential(t.Context(), &policypb.DeleteEgressCredentialRequest{Name: "test-cred", RecordUid: credential.GetIdentity().GetUid()}); err != nil {
+		t.Fatal(err)
+	}
+	f.eventuallyDecides("test-cred", policy.Denied{Reason: decision.CredentialUnavailable})
 
-	f.Delete(grant)
+	f.policy.DeleteDatabasePolicyBinding(t, grant.Name)
 	f.eventuallyDecides("test-cred", policy.Denied{Reason: decision.NoBinding})
 }
 
 // Credentials and Secrets are watched beside the rules, through clients that record their health: a
 // kind whose requests fail keeps the index unavailable and is named as failing.
 func TestAFailingKindKeepsTheIndexUnavailable(t *testing.T) {
-	for _, kind := range []watchhealth.Kind{policy.Credentials, policy.Secrets} {
+	for _, kind := range []watchhealth.Kind{policy.Secrets} {
 		t.Run(string(kind), func(t *testing.T) {
 			f := newFixture(t)
 			base := rest.CopyConfig(apiConfig)
@@ -81,8 +99,7 @@ func TestAFailingKindKeepsTheIndexUnavailable(t *testing.T) {
 	}
 }
 
-// The CRD schema rejects every credential this parser refuses, so only one stored under an older
-// schema can reach it.
+// A malformed definition from a buggy publisher invalidates the last good copy.
 func TestACredentialThatDoesNotParseIsRemoved(t *testing.T) {
 	index := policy.NewIndex()
 	index.Rules.PutPolicySet(&policyapi.PolicySet{
@@ -96,7 +113,10 @@ func TestACredentialThatDoesNotParseIsRemoved(t *testing.T) {
 	index.PutSecret(resources.NewSecret("test-secret", map[string]string{"token": "test-value"}))
 	informer := &Informer{index: index}
 
-	credential := credentialObject("test-rules", "test-cred", "test-secret")
+	credential := &policypb.EgressCredential{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: "test-rules", Name: "test-cred", Uid: "test-uid"},
+		Spec:     credentialSpec("test-secret"),
+	}
 	informer.putCredential(credential)
 	if got, want := decide(index, "test-cred"), (policy.Allowed{
 		Binding: "test-grant", Policy: "test-egress", Rewrites: substituted("test-value"),
@@ -106,7 +126,41 @@ func TestACredentialThatDoesNotParseIsRemoved(t *testing.T) {
 
 	credential.Spec.Targets = nil
 	informer.putCredential(credential)
-	if got, want := decide(index, "test-cred"), (policy.Allowed{Binding: "test-grant", Policy: "test-egress"}); !reflect.DeepEqual(got, want) {
+	if got, want := decide(index, "test-cred"), (policy.Denied{Reason: decision.CredentialUnavailable}); !reflect.DeepEqual(got, want) {
 		t.Errorf("decision = %#v, want %#v", got, want)
 	}
+}
+
+type blockedCredentialWatch struct {
+	policypb.PolicyServiceClient
+	blocked atomic.Bool
+}
+
+func (p *blockedCredentialWatch) WatchEgressCredentials(ctx context.Context, request *policypb.WatchEgressCredentialsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[policypb.WatchEgressCredentialsResponse], error) {
+	if p.blocked.Load() {
+		return nil, status.Error(codes.Unavailable, "test credential definition outage")
+	}
+	return p.PolicyServiceClient.WatchEgressCredentials(ctx, request, opts...)
+}
+
+func TestCredentialWatchFailureKeepsIndexUnavailableAndRecovers(t *testing.T) {
+	f := newFixture(t)
+	service := &blockedCredentialWatch{PolicyServiceClient: f.policy.Policy()}
+	service.blocked.Store(true)
+	f.index = policy.NewIndex()
+	observer, err := New(apiConfig, Config{
+		Index: f.index, RulesNamespace: f.rules, CredentialsNamespace: f.credentials,
+		Identities: f.policy.View(), PolicyService: service,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kubeapiserver.RunUntilCleanup(t, observer.Run)
+	f.eventually("credential watch failure", func() bool {
+		state := f.index.Health.Status()
+		_, failed := state.Failing[policy.Credentials]
+		return failed && !state.Available
+	})
+	service.blocked.Store(false)
+	f.eventually("policy and credential snapshot to sync", f.index.Health.Available)
 }

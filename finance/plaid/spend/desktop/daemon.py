@@ -8,12 +8,14 @@ import logging
 import os
 import signal
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
 from dbus_fast.aio import MessageBus
 from dbus_fast.constants import PropertyAccess
 from dbus_fast.service import ServiceInterface, dbus_property, method, signal as dbus_signal
+from platformdirs import user_cache_dir
 
 from util.network_monitor import NetworkMonitor
 
@@ -22,7 +24,7 @@ from .oauth import AuthenticationRequiredError, Authenticator, OAuthConfig
 
 BUS_NAME = "works.allegedly.PlaidSpend"
 OBJECT_PATH = "/works/allegedly/PlaidSpend"
-INTERFACE_NAME = "works.allegedly.PlaidSpend1"
+INTERFACE_NAME = "works.allegedly.PlaidSpend2"
 API_URL = os.environ.get("PLAID_SPEND_API_URL", "https://plaid-spend.allegedly.works").rstrip("/")
 OIDC_ISSUER = os.environ.get(
     "PLAID_SPEND_OIDC_ISSUER", "https://auth.allegedly.works/application/o/plaid-spend-desktop/"
@@ -39,6 +41,52 @@ else:
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
+
+
+def _default_view_cache_path() -> Path:
+    return Path(user_cache_dir("plaid-spend")) / "view-v2.json"
+
+
+def _read_cached_snapshot(path: Path) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    try:
+        snapshot = json.loads(path.read_text())
+    except OSError, ValueError:
+        return None, {}
+    if not isinstance(snapshot, dict):
+        return None, {}
+    view = snapshot.get("view")
+    if not _valid_view(view):
+        return None, {}
+    return view, snapshot
+
+
+def _valid_view(view: Any) -> bool:
+    return isinstance(view, dict) and isinstance(view.get("cards"), list) and isinstance(view.get("spending"), dict)
+
+
+def _write_cached_snapshot(
+    path: Path,
+    view: dict[str, Any],
+    *,
+    last_attempt_at: float = 0.0,
+    last_error: str = "",
+    last_error_at: float = 0.0,
+    last_success_at: float = 0.0,
+) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(f"{path.suffix}.tmp-{os.getpid()}")
+        snapshot = {
+            "view": view,
+            "last_attempt_at": last_attempt_at,
+            "last_error": last_error,
+            "last_error_at": last_error_at,
+            "last_success_at": last_success_at,
+        }
+        temporary.write_text(json.dumps(snapshot, separators=(",", ":")))
+        temporary.replace(path)
+    except OSError:
+        logger.warning("Could not persist the Plaid Spend view cache", exc_info=True)
 
 
 class PlaidSpendBusInterface(ServiceInterface):
@@ -99,11 +147,26 @@ class PlaidSpendBusInterface(ServiceInterface):
 
 
 class PlaidSpendDaemon:
-    def __init__(self, *, ephemeral_credentials: bool = False) -> None:
-        self.view: dict[str, Any] = {"generated_at": None, "cards": []}
-        self.status = "starting"
-        self.error = ""
-        self.last_attempt_at = 0.0
+    def __init__(self, *, ephemeral_credentials: bool = False, view_cache_path: Path | None = None) -> None:
+        self.view_cache_path = view_cache_path or _default_view_cache_path()
+        cached_view, metadata = _read_cached_snapshot(self.view_cache_path)
+        self.view: dict[str, Any] = cached_view or {
+            "generated_at": None,
+            "cards": [],
+            "spending": {"status": "unconfigured"},
+        }
+        self.last_attempt_at = float(metadata.get("last_attempt_at", 0.0) or 0.0)
+        self._last_error_at = float(metadata.get("last_error_at", 0.0) or 0.0)
+        self._last_success_at = float(metadata.get("last_success_at", 0.0) or 0.0)
+        self.status = "offline" if self.view.get("generated_at") is not None else "starting"
+        cached_error = metadata.get("last_error")
+        self.error = (
+            f"Using cached view; last refresh failed: {cached_error}"
+            if self.status == "offline" and isinstance(cached_error, str) and cached_error
+            else "Using cached view; it may be stale"
+            if self.status == "offline"
+            else ""
+        )
         self.next_retry_at = 0.0
         self.token_store = EphemeralTokenStore() if ephemeral_credentials else SecretServiceTokenStore()
         self.http = httpx.AsyncClient(
@@ -165,6 +228,9 @@ class PlaidSpendDaemon:
         error_changed = error != self.error
         self.status = status
         self.error = error
+        if status in ("error", "authentication-required") and error:
+            self._last_error_at = time.time()
+            self._persist_cache()
         if status in ("authentication-required", "authorizing"):
             self._set_next_retry_at(0.0)
         self.bus_interface.update_properties(
@@ -175,6 +241,7 @@ class PlaidSpendDaemon:
         if timestamp == self.last_attempt_at:
             return
         self.last_attempt_at = timestamp
+        self._persist_cache()
         self.bus_interface.update_properties(last_attempt_at=timestamp)
 
     def _set_next_retry_at(self, timestamp: float) -> None:
@@ -185,8 +252,21 @@ class PlaidSpendDaemon:
 
     def _set_view(self, view: dict[str, Any]) -> None:
         self.view = view
+        self._last_success_at = time.time()
+        self._last_error_at = 0.0
+        self._persist_cache()
         self._retry_delay = 2.0
         self.bus_interface.view_changed(json.dumps(view, separators=(",", ":")))
+
+    def _persist_cache(self) -> None:
+        _write_cached_snapshot(
+            self.view_cache_path,
+            self.view,
+            last_attempt_at=self.last_attempt_at,
+            last_error=self.error if self.status in ("error", "authentication-required") else "",
+            last_error_at=self._last_error_at,
+            last_success_at=self._last_success_at,
+        )
 
     async def get_pace_history(self) -> str:
         """Read the separate optional history endpoint with the daemon-owned token."""
@@ -275,7 +355,7 @@ class PlaidSpendDaemon:
         token = await self.auth.access_token_for_api()
         response_context = self.http.stream(
             "GET",
-            f"{API_URL}/api/v1/events",
+            f"{API_URL}/api/v2/events",
             headers={"Authorization": f"Bearer {token}", "Accept": "text/event-stream"},
         )
         async with response_context as response:
@@ -304,7 +384,7 @@ class PlaidSpendDaemon:
                 if not line:
                     if data_lines and event_name in ("view", "message"):
                         payload = json.loads("\n".join(data_lines))
-                        if not isinstance(payload, dict) or not isinstance(payload.get("cards"), list):
+                        if not _valid_view(payload):
                             raise RuntimeError("Plaid Spend sent an invalid view event")
                         self._set_view(payload)
                         self._set_status("ready", "")

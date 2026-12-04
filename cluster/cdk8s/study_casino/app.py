@@ -202,7 +202,7 @@ def _readonly_provisioner(scope: Construct) -> None:
                     containers=[
                         k8s.Container(
                             name="psql",
-                            image="ghcr.io/cloudnative-pg/postgresql:18.6",
+                            image="ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie",
                             resources=container_resources(cpu="10m", memory="32Mi", memory_limit="128Mi"),
                             command=["/bin/bash", "-c"],
                             args=[_PROVISIONER_SCRIPT],

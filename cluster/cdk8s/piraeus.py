@@ -62,7 +62,7 @@ _RUNFILES_ROOT = Runfiles.CreateOrRaise().root()
 _REACTOR_CONFIG_PATCH = (_RUNFILES_ROOT / "ducktape/cluster/cdk8s/piraeus-reactor-patch.yaml").read_text()
 _DRBD_ALLOY_CONFIG = (_RUNFILES_ROOT / "ducktape/cluster/cdk8s/piraeus-drbd-metrics.alloy").read_text()
 _DRBD_ALLOY_CONFIG_MAP = "piraeus-drbd-alloy"
-_DRBD_ALLOY_IMAGE = "docker.io/grafana/alloy:v1.21.1"
+_DRBD_ALLOY_IMAGE = "docker.io/grafana/alloy:v1.22.0"
 _DRBD_ALLOY_LABELS = {"app.kubernetes.io/name": "piraeus-drbd-metrics"}
 # Online discard hands blocks freed by deletes back to the overcommitted LVM-thin pools.
 # The CSI driver copies mountOpts into each volume's context at creation, so existing PVs
@@ -158,7 +158,12 @@ def _satellite_configuration(
                             "name": "linstor-satellite",
                             "resources": {"requests": {"cpu": satellite_cpu, "memory": satellite_memory}},
                         },
-                        {"name": "drbd-reactor", "resources": {"requests": {"cpu": "30m", "memory": "64Mi"}}},
+                        {
+                            "name": "drbd-reactor",
+                            # Reactor listens on host loopback; kubelet otherwise probes the node IP.
+                            "livenessProbe": {"httpGet": {"host": "127.0.0.1"}},
+                            "resources": {"requests": {"cpu": "30m", "memory": "64Mi"}},
+                        },
                     ],
                 },
             },
@@ -218,7 +223,7 @@ def operator_chart(app: App) -> Chart:
         NAMESPACE,
         repository=repository,
         chart="piraeus",
-        version="2.12.0",
+        version="2.12.1",
         interval="30m",
         timeout="10m",
         install=RETRY_FAILED_INSTALL,

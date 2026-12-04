@@ -72,7 +72,8 @@ The open Thread watches the Dispatcher's bounded Session workset. The conversati
 delivering, failed, and unknown commands using ordinary input bubbles and control cards. The browser
 can load originals for visible receipts even before History is available. Loaded History owns
 finished commands. A pending History command shows its unresolved delivery status on the same
-row. The message gutter holds the progress dots, short state, and dismissal. The dots follow
+row. The message gutter holds the progress dots, short state, and dismissal without changing the
+bubble's maximum width. The dots follow
 submission, Dispatcher delivery, runner admission, and the observed effect. Red identifies a
 confirmed error at its boundary. A recorded delivery-attempt error can be red while the outcome
 remains unknown. Unknown outcomes without such an error leave the first unverified stage dashed.
@@ -97,6 +98,13 @@ Delivery history remains available independently of the History projection and i
 acknowledgements. When an exact revision has expired or was superseded, the interface reports that
 loss of evidence.
 
+History's **Execution failed** has its own Dismiss button for both inputs and control commands.
+It acknowledges the exact outcome cursor for the signed-in operator and removes the entire command
+row from the conversation. **Delivery history → Dismissed execution failures** lists these
+acknowledgements and their retained History evidence, including earlier dismissals. This preference
+is independent of Dispatcher delivery acknowledgements and leaves the History outcome unchanged.
+In the conversation gutter, both kinds of Dismiss button sit right-aligned below the dots and status.
+
 Archiving refuses active turns, pending commands, running setup, harness startup and Unknown.
 The App mutation handler reads Dispatcher `GetSession` on each request before writing the archive
 flag, so browser state cannot bypass the refusal. Confirmed suspended or deleted Environments can
@@ -104,11 +112,17 @@ be archived. This check does not prevent new work admitted after the read by ano
 
 ## Thread creation
 
-When Create thread is disabled, hovering it or focusing its wrapper shows the current reason:
+When Create thread is disabled, the phone form shows the reason beside the action. On desktop,
+hovering the button or focusing its wrapper shows the reason:
 Sandbox availability, an unconfirmed Session creation, Session materialization in progress, or model availability.
 When creating a Thread on an existing Sandbox, the form shows that Sandbox's Identity and current
 Identity bindings read-only. It distinguishes an unassigned Identity from a missing Identity resource,
 and keeps policy-watch loading and failures visible.
+
+A Sandbox launch suggests the first preset-derived name available for both a Sandbox and an Identity.
+The Identity field suggests the Sandbox name, adding a numeric suffix if a manually entered name is
+already an Identity. Choosing an existing Identity in that field creates only the Sandbox and leaves
+that Identity and its grants unchanged, including when the launch fails.
 
 ## Sandbox deletion and identity cleanup
 
@@ -177,6 +191,10 @@ A reader's refusal applies only to the binding generation it observed. A conditi
 generation keeps the binding "Not yet judged" until readers catch up. A current refusal or a
 missing selected PolicySet still shows "Refused".
 
+The Policies table displays the conditions delivered by the PolicyService binding watch.
+Action rule details come from the Action Service's current effective-policy view.
+Egress catalog details come from PolicyService diagnostics.
+
 ## Tool calls
 
 A lone tool call renders its compact tool summary directly. Only runs of multiple steps have an
@@ -198,6 +216,19 @@ browser on desktop and phone.
   to scroll naturally without a page-by-page wait. A short thread shows its full history.
 - **Older history arrives before it is needed** — scrolling toward the start of the visible history
   reveals earlier messages without stopping at an empty edge.
+- **Returning to a retained thread** shows its saved messages immediately. A status at the end of
+  the history says it is checking for updates until the window catches up.
+- **Reloading or opening a second tab in the same login** resumes a saved window after History
+  confirms its scope. The browser stores the rows, page boundary and Electric resume position
+  together in IndexedDB. Complete payload revisions live separately and load as their rows are
+  displayed. Missing bodies are fetched individually or in batches.
+- **Local storage is disposable.** Saved history is plain IndexedDB data, scoped to the operator's
+  account, thread and projection epoch. Opening a thread requires a successful scope read. Explicit sign-out removes
+  the profile’s thread-history bucket, including copies held on disk by other tabs. Browsers without
+  named storage buckets keep history in memory. Storage pressure sheds cold bodies before windows.
+  Settings → Storage reports saved content bytes, window and body counts, and the browser’s
+  estimate of whole-site usage and quota. Refresh takes a new snapshot.
+  Unavailable storage falls back to live reads; drafts and pending input are outside this cache.
 - **An appended message, reader at the bottom**: the view follows it into view. "At the bottom"
   tolerates a small amount of slack — a reader a few pixels off the exact bottom (scroll momentum,
   subpixel rounding) still counts as following.

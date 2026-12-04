@@ -31,6 +31,7 @@ from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.go_service import go_history_service, migrate_history_database
 from agentplane.native.codex.testing.responses_sse import CustomToolCall, Message, response_stream
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, MTLS, SANDBOX_CONTROLLER_URI
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import event_pb2, session_pb2
 from agentplane.sampler.api import sampler_admin_pb2
 from agentplane.sampler.testing import Endpoint, create_request, go_sampler, settings, turn_completed
@@ -45,7 +46,17 @@ from testing.postgres import create_temporary_database
 from testing.sqlalchemy_engines import postgres_async_engine
 
 # gazelle:include_dep //agentplane/env/runtime/execution/testing:executor_companion
-pytest_plugins = ("agentplane.env.runtime.execution.testing.executor_companion",)
+# gazelle:include_dep //agentplane/policy_controller/testing:fixtures
+# gazelle:include_dep //agentplane/testing:codex_fixtures
+# gazelle:include_dep //agentplane/testing:kubernetes_apiserver_fixtures
+# gazelle:include_dep //testing:postgres_fixtures
+pytest_plugins = (
+    "agentplane.env.runtime.execution.testing.executor_companion",
+    "agentplane.policy_controller.testing.fixtures",
+    "agentplane.testing.codex_fixtures",
+    "agentplane.testing.kubernetes_apiserver_fixtures",
+    "testing.postgres_fixtures",
+)
 logger = logging.getLogger(__name__)
 
 
@@ -77,8 +88,10 @@ async def capture_sampler_failure(store: Store, session_id: str) -> AsyncIterato
 
 
 @pytest.fixture
-async def sandbox(api_server: KubernetesApiServer) -> AsyncIterator[SandboxCluster]:
-    async with sandbox_cluster(api_server) as sandbox:
+async def sandbox(
+    api_server: KubernetesApiServer, policy_controllers: PolicyControllers
+) -> AsyncIterator[SandboxCluster]:
+    async with sandbox_cluster(api_server, policy_controllers) as sandbox:
         yield sandbox
 
 
@@ -87,11 +100,13 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
     database_url: str,
     postgres_admin_url: str,
     api_server: KubernetesApiServer,
+    policy_controllers: PolicyControllers,
     executor_companion: ExecutorCompanion,
     code_mode_host: str,
     tmp_path: Path,
 ) -> None:
     sampler = ServiceAccountRef(namespace="test-central", name="sampler")
+    policy_controller = await policy_controllers.serving(sandbox.namespace)
     ensure_electric_role(postgres_admin_url)
     with (
         create_temporary_database(postgres_admin_url, "central_gateway_" + uuid4().hex) as gateway_database,
@@ -105,16 +120,16 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             run_gateway(
                 api_server.kubeconfig,
                 database_url=gateway_database,
-                namespace=sandbox.namespace,
+                policy_controller=policy_controller,
                 runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
             ) as gateway,
             go_history_service(
                 history_database,
                 api=api_server,
+                policy_controller=policy_controller,
                 directory=tmp_path,
                 writer_namespaces=[sampler.namespace, sandbox.namespace],
                 sampler_service_actor=CENTRAL_SAMPLER_URI,
-                policy_namespace=sandbox.namespace,
                 svid_ca=gateway.environment_service.ca,
             ) as history,
         ):
@@ -172,6 +187,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                 request.spec.placement.central_sampler_v1.executor_environment.name = sandbox.destination.target.name
                 request.spec.placement.central_sampler_v1.executor_environment.uid = sandbox.destination.target.uid
                 sampler_settings.environment_namespace = sandbox.destination.target.namespace
+                sampler_settings.event_block_v2_writes = True
                 request.setup_script = (
                     "printf before > artifact.txt\n"
                     "printf 'gateway setup stdout\\n'\n"

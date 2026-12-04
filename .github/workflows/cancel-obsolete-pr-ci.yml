@@ -31,6 +31,10 @@ jobs:
           # Both triggers run the default branch workflow. Check out that trusted revision.
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+          sparse-checkout: |
+            /devinfra/ci/cancel_obsolete_pr_runs.py
+            /devinfra/ci/pr_mergeability.py
+          sparse-checkout-cone-mode: false
       - name: Cancel obsolete or closed PR validation runs
         env:
           GITHUB_TOKEN: ${{ github.token }}

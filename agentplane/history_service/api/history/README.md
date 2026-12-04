@@ -3,8 +3,8 @@
 [`history_service.proto`](history_service.proto) defines the authenticated read API. Consumers
 read runner-authored `EventEntry` values; physical PostgreSQL rows are not the interface.
 
-History can losslessly compact native frames and streamed deltas while an item is still active.
-The writer stores bounded gzip-compressed protobuf blocks and a cursor/kind/size index, then
+History can losslessly compact native frames, streamed deltas, BoundaryRecord and ExecutionProgress
+events. The writer stores bounded APB v1 zstd blocks and a cursor/kind/size index, then
 reconstructs entries at the read boundary. This is internal storage, not a new event type.
 
 Correctness requirements:
@@ -27,12 +27,9 @@ Correctness requirements:
 - Existing completion-based settlement remains independent and may remove proven redundant
   pairs from either storage form. Only settlement/removal records authorize missing cursors.
 
-`ingress.compact_deltas` defaults to `false` and controls new writes only. Readers always support
-both representations. Enabling starts with the next appended prefix; it does not synchronously
-rewrite old Sessions. Turning it off leaves packed history readable and sends new writes to the
-ordinary representation. Unpacking is required before reverting to a binary without block readers.
+History writes use `ingress.event_block_writes` and the APB v1 zstd profile. Every concrete event kind may be packed once the writer is enabled; readers always decode the same versioned block format. The setting affects new writes only and does not rewrite existing Sessions. Disabling it leaves existing APB blocks readable and stores later eligible entries as ordinary rows.
 
-Blocks contain at most 256 entries and approximately 128 KiB of uncompressed event bodies. Larger
+APB blocks contain at most 256 entries and 8 MiB of decoded event bodies. Larger
 individual frames remain ordinary entries. A block is never extended with an accumulated prefix;
 only explicit settlement can prune an existing block. This bounds decompression and rewrite work.
 Only eligible entries written with the flag enabled enter the packer's partial index. Old history

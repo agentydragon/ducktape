@@ -33,7 +33,7 @@ prefix. That is appropriate for callable availability, but a cyclic importer can
 read an exported cell before it contains any callable. No such cell observation
 is promoted at unknown execution. Existing graph handling can preserve the
 required order once it receives the read: `promote_top_effects` records
-`uninitialized_reads`, and `graph/build.rs::promote_at_init_calls` pairs the read
+`uninitialized_reads`, and `graph/build/at_init.rs::promote_at_init_calls` pairs the read
 with the reverse initialization order.
 
 ## Candidate result and downstream conflict
@@ -59,14 +59,10 @@ There is also a `non_esm_chunk` static-closure blocker. The new fences therefore
 cannot be dismissed as impossible under the current source/spec assumptions.
 The frozen spec, host premises, budgets and gate were not changed.
 
-Hosted CI on the same head failed too (invocation
-`b1053465-c599-5773-9345-ae9d7f93599f`): 273 tests passed, five tests failed, and
-three targets failed to build. Pre-commit and Nix wheel/import checks passed.
-
 ## Partial source-derived repair
 
 The current `ForeignCallSummary` is a positive no-reentry/allocation capability,
-not an incomplete may-read summary. `adapters/provider.rs::seal_callable` admits
+not an incomplete may-read summary. `execution_index/provider.rs::seal_callable` admits
 only allocation or closure bodies and requires all captures to be source-private
 `var` bindings. The observer's console call fails body admission; its imported
 `callback` also fails capture admission. Widening that admission would incorrectly

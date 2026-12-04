@@ -25,6 +25,7 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     MCP_EDGE_URI,
+    NOTIFICATIONS_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
@@ -35,7 +36,7 @@ from agentplane.sandboxes.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.system_tests.deployment import fixture_chart, fixture_database, rendered_fixture
 from agentplane.system_tests.deployment.rendered_fixture import LocalModel, McpInputs, RuntimeInputs
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
-from agentplane.system_tests.vm import infrastructure as vm_infrastructure, sandboxes as vm_sandboxes
+from agentplane.system_tests.vm import guest_root, infrastructure as vm_infrastructure, sandboxes as vm_sandboxes
 from agentplane.system_tests.vm.block_storage import STORAGE_CLASS
 from agentplane.system_tests.vm.configuration import OOM_TEMPLATE, SUPERVISION_KERNEL_ARG, SUPERVISION_TEMPLATE
 from cluster.cdk8s.agentplane import (
@@ -85,6 +86,9 @@ def test_fixture_exposes_environments(mcp_fixture: rendered_fixture.RenderedFixt
     certificate = _resource(docs, "Certificate", "environments-client-workload")["spec"]
     assert certificate["dnsNames"] == [f"environments.{NAMESPACE}.svc.cluster.local"]
     assert certificate["uris"] == [SANDBOX_CONTROLLER_URI]
+    environments = yaml.safe_load(_resource(docs, "ConfigMap", "environments-settings")["data"]["config.yaml"])
+    assert "resolve_workloads_via_policy_service" not in environments["environment_service"]
+    assert environments["policy_service"]["tls"]["client_uri"] == SANDBOX_CONTROLLER_URI
 
 
 def _host_port(address: str) -> tuple[str, int]:
@@ -125,6 +129,44 @@ def vm_fixture(_vm_fixture_template: rendered_fixture.RenderedFixture) -> render
     return _vm_fixture_template.model_copy(deep=True)
 
 
+def _vm_templates(fixture: rendered_fixture.RenderedFixture) -> dict[str, dict[str, Any]]:
+    return {
+        doc["metadata"]["name"]: doc["spec"]["vm"]["template"]["spec"]
+        for doc in fixture.objects
+        if doc["kind"] == "SandboxTemplate" and "vm" in doc["spec"]
+    }
+
+
+def test_host_root_fixture_attaches_only_the_guest_root_as_a_read_only_host_disk(runfiles: Runfiles) -> None:
+    container = _read_fixture(runfiles, "K3S_VM_NATIVE_FIXTURE_RLOCATION")
+    host = _read_fixture(runfiles, "K3S_VM_NATIVE_HOST_ROOT_FIXTURE_RLOCATION")
+    assert not guest_root.referenced_by(container.objects)
+    assert guest_root.referenced_by(host.objects)
+    container_templates, host_templates = _vm_templates(container), _vm_templates(host)
+    assert container_templates.keys() == host_templates.keys()
+    for name, host_spec in host_templates.items():
+        root_disk = one(disk for disk in host_spec["domain"]["devices"]["disks"] if "bootOrder" in disk)
+        root_volume = one(volume for volume in host_spec["volumes"] if volume["name"] == root_disk["name"])
+        assert root_volume == {
+            "name": root_disk["name"],
+            "hostDisk": {"path": str(guest_root.HOST_PATH), "type": "Disk"},
+        }
+        assert root_disk["disk"]["readonly"] is True
+        # Apart from that disk and volume, the template is the one production's construct renders.
+        expected = json.loads(json.dumps(container_templates[name]))
+        expected_root = one(disk for disk in expected["domain"]["devices"]["disks"] if "bootOrder" in disk)
+        expected_root["disk"]["readonly"] = True
+        expected["volumes"] = [
+            root_volume if volume["name"] == root_disk["name"] else volume for volume in expected["volumes"]
+        ]
+        assert host_spec == expected, name
+    container_objects = [
+        doc for doc in container.objects if not (doc["kind"] == "SandboxTemplate" and "vm" in doc["spec"])
+    ]
+    host_objects = [doc for doc in host.objects if not (doc["kind"] == "SandboxTemplate" and "vm" in doc["spec"])]
+    assert host_objects == container_objects
+
+
 def test_pod_profile_omits_mcp_edge_database_and_keeps_app_and_action_flows(runfiles: Runfiles) -> None:
     ordinary = _read_fixture(runfiles, "K3S_DEFAULT_FIXTURE_RLOCATION")
     pod = _read_fixture(runfiles, "K3S_POD_FIXTURE_RLOCATION")
@@ -137,8 +179,6 @@ def test_pod_profile_omits_mcp_edge_database_and_keeps_app_and_action_flows(runf
     assert ("ConfigMap", "mcp-edge-settings") in removed
     assert ("ServiceAccount", "mcp-edge") in removed
     assert ("Service", "mcp-edge") in removed
-    assert ("Role", "mcp-edge") in removed
-    assert ("RoleBinding", "mcp-edge") in removed
     assert ("Secret", "postgres-mcp-edge") in removed
     assert all(name.startswith("mcp-edge") or name == "postgres-mcp-edge" for _, name in removed)
     _resource(pod.objects, "Deployment", "app")
@@ -169,8 +209,6 @@ def test_default_and_mcp_profiles_keep_real_connection_service(runfiles: Runfile
         "agentplane-mcp-edge:" in container["image"] for container in edge["spec"]["template"]["spec"]["containers"]
     )
     _resource(fixture.objects, "ConfigMap", "mcp-edge-settings")
-    _resource(fixture.objects, "Role", "mcp-edge")
-    _resource(fixture.objects, "RoleBinding", "mcp-edge")
 
 
 def test_native_vm_fixture_runs_both_guest_templates_without_app(runfiles: Runfiles) -> None:
@@ -286,6 +324,12 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
             ("readinessProbe", "livenessProbe") if workload == "llm-ingress" else ("readinessProbe", "startupProbe")
         )
         for probe in probes:
+            if workload == "llm-ingress" and probe == "livenessProbe":
+                assert container[probe]["tcpSocket"]["port"] == llm_ingress.service(NAMESPACE).pod_port
+                assert container[probe]["initialDelaySeconds"] == 20
+                assert container[probe]["periodSeconds"] == 30
+                assert container[probe]["timeoutSeconds"] == 5
+                continue
             command = container[probe]["exec"]["command"]
             assert command[:2] == ["/healthprobe", "--target"]
             assert "--ca-file" in command
@@ -416,9 +460,20 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
         "AGENTPLANE_OIDC_SESSION_SECRET",
     }
     notifications = yaml.safe_load(_resource(docs, "ConfigMap", "notifications-settings")["data"]["settings.yaml"])
+    assert "resolve_workloads_via_policy_service" not in notifications
+    notifications_role = _resource(docs, "Role", "notifications")
+    assert {
+        (resource, tuple(rule["verbs"])) for rule in notifications_role["rules"] for resource in rule["resources"]
+    } == {("serviceaccounts", ("get",)), ("workloadcredentials", ("get",))}
+    assert _resource(docs, "RoleBinding", "notifications")["roleRef"]["name"] == "notifications"
     assert notifications["session_dispatcher"]["target"] == endpoint
     assert notifications["session_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     actions_config = yaml.safe_load(_resource(docs, "ConfigMap", "actions-settings")["data"]["settings.yaml"])
+    assert "resolve_workloads_via_policy_service" not in actions_config
+    actions_role = _resource(docs, "Role", "actions")
+    assert {
+        frozenset(rule["verbs"]) for rule in actions_role["rules"] if rule["resources"] == ["workloadcredentials"]
+    } == {frozenset({"get"}), frozenset({"get", "create", "update", "delete"})}
     assert actions_config["session_dispatcher"]["target"] == endpoint
     assert actions_config["session_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     environments_service = _resource(docs, "Service", environment_service.environments_service(NAMESPACE).name)
@@ -428,7 +483,13 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     )
     assert actions_config["environment_service"]["tls"]["server_uri"] == SANDBOX_CONTROLLER_URI
     role = _resource(docs, "Role", "sessions")
-    assert any("sandboxes" in rule["resources"] and "patch" in rule["verbs"] for rule in role["rules"])
+    assert {resource: set(rule["verbs"]) for rule in role["rules"] for resource in rule["resources"]} == {
+        "sandboxes": {"get", "list", "watch", "patch"},
+        "serviceaccounts": {"get", "list", "watch"},
+    }
+    assert "resolve_workloads_via_policy_service" not in sessions_config
+    policy_config = yaml.safe_load(_resource(docs, "ConfigMap", "policy-controller-settings")["data"]["config.yaml"])
+    assert policy_config["workload_reader_namespaces"][GATEWAY_SESSIONS_URI] == [NAMESPACE]
     # The fixture's one Pod execution environment, on its local-path storage.
     template = _resource(docs, "SandboxTemplate", fixture_chart.POD_TEMPLATE)
     assert template["spec"]["stateVolume"]["claim"]["storageClassName"] == "local-path"
@@ -547,24 +608,21 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     clients = {client["id"]: client for client in operator_config["staticClients"]}
     assert clients[edge_oauth.upstream_client_id]["redirectURIs"] == [f"{_MCP.mcp_edge_origin}/auth/callback"]
     assert clients["test-mcp-linkage"]["redirectURIs"] == [f"{_MCP.app_origin}/mcp-linkage/callback"]
-    assert edge_config["policy_namespace"] == fixture.namespace
-    caller = _resource(docs, "Identity", "mcp-edge-test-caller")
-    assert caller["metadata"]["namespace"] == fixture.namespace
-    binding = _resource(docs, "PolicyBinding", "mcp-edge-test-caller")
-    assert binding["spec"] == {
-        "subject": {"identity": {"name": "mcp-edge-test-caller"}},
-        "policySets": ["mcp-edge-test-caller-session-delegation"],
+    controller = yaml.safe_load(_resource(docs, "ConfigMap", "policy-controller-settings")["data"]["config.yaml"])
+    assert "identity_store" not in controller
+    assert controller["database_max_connections"] == 8
+    assert controller["workload_reader_namespaces"] == {
+        ACTIONS_URI: [NAMESPACE],
+        GATEWAY_SESSIONS_URI: [NAMESPACE],
+        NOTIFICATIONS_URI: [NAMESPACE],
+        SANDBOX_CONTROLLER_URI: [NAMESPACE],
     }
     policy = _resource(docs, "PolicySet", "mcp-edge-test-caller-session-delegation")
-    assert policy["spec"]["rules"] == [
+    assert policy["spec"]["forProvider"]["rules"] == [
         {
             "type": "action_auto_approve",
             "policy": {"type": "exact_actions", "actions": {"environments": ["list", "get"], "sessions": ["create"]}},
         }
-    ]
-
-    assert _resource(docs, "Role", "mcp-edge")["rules"] == [
-        {"apiGroups": ["agentplane.allegedly.works"], "resources": ["identities"], "verbs": ["get", "list", "watch"]}
     ]
 
 
@@ -805,7 +863,6 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert llm_env[LlmIngressSettings.litellm_key_env]["valueFrom"]["secretKeyRef"]["key"] == "api-key"
     llm_config = yaml.safe_load(_resource(docs, "ConfigMap", "llm-ingress-settings")["data"]["settings.yaml"])
     assert llm_config["allowed_service_account_namespaces"] == [NAMESPACE]
-    assert llm_config["policy_namespace"] == NAMESPACE
     assert llm_config["central_sampler_identity_callers"] is True
     assert llm_config["central_sampler_services"] == [CENTRAL_SAMPLER_URI]
     assert {mode["mode"] for mode in llm_config["rpc"]["auth"]} == {"spiffe"}
@@ -913,6 +970,10 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert set(notifications_certificate["uris"]).isdisjoint(proxy_readers)
     history = yaml.safe_load(_resource(docs, "ConfigMap", "history-service-config")["data"]["config.yaml"])
     assert set(certificate["uris"]) <= set(history["reader_service_callers"])
+    assert history.get("resolve_workloads_via_policy_service", False) is False
+    history_role = _resource(docs, "Role", "history-service-service-accounts")
+    [registration_rule] = [rule for rule in history_role["rules"] if rule["resources"] == ["workloadcredentials"]]
+    assert registration_rule["verbs"] == ["get"]
     bootstrap = _resource(docs, "ConfigMap", "postgres-bootstrap")["data"]["bootstrap.sql"]
     assert "CREATE ROLE app " not in bootstrap
 

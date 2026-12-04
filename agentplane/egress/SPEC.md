@@ -19,6 +19,12 @@ file-only. The sidecar names its central proxy as `proxy.address` (`host:port`) 
 files. Unknown fields, unsupported or duplicate modes, any other `forward.auth` mode and incomplete
 credentials fail startup.
 
+The proxy and sidecar read `read_header_timeout_seconds` and `idle_timeout_seconds` for their
+HTTP listeners. The central proxy also applies them to HTTP served inside an intercepted CONNECT.
+An active response can outlast the idle timeout. The sidecar bounds the CONNECT exchange with
+`proxy.connect_handshake_timeout_seconds` and buffers at most `proxy.max_connect_refusal_body_bytes`
+of a refusal for forwarding. An established tunnel can outlast its handshake timeout.
+
 The sidecar uses Go's `http.Server` parser and `httputil.ReverseProxy` for ordinary HTTP requests.
 Malformed request lines receive the standard `400` response without the sidecar refusal header;
 headers over the configured limit receive `431` or the connection closes before a request reaches
@@ -114,10 +120,10 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   a rule naming its credential, granted by a binding. Several Identities or ServiceAccounts may
   hold one, each by a binding of its own, and nothing else ties a subject to an account; the
   account's `ServiceAccountGrant`s decide what the account may do, not who acts as it. Revocation
-  is a subject's use rule going, enforced from its next request, including the next one inside an
-  established tunnel, and leaving every other holder acting as the account; the account's own roles
-  are revoked only when their RoleBindings go. The decision records the impersonated account beside
-  the subject, and the API server's audit log names the proxy as the original user.
+  of a subject's use rule also ends that subject's active requests that depend on it. Other holders
+  continue acting as the account. The account's own roles are revoked when their RoleBindings go.
+  The decision records the impersonated account beside the subject, and the API server's audit log
+  names the proxy as the original user.
 - A **target** is a header and a parse of that header's value: `wholeValue` (the value entire),
   `schemeToken` (`<scheme> <credential>`, the scheme declared and compared case-insensitively),
   `basicUsername` and `basicPassword` (the halves of a `Basic base64(username:password)` payload),
@@ -173,7 +179,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   certificate and trust roots. The sidecar establishes destination
   TLS through an exact opaque CONNECT route; the destination verifies the actual peer and live
   Sandbox credential. No caller header selects the subject.
-  The response contains only the caller -- its ServiceAccount, or its Identity by name -- and its
+  The response contains only the caller -- its ServiceAccount, or its Identity by name and current UID -- and its
   redacted rules: hosts, methods, paths,
   credential descriptions, placeholders and presentation targets, never Secret names, keys or
   values. Missing, ambiguous, invalid or stale credentials fail before reading rules; unavailable
@@ -213,25 +219,26 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 
 ## Resources and status
 
-- The proxy depends on the API server and nothing else. The integration app is a viewer of the
+- The proxy depends on policy/watch sources and the decision history database. The integration app is a viewer of the
   same resources, never a participant: no part of a decision passes through it, so an app that is
   down or broken changes nothing about what a sandbox may reach.
-- The proxy watches policy sets, policy bindings, identities and egress credentials in its one configured rules namespace, and
-  Secrets in the credentials namespace; it reads no Pods at all, in any namespace. The rules namespace may be one
+- The proxy watches policy sets, policy bindings, identities and credential definitions through
+  PolicyService. It watches Kubernetes Secrets in the configured credentials namespace; it reads no Pods at all, in any namespace. The rules namespace may be one
   of the workload namespaces, and in both deployments it is the only one; the credentials namespace
   is separate, so a workload is never in a namespace holding the Secrets the proxy substitutes. The proxy's picture is kept equal to the API server's, and a
   rotated Secret is substituted from the next request on without a restart. An authenticated
   workload source is request context, not a Secret or another watched object.
-- Each `PolicyBinding` carries an `EgressReady` condition, applied under the proxy's own field
-  manager so other readers' conditions stay: `Enforced`, or `False` with reason
-  `PolicySetUnavailable` naming the missing sets. Every replica writes it from its own picture, so
-  it says what a replica resolved, never that every proxy has.
-- Admission and readiness fail closed until all watched kinds are initially synced and remain
-  within the configured freshness bound. Existing CONNECT/HTTP2 connections do not bypass this
-  check. API/watch changes are independently observed; this is not linearizable revocation.
+- The proxy does not write binding status. PolicyService's opt-in binding diagnostics use the same
+  rule parser and set resolution as the proxy. Missing or invalid sets contribute no egress rules;
+  valid sibling sets still contribute theirs. The diagnostics represent the catalog. Only the
+  proxy can verify credential substitution and access for a particular request.
+- Admission requires a synced, healthy policy index and a confirmed history commit. Readiness
+  requires both the index and admission writes to be available. Existing inspected CONNECT and
+  HTTP/2 connections do not bypass per-request admission. API/watch changes are independently
+  observed; this is not linearizable revocation.
 - Termination refuses new connections and requests/streams while already admitted responses drain
   for a bounded period. Unfinished streams can be interrupted; requests are never replayed and
-  TCP connections are never migrated. Diagnostic database outages do not gate enforcement.
+  TCP connections are never migrated.
 
 ## Decisions
 
@@ -261,35 +268,87 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   readiness (the empty service) and liveness (`livez`) to any caller.
 - Responses contain at most 200 recent records by default, ordered by decision time then event
   ID, oldest first within that window. This is not a global causal or insertion order.
-- Logging is diagnostic and best effort, not a mandatory lossless audit. A bounded asynchronous
-  queue, finite retry budget, and bounded shutdown flush keep database failures off the admission
-  path. Queue overflow, expired events, exhausted retries and shutdown loss are counted explicitly.
-  A retried batch reuses its event IDs and insertion is idempotent on event ID, so an
-  acknowledgement lost after commit can count as a failure but never inserts a duplicate. The
-  counters describe producer knowledge: an event counted lost may still have been committed.
+- Before forwarding HTTP or accepting CONNECT, the proxy waits for PostgreSQL to confirm commit of
+  the redacted admission record. Opaque CONNECT waits before dialing upstream; intercepted CONNECT
+  waits before acknowledging the client, then each inner request needs its own commit. The write
+  budget includes pool wait. A failure, timeout or unknown outcome refuses the attempt without
+  contacting the upstream. The proxy does not retry the admission or bypass history. A committed
+  record may remain even when the upstream never receives the request.
+- Denial records still use a bounded asynchronous queue with finite retry and shutdown budgets.
+  Retries reuse event IDs and insertion is idempotent on event ID. The counters describe producer
+  knowledge: an event without a commit acknowledgement may still have been committed.
 - History is not tamper-evident auditing: the database owner can insert and delete records.
-- `GetHealth` reports `decision_history`: accepted and acknowledged events (acknowledged counts
-  producer events, not newly inserted rows), loss by overflow, unavailability, expiry and shutdown,
-  write and cleanup failures, queue depth, whether the writer is running, and `available`, the
-  outcome of the last write attempt (`null` before one). Counters are per process and reset on
-  restart; none of it changes the enforcement verdict `ready` reports. A failed history
-  read fails `UNAVAILABLE`, never an empty success or a local fallback. A successful read may lag queued
-  admissions.
+- `GetHealth` reports `decision_history`: accepted and acknowledged events, losses by overflow,
+  unavailability, expiry and shutdown, write and cleanup failures, queue depth, whether the denial
+  writer is running, and admission write health (`available`, absent before first result).
+  A failed admission write promptly marks the replica unready. Periodic committed write probes
+  leave no visible history entry and allow a replica to detect or recover from an outage without
+  traffic. Liveness remains independent. History reads fail `UNAVAILABLE` rather than returning
+  empty success or falling back locally; successful reads may still lag queued denials.
 - Retention defaults to seven days and is a visibility bound: queries exclude expired records, and
   bounded indexed cleanup deletes them eventually. Database outages delay physical cleanup, not
   the visible time window.
 - Schema changes are Goose-managed in the serving binary and run before it opens listeners. The
   embedded migrations preserve existing history when taking over the verified Alembic baseline;
   Goose serializes concurrent startup migrations. A startup probe gates readiness, while old
-  replicas may continue enforcing, so every migration must support writer overlap. Request admission
-  remains independent of diagnostic DB availability.
+  replicas may continue enforcing, so every migration must support writer overlap.
 
 ## Replica scope
 
-Replicas enforce from independent bounded-fresh watch snapshots and drain independently.
+Replicas enforce from independent local watch views and drain independently.
 Committed diagnostic history is shared; informational rule/binding observations are not a
 cluster-wide acknowledgement. A source change is not deployed evidence: image publication,
 GitOps gates and live rollout acceptance remain separate operational requirements.
+
+### Live revocation
+
+Each replica rechecks admission after DNS and the durable history write. Before forwarding, it
+subscribes to local policy changes and checks again. An update concurrent with this last check
+either affects admission or wakes the check on the newly admitted traffic.
+
+Deletion or replacement of an observed Identity incarnation, loss of a granting rule, and a known
+binding's `expiresAt` trigger re-evaluation of active CONNECTs and requests. The proxy closes an
+intercepted CONNECT that loses its host grant. If the tunnel remains authorized, the proxy resets
+only the affected HTTP/2 streams. HTTP/1 requests and upgrades use a dedicated client connection
+while in flight, so the proxy closes that connection on revocation. Opaque first-party CONNECTs
+depend on the observed Identity and their configured authority. Their destinations authorize the
+traffic inside them.
+
+A surviving grant keeps the flow open if it permits the same forwarding, including the pinned
+address, credential substitution and impersonation. Binding name and rule position are immaterial
+to this check. Kubernetes RBAC changes inside the API server and changes to a WorkloadCredential
+registration or leaf certificate validity are outside the live policy watch. New requests still
+repeat the SVID checks.
+
+Rechecks run on watch notification and on local binding timers, including during a watch outage.
+An unavailable policy view still fails closed for admission under the existing watch-health rules.
+Active traffic uses the last observed policy during an outage, including any locally known
+expiries. The stale-policy cutoff for active traffic remains an operator decision.
+
+PolicyService currently rechecks open watches every five seconds to recover from missed database
+notifications. A delivered notification triggers an immediate re-read. The proxy re-evaluates
+when its local policy view updates and schedules local expiry from the binding's `expiresAt`.
+Operators set that expiration when granting the binding. The shared production freshness policy
+for capability use across services remains an architecture decision.
+
+The [revocation test settings](internal/proxy/testdata/revocation.yaml) specify these test
+budgets. To override the file, set `AGENTPLANE_EGRESS_REVOCATION_TEST_CONFIG_FILE` for the test
+to a readable path in its execution environment.
+
+- `policy_change_bound` defaults to five seconds. Two independently watched replicas share
+  one deadline starting before the rule update, and a separate deadline starting before the Identity
+  deletion. The test requires the idle impersonated Kubernetes watches to end at both ends and
+  the replicas to refuse new traffic within each deadline. It checks that an equivalent grant
+  keeps a watch streaming on the same HTTP/2 tunnel and that Identity deletion closes opaque CONNECTs.
+- `known_expiry_bound` defaults to two seconds after the fixture binding's `expiresAt`. An idle
+  CONNECT must close within that window during a watch failure. `binding_lifetime` sets the
+  expiry the test puts on that binding, and `setup_timeout` bounds fixture readiness and the
+  initial watch response.
+
+The serving test runs the production watch readers with a Kubernetes-shaped upstream. Production
+latency depends on watch delivery, local clock accuracy and replica scheduling. These tests
+establish fixture bounds. Deployed worst-case latency and any partition cutoff remain open.
+Notification bursts can coalesce to the latest observed view.
 
 ## What the proxy does not decide
 

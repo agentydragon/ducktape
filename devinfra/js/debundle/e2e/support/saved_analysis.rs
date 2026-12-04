@@ -1,5 +1,5 @@
 //! Staged-analysis fixtures and command builders: `spec project-analysis`,
-//! `analyze` and `run --analysis` invocations, and direct-versus-staged
+//! `analyze` and `debundle-run --analysis` invocations, and direct-versus-staged
 //! output comparison.
 
 use super::*;
@@ -13,9 +13,9 @@ pub struct StagedInvocation {
 }
 
 impl StagedInvocation {
-    pub fn tree_command(args: &[String], outputs: CaseWorkspace) -> Self {
+    pub fn tree_command(binary: &Path, args: &[String], outputs: CaseWorkspace) -> Self {
         Self {
-            result: command(&args.iter().map(String::as_str).collect::<Vec<_>>()),
+            result: command_with(binary, &args.iter().map(String::as_str).collect::<Vec<_>>()),
             _outputs: outputs,
             harness_root: None,
             invocation_spec: None,
@@ -137,6 +137,12 @@ impl Staged {
         self.run_with_graphs(true, extra)
     }
 
+    pub fn run_saved(&self, extra: &[&str]) -> StagedInvocation {
+        let mut args = extra.to_vec();
+        args.extend(["--analysis", path(&self.artifact)]);
+        self.run(&args)
+    }
+
     pub fn run_without_graphs(&self, extra: &[&str]) -> StagedInvocation {
         self.run_with_graphs(false, extra)
     }
@@ -165,14 +171,14 @@ impl Staged {
         )
         .expect("write per-run fixture spec");
 
-        let mut args = vec!["run"];
+        let mut args = Vec::new();
         if graphs {
             args.push("--graphs");
         }
         args.extend(["--spec", path(&invocation_spec)]);
         args.extend_from_slice(extra);
         StagedInvocation {
-            result: command(&args),
+            result: materializer_command(&args),
             _outputs: outputs,
             harness_root: has_harness.then_some(harness_root),
             invocation_spec: Some(invocation_spec),
@@ -248,7 +254,7 @@ impl TreeStaged {
         if let Some(analysis) = analysis {
             args.extend(self.analysis_args(analysis, &output_root));
         }
-        StagedInvocation::tree_command(&args, outputs)
+        StagedInvocation::tree_command(&debundler_path(), &args, outputs)
     }
 
     pub fn assign(
@@ -296,83 +302,15 @@ impl TreeStaged {
         )
     }
 
-    pub fn apply_args(
-        &self,
-        batch: &Path,
-        analysis: Option<&Path>,
-        dry_run: bool,
-        complete_context: bool,
-        partial_context_without_analysis: bool,
-        output_root: &Path,
-    ) -> Vec<String> {
-        let root = self.root();
-        let mut args = vec![
-            "modules".to_string(),
-            "apply".to_string(),
-            "--assignments".to_string(),
-            path(batch).to_string(),
-            "--modules".to_string(),
-            path(&self.modules).to_string(),
-            "--graph".to_string(),
-            path(&self.graph).to_string(),
-            "--source-root".to_string(),
-            path(&root.join("snapshot")).to_string(),
-            "--tree-config".to_string(),
-            path(&self.config).to_string(),
-            "--format".to_string(),
-            "json".to_string(),
-        ];
-        if dry_run {
-            args.push("--dry-run".to_string());
-        }
-        if let Some(analysis) = analysis {
-            if complete_context {
-                args.extend([
-                    "--tree-vendor-marks".to_string(),
-                    path(&self.vendor_marks).to_string(),
-                    "--tree-source-root".to_string(),
-                    path(root).to_string(),
-                    "--out-root".to_string(),
-                    path(output_root).to_string(),
-                ]);
-            }
-            args.extend(["--analysis".to_string(), path(analysis).to_string()]);
-        } else if partial_context_without_analysis {
-            args.extend(["--tree-source-root".to_string(), path(root).to_string()]);
-        }
-        args
-    }
-
-    pub fn apply(
-        &self,
-        batch: &Path,
-        analysis: Option<&Path>,
-        dry_run: bool,
-        complete_context: bool,
-        partial_context_without_analysis: bool,
-    ) -> StagedInvocation {
-        let outputs = self.run.workspace().child();
-        let output_root = outputs.path().join("out");
-        let args = self.apply_args(
-            batch,
-            analysis,
-            dry_run,
-            complete_context,
-            partial_context_without_analysis,
-            &output_root,
-        );
-        StagedInvocation::tree_command(&args, outputs)
-    }
-
     pub fn run_with_analysis(&self, analysis: &Path, emit_on_rejection: bool) -> StagedInvocation {
         let outputs = self.run.workspace().child();
         let output_root = outputs.path().join("out");
-        let mut args = vec!["run".to_string(), "--graphs".to_string()];
+        let mut args = vec!["--graphs".to_string()];
         args.extend(self.analysis_args(analysis, &output_root));
         if emit_on_rejection {
             args.push("--emit-on-rejection".to_string());
         }
-        StagedInvocation::tree_command(&args, outputs)
+        StagedInvocation::tree_command(&runner_path(), &args, outputs)
     }
 }
 
@@ -428,16 +366,10 @@ pub fn staged_tree_with_module_roots(
     let artifact = root.join("analysis.dba");
     let mut project_args = vec!["spec".to_string(), "project-analysis".to_string()];
     project_args.extend(
-        tree_spec_args(&root)
-            .into_iter()
+        tree_spec_args(&root, &root.join("project-out"))
             .map(|arg| arg.into_string().expect("UTF-8 fixture path")),
     );
-    project_args.extend([
-        "--out-root".to_string(),
-        path(&root.join("project-out")).to_string(),
-        "--out".to_string(),
-        path(&projection).to_string(),
-    ]);
+    project_args.extend(["--out".to_owned(), path(&projection).to_owned()]);
     assert_ok(
         &command(&project_args.iter().map(String::as_str).collect::<Vec<_>>()),
         "tree spec project-analysis",
@@ -567,20 +499,12 @@ pub fn command(args: &[&str]) -> CommandResult {
     command_with(&debundler_path(), args)
 }
 
+pub fn materializer_command(args: &[&str]) -> CommandResult {
+    CommandResult::from(run_materializer(args))
+}
+
 pub fn command_with(binary: &Path, args: &[&str]) -> CommandResult {
-    let mut command = Command::new(binary);
-    command.args(args);
-    let hint = case_commands::command_hint(&command);
-    if !hint.as_os_str().is_empty() {
-        command.current_dir(&hint);
-    }
-    let output =
-        case_commands::debundle_fixture_output(&mut command, &hint).expect("spawn debundle tool");
-    CommandResult {
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        status: output.status,
-    }
+    CommandResult::from(debundle_tool_output(binary, args))
 }
 
 pub fn assert_ok(result: &CommandResult, what: &str) {
@@ -820,10 +744,7 @@ pub fn assert_staged_run_matches(opts: FixtureOpts<'_>, run_args: &[&str]) {
             "explicit stream must exist before staged comparison"
         );
     }
-    let artifact = path(&staged.artifact).to_owned();
-    let mut staged_args = run_args.to_vec();
-    staged_args.extend(["--analysis", artifact.as_str()]);
-    let from_artifact = staged.run(&staged_args);
+    let from_artifact = staged.run_saved(run_args);
     assert_eq!(
         direct.result.status.code(),
         from_artifact.result.status.code()
@@ -834,19 +755,41 @@ pub fn assert_staged_run_matches(opts: FixtureOpts<'_>, run_args: &[&str]) {
 /// Check the accepted fresh/saved CLI paths under Node, including the original
 /// source, and compare their emitted trees and semantic reports.
 pub fn assert_staged_entry_output(opts: FixtureOpts<'_>, expected: &str) {
-    let (staged, _fixture) = staged(opts);
-    assert_node_output(&staged.root().join("snapshot/static/app.js"), expected, "");
-    let fresh = staged.run(&[]);
-    let saved = staged.run(&["--analysis", path(&staged.artifact)]);
-    for invocation in [&fresh, &saved] {
-        assert_ok(&invocation.result, "fresh/saved run");
-        assert_node_output(
-            &invocation.output_root().join("app/static/app/entry.js"),
-            expected,
-            "",
-        );
+    staged(opts)
+        .0
+        .assert_fresh_saved_parity(&[], 0, expected, expected);
+}
+
+impl Staged {
+    /// The original source prints `original`; the fresh and saved-analysis runs
+    /// with `run_args` both exit `exit`, emit an entry printing `emitted`, and
+    /// produce identical trees. Returns `[fresh, saved]` for report assertions.
+    pub fn assert_fresh_saved_parity(
+        &self,
+        run_args: &[&str],
+        exit: i32,
+        original: &str,
+        emitted: &str,
+    ) -> [StagedInvocation; 2] {
+        assert_node_output(&self.root().join("snapshot/static/app.js"), original, "");
+        let fresh = self.run(run_args);
+        let saved = self.run_saved(run_args);
+        for (kind, invocation) in [("fresh", &fresh), ("saved", &saved)] {
+            assert_eq!(
+                invocation.result.status.code(),
+                Some(exit),
+                "{kind} run exit status\nstderr:\n{}",
+                invocation.result.stderr
+            );
+            assert_node_output(
+                &invocation.output_root().join("app/static/app/entry.js"),
+                emitted,
+                "",
+            );
+        }
+        assert_same_invocation_trees(&fresh, &saved);
+        [fresh, saved]
     }
-    assert_same_invocation_trees(&fresh, &saved);
 }
 
 pub fn graph_node_for_binding<'a>(graph: &'a Value, binding: &str) -> &'a Value {
@@ -878,14 +821,11 @@ pub fn native_member_fixture() -> FixtureOpts<'static> {
     )
     .with_native_operation_inputs(
         "static/app",
-        vec![NativeOperationInputContract {
-            selector: SourceUnitSelector::ResolvedMember(ResolvedMemberSelector {
-                module: "native".to_owned(),
-                name: "alias".to_owned(),
-            }),
-            operation: NativeOperationKind::Symbol,
-            audited_source_sha256: source_sha256(SOURCE),
-            note: Some("The selected Symbol call is audited.".to_owned()),
-        }],
+        vec![native_operation_input(
+            SOURCE,
+            member_source_unit("native", "alias"),
+            NativeOperationKind::Symbol,
+            "The selected Symbol call is audited.",
+        )],
     )
 }

@@ -78,7 +78,7 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
-          image: docker.io/grafana/alloy:v1.21.1
+          image: docker.io/grafana/alloy:v1.22.0
           imagePullPolicy: IfNotPresent
           name: alloy
           resources:
@@ -342,7 +342,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -372,7 +372,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -728,7 +728,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -758,7 +758,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -1114,7 +1114,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -1144,7 +1144,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -1500,7 +1500,7 @@ spec:
               value: piraeus_hdd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -1530,7 +1530,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -1886,7 +1886,7 @@ spec:
               value: piraeus_hdd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -1916,7 +1916,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -2272,7 +2272,7 @@ spec:
               value: piraeus_hdd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -2302,7 +2302,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -2658,7 +2658,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -2688,7 +2688,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -3044,7 +3044,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -3074,7 +3074,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -3430,7 +3430,7 @@ spec:
               value: piraeus_hdd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -3460,7 +3460,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -3816,7 +3816,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -3846,7 +3846,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -4200,7 +4200,10 @@ spec:
                   requests:
                     cpu: 400m
                     memory: 576Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4272,7 +4275,10 @@ spec:
                   requests:
                     cpu: 150m
                     memory: 576Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4344,7 +4350,10 @@ spec:
                   requests:
                     cpu: 100m
                     memory: 576Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4416,7 +4425,10 @@ spec:
                   requests:
                     cpu: 75m
                     memory: 512Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4488,7 +4500,10 @@ spec:
                   requests:
                     cpu: 125m
                     memory: 640Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4563,7 +4578,10 @@ spec:
                   requests:
                     cpu: 100m
                     memory: 512Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4638,7 +4656,10 @@ spec:
                   requests:
                     cpu: 100m
                     memory: 576Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4713,7 +4734,10 @@ spec:
                   requests:
                     cpu: 75m
                     memory: 640Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4784,7 +4808,10 @@ spec:
                   requests:
                     cpu: 125m
                     memory: 384Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m

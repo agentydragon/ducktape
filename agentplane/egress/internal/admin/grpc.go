@@ -117,8 +117,7 @@ func historyFailure(err error) error {
 	return errHistoryUnavailable
 }
 
-// GetHealth is ready only while the index has synced and no watched kind is failing. `synced` alone
-// says only that every kind has listed once; the failing kinds are the facts and `ready` the verdict.
+// GetHealth combines policy health and admission write availability into the readiness verdict.
 func (s *Service) GetHealth(ctx context.Context, _ *egressadminpb.GetHealthRequest) (*egressadminpb.GetHealthResponse, error) {
 	index := s.index.Status()
 	counters := s.historyHealth.Health()
@@ -128,7 +127,7 @@ func (s *Service) GetHealth(ctx context.Context, _ *egressadminpb.GetHealthReque
 	}
 	slices.SortFunc(failing, func(a, b *egressadminpb.KindFailure) int { return cmp.Compare(a.GetKind(), b.GetKind()) })
 	return &egressadminpb.GetHealthResponse{
-		Ready: index.Available, Synced: index.Synced, Draining: index.Draining,
+		Ready: index.Available && writeAvailable(counters.Available), Synced: index.Synced, Draining: index.Draining,
 		DecisionHistory: &egressadminpb.DecisionHistoryHealth{
 			Accepted: int64(counters.Accepted), Acknowledged: int64(counters.Acknowledged),
 			DroppedOverflow: int64(counters.DroppedOverflow), DroppedUnavailable: int64(counters.DroppedUnavailable),

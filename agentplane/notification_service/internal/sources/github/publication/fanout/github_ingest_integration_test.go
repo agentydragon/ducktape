@@ -1,6 +1,7 @@
 package fanout
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -8,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,6 +99,73 @@ func TestRedeliveryStoresNothingAndReusedIDIsRefused(t *testing.T) {
 	other.AppID++
 	if !g.ingest(t, other) {
 		t.Error("a delivery of another App was taken for a redelivery")
+	}
+}
+
+func TestLegacyReceiptIsBackfilledAsACompactFactBeforeMatching(t *testing.T) {
+	g := newGitHubFixture(t)
+	ingest := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("temporary"))
+	raw := []byte(fmt.Sprintf(
+		`{"action":"created","repository":{"id":%d,"full_name":%q,"private":true},"issue":{"number":7,"title":"Question","pull_request":{"url":"https://github.test/pr/7"}},"comment":{"id":99,"body":"original comment text","html_url":"https://github.test/comment/99","user":{"id":3,"login":"alice","email":"omit"}},"private_data":"omit"}`,
+		g.repository, testRepositoryName,
+	))
+	g.exec(t, `UPDATE github_delivery SET payload = $2::jsonb, fact = NULL WHERE app_id = $1 AND delivery_id = $3`,
+		g.app, string(raw), ingest.DeliveryID)
+	var originalPosition int64
+	var originalDigest []byte
+	if err := g.db.QueryRowContext(t.Context(), `SELECT position, digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
+		g.app, ingest.DeliveryID).Scan(&originalPosition, &originalDigest); err != nil {
+		t.Fatal(err)
+	}
+	originalSubjects := g.count(t, `SELECT count(*) FROM github_delivery_subject WHERE delivery_position = $1`, originalPosition)
+
+	if err := g.coordinator.BackfillFacts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var fact, retainedBody, digest []byte
+	var position int64
+	if err := g.db.QueryRowContext(t.Context(), `
+		SELECT position, fact, payload, digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
+		g.app, ingest.DeliveryID).Scan(&position, &fact, &retainedBody, &digest); err != nil {
+		t.Fatal(err)
+	}
+	if position != originalPosition || !bytes.Equal(digest, originalDigest) || len(digest) == 0 {
+		t.Fatalf("backfill changed receipt identity: position=%d (before %d), digest=%x (before %x)",
+			position, originalPosition, digest, originalDigest)
+	}
+	if got := g.count(t, `SELECT count(*) FROM github_delivery_subject WHERE delivery_position = $1`, position); got != originalSubjects {
+		t.Fatalf("backfill changed subject links: got %d, want %d", got, originalSubjects)
+	}
+	sameJSON(t, retainedBody, raw)
+	if !strings.Contains(string(fact), "original comment text") || !strings.Contains(string(fact), "\"action\"") ||
+		!strings.Contains(string(fact), "created") ||
+		strings.Contains(string(fact), "private_data") || strings.Contains(string(fact), "\"email\"") {
+		t.Fatalf("backfilled fact = %s, want compact comment, action and repository data", fact)
+	}
+	if _, err := g.db.ExecContext(t.Context(), `UPDATE github_delivery SET received_at = now() - interval '4 days' WHERE position = $1`, position); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.coordinator.CleanupPayloads(t.Context(), time.Now().Add(-3*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var bodyExpired bool
+	var cleanupPosition int64
+	var cleanupDigest []byte
+	var retainedFact []byte
+	if err := g.db.QueryRowContext(t.Context(), `SELECT position, digest, payload IS NULL, fact FROM github_delivery WHERE position = $1`, position).
+		Scan(&cleanupPosition, &cleanupDigest, &bodyExpired, &retainedFact); err != nil {
+		t.Fatal(err)
+	}
+	if !bodyExpired {
+		t.Fatal("expired raw body was retained")
+	}
+	if cleanupPosition != originalPosition || !bytes.Equal(cleanupDigest, originalDigest) {
+		t.Fatalf("body cleanup changed receipt identity: position=%d (before %d), digest=%x (before %x)",
+			cleanupPosition, originalPosition, cleanupDigest, originalDigest)
+	}
+	sameJSON(t, retainedFact, fact)
+	if got := g.count(t, `SELECT count(*) FROM github_delivery_subject WHERE delivery_position = $1`, position); got != originalSubjects {
+		t.Fatalf("body cleanup changed subject links: got %d, want %d", got, originalSubjects)
 	}
 }
 
@@ -300,22 +369,21 @@ func TestInstallationEventStopsALeaseInFlightFromRecording(t *testing.T) {
 	}
 }
 
-// wakeState is when a subscription and its inbox are next due.
+// wakeState is when a subscription is next due.
 type wakeState struct {
 	generation  int64
 	nextAttempt time.Time
-	inboxNext   time.Time
 }
 
 func (g githubFixture) wakeState(t *testing.T, sub githubSubscription) wakeState {
 	t.Helper()
 	var state wakeState
 	if err := g.db.QueryRowContext(t.Context(), `
-		SELECT s.generation, s.next_attempt, i.next_attempt FROM subscription s JOIN inbox i ON i.id = s.inbox_id WHERE s.id = $1`, sub.ID).
-		Scan(&state.generation, &state.nextAttempt, &state.inboxNext); err != nil {
+		SELECT generation, next_attempt FROM subscription WHERE id = $1`, sub.ID).
+		Scan(&state.generation, &state.nextAttempt); err != nil {
 		t.Fatal(err)
 	}
-	state.nextAttempt, state.inboxNext = state.nextAttempt.UTC(), state.inboxNext.UTC()
+	state.nextAttempt = state.nextAttempt.UTC()
 	return state
 }
 
@@ -324,31 +392,23 @@ func TestIngestMakesTheAppsActiveSourcesDueAndLeavesOthersAlone(t *testing.T) {
 	source := g.source(githubmodel.PullRequestSubject{Number: 7})
 	idle := g.follow(t, source, "idle")
 	backedOff := g.followIn(t, "backed-off", source, "backed-off")
-	deliveryBackedOff := g.followIn(t, "delivery-backed-off", source, "delivery-backed-off")
 	cancelled := g.followIn(t, "cancelled", source, "cancelled")
 	expired := g.followIn(t, "expired", source, "expired")
-	retired := g.followIn(t, "retired", source, "retired")
 	otherApp := newGitHubFixtureWithStoreFixture(t, fixtureForDatabase(t, g.db, g.databaseURL, defaultQuotas()))
 	foreign := otherApp.follow(t, source, "other-app")
 
 	g.exec(t, `UPDATE subscription SET cancelled = true WHERE id = $1`, cancelled.ID)
 	g.exec(t, `UPDATE subscription SET expires_at = now() - interval '1 minute' WHERE id = $1`, expired.ID)
-	g.exec(t, `UPDATE inbox SET retired = true WHERE id = $1`, retired.InboxID)
 	g.exec(t, `
 		UPDATE subscription SET error = 'rate limited', error_kind = 'rate_limited', error_since = now(), error_observed_at = now(),
 			next_attempt = now() + interval '1 hour' WHERE id = $1`, backedOff.ID)
 	later := time.Now().Add(24 * time.Hour)
-	for _, sub := range []githubSubscription{idle, deliveryBackedOff, cancelled, expired, retired} {
+	for _, sub := range []githubSubscription{idle, cancelled, expired} {
 		g.exec(t, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, sub.ID, later)
 	}
 	g.exec(t, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, foreign.ID, later)
-	g.exec(t, `UPDATE inbox SET next_attempt = $1 WHERE id IN ($2, $3, $4, $5, $6, $7)`, later,
-		idle.InboxID, backedOff.InboxID, cancelled.InboxID, expired.InboxID, retired.InboxID, foreign.InboxID)
-	g.exec(t, `UPDATE inbox SET delivery_error = 'DispatcherNotFoundError', next_attempt = $2 WHERE id = $1`,
-		deliveryBackedOff.InboxID, later)
 	backoff := g.wakeState(t, backedOff).nextAttempt
-	deliveryBackoff := g.wakeState(t, deliveryBackedOff).inboxNext
-	unaffected := map[string]githubSubscription{"cancelled": cancelled, "expired": expired, "retired inbox": retired, "another App's": foreign}
+	unaffected := map[string]githubSubscription{"cancelled": cancelled, "expired": expired, "another App's": foreign}
 	was := map[string]wakeState{}
 	for name, sub := range unaffected {
 		was[name] = g.wakeState(t, sub)
@@ -362,22 +422,12 @@ func TestIngestMakesTheAppsActiveSourcesDueAndLeavesOthersAlone(t *testing.T) {
 		if state.generation != 1 {
 			t.Errorf("%s source generation = %d, want 1", name, state.generation)
 		}
-		if state.inboxNext.Before(before) || state.inboxNext.After(time.Now()) {
-			t.Errorf("%s source's inbox next attempt = %v, want the moment of the delivery", name, state.inboxNext)
-		}
 	}
 	if next := g.wakeState(t, idle).nextAttempt; next.Before(before) || next.After(time.Now()) {
 		t.Errorf("idle source next attempt = %v, want the moment of the delivery", next)
 	}
 	if next := g.wakeState(t, backedOff).nextAttempt; !next.Equal(backoff) {
 		t.Errorf("a source backing off from a failure was made due at %v, not left at %v", next, backoff)
-	}
-	delivery := g.wakeState(t, deliveryBackedOff)
-	if delivery.generation != 1 || delivery.nextAttempt.Before(before) || delivery.nextAttempt.After(time.Now()) {
-		t.Errorf("source with a backed-off inbox = %+v, want generation 1 and source due at delivery", delivery)
-	}
-	if !delivery.inboxNext.Equal(deliveryBackoff) {
-		t.Errorf("inbox with a delivery failure was made due at %v, want %v", delivery.inboxNext, deliveryBackoff)
 	}
 	for name, sub := range unaffected {
 		if current := g.wakeState(t, sub); current != was[name] {
@@ -406,14 +456,14 @@ func TestPublicationFailureRollsBackTheGitHubDeliveryAndWake(t *testing.T) {
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	before := g.wakeState(t, sub)
 	g.exec(t, `
-		CREATE FUNCTION reject_inbox_publication() RETURNS trigger LANGUAGE plpgsql AS $$
+		CREATE FUNCTION reject_mailbox_publication() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
-			RAISE EXCEPTION 'simulated inbox wake publication failure';
+			RAISE EXCEPTION 'simulated source wake publication failure';
 		END $$`)
-	g.exec(t, fmt.Sprintf(`CREATE TRIGGER reject_inbox_publication BEFORE UPDATE ON inbox
-		FOR EACH ROW WHEN (OLD.id = '%s') EXECUTE FUNCTION reject_inbox_publication()`, g.inbox))
+	g.exec(t, fmt.Sprintf(`CREATE TRIGGER reject_mailbox_publication BEFORE UPDATE ON subscription
+		FOR EACH ROW WHEN (OLD.id = '%s') EXECUTE FUNCTION reject_mailbox_publication()`, sub.ID))
 	t.Cleanup(func() {
-		for _, statement := range []string{"DROP TRIGGER reject_inbox_publication ON inbox", "DROP FUNCTION reject_inbox_publication()"} {
+		for _, statement := range []string{"DROP TRIGGER reject_mailbox_publication ON subscription", "DROP FUNCTION reject_mailbox_publication()"} {
 			if _, err := g.db.ExecContext(context.Background(), statement); err != nil {
 				t.Error(err)
 			}
@@ -428,7 +478,7 @@ func TestPublicationFailureRollsBackTheGitHubDeliveryAndWake(t *testing.T) {
 		t.Errorf("%d GitHub deliveries committed, want the publication failure to roll it back", got)
 	}
 	after := g.wakeState(t, sub)
-	if after.generation != before.generation || !after.nextAttempt.Equal(before.nextAttempt) || !after.inboxNext.Equal(before.inboxNext) {
+	if after.generation != before.generation || !after.nextAttempt.Equal(before.nextAttempt) {
 		t.Errorf("wake state after publication failure = %+v, want original %+v", after, before)
 	}
 }
@@ -529,11 +579,11 @@ func TestDeliveriesPythonStoredAreRecognisedAsRedeliveries(t *testing.T) {
 	}
 }
 
-func TestGitHubRetentionDeletesReceiptsAndLinksButPreservesInboxCopies(t *testing.T) {
+func TestGitHubRetentionDeletesReceiptsAndLinksButPreservesMailboxCopies(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	delivered := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("copied"))
-	claim := g.claimInbox(t, g.inbox)
+	claim := g.claimSubscription(t, sub.ID)
 	if err := g.record(t, claim, g.prepare(t, sub)); err != nil {
 		t.Fatal(err)
 	}
@@ -563,7 +613,7 @@ func TestGitHubRetentionDeletesReceiptsAndLinksButPreservesInboxCopies(t *testin
 		t.Fatal(err)
 	}
 	g.requireDelivered(t, "copied", "boundary", "recent")
-	// Raw IDs/digests expire too. Redelivery is new to ingress, but not to an inbox holding it.
+	// Raw IDs/digests expire too. Redelivery is new to ingress, but not to an mailbox holding it.
 	if !g.ingest(t, delivered) {
 		t.Fatal("expired ID was still deduplicated")
 	}

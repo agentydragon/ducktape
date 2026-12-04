@@ -161,6 +161,7 @@ py_test(
         "@pypi//joserfc",
         "@pypi//mcp",
         "@pypi//mcp_types",
+        "@pypi//py_key_value_aio",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

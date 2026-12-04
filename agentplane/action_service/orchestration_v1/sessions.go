@@ -10,6 +10,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -24,11 +26,16 @@ import (
 // createSession asks Dispatcher to create a Session and returns its current resource state.
 // As in App creation, `{session_id}` in the working directory becomes the Session's ID.
 func (e *Executor) createSession(ctx context.Context, args contract.CreateSessionArgs) (json.RawMessage, error) {
-	if _, err := e.requireSandbox(ctx, args.Sandbox); err != nil {
+	sandbox, err := e.requireSandbox(ctx, args.Sandbox)
+	if err != nil {
+		return nil, err
+	}
+	identity, err := e.sandboxIdentity(ctx, sandbox)
+	if err != nil {
 		return nil, err
 	}
 	request := &dispatcherpb.CreateSessionRequest{
-		SessionId: args.SessionID, SetupScript: args.SetupScript,
+		SessionId: args.SessionID, SetupScript: args.SetupScript, Identity: identity,
 		Spec: &sessionpb.SessionSpec{
 			Model:           args.Spec.Model,
 			Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID),
@@ -47,6 +54,23 @@ func (e *Executor) createSession(ctx context.Context, args contract.CreateSessio
 		return nil, dispatcherError(err)
 	}
 	return protoResult(response.GetSession())
+}
+
+// sandboxIdentity is the exact Identity incarnation sandbox's spec.identity names now, which is the Identity a Session
+// created on it runs as. The Dispatcher checks the same fact again; this read only names it.
+func (e *Executor) sandboxIdentity(ctx context.Context, sandbox *sandboxapi.Sandbox) (*identitypb.Identity, error) {
+	if sandbox.Spec.Identity == nil {
+		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "Sandbox %q names no Identity to run a Session as", sandbox.Name)
+	}
+	response, err := e.policy.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: sandbox.Spec.Identity.Name})
+	if err != nil {
+		return nil, policyError("reading the Identity of Sandbox "+sandbox.Name, err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED)
+	}
+	identity := response.GetIdentity()
+	if identity.GetDeletionTimestamp() != nil || identity.GetIdentity().GetUid() == "" {
+		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "Identity %q of Sandbox %q is being deleted", sandbox.Spec.Identity.Name, sandbox.Name)
+	}
+	return &identitypb.Identity{Name: sandbox.Spec.Identity.Name, Uid: identity.GetIdentity().GetUid()}, nil
 }
 
 // submitInput queues user text for a Session and answers with its Dispatch.

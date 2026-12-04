@@ -114,7 +114,7 @@ def helmrelease_chart(app: App) -> Chart:
             chart, _CHART_NAME, "flux-system", url="oci://ghcr.io/altinity/clickhouse-operator-helm-chart"
         ),
         chart=_CHART_NAME,
-        version="0.27.3",
+        version="0.27.4",
         interval="30m",
         chart_interval="12h",
         timeout="10m",

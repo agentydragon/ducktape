@@ -11,6 +11,7 @@ import (
 
 	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"golang.org/x/net/http/httpguts"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
@@ -182,6 +183,9 @@ func onlyAuthorizationBearer(targets []Target) bool {
 func sourceFromAPI(source egressapi.CredentialSource) (Source, error) {
 	var parsed []Source
 	if source.SecretRef != nil {
+		if len(validation.IsDNS1123Subdomain(source.SecretRef.Name)) != 0 || len(validation.IsConfigMapKey(source.SecretRef.Key)) != 0 {
+			return nil, errors.New("secretRef must name a valid Secret and key")
+		}
 		parsed = append(parsed, SecretKey{Name: source.SecretRef.Name, Key: source.SecretRef.Key})
 	}
 	if account := source.KubernetesServiceAccount; account != nil {
@@ -210,8 +214,8 @@ func targetFromAPI(target egressapi.Target) (Target, error) {
 		}
 		return JSONField{Field: target.Field}, nil
 	}
-	if target.Header == "" {
-		return nil, errors.New("header is required")
+	if !httpguts.ValidHeaderFieldName(target.Header) {
+		return nil, errors.New("valid header name is required")
 	}
 	if target.Field != "" {
 		return nil, fmt.Errorf("%s takes no field", target.Method)

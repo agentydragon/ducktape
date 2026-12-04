@@ -1,20 +1,24 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
 
-const validSettings = `namespace: agentplane
+const settingsWithoutPolicyService = `namespace: agentplane
 metrics_bind_address: ":9090"
 health_probe_bind_address: ":9091"
 runner_gateway_target: "environments.{namespace}.svc:8082"
 runner_gateway_token_file: /var/run/secrets/agentplane-runner-gateway/token
+identity_claims:
+  mode: disabled
 runner_security:
   mode: mtls
   tls:
@@ -22,6 +26,8 @@ runner_security:
     key_file: /run/agentplane/sandbox-controller-client-tls/tls.key
     ca_file: /run/agentplane/workload-trust/ca.crt
 `
+
+var validSettings = settingsWithoutPolicyService + policyServiceSettings
 
 func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings))
@@ -41,6 +47,7 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := config{
+		PolicyService: c.PolicyService, IdentityClaims: identityClaimsConfig{Mode: identityClaimsDisabled},
 		Namespace: "agentplane", MetricsBindAddress: ":9090", HealthProbeBindAddress: ":9091",
 		RunnerGatewayTarget:    "environments.{namespace}.svc:8082",
 		RunnerGatewayTokenFile: "/var/run/secrets/agentplane-runner-gateway/token",
@@ -88,9 +95,20 @@ func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 		"namespace":                 "namespace: agentplane\n",
 		"runner_gateway_target":     "runner_gateway_target: \"environments.{namespace}.svc:8082\"\n",
 		"runner_gateway_token_file": "runner_gateway_token_file: /var/run/secrets/agentplane-runner-gateway/token\n",
+		"identity_claims":           "identity_claims:\n  mode: disabled\n",
 		"runner_security":           "runner_security:\n  mode: mtls\n  tls:\n    cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt\n    key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n    ca_file: /run/agentplane/workload-trust/ca.crt\n",
 	}
 	cases := map[string]string{
+		"disabled with limits": strings.Replace(
+			validSettings, "  mode: disabled\n", "  mode: disabled\n  sync_interval_s: 60\n", 1,
+		),
+		"enabled without limits": strings.Replace(
+			validSettings, "  mode: disabled\n", "  mode: enabled\n", 1,
+		),
+		"enabled with one limit": strings.Replace(
+			validSettings, "  mode: disabled\n", "  mode: enabled\n  request_timeout_s: 5\n", 1,
+		),
+		"unknown mode":       strings.Replace(validSettings, "  mode: disabled\n", "  mode: maybe\n", 1),
 		"unknown key":        validSettings + "unknown_setting: value\n",
 		"malformed YAML":     "namespace: [unclosed\n",
 		"multiple documents": validSettings + "---\n{}\n",
@@ -206,6 +224,20 @@ const environmentServiceSettings = `environment_service:
     methods: [/agentplane.environments.v1.EnvironmentService/ResumeEnvironment]
 `
 
+func policyServiceBlock(target, clientURI, serverURI string) string {
+	return fmt.Sprintf(`policy_service:
+  target: %q
+  tls:
+    ca_file: /run/test/ca.crt
+    server_uri: %s
+    cert_file: /run/test/tls.crt
+    key_file: /run/test/tls.key
+    client_uri: %s
+`, target, serverURI, clientURI)
+}
+
+var policyServiceSettings = policyServiceBlock("policy-controller:8443", peertls.SandboxControllerURI, peertls.PolicyControllerURI)
+
 const environmentRuntimeProxySettings = `  runtime_proxy:
     runner_security:
       mode: insecure
@@ -238,6 +270,18 @@ func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 			t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+invalid))
 			if _, err := loadConfig(); err == nil {
 				t.Fatal("accepted invalid EnvironmentService settings")
+			}
+		})
+	}
+}
+
+func TestEnvironmentServiceAcceptsDeployedWorkloadReaderKey(t *testing.T) {
+	for _, legacySetting := range []string{"", "  resolve_workloads_via_policy_service: true\n"} {
+		t.Run(fmt.Sprintf("legacy key present=%t", legacySetting != ""), func(t *testing.T) {
+			settings := validSettings + environmentServiceSettings + legacySetting
+			t.Setenv(configFileEnv, configtest.WriteSettings(t, settings))
+			if _, err := loadConfig(); err != nil {
+				t.Fatalf("EnvironmentService settings rejected during transition: %v", err)
 			}
 		})
 	}
@@ -281,5 +325,61 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 				t.Fatal("accepted invalid runtime_proxy settings")
 			}
 		})
+	}
+}
+
+func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T) {
+	controller, policy := peertls.SandboxControllerURI, peertls.PolicyControllerURI
+	for _, tc := range []struct {
+		name     string
+		settings string
+		valid    bool
+	}{
+		{"complete", environmentServiceSettings + policyServiceBlock("policy-controller:8443", controller, policy), true},
+		{"without EnvironmentService", policyServiceBlock("policy-controller:8443", controller, policy), true},
+		{"absent", "", false},
+		{"EnvironmentService without it", environmentServiceSettings, false},
+		{"no target", environmentServiceSettings + policyServiceBlock("", controller, policy), false},
+		{"another caller identity", environmentServiceSettings + policyServiceBlock("policy-controller:8443", peertls.AppURI, policy), false},
+		{"another server", environmentServiceSettings + policyServiceBlock("policy-controller:8443", controller, peertls.ActionsURI), false},
+		{"no client SVID", environmentServiceSettings + "policy_service:\n  target: policy-controller:8443\n  tls:\n    ca_file: /run/test/ca.crt\n    server_uri: " + policy + "\n", false},
+		{"unknown key", environmentServiceSettings + policyServiceBlock("policy-controller:8443", controller, policy) + "  unknown: true\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(configFileEnv, configtest.WriteSettings(t, settingsWithoutPolicyService+tc.settings))
+			c, err := loadConfig()
+			if tc.valid && (err != nil || c.PolicyService.Target != "policy-controller:8443") {
+				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
+			}
+			if !tc.valid && err == nil {
+				t.Fatal("loadConfig accepted an incomplete policy_service")
+			}
+		})
+	}
+}
+
+func TestEnabledIdentityClaimsTakeBothLimits(t *testing.T) {
+	settings := strings.Replace(validSettings, "  mode: disabled\n", "  mode: enabled\n  request_timeout_s: 5\n  sync_interval_s: 60\n", 1)
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, settings))
+	c, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := identityClaimsConfig{Mode: identityClaimsEnabled, RequestTimeoutSeconds: 5, SyncIntervalSeconds: 60}
+	if c.IdentityClaims != want {
+		t.Fatalf("identity claims = %+v, want %+v", c.IdentityClaims, want)
+	}
+}
+
+func TestDisabledIdentityClaimsNeverDialPolicyService(t *testing.T) {
+	owner, err := identityClaimsConfig{Mode: identityClaimsDisabled}.owner(func() (identityclaims.Claims, error) {
+		t.Fatal("a disabled identity_claims dialed PolicyService")
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owner.Enabled() {
+		t.Fatal("disabled identity_claims built an enabled owner")
 	}
 }

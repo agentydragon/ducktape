@@ -3,11 +3,11 @@
 //! and convert binding maps into `export { ... }` ModuleItems.
 
 use crate::naturalize::NaturalizedModuleBody;
-use crate::rename_ledger::{RenameIntent, RenameLedger, RenameOrigin, RenameScope};
 use analysis::{BindingKind, top_level_id};
 use binding_targets::{ExportReferences, ReferenceCollector, public_export_name};
 use frontend_elaboration::chunk_ast::{ExportedNameOrigin, SourceExportIdentity, TopLevelDecl};
 use js_ast::{named_export_module_item, named_export_specifier};
+use rename_ledger::{RenameIntent, RenameLedger, RenameOrigin, RenameScope};
 use rustc_hash::FxHashSet;
 use source_identity::StatementId;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -214,13 +214,14 @@ pub(super) fn entry_exports_for_moved_bindings(
 ) -> Vec<ModuleItem> {
     let mut exports = BTreeMap::<String, String>::new();
     for decl in declarations.iter().filter(|decl| decl.exported) {
-        for (name, id) in &decl.bindings {
+        for id in &decl.bindings {
             if binding_assignment.contains_key(id) {
+                let name = id.0.as_str();
                 let final_local = entry_renames
                     .get(name)
                     .cloned()
-                    .unwrap_or_else(|| name.clone());
-                exports.insert(final_local, name.clone());
+                    .unwrap_or_else(|| name.to_owned());
+                exports.insert(final_local, name.to_owned());
             }
         }
     }

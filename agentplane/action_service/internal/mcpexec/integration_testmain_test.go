@@ -51,7 +51,7 @@ func mcpGroup(t *testing.T, config string) *catalog.Catalog {
 	if err := yaml.Unmarshal([]byte(document), &settings); err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings)
+	groups, err := catalog.New(settings, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ type supervised struct {
 func supervise(t *testing.T, groups *catalog.Catalog, linkages Linkages, timing Timing) supervised {
 	t.Helper()
 	binding := group(t, groups).Executor.(catalog.MCPBinding)
-	executor, err := New(groups, testGroup, binding, linkages, timing)
+	executor, err := New(groups, testGroup, binding, linkages, timing, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

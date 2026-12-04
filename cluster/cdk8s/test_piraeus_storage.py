@@ -87,6 +87,8 @@ def test_piraeus_storage_is_confined_to_prepared_nodes(values: dict[str, Any]) -
         assert hostname not in actual_devices
         assert satellite["deletionPolicy"] == "Retain"
         assert satellite["patches"] == satellites[0]["patches"]
+        [reactor] = [c for c in satellite["podTemplate"]["spec"]["containers"] if c["name"] == "drbd-reactor"]
+        assert reactor["livenessProbe"]["httpGet"]["host"] == "127.0.0.1"
         pools = satellite["storagePools"]
         assert pools
         assert len({pool["name"] for pool in pools}) == len(pools)

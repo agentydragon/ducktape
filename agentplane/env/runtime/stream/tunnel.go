@@ -24,7 +24,9 @@ func NewTunneledConnection(target, proxyAddress string, security credentials.Tra
 			if err != nil {
 				return nil, err
 			}
-			return httpconnect.Open(ctx, connection, address, nil)
+			return httpconnect.Open(ctx, connection, address, nil, httpconnect.Limits{
+				HandshakeTimeout: 10 * time.Second, MaxRefusalBodyBytes: 64 * 1024,
+			})
 		}),
 	)
 }

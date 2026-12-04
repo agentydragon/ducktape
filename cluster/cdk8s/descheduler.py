@@ -102,7 +102,7 @@ def chart(app: App) -> Chart:
         NAMESPACE,
         repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://kubernetes-sigs.github.io/descheduler"),
         chart="descheduler",
-        version="0.36.0",
+        version="0.37.0",
         interval="30m",
         install=RETRY_FAILED_INSTALL,
         values=_values(),

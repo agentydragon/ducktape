@@ -159,8 +159,7 @@ This is source evidence for the user's proposed facade, not a live subscription-
 acceptance result. A spike should compare ordinary Messages plus proxy cloaking with any explicitly
 needed CLI/SDK identity. Capture returned tool names, continuation/thinking content, streaming and
 cache behavior. The custom harness still owns instruction loading, editing, processes, compaction,
-interrupts and recovery. Codex-only central execution remains an independent option if the Claude
-path costs too much.
+interrupts and recovery. Central upstream Codex was [rejected](../docs/design.md#central-upstream-codex-app-server-rejected).
 
 [detection]: https://github.com/agentydragon/CLIProxyAPI/blob/0f5c54cd6a1393447484eee02149bf7fab2e4784/internal/runtime/executor/helps/claude_client_detection.go#L131
 [detection-tests]: https://github.com/agentydragon/CLIProxyAPI/blob/0f5c54cd6a1393447484eee02149bf7fab2e4784/internal/runtime/executor/helps/claude_client_detection_test.go

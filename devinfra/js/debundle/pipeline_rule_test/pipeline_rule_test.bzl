@@ -1,7 +1,7 @@
 """Action-level controls for the public debundle pipeline's report flags."""
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
-load("//devinfra/js/debundle:pipeline.bzl", "debundle_analysis", "debundle_apply")
+load("//devinfra/js/debundle:pipeline.bzl", "debundle_analysis", "debundle_apply", "debundle_resolve_placement", "debundle_resolve_placements")
 
 _BaselineActions = provider(fields = ["actions"])
 _DebundleCliContract = provider(fields = ["args", "runfiles"])
@@ -33,6 +33,13 @@ def fixture_apply(name, **kwargs):
     """`debundle_apply` over the shared fixture inputs; `kwargs` override them."""
     debundle_apply(name = name, **(_FIXTURE_INPUTS | kwargs))
 
+def fixture_placement(name, batch = False):
+    inputs = _FIXTURE_INPUTS | {"visibility": ["//devinfra/js/debundle/e2e:__pkg__"]}
+    if batch:
+        debundle_resolve_placements(name = name, chunks = ["main"], **inputs)
+    else:
+        debundle_resolve_placement(name = name, chunk = "main", **inputs)
+
 def _baseline_actions_impl(target, _ctx):
     return [_BaselineActions(actions = target.actions)]
 
@@ -54,6 +61,11 @@ def _pipeline_report_flags_test_impl(ctx):
     for action in actions.values():
         asserts.true(env, "BAZEL_BINDIR" in action.env)
         asserts.false(env, "RAYON_NUM_THREADS" in action.env)
+        files = action.inputs.to_list()
+        asserts.true(env, any([file.basename == "debundle-run" for file in files]))
+        asserts.false(env, any([file.basename == "debundle" for file in files]))
+        asserts.false(env, any([file.basename == "debundle_analyze" for file in files]))
+        asserts.false(env, any([file.basename == "debundle_project_analysis" for file in files]))
     for mnemonic in sorted(actions):
         actual = actions[mnemonic]
         original = baseline[mnemonic]
@@ -74,11 +86,6 @@ def _pipeline_report_flags_test_impl(ctx):
             _normalize([file.path for file in actual.outputs.to_list()], target.label.name),
         )
     command = actions["DebundleApply"].argv[-1]
-    for mnemonic in [name for name in expected_actions if name in ["DebundleApply", "DebundleExportGraphs"]]:
-        files = actions[mnemonic].inputs.to_list()
-        asserts.true(env, any([file.basename == "debundle" for file in files]))
-        asserts.false(env, any([file.basename == "debundle_analyze" for file in files]))
-        asserts.false(env, any([file.basename == "debundle_project_analysis" for file in files]))
     asserts.false(env, "--effect-conflicts" in baseline["DebundleApply"].argv[-1])
     asserts.false(env, "--full-report" in baseline["DebundleApply"].argv[-1])
     asserts.equals(env, ctx.attr.readable, '[ "$status" -eq 3 ] && [ -f ' in command)
@@ -98,30 +105,29 @@ def _pipeline_report_flags_test_impl(ctx):
     groups = target[OutputGroupInfo]
     asserts.equals(env, 2, len(groups.analysis.to_list()))
     asserts.equals(env, ["debundle_project_analysis"], [file.basename for file in groups.projector.to_list()])
-    asserts.equals(env, ["debundle"], [file.basename for file in groups.debundler.to_list()])
+    asserts.equals(env, ["debundle-run"], [file.basename for file in groups.runner.to_list()])
     analyzed = [file for file in groups.analysis.to_list() if file.extension == "analysis"][0]
     native_inputs = groups.native_inputs.to_list()
     projected = groups.apply_projection.to_list()[0]
+    pipeline_inputs = actions["DebundleApply"].inputs.to_list()
     apply_source_inputs = [
         file
-        for file in actions["DebundleApply"].inputs.to_list()
-        if file not in [analyzed, projected] and file.basename not in ["debundle", "debundle.runfiles"]
+        for file in pipeline_inputs
+        if file not in [analyzed, projected] and file.basename not in ["debundle-run", "debundle-run.runfiles"]
     ]
-    pipeline_inputs = actions["DebundleApply"].inputs.to_list()
     asserts.false(env, any([file.extension in ["yaml", "yml"] for file in pipeline_inputs]))
     asserts.true(env, projected in pipeline_inputs)
     asserts.true(env, any([file.extension in ["yaml", "yml"] for file in native_inputs]))
     for file in apply_source_inputs:
         asserts.true(env, file in native_inputs)
     asserts.false(env, analyzed in native_inputs)
-    asserts.false(env, any([file.basename == "debundle" for file in native_inputs]))
+    asserts.false(env, any([file.basename == "debundle-run" for file in native_inputs]))
     if ctx.attr.readable:
         export = actions["DebundleExportGraphs"]
         asserts.true(env, "--graphs --reports-only" in export.argv[-1])
         asserts.false(env, "--effect-conflicts" in export.argv[-1])
         asserts.false(env, "--full-report" in export.argv[-1])
-        analyzed = [file for file in groups.analysis.to_list() if file.extension == "analysis"][0]
-        asserts.true(env, analyzed in actions["DebundleApply"].inputs.to_list())
+        asserts.true(env, analyzed in pipeline_inputs)
         asserts.true(env, analyzed in export.inputs.to_list())
         asserts.equals(env, [target.label.name + ".dependency_graphs"], [file.basename for file in export.outputs.to_list()])
         asserts.equals(
@@ -149,6 +155,23 @@ pipeline_report_flags_test = analysistest.make(
         "readable": attr.bool(),
     },
 )
+
+def fixture_report_test(name, target, expected_flags, readable = False, **apply_flags):
+    """Pair a report fixture with its independently written shell and action expectations."""
+    fixture_apply(
+        name = target,
+        analysis = ":analysis",
+        emit_on_rejection = readable,
+        split_dependency_graphs = readable,
+        **apply_flags
+    )
+    pipeline_report_flags_test(
+        name = name,
+        baseline = ":jsonl_readable_default" if readable else ":jsonl_default",
+        expected_flags = expected_flags,
+        readable = readable,
+        target_under_test = ":" + target,
+    )
 
 def _ownership_subset_split_graphs_test_impl(ctx):
     env = analysistest.begin(ctx)
@@ -197,6 +220,8 @@ def _apply_projection_inputs_test_impl(ctx):
     projection_inputs = [file.path for file in projection_action.inputs.to_list()]
     apply_inputs = [file.path for file in apply_action.inputs.to_list()]
 
+    asserts.true(env, any([path.endswith("/debundle_project_apply") for path in projection_inputs]))
+    asserts.false(env, any([path.endswith("/debundle") for path in projection_inputs]))
     for suffix in ctx.attr.spec_inputs:
         asserts.true(
             env,
@@ -282,3 +307,10 @@ shared_analysis_test = analysistest.make(
         "distinct_variants": attr.label_list(aspects = [_baseline_actions]),
     },
 )
+
+def _invalid_package_root_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, "must provide exactly one directory artifact")
+    return analysistest.end(env)
+
+invalid_package_root_test = analysistest.make(_invalid_package_root_test_impl, expect_failure = True)

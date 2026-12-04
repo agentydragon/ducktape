@@ -281,7 +281,7 @@ spec:
         kind: HelmRepository
         name: forgejo
         namespace: forgejo
-      version: 17.1.6
+      version: 17.3.3
   install:
     remediation:
       retries: -1

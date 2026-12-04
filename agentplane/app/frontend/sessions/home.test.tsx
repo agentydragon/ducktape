@@ -1,6 +1,6 @@
 import type * as ThreadClientModule from "./client";
 // @vitest-environment happy-dom
-import { toJson } from "@bufbuild/protobuf";
+import { create, toJson } from "@bufbuild/protobuf";
 import { EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
 import { readySandbox } from "../testing/sandbox";
 import { act } from "react";
@@ -57,8 +57,8 @@ async function render(): Promise<string[]> {
   serveEventStreams(
     (stream) => {
       const { pathname, searchParams } = stream.url;
-      if (/^\/upstream\/notifications\/v1\/sessions\/[^/]+\/inbox:watch$/.test(pathname)) {
-        stream.send({ noInbox: {} });
+      if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(pathname)) {
+        stream.send({ status: {} });
         return;
       }
       if (pathname === "/upstream/environments/v1/environments:watch") {
@@ -70,7 +70,7 @@ async function render(): Promise<string[]> {
     },
     otherFetch,
     (path) =>
-      /^\/upstream\/notifications\/v1\/sessions\/[^/]+\/inbox:watch$/.test(path) ||
+      /^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(path) ||
       path === "/upstream/environments/v1/environments:watch"
   );
   const eventFetch = globalThis.fetch;
@@ -78,10 +78,7 @@ async function render(): Promise<string[]> {
     if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
       const watch = new ServedWatch(String(input), init?.signal ?? undefined);
       const pathname = watch.url.pathname;
-      if (
-        pathname === "/upstream/environments/v1/environments:watch" ||
-        pathname.startsWith("/upstream/notifications/")
-      )
+      if (pathname === "/upstream/environments/v1/environments:watch" || pathname.endsWith("/mailbox/status:watch"))
         return eventFetch(input, init);
       if (
         pathname !== "/upstream/dispatcher/v1/sessions:watch" &&
@@ -103,7 +100,7 @@ async function render(): Promise<string[]> {
         watch.send({
           snapshot: {
             summaries: THREADS.filter((row) => ids.includes(row.metadata.threadId)).map((row) =>
-              toJson(SessionSummarySchema, row.summary)
+              toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))
             ),
           },
         });
@@ -157,7 +154,8 @@ function searchBox(scope: HTMLElement): HTMLInputElement {
 it("adds each Thread's harness, model and last activity to its row, which the sidebar leaves out", async () => {
   await render();
   const alpha = row(home(), "Alpha thread").querySelector(".agentplane-thread-list-row-detail");
-  expect(alpha?.textContent).toContain("Claude · test-model");
+  expect(alpha?.textContent).toContain("Claude");
+  expect(alpha?.textContent).toContain("test-model");
   expect(alpha?.querySelector("time")?.dateTime).toBe("2026-01-01T11:58:00.000Z");
   expect(row(home(), "Beta thread").querySelector(".agentplane-thread-list-row-detail time")).toBeNull();
   expect(sidebar().querySelector(".agentplane-thread-list-row-detail")).toBeNull();

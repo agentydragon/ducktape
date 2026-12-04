@@ -21,7 +21,10 @@ ts_library(
     name = "history_sizes",
     srcs = ["history_sizes.ts"],
     tsconfig = "//util/frontend:tsconfig",
-    visibility = ["//agentplane/app/frontend:__pkg__"],
+    visibility = [
+        "//agentplane/app/frontend:__pkg__",
+        "//agentplane/app/frontend/testing:__pkg__",
+    ],
 )
 
 vitest_test(

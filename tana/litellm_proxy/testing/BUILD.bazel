@@ -7,7 +7,18 @@ py_library(
     srcs = ["client.py"],
     visibility = ["//tana/litellm_proxy:__pkg__"],
     deps = [
-        "//tana/litellm_proxy:provider",
+        "//tana/litellm_proxy:response",
         "@pypi_tana_litellm_proxy//litellm",
+    ],
+)
+
+py_library(
+    name = "transport",
+    srcs = ["transport.py"],
+    visibility = ["//tana/litellm_proxy:__pkg__"],
+    deps = [
+        "//tana/litellm_proxy:config",
+        "//tana/litellm_proxy:provider",
+        "@pypi_tana_litellm_proxy//httpx",
     ],
 )

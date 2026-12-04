@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <node>
-  <interface name="works.allegedly.PlaidSpend1">
+  <interface name="works.allegedly.PlaidSpend2">
     <method name="GetView">
       <arg name="view" type="s" direction="out"/>
     </method>

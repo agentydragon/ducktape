@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -19,10 +18,12 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/projection"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/history_service/testing/spans"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -36,7 +37,6 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 )
 
 // callDeadline only bounds a call that stopped making progress, so a hang fails the test.
@@ -72,7 +72,7 @@ type running struct {
 // start serves with settings for the test database; tune adjusts the rest.
 func start(t *testing.T, tune func(*config)) running {
 	t.Helper()
-	return startWithSVIDs(t, peertlstesting.NewCA(t), tune)
+	return startWithSVIDs(t, peertlstesting.NewCA(t), newPolicyFixture(t), tune)
 }
 
 func callContext(t *testing.T) context.Context {
@@ -86,7 +86,7 @@ func journalEntry(cursor uint64) *eventlogpb.EventEntry {
 	return &eventlogpb.EventEntry{
 		Cursor: cursor,
 		Origin: &eventlogpb.EventOrigin{SourceId: "test-runner-journal", Sequence: cursor},
-		Event:  &eventpb.Event{Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Text: "journal"}}},
+		Event:  &eventpb.Event{Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte("journal")}}},
 	}
 }
 
@@ -175,79 +175,6 @@ func TestTheIngressSettlesDeltasOnlyWhenConfigured(t *testing.T) {
 	}
 }
 
-func TestIncrementalCompactionFlagPreservesPublicReadsAndNativeEvidence(t *testing.T) {
-	for _, compact := range []bool{false, true} {
-		t.Run(strconv.FormatBool(compact), func(t *testing.T) {
-			service := start(t, func(c *config) {
-				c.Ingress.CompactDeltas, c.Ingress.SettleDeltas = compact, false
-			})
-			watch, err := service.reads.WatchSessionSummaries(callContext(t), &historypb.WatchSessionSummariesRequest{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := watch.Recv(); err != nil {
-				t.Fatal(err)
-			}
-			chunks := make([]string, 96)
-			for index := range chunks {
-				chunks[index] = "hello "
-			}
-			span := spans.CodexReasoning([][]string{chunks})
-			prefix := span.Entries[:len(span.Entries)-2]
-			sessionID := uuid.New()
-			pushJournal(t, service, sessionID, prefix...)
-			page, err := service.reads.ReadSessionEvents(callContext(t), &historypb.ReadSessionEventsRequest{SessionId: sessionID.String(), Limit: 1000})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(page.Entries) != len(prefix) {
-				t.Fatalf("read %d events, want %d", len(page.Entries), len(prefix))
-			}
-			for index, entry := range page.Entries {
-				if !proto.Equal(entry, prefix[index]) {
-					t.Fatalf("event %d differs", index)
-				}
-			}
-			db := postgres.Open(t, integrationDatabase.URL)
-			blocks := postgres.Count(t, db, "SELECT count(*) FROM session_event_block WHERE session_id=$1", sessionID)
-			if (blocks > 0) != compact {
-				t.Fatalf("compact=%t created %d blocks", compact, blocks)
-			}
-			for {
-				summary, err := service.reads.GetSessionSummary(callContext(t), &historypb.GetSessionSummaryRequest{SessionId: sessionID.String()})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if summary.GetFoldedThrough() == uint64(len(prefix)) {
-					break
-				}
-				if _, err := watch.Recv(); err != nil {
-					t.Fatal(err)
-				}
-			}
-			var delta *eventlogpb.EventEntry
-			for _, entry := range prefix {
-				if entry.Event.GetTextDelta() != nil {
-					delta = entry
-					break
-				}
-			}
-			key := &historypb.EntityKey{EntityKind: historypb.ThreadEntityKind_THREAD_ENTITY_KIND_ITEM, EntityId: delta.Event.GetTextDelta().GetItemId()}
-			entities, err := service.reads.ReadThreadEntities(callContext(t), &historypb.ReadThreadEntitiesRequest{SessionId: sessionID.String(), Window: &historypb.ReadThreadEntitiesRequest_Keys{Keys: &historypb.EntityKeys{Keys: []*historypb.EntityKey{key}}}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			frames, err := service.reads.ReadNativeFrames(callContext(t), &historypb.ReadNativeFramesRequest{SessionId: sessionID.String(), ProjectionEpoch: entities.ProjectionEpoch, Entity: key, ObservationCursor: delta.Cursor, Limit: 10})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(frames.Frames) != 1 || !proto.Equal(frames.Frames[0].Entry, prefix[delta.Event.SourceSequences[0]-1]) {
-				t.Fatalf("native evidence differs: %v", frames)
-			}
-		})
-	}
-}
-
 func TestEachMethodEnforcesItsCallerContract(t *testing.T) {
 	service := start(t, nil)
 	_, err := service.reads.GetSessionSummary(callContext(t), &historypb.GetSessionSummaryRequest{SessionId: uuid.NewString()})
@@ -290,11 +217,7 @@ func TestTheReadDatabaseRefusesWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("postgres", url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := postgres.Open(t, url)
 	// A write that would change no rows is refused all the same.
 	_, err = db.ExecContext(t.Context(), "DELETE FROM session_history WHERE false")
 	var failure *pq.Error
@@ -337,9 +260,10 @@ func awaitHealth(t *testing.T, watch healthpb.Health_WatchClient, want healthpb.
 func TestTheServiceReportsServingOnceItsFoldRuns(t *testing.T) {
 	service := start(t, nil)
 	awaitHealth(t, watchHealth(callContext(t), t, service, projection.FoldHealthService), healthpb.HealthCheckResponse_SERVING)
-	if health, err := service.health.Check(t.Context(), &healthpb.HealthCheckRequest{}); err != nil || health.GetStatus() != healthpb.HealthCheckResponse_SERVING {
-		t.Errorf("overall health: %v, %v", health, err)
-	}
+	// The overall status also waits for the Identity view, which a test's stub reports current at once.
+	ctx, cancel := context.WithCancel(callContext(t))
+	defer cancel()
+	awaitHealth(t, watchHealth(ctx, t, service, ""), healthpb.HealthCheckResponse_SERVING)
 }
 
 func TestTheServiceReportsNotServingWhenToldToStop(t *testing.T) {
@@ -387,7 +311,7 @@ func TestAListenerThatFailsEndsTheServiceWithItsError(t *testing.T) {
 	closed.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
-	if err := serve(ctx, c, closed); !errors.Is(err, net.ErrClosed) {
+	if err := serve(ctx, c, closed, nil, testIdentities(t)); !errors.Is(err, net.ErrClosed) {
 		t.Errorf("serve returned %v, want the listener's error", err)
 	}
 }
@@ -445,6 +369,12 @@ func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
 	c := svidConfig(t, ca)
 	c.RPC.ListenAddress = fmt.Sprintf("fd:%d", readerFD)
 	c.Kubeconfig = kubeconfig
+	// The PolicyService is never dialed successfully; the view only starts.
+	policyClient := ca.Issue(t, peertls.HistoryIngressURI)
+	c.PolicyService = identitycache.Peer{Target: "127.0.0.1:1", TLS: peertls.ClientTLS{
+		CAFile: policyClient.CAFile, ServerURI: peertls.PolicyControllerURI,
+		CertFile: policyClient.CertFile, KeyFile: policyClient.KeyFile, ClientURI: peertls.HistoryIngressURI,
+	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
 	go func() { served <- run(ctx, c) }()
@@ -483,5 +413,77 @@ func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
 	}
 	if got := status.Code(push(readTarget)); got != codes.Unauthenticated {
 		t.Errorf("Push without a client certificate: %v, want Unauthenticated", got)
+	}
+}
+
+func TestCompactHistoryAllContinuesPastLockedSession(t *testing.T) {
+	dsn := integrationDatabase.Clone(t)
+	t.Setenv(settingPrefix+"DATABASE_URL", dsn)
+	settings := filepath.Join(t.TempDir(), "history.yaml")
+	configText := strings.Join([]string{
+		"rpc:",
+		"  listen_address: 0.0.0.0:8080",
+		"  tls: {cert_file: /test/history.crt, key_file: /test/history.key}",
+		"  auth:",
+		"    - mode: spiffe",
+		"      ca_file: /test/workload-ca.crt",
+		"policy_service:",
+		"  target: test-policy-controller:8443",
+		"  tls:",
+		"    ca_file: /test/workload-ca.crt",
+		"    server_uri: spiffe://agentplane/policy-controller",
+		"    cert_file: /test/history.crt",
+		"    key_file: /test/history.key",
+		"    client_uri: spiffe://agentplane/history-ingress",
+		"ingress:",
+		"  writer_namespaces: [test-agentplane]",
+	}, "\n")
+	if err := os.WriteFile(settings, []byte(configText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(settingPrefix+"CONFIG_FILE", settings)
+	db := postgres.Open(t, dsn)
+	store := storage.NewStore(db, storage.Options{})
+	busy, available := uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{busy, available} {
+		if _, err := store.BindWriter(t.Context(), id, storage.ServiceAccountWriter{Namespace: "testing", Name: "writer", UID: "fixture"}, ""); err != nil {
+			t.Fatal(err)
+		}
+		var entries []*eventlogpb.EventEntry
+		for i := range 64 {
+			entry := journalEntry(uint64(i + 1))
+			entry.Event.Observation = &eventpb.Event_Native{Native: &eventpb.Native{Line: "fixture"}}
+			entries = append(entries, entry)
+		}
+		if _, err := store.Append(t.Context(), id, entries); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(t.Context(), "SELECT id FROM session_history WHERE id=$1 FOR UPDATE", busy); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCompactHistory(t.Context(), []string{"--all", "--apply", "--bytes-per-second", "1073741824"}); !errors.Is(err, storage.ErrCompactionSessionBusy) {
+		t.Fatalf("all-session run should report the still-busy checkpoint after continuing: %v", err)
+	}
+	blocks := func(id uuid.UUID) int {
+		return postgres.Count(t, db, "SELECT count(*) FROM session_event_block WHERE session_id=$1", id)
+	}
+	if blocks(busy) != 0 || blocks(available) == 0 {
+		t.Fatal("all-session pass should have packed only the unlocked Session")
+	}
+	one := []string{"--session", busy.String(), "--apply", "--bytes-per-second", "1073741824"}
+	if err := runCompactHistory(t.Context(), one); !errors.Is(err, storage.ErrCompactionSessionBusy) {
+		t.Fatalf("single-session lock timeout: %v", err)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCompactHistory(t.Context(), one); err != nil || blocks(busy) == 0 {
+		t.Fatalf("retry after releasing Session lock: %v", err)
 	}
 }

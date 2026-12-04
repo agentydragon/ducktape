@@ -162,7 +162,7 @@ def chart(app: App) -> Chart:
         NAMESPACE,
         repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://charts.external-secrets.io"),
         chart="external-secrets",
-        version="2.10.0",
+        version="2.15.0",
         interval="15m",
         install=RETRY_FAILED_INSTALL,
         values=_values(webhook_issuer.name),

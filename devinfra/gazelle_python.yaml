@@ -6,7 +6,7 @@
 ---
 manifest:
   modules_mapping:
-    08ae81f72d5a2b5fa9e0__mypyc: mypy
+    6ec57f84c680d3a3778b__mypyc: mypy
     FreeCADTemplates: freecad_stubs
     OpenSSL: pyopenssl
     PIL: pillow
@@ -18,13 +18,13 @@ manifest:
     agent_framework_openai: agent_framework_openai
     agent_framework_redis: agent_framework_redis
     agents: openai_agents
-    aioboto3: aioboto3
     aiobotocore: aiobotocore
     aiodocker: aiodocker
     aiofile: aiofile
     aiofiles: aiofiles
     aiohappyeyeballs: aiohappyeyeballs
     aiohttp: aiohttp
+    aiohttp_retry: aiohttp_retry
     aioitertools: aioitertools
     aioquic: aioquic
     aiosignal: aiosignal
@@ -75,7 +75,6 @@ manifest:
     dbus_fast: dbus_fast
     debugpy: debugpy
     defusedxml: defusedxml
-    distro: distro
     django: django
     dns: dnspython
     docker: docker
@@ -204,13 +203,9 @@ manifest:
     inventree: inventree
     invoke: invoke
     itsdangerous: itsdangerous
-    jaraco.classes: jaraco.classes
-    jaraco.context: jaraco_context
-    jaraco.functools: jaraco_functools
     jax: jax
     jaxlib: jaxlib
     jaxtyping: jaxtyping
-    jeepney: jeepney
     jinja2: jinja2
     jiter: jiter
     jmespath: jmespath
@@ -219,6 +214,7 @@ manifest:
     jsii: jsii
     jsonlines: jsonlines
     jsonpatch: jsonpatch
+    jsonpatch_cli: jsonpatch
     jsonpath_ng: jsonpath_ng
     jsonpointer: jsonpointer
     jsonref: jsonref
@@ -228,7 +224,6 @@ manifest:
     jwt: pyjwt
     kaitaistruct: kaitaistruct
     key_value: py_key_value_aio
-    keyring: keyring
     keysymdef: keysymdef
     kiwisolver: kiwisolver
     kubernetes: kubernetes
@@ -260,7 +255,6 @@ manifest:
     mpl_toolkits.axes_grid1: matplotlib
     mpl_toolkits.axisartist: matplotlib
     mpl_toolkits.mplot3d: matplotlib
-    msgpack: msgpack
     msgspec: msgspec
     multidict: multidict
     multipart: python_multipart
@@ -327,6 +321,7 @@ manifest:
     publication: publication
     publicsuffix2: publicsuffix2
     py: pytest
+    pyaes: pyaes
     pyasn1: pyasn1
     pyasn1_modules: pyasn1_modules
     pycparser: pycparser
@@ -335,7 +330,6 @@ manifest:
     pydantic_core: pydantic_core
     pydantic_graph: pydantic_graph
     pydantic_settings: pydantic_settings
-    pyee: pyee
     pygit2: pygit2
     pygments: pygments
     pygohcl: pygohcl
@@ -365,11 +359,11 @@ manifest:
     rich: rich
     rich_rst: rich_rst
     rpds: rpds_py
+    rsa: rsa
     ruamel.yaml: ruamel_yaml
     s3fs: s3fs
     s3transfer: s3transfer
     scipy: scipy
-    secretstorage: secretstorage
     semver: semver
     service_identity: service_identity
     setuptools: setuptools
@@ -388,6 +382,7 @@ manifest:
     structlog: structlog
     syrupy: syrupy
     tabulate: tabulate
+    telethon: telethon
     tenacity: tenacity
     termcolor: termcolor
     testcontainers: testcontainers
@@ -430,4 +425,3 @@ manifest:
     zstandard: zstandard
   pip_repository:
     name: pypi
-integrity: b8075382547a79ffab67c095a60b75b8bf5b4a5c60e0784a5a874b27586cbd77

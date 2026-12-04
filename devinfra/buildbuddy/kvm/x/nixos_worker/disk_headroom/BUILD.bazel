@@ -1,0 +1,9 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+sh_test(
+    name = "guard_test",
+    srcs = ["guard_test.sh"],
+    args = ["$(rlocationpath :guard.sh)"],
+    data = [":guard.sh"],
+    use_bash_launcher = True,
+)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"net/http"
 	"strings"
 	"time"
 
@@ -60,6 +59,9 @@ func (r *Driver) providerFailure(ctx context.Context, owner sessionstore.Owner, 
 	var phase *protocol.ProviderPhaseTimeoutError
 	if errors.As(cause, &transient) {
 		failure.Class, failure.RetryAfter = sessionstore.ProviderAttemptTransient, r.settings.ProviderRetryBackoff(attempt.Number, transient.RetryAfter)
+		if transient.ExtendedRetry {
+			failure.CapacityRetryWindow = r.settings.ProviderCapacityRetryWindow()
+		}
 	} else if errors.As(cause, &phase) {
 		failure.Class, failure.RetryAfter = sessionstore.ProviderAttemptTransient, r.settings.ProviderRetryBackoff(attempt.Number, 0)
 	}
@@ -139,7 +141,7 @@ func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner,
 
 func (r *Driver) finishProvider(ctx context.Context, owner sessionstore.Owner, intentID string, persist func(context.Context) error) error {
 	err := persist(ctx)
-	if err == nil || errors.As(err, new(*sessionstore.InvalidSamplingContinuationError)) {
+	if err == nil || errors.As(err, new(*sessionstore.InvalidSamplingContinuationError)) || errors.As(err, new(*protocol.KnownFailureError)) {
 		return err
 	}
 	// Re-read the exact intent even if the caller's context expired while COMMIT was in flight.
@@ -156,7 +158,7 @@ func (r *Driver) finishProvider(ctx context.Context, owner sessionstore.Owner, i
 		return &deferredProviderError{cause: err}
 	}
 	// The complete response is still in memory. Retry persistence, never the provider request.
-	if retryErr := persist(readCtx); retryErr == nil || errors.As(retryErr, new(*sessionstore.InvalidSamplingContinuationError)) {
+	if retryErr := persist(readCtx); retryErr == nil || errors.As(retryErr, new(*sessionstore.InvalidSamplingContinuationError)) || errors.As(retryErr, new(*protocol.KnownFailureError)) {
 		return retryErr
 	} else {
 		err = errors.Join(err, retryErr)
@@ -207,7 +209,7 @@ func (r *Driver) waitProviderRecovery(ctx context.Context, owner sessionstore.Ow
 }
 
 func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session, intentID string, adapter protocolAdapter,
-	client *http.Client, wire []byte, compact bool,
+	wire []byte, compact bool,
 ) (*sampleResult, error) {
 	connection, err := r.settings.Connection(session.Model)
 	if err != nil {
@@ -221,17 +223,15 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	if err != nil {
 		return nil, &deferredProviderError{cause: err}
 	}
-	client, err = connection.HTTPClient(client)
+	model := r.settings.Models[session.Model]
+	client, err := r.providerClients.Client(model.Connection)
 	if err != nil {
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}
-	client = providerio.WithProviderResponseHeaderTimeout(client, r.settings.ProviderResponseHeaderTimeout(r.settings.Models[session.Model]))
-	if compact || connection.TLS != nil {
-		defer client.CloseIdleConnections()
-	}
+	client = providerio.WithProviderResponseHeaderTimeout(client, r.settings.ProviderResponseHeaderTimeout(model))
 	providerCtx, hooks, stop := providerio.WithProviderIdleTimeout(ctx, r.settings.ProviderIdleTimeout())
 	defer stop()
-	evidence := &sessionstore.ResponseEvidence{Store: r.store, Owner: owner, IntentID: intentID, ProgressLease: r.settings.ProviderProgressLease()}
+	evidence := providerio.IdleClockPausedSink(&sessionstore.ResponseEvidence{Store: r.store, Owner: owner, IntentID: intentID, ProgressLease: r.settings.ProviderProgressLease()}, hooks)
 	result, err := adapter.Sample(providerCtx, client, connection, wire, evidence,
 		providerAttribution{SessionID: metadata.SessionID, Identity: identity}, compact, hooks)
 	if err != nil {

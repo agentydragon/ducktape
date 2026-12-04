@@ -244,10 +244,10 @@ func TestEvaluate(t *testing.T) {
 			twoCredentials, outbound(header(authorization, "Bearer "+appPlaceholder)),
 			Allowed{Binding: "b", Policy: "tokens", Rule: 1, Rewrites: swapped(appSecretValue)},
 		},
-		"a rule naming a credential the namespace does not hold forwards untouched": {
+		"a rule naming a missing credential refuses": {
 			newIndex([]*policyapi.PolicySet{policySet("github", githubRule)}, []*policyapi.PolicyBinding{binding("b", "github")}, nil),
 			outbound(withPlaceholder),
-			Allowed{Binding: "b", Policy: "github"},
+			Denied{decision.CredentialUnavailable},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -475,6 +475,9 @@ func TestARefusedPolicySetGrantsNothing(t *testing.T) {
 	index.Rules.PutPolicySet(broken)
 
 	assertDecision(t, index.Evaluate(caller, outbound()), Denied{decision.NoBinding})
+
+	partial := standardIndex([]*policyapi.PolicySet{broken, policySet("valid", githubRule)}, binding("b", "github", "missing", "valid"))
+	assertDecision(t, partial.Evaluate(caller, outbound()), Allowed{Binding: "b", Policy: "valid"})
 }
 
 // The dial needs to know whether the rule that decided declared its hosts cluster-internal, so the

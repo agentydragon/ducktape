@@ -17,6 +17,10 @@ RUNNER_TLS_MOUNT_PATH = "/run/agentplane/environment-runtime-tls"
 # The workload CA alone, projected by the Sandbox Controller beside the runner's credential
 # (`EnvironmentRuntimeWorkloadTrustFile` in agentplane/environments/internal/controller/environment_runtime_credential.go).
 RUNNER_WORKLOAD_TRUST_FILE = Path(RUNNER_TLS_MOUNT_PATH) / "workload-ca.crt"
+# Go stores durations as signed 64-bit nanosecond counts.
+_MAX_TIMEOUT_SECONDS = (2**63 - 1) // 10**9
+# The CONNECT helper reads one extra byte to detect an oversized refusal.
+_MAX_CONNECT_REFUSAL_BODY_BYTES = 2**63 - 2
 
 
 class SpiffeProxyAuth(BaseModel):
@@ -60,6 +64,17 @@ class Proxy(BaseModel):
 
     address: str = Field(description="Central proxy host:port.")
     transport: TLSProxyTransport = Field(description="mTLS to the proxy, presenting the workload SVID.")
+    connect_handshake_timeout_seconds: int = Field(
+        gt=0,
+        le=_MAX_TIMEOUT_SECONDS,
+        description="Time allowed for the CONNECT exchange after dialing the proxy. For TLS routes, a value above "
+        "10 seconds also extends the overall setup budget.",
+    )
+    max_connect_refusal_body_bytes: int = Field(
+        gt=0,
+        le=_MAX_CONNECT_REFUSAL_BODY_BYTES,
+        description="Maximum central proxy CONNECT refusal body the sidecar will read and relay.",
+    )
 
     @field_validator("address")
     @classmethod
@@ -98,6 +113,12 @@ class Settings(BaseModel):
     config_file_env: ClassVar[str] = "AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE"
 
     proxy: Proxy = Field(description="The central egress proxy hop.")
+    read_header_timeout_seconds: int = Field(
+        gt=0, le=_MAX_TIMEOUT_SECONDS, description="Time allowed to read each workload proxy request's headers."
+    )
+    idle_timeout_seconds: int = Field(
+        gt=0, le=_MAX_TIMEOUT_SECONDS, description="Time a workload proxy connection can stay idle between requests."
+    )
     workload_routes: dict[str, WorkloadRoute] = Field(
         default_factory=dict,
         description="Exact HTTP origin to service-owned SVID TLS through an opaque central CONNECT.",

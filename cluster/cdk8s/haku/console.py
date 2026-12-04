@@ -53,6 +53,7 @@ from cluster.cdk8s import (
     public_web_pki,
     service_ref,
 )
+from cluster.cdk8s.api_resource import as_api_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.forgejo_registry.pull_credentials import forgejo_images_creds_secret_ref
 from cluster.cdk8s.gateway import https_route
@@ -142,10 +143,14 @@ class Console(Construct):
             ),
             rules=[
                 RolePolicyRule(
-                    resources=[ApiResource.PODS, ApiResource.EVENTS, ApiResource.CONFIG_MAPS],
+                    resources=[
+                        as_api_resource(ApiResource.PODS),
+                        as_api_resource(ApiResource.EVENTS),
+                        as_api_resource(ApiResource.CONFIG_MAPS),
+                    ],
                     verbs=["get", "list", "watch"],
                 ),
-                RolePolicyRule(resources=[ApiResource.DEPLOYMENTS], verbs=["get", "list", "watch"]),
+                RolePolicyRule(resources=[as_api_resource(ApiResource.DEPLOYMENTS)], verbs=["get", "list", "watch"]),
             ],
         )
         RoleBinding(

@@ -9,7 +9,7 @@ tf_providers_versions(
     name = "providers",
     providers = {
         "forgejo": "svalabs/forgejo:~>1.5",
-        "gitlab": "gitlabhq/gitlab:~>19.4.0",
+        "gitlab": "gitlabhq/gitlab:~>19.6.0",
         "kubernetes": "hashicorp/kubernetes:~>3.0",
         "random": "hashicorp/random:~>3.9.0",
     },

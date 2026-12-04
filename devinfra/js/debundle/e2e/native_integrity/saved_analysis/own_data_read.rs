@@ -1,22 +1,17 @@
 //! Automatic Object own-data reads preserve getter-free lookup and later call effects.
 
 use debundle_e2e_graph_support::FixtureGraphExt;
-use debundle_e2e_support::saved_analysis::{
-    assert_ok, assert_same_invocation_trees, graph_node_for_binding, path, staged,
-};
+use debundle_e2e_support::saved_analysis::{graph_node_for_binding, staged};
 use debundle_e2e_support::*;
 use serde_json::Value;
 
 fn input(source: &str, declaration: &str) -> NativeOperationInputContract {
-    NativeOperationInputContract {
-        selector: SourceUnitSelector::SourceMatch(source_match_selector(
-            declaration.trim(),
-            &["alias"],
-        )),
-        operation: NativeOperationKind::Symbol,
-        audited_source_sha256: source_sha256(source),
-        note: Some("Only this direct Symbol call is audited.".to_owned()),
-    }
+    native_operation_input(
+        source,
+        declared_source_unit(declaration.trim(), "alias"),
+        NativeOperationKind::Symbol,
+        "Only this direct Symbol call is audited.",
+    )
 }
 
 fn decorator_trio(suffix: &str, class: &str, role: &str) -> String {
@@ -57,15 +52,12 @@ fn intrinsic_alias_opts(source: &str) -> FixtureOpts<'_> {
 }
 
 fn resolved_member_input(source: &str, module: &str, name: &str) -> NativeOperationInputContract {
-    NativeOperationInputContract {
-        selector: SourceUnitSelector::ResolvedMember(ResolvedMemberSelector {
-            module: module.to_owned(),
-            name: name.to_owned(),
-        }),
-        operation: NativeOperationKind::Symbol,
-        audited_source_sha256: source_sha256(source),
-        note: Some("One resolved Symbol call is audited.".to_owned()),
-    }
+    native_operation_input(
+        source,
+        member_source_unit(module, name),
+        NativeOperationKind::Symbol,
+        "One resolved Symbol call is audited.",
+    )
 }
 
 fn project_analysis(opts: FixtureOpts<'_>) -> CommandResult {
@@ -78,11 +70,7 @@ fn project_analysis(opts: FixtureOpts<'_>) -> CommandResult {
             .arg(fixture.spec_path.with_extension("analysis.projection")),
     )
     .expect("spawn debundle spec project-analysis");
-    CommandResult {
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        status: output.status,
-    }
+    CommandResult::from(output)
 }
 
 fn assert_project_analysis_rejected(opts: FixtureOpts<'_>, tokens: &[&str]) {
@@ -118,22 +106,8 @@ fn intrinsic_alias_relations_resolve_without_native_operation_inputs() {
         decorator_trio("b", "Beta", "beta role")
     );
     let (staged, _fixture) = staged(intrinsic_alias_opts(&source));
-    let direct = staged.run(&[]);
-    assert_ok(&direct.result, "direct relational-alias run");
-    let saved = staged.run(&["--analysis", path(&staged.artifact)]);
-    assert_ok(&saved.result, "saved-analysis relational-alias run");
-    assert_same_invocation_trees(&direct, &saved);
-
-    for invocation in [&direct, &saved] {
-        assert_node_output(
-            &invocation.output_root().join("app/static/app/entry.js"),
-            EXPECTED,
-            "",
-        );
-    }
-
-    let out_root = direct.output_root();
-    let app_root = out_root.join("app");
+    let [direct, _] = staged.assert_fresh_saved_parity(&[], 0, EXPECTED, EXPECTED);
+    let app_root = direct.output_root().join("app");
     assert_module_exports(
         &app_root,
         "static/app/modules/alpha.js",

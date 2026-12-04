@@ -1,25 +1,41 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
 
 const databaseURLEnv = settingPrefix + "DATABASE_URL=postgres://test-user:never-print-this@test-database/history"
 
 // requiredFile is a deployment's settings file with every setting that has no default.
-const requiredFile = `rpc:
+const requiredFile = requiredHead + policyServiceFile + requiredTail
+
+const requiredHead = `rpc:
   listen_address: 0.0.0.0:8080
   tls: {cert_file: /test/history.crt, key_file: /test/history.key}
   auth:
     - mode: spiffe
       ca_file: /test/workload-ca.crt
-policy_namespace: test-policies
-ingress:
+`
+
+const policyServiceFile = `policy_service:
+  target: test-policy-controller:8443
+  tls:
+    ca_file: /test/workload-ca.crt
+    server_uri: spiffe://agentplane/policy-controller
+    cert_file: /test/history.crt
+    key_file: /test/history.key
+    client_uri: spiffe://agentplane/history-ingress
+`
+
+const requiredTail = `ingress:
   writer_namespaces: [test-agentplane]
 `
 
@@ -43,9 +59,6 @@ func TestSettingsLoadFromTheFileAndRuntimeSecretWithTheirDefaults(t *testing.T) 
 	if !c.Ingress.SettleDeltas {
 		t.Error("default ingress does not settle deltas")
 	}
-	if c.Ingress.CompactDeltas {
-		t.Error("compaction must be explicitly enabled")
-	}
 }
 
 func TestServiceReaderAndDelegationTrustRequireExactSPIFFECallers(t *testing.T) {
@@ -55,12 +68,11 @@ func TestServiceReaderAndDelegationTrustRequireExactSPIFFECallers(t *testing.T) 
   auth:
     - mode: spiffe
       ca_file: /test/workload-ca.crt
-reader_service_callers: [spiffe://agentplane/app, spiffe://agentplane/notifications]
+reader_service_callers: [spiffe://agentplane/app, spiffe://agentplane/actions]
 service_delegation:
   actors: [{spiffe_id: spiffe://agentplane/actions}]
   methods: [/agentplane.history_service.HistoryService/ReadSessionEvents]
-policy_namespace: test-policies
-ingress:
+` + policyServiceFile + `ingress:
   writer_namespaces: [test-agentplane]
   sampler_service_actor: spiffe://agentplane/central-sampler
 `
@@ -68,7 +80,7 @@ ingress:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(c.ReaderServiceCallers, []string{"spiffe://agentplane/app", "spiffe://agentplane/notifications"}) ||
+	if !slices.Equal(c.ReaderServiceCallers, []string{"spiffe://agentplane/app", "spiffe://agentplane/actions"}) ||
 		c.ServiceDelegation == nil || len(c.ServiceDelegation.Actors) != 1 ||
 		c.ServiceDelegation.Actors[0].SPIFFEID != "spiffe://agentplane/actions" ||
 		c.Ingress.SamplerServiceActor != "spiffe://agentplane/central-sampler" {
@@ -88,13 +100,50 @@ ingress:
 	}
 }
 
+func TestPolicyServiceIsRequiredAndMustBeACompleteMutualTLSCallerAsHistory(t *testing.T) {
+	block := func(target, clientURI, serverURI string) string {
+		return fmt.Sprintf(`policy_service:
+  target: %q
+  tls:
+    ca_file: /test/workload-ca.crt
+    server_uri: %s
+    cert_file: /test/history.crt
+    key_file: /test/history.key
+    client_uri: %s
+`, target, serverURI, clientURI)
+	}
+	history, policy := peertls.HistoryIngressURI, peertls.PolicyControllerURI
+	for _, tc := range []struct {
+		name     string
+		settings string
+		valid    bool
+	}{
+		{"absent", "", false},
+		{"complete", block("test-policy-controller:8443", history, policy), true},
+		{"no target", block("", history, policy), false},
+		{"another caller identity", block("test-policy-controller:8443", peertls.AppURI, policy), false},
+		{"another server", block("test-policy-controller:8443", history, peertls.ActionsURI), false},
+		{"no client SVID", "policy_service:\n  target: test-policy-controller:8443\n  tls:\n    ca_file: /test/workload-ca.crt\n    server_uri: " + policy + "\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := loadTestConfig(t, requiredHead+tc.settings+requiredTail)
+			if tc.valid && (err != nil || c.PolicyService.Target != "test-policy-controller:8443") {
+				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
+			}
+			if !tc.valid && err == nil {
+				t.Fatal("loadConfig accepted an incomplete policy_service")
+			}
+		})
+	}
+}
+
 func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
 	file := strings.Replace(requiredFile, "0.0.0.0:8080", "127.0.0.1:9000", 1) + "watch_lease_s: 1.5\nfold_concurrency: 7\n"
 	c, err := loadTestConfig(t, file, settingPrefix+"FOLD_CONCURRENCY=9", settingPrefix+"RPC__LISTEN_ADDRESS=127.0.0.1:9999")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RPC.ListenAddress != "127.0.0.1:9000" || c.WatchLeaseSeconds != 1.5 || c.FoldConcurrency != 7 || c.PolicyNamespace != "test-policies" {
+	if c.RPC.ListenAddress != "127.0.0.1:9000" || c.WatchLeaseSeconds != 1.5 || c.FoldConcurrency != 7 {
 		t.Errorf("settings file values changed under environment overrides: %+v", c)
 	}
 	c, err = loadTestConfig(t, strings.Replace(requiredFile, "  writer_namespaces", "  settle_deltas: false\n  writer_namespaces", 1))
@@ -103,10 +152,6 @@ func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
 	}
 	if c.Ingress.SettleDeltas {
 		t.Error("settle_deltas: false was not applied")
-	}
-	c, err = loadTestConfig(t, strings.Replace(requiredFile, "  writer_namespaces", "  compact_deltas: true\n  writer_namespaces", 1))
-	if err != nil || !c.Ingress.CompactDeltas {
-		t.Fatalf("compact_deltas: true was not applied: %v", err)
 	}
 }
 
@@ -192,5 +237,28 @@ func TestSettingsFilePathIsRequiredAndMustBeReadable(t *testing.T) {
 func TestSecondsConvertToADuration(t *testing.T) {
 	if got := seconds(0.2); got != 200*time.Millisecond {
 		t.Errorf("seconds(0.2) = %v, want 200ms", got)
+	}
+}
+
+func TestEventBlockProfileFromYAML(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile+`  event_block_writes: true
+  event_block_profile: {target_bytes: 256, target_entries: 4, codec: zstd, level: 2}
+  event_block_target_bytes_by_kind: {BOUNDARY_RECORD: 8192}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packers, err := c.Ingress.packers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	boundary := packers[historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD]
+	ordinary := packers[historypb.EventKind_EVENT_KIND_HARNESS_STARTED]
+	if !c.Ingress.EventBlockWrites || boundary == nil || ordinary == nil || boundary.NextSizes([]int{300}, false).N != 0 || ordinary.NextSizes([]int{300}, false).N != 1 {
+		t.Fatal("incorrect configured packing profiles")
+	}
+	c.Ingress.EventBlockTargetBytesByKind["TYPO"] = 100
+	if _, err := c.Ingress.packers(); err == nil {
+		t.Fatal("accepted unknown event kind")
 	}
 }

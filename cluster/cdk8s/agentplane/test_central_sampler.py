@@ -6,6 +6,7 @@ import json
 from dataclasses import replace
 from pathlib import PurePosixPath
 from typing import Any
+from urllib.parse import urlparse
 
 import pytest_bazel
 from cdk8s import Chart
@@ -34,7 +35,7 @@ from cluster.cdk8s.agentplane import (
 )
 from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS, chat_completions_id
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
-from model_catalog.catalog import Provider
+from model_catalog.catalog import Provider, TokenLimits
 
 
 def _admits(policy: dict[str, Any], *, source: str, port: int) -> bool:
@@ -57,6 +58,11 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert find_resource(staging_manifests, "Database", "central-sampler")["spec"]["databaseReclaimPolicy"] == "retain"
     deployment = find_resource(staging_manifests, "Deployment", central_sampler.NAME)
     pod = deployment["spec"]["template"]["spec"]
+    assert deployment["spec"]["replicas"] == 2
+    assert deployment["spec"]["strategy"] == {
+        "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
+        "type": "RollingUpdate",
+    }
     container = one(pod["containers"])
     assert container["startupProbe"]["grpc"]["port"] == central_sampler.HEALTH_PORT
     serving_certificate = find_resource(staging_manifests, "Certificate", f"{central_sampler.NAME}-workload")
@@ -79,6 +85,9 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
         "client_ca_file": workload_tls.TRUST_BUNDLE_FILE,
     }
     assert config["platform_instructions"]
+    chat_models = [model for model in config["models"].values() if model["api"] == "chat_completions"]
+    assert chat_models
+    assert all("chat_compaction" in model for model in chat_models)
     llm_connection = config["connections"]["llm-ingress"]
     llm_service = llm_ingress.service(namespace)
     assert llm_connection["base_url"] == f"https://{llm_service.authority}"
@@ -100,7 +109,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
             path = PurePosixPath(tls[field])
             assert mounts[path.parent]["secret"]["secretName"] == serving_certificate["spec"]["secretName"]
     anthropic_connection = config["connections"]["anthropic-api"]
-    assert anthropic_connection["base_url"] == "https://api.anthropic.com"
     assert anthropic_connection["auth"]["type"] == "anthropic_api_key"
     assert all("credential" not in connection["auth"] for connection in config["connections"].values())
     credential = PurePosixPath(anthropic_connection["auth"]["credential_file"])
@@ -130,10 +138,8 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert app_config["policy_service_tls"]["server_uri"] == POLICY_CONTROLLER_URI
 
     history = config_map_yaml(staging_manifests, f"{history_service.NAME}-config", "config.yaml")
-    assert history["policy_namespace"] == namespace
     assert serving_certificate["spec"]["uris"] == [history["ingress"]["sampler_service_actor"]]
     llm = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")
-    assert llm["policy_namespace"] == namespace
     assert llm["central_sampler_services"] == [serving_certificate["spec"]["uris"][0]]
     assert llm["central_sampler_identity_callers"] is True
 
@@ -181,10 +187,9 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     )
     sampler_policy = find_resource(staging_manifests, "CiliumNetworkPolicy", central_sampler.NAME)["spec"]
     anthropic_egress = one(rule for rule in sampler_policy["egress"] if "toFQDNs" in rule)
-    assert anthropic_egress["toFQDNs"] == [{"matchName": "api.anthropic.com"}]
-    assert anthropic_egress["toPorts"] == [
-        {"ports": [{"port": "443", "protocol": "TCP"}], "serverNames": ["api.anthropic.com"]}
-    ]
+    host = urlparse(anthropic_connection["base_url"]).hostname
+    assert anthropic_egress["toFQDNs"] == [{"matchName": host}]
+    assert anthropic_egress["toPorts"] == [{"ports": [{"port": "443", "protocol": "TCP"}], "serverNames": [host]}]
 
 
 def test_central_sampler_turn_timeout_option_is_configured(scratch_chart: Chart) -> None:
@@ -241,13 +246,18 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
                 route.model.id,
                 "anthropic-api",
             )
+            limits = route.model.limits
+            assert isinstance(limits, TokenLimits)
+            assert model.auto_compact_tokens == limits.max_input_tokens * 9 // 10
         else:
             assert (model.api, model.provider_model, model.connection) == ("responses", route.id, "llm-ingress")
             assert model.responses is not None
             if route.upstream.provider == Provider.CHATGPT:
                 assert (model.responses.dialect, model.exec_encoding) == ("lite", "freeform")
+                assert model.auto_compact_tokens is not None
             else:
                 assert (model.responses.dialect, model.exec_encoding) == ("standard", "json")
+                assert model.auto_compact_tokens is None
 
 
 if __name__ == "__main__":

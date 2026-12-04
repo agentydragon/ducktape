@@ -1,40 +1,35 @@
 // The Notification Service's workload API: subscriptions that deliver events from a source into a Session's
-// inbox, messages one workload sends to another's Session, and the inbox an agent reads and acknowledges.
+// mailbox, and the watch of their status.
 syntax = "proto3";
 
 package agentplane.notification_service;
 
-import "agentplane/action_service/api/contracts/action_service.proto";
-import "agentplane/proto/identity.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
-import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
 // Callers are workloads. Every call acts for the caller's ServiceAccount, which its workloads share, and only on
-// what that account owns: a subscription or inbox that exists but belongs to another account answers `NOT_FOUND`,
-// as a missing one does. The configured app account can also read Session inbox diagnostics and entry payloads
-// across the namespace, without authority to mutate other accounts' inboxes. The HTTP annotations define the integration app's generated browser facade over gRPC. `agentplane notifications`
-// uses generated gRPC for workload operations; the service itself serves no HTTP workload API. Keep these annotations
-// for the App gateway even though direct HTTP workload clients are no longer served here.
+// what that account owns: a subscription that exists but belongs to another account answers `NOT_FOUND`, as a
+// missing one does. The configured app account can also read subscription diagnostics across the namespace. The
+// HTTP annotations define the integration app's generated browser facade over gRPC. `agentplane notifications`
+// uses generated gRPC for workload operations; the service itself serves no HTTP workload API. Keep these
+// annotations for the App gateway even though direct HTTP workload clients are no longer served here.
 //
 // An error carries the gRPC status code that names it. `INVALID_ARGUMENT` is a malformed or out-of-range request,
-// `NOT_FOUND` a missing or unowned resource, `PERMISSION_DENIED` a source the account may not follow or a Sandbox
-// it may not send to, `ALREADY_EXISTS` a creation key reused for other arguments, `ABORTED` a renewal on a stale
-// `version`, `FAILED_PRECONDITION` a retired inbox, `OUT_OF_RANGE` a cursor past the inbox's end,
-// `RESOURCE_EXHAUSTED` a quota, and `UNAVAILABLE` the service's backend, its view of send grants or a source being
-// down; a GitHub rate limit also carries `google.rpc.RetryInfo`.
+// `NOT_FOUND` a missing or unowned resource, `PERMISSION_DENIED` a source the account may not follow,
+// `ALREADY_EXISTS` a creation key reused for other arguments, `ABORTED` a renewal on a stale `version`,
+// `RESOURCE_EXHAUSTED` a quota, and `UNAVAILABLE` the service's backend or
+// a source being down; a GitHub rate limit also carries `google.rpc.RetryInfo`.
 service Notifications {
-  // Subscribes a Session's inbox to a source. The inbox is the Session's inbox for the caller's account; it is
-  // created with its first subscription.
+  // Subscribes a Session to a source. The Session's events are appended to its mailbox in the Session Dispatcher.
   //
   // `session_id` must have a Dispatcher Session whose exact Sandbox UID belongs to the caller and whose Runtime
   // currently holds the Session, else `NOT_FOUND`. Direct Runtime-only Sessions have no Dispatcher resource.
-  // A creation is identified by `idempotency_key` within the inbox: an identical retry answers with
+  // A creation is identified by `idempotency_key` within the Session: an identical retry answers with
   // the same subscription, the key reused for other arguments fails `ALREADY_EXISTS`, and the key of a cancelled
   // subscription answers with that cancelled subscription rather than creating a replacement. An Action request
   // source must belong to the caller, else `PERMISSION_DENIED`; so must a GitHub repository the service's
-  // GitHub App can read. A retired inbox fails `FAILED_PRECONDITION`.
+  // GitHub App can read.
   rpc CreateSubscription(CreateSubscriptionRequest) returns (CreateSubscriptionResponse) {
     option (google.api.http) = {post: "/v1/subscriptions" body: "*"};
   }
@@ -51,40 +46,16 @@ service Notifications {
   }
 
   // Extends a subscription to `lifetime_days` from now, up to 30. `version` must be the one last read, else
-  // `ABORTED`, which is also the answer for a cancelled subscription; a retired inbox fails
-  // `FAILED_PRECONDITION`. Renewing an expired subscription takes an active slot and is subject to the same quota
+  // `ABORTED`, which is also the answer for a cancelled subscription. Renewing an expired subscription takes an active slot and is subject to the same quota
   // as creating one.
   rpc RenewSubscription(RenewSubscriptionRequest) returns (RenewSubscriptionResponse) {
     option (google.api.http) = {patch: "/v1/subscriptions/{subscription_id}" body: "*"};
   }
 
-  // Cancels a subscription; cancelling a cancelled one answers with it. A retired inbox fails
-  // `FAILED_PRECONDITION`. Entries it already delivered stay in the inbox, and cancelling never cancels an Action
+  // Cancels a subscription; cancelling a cancelled one answers with it. Entries it already delivered stay in the Session's mailbox, and cancelling never cancels an Action
   // request.
   rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse) {
     option (google.api.http) = {delete: "/v1/subscriptions/{subscription_id}"};
-  }
-
-  // The caller's inboxes in `id` order: one per qualified Session, retired ones included until they are purged.
-  rpc ListInboxes(ListInboxesRequest) returns (ListInboxesResponse) {
-    option (google.api.http) = {get: "/v1/inboxes"};
-  }
-
-  // Read a Session's inbox state. A Session may not have an inbox until its first event or subscription.
-  rpc GetInbox(GetInboxRequest) returns (GetInboxResponse) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}/inbox"};
-  }
-
-  // Follow a Session's inbox, including its creation after the watch starts. The first frame is an inbox or
-  // no_inbox; subsequent frames replace that state. Heartbeats keep quiet streams live.
-  rpc WatchInbox(WatchInboxRequest) returns (stream WatchInboxResponse) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}/inbox:watch"};
-  }
-
-  // Follow the bounded oldest pending entry summaries. The first frame is a snapshot and subsequent frames are
-  // deltas or heartbeats. No message or provider payload is exposed.
-  rpc WatchInboxEntries(WatchInboxEntriesRequest) returns (stream WatchInboxEntriesResponse) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}/inbox/entries:watch"};
   }
 
   // Follow the Session's subscription status, including cancelled and expired subscriptions. The first frame
@@ -93,67 +64,14 @@ service Notifications {
     option (google.api.http) = {get: "/v1/sessions/{session_id}/subscriptions:watch"};
   }
 
-  // Entries after `after_cursor`, oldest first, contiguous from the cursor, with the latest notice's delivery
-  // state. Reading acknowledges nothing and never skips: a page ends where the committed entries do, so a
-  // reader that continues from the last cursor it saw misses none. The configured app account may inspect
-  // retained entries by Session ID after the original Sandbox or ServiceAccount disappears. It cannot
-  // acknowledge or retire them. Payloads are provider snapshots stored when the event arrived, not fetched at
-  // read time, and are not instructions from the operator.
-  rpc ReadInbox(ReadInboxRequest) returns (ReadInboxResponse) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}/inbox/entries"};
-  }
-
-  // Acknowledges the handled prefix of the inbox up to `through_cursor`. Never moves backwards, so a lower
-  // cursor changes nothing; a cursor beyond the inbox's last fails `OUT_OF_RANGE`. Delivery and reads never
-  // acknowledge.
-  rpc AcknowledgeInbox(AcknowledgeInboxRequest) returns (AcknowledgeInboxResponse) {
-    option (google.api.http) = {put: "/v1/sessions/{session_id}/inbox/acknowledgement" body: "*"};
-  }
-
-  // Retires an inbox: its subscriptions are cancelled and nothing more is matched, sent or delivered to it. A
-  // command already submitted to the runner cannot be withdrawn. Idempotent. A missing endpoint or a transient
-  // lookup failure is not retirement.
-  rpc RetireInbox(RetireInboxRequest) returns (RetireInboxResponse) {
-    option (google.api.http) = {delete: "/v1/sessions/{session_id}/inbox"};
-  }
-
-  // Sends a message to a Session's inbox, which notices it to the Session as it does any entry. The answer is
-  // durable acceptance: not that a notice was sent, nor that the agent read it.
-  //
-  // The caller's ServiceAccount must hold a `session_inbox_access` rule that allows `send_message` to the
-  // destination Sandbox, through a PolicyBinding, else `PERMISSION_DENIED`; before the service has read the
-  // PolicySets and PolicyBindings, and while its view of them is out of date, every send fails `UNAVAILABLE`.
-  // The recipient sees the caller's ServiceAccount as the sender. The Session's Dispatcher opening resolves
-  // its Sandbox and exact UID; a missing opening or replaced Sandbox is `NOT_FOUND`. A suspended Sandbox accepts
-  // messages.
-  //
-  // The inbox belongs to the Sandbox's ServiceAccount. Without one yet for the Session, it is created only once
-  // the History Service has recorded it with this Sandbox's namespace, name and non-empty UID, else `NOT_FOUND`.
-  // Sends to an existing UID-keyed inbox do not check History again.
-  //
-  // A message is identified by `idempotency_key` within the caller's messages to the inbox: an identical retry
-  // answers with the same message, and the key reused for another body or `from_session` fails `ALREADY_EXISTS`.
-  // A sender may have only so many messages in an inbox beyond its acknowledged cursor, 128 unless configured; one
-  // more fails `RESOURCE_EXHAUSTED` until the recipient acknowledges. A retired inbox fails `FAILED_PRECONDITION`.
-  // Losing the grant later stops new sends only: a message accepted stays in the inbox.
-  rpc SendMessage(SendMessageRequest) returns (SendMessageResponse) {
-    option (google.api.http) = {post: "/v1/messages" body: "*"};
-  }
-
-  // A message the caller sent, with how far the recipient's inbox has moved past it. Needs no current send
-  // grant. A message another account sent, an unknown ID and a message whose inbox was purged are all
-  // `NOT_FOUND`, which never says the message was not delivered.
-  rpc GetMessage(GetMessageRequest) returns (GetMessageResponse) {
-    option (google.api.http) = {get: "/v1/messages/{message_id}"};
-  }
 }
 
 message CreateSubscriptionRequest {
   reserved 1;
   reserved "destination_ref";
-  // The globally addressed Session whose inbox receives the events: 1 to 200 characters.
+  // The globally addressed Session whose mailbox receives the events: 1 to 200 characters.
   string session_id = 2;
-  // Chosen by the caller, unique within the inbox: 1 to 200 characters. Identical retries return the existing
+  // Chosen by the caller, unique within the Session: 1 to 200 characters. Identical retries return the existing
   // subscription.
   string idempotency_key = 3;
   // Immutable once created.
@@ -206,52 +124,6 @@ message CancelSubscriptionResponse {
   Subscription subscription = 1;
 }
 
-message ListInboxesRequest {}
-
-message ListInboxesResponse {
-  repeated Inbox inboxes = 1;
-}
-
-// Session IDs are unique across the namespace's inboxes; an inbox is created lazily.
-message GetInboxRequest { string session_id = 1; }
-message GetInboxResponse { Inbox inbox = 1; }
-message WatchInboxRequest { string session_id = 1; }
-message WatchInboxResponse {
-  oneof state {
-    Inbox inbox = 1;
-    google.protobuf.Empty no_inbox = 2;
-    google.protobuf.Empty heartbeat = 3;
-  }
-}
-
-message WatchInboxEntriesRequest { string session_id = 1; }
-message InboxEntrySummary {
-  int64 cursor = 1;
-  google.protobuf.Timestamp created_at = 2;
-  // Identifies the source without exposing the entry payload.
-  EventIdentity event = 3;
-  // Present only for Action entries with a known lifecycle state.
-  optional agentplane.action_service.ActionState action_state = 4;
-  // Present only for check-run or workflow-run entries with a known conclusion.
-  optional string github_conclusion = 5;
-}
-message InboxEntrySummarySnapshot {
-  repeated InboxEntrySummary entries = 1;
-  bool more = 2;
-}
-message InboxEntrySummaryDelta {
-  repeated InboxEntrySummary upserted = 1;
-  repeated int64 removed_cursors = 2;
-  bool more = 3;
-}
-message WatchInboxEntriesResponse {
-  oneof frame {
-    InboxEntrySummarySnapshot snapshot = 1;
-    InboxEntrySummaryDelta delta = 2;
-    google.protobuf.Empty heartbeat = 3;
-  }
-}
-
 message WatchSubscriptionsRequest { string session_id = 1; }
 message SubscriptionSnapshot { repeated Subscription subscriptions = 1; }
 message SubscriptionDelta {
@@ -264,92 +136,6 @@ message WatchSubscriptionsResponse {
     SubscriptionDelta delta = 2;
     google.protobuf.Empty heartbeat = 3;
   }
-}
-
-message ReadInboxRequest {
-  reserved 1;
-  reserved "inbox_id";
-  // The Session whose inbox is addressed.
-  string session_id = 4;
-  // Only entries with a larger cursor; 0 reads from the start.
-  int64 after_cursor = 2;
-  // At most this many entries, 1 to 128; 128 when absent.
-  optional int32 limit = 3;
-}
-
-message ReadInboxResponse {
-  Inbox inbox = 1;
-  repeated InboxEntry entries = 2;
-  // The latest notice of the inbox, absent before the first.
-  Notice notice = 3;
-}
-
-message AcknowledgeInboxRequest {
-  reserved 1;
-  reserved "inbox_id";
-  // The Session whose inbox is addressed.
-  string session_id = 3;
-  // The highest cursor handled; every entry up to it must have been.
-  int64 through_cursor = 2;
-}
-
-message AcknowledgeInboxResponse {
-  Inbox inbox = 1;
-}
-
-message RetireInboxRequest {
-  reserved 1;
-  reserved "inbox_id";
-  // The Session whose inbox is addressed.
-  string session_id = 2;
-}
-
-message RetireInboxResponse {}
-
-message SendMessageRequest {
-  reserved 1;
-  reserved "destination_ref";
-  // The Session whose inbox receives the message: 1 to 200 characters.
-  string session_id = 2;
-  // Chosen by the caller, unique among its messages to the inbox: 1 to 200 characters.
-  string idempotency_key = 3;
-  // The message, 1 byte to the service's limit of UTF-8 bytes: 32 KiB unless configured, never above 256 KiB.
-  string body = 4;
-  // The caller's label for the Session it writes from, 1 to 200 characters, shown to the recipient as given.
-  // Nothing verifies it.
-  optional string from_session = 5;
-}
-
-message SendMessageResponse {
-  Message message = 1;
-}
-
-message GetMessageRequest {
-  // UUID.
-  string message_id = 1;
-}
-
-message GetMessageResponse {
-  Message message = 1;
-}
-
-// A message as its sender sees it. Its facts are independent, not stages: an inbox acknowledged past a message
-// no notice covered is acknowledged and not covered.
-message Message {
-  // UUID.
-  string id = 1;
-  reserved 2;
-  reserved "destination_ref";
-  string session_id = 3;
-  string idempotency_key = 4;
-  google.protobuf.Timestamp accepted_at = 5;
-  // A notice has named the message to the recipient Session. Not that the notice reached the agent.
-  bool covered = 6;
-  // The recipient acknowledged its inbox through the message: the inbox's handled prefix reaches it, which says
-  // neither that the agent handled this message itself nor that any task succeeded.
-  bool acknowledged = 7;
-  // The recipient's inbox was retired, as when its Sandbox is deleted: a message no notice covered never will be.
-  bool inbox_retired = 8;
 }
 
 // Where events come from. Exactly one field is set: the source's provider.
@@ -365,7 +151,7 @@ message ActionsSource {
   // UUID of an Action request the caller owns.
   string request_id = 1;
   // Replay starts after this event sequence, 0 to 2147483647; 0 replays from the first. It is the request's own
-  // sequence, not an inbox cursor.
+  // sequence, not a mailbox cursor.
   int32 after_sequence = 2;
 }
 
@@ -460,8 +246,8 @@ message GitHubEventFilter {
 message Subscription {
   // UUID.
   string id = 1;
-  // UUID of the inbox its events land in.
-  string inbox_id = 2;
+  reserved 2;
+  reserved "inbox_id";
   Source source = 3;
   // Only the owner may read the creation key and mutation version.
   optional string idempotency_key = 4;
@@ -489,6 +275,8 @@ message Subscription {
   google.protobuf.Timestamp next_source_check_at = 15;
   // Computed at the time of the read and updated when expiry passes.
   bool expired = 16;
+  // The Session whose mailbox its events are appended to.
+  string session_id = 17;
 }
 
 // Why a source could not be processed.
@@ -564,143 +352,4 @@ message GitHubSubjectStatus {
   // after a failure backoff. It is not a delivery deadline.
   google.protobuf.Timestamp retry_at = 8;
   google.protobuf.Timestamp refreshing_until = 9;
-}
-
-// One Session's inbox: entries from every source its subscriptions follow, in the order they were committed.
-// A cursor is an entry's position, from 1.
-message Inbox {
-  // UUID.
-  string id = 1;
-  reserved 2;
-  reserved "destination_ref";
-  string session_id = 3;
-  // The cursor of the newest committed entry, or 0 for none.
-  int64 last_cursor = 4;
-  // Entries up to this cursor are acknowledged; it moves only when the agent acknowledges.
-  int64 acknowledged = 5;
-  // Entries up to this cursor are named by a notice. Coverage is independent of acknowledgement: an entry a notice
-  // covered is not announced again.
-  int64 covered = 6;
-  // Payloads expire after 30 days; entries up to this cursor are no longer readable. It leaves `acknowledged` as it
-  // was.
-  int64 expired_through = 7;
-  bool retired = 8;
-  // Why the inbox's latest notice could not be delivered to the runner, while it is being retried.
-  optional string delivery_error = 9;
-  // Current notice and delivery state; no entries or provider payloads.
-  Notice latest_notice = 10;
-  InboxDeliveryStatus delivery = 11;
-}
-
-message InboxDeliveryStatus {
-  int32 unannounced_count = 1;
-  int32 pending_acknowledgement_count = 2;
-  optional NoticeWaitReason wait_reason = 3;
-  google.protobuf.Timestamp notice_due_at = 4;
-  google.protobuf.Timestamp quiet_until = 5;
-  google.protobuf.Timestamp max_wait_at = 6;
-  google.protobuf.Timestamp next_work_at = 7;
-}
-
-enum NoticeWaitReason {
-  NOTICE_WAIT_REASON_UNSPECIFIED = 0;
-  NOTICE_WAIT_REASON_RETIRED = 1;
-  NOTICE_WAIT_REASON_NOTICE_ERROR = 2;
-  NOTICE_WAIT_REASON_DELIVERY_RETRY = 3;
-  NOTICE_WAIT_REASON_AWAITING_CONFIRMATION = 4;
-  NOTICE_WAIT_REASON_DEBOUNCING = 5;
-  NOTICE_WAIT_REASON_READY = 6;
-}
-
-// One event delivered to an inbox: a source's event, or a message.
-message InboxEntry {
-  int64 cursor = 1;
-  // Which event this is. One event can match several subscriptions, and is one entry.
-  EventIdentity event = 2;
-  // The provider's own JSON for the event: an Action event's `sequence`, `state`, `at` and `actor`, a GitHub
-  // webhook body or generated mergeability observation. A message's is what its sender wrote: `body`, and
-  // `from_session` when given.
-  google.protobuf.Struct payload = 3;
-  // UUIDs of the subscriptions the event matched; none for a message.
-  repeated string subscription_ids = 4;
-}
-
-// Identifies an entry's event within its source, which is how a redelivery is told from a new event. Exactly one
-// field is set: the provider.
-message EventIdentity {
-  oneof provider {
-    ActionsEvent actions = 1;
-    GitHubEvent github = 2;
-    MessageEvent message = 3;
-    GitHubMergeabilityEvent github_mergeability = 4;
-    GitHubObservationEvent github_observation = 5;
-  }
-}
-
-message ActionsEvent {
-  // UUID.
-  string request_id = 1;
-  // The request's own event sequence, from 1.
-  int32 sequence = 2;
-}
-
-message GitHubEvent {
-  int64 app_id = 1;
-  // UUID of the webhook delivery.
-  string delivery_id = 2;
-  int64 repository_id = 3;
-  GitHubEventName event = 4;
-  optional string action = 5;
-}
-
-// One Agentplane-generated observation of current GitHub state, never identified by a webhook UUID. The payload
-// carries the observed state and the sequence is durable and ordered within its event category.
-message GitHubObservationEvent {
-  int64 app_id = 1;
-  int64 repository_id = 2;
-  GitHubEventName event = 3;
-  int64 sequence = 4;
-}
-
-// One Agentplane-generated mergeability observation, identified by exactly one observation discriminator, never
-// by a webhook UUID. A subscriber joining an already-conflicted pull request receives its current snapshot
-// version. Transitions observed after subscription, including the first conflict from UNKNOWN, use the durable
-// globally increasing sequence.
-message GitHubMergeabilityEvent {
-  int64 app_id = 1;
-  int64 repository_id = 2;
-  int64 pull_request_number = 3;
-  oneof observation {
-    // A durable, globally increasing transition-event sequence, including a first conflict observed after
-    // subscription.
-    int64 sequence = 4;
-    // Version of an already-conflicted snapshot sent to a joining subscriber; increases when relevant state
-    // changes.
-    int64 snapshot_version = 5;
-  }
-}
-
-message MessageEvent {
-  // UUID.
-  string message_id = 1;
-  // Who sent it, as the service authenticated the caller: a Sandbox's own ServiceAccount, or the one an OAuth
-  // client acts as. For an Identity sender, the Sandbox it sent from. Never taken from the message.
-  agentplane.proto.ServiceAccount sender = 2;
-  // The Identity incarnation the sender acted as, when its workload credential named one; absent for a
-  // ServiceAccount sender. Sessions of this Identity may message each other without a grant.
-  agentplane.proto.Identity sender_identity = 3;
-}
-
-// A notice: the message sent to the Session's runner naming the entries that await the agent.
-message Notice {
-  // UUID of the command carrying it; a lost response retries the same one.
-  string command_id = 1;
-  // The notice covers entries up to this cursor.
-  int64 through_cursor = 2;
-  // How far the command got: it was sent, the runner admitted it, the harness confirmed it reached the agent.
-  // Admission is not delivery; only confirmation is.
-  bool attempted = 3;
-  bool admitted = 4;
-  bool confirmed = 5;
-  optional string error = 6;
 }

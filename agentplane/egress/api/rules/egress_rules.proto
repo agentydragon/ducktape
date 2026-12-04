@@ -27,7 +27,9 @@ message GetRulesResponse {
   oneof caller {
     // A ServiceAccount.
     agentplane.proto.ServiceAccount subject = 1;
-    IdentitySubject identity = 3;
+    // An Identity with the UID of the incarnation the caller's credential resolves to now: the values
+    // `session-dispatcher create --identity --identity-uid` takes.
+    agentplane.proto.Identity identity = 3;
   }
   // Granted egress policies; empty means no egress.
   repeated Policy policies = 2;

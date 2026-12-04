@@ -16,7 +16,7 @@ import (
 
 func TestCreateSessionRequiresCanonicalUUIDBeforeConnecting(t *testing.T) {
 	for _, sessionID := range []string{"not-a-uuid", "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF", "abcdefabcdef4abcdefabcdefabcdef"} {
-		code, stdout, stderr := invoke(nil, "session-dispatcher", "create", sessionID, "--sandbox", "sandbox", "--sandbox-uid", "uid", "--spec", "{}")
+		code, stdout, stderr := invoke(nil, "session-dispatcher", "create", sessionID, "--sandbox", "sandbox", "--sandbox-uid", "uid", "--identity", "agent", "--identity-uid", "identity-uid", "--spec", "{}")
 		if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, "SESSION_ID must be a canonical UUID") {
 			t.Errorf("session-dispatcher create %q: exit %d, stdout %q, stderr %q; want canonical UUID usage error", sessionID, code, stdout, stderr)
 		}
@@ -81,4 +81,42 @@ func (f *sessionListFixture) ListSessions(ctx context.Context, request *dispatch
 		}},
 		NextPageToken: "next-page",
 	}, nil
+}
+
+type createSessionFixture struct {
+	dispatcherpb.UnimplementedSessionDispatcherServer
+	requests chan *dispatcherpb.CreateSessionRequest
+}
+
+func (f *createSessionFixture) CreateSession(_ context.Context, request *dispatcherpb.CreateSessionRequest) (*dispatcherpb.CreateSessionResponse, error) {
+	f.requests <- request
+	return &dispatcherpb.CreateSessionResponse{Session: &dispatcherpb.Session{
+		SessionId: request.GetSessionId(), Placement: request.GetSpec().GetPlacement(),
+		Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING},
+	}}, nil
+}
+
+func TestCreateSessionSendsTheNamedIdentity(t *testing.T) {
+	server := grpc.NewServer()
+	fixture := &createSessionFixture{requests: make(chan *dispatcherpb.CreateSessionRequest, 1)}
+	dispatcherpb.RegisterSessionDispatcherServer(server, fixture)
+	env := map[string]string{"AGENTPLANE_SESSIONS_URL": "http://" + grpcserver.Serve(t, server)}
+	spec := `{"placement":{"environmentHosted":{"environment":{"name":"test-sandbox","uid":"test-sandbox-uid"}}}}`
+	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
+		"--sandbox", "test-sandbox", "--sandbox-uid", "test-sandbox-uid",
+		"--identity", "test-agent", "--identity-uid", "test-identity-uid", "--spec", spec)
+	if code != 0 {
+		t.Fatalf("create: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if got := (<-fixture.requests).GetIdentity(); got.GetName() != "test-agent" || got.GetUid() != "test-identity-uid" {
+		t.Fatalf("CreateSession identity = %v; want test-agent/test-identity-uid", got)
+	}
+}
+
+func TestCreateSessionRequiresIdentityFlags(t *testing.T) {
+	code, stdout, _ := invoke(nil, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
+		"--sandbox", "sandbox", "--sandbox-uid", "uid", "--spec", "{}")
+	if code != invocation.ExitUsage || stdout != "" {
+		t.Fatalf("create without identity: exit %d, stdout %q; want usage error", code, stdout)
+	}
 }

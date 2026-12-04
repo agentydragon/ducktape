@@ -221,7 +221,7 @@ class Store:
         return state
 
     @staticmethod
-    def _pending(snapshot_key: str) -> Select[tuple[SnapshotFile]]:
+    def _pending(snapshot_key: str) -> Select[SnapshotFile]:
         return select(SnapshotFile).where(
             SnapshotFile.snapshot == snapshot_key,
             ~exists().where(ServedFile.path == SnapshotFile.path, ServedFile.blob == SnapshotFile.blob),

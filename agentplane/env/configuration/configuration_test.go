@@ -31,7 +31,7 @@ func configurationFixture(t *testing.T) (map[string]any, string, string) {
 		"platform_instructions":           "Test guidance.",
 		"environment_runtime_environment": map[string]any{"values": map[string]string{"TOOL_ROUTE": "http://tools.test"}},
 		"harness_environment":             map[string]any{"inherit": []string{"PATH", "TOOL_ROUTE"}, "values": map[string]string{"HOME": directory}},
-		"codex":                           map[string]string{"binary": "/opt/tools/codex", "base_url": "http://models.test/v1", "token_env": "RUNNER_TEST_PROVIDER_TOKEN"},
+		"codex":                           map[string]any{"binary": "/opt/tools/codex", "base_url": "http://models.test/v1", "token_env": "RUNNER_TEST_PROVIDER_TOKEN"},
 	}
 	return value, configPath, launchPath
 }
@@ -74,6 +74,18 @@ func TestConfigurationAcceptsModelConfigTarget(t *testing.T) {
 	writeJSONFixture(t, path, value)
 	if _, _, _, err := load(path, launch); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestConfigurationRejectsSVIDProxyPortOutsideRange(t *testing.T) {
+	value, path, launch := configurationFixture(t)
+	value["ingress"] = Endpoint{Target: "history.test:8081", SVID: &SVIDEndpoint{
+		ServerURI: "spiffe://agentplane/history-ingress", ProxyAddress: "[::1]:65536",
+	}}
+	writeJSONFixture(t, path, value)
+	_, _, _, err := load(path, launch)
+	if err == nil || err.Error() != "SVID ingress proxy_address must be host:port" {
+		t.Fatalf("load error = %v, want the SVID proxy address diagnostic", err)
 	}
 }
 
@@ -342,8 +354,16 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 		{"bad model config endpoint", func(v map[string]any) {
 			v["model_config_target"] = "host:notaport"
 		}},
-		{"partial provider", func(v map[string]any) { v["codex"] = map[string]string{"binary": "/opt/codex"} }},
-		{"missing provider token", func(v map[string]any) { v["codex"].(map[string]string)["token_env"] = "ABSENT_PROVIDER_TOKEN" }},
+		{"partial provider", func(v map[string]any) {
+			v["codex"] = map[string]any{"binary": "/opt/codex"}
+		}},
+		{"missing provider token", func(v map[string]any) { v["codex"].(map[string]any)["token_env"] = "ABSENT_PROVIDER_TOKEN" }},
+		{"reserved codex config key", func(v map[string]any) {
+			v["codex"].(map[string]any)["config"] = map[string]any{"approval_policy": "on-request"}
+		}},
+		{"nested codex config value", func(v map[string]any) {
+			v["codex"].(map[string]any)["config"] = map[string]any{"a": map[string]any{"b": 1}}
+		}},
 		{"missing environment", func(v map[string]any) { delete(v, "environment") }},
 		{"missing environment supervision", func(v map[string]any) { v["environment"] = map[string]any{} }},
 		{"unknown environment supervision", func(v map[string]any) { v["environment"] = map[string]any{"supervision": "unknown"} }},
@@ -446,6 +466,21 @@ func TestConfigurationResolvesCodexTurnDiffNotifications(t *testing.T) {
 				t.Fatalf("turn diff notifications = %t, want %t", resolved.CodexTurnDiffNotifications, test.want)
 			}
 		})
+	}
+}
+
+func TestConfigurationResolvesCodexConfig(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, launch := configurationFixture(t)
+	value["codex"].(map[string]any)["config"] = map[string]any{"model_providers.agentplane.stream_max_retries": 10, "model_providers.agentplane.request_max_retries": 10}
+	writeJSONFixture(t, path, value)
+	resolved, _, _, err := load(path, launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"model_providers.agentplane.stream_max_retries": float64(10), "model_providers.agentplane.request_max_retries": float64(10)}
+	if !reflect.DeepEqual(resolved.CodexConfig, want) {
+		t.Fatalf("codex config = %+v, want %+v", resolved.CodexConfig, want)
 	}
 }
 

@@ -103,23 +103,24 @@ impl RedundantPureMemberReason {
 /// they do not change statement classification. Removing hints still requires
 /// validating the resulting spec; individually redundant hints need not be jointly
 /// removable.
-pub(crate) fn detect_redundant_purity_hints(
+pub fn detect_redundant_purity_hints(
     body: &[TopLevelItemView<'_>],
     shadowed: &BTreeSet<&'static str>,
     declared_pure: &BTreeSet<String>,
+    refinement: &dyn ShapeProofRefinement,
 ) -> Vec<RedundantPurityHint> {
     let mut out = Vec::new();
     let mut hint_free = None;
     for name in declared_pure {
         let mut without = declared_pure.clone();
         without.remove(name);
-        let probe = ChunkCodeGraph::build(body, shadowed, &without);
+        let probe = ChunkCodeGraph::build(body, shadowed, &without, refinement);
         let reason = redundant_reason(&probe, name);
         if let Some(reason) = reason {
             let proof_basis = if without.is_empty()
                 || redundant_reason(
                     hint_free.get_or_insert_with(|| {
-                        ChunkCodeGraph::build(body, shadowed, &BTreeSet::new())
+                        ChunkCodeGraph::build(body, shadowed, &BTreeSet::new(), refinement)
                     }),
                     name,
                 )
@@ -158,7 +159,7 @@ fn redundant_reason(graph: &ChunkCodeGraph, name: &str) -> Option<RedundantPurit
 /// argument) are not reported: the hint covers every call shape, while the
 /// row covers only some, and proving every callsite's shape is out of scope
 /// under the "report only confirmed-redundant" contract.
-pub(crate) fn detect_redundant_pure_member_hints(
+pub fn detect_redundant_pure_member_hints(
     declared_pure_members: &BTreeMap<String, BTreeSet<String>>,
     shadowed: &BTreeSet<&'static str>,
 ) -> Vec<RedundantPureMemberHint> {

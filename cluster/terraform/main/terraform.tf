@@ -8,10 +8,10 @@ terraform {
   required_providers {
     sops = { source = "carlpett/sops", version = "~> 1.4.0" }
     # bpg/proxmox 0.91.0 (not rechecked on 0.113): adding `pool_id` to a VM already in the pool fails; use `proxmox_virtual_environment_pool_membership`.
-    proxmox = { source = "bpg/proxmox", version = "~> 0.113.0" }
+    proxmox = { source = "bpg/proxmox", version = ">= 0.113.1, <= 0.125.0" }
 
-    talos      = { source = "siderolabs/talos", version = "~> 0.11.0" }
-    kubernetes = { source = "hashicorp/kubernetes", version = "~> 3.2.0" }
+    talos      = { source = "siderolabs/talos", version = ">= 0.11.0, <= 0.12.0" }
+    kubernetes = { source = "hashicorp/kubernetes", version = ">= 3.2.1, <= 3.6.0" }
     helm       = { source = "hashicorp/helm", version = "~> 3.3.0" }
 
     local = { source = "hashicorp/local", version = "~> 2.9.0" }
