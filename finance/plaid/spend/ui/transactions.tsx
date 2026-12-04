@@ -21,14 +21,14 @@ import IconChevronDown from "@tabler/icons-react/dist/esm/icons/IconChevronDown.
 import IconChevronRight from "@tabler/icons-react/dist/esm/icons/IconChevronRight.mjs";
 import IconCopy from "@tabler/icons-react/dist/esm/icons/IconCopy.mjs";
 
-import type { AllowanceView, SpendTransactionRow, SpendTransactionsView } from "./schema";
+import type { ActiveAllowance, SpendTransactionRow, SpendTransactionsView } from "./schema";
 import { HelpTooltip } from "../../../../util/frontend/help_tooltip";
 import { JsonView } from "../../../../util/frontend/json_view";
-import { linkedSyncDescription, Metric, Money, money, periodLabels, time } from "./spend_display";
+import { coverageIssueText, linkedSyncDescription, Metric, Money, money, periodLabels, time } from "./spend_display";
 import { ruleConditionText, ruleKindDisplay } from "./rule_display";
 import type { AllowancePeriodId, RuleKind, TransactionPeriodId } from "./types";
 
-function spendPeriod(allowance: AllowanceView, periodId: AllowancePeriodId) {
+function spendPeriod(allowance: ActiveAllowance, periodId: AllowancePeriodId) {
   return allowance.spend_periods.find((report) => report.period.id === periodId);
 }
 
@@ -496,9 +496,11 @@ export function TransactionsPage({
           row.transaction.currency === activeExcludedFlowFilter.currency);
       return matchesRowFilter && matchesExcludedFlow;
     });
-  const allowance = transactions?.allowance;
-  const partialCoverage = (transactions?.coverage_issues?.length ?? 0) > 0;
-  const currency = allowance?.currency ?? "USD";
+  const spending = transactions?.spending;
+  const allowance = spending?.status === "complete" ? spending.allowance : null;
+  const recent = spending?.status === "partial" || spending?.status === "complete" ? spending.recent : null;
+  const issues = spending?.status === "partial" || spending?.status === "unavailable" ? spending.account_issues : [];
+  const currency = recent?.currency ?? "USD";
   const m = (value: number | null | undefined) => <Money value={value} currency={currency} />;
 
   return (
@@ -546,19 +548,25 @@ export function TransactionsPage({
       )}
       {transactions && (
         <>
-          {partialCoverage && (
+          {issues.length > 0 && (
             <Alert color="yellow" title="Incomplete spending account coverage">
               <Stack gap={4}>
-                <Text size="sm">{allowance?.note}</Text>
+                {issues.map((issue, index) => (
+                  <Text key={index} size="sm">
+                    {coverageIssueText(issue)}
+                  </Text>
+                ))}
                 <Text size="sm">
                   Totals are based on retained transactions. The allowance balance and forecast are unavailable.
                 </Text>
               </Stack>
             </Alert>
           )}
-          {!allowance && (
+          {(spending?.status === "unconfigured" || spending?.status === "unavailable") && (
             <Alert color="yellow" title="Allowance classification unavailable">
-              No flexible allowance is configured.
+              {spending.status === "unconfigured"
+                ? "No flexible allowance is configured."
+                : "Recent spending data is unavailable."}
             </Alert>
           )}
           {transactions.period.id !== periodId && (
@@ -575,14 +583,14 @@ export function TransactionsPage({
                   detail={`Since ${transactions.period.start}`}
                 />
                 <Metric
-                  label={partialCoverage ? "RECORDED ALLOWANCE SPEND" : "NET ALLOWANCE SPEND"}
-                  value={allowance ? m(transactions.summary.net_allowance_spend_minor_units) : "Unavailable"}
+                  label={issues.length > 0 ? "RECORDED ALLOWANCE SPEND" : "NET ALLOWANCE SPEND"}
+                  value={recent ? m(transactions.summary.net_allowance_spend_minor_units) : "Unavailable"}
                   detail="Positive charges less accepted refunds"
                 />
                 <Metric
                   label="NEEDS CLASSIFICATION"
                   value={
-                    allowance
+                    recent
                       ? `${transactions.summary.unmatched_charge_count} · ${money(
                           transactions.summary.unmatched_charge_minor_units,
                           currency
@@ -623,7 +631,7 @@ export function TransactionsPage({
             </Text>
             <Group gap="xs">
               <Text size="xs" c="dimmed">
-                View updated {time(transactions.generated_at)} · oldest linked sync {time(allowance?.last_synced_at)}
+                View updated {time(transactions.generated_at)} · oldest linked sync {time(recent?.last_synced_at)}
               </Text>
               <HelpTooltip topic="Linked sync time" description={linkedSyncDescription} />
             </Group>

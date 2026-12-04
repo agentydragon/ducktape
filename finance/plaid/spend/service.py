@@ -24,19 +24,16 @@ from finance.plaid.db.models import async_session_factory
 from finance.plaid.spend.allowance import (
     AccountingPolicy,
     AccountingPreparationCache,
-    AllowanceView,
     CreditTreatment,
     Disposition,
     EstimatePeriodId,
-    ForecastView,
-    PaceAlert,
-    Period,
     PeriodId,
     Status,
     Transaction,
     TransactionDecision,
     TransactionPeriodId,
     accounting_disposition,
+    allowance_activity,
     calculate,
     daily_reference,
     prepare_accounting,
@@ -46,9 +43,14 @@ from finance.plaid.spend.configuration import SpendConfiguration, configuration_
 from finance.plaid.spend.models import (
     AlertState,
     CardView,
+    CompleteSpending,
+    PartialSpending,
+    PendingAllowance,
     PlaidTransactionDetails,
     ProvisionalCardPeriod,
+    RecentSpending,
     SpendConfigurationView,
+    SpendingView,
     SpendTransactionsView,
     SpendView,
     StatementCycle,
@@ -56,6 +58,8 @@ from finance.plaid.spend.models import (
     TransactionCoverageIssue,
     TransactionCoverageReason,
     UnavailableCardPeriod,
+    UnavailableSpending,
+    UnconfiguredSpending,
 )
 from finance.plaid.spend.net_worth import NetWorthHistory, read_net_worth
 from finance.plaid.spend.pace_history import pace_history
@@ -92,7 +96,6 @@ class _TransactionHistory:
     card_transactions: list[Transaction] = field(default_factory=list)
     statement_decisions: dict[tuple[str, str], tuple[StatementReason, int]] = field(default_factory=dict)
     details: dict[tuple[str, str], PlaidTransactionDetails] = field(default_factory=dict)
-    coverage_issues: list[TransactionCoverageIssue] = field(default_factory=list)
 
 
 class SpendService:
@@ -172,7 +175,7 @@ class SpendService:
             return SpendView(
                 generated_at=generated_at,
                 cards=[],
-                allowance=await self._read_allowance(generated_at, estimate_period_id, history),
+                spending=await self._read_spending(generated_at, estimate_period_id, history),
                 dashboard_url=self._dashboard_url,
             )
 
@@ -222,7 +225,7 @@ class SpendService:
             return SpendView(
                 generated_at=generated_at,
                 cards=[],
-                allowance=await self._read_allowance(generated_at, estimate_period_id, history),
+                spending=await self._read_spending(generated_at, estimate_period_id, history),
                 dashboard_url=self._dashboard_url,
             )
 
@@ -345,7 +348,7 @@ class SpendService:
         return SpendView(
             generated_at=generated_at,
             cards=cards,
-            allowance=await self._read_allowance(generated_at, estimate_period_id, history),
+            spending=await self._read_spending(generated_at, estimate_period_id, history),
             dashboard_url=self._dashboard_url,
         )
 
@@ -361,7 +364,6 @@ class SpendService:
             card_transactions=history.card_transactions,
             statement_decisions=history.statement_decisions,
             transaction_details=history.details,
-            coverage_issues=history.coverage_issues,
         )
 
     async def read_pace_history(self, history_days: int) -> PaceHistory | None:
@@ -425,64 +427,55 @@ class SpendService:
             issues=["Spending account coverage or freshness is unavailable."],
         )
 
-    async def _read_allowance(
+    async def _read_spending(
         self, now: datetime, estimate_period_id: EstimatePeriodId | None, history: _TransactionHistory | None
-    ) -> AllowanceView | None:
+    ) -> SpendingView:
         policy = self._configuration.allowance
         if policy is None:
-            return None
+            return UnconfiguredSpending()
 
         today = self.report_day(now)
         account_ids = sorted(policy.spending_account_ids)
         coverage_issues: list[TransactionCoverageIssue] = []
-        async with self._require_read_sessions()() as session, session.begin():
-            await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
-            accounts = (
-                (await session.execute(select_policy_accounts(account_ids, scope=AccountScope.RETAINED)))
-                .mappings()
-                .all()
-            )
-            current = {
-                row["account_id"]: _as_utc(row["last_synced_at"])
-                for row in accounts
-                if row["detached_at"] is None and row["link_status"] == "active"
-            }
-            last_synced = min((value for value in current.values() if value is not None), default=None)
-            by_id = {row["account_id"]: row for row in accounts}
-            configured_labels = self._configuration.account_labels | {
-                card.account_id: card.label for card in self._configuration.cards
-            }
-            max_sync_age = timedelta(hours=policy.max_sync_age_hours)
-            for account_id in account_ids:
-                row = by_id.get(account_id)
-                label = configured_labels.get(
-                    account_id, row["name"] if row is not None else "A configured spending account"
+        try:
+            async with self._require_read_sessions()() as session, session.begin():
+                await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
+                accounts = (
+                    (await session.execute(select_policy_accounts(account_ids, scope=AccountScope.RETAINED)))
+                    .mappings()
+                    .all()
                 )
-                if history is not None and row is not None:
-                    history.account_labels.setdefault(account_id, label)
-                if row is None:
-                    reason = TransactionCoverageReason.MISSING
-                elif row["detached_at"] is not None:
-                    reason = TransactionCoverageReason.DETACHED
-                elif row["link_status"] != "active":
-                    reason = TransactionCoverageReason.INACTIVE
-                elif row["type"] not in ("credit", "depository"):
-                    reason = TransactionCoverageReason.UNSUPPORTED
-                elif (synced_at := current[account_id]) is None or now - synced_at > max_sync_age:
-                    reason = TransactionCoverageReason.STALE
-                else:
-                    continue
-                coverage_issues.append(TransactionCoverageIssue(account_label=label, reason=reason))
+                healthy_syncs: list[datetime] = []
+                by_id = {row["account_id"]: row for row in accounts}
+                configured_labels = self._configuration.account_labels | {
+                    card.account_id: card.label for card in self._configuration.cards
+                }
+                max_sync_age = timedelta(hours=policy.max_sync_age_hours)
+                for account_id in account_ids:
+                    row = by_id.get(account_id)
+                    label = configured_labels.get(
+                        account_id, row["name"] if row is not None else "A configured spending account"
+                    )
+                    if history is not None and row is not None:
+                        history.account_labels.setdefault(account_id, label)
+                    if row is None:
+                        reason = TransactionCoverageReason.MISSING
+                    elif row["detached_at"] is not None:
+                        reason = TransactionCoverageReason.DETACHED
+                    elif row["link_status"] != "active":
+                        reason = TransactionCoverageReason.INACTIVE
+                    elif row["type"] not in ("credit", "depository"):
+                        reason = TransactionCoverageReason.UNSUPPORTED
+                    elif (synced_at := _as_utc(row["last_synced_at"])) is None or now - synced_at > max_sync_age:
+                        reason = TransactionCoverageReason.STALE
+                    else:
+                        healthy_syncs.append(synced_at)
+                        continue
+                    coverage_issues.append(TransactionCoverageIssue(account_label=label, reason=reason))
 
-            if history is not None:
-                history.coverage_issues = coverage_issues
-            complete = not coverage_issues
-            rows: Sequence[RowMapping] = ()
-            if today >= policy.activation_at and (complete or history is not None):
-                # Keep full history for matching reversals and pending replacements. The
-                # calculator applies report windows after resolving each purchase day.
+                # Full retained history lets accounting resolve cross-window reversals and pending replacements.
                 eligible_ids = [row["account_id"] for row in accounts if row["type"] in ("credit", "depository")]
-                scope = AccountScope.CURRENT if complete else AccountScope.RETAINED
+                scope = AccountScope.RETAINED if coverage_issues else AccountScope.CURRENT
                 rows = (
                     (
                         await session.execute(
@@ -492,57 +485,50 @@ class SpendService:
                     .mappings()
                     .all()
                 )
+        except SQLAlchemyError:
+            logger.warning("Could not read the spending ledger")
+            return UnavailableSpending(reason="source_unavailable", account_issues=coverage_issues)
 
-        if complete or rows:
-            if history is not None:
-                history.details.update(
-                    {(row["account_id"], row["transaction_id"]): _plaid_details(row["raw_json"]) for row in rows}
+        last_synced = min(healthy_syncs, default=None)
+        if history is not None:
+            history.details.update(
+                {(row["account_id"], row["transaction_id"]): _plaid_details(row["raw_json"]) for row in rows}
+            )
+        transactions = [Transaction.model_validate(dict(row)) for row in rows]
+        prepared = self._accounting_cache.prepare(
+            transactions, allowance=policy, time_zone=self._configuration.time_zone, today=today
+        )
+        decisions = history.allowance_decisions if history is not None else None
+        if coverage_issues or today < policy.activation_at:
+            activity = allowance_activity(policy, prepared, today=today, decisions=decisions)
+            periods = activity.recorded_pace_periods
+            if coverage_issues and not healthy_syncs:
+                last_observed_day = max(
+                    (entry.report_day for entry in prepared.entries if entry.report_day <= today), default=date.min
                 )
-            transactions = [Transaction.model_validate(dict(row)) for row in rows]
-            prepared = self._accounting_cache.prepare(
-                transactions, allowance=policy, time_zone=self._configuration.time_zone, today=today
-            )
-            result = calculate(
-                policy,
-                transactions,
-                time_zone=self._configuration.time_zone,
-                now=now,
-                last_synced_at=last_synced,
-                decisions=history.allowance_decisions if history is not None else None,
-                estimate_period_id=estimate_period_id,
-                prepared=prepared,
-            )
-            if complete:
-                return allowance_view(result)
-            # Transactions uses the recorded decisions from the retained ledger.
-            # Current balances and forecasts require complete source coverage.
+                periods = [report for report in periods if report.period.start <= last_observed_day]
+                if not periods:
+                    return UnavailableSpending(reason="no_usable_data", account_issues=coverage_issues)
+            recent = RecentSpending(currency=policy.currency, last_synced_at=last_synced, periods=periods)
+            if coverage_issues:
+                return PartialSpending(account_issues=coverage_issues, recent=recent)
+            return CompleteSpending(recent=recent, allowance=PendingAllowance(activation_at=policy.activation_at))
 
-        return AllowanceView(
-            status=Status.UNAVAILABLE,
-            currency=policy.currency,
-            monthly_minor_units=policy.monthly_minor_units,
-            daily_reference_minor_units=round_minor_units(daily_reference(policy.monthly_minor_units), precision=0),
-            activation_at=policy.activation_at,
-            time_zone=self._configuration.time_zone.key,
-            available_minor_units=None,
-            next_credit_at=None,
-            posted_minor_units=0,
-            pending_minor_units=0,
-            review_minor_units=0,
-            review_transaction_count=0,
-            unmatched_refunds_minor_units=0,
-            spend_periods=[],
-            recorded_pace_periods=[],
-            forecast=ForecastView(
-                basis_period=Period.for_id(estimate_period_id or policy.forecast_basis_period_id, today),
-                daily_pace_minor_units=None,
-                projected_cycle_end_minor_units=None,
-                estimated_exhaustion_at=None,
-                alert_state=PaceAlert.UNAVAILABLE,
-            ),
-            spending_signal=PaceAlert.UNAVAILABLE,
+        result = calculate(
+            policy,
+            transactions,
+            time_zone=self._configuration.time_zone,
+            now=now,
             last_synced_at=last_synced,
-            note=" ".join(issue.explanation() for issue in coverage_issues),
+            decisions=decisions,
+            estimate_period_id=estimate_period_id,
+            prepared=prepared,
+        )
+        return CompleteSpending(
+            recent=RecentSpending(
+                currency=policy.currency, last_synced_at=last_synced, periods=result.view.recorded_pace_periods
+            ),
+            allowance=allowance_view(result),
         )
 
     async def read_net_worth(self) -> NetWorthHistory:

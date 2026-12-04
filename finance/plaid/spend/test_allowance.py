@@ -18,7 +18,6 @@ from finance.plaid.spend.allowance import (
     AnalysisCategory,
     PaceAlert,
     PeriodId,
-    Status,
     Transaction,
     TransactionDecision,
     calculate,
@@ -364,7 +363,7 @@ def test_single_config_parses_cards_and_optional_allowance():
 
 
 def test_configured_allowance_is_active_and_no_double_credit():
-    assert view().status == Status.ACTIVE
+    assert view().status == "active"
     with pytest.raises(ValueError, match="future"):
         view(when=START.replace(year=2025))
     assert view([row("2026-01-30", 90)]).available_minor_units == 10_000
