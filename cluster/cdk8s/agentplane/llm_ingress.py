@@ -135,16 +135,19 @@ class LlmIngress(Construct):
         )
         public_web_pki.mount(self, workload.container)
         reader_role_name = f"{_NAME}-sandbox-reader"
+        reader_rules = [
+            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list"]),
+            RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
+        ]
+        if not env.llm_ingress.resolve_workloads_via_policy_service:
+            reader_rules.append(
+                RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"])
+            )
         reader_role = Role(
             self,
             "sandbox-reader-role",
             metadata=ApiObjectMetadata(name=reader_role_name, namespace=env.namespace),
-            rules=[
-                RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list"]),
-                RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-                # A caller's SVID names its WorkloadCredential, read live on every request.
-                RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
-            ],
+            rules=reader_rules,
         )
         RoleBinding(
             self,

@@ -89,7 +89,7 @@ def test_only_crossplane_manages_the_catalog(settings: Settings) -> None:
     assert settings.policy_manager_services == {CROSSPLANE_PROVIDER_AGENTPLANE_URI}
 
 
-def test_workload_resolution_grants_match_existing_registration_reads(
+def test_workload_resolution_grants_and_remaining_registration_reads(
     settings: Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
     egress_settings = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
@@ -105,10 +105,14 @@ def test_workload_resolution_grants_match_existing_registration_reads(
         LLM_INGRESS_URI: {STAGING_NAMESPACE},
     }
     rbac = Rbac(staging_manifests)
-    for service, account in ((EGRESS_PROXY_URI, "egress"), (LLM_INGRESS_URI, "llm-ingress")):
-        permissions = rbac.identity("ServiceAccount", account, STAGING_NAMESPACE)
-        namespaces = _allowed(permissions, GROUP, "workloadcredentials", "get")
-        assert namespaces == settings.workload_reader_namespaces[service]
+    egress_permissions = rbac.identity("ServiceAccount", "egress", STAGING_NAMESPACE)
+    egress_namespaces = _allowed(egress_permissions, GROUP, "workloadcredentials", "get")
+    assert egress_namespaces == settings.workload_reader_namespaces[EGRESS_PROXY_URI]
+    inference_permissions = rbac.identity("ServiceAccount", "llm-ingress", STAGING_NAMESPACE)
+    assert not _allowed(inference_permissions, GROUP, "workloadcredentials", "get")
+    assert _allowed(inference_permissions, GROUP, "sandboxes", "get") == {STAGING_NAMESPACE}
+    assert _allowed(inference_permissions, GROUP, "sandboxes", "list") == {STAGING_NAMESPACE}
+    assert _allowed(inference_permissions, "", "serviceaccounts", "get") == {STAGING_NAMESPACE}
 
 
 @pytest.mark.parametrize(
