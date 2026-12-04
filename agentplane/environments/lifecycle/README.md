@@ -1,9 +1,10 @@
 # Environment lifecycle manager
 
-Explicit resume belongs to [`environments/internal/resume`](../internal/resume/manager.go).
-Automatic wake execution and its budget contract belong to
-[`session_dispatcher/dispatcher/wake`](../../session_dispatcher/dispatcher/wake/manager.go). Only the latter
-requires a shared budget and exposes `RequestWake`; explicit resume accepts no budget.
+Explicit resume and `WakeEnvironment` belong to [`environments/internal/resume`](../internal/resume/manager.go).
+The automatic-wake budget contract belongs to
+[`session_dispatcher/dispatcher/wake`](../../session_dispatcher/dispatcher/wake/manager.go), which
+requires a shared budget and exposes `RequestWake`. `ApplyReservedWake` serves `WakeEnvironment`: its
+caller reserved the attempt first, so it accepts no budget and writes only at the expected generation.
 
 Both use `lifecycle.Policy` for read-only eligibility and the shared guarded-write loop, preserving
 one implementation of authorization, optimistic conflict retry and uncertain patch outcomes. The
@@ -26,7 +27,8 @@ Resume tokens bind the Sandbox namespace, name, UID and observed wake generation
 preconditions, not capabilities. Writes use resource-version optimistic locking and recheck policy,
 readiness and live Identity incarnations after conflicts. A stale generation returns state changed.
 An error after a patch may have reached the API server is reported as an unknown outcome and is never
-retried by the service. Automatic `RequestWake` reserves a bounded attempt from the shared
+retried by the service. `ApplyReservedWake` reports a generation other than the expected one as
+`NOT_EVALUATED` with `TARGET_CHANGED` and writes nothing. Automatic `RequestWake` reserves a bounded attempt from the shared
 `WakeBudget`, keyed by caller principal (ServiceAccount namespace/name/UID, Identity
 namespace/name/UID, or exact service SPIFFE ID), Sandbox UID and next generation. Explicit
 `ResumeEnvironment` does not reserve wake budget.

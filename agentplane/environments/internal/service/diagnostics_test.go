@@ -48,7 +48,7 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 	runtime := &diagnosticRuntime{t: t, target: target, read: func() (*sessionpb.EnvironmentRuntimeStatus, error) { return snapshot, nil }}
 	rpc := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled(), RuntimeDiagnostics: runtime})
 	// Even granting every other role to Notifications cannot grant diagnostics.
-	methods, err := WithServiceCallers(Methods(nil), []string{peertls.NotificationsURI}, []string{peertls.NotificationsURI}, nil, nil)
+	methods, err := WithServiceCallers(Methods(nil), []string{peertls.NotificationsURI}, []string{peertls.NotificationsURI}, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

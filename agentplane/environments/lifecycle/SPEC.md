@@ -2,15 +2,17 @@
 
 ## Ownership
 
-Explicit `ResumeEnvironment` handling lives in
-[`environments/internal/resume`](../internal/resume/manager.go). Its manager accepts no budget and
-cannot issue automatic wake requests. Dispatcher constructs
+Explicit `ResumeEnvironment` and executor-reserved `WakeEnvironment` handling live in
+[`environments/internal/resume`](../internal/resume/manager.go). Its manager accepts no budget.
+`WakeEnvironment` applies automatic policy only at the generation its executor already reserved
+budget to advance. Dispatcher constructs
 [`dispatcher/wake.Manager`](../../session_dispatcher/dispatcher/wake/manager.go), whose constructor
 requires the shared PostgreSQL wake budget and accepts only automatic-wake grants.
 
 Both owners use `lifecycle.Policy` for uncached authorization, read-only projections and the same
-guarded write loop. Automatic writes require a Dispatcher reservation callback, invoked after
-reauthorization and immediately before each patch attempt. Budget keys and reservation execution
+guarded write loop. In-process automatic writes require a Dispatcher reservation callback, invoked
+after reauthorization and immediately before each patch attempt. `ApplyReservedWake` instead fences
+every attempt on the executor's expected generation, so one reservation covers at most one advance. Budget keys and reservation execution
 belong to Dispatcher; the shared package has no budget or EnvironmentService wire dependency.
 Neither owner reconciles Sandboxes or determines readiness; those stay with the Sandbox Controller.
 
@@ -83,6 +85,9 @@ explicit-resume manager so inventory retains its automatic-eligibility response.
 available only on Dispatcher's budget-backed `wake.Manager`, applies that same automatic policy, reserves budget,
 then performs the guarded mutation. `WakeAssessment.ELIGIBLE` is an assessment only;
 `REQUESTED` records a successful mutation, with timestamp and observed generation on both.
+`ApplyReservedWake` applies the same automatic policy without reserving; its executor reserved
+the next generation before calling. Policy outcomes, including denial and an unknown patch outcome,
+are assessments; `NOT_EVALUATED` with `TARGET_CHANGED` reports a generation other than the expected one.
 
 Expected wake and policy outcomes use the shared `agentplane.proto` lifecycle messages. gRPC errors
 attach typed `ResumeEligibility` or `WakeAssessment` details so callers do not parse text. The shared

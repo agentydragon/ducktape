@@ -52,6 +52,7 @@ type Service struct {
 	serviceReaders         sets.Set[string]
 	serviceManagers        sets.Set[string]
 	serviceLaunchers       sets.Set[string]
+	wakeExecutors          sets.Set[string]
 	collectionAuthInterval time.Duration
 	runtimeDiagnostics     RuntimeDiagnostics
 	workloadInspector      requester.Inspector
@@ -81,6 +82,7 @@ func New(
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
 		serviceLaunchers:       options.ServiceLaunchers,
+		wakeExecutors:          options.WakeExecutors,
 		collectionAuthInterval: auth.DefaultRevalidationInterval,
 	}, nil
 }
@@ -94,6 +96,8 @@ type Options struct {
 	ServiceReaders     sets.Set[string]
 	ServiceManagers    sets.Set[string]
 	ServiceLaunchers   sets.Set[string]
+	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
+	WakeExecutors sets.Set[string]
 }
 
 // Methods admits workload SVID Identities to inventory and resume; direct service roles are
@@ -121,6 +125,7 @@ func Methods(resolver *auth.SVIDResolver) auth.Methods {
 		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName: rule,
 		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName:             identityRead,
 		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:            identityRead,
+		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName:              rule,
 		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:           rule,
 		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:            rule,
 		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:     rule,
@@ -134,7 +139,7 @@ func Methods(resolver *auth.SVIDResolver) auth.Methods {
 // role before returning inventory or making a mutation.
 func WithServiceCallers(
 	methods auth.Methods,
-	readers, managers, launchers, operators []string,
+	readers, managers, launchers, operators, wakeExecutors []string,
 ) (auth.Methods, error) {
 	var err error
 	templateCallers := append(slices.Clone(managers), launchers...)
@@ -166,6 +171,12 @@ func WithServiceCallers(
 	if err != nil {
 		return nil, err
 	}
+	methods, err = methods.WithServiceCallers([]string{
+		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName,
+	}, wakeExecutors)
+	if err != nil {
+		return nil, err
+	}
 	return methods.WithServiceCallers([]string{
 		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName,
 	}, operators)
@@ -175,6 +186,20 @@ func WithServiceCallers(
 // Acceptance does not imply readiness and never starts a Session or replays execution.
 func (s *Service) ResumeEnvironment(ctx context.Context, request *environmentpb.ResumeEnvironmentRequest) (*environmentpb.ResumeEnvironmentResponse, error) {
 	return s.lifecycle.ResumeEnvironment(ctx, request)
+}
+
+// WakeEnvironment admits only a direct configured wake executor. The request's requester, never
+// the executor's own grant, is whose automatic-wake policy applies.
+func (s *Service) WakeEnvironment(ctx context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentpb.WakeEnvironmentResponse, error) {
+	admission, err := auth.Admitted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	executor, direct := admission.(auth.ServiceAdmission)
+	if !direct || !s.wakeExecutors.Has(executor.Caller.SPIFFEID) {
+		return nil, status.Error(codes.PermissionDenied, "caller is not a wake executor")
+	}
+	return s.lifecycle.WakeEnvironment(ctx, request)
 }
 
 // environmentCaller is the effective subject for the read-only environment inventory methods.
