@@ -750,6 +750,17 @@ creation_rules:
           - *rugged-agentydragon
           - *atlas-agentydragon
           - *iguana-agentydragon
+  # Recovery-only copies of GitLab's Rails encryption keys and SSH host identity.
+  - path_regex: ^secrets/gitlab-recovery\.sops\.json$
+    key_groups:
+      - age:
+          - *admin
+          - *wyrm2-agentydragon
+          - *rugged-agentydragon
+          - *atlas-agentydragon
+          - *iguana-agentydragon
+          - *gecko-agentydragon
+
   # Private half of the haku age keypair. Encrypted only to agentydragon's
   # user ssh keys (+ admin) so the operator can retrieve it for the Haku routine's
   # env; haku itself is deliberately NOT a reader (it would be circular).
