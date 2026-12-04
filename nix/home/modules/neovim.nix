@@ -115,7 +115,6 @@ in
           ssh-config
           starlark
           textproto
-          tmux
           toml
           typescript
           vim
