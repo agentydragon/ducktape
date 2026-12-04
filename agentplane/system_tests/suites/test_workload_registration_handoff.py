@@ -13,20 +13,25 @@ from typing import Any, NamedTuple
 import pytest
 import pytest_bazel
 import yaml
+from google.protobuf.json_format import Parse
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
+from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.crd_group import GROUP
+from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.deployment.pytest_plugin import load_stack_inputs
 from agentplane.system_tests.deployment.stack import StackInputs
+from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import NativePlatformClients, native_platform_clients
 from agentplane.system_tests.driver.native_sandbox import native_sandbox_scope
+from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
-from agentplane.system_tests.scenarios.workload_session import live_workload_session
+from agentplane.system_tests.scenarios.workload_session import LiveWorkloadSession, live_workload_session
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep //agentplane/system_tests/deployment:pytest_plugin
@@ -39,6 +44,7 @@ _FENCE_PROBE_ROLE = "registration-handoff-fence-probe"
 _OWNER_MARK = "agentplane.allegedly.works/registration-owner"
 _POD_CREDENTIAL = "agentplane.allegedly.works/environment-runtime-credential"
 _REGISTRATION_UID = "agentplane.allegedly.works/workload-credential-uid"
+_ACTION_BOX_REGISTRATION_UID = "sandbox-actions.agentplane.allegedly.works/workload-credential-uid"
 _ISSUANCE_GATE = "systest-hold-workload-tls-secret"
 _ISSUANCE_MESSAGE = "The fixture is holding publication of this workload TLS Secret."
 _CERTIFICATE_CREDENTIAL = "agentplane.allegedly.works/workload-credential-id"
@@ -63,12 +69,16 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
                     "spiffe://agentplane/history-ingress": [inputs.fixture.namespace],
                     "spiffe://agentplane/llm-ingress": [inputs.fixture.namespace],
                 },
-                "workload_writer_namespaces": {"sandbox_controller": [inputs.fixture.namespace]},
+                "workload_writer_namespaces": {
+                    "sandbox_controller": [inputs.fixture.namespace],
+                    "actions": [inputs.fixture.namespace],
+                },
                 "binding_sweep_interval_seconds": 2,
             },
         ),
         ("history-service-config", "config.yaml", {"resolve_workloads_via_policy_service": True}),
         ("llm-ingress-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
+        ("actions-settings", "settings.yaml", {"policy_service_workload_writer": True}),
     ]
     # The fixture's writer requests the native registration before the handoff. After
     # import the fence still refuses its native writes and the writer uses PostgreSQL.
@@ -85,6 +95,23 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
             {"apiGroups": [GROUP], "resources": ["sandboxes/finalizers"], "verbs": ["update"]},
         ]
     )
+    (actions_role,) = (
+        item
+        for item in inputs.fixture.objects
+        if item["kind"] == "Role"
+        and item["metadata"].get("namespace") == inputs.fixture.namespace
+        and item["metadata"]["name"] == "actions"
+    )
+    (actions_registration_rule,) = (
+        rule
+        for rule in actions_role["rules"]
+        if rule["apiGroups"] == [GROUP]
+        and rule["resources"] == ["workloadcredentials"]
+        and {"create", "update", "delete"} <= set(rule["verbs"])
+    )
+    actions_registration_rule["verbs"] = [
+        verb for verb in actions_registration_rule["verbs"] if verb not in {"create", "update", "delete"}
+    ]
     for name, filename, patch in settings_patches:
         (config,) = (
             item
@@ -97,6 +124,10 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
         if "workload_reader_namespaces" in patch:
             patch["workload_reader_namespaces"] = (
                 settings["workload_reader_namespaces"] | patch["workload_reader_namespaces"]
+            )
+        if "workload_writer_namespaces" in patch:
+            patch["workload_writer_namespaces"] = (
+                settings.get("workload_writer_namespaces", {}) | patch["workload_writer_namespaces"]
             )
         config["data"][filename] = yaml.safe_dump(settings | patch)
     return inputs
@@ -678,6 +709,175 @@ async def _registration_rows(cluster: Cluster, sandbox_name: str) -> list[dict[s
     ]
 
 
+async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSession) -> None:
+    """Create, authenticate with, and dispose an Actions box through the PostgreSQL writer."""
+    actions_config = json.loads(await cluster.kubectl("get", "configmap", "actions-settings", "-o", "json"))
+    actions_settings = yaml.safe_load(actions_config["data"]["settings.yaml"])
+    assert actions_settings["policy_service_workload_writer"] is True
+    policy_config = json.loads(await cluster.kubectl("get", "configmap", "policy-controller-settings", "-o", "json"))
+    policy_settings = yaml.safe_load(policy_config["data"]["config.yaml"])
+    assert policy_settings["workload_writer_namespaces"]["actions"] == [cluster.namespace]
+
+    # The workload credential read and the Action Service's Pod provisioning and exec rights remain.
+    action_actor = f"system:serviceaccount:{cluster.namespace}:actions"
+    registration_resource = f"workloadcredentials.{GROUP}"
+
+    async def can_i(verb: str, resource: str) -> str:
+        process = await asyncio.create_subprocess_exec(
+            *cluster.command("auth", "can-i", verb, resource, f"--as={action_actor}"),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await process.communicate()
+        answer = stdout.decode().strip()
+        assert (process.returncode, answer) in {(0, "yes"), (1, "no")}, stderr.decode()
+        return answer
+
+    for verb in ("create", "update", "delete"):
+        assert await can_i(verb, registration_resource) == "no"
+    for verb in ("get",):
+        assert await can_i(verb, registration_resource) == "yes"
+    for verb, resource in (
+        ("create", "pods"),
+        ("get", "pods"),
+        ("list", "pods"),
+        ("delete", "pods"),
+        ("get", "pods/exec"),
+        ("create", "pods/exec"),
+        ("get", "podtemplates"),
+        ("get", "serviceaccounts"),
+        ("list", f"sandboxes.{GROUP}"),
+    ):
+        assert await can_i(verb, resource) == "yes"
+
+    (requester_record,) = await _registration_rows(cluster, running.sandbox_name)
+    requester_identity = requester_record["object"]["spec"]["subject"]["identity"]
+    requester_name = requester_identity["name"]
+    requester_uid = requester_identity["uid"]
+    box = "writer-probe"
+    box_pod = f"{requester_name}-{box}"[:63].rstrip("-")
+    suffix = requester_uid.replace("-", "")[:8]
+    policy_set = f"{running.sandbox_name}-box-writer-{suffix}"
+    binding = f"{running.sandbox_name}-box-writer-grant-{suffix}"
+    finalizer = "systest.agentplane.allegedly.works/action-box-disposal"
+
+    async def cli(*args: str) -> str:
+        return await cluster.exec(running.pod_name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER)
+
+    async def submit(action: str, arguments: dict[str, Any]) -> action_service_pb2.ActionRequest:
+        output = await cli(*submission("sandbox", action, arguments, title=f"Exercise sandbox {action}", wait=True))
+        receipt = Parse(output, action_service_pb2.ActionRequest())
+        assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, output
+        return receipt
+
+    finalizer_installed = False
+    disposed = False
+    error: BaseException | None = None
+    async with PolicyObjects(cluster) as policies:
+        try:
+            await policies.create_policy_set(
+                policy_set, [{"type": "exact_actions", "actions": {"sandbox": ["create", "exec", "list", "dispose"]}}]
+            )
+            await policies.create_identity_binding(binding, identity_name=requester_name, policy_sets=[policy_set])
+
+            async def read_policy() -> action_service_pb2.CallerActionPolicy:
+                return Parse(await cli("actions", "policy"), action_service_pb2.CallerActionPolicy())
+
+            await policies.wait_for_effective_policy(
+                read_policy, identity_name=requester_name, binding_sets={binding: {policy_set}}
+            )
+            policy = await read_policy()
+            assert policy.identity.uid == requester_uid
+
+            await submit("create", {"name": box, "template": svid_box.TEMPLATE})
+            try:
+                await cluster.kubectl("wait", "--for=condition=Ready", f"pod/{box_pod}", "--timeout=120s")
+            except RuntimeError as wait_error:
+                pod_json = await cluster.kubectl("get", "pod", box_pod, "-o", "json", "--ignore-not-found")
+                events = json.loads(await cluster.kubectl("get", "events", "-o", "json"))["items"]
+                diagnostics = {
+                    "pod_status": json.loads(pod_json).get("status") if pod_json else None,
+                    "events": [event for event in events if box_pod in event.get("involvedObject", {}).get("name", "")],
+                }
+                path = undeclared_outputs_dir() / "action-box-readiness.json"
+                path.write_text(json.dumps(diagnostics, indent=2) + "\n")
+                raise RuntimeError(f"{wait_error}; readiness details: {path}") from wait_error
+            pod = json.loads(await cluster.kubectl("get", "pod", box_pod, "-o", "json"))
+            pod_uid = pod["metadata"]["uid"]
+            (registration,) = await _registration_rows(cluster, box_pod)
+            record = registration["object"]
+            record_spec = record["spec"]
+            binding_spec = {"podUID": pod_uid}
+            assert not registration["revoked"]
+            assert record_spec["subject"]["identity"] == requester_identity
+            assert record["metadata"]["name"] == box_pod
+            assert record_spec["binding"] == binding_spec
+            assert record["status"]["acceptedBinding"] == binding_spec
+            assert pod["metadata"]["annotations"][_ACTION_BOX_REGISTRATION_UID] == registration["uid"]
+            # This PolicyService record has no native object for Kubernetes garbage collection to follow.
+            assert not pod["metadata"].get("ownerReferences")
+
+            # The SVID is available to the egress sidecar only. The box uses it for an authenticated
+            # Egress rules read and an ordinary proxy decision without printing credentials.
+            script = (
+                f"{CLI} egress rules --json >/dev/null && "
+                "status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 15 "
+                'http://unlisted.test/) && test "$status" = 403 && '
+                "test ! -e /run/agentplane/workload-svid && "
+                "test ! -e /run/agentplane/environment-runtime-tls/tls.key && printf 'authenticated\\n'"
+            )
+            executed = await submit(
+                "exec", {"name": box, "script": script, "timeout_seconds": 60, "max_output_bytes": 128}
+            )
+            result = executed.execution.result.struct_value
+            exit_status = result.fields["exit"].struct_value
+            assert exit_status.fields["kind"].string_value == "exited"
+            assert exit_status.fields["exit_code"].number_value == 0
+            assert result.fields["stdout"].string_value == "authenticated\n"
+
+            await cluster.kubectl(
+                "patch", "pod", box_pod, "--type=merge", "-p", json.dumps({"metadata": {"finalizers": [finalizer]}})
+            )
+            finalizer_installed = True
+            disposed_receipt = await submit("dispose", {"name": box})
+            assert disposed_receipt.execution.result.struct_value.fields["existed"].bool_value
+            disposed = True
+
+            deleting = json.loads(await cluster.kubectl("get", "pod", box_pod, "-o", "json"))
+            assert deleting["metadata"].get("deletionTimestamp")
+            (revoked,) = await _registration_rows(cluster, box_pod)
+            assert revoked["uid"] == registration["uid"]
+            assert revoked["revoked"]
+            # The same box is still running behind the disposal finalizer, but its revoked SVID no
+            # longer authenticates to Egress. This never reads or copies the credential Secret.
+            await cluster.exec(
+                box_pod, "/bin/bash", "-c", f"! {CLI} egress rules --json >/dev/null 2>&1", container="sandbox"
+            )
+            await cluster.kubectl(
+                "patch", "pod", box_pod, "--type=merge", "-p", json.dumps({"metadata": {"finalizers": []}})
+            )
+            finalizer_installed = False
+            await cluster.kubectl("wait", "--for=delete", f"pod/{box_pod}", "--timeout=60s")
+
+            # The requester remains valid after disposing its box and can still use the Action API.
+            listed = await submit("list", {})
+            assert not listed.execution.result.struct_value.fields["sandboxes"].list_value.values
+        except BaseException as caught:
+            error = caught
+            raise
+        finally:
+
+            async def cleanup() -> None:
+                if not disposed:
+                    await submit("dispose", {"name": box})
+                if finalizer_installed:
+                    await cluster.kubectl(
+                        "patch", "pod", box_pod, "--type=merge", "-p", json.dumps({"metadata": {"finalizers": []}})
+                    )
+
+            await cleanup_without_masking(error, cleanup)
+
+
 async def _issued_artifacts(cluster: Cluster, registration_uid: str, kind: str) -> list[dict[str, Any]]:
     # Return metadata only for Secrets; never surface fixture key data.
     output = await cluster.kubectl(
@@ -983,6 +1183,7 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         await _handoff_workload_registration(cluster, sandbox_name)
         assert await _secret_certificate(cluster, secret_name) == original_credential
         await _fresh_egress_connect(cluster, pod_name, original_credential[1])
+        await _action_box_policy_writer(cluster, running)
         await next_turn("after-registration-handoff", "Read the marker after the registration database handoff.")
         certificate_uid = await _transfer_owner_and_remove_native(
             cluster, sandbox_name, registration["metadata"]["uid"], secret_name
