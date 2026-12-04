@@ -11,12 +11,7 @@ from tenacity import AsyncRetrying, retry_if_exception_type, retry_if_result, st
 
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.crd_group import GROUP
-from agentplane.net.peertls.config import (
-    ACTIONS_URI,
-    HISTORY_SERVICE_URI,
-    LLM_INGRESS_URI,
-    NOTIFICATIONS_URI,
-)
+from agentplane.net.peertls.config import ACTIONS_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI, NOTIFICATIONS_URI
 from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
