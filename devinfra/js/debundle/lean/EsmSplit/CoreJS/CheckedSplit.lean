@@ -75,14 +75,14 @@ structure Construction (source : Program) (spec : EsmSplit.Spec) (requested : Gu
   constructed : program = splitProgram (sourceStatements source) bundle plan
 
 private theorem forRequest {source output : Program} (requested : Guarantee)
-    (runs : ∀ w n, runProgram w n source = runProgram w n output) :
+    (runs : ∀ w display n, runProgram w display n source = runProgram w display n output) :
     ScheduleEquivalent requested (fun _ => True) source output := by
   cases requested with
-  | allOutcomes => exact fun w _ n => runs w n
+  | allOutcomes => exact fun w _ display n => runs w display n
   | normalCompletion =>
     apply normalEquivalent_of_bounded
-    intro w _ n final
-    rw [runs w n]
+    intro w _ display n final
+    rw [runs w display n]
 
 /-- Check the source and plan, then construct the sole candidate. Successful
 results carry the requested guarantee for every CoreJS world. -/
@@ -139,9 +139,9 @@ def checkedSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarante
   let ⟨placed⟩ ← checkPlaces (placementOf bundle spec) source output
   let links ← checkProbePair source output
   if exportsMatch : exportsMatchFrom links.before links.after = true then
-    have runs : ∀ w n, runProgram w n source = runProgram w n output := by
-      intro w n
-      have sourceRun : runProgram w n source = runProgram w n (Program.single stmts) := by
+    have runs : ∀ w display n, runProgram w display n source = runProgram w display n output := by
+      intro w display n
+      have sourceRun : runProgram w display n source = runProgram w display n (Program.single stmts) := by
         rw [sourceShape]
         exact runProgram_singleModuleMetadata body (zip_range_sorted stmts) m.name m.exports w n
       exact

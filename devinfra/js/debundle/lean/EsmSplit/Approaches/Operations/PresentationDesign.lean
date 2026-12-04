@@ -361,7 +361,7 @@ structure LegacyBridge (S : PresentedSemantics) where
   ofLegacy : Program → S.Program
   /-- The presentation an input lowered by today's frontend spells. -/
   spelling : Program → Presentation
-  run_spelling : ∀ P w n, S.run (spelling P) w n (ofLegacy P) = runProgram w n P
+  run_spelling : ∀ P w n, S.run (spelling P) w n (ofLegacy P) = runProgram w [] n P
   exports_eq : ∀ P w, S.exports w (ofLegacy P) = exports w P
   lift : ∀ {a b : Program}, LinkedBehavior.Preserves (fun _ => True) a b → ∀ d, PreservesIn d (ofLegacy a) (ofLegacy b)
 
@@ -378,7 +378,7 @@ def LegacyBridge.certificate (B : LegacyBridge S) {a b : Program}
 /-- Step 1 sanity check: under the input's spelling, the lifted certificate is today's guarantee. -/
 theorem LegacyBridge.certificate_spelling (B : LegacyBridge S) {a b : Program}
     (preserves : LinkedBehavior.Preserves (fun _ => True) a b) :
-    RunsPreserve (fun w n => runProgram w n a) (fun w n => S.run (B.spelling a) w n (B.ofLegacy b)) := by
+    RunsPreserve (fun w n => runProgram w [] n a) (fun w n => S.run (B.spelling a) w n (B.ofLegacy b)) := by
   have lifted := B.lift preserves (B.spelling a)
   unfold PreservesIn at lifted
   simpa only [B.run_spelling] using lifted

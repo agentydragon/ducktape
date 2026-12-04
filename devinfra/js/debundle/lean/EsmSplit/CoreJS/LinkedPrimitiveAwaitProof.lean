@@ -43,8 +43,8 @@ def StagedImmediate (source : ESTree.Program) (files : ESTree.Files) (plan : Esm
   ∃ placed : Placed,
     decodePlacedChecked source files plan = .ok placed ∧
       SameExports placed.before.program placed.after.program ∧
-      ∀ w fuel,
-        (runImmediate w fuel placed.before).observed = (runImmediate w fuel placed.after).observed
+      ∀ w display fuel,
+        (runImmediate w display fuel placed.before).observed = (runImmediate w display fuel placed.after).observed
 
 /-- The links and finite schedule comparison are world independent. No
 evaluator fuel is selected, and abrupt and unknown results are retained. -/
@@ -63,9 +63,9 @@ def checkStagedImmediate (source : ESTree.Program) (files : ESTree.Files) (plan 
     if exported : exportsMatchFrom pair.before pair.after = true then
       if aEntry : (entryEnv placed.before.program.entry pair.before.linked).isSome = true then
         if bEntry : (entryEnv placed.after.program.entry pair.after.linked).isSome = true then
-          return ⟨⟨placed, decoded, pair.sameExports exported, fun w fuel =>
-                runImmediate_same (link_from_probe pair.before w)
-                  (by rw [link_from_probe pair.after w, ← eq]) aEntry bEntry placed.sameCuts units
+          return ⟨⟨placed, decoded, pair.sameExports exported, fun w display fuel =>
+                runImmediate_same (link_from_probe pair.before w display)
+                  (by rw [link_from_probe pair.after w display, ← eq]) aEntry bEntry placed.sameCuts units
                   fuel⟩⟩
         else
           throw "missing placed entry"
@@ -80,13 +80,13 @@ theorem StagedImmediate.drains {source files plan} (h : StagedImmediate source f
     ∃ placed : Placed,
       decodePlacedChecked source files plan = .ok placed ∧
         SameExports placed.before.program placed.after.program ∧
-        ∀ w fuel jobFuel quota,
-          (runImmediate w fuel placed.before).observed.checkpoint jobFuel quota =
-            (runImmediate w fuel placed.after).observed.checkpoint jobFuel quota := by
+        ∀ w display fuel jobFuel quota,
+          (runImmediate w display fuel placed.before).observed.checkpoint jobFuel quota =
+            (runImmediate w display fuel placed.after).observed.checkpoint jobFuel quota := by
   obtain ⟨placed, decoded, exported, immediate⟩ := h
   exact
-    ⟨placed, decoded, exported, fun w fuel jobFuel quota =>
-      congrArg (TurnResult.checkpoint jobFuel quota) (immediate w fuel)⟩
+    ⟨placed, decoded, exported, fun w display fuel jobFuel quota =>
+      congrArg (TurnResult.checkpoint jobFuel quota) (immediate w display fuel)⟩
 
 /-- Readback and schedule checking prove the bridge at every fuel. They do
 not claim that evaluation reaches a language completion in any world. -/
@@ -95,10 +95,10 @@ def checkProductionBridges (source : ESTree.Program) (files : ESTree.Files) (pla
       ((placed : Placed) ×
         PLift
           (decodePlacedChecked source files plan = .ok placed ∧
-            (∀ w fuel,
-              runProgramTurn w fuel placed.before = (runImmediate w fuel placed.before).observed) ∧
-            (∀ w fuel,
-              runProgramTurn w fuel placed.after = (runImmediate w fuel placed.after).observed))) :=
+            (∀ w display fuel,
+              runProgramTurn w display fuel placed.before = (runImmediate w display fuel placed.before).observed) ∧
+            (∀ w display fuel,
+              runProgramTurn w display fuel placed.after = (runImmediate w display fuel placed.after).observed))) :=
   do
   match decoded : decodePlacedChecked source files plan with
   | .error reason =>
@@ -108,10 +108,10 @@ def checkProductionBridges (source : ESTree.Program) (files : ESTree.Files) (pla
     if aEntry : (entryEnv placed.before.program.entry pair.before.linked).isSome = true then
       if bEntry : (entryEnv placed.after.program.entry pair.after.linked).isSome = true then
         return ⟨placed,
-            ⟨decoded, fun w fuel =>
-              (runImmediate_eq_programTurn (link_from_probe pair.before w) aEntry fuel).symm,
-              fun w fuel =>
-              (runImmediate_eq_programTurn (link_from_probe pair.after w) bEntry fuel).symm⟩⟩
+            ⟨decoded, fun w display fuel =>
+              (runImmediate_eq_programTurn (link_from_probe pair.before w display) aEntry fuel).symm,
+              fun w display fuel =>
+              (runImmediate_eq_programTurn (link_from_probe pair.after w display) bEntry fuel).symm⟩⟩
       else
         throw "missing placed entry"
     else
@@ -125,32 +125,32 @@ theorem StagedImmediate.publicationOfBridge {source files plan placed}
     (h : StagedImmediate source files plan)
     (decoded : decodePlacedChecked source files plan = .ok placed)
     (before :
-      ∀ w fuel, runProgramTurn w fuel placed.before = (runImmediate w fuel placed.before).observed)
+      ∀ w display fuel, runProgramTurn w display fuel placed.before = (runImmediate w display fuel placed.before).observed)
     (after :
-      ∀ w fuel, runProgramTurn w fuel placed.after = (runImmediate w fuel placed.after).observed)
+      ∀ w display fuel, runProgramTurn w display fuel placed.after = (runImmediate w display fuel placed.after).observed)
     (supported :
-      ∀ w,
+      ∀ w display,
         ∃ (fuel jobFuel quota : Nat) (turn finished : Turn w),
-          (runImmediate w fuel placed.before).observed.completedTurn = some turn ∧
+          (runImmediate w display fuel placed.before).observed.completedTurn = some turn ∧
             PrimitiveAwait.drain jobFuel quota turn = .ok .empty finished) :
     TurnPublication placed.before placed.after := by
   obtain ⟨checked, equation, exports, same⟩ := h
   have eq : checked = placed := Except.ok.inj (equation.symm.trans decoded)
   subst checked
   refine ⟨exports, ?_, ?_⟩
-  · intro w fuel
+  · intro w display fuel
     rw [before, after, same]
-  · intro w
-    obtain ⟨fuel, jobFuel, quota, turn, finished, completed, drained⟩ := supported w
+  · intro w display
+    obtain ⟨fuel, jobFuel, quota, turn, finished, completed, drained⟩ := supported w display
     exact
       ⟨fuel, jobFuel, quota, turn, finished,
-        (congrArg TurnResult.completedTurn (before w fuel)).trans completed, drained⟩
+        (congrArg TurnResult.completedTurn (before w display fuel)).trans completed, drained⟩
 
 /-- Positive support uses a shared fuel and a successful explicit drain. -/
 def Supported (input : TurnProgram) : Prop :=
-  ∀ w,
+  ∀ w display,
     ∃ (fuel jobFuel quota : Nat) (turn finished : Turn w),
-      (runImmediate w fuel input).observed.completedTurn = some turn ∧
+      (runImmediate w display fuel input).observed.completedTurn = some turn ∧
         PrimitiveAwait.drain jobFuel quota turn = .ok .empty finished
 
 /-- Assemble the publication obligation for the exact disk-reread inputs.

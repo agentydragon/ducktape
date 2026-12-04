@@ -120,12 +120,12 @@ private def checkSwap (before after : List LinkedUnit) :
 transport equality back to the original units, including the opaque suffix. -/
 def check (pivots : Std.HashSet Nat) (ready : State World.probe) (before after : List LinkedUnit)
     (factLimit := PrefixProjection.defaultFactLimit) :
-    Option (PLift (∀ w n, runUnits n before (linkState w ready) =
-      runUnits n after (linkState w ready))) := do
+    Option (PLift (∀ w display n, runUnits n before (linkState w display ready) =
+      runUnits n after (linkState w display ready))) := do
   let ⟨left, ⟨source⟩⟩ := PrefixProjection.prepareExact pivots ready before factLimit
   let ⟨right, ⟨candidate⟩⟩ := PrefixProjection.prepareExact pivots ready after factLimit
   let ⟨swap⟩ ← checkSwap left right
-  return ⟨fun w n => (source w n).trans ((swap w n _).trans (candidate w n).symm)⟩
+  return ⟨fun w display n => (source w display n).trans ((swap w n _).trans (candidate w display n).symm)⟩
 
 /-- Insertion into the requested order. Each inversion contributes exactly
 one adjacent exchange. Positions refer to the schedule after prior exchanges. -/
@@ -144,13 +144,13 @@ structure ExchangeRefusal where
 instance : Coe String ExchangeRefusal := ⟨fun reason => { reason }⟩
 
 private abbrev EqualRuns (ready : State World.probe) (a b : List LinkedUnit) :=
-  ∀ w n, runUnits n a (linkState w ready) = runUnits n b (linkState w ready)
+  ∀ w display n, runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready)
 
 /-- Prove each step in its current prefix. Its untouched suffix receives the
 same bounded result, even if the prefix throws or exhausts fuel. -/
 private def replay (ready : State World.probe) (units : List LinkedUnit) :
     List Nat → Except ExchangeRefusal (Σ out : List LinkedUnit, PLift (EqualRuns ready units out))
-  | [] => return ⟨units, ⟨fun _ _ => rfl⟩⟩
+  | [] => return ⟨units, ⟨fun _ _ _ => rfl⟩⟩
   | index :: rest => do
     match restEq : units.drop index with
     | a :: b :: tail =>
@@ -161,8 +161,8 @@ private def replay (ready : State World.probe) (units : List LinkedUnit) :
       let next := pre ++ b :: a :: tail
       let ⟨out, ⟨more⟩⟩ ← replay ready next rest
       return ⟨out, ⟨by
-        intro w n
-        refine Eq.trans ?_ (more w n)
+        intro w display n
+        refine Eq.trans ?_ (more w display n)
         have h := List.take_append_drop index units
         -- Expose the common suffix so the checked prefix equality rewrites the bind.
         rw [restEq] at h
@@ -170,7 +170,7 @@ private def replay (ready : State World.probe) (units : List LinkedUnit) :
         have moved : next = (pre ++ [b, a]) ++ tail := by simp [next]
         rw [split, moved]
         rw [runUnits_append n (pre ++ [a, b]) tail, runUnits_append n (pre ++ [b, a]) tail]
-        simp only [M.bind_apply, step w n]⟩⟩
+        simp only [M.bind_apply, step w display n]⟩⟩
     | _ => throw ("exchange index outside linked schedule" : ExchangeRefusal)
 
 /-- Check the complete requested schedule and its final lexical captures.
@@ -182,6 +182,6 @@ def checkSchedule (ready : State World.probe) (before after : List LinkedUnit) :
   let ⟨out, ⟨runs⟩⟩ ← replay ready before script
   let some ⟨same⟩ := sameUnits? out after |
     throw ("move changes executable source order or captures" : ExchangeRefusal)
-  return ⟨fun w n => (runs w n).trans (congrFun (runUnits_same n same) _)⟩
+  return ⟨fun w display n => (runs w display n).trans (congrFun (runUnits_same n same) _)⟩
 
 end CoreJS.ExactProjectedSwap

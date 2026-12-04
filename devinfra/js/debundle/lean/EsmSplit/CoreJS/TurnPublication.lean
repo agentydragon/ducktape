@@ -20,23 +20,23 @@ completion with a successfully drained queue. The witness is not a policy
 for selecting host checkpoints or a substitute for the all-bounds proof. -/
 structure TurnPublication (source actual : TurnProgram) : Prop where
   exports : LinkedBehavior.SameExports source.program actual.program
-  immediate : ∀ w fuel, runProgramTurn w fuel source = runProgramTurn w fuel actual
+  immediate : ∀ w display fuel, runProgramTurn w display fuel source = runProgramTurn w display fuel actual
   supported :
-    ∀ w,
+    ∀ w display,
       ∃ (fuel jobFuel quota : Nat) (turn finished : Turn w),
-        (runProgramTurn w fuel source).completedTurn = some turn ∧
+        (runProgramTurn w display fuel source).completedTurn = some turn ∧
           PrimitiveAwait.drain jobFuel quota turn = .ok .empty finished
 
 theorem TurnPublication.ordinary {source actual : Program} (h : TurnPublication source actual) :
     LinkedBehavior.ScheduleEquivalent .allOutcomes (fun _ => True) source actual := by
-  intro w _ fuel
-  simpa only [runProgram_eq_erase] using congrArg TurnResult.erase (h.immediate w fuel)
+  intro w _ display fuel
+  simpa only [runProgram_eq_erase] using congrArg TurnResult.erase (h.immediate w display fuel)
 
-theorem TurnPublication.drains (h : TurnPublication source actual) (w : World)
+theorem TurnPublication.drains (h : TurnPublication source actual) (w : World) (display : Display)
     (fuel jobFuel quota : Nat) :
-    (runProgramTurn w fuel source).checkpoint jobFuel quota =
-      (runProgramTurn w fuel actual).checkpoint jobFuel quota :=
-  congrArg (TurnResult.checkpoint jobFuel quota) (h.immediate w fuel)
+    (runProgramTurn w display fuel source).checkpoint jobFuel quota =
+      (runProgramTurn w display fuel actual).checkpoint jobFuel quota :=
+  congrArg (TurnResult.checkpoint jobFuel quota) (h.immediate w display fuel)
 
 /-- The old observation can identify two turns whose checkpoints disagree. -/
 theorem erase_does_not_determine_checkpoint (s : State W) (job : Job) :

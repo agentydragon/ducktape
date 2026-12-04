@@ -97,13 +97,13 @@ theorem moveUnitEarlier_ok {start width : Nat} {us vs : List LinkedUnit}
 /-- The candidate reaches the source's final state without evaluating the common
 units again. The caller supplies the source's normal completion separately. -/
 theorem run_ok_of_moved_link {source candidate : Program} {w : World} {start width fuel : Nat}
-    (sourceLink : CheckedLink source w) (candidateLink : CheckedLink candidate w)
+    (sourceLink : CheckedLink source w display) (candidateLink : CheckedLink candidate w display)
     (ready : sourceLink.ready = candidateLink.ready)
     (schedule :
       moveUnitEarlier? start width (captureUnits (unitsOf sourceLink.linked)) =
         some (captureUnits (unitsOf candidateLink.linked)))
-    {final : State w} (sourceRun : runProgram w fuel source = .ok () final) :
-    runProgram w fuel candidate = .ok () final := by
+    {final : State w} (sourceRun : runProgram w display fuel source = .ok () final) :
+    runProgram w display fuel candidate = .ok () final := by
   rw [run_after_link fuel sourceLink, ← runUnits_capture fuel (unitsOf sourceLink.linked),
     ready] at sourceRun
   rw [run_after_link fuel candidateLink, ← runUnits_capture fuel (unitsOf candidateLink.linked)]
@@ -119,7 +119,7 @@ def earlierMove? (source candidate : Program) : Option (Nat × Nat) := do
   let tail := before.drop start
   let width := tail.idxOf moved
   guard (before.take start ++ [moved] ++ tail.take width ++ tail.drop (width + 1) == after)
-  let .ok linked _ := link source (initialState World.probe source.regions) | none
+  let .ok linked _ := link source (initialState World.probe source.regions []) | none
   let reordered ← moveUnitEarlier? start width (unitsOf linked)
   guard (reordered.map Prod.fst == after)
   return (start, width)

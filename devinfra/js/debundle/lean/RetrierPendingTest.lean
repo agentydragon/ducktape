@@ -31,7 +31,7 @@ def main (args : List String) : IO Unit := do
     let source ← IO.FS.readFile input
     let ast ← loadProgram input work true
     let decoded ← IO.ofExcept (AuthenticatedSource.decodeIndexedSource ast source "entry.mjs")
-    match runProgram World.probe 256 decoded.program with
+    match runProgram World.probe [] 256 decoded.program with
     | .ok () state => IO.println (← IO.ofExcept (observe decoded.program state)).compress
     | .unknown why _ => IO.println (Json.mkObj [("unknown", toJson why)]).compress
     | .throw (.error .type why) _ =>

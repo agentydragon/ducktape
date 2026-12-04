@@ -76,7 +76,7 @@ private def checkWorld (identity : OpaqueCaller.CodeIdentity) (ending : Ending) 
   unless (OpaqueCaller.checkPublic entry beforeLink.linked wrongPublic).isOk == false do
     throw "accepted wrong public cells"
   let setup (program : Program) : Except String ((Addr × Val) × Turn w) := do
-    let .ok () ready := runProgram w 128 program | throw "projection prefix did not complete"
+    let .ok () ready := runProgram w [] 128 program | throw "projection prefix did not complete"
     let load : M w (Addr × Val) := do
       let factory ← readCell originalCell
       let loader ← callFn 64 factory .undef [.undef, .undef]

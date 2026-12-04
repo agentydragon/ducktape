@@ -95,8 +95,8 @@ private theorem observed_map {α β : Type} (f : α → β) (outcome : Immediate
 
 /-- The module phase never runs a continuation. Its callers can separately use
 `PrimitiveAwait.drain` on the returned turn. -/
-def runImmediate (W : World) (fuel : Nat) (input : Input) : Immediate W Env :=
-  withLinkedTurn W input.program fun linked entered =>
+def runImmediate (W : World) (display : Display) (fuel : Nat) (input : Input) : Immediate W Env :=
+  withLinkedTurn W display input.program fun linked entered =>
     match entryEnv input.program.entry linked with
     | some env => (runLinked fuel input.cuts (unitsOf linked) entered).map fun () => env
     | none => .unknown "expected the linked entry module" entered
@@ -105,9 +105,9 @@ def runImmediate (W : World) (fuel : Nat) (input : Input) : Immediate W Env :=
 the fixed turn evaluator. The same schedule consumes the same executable
 body data at identical fuel. -/
 theorem runImmediate_eq_programTurn {input : Input} {linked : List (Module × Env)} {ready : State W}
-    (linkedOk : link input.program (initialState W input.program.regions) = .ok linked ready)
+    (linkedOk : link input.program (initialState W input.program.regions display) = .ok linked ready)
     (entry : (entryEnv input.program.entry linked).isSome = true) (fuel : Nat) :
-    (runImmediate W fuel input).observed = runProgramTurn W fuel input := by
+    (runImmediate W display fuel input).observed = runProgramTurn W display fuel input := by
   simp only [runImmediate, runProgramTurn, withLinkedTurn, TurnResult.andThen, linkedOk]
   cases h : entryEnv input.program.entry linked with
   | none => simp [h] at entry
@@ -121,12 +121,12 @@ theorem runImmediate_eq_programTurn {input : Input} {linked : List (Module × En
 /-- Holding the shared link state, cut table and ordered free-name bindings
 fixed makes all module outcomes and the full pending queue equal. -/
 theorem runImmediate_same {W : World} {a b : Input} {left right : List (Module × Env)}
-    {ready : State W} (aLink : link a.program (initialState W a.program.regions) = .ok left ready)
-    (bLink : link b.program (initialState W b.program.regions) = .ok right ready)
+    {ready : State W} (aLink : link a.program (initialState W a.program.regions display) = .ok left ready)
+    (bLink : link b.program (initialState W b.program.regions display) = .ok right ready)
     (aEntry : (entryEnv a.program.entry left).isSome = true)
     (bEntry : (entryEnv b.program.entry right).isSome = true) (cuts : a.cuts = b.cuts)
     (units : SameUnits (unitsOf left) (unitsOf right)) (fuel : Nat) :
-    (runImmediate W fuel a).observed = (runImmediate W fuel b).observed := by
+    (runImmediate W display fuel a).observed = (runImmediate W display fuel b).observed := by
   simp only [runImmediate, withLinkedTurn, TurnResult.andThen, aLink, bLink]
   cases ha : entryEnv a.program.entry left with
   | none => simp [ha] at aEntry
@@ -140,10 +140,10 @@ the staged rule returns exactly the ordinary result at the same fuel and
 never introduces jobs. -/
 theorem noCuts_turn {input : Input} {linked : List (Module × Env)} {ready : State W} {env : Env}
     (cuts : input.cuts = [])
-    (linkedOk : link input.program (initialState W input.program.regions) = .ok linked ready)
+    (linkedOk : link input.program (initialState W input.program.regions display) = .ok linked ready)
     (entry : entryEnv input.program.entry linked = some env) (fuel : Nat) :
-    (runImmediate W fuel input).observed =
-      TurnResult.withJobs [] (runProgram W fuel input.program) := by
+    (runImmediate W display fuel input).observed =
+      TurnResult.withJobs [] (runProgram W display fuel input.program) := by
   simp only [runImmediate, withLinkedTurn, runProgram, M.bind_apply, TurnResult.andThen, runLinked,
     linkedOk, entry, cuts, observed_map]
   cases runUnits fuel (unitsOf linked) ready <;> rfl
@@ -153,10 +153,10 @@ evaluator at every bound. Equality retains object identity and all stateful
 outcomes; the queue is empty whenever the shared result has state. -/
 theorem noCuts_agree {W : World} {input : Input} {mod : Module} {env : Env} {ready : State W}
     (cuts : input.cuts = [])
-    (linked : link input.program (initialState W input.program.regions) = .ok [(mod, env)] ready)
+    (linked : link input.program (initialState W input.program.regions display) = .ok [(mod, env)] ready)
     (fuel : Nat) :
-    let immediate := runImmediate W fuel input
-    let shared := runProgram W fuel input.program
+    let immediate := runImmediate W display fuel input
+    let shared := runProgram W display fuel input.program
     immediate.shared = shared ∧
       immediate.pending =
         (match shared with

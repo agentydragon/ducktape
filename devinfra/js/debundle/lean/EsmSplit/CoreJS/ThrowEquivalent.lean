@@ -37,43 +37,44 @@ def ThrowsAt (n : Nat) (units : List LinkedUnit) (s : State W) (v : Val) (out : 
   ∃ t, runUnits n units s = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view
 
 /-- The program ends with the uncaught `v`, after the output `out`, in `world`,
-with the reachable heap `view`. -/
-def ThrowsWith (w : World) (P : Program) (v : Val) (out : Array String) (world : Host w)
+with the reachable heap `view`, under presentation `display`. -/
+def ThrowsWith (w : World) (display : Display) (P : Program) (v : Val) (out : Array String) (world : Host w)
     (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
-  ∃ n t, runProgram w n P = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view
+  ∃ n t, runProgram w display n P = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view
 
 /-- Both programs can end with the same uncaught exceptions, as the host sees them. -/
 def ThrowEquivalent (worlds : World → Prop) (source candidate : Program) : Prop :=
-  ∀ w, worlds w → ∀ v out (world : Host w) view,
-    ThrowsWith w source v out world view ↔ ThrowsWith w candidate v out world view
+  ∀ w, worlds w → ∀ display v out (world : Host w) view,
+    ThrowsWith w display source v out world view ↔ ThrowsWith w display candidate v out world view
 
 /-- The same normal outcomes and the same uncaught exceptions. -/
 def Preserves (worlds : World → Prop) (source candidate : Program) : Prop :=
   NormalEquivalent worlds source candidate ∧ ThrowEquivalent worlds source candidate
 
 theorem Preserves.refl (worlds : World → Prop) (P : Program) : Preserves worlds P P :=
-  ⟨fun _ _ _ => Iff.rfl, fun _ _ _ _ _ _ => Iff.rfl⟩
+  ⟨fun _ _ _ _ => Iff.rfl, fun _ _ _ _ _ _ _ => Iff.rfl⟩
 
 theorem Preserves.trans {worlds : World → Prop} {a b c : Program} (ab : Preserves worlds a b)
     (bc : Preserves worlds b c) : Preserves worlds a c :=
-  ⟨fun w hw final => (ab.1 w hw final).trans (bc.1 w hw final),
-    fun w hw v out world view => (ab.2 w hw v out world view).trans (bc.2 w hw v out world view)⟩
+  ⟨fun w hw d final => (ab.1 w hw d final).trans (bc.1 w hw d final),
+    fun w hw d v out world view => (ab.2 w hw d v out world view).trans (bc.2 w hw d v out world view)⟩
 
 theorem Preserves.symm {worlds : World → Prop} {a b : Program} (ab : Preserves worlds a b) :
     Preserves worlds b a :=
-  ⟨fun w hw final => (ab.1 w hw final).symm,
-    fun w hw v out world view => (ab.2 w hw v out world view).symm⟩
+  ⟨fun w hw d final => (ab.1 w hw d final).symm,
+    fun w hw d v out world view => (ab.2 w hw d v out world view).symm⟩
 
 /-- Equal runs at every bound preserve every outcome. -/
 theorem preserves_of_runs {worlds : World → Prop} {a b : Program}
-    (runs : ∀ w, worlds w → ∀ n, runProgram w n a = runProgram w n b) : Preserves worlds a b := by
-  refine ⟨normalEquivalent_of_bounded fun w hw n final => by rw [runs w hw n], ?_⟩
-  intro w hw v out world view
+    (runs : ∀ w, worlds w → ∀ display n, runProgram w display n a = runProgram w display n b) :
+    Preserves worlds a b := by
+  refine ⟨normalEquivalent_of_bounded fun w hw display n final => by rw [runs w hw display n], ?_⟩
+  intro w hw display v out world view
   constructor
   · rintro ⟨n, t, run, rest⟩
-    exact ⟨n, t, (runs w hw n).symm.trans run, rest⟩
+    exact ⟨n, t, (runs w hw display n).symm.trans run, rest⟩
   · rintro ⟨n, t, run, rest⟩
-    exact ⟨n, t, (runs w hw n).trans run, rest⟩
+    exact ⟨n, t, (runs w hw display n).trans run, rest⟩
 
 theorem runUnits_cons_apply (n : Nat) (u : LinkedUnit) (us : List LinkedUnit) (s : State W) :
     runUnits n (u :: us) s =

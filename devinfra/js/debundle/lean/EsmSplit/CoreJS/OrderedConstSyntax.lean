@@ -92,14 +92,14 @@ theorem dense_runs (ss : List Stmt) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
     (valid : EsmSplit.Valid B S (EsmSplit.mkPlan B S)) (footprints : FootprintsOfSyntax ss B)
     (ordered : OrderKept ss (EsmSplit.mkPlan B S)) (name : Name) (exports : List (Name × Name)) :
     (∀ stmt ∈ ss, ∃ binding value, stmt = .decl .const binding value) ∧
-      ∀ w fuel,
-        runProgram w fuel ⟨name, [⟨name, [], (List.range ss.length).zip ss, exports⟩]⟩ =
-          runProgram w fuel (splitProgram ss B (EsmSplit.mkPlan B S)) := by
+      ∀ w display fuel,
+        runProgram w display fuel ⟨name, [⟨name, [], (List.range ss.length).zip ss, exports⟩]⟩ =
+          runProgram w display fuel (splitProgram ss B (EsmSplit.mkPlan B S)) := by
   have consts := all_const grammar
   rw [List.map_snd_zip (by simp)] at consts
   exact
-    ⟨consts, fun w fuel =>
-      OrderedRegion.planned_runs_with_exports ss B S valid footprints ordered name exports w fuel⟩
+    ⟨consts, fun w display fuel =>
+      OrderedRegion.planned_runs_with_exports ss B S valid footprints ordered name exports w display fuel⟩
 
 -- Supported nested syntax, and the strict caller's separate forward-read guard.
 example :

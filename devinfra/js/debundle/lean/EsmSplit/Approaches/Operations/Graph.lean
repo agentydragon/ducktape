@@ -321,7 +321,7 @@ structure GraphState where
   before : Program
   installed : Program
   /-- The link of `installed`, shared by every check: each links the same program. -/
-  originalLink : Except String (CheckedLink installed World.probe)
+  originalLink : Except String (CheckedLink installed World.probe [])
   layout : CheckedLayout intrinsics installed
 
 /-- Every accepted operation, a batch included, preserves the original graph. -/

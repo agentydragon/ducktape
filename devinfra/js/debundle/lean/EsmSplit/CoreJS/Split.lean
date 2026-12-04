@@ -174,7 +174,7 @@ theorem sorted_units {us : List LinkedUnit} (h : us.Pairwise fun a b => a.1 ≤ 
 
 /-- Two programs whose scopes agree run the same way, for every bound on the depth and every world. -/
 theorem run_same {P P' : Program} (hregions : P.regions = P'.regions) (htops : P.tops = P'.tops)
-    (hscopes : ScopesAgree P P') (n : Nat) : runProgram W n P = runProgram W n P' := by
+    (hscopes : ScopesAgree P P') (n : Nat) : runProgram W display n P = runProgram W display n P' := by
   unfold runProgram
   rw [← hregions]
   refine congrFun (?_ : _ = _) _
@@ -200,7 +200,7 @@ same identities (`htops`, with `hregions`) and whose scopes agree end the same w
 the other does, `r` being how the run ended and the whole state it ended in. For every world. -/
 theorem order_kept_preserves {P P' : Program} (hregions : P.regions = P'.regions)
     (htops : P.tops = P'.tops) (hscopes : ScopesAgree P P') :
-    (∀ r, Ends W P r → Ends W P' r) ∧ (∀ r, Ends W P' r → Ends W P r) :=
+    (∀ r, Ends W display P r → Ends W display P' r) ∧ (∀ r, Ends W display P' r → Ends W display P r) :=
   ⟨fun _ ⟨n, hn, hr⟩ => ⟨n, run_same hregions htops hscopes n ▸ hn, hr⟩, fun _ ⟨n, hn, hr⟩ =>
     ⟨n, (run_same hregions htops hscopes n).symm ▸ hn, hr⟩⟩
 
@@ -1117,8 +1117,8 @@ footprints say what the text says. -/
 theorem valid_order_kept_preserves {W : World} {ss : List Stmt} {B : EsmSplit.Bundle}
     {S : EsmSplit.Spec} {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P)
     (hfootprints : FootprintsOfSyntax ss B) (horder : OrderKept ss P) :
-    (∀ r, Ends W (Program.single ss) r → Ends W (splitProgram ss B P) r) ∧
-      (∀ r, Ends W (splitProgram ss B P) r → Ends W (Program.single ss) r) :=
+    (∀ r, Ends W display (Program.single ss) r → Ends W display (splitProgram ss B P) r) ∧
+      (∀ r, Ends W display (splitProgram ss B P) r → Ends W display (Program.single ss) r) :=
   order_kept_preserves (split_holds_statements (orderKept_perm horder)).1
     (split_holds_statements (orderKept_perm horder)).2
     (split_scopes_agree hvalid hfootprints horder)

@@ -158,26 +158,26 @@ actual candidate link, preserving the source ready state and every modeled
 execution outcome. The original source link is still a separate obligation. -/
 theorem planned_link {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmSplit.Plan}
     (valid : EsmSplit.Valid B S P) (footprints : MetadataCells.Footprints ss B)
-    (ordered : ProjectedOrder.Kept ss P) (name : Name) (exports : List (Name × Name)) (w : World)
-    (before : LinkedBehavior.CheckedLink (TerminalPlanLink.source name exports ss) w) :
-    ∃ after : LinkedBehavior.CheckedLink (splitProgram ss B P) w,
+    (ordered : ProjectedOrder.Kept ss P) (name : Name) (exports : List (Name × Name)) (w : World) (display : Display)
+    (before : LinkedBehavior.CheckedLink (TerminalPlanLink.source name exports ss) w display) :
+    ∃ after : LinkedBehavior.CheckedLink (splitProgram ss B P) w display,
       before.ready = after.ready ∧
         SameUnits (unitsOf before.linked) (unitsOf after.linked) ∧
         LinkedBehavior.captureUnits (unitsOf before.linked) =
           LinkedBehavior.captureUnits (unitsOf after.linked) ∧
         ∀ fuel,
-          runProgram w fuel (TerminalPlanLink.source name exports ss) =
-            runProgram w fuel (splitProgram ss B P) := by
+          runProgram w display fuel (TerminalPlanLink.source name exports ss) =
+            runProgram w display fuel (splitProgram ss B P) := by
   apply
     TerminalPlanLink.candidate_link_of_modules name exports ss B P ordered
       (fun frames hF => module_agreement valid footprints frames hF) w before
 
 /-- If linking succeeds after a known declaration allocation, its linked
 modules are precisely the scopes constructed from those very frames. -/
-theorem scopes_from_link {p : Program} {w : World} (after : LinkedBehavior.CheckedLink p w)
+theorem scopes_from_link {p : Program} {w : World} (after : LinkedBehavior.CheckedLink p w display)
     (frames : List (Nat × List (Name × Addr))) (allocatedState : State w)
     (identities : (checkIdentities p.tops : M w Unit) = pure ())
-    (allocated : declareTops p.tops (initialState w p.regions) = .ok frames allocatedState) :
+    (allocated : declareTops p.tops (initialState w p.regions display) = .ok frames allocatedState) :
     p.scopes frames p.loaded = .ok after.linked := by
   have linked := after.equation
   unfold link linkUsingScopes at linked
@@ -211,12 +211,12 @@ theorem const_planned_links {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit
     (consts : ∀ s ∈ ss, ∃ x value, s = .decl .const x value)
     (valid : EsmSplit.Valid B S (EsmSplit.mkPlan B S)) (footprints : MetadataCells.Footprints ss B)
     (ordered : ProjectedOrder.Kept ss (EsmSplit.mkPlan B S)) (name : Name)
-    (exports : List (Name × Name)) (w : World) :
+    (exports : List (Name × Name)) (w : World) (display : Display) :
     let m : Module := ⟨name, [], (List.range ss.length).zip ss, exports⟩
     let original := TerminalPlanLink.source name exports ss
-    ∃ (frames : List (Nat × List (Name × Addr))) (before : LinkedBehavior.CheckedLink original w)
-      (after : LinkedBehavior.CheckedLink (splitProgram ss B (EsmSplit.mkPlan B S)) w),
-      declareTops m.body (initialState w original.regions) = .ok frames before.ready ∧
+    ∃ (frames : List (Nat × List (Name × Addr))) (before : LinkedBehavior.CheckedLink original w display)
+      (after : LinkedBehavior.CheckedLink (splitProgram ss B (EsmSplit.mkPlan B S)) w display),
+      declareTops m.body (initialState w original.regions display) = .ok frames before.ready ∧
         FramesOf m.body frames ∧
         before.linked = [(m, bundleEnv ss frames)] ∧
         (splitProgram ss B (EsmSplit.mkPlan B S)).scopes frames
@@ -227,12 +227,12 @@ theorem const_planned_links {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit
         LinkedBehavior.captureUnits (unitsOf before.linked) =
           LinkedBehavior.captureUnits (unitsOf after.linked) ∧
         ∀ fuel,
-          runProgram w fuel original =
-            runProgram w fuel (splitProgram ss B (EsmSplit.mkPlan B S)) := by
+          runProgram w display fuel original =
+            runProgram w display fuel (splitProgram ss B (EsmSplit.mkPlan B S)) := by
   obtain ⟨frames, before, allocated, names, linked⟩ :=
-    link_singleModuleConst name exports ss consts w
+    link_singleModuleConst name exports ss consts w display
   obtain ⟨after, ready, same, schedule, outcomes⟩ :=
-    planned_link valid footprints ordered name exports w before
+    planned_link valid footprints ordered name exports w display before
   have coverage :
     (ProjectedOrder.executable ss (EsmSplit.mkPlan B S)).Perm (List.range ss.length) := by
     rw [ordered]
@@ -247,10 +247,10 @@ theorem const_planned_links {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit
     simp [List.nodup_range]
   have allocated' :
     declareTops (splitProgram ss B (EsmSplit.mkPlan B S)).tops
-        (initialState w (splitProgram ss B (EsmSplit.mkPlan B S)).regions) =
+        (initialState w (splitProgram ss B (EsmSplit.mkPlan B S)).regions display) =
       .ok frames before.ready := by
     have allocated0 :
-      declareTops ((List.range ss.length).zip ss) (initialState w ss.length) =
+      declareTops ((List.range ss.length).zip ss) (initialState w ss.length display) =
         .ok frames before.ready := by
       simpa only [originalRegions] using allocated
     simpa only [tops, regions] using allocated0

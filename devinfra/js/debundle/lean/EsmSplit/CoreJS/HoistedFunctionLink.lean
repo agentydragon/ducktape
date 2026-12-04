@@ -175,9 +175,9 @@ The candidate units retain their plan execution order and their free names
 resolve to the source bundle's live cells. -/
 theorem planned_linked_pair {ss : List Stmt} {bundle : EsmSplit.Bundle} {spec : EsmSplit.Spec}
     (valid : EsmSplit.Valid bundle spec (EsmSplit.mkPlan bundle spec))
-    (footprints : FootprintsOfSyntax ss bundle) (w : World)
-    (before : CheckedLink (Program.single ss) w) :
-    ∃ after : CheckedLink (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) w,
+    (footprints : FootprintsOfSyntax ss bundle) (w : World) (display : Display)
+    (before : CheckedLink (Program.single ss) w display) :
+    ∃ after : CheckedLink (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) w display,
       before.ready = after.ready ∧
         ∃ frames sourceLinked candidateLinked,
           FramesOf ((List.range ss.length).zip ss) frames ∧
@@ -255,9 +255,9 @@ addresses in both links. No execution-order premise is needed. -/
 theorem planned_function {ss : List Stmt} {bundle : EsmSplit.Bundle} {spec : EsmSplit.Spec}
     (valid : EsmSplit.Valid bundle spec (EsmSplit.mkPlan bundle spec))
     (footprints : FootprintsOfSyntax ss bundle) (w : World)
-    (before : CheckedLink (Program.single ss) w) {unitId : Nat} {f : Func}
+    (before : CheckedLink (Program.single ss) w display) {unitId : Nat} {f : Func}
     (sourceUnit : (unitId, .funDecl f) ∈ (List.range ss.length).zip ss) :
-    ∃ after : CheckedLink (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) w,
+    ∃ after : CheckedLink (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) w display,
       before.ready = after.ready ∧
         ∃ sourceEnv candidateEnv cell,
           (unitId, .funDecl f, sourceEnv) ∈ unitsOf before.linked ∧
@@ -270,7 +270,7 @@ theorem planned_function {ss : List Stmt} {bundle : EsmSplit.Bundle} {spec : Esm
   obtain
     ⟨after, readyEq, frames, sourceLinked, candidateLinked, hFrames, sourceScope, candidateScope,
       sourceLinkedEq, candidateLinkedEq, candidateKeys, candidateAgreement⟩ :=
-    planned_linked_pair valid footprints w before
+    planned_linked_pair valid footprints w display before
   have sourceListEq : sourceLinked = [(bundleModule ss, bundleEnv ss frames)] := by
     have expected :
       source.scopes frames source.loaded = .ok [(bundleModule ss, bundleEnv ss frames)] := by
@@ -365,7 +365,7 @@ function cell and captured live address are derived from the plan's frames. -/
 theorem planned_independent_primitive_closure_crossing {ss : List Stmt} {bundle : EsmSplit.Bundle}
     {spec : EsmSplit.Spec} (valid : EsmSplit.Valid bundle spec (EsmSplit.mkPlan bundle spec))
     (footprints : FootprintsOfSyntax ss bundle)
-    (sourceLink : CheckedLink (Program.single ss) World.probe) (preOrder suffix : List Nat)
+    (sourceLink : CheckedLink (Program.single ss) World.probe []) (preOrder suffix : List Nat)
     (captureId literalId functionId : Nat) (captureName literalName : Name)
     (captureValue literalValue : Expr) (f : Func) (_captureEarlier : captureId ∈ preOrder)
     (capture : ss[captureId]? = some (.decl .const captureName captureValue))
@@ -376,27 +376,27 @@ theorem planned_independent_primitive_closure_crossing {ss : List Stmt} {bundle 
     (sourceOrder : List.range ss.length = preOrder ++ [literalId, functionId] ++ suffix)
     (plannedOrder :
       (EsmSplit.mkPlan bundle spec).execOrder = preOrder ++ [functionId, literalId] ++ suffix) :
-    ∀ w fuel,
-      runProgram w fuel (Program.single ss) =
-          runProgram w fuel (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) ∧
-        ∃ after : CheckedLink (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) w,
-          (sourceLink.forWorld w).ready = after.ready ∧
+    ∀ w display fuel,
+      runProgram w display fuel (Program.single ss) =
+          runProgram w display fuel (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) ∧
+        ∃ after : CheckedLink (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) w display,
+          (sourceLink.forWorld w display).ready = after.ready ∧
             ∃ sourceEnv candidateEnv functionCell capturedCell,
-              (functionId, .funDecl f, sourceEnv) ∈ unitsOf (sourceLink.forWorld w).linked ∧
+              (functionId, .funDecl f, sourceEnv) ∈ unitsOf (sourceLink.forWorld w display).linked ∧
                 (functionId, .funDecl f, candidateEnv) ∈ unitsOf after.linked ∧
                 sourceEnv.vars.lookup f.name = some functionCell ∧
                 candidateEnv.vars.lookup f.name = some functionCell ∧
-                (sourceLink.forWorld w).ready.cellAt functionCell =
+                (sourceLink.forWorld w display).ready.cellAt functionCell =
                   after.ready.cellAt functionCell ∧
                 sourceEnv.capture f.free = candidateEnv.capture f.free ∧
                 (sourceEnv.capture f.free).vars.lookup captureName = some capturedCell ∧
                 (candidateEnv.capture f.free).vars.lookup captureName = some capturedCell := by
-  intro w fuel
-  let before := sourceLink.forWorld w
+  intro w display fuel
+  let before := sourceLink.forWorld w display
   obtain
     ⟨after, readyEq, frames, sourceLinked, candidateLinked, hFrames, sourceScope, candidateScope,
       sourceLinkedEq, candidateLinkedEq, candidateKeys, candidateAgreement⟩ :=
-    planned_linked_pair valid footprints w before
+    planned_linked_pair valid footprints w display before
   have sourceListEq : sourceLinked = [(bundleModule ss, bundleEnv ss frames)] := by
     have expected :
       (Program.single ss).scopes frames (Program.single ss).loaded =
@@ -465,8 +465,8 @@ theorem planned_independent_primitive_closure_crossing {ss : List Stmt} {bundle 
       (bundleOrderUnits ss frames preOrder) [literalUnit] (bundleOrderUnits ss frames suffix)
       before.ready
   have executions :
-    runProgram w fuel (Program.single ss) =
-      runProgram w fuel (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) := by
+    runProgram w display fuel (Program.single ss) =
+      runProgram w display fuel (splitProgram ss bundle (EsmSplit.mkPlan bundle spec)) := by
     rw [run_after_link fuel before, run_after_link fuel after, ← readyEq]
     rw [runUnits_same fuel sourceSame, runUnits_same fuel candidateSame]
     rw [sourceSchedule, plannedSchedule]

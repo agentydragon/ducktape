@@ -22,8 +22,8 @@ attribute [cbv_eval] PropertyKey.str_beq
 def EquivalentFor (premises : HostPremises) (source candidate : Program) : Prop :=
   if premises = {} then Equivalent source candidate
   else
-    ∀ w,
-      premises.Satisfied w → ∃ t : State w, Ends w source (.ok () t) ∧ Ends w candidate (.ok () t)
+    ∀ w display,
+      premises.Satisfied w → ∃ t : State w, Ends w display source (.ok () t) ∧ Ends w display candidate (.ok () t)
 
 /-- The linked claim gives the structural checker's statement over the worlds that satisfy
 the same host premises. Empty premises hold in every world. -/
@@ -40,9 +40,9 @@ theorem EquivalentFor.normalEquivalent {premises : HostPremises} {source candida
 theorem of_host_evaluation {premises : HostPremises} {source candidate : Program} (fuel : Nat)
     (checks :
       ∀ w,
-        normal (runProgram (premises.specialize w) fuel source) = true ∧
-          runProgram (premises.specialize w) fuel source =
-            runProgram (premises.specialize w) fuel candidate) :
+        normal (runProgram (premises.specialize w) display fuel source) = true ∧
+          runProgram (premises.specialize w) display fuel source =
+            runProgram (premises.specialize w) display fuel candidate) :
     EquivalentFor premises source candidate := by
   by_cases empty : premises = {}
   · subst premises
@@ -52,7 +52,7 @@ theorem of_host_evaluation {premises : HostPremises} {source candidate : Program
   have e := premises.specialize_eq w hw
   obtain ⟨hc, he⟩ := checks w
   rw [e] at hc he
-  cases hs : runProgram w fuel source with
+  cases hs : runProgram w display fuel source with
   | ok _ t => exact ⟨t, ⟨fuel, hs, by simp⟩, ⟨fuel, he.symm.trans hs, by simp⟩⟩
   | _ => simp [hs, normal] at hc
 

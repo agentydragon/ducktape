@@ -29,7 +29,7 @@ private def checkFieldCapture : Except String Unit := do
 private def observe (checked : DeferredClassCreation.Checked source files plan 0 32) :
     Except String Unit := do
   let anchor : Addr := ⟨1, 0⟩
-  let .ok () state := runProgram World.probe 32 checked.after | throw "class creation refused"
+  let .ok () state := runProgram World.probe [] 32 checked.after | throw "class creation refused"
   let some (.obj cls) := (state.cellAt anchor).bind (·.value) | throw "missing class binding"
   let some (.closure _ closed fields) := (state.objAt cls).bind (·.code) |
     throw "the result is not a class constructor"

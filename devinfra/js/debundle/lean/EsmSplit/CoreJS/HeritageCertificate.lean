@@ -361,8 +361,8 @@ private theorem heritageMovesWithin_run {ss : List Stmt} {B : EsmSplit.Bundle} {
 theorem heritageMoves_run {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
     {P : EsmSplit.Plan} (valid : EsmSplit.Valid B S P) (fp : FootprintsOfSyntax ss B)
     (ok : heritageMovesOk ss B P.execOrder = true) (n : Nat) (s : State W) :
-    runProgram W n (Program.single ss) = .ok () s ↔
-      runProgram W n (splitProgram ss B P) = .ok () s := by
+    runProgram W display n (Program.single ss) = .ok () s ↔
+      runProgram W display n (splitProgram ss B P) = .ok () s := by
   apply moves_preserve_run_of_order valid fp n _ s
   intro frames t t1 t2 linked _ t'
   exact (heritageMovesWithin_run fp valid.1 (declareTops_names _ linked)
@@ -372,7 +372,7 @@ theorem heritageMoves_run {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.S
 theorem moves_preserve_of_heritageMovesOk {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
     {P : EsmSplit.Plan} (valid : EsmSplit.Valid B S P) (fp : FootprintsOfSyntax ss B)
     (ok : heritageMovesOk ss B P.execOrder = true) (s : State W) :
-    Ends W (Program.single ss) (.ok () s) ↔ Ends W (splitProgram ss B P) (.ok () s) :=
+    Ends W display (Program.single ss) (.ok () s) ↔ Ends W display (splitProgram ss B P) (.ok () s) :=
   ⟨fun ⟨n, h, hr⟩ => ⟨n, (heritageMoves_run valid fp ok n s).1 h, hr⟩, fun ⟨n, h, hr⟩ =>
     ⟨n, (heritageMoves_run valid fp ok n s).2 h, hr⟩⟩
 

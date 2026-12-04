@@ -51,7 +51,7 @@ def main : IO Unit := do
   let some [("result", resultCell)] := some before | throw (IO.userError "expected one result cell")
   for program in [source, output] do
     let .ok () state :=
-      runProgram World.probe 16 program | throw (IO.userError "expected a normal run")
+      runProgram World.probe [] 16 program | throw (IO.userError "expected a normal run")
     let .ok (.num value) _ :=
       readCell resultCell state | throw (IO.userError "expected a numeric result")
     unless value == 1 do

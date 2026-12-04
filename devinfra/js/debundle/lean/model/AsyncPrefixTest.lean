@@ -43,7 +43,7 @@ private def observations : M World.probe Json := do
         ("ordinaryProperties", toJson (← getObj first).props.length)]
 
 def main : IO Unit := do
-  let state := initialState World.probe 1
+  let state := initialState World.probe 1 []
   let state := { state with region := 1 }
   let .ok observed _ := observations state | throw (IO.userError "ordinary completion failed")
   let .fuel :=

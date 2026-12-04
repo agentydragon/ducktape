@@ -542,19 +542,19 @@ facts. The probe only supplies domains of cells allocated by linking.
 Projection preserves every bounded result, including abrupt completion. -/
 def prepareExact (recordPivots : Std.HashSet Nat) (ready : State World.probe)
     (units : List LinkedUnit) (limit := defaultFactLimit) :
-    (result : List LinkedUnit) × PLift (∀ w n,
-      runUnits n units (LinkedBehavior.linkState w ready) =
-        runUnits n result (LinkedBehavior.linkState w ready)) :=
+    (result : List LinkedUnit) × PLift (∀ w display n,
+      runUnits n units (LinkedBehavior.linkState w display ready) =
+        runUnits n result (LinkedBehavior.linkState w display ready)) :=
   let p : Facts := ⟨fun c => (ready.cellAt c).isSome, []⟩
   let ⟨result, ⟨proof⟩⟩ := normalize limit recordPivots p units
-  ⟨result, ⟨fun w n => proof n _ ⟨fun _ h => h, by simp [p]⟩⟩⟩
+  ⟨result, ⟨fun w display n => proof n _ ⟨fun _ h => h, by simp [p]⟩⟩⟩
 
 def prepare (recordPivots : Std.HashSet Nat) (ready : State World.probe)
     (units : List LinkedUnit) :
-    (result : List LinkedUnit) × PLift (∀ w n (final : State w),
-      runUnits n units (LinkedBehavior.linkState w ready) = .ok () final ↔
-        runUnits n result (LinkedBehavior.linkState w ready) = .ok () final) :=
+    (result : List LinkedUnit) × PLift (∀ w display n (final : State w),
+      runUnits n units (LinkedBehavior.linkState w display ready) = .ok () final ↔
+        runUnits n result (LinkedBehavior.linkState w display ready) = .ok () final) :=
   let ⟨result, ⟨proof⟩⟩ := prepareExact recordPivots ready units
-  ⟨result, ⟨fun w n _ => by rw [proof w n]⟩⟩
+  ⟨result, ⟨fun w display n _ => by rw [proof w display n]⟩⟩
 
 end CoreJS.PrefixProjection

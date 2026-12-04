@@ -209,7 +209,7 @@ def lookalikeObject : Obj :=
   { proto := some errorProto, props := [] }
 
 def identityState (w : World) : State w :=
-  { initialState w 1 with
+  { initialState w 1 [] with
     heap := #[builtins, #[shadowObject, lookalikeObject]],
     cells :=
       #[#[{ value := some (.obj errorConstructor), mutable := false },
@@ -238,7 +238,7 @@ theorem aliasShadowAndLookalike :
   simp [shadowConstructor, errorConstructor, realmSlotAddr] at regions
 
 def ordinaryBase (w : World) : State w :=
-  { initialState w 1 with region := 1 }
+  { initialState w 1 [] with region := 1 }
 
 /-- An ordinary allocation can have `Error.prototype` without invoking the
 intrinsic constructor. Prototype shape therefore cannot prove V1 provenance. -/

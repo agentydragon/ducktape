@@ -1324,14 +1324,14 @@ theorem moves_preserve_run_of_order {W : World} {ss : List Stmt} {B : EsmSplit.B
             runUnits n ((List.range ss.length).map (bundleUnit ss frames)) t2 = .ok () s' ↔
               runUnits n (P.execOrder.map (bundleUnit ss frames)) t2 = .ok () s')
     (s : State W) :
-    runProgram W n (Program.single ss) = .ok () s ↔
-      runProgram W n (splitProgram ss B P) = .ok () s := by
+    runProgram W display n (Program.single ss) = .ok () s ↔
+      runProgram W display n (splitProgram ss B P) = .ok () s := by
   have hperm := valid_perm hvalid hfp.1
   obtain ⟨hregions, htops⟩ := split_holds_statements (B := B) hperm
   have hlt : ∀ i ∈ P.execOrder, i < ss.length := fun i hi => List.mem_range.1 (hperm.mem_iff.1 hi)
   unfold runProgram
   rw [← hregions]
-  generalize initialState W (Program.single ss).regions = s0
+  generalize initialState W (Program.single ss).regions display = s0
   rw [link_bind, link_bind, ← htops]
   refine bind_ok_congr (fun _ t _ => bind_ok_congr (fun frames t1 hframes => ?_)) () s
   have hF : FramesOf ((List.range ss.length).zip ss) frames :=
@@ -1412,8 +1412,8 @@ theorem moves_preserve_run_of_sound {W : World} {ss : List Stmt} {B : EsmSplit.B
     {S : EsmSplit.Spec} {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P)
     (hfp : FootprintsOfSyntax ss B) {allows : Nat → Nat → Bool} (hsound : MovesSound W ss allows)
     (hmove : P.execOrder.Pairwise fun a b => a < b ∨ allows a b = true) (n : Nat) (s : State W) :
-    runProgram W n (Program.single ss) = .ok () s ↔
-      runProgram W n (splitProgram ss B P) = .ok () s :=
+    runProgram W display n (Program.single ss) = .ok () s ↔
+      runProgram W display n (splitProgram ss B P) = .ok () s :=
   moves_preserve_run_of_order hvalid hfp n
     (fun frames t t1 t2 hframes _ s' =>
       (reorder_units_of_commute n (bundleUnit ss frames) allows (hsound frames t t1 hframes n)
@@ -1425,8 +1425,8 @@ theorem moves_preserve_run {W : World} {ss : List Stmt} {B : EsmSplit.Bundle} {S
     {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
     (hmove : P.execOrder.Pairwise fun a b => a < b ∨ MayMove ss a b = true) (n : Nat)
     (s : State W) :
-    runProgram W n (Program.single ss) = .ok () s ↔
-      runProgram W n (splitProgram ss B P) = .ok () s :=
+    runProgram W display n (Program.single ss) = .ok () s ↔
+      runProgram W display n (splitProgram ss B P) = .ok () s :=
   moves_preserve_run_of_sound hvalid hfp (mayMove_sound hfp hvalid.1) hmove n s
 
 /-- Any sound move relation can justify whole-program equivalence for successful executions. -/
@@ -1434,7 +1434,7 @@ theorem moves_preserve_of_sound {W : World} {ss : List Stmt} {B : EsmSplit.Bundl
     {S : EsmSplit.Spec} {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P)
     (hfp : FootprintsOfSyntax ss B) {allows : Nat → Nat → Bool} (hsound : MovesSound W ss allows)
     (hmove : P.execOrder.Pairwise fun a b => a < b ∨ allows a b = true) (s : State W) :
-    Ends W (Program.single ss) (.ok () s) ↔ Ends W (splitProgram ss B P) (.ok () s) :=
+    Ends W display (Program.single ss) (.ok () s) ↔ Ends W display (splitProgram ss B P) (.ok () s) :=
   ⟨fun ⟨n, h, hr⟩ => ⟨n, (moves_preserve_run_of_sound hvalid hfp hsound hmove n s).1 h, hr⟩,
     fun ⟨n, h, hr⟩ => ⟨n, (moves_preserve_run_of_sound hvalid hfp hsound hmove n s).2 h, hr⟩⟩
 
@@ -1442,7 +1442,7 @@ theorem moves_preserve_of_sound {W : World} {ss : List Stmt} {B : EsmSplit.Bundl
 theorem moves_preserve {W : World} {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
     {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
     (hmove : P.execOrder.Pairwise fun a b => a < b ∨ MayMove ss a b = true) (s : State W) :
-    Ends W (Program.single ss) (.ok () s) ↔ Ends W (splitProgram ss B P) (.ok () s) :=
+    Ends W display (Program.single ss) (.ok () s) ↔ Ends W display (splitProgram ss B P) (.ok () s) :=
   ⟨fun ⟨n, h, hr⟩ => ⟨n, (moves_preserve_run hvalid hfp hmove n s).1 h, hr⟩, fun ⟨n, h, hr⟩ =>
     ⟨n, (moves_preserve_run hvalid hfp hmove n s).2 h, hr⟩⟩
 
@@ -1450,7 +1450,7 @@ theorem moves_preserve {W : World} {ss : List Stmt} {B : EsmSplit.Bundle} {S : E
 theorem moves_preserve_of_movesOk {W : World} {ss : List Stmt} {B : EsmSplit.Bundle}
     {S : EsmSplit.Spec} {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P)
     (hfp : FootprintsOfSyntax ss B) (hmove : movesOk ss.toArray P.execOrder = true) (s : State W) :
-    Ends W (Program.single ss) (.ok () s) ↔ Ends W (splitProgram ss B P) (.ok () s) :=
+    Ends W display (Program.single ss) (.ok () s) ↔ Ends W display (splitProgram ss B P) (.ok () s) :=
   moves_preserve hvalid hfp ((movesOk_iff ss _).1 hmove) s
 
 end CoreJS

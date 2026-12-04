@@ -310,12 +310,12 @@ theorem reorder_exact {W : World} (fuel : Nat) {before after : List LinkedUnit}
 plan. The witnesses describe the real links, common initial state, and scope
 agreement; no execution result or equivalence is assumed. -/
 theorem preserve_plan {W : World} {source : Program} {ss : List Stmt} {bundle : EsmSplit.Bundle}
-    {plan : EsmSplit.Plan} (fuel : Nat) (before : LinkedBehavior.CheckedLink source W)
-    (after : LinkedBehavior.CheckedLink (splitProgram ss bundle plan) W)
+    {plan : EsmSplit.Plan} (fuel : Nat) (before : LinkedBehavior.CheckedLink source W display)
+    (after : LinkedBehavior.CheckedLink (splitProgram ss bundle plan) W display)
     (initial : before.ready = after.ready) (middle : List LinkedUnit)
     (moves : SafeReorder (unitsOf before.linked) middle)
     (scopes : SameUnits middle (unitsOf after.linked)) :
-    runProgram W fuel source = runProgram W fuel (splitProgram ss bundle plan) := by
+    runProgram W display fuel source = runProgram W display fuel (splitProgram ss bundle plan) := by
   rw [LinkedBehavior.run_after_link fuel before, LinkedBehavior.run_after_link fuel after, ←
     initial]
   exact
@@ -364,8 +364,8 @@ initialization state, and the free-name scopes (including the function capture)
 have been established. The caller still has to establish those link facts for
 its source and plan; this does not compare their candidate executions. -/
 theorem resolvedPlan {W : World} {original : Program} {ss : List Stmt} {bundle : EsmSplit.Bundle}
-    {plan : EsmSplit.Plan} (fuel : Nat) (before : LinkedBehavior.CheckedLink original W)
-    (after : LinkedBehavior.CheckedLink (splitProgram ss bundle plan) W)
+    {plan : EsmSplit.Plan} (fuel : Nat) (before : LinkedBehavior.CheckedLink original W display)
+    (after : LinkedBehavior.CheckedLink (splitProgram ss bundle plan) W display)
     (initial : before.ready = after.ready) (env : Env) (fn : Func) (c0 c1 : Addr)
     (h0 : env.vars.lookup "ignoredBefore" = some c0) (h1 : env.vars.lookup "runtimeFirst" = some c1)
     (distinct : c0 ≠ c1) (tail : List LinkedUnit)
@@ -374,7 +374,7 @@ theorem resolvedPlan {W : World} {original : Program} {ss : List Stmt} {bundle :
     (scopes :
       SameUnits ((1, first, env) :: (2, .funDecl fn, env) :: (0, ignored, env) :: tail)
         (unitsOf after.linked)) :
-    runProgram W fuel original = runProgram W fuel (splitProgram ss bundle plan) := by
+    runProgram W display fuel original = runProgram W display fuel (splitProgram ss bundle plan) := by
   apply preserve_plan fuel before after initial _ ?_ scopes
   rw [sourceUnits]
   exact resolvedMoves env fn c0 c1 h0 h1 distinct tail
@@ -420,9 +420,9 @@ private def leftEnv : Env :=
 private def entryEnv : Env :=
   ⟨[("result", ⟨3, 0⟩), ("a", ⟨1, 0⟩)], .undef, none⟩
 
-private def ready (w : World) : State w :=
+private def ready (w : World) (display : Display) : State w :=
   let frame : Array Binding := #[⟨none, false⟩]
-  { initialState w 3 with cells := #[#[], frame, frame, frame] }
+  { initialState w 3 display with cells := #[#[], frame, frame, frame] }
 
 private def sourceLinked (a b : Literal) : List (Module × Env) :=
   [(⟨"entry.mjs", [], [(0, decl "a" a), (1, decl "b" b), (2, .decl .const "result" (.var "a"))],
@@ -436,11 +436,11 @@ private def outputLinked (a b : Literal) : List (Module × Env) :=
         [(2, .decl .const "result" (.var "a"))], [("result", "result")]⟩,
       entryEnv)]
 
-private def sourceLink (w : World) (a b : Literal) : LinkedBehavior.CheckedLink (source a b) w :=
-  ⟨sourceLinked a b, ready w, by cbv⟩
+private def sourceLink (w : World) (display : Display) (a b : Literal) : LinkedBehavior.CheckedLink (source a b) w display :=
+  ⟨sourceLinked a b, ready w display, by cbv⟩
 
-private def outputLink (w : World) (a b : Literal) : LinkedBehavior.CheckedLink (output a b) w :=
-  ⟨outputLinked a b, ready w, by cbv⟩
+private def outputLink (w : World) (display : Display) (a b : Literal) : LinkedBehavior.CheckedLink (output a b) w display :=
+  ⟨outputLinked a b, ready w display, by cbv⟩
 
 private theorem leftAgree (a : Literal) : Agree (decl "a" a).free sourceEnv leftEnv := by
   refine ⟨rfl, rfl, ?_⟩
@@ -467,10 +467,10 @@ theorem authoredPlacement (a b : Literal) :
   rfl
 
 /-- The constructed plan preserves the complete bounded outcome for every world. -/
-theorem authoredAllOutcomes (a b : Literal) (w : World) (fuel : Nat) :
-    runProgram w fuel (source a b) = runProgram w fuel (output a b) := by
+theorem authoredAllOutcomes (a b : Literal) (w : World) (display : Display) (fuel : Nat) :
+    runProgram w display fuel (source a b) = runProgram w display fuel (output a b) := by
   have schedule :
-    SafeReorder (unitsOf (sourceLink w a b).linked)
+    SafeReorder (unitsOf (sourceLink w display a b).linked)
       [(1, decl "b" b, sourceEnv), (0, decl "a" a, sourceEnv),
         (2, .decl .const "result" (.var "a"), sourceEnv)] := by
     exact
@@ -480,21 +480,21 @@ theorem authoredAllOutcomes (a b : Literal) (w : World) (fuel : Nat) :
     SameUnits
       [(1, decl "b" b, sourceEnv), (0, decl "a" a, sourceEnv),
         (2, .decl .const "result" (.var "a"), sourceEnv)]
-      (unitsOf (outputLink w a b).linked) := by
+      (unitsOf (outputLink w display a b).linked) := by
     exact
       .cons ⟨rfl, rfl, rightAgree b⟩
         (.cons ⟨rfl, rfl, leftAgree a⟩ (.cons ⟨rfl, rfl, entryAgree⟩ .nil))
-  exact preserve_plan fuel (sourceLink w a b) (outputLink w a b) rfl _ schedule scopes
+  exact preserve_plan fuel (sourceLink w display a b) (outputLink w display a b) rfl _ schedule scopes
 
 /-- The public result resolves to the same live cell. -/
 theorem sameExports (a b : Literal) : LinkedBehavior.SameExports (source a b) (output a b) := by
   intro w
   refine ⟨[("result", ⟨3, 0⟩)], [("result", ⟨3, 0⟩)], ?_, ?_, List.Perm.refl _⟩
   · unfold LinkedBehavior.exports
-    rw [(sourceLink w a b).equation]
+    rw [(sourceLink w [] a b).equation]
     rfl
   · unfold LinkedBehavior.exports
-    rw [(outputLink w a b).equation]
+    rw [(outputLink w [] a b).equation]
     rfl
 
 private def thrownCells (r : Res World.probe Unit) : Option (Val × Option Val × Option Val) :=
@@ -509,13 +509,13 @@ theorem throw_after_swap :
           (runUnits 16
             [(0, decl "a" (.bool true), sourceEnv), (1, decl "b" (.bool false), sourceEnv),
               (2, .throw (.str "stop"), sourceEnv)]
-            (ready World.probe)) =
+            (ready World.probe display)) =
         some (.str "stop", some (.bool true), some (.bool false)) ∧
       thrownCells
           (runUnits 16
             [(1, decl "b" (.bool false), sourceEnv), (0, decl "a" (.bool true), sourceEnv),
               (2, .throw (.str "stop"), sourceEnv)]
-            (ready World.probe)) =
+            (ready World.probe display)) =
         some (.str "stop", some (.bool true), some (.bool false)) := by
   constructor <;> cbv
 
@@ -537,12 +537,12 @@ theorem read_before_initialization :
     ending
           (runUnits 16
             [(0, decl "a" (.bool true), sourceEnv), (1, .decl .const "b" (.var "a"), sourceEnv)]
-            (ready World.probe)) =
+            (ready World.probe display)) =
         "normal" ∧
       ending
           (runUnits 16
             [(1, .decl .const "b" (.var "a"), sourceEnv), (0, decl "a" (.bool true), sourceEnv)]
-            (ready World.probe)) =
+            (ready World.probe display)) =
         "cannot access 'a' before initialization" := by
   constructor <;> cbv
 

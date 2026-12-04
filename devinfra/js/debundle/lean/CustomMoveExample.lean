@@ -37,8 +37,8 @@ theorem extra_sound (W : World) : MovesSound W statements extra := by
 theorem swapped {W : World} {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmSplit.Plan}
     (valid : EsmSplit.Valid B S P) (fp : FootprintsOfSyntax statements B)
     (order : P.execOrder = [1, 0]) (fuel : Nat) (state : State W) :
-    runProgram W fuel (.single statements) = .ok () state ↔
-      runProgram W fuel (splitProgram statements B P) = .ok () state := by
+    runProgram W display fuel (.single statements) = .ok () state ↔
+      runProgram W display fuel (splitProgram statements B P) = .ok () state := by
   apply moves_preserve_run_of_sound valid fp (extra_sound W) _ fuel state
   rw [order]
   decide

@@ -25,15 +25,18 @@ theorem world_result {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
     (units : entry.stmts = prior ++ [row.ordinal])
     (unpublished : ∀ i ∈ prior, (B.stmt i).exports = []) (glue : entry.exports = [])
     (rowFootprint : row.FootprintMatches (B.stmt row.ordinal))
-    (sourceDefs : ∀ pair ∈ row.names, ∃ j, j < ss.length ∧ pair.2 ∈ (B.stmt j).defs) (w : World) :
+    (sourceDefs : ∀ pair ∈ row.names, ∃ j, j < ss.length ∧ pair.2 ∈ (B.stmt j).defs) (w : World) (display : Display) :
     ∃ table,
       LinkedBehavior.exports w (TerminalPlanLink.source name row.names ss) = some table ∧
         LinkedBehavior.exports w (splitProgram ss B (EsmSplit.mkPlan B S)) = some table ∧
         ∀ fuel,
-          runProgram w fuel (TerminalPlanLink.source name row.names ss) =
-            runProgram w fuel (splitProgram ss B (EsmSplit.mkPlan B S)) := by
-  obtain ⟨frames, before, after, _, names, sourceLinked, scopes, _, _, _, outcomes⟩ :=
-    TerminalPlanScope.const_planned_links consts valid footprints ordered name row.names w
+          runProgram w display fuel (TerminalPlanLink.source name row.names ss) =
+            runProgram w display fuel (splitProgram ss B (EsmSplit.mkPlan B S)) := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, outcomes⟩ :=
+    TerminalPlanScope.const_planned_links consts valid footprints ordered name row.names w display
+  -- Public cells come from linking, which never reads the presentation (`exports` links under `[]`).
+  obtain ⟨frames, before, after, _, names, sourceLinked, scopes, _, _, _, _⟩ :=
+    TerminalPlanScope.const_planned_links consts valid footprints ordered name row.names w []
   have declared := TerminalEntryCells.declared_rows_of_source valid footprints sourceDefs
   obtain ⟨table, sourceTable, candidateTable⟩ :=
     TerminalLinkedExports.linked_table valid footprints names found
@@ -65,19 +68,19 @@ theorem family {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
     (sourceDefs : ∀ pair ∈ row.names, ∃ j, j < ss.length ∧ pair.2 ∈ (B.stmt j).defs) :
     LinkedBehavior.SameExports (TerminalPlanLink.source name row.names ss)
         (splitProgram ss B (EsmSplit.mkPlan B S)) ∧
-      ∀ w fuel,
-        runProgram w fuel (TerminalPlanLink.source name row.names ss) =
-          runProgram w fuel (splitProgram ss B (EsmSplit.mkPlan B S)) := by
+      ∀ w display fuel,
+        runProgram w display fuel (TerminalPlanLink.source name row.names ss) =
+          runProgram w display fuel (splitProgram ss B (EsmSplit.mkPlan B S)) := by
   constructor
   · intro w
     obtain ⟨table, before, after, _⟩ :=
       world_result consts valid footprints ordered name row entry found units unpublished glue
-        rowFootprint sourceDefs w
+        rowFootprint sourceDefs w []
     exact ⟨table, table, before, after, List.Perm.refl _⟩
-  · intro w fuel
+  · intro w display fuel
     exact
       (world_result consts valid footprints ordered name row entry found units unpublished glue
-            rowFootprint sourceDefs w).choose_spec.2.2
+            rowFootprint sourceDefs w display).choose_spec.2.2
         fuel
 
 end CoreJS.TerminalPlanFamily

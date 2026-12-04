@@ -62,7 +62,7 @@ private def providerCells (linked : List (Module × Env)) :
 
 /-- The fixture's proof is about the decoded CoreJS graphs, for every world and fuel. -/
 def Proved (source candidate : Program) : Prop :=
-  (∀ w fuel, runProgram w fuel source = runProgram w fuel candidate) ∧ SameExports source candidate
+  (∀ w display fuel, runProgram w display fuel source = runProgram w display fuel candidate) ∧ SameExports source candidate
 
 /-- An external implementation must correspond to the *same* modeled
 initializer and callable on all states, bounds and arguments. This premise
@@ -99,7 +99,7 @@ theorem commonProviderBehavior {w : World} {init init' : Nat → M w Unit}
 /-- The modeled operations in the correspondence are the actual linked
 prefix and callable. A separate cell/capture check must identify `setter`. -/
 theorem sourceFreeLinkedBoundary {source candidate : Program} {w : World}
-    (boundary : SharedProvider source candidate w) (fuel : Nat)
+    (boundary : SharedProvider source candidate w display) (fuel : Nat)
     (suffix : SameUnits boundary.sourceTail boundary.candidateTail) (setter : Val)
     {initA initB : Nat → M w Unit} {callA callB : Nat → Val → List Val → M w Val}
     (a :
@@ -108,7 +108,7 @@ theorem sourceFreeLinkedBoundary {source candidate : Program} {w : World}
     (b :
       ProviderCorrespondence w (fun n => runUnits n boundary.candidatePre)
         (fun n receiver args => callFn n setter receiver args) initB callB) :
-    runProgram w fuel source = runProgram w fuel candidate ∧
+    runProgram w display fuel source = runProgram w display fuel candidate ∧
       (∀ n state, initA n state = initB n state) ∧
       (∀ n receiver args state, callA n receiver args state = callB n receiver args state) :=
   ⟨boundary.run_eq fuel suffix,
@@ -201,7 +201,7 @@ private theorem injectedUnits_eq {w : World} (fuel : Nat) (setter : Val)
 /-- Substituting each corresponding initializer and setter into the real
 linked importer schedules preserves the entire result, including throws. -/
 theorem sourceFreeContext {source candidate : Program} {w : World}
-    (boundary : SharedProvider source candidate w) (fuel : Nat)
+    (boundary : SharedProvider source candidate w display) (fuel : Nat)
     (suffix : SameUnits boundary.sourceTail boundary.candidateTail) (setter : Val)
     {initA initB : Nat → M w Unit} {callA callB : Nat → Val → List Val → M w Val}
     (a :
@@ -216,10 +216,10 @@ theorem sourceFreeContext {source candidate : Program} {w : World}
           boundary.after.ready ∧
       (initA fuel >>= fun _ => injectedUnits fuel setter callA boundary.sourceTail)
           boundary.before.ready =
-        runProgram w fuel source ∧
+        runProgram w display fuel source ∧
       (initB fuel >>= fun _ => injectedUnits fuel setter callB boundary.candidateTail)
           boundary.after.ready =
-        runProgram w fuel candidate := by
+        runProgram w display fuel candidate := by
   have initEqA : initA fuel = runUnits fuel boundary.sourcePre := by
     funext state; exact a.initialization fuel state
   have initEqB : initB fuel = runUnits fuel boundary.candidatePre := by
@@ -229,12 +229,12 @@ theorem sourceFreeContext {source candidate : Program} {w : World}
   have sourceEq :
     (runUnits fuel boundary.sourcePre >>= fun _ => runUnits fuel boundary.sourceTail)
         boundary.before.ready =
-      runProgram w fuel source := by
+      runProgram w display fuel source := by
     rw [run_after_link fuel boundary.before, boundary.sourceSchedule, runUnits_append]
   have candidateEq :
     (runUnits fuel boundary.candidatePre >>= fun _ => runUnits fuel boundary.candidateTail)
         boundary.after.ready =
-      runProgram w fuel candidate := by
+      runProgram w display fuel candidate := by
     rw [run_after_link fuel boundary.after, boundary.candidateSchedule, runUnits_append]
   exact
     ⟨sourceEq.trans ((boundary.run_eq fuel suffix).trans candidateEq.symm), sourceEq, candidateEq⟩
@@ -242,8 +242,8 @@ theorem sourceFreeContext {source candidate : Program} {w : World}
 /-- In addition to run equality, retain the actual checked boundary and its
 quantified external-provider obligation for every world. -/
 def ExternalProved (source candidate : Program) (setter : Val) : Prop :=
-  ∀ w,
-    ∃ boundary : SharedProvider source candidate w,
+  ∀ w display,
+    ∃ boundary : SharedProvider source candidate w display,
       ∀ (fuel : Nat) (initA initB : Nat → M w Unit) (callA callB : Nat → Val → List Val → M w Val),
         ProviderCorrespondence w (fun n => runUnits n boundary.sourcePre)
             (fun n receiver args => callFn n setter receiver args) initA callA →
@@ -255,14 +255,14 @@ def ExternalProved (source candidate : Program) (setter : Val) : Prop :=
                 boundary.after.ready ∧
             (initA fuel >>= fun _ => injectedUnits fuel setter callA boundary.sourceTail)
                 boundary.before.ready =
-              runProgram w fuel source ∧
+              runProgram w display fuel source ∧
             (initB fuel >>= fun _ => injectedUnits fuel setter callB boundary.candidateTail)
                 boundary.after.ready =
-              runProgram w fuel candidate
+              runProgram w display fuel candidate
 
 /-- Construct #20043's boundary from the actual links; every missing witness refuses. -/
-def certify {source candidate : Program} (before : CheckedLink source World.probe)
-    (after : CheckedLink candidate World.probe) (setter : Val := .undef) :
+def certify {source candidate : Program} (before : CheckedLink source World.probe [])
+    (after : CheckedLink candidate World.probe []) (setter : Val := .undef) :
     Except String (PLift (Proved source candidate ∧ ExternalProved source candidate setter)) := do
   let ⟨first, firstEnv, left, ⟨leftLink, leftProvider⟩⟩ ← provider before.linked
   let ⟨second, secondEnv, right, ⟨rightLink, rightProvider⟩⟩ ← provider after.linked
@@ -288,16 +288,16 @@ def certify {source candidate : Program} (before : CheckedLink source World.prob
   let some ⟨sameTail⟩ :=
     sameUnits? (unitsOf left) (unitsOf right) | throw "importer continuations differ"
   if entry : exportsMatchFrom before after = true then
-    let boundary (w : World) : SharedProvider source candidate w :=
-      { before := before.forWorld w
-        after := after.forWorld w
+    let boundary (w : World) (display : Display) : SharedProvider source candidate w display :=
+      { before := before.forWorld w display
+        after := after.forWorld w display
         name := "provider.mjs"
         cells := leftCells
         sourcePre := unitsOf [(first, firstEnv)]
         candidatePre := unitsOf [(second, secondEnv)]
         sourceTail := unitsOf left
         candidateTail := unitsOf right
-        ready := congrArg (linkState w) sameReady
+        ready := congrArg (linkState w display) sameReady
         providerPrefixSame := samePre
         sourceSchedule := by
           change unitsOf before.linked = _; rw [leftLink]; simp [unitsOf]
@@ -311,11 +311,12 @@ def certify {source candidate : Program} (before : CheckedLink source World.prob
           rw [sameCells]
           exact rightExports
         entryCells := entry }
-    return ⟨⟨⟨fun w fuel => (boundary w).run_eq fuel sameTail, SharedProvider.sameExports boundary⟩,
-          fun w =>
-          ⟨boundary w, by
+    return ⟨⟨⟨fun w display fuel => (boundary w display).run_eq fuel sameTail,
+          SharedProvider.sameExports fun w => boundary w []⟩,
+          fun w display =>
+          ⟨boundary w display, by
             intro fuel initA initB callA callB a b
-            exact sourceFreeContext (boundary w) fuel sameTail setter a b⟩⟩⟩
+            exact sourceFreeContext (boundary w display) fuel sameTail setter a b⟩⟩⟩
   else
     throw "entry live cells differ"
 
@@ -337,9 +338,9 @@ private def writingWorld : World where
 
 private def exercise (source candidate : Program) (live snapshot : Addr) : Except String Nat := do
   let .ok () before :=
-    runProgram writingWorld 64 source | throw "original did not complete in the scripted world"
+    runProgram writingWorld [] 64 source | throw "original did not complete in the scripted world"
   let .ok () after :=
-    runProgram writingWorld 64 candidate | throw "candidate did not complete in the scripted world"
+    runProgram writingWorld [] 64 candidate | throw "candidate did not complete in the scripted world"
   letI : DecidableEq writingWorld.σ := by
       change DecidableEq Nat; infer_instance
     unless (StateMatch.state before after).isSome do
@@ -393,23 +394,23 @@ private def sourceFreeThrowWorld : World where
   step := fun _ _ _ state => (.ret .undef, state)
   talk := fun _ state => (.throw (.prim (.str "provider stopped")), state + 1)
 
-private def injectedExecution {p : Program} (checked : CheckedLink p World.probe) (w : World)
+private def injectedExecution {p : Program} (checked : CheckedLink p World.probe []) (w : World)
     (setter : Val) : Except String (Res w Unit) := do
   let ⟨m, env, rest, _⟩ ← provider checked.linked
-  let ready := (checked.forWorld w).ready
+  let ready := (checked.forWorld w []).ready
   let init : Nat → M w Unit := fun fuel state => runUnits fuel (unitsOf [(m, env)]) state
   let call : Nat → Val → List Val → M w Val := fun fuel receiver args state =>
     callFn fuel setter receiver args state
   return (init 64 >>= fun _ => injectedUnits 64 setter call (unitsOf rest)) ready
 
 private def sourceFreeExercise {source candidate : Program}
-    (sourceLink : CheckedLink source World.probe)
-    (candidateLink : CheckedLink candidate World.probe) (setter : Val) (live snapshot : Addr) :
+    (sourceLink : CheckedLink source World.probe [])
+    (candidateLink : CheckedLink candidate World.probe []) (setter : Val) (live snapshot : Addr) :
     Except String Unit := do
   let .ok () before :=
-    runProgram sourceFreeWorld 64 source | throw "original source-free world did not complete"
+    runProgram sourceFreeWorld [] 64 source | throw "original source-free world did not complete"
   let .ok () after :=
-    runProgram sourceFreeWorld 64 candidate | throw "candidate source-free world did not complete"
+    runProgram sourceFreeWorld [] 64 candidate | throw "candidate source-free world did not complete"
   letI : DecidableEq sourceFreeWorld.σ := by
       change DecidableEq Nat; infer_instance
     unless (StateMatch.state before after).isSome do
@@ -432,9 +433,9 @@ private def sourceFreeExercise {source candidate : Program}
       (before.cellAt snapshot).bind (·.value) == some (.bool true) do
     throw "source-free provider write was not observed"
   let .throw (.str a) thrown :=
-    runProgram sourceFreeThrowWorld 64 source | throw "original provider throw was not propagated"
+    runProgram sourceFreeThrowWorld [] 64 source | throw "original provider throw was not propagated"
   let .throw (.str b) thrown' :=
-    runProgram sourceFreeThrowWorld 64
+    runProgram sourceFreeThrowWorld [] 64
       candidate | throw "candidate provider throw was not propagated"
   let injectedSourceThrow ← injectedExecution sourceLink sourceFreeThrowWorld setter
   let injectedCandidateThrow ← injectedExecution candidateLink sourceFreeThrowWorld setter

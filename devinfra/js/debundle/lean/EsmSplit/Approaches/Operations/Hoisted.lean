@@ -30,7 +30,7 @@ exchange against the actual linked prefix. -/
 private def checkExactMove {source candidate : Program} (pair : CheckedProbePair source candidate)
     (allowInitializerSwap : Bool) :
     Except ExactProjectedSwap.ExchangeRefusal (PLift (SameExports source candidate ∧
-      ∀ w fuel, runProgram w fuel source = runProgram w fuel candidate)) := do
+      ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel candidate)) := do
   let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready |
     throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
   let a := unitsOf pair.before.linked
@@ -42,17 +42,17 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
     else
       let some ⟨same⟩ := sameUnits? first second |
         throw ({ reason := "move changes executable source order or captures" } : ExactProjectedSwap.ExchangeRefusal)
-      pure ⟨fun w n => congrFun (runUnits_same n same) (linkState w pair.before.ready)⟩
+      pure ⟨fun w display n => congrFun (runUnits_same n same) (linkState w display pair.before.ready)⟩
   let .isTrue empty := (inferInstance : Decidable (a.isEmpty = b.isEmpty)) |
     throw ({ reason := "one linked schedule is empty" } : ExactProjectedSwap.ExchangeRefusal)
   let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) |
     throw ({ reason := "hoisted linker did not leave the root allocation region" } : ExactProjectedSwap.ExchangeRefusal)
   if exports : exportsMatchFrom pair.before pair.after = true then
     return ⟨pair.sameExports exports, by
-      intro w fuel
-      let before := pair.before.forWorld w
-      let after := pair.after.forWorld w
-      have readyFor : before.ready = after.ready := congrArg (linkState w) ready
+      intro w display fuel
+      let before := pair.before.forWorld w display
+      let after := pair.after.forWorld w display
+      have readyFor : before.ready = after.ready := congrArg (linkState w display) ready
       have rootFor : before.ready.region = 0 := root
       rw [run_after_link fuel before, run_after_link fuel after, ← readyFor]
       change runUnits fuel a before.ready = runUnits fuel b before.ready
@@ -61,7 +61,7 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
       | succ fuel =>
         rw [HoistedFunctionLink.runUnits_filter_inert fuel a before.ready rootFor,
           HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor]
-        exact runs w (fuel + 1)⟩
+        exact runs w display (fuel + 1)⟩
   else
     throw ({ reason := "entry exports do not resolve to the same live cells" } : ExactProjectedSwap.ExchangeRefusal)
 
