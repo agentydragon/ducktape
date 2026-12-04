@@ -160,7 +160,7 @@ func serveConfigured(
 		t.Fatal(err)
 	}
 	if lookup.reader != "" {
-		if err := service.ConfigureWorkloadResolution([]string{lookup.reader}, nil); err != nil {
+		if err := service.ConfigureWorkloadResolution(map[string][]string{lookup.reader: lookup.namespaces}); err != nil {
 			t.Fatal(err)
 		}
 	}

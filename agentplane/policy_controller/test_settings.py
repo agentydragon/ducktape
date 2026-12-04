@@ -31,16 +31,11 @@ def test_database_settings_render() -> None:
 def test_workload_reader_namespaces_are_sorted_and_scoped() -> None:
     settings = values(workload_issuer="test-issuer", workload_namespaces={"tools", "agents"})
     settings["grpc_tls"] = settings["grpc_tls"].model_copy(update={"client_ca_file": Path("/test/client-ca.crt")})
-    settings["workload_reader_services"] = {EGRESS_PROXY_URI}
-    settings["workload_reader_namespaces"] = {LLM_INGRESS_URI: {"tools", "agents"}}
+    settings["workload_reader_namespaces"] = {EGRESS_PROXY_URI: {"tools"}, LLM_INGRESS_URI: {"tools", "agents"}}
     dumped = Settings(**settings).model_dump(mode="json")
-    assert dumped["workload_reader_namespaces"] == {LLM_INGRESS_URI: ["agents", "tools"]}
+    assert dumped["workload_reader_namespaces"] == {EGRESS_PROXY_URI: ["tools"], LLM_INGRESS_URI: ["agents", "tools"]}
 
-    invalid_scopes: tuple[dict[str, set[str]], ...] = (
-        {EGRESS_PROXY_URI: {"agents"}},
-        {LLM_INGRESS_URI: {"outside"}},
-        {LLM_INGRESS_URI: set()},
-    )
+    invalid_scopes: tuple[dict[str, set[str]], ...] = ({LLM_INGRESS_URI: {"outside"}}, {LLM_INGRESS_URI: set()})
     for invalid_scope in invalid_scopes:
         with pytest.raises(ValidationError):
             Settings(**(settings | {"workload_reader_namespaces": invalid_scope}))
@@ -72,6 +67,8 @@ def test_unknown_key_and_retired_identity_store_are_rejected() -> None:
         Settings(**values(unknown="value"))
     with pytest.raises(ValidationError):
         Settings(**values(identity_store="database"))
+    with pytest.raises(ValidationError):
+        Settings(**values(workload_reader_services={EGRESS_PROXY_URI}))
 
 
 @pytest.mark.parametrize("connections", [0, 101])

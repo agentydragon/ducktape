@@ -38,7 +38,6 @@ type config struct {
 	WriterServices           []string                            `yaml:"writer_services"`
 	PolicyManagerServices    []string                            `yaml:"policy_manager_services"`
 	ClaimOwners              map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
-	WorkloadReaderServices   []string                            `yaml:"workload_reader_services"`
 	WorkloadReaderNamespaces map[string][]string                 `yaml:"workload_reader_namespaces"`
 	WorkloadWriterNamespaces policyrpc.WorkloadWriterNamespaces  `yaml:"workload_writer_namespaces"`
 	WorkloadIssuer           string                              `yaml:"workload_issuer"`
@@ -135,10 +134,10 @@ func (c config) validate() error {
 	if err := policyrpc.ValidateClaimOwners(c.ClaimOwners); err != nil {
 		return err
 	}
-	if err := policyrpc.ValidateWorkloadReaders(c.WorkloadReaderServices, c.WorkloadReaderNamespaces, c.WorkloadNamespaces); err != nil {
+	if err := policyrpc.ValidateWorkloadReaders(c.WorkloadReaderNamespaces, c.WorkloadNamespaces); err != nil {
 		return err
 	}
-	if (len(c.ReaderServices) > 0 || len(c.WriterServices) > 0 || len(c.PolicyManagerServices) > 0 || len(c.ClaimOwners) > 0 || len(c.WorkloadReaderServices) > 0 || len(c.WorkloadReaderNamespaces) > 0) && c.GRPCTLS.ClientCAFile == "" {
+	if (len(c.ReaderServices) > 0 || len(c.WriterServices) > 0 || len(c.PolicyManagerServices) > 0 || len(c.ClaimOwners) > 0 || len(c.WorkloadReaderNamespaces) > 0) && c.GRPCTLS.ClientCAFile == "" {
 		return errors.New("PolicyService service allowlists require grpc_tls.client_ca_file")
 	}
 	return nil

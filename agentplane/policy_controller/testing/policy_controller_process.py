@@ -147,7 +147,9 @@ async def policy_controller(
     client_uris: Set[ServiceSPIFFEID],
     database_url: str,
     writer_uris: frozenset[ServiceSPIFFEID] = frozenset({WRITER_URI}),
-    workload_reader_uris: frozenset[ServiceSPIFFEID] = frozenset(),
+    workload_issuer: str | None = None,
+    workload_namespaces: Set[str] = frozenset(),
+    workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
 ) -> AsyncIterator[PolicyController]:
     """The Policy Controller's mutual-TLS PolicyService, for the context's life.
 
@@ -161,10 +163,11 @@ async def policy_controller(
     ca = make_ca("policy controller test services")
     await asyncio.to_thread(directory.mkdir, parents=True)
     server_cert, server_key = issue_workload_leaf(ca, POLICY_CONTROLLER_URI, directory, dns_name="localhost")
+    scoped_readers = workload_reader_namespaces or {}
     client_files = await asyncio.to_thread(
         _issue_clients,
         ca,
-        client_uris | writer_uris | workload_reader_uris | {POLICY_MANAGER_URI},
+        client_uris | writer_uris | frozenset(scoped_readers) | {POLICY_MANAGER_URI},
         directory / "client",
     )
     ca_file, _ = write_ca(ca, directory, "ca")
@@ -185,7 +188,9 @@ async def policy_controller(
             ),
             reader_services=frozenset(client_uris | {POLICY_MANAGER_URI}),
             writer_services=writer_uris,
-            workload_reader_services=workload_reader_uris,
+            workload_issuer=workload_issuer,
+            workload_namespaces=workload_namespaces,
+            workload_reader_namespaces=scoped_readers,
             policy_manager_services=frozenset({POLICY_MANAGER_URI}),
             database_max_connections=4,
             binding_sweep_interval_seconds=60,

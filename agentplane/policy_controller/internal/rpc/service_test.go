@@ -1095,19 +1095,15 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 	_, _, kube := newTestService(t, nil, nil, objects...)
 	client := &workloadLookupCountingClient{WithWatch: kube}
 
-	for _, mode := range []string{"flat-egress", "scoped-egress"} {
+	for _, mode := range []string{"explicit-scopes"} {
 		t.Run(mode, func(t *testing.T) {
 			server, err := New("policies", namespaces, client, nil, nil, nil, nil, kube.policies)
 			if err != nil {
 				t.Fatal(err)
 			}
 			scopes := map[string][]string{peertls.LLMIngressURI: {"policies"}, peertls.ActionsURI: {"standing-workloads"}}
-			legacy := []string{peertls.EgressProxyURI}
-			if mode == "scoped-egress" {
-				legacy = nil
-				scopes[peertls.EgressProxyURI] = namespaces
-			}
-			if err := server.ConfigureWorkloadResolution(legacy, scopes); err != nil {
+			scopes[peertls.EgressProxyURI] = namespaces
+			if err := server.ConfigureWorkloadResolution(scopes); err != nil {
 				t.Fatal(err)
 			}
 			methods, err := server.Methods()
@@ -1136,7 +1132,9 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 				}
 			}
 			resolve(peertls.LLMIngressURI, uri, codes.OK, true)
+			resolve(peertls.LLMIngressURI, records[1].Status.URI, codes.PermissionDenied, false)
 			resolve(peertls.ActionsURI, uri, codes.PermissionDenied, false)
+			resolve(peertls.ActionsURI, records[1].Status.URI, codes.OK, true)
 			resolve(peertls.AppURI, uri, codes.PermissionDenied, false)
 			resolve(uri, uri, codes.Unauthenticated, false)
 			resolve(peertls.LLMIngressURI, missingIdentity.Status.URI, codes.NotFound, true)
@@ -1165,7 +1163,7 @@ func TestWorkloadAPIAuthoritySwitchDoesNotFallBackToNativeRecords(t *testing.T) 
 	}
 	server, _, kube := newTestService(t, nil, []string{peertls.CrossplaneProviderAgentplaneURI}, subject, record)
 	server.EnableWorkloadAuthoritySelection()
-	if err := server.ConfigureWorkloadResolution([]string{peertls.EgressProxyURI}, nil); err != nil {
+	if err := server.ConfigureWorkloadResolution(map[string][]string{peertls.EgressProxyURI: {"fake-workloads"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := server.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Standing: []string{record.Namespace}}); err != nil {

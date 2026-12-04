@@ -99,7 +99,6 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert inference_settings["resolve_workloads_via_policy_service"] is True
     assert inference_settings["policy_service"]["tls"]["client_uri"] == LLM_INGRESS_URI
     assert inference_settings["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
-    assert not settings.workload_reader_services
     assert settings.workload_reader_namespaces == {
         EGRESS_PROXY_URI: {STAGING_NAMESPACE, "haku-sandbox", "haku-ci"},
         LLM_INGRESS_URI: {STAGING_NAMESPACE},
