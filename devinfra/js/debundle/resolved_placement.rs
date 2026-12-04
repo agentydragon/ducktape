@@ -16,6 +16,9 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use transform_inputs::SpecSourceArgs;
 
+mod spec_gaps;
+use spec_gaps::{SpecGaps, chunk_spec_gaps};
+
 #[derive(Serialize)]
 struct ResolvedPlacement {
     chunk_id: String,
@@ -158,6 +161,11 @@ struct PlacementOutputs {
     /// Destination JSON file.
     #[arg(long)]
     out: PathBuf,
+    /// Also write a spec-gap report for the selected view: owners reading a
+    /// top-level binding that stays in the chunk or belongs to an owner later
+    /// in `import_order`, and unclaimed units between units of one owner.
+    #[arg(long)]
+    spec_gaps_out: Option<PathBuf>,
 }
 
 impl PlacementOutputs {
@@ -180,7 +188,17 @@ impl PlacementOutputs {
             canonical_out != Some(self.out.as_path()),
             "canonical and selected outputs must be distinct"
         );
-        let (selected, canonical) = resolve_placements_inner(
+        ensure!(
+            self.spec_gaps_out
+                .as_deref()
+                .is_none_or(|path| { path != self.out.as_path() && Some(path) != canonical_out }),
+            "the spec-gap report must have its own output path"
+        );
+        let Resolution {
+            selected,
+            canonical,
+            gaps,
+        } = resolve_placements_inner(
             source,
             chunks,
             subset,
@@ -189,9 +207,14 @@ impl PlacementOutputs {
             elimination,
             warnings,
         )?;
-        // Proposal inputs may live anywhere. Never truncate an authored file via
-        // an output path (including symlinks or hard links) in these modes.
-        let fresh = canonical_out.is_some() || !fragments.is_empty();
+        if let Some(path) = &self.spec_gaps_out {
+            write_json(
+                path,
+                &SpecGaps::new(gaps),
+                fresh_output(canonical_out, fragments),
+            )?;
+        }
+        let fresh = fresh_output(canonical_out, fragments);
         let write = |path: &Path, placements: &[ResolvedPlacement]| match shape {
             PlacementShape::Single => write_json(path, &placements[0], fresh),
             PlacementShape::Batch => write_json(path, &ResolvedPlacements { placements }, fresh),
@@ -206,6 +229,18 @@ impl PlacementOutputs {
     }
 }
 
+/// Proposal inputs may live anywhere. Never truncate an authored file via an
+/// output path (including symlinks or hard links) in these modes.
+fn fresh_output(canonical_out: Option<&Path>, fragments: &[(&str, &ProposalFragment)]) -> bool {
+    canonical_out.is_some() || !fragments.is_empty()
+}
+
+struct Resolution {
+    selected: Vec<ResolvedPlacement>,
+    canonical: Option<Vec<ResolvedPlacement>>,
+    gaps: Vec<spec_gaps::ChunkSpecGaps>,
+}
+
 fn resolve_placements_inner(
     source: &SpecSourceArgs,
     chunks: &[String],
@@ -214,7 +249,7 @@ fn resolve_placements_inner(
     include_canonical: bool,
     elimination: Elimination,
     warnings: &mut Vec<SelectorOutcome>,
-) -> Result<(Vec<ResolvedPlacement>, Option<Vec<ResolvedPlacement>>)> {
+) -> Result<Resolution> {
     ensure!(!chunks.is_empty(), "at least one --chunk is required");
     let mut unique_chunks = BTreeSet::new();
     for chunk in chunks {
@@ -282,6 +317,7 @@ fn resolve_placements_inner(
 
     let mut selected = Vec::with_capacity(chunks.len());
     let mut canonical = include_canonical.then(|| Vec::with_capacity(chunks.len()));
+    let mut gaps = Vec::with_capacity(chunks.len());
     for chunk in chunks {
         let ownership = resolved
             .remove(chunk)
@@ -305,9 +341,19 @@ fn resolve_placements_inner(
                 None,
             )?);
         }
+        gaps.push(chunk_spec_gaps(
+            chunk,
+            &selection.import_order,
+            &selection.units,
+            &ownership.references,
+        ));
         selected.push(selection);
     }
-    Ok((selected, canonical))
+    Ok(Resolution {
+        selected,
+        canonical,
+        gaps,
+    })
 }
 
 /// Run one resolve, then write its selector warnings to stderr even when it

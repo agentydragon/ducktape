@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub use chunk_preparation::{PreparedChunk, eligible_member_indices, solve_selectors};
 pub use member_claims::{MemberClaimInput, project_member_claims};
 pub use resolved_ownership::{
-    CanonicalOwnership, ClaimSelector, OwnershipClaim, resolve_ownership,
+    CanonicalOwnership, ClaimSelector, OwnershipClaim, UnitReferences, resolve_ownership,
 };
 
 pub struct FrontendChunkInput<'a> {
