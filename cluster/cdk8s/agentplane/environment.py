@@ -172,7 +172,6 @@ class ActionsProps:
     caller_service_account_namespaces: frozenset[str]
     mcp_servers: Mapping[Key, McpOAuthServer]
     action_groups: Mapping[Key, ActionGroup]
-    resolve_workloads_via_policy_service: bool = False
     # Enable only after releasing the matching Action Service receiver image.
     central_sampler_session_delegation: bool = False
     # Public origin for upstream client metadata; None omits public exposure.

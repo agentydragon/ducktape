@@ -42,17 +42,6 @@ func TestMain(m *testing.M) {
 }
 
 func TestRunServesPolicyServiceWorkloadSVIDWithoutKubernetes(t *testing.T) {
-	for _, test := range []struct {
-		name    string
-		enabled bool
-	}{{name: "legacy selector disabled", enabled: false}, {name: "legacy selector enabled", enabled: true}} {
-		t.Run(test.name, func(t *testing.T) {
-			runServesPolicyServiceWorkloadSVIDWithoutKubernetes(t, test.enabled)
-		})
-	}
-}
-
-func runServesPolicyServiceWorkloadSVIDWithoutKubernetes(t *testing.T, legacySelector bool) {
 	setKubernetesUnavailable(t)
 
 	ca := peertesting.NewCA(t)
@@ -90,7 +79,6 @@ func runServesPolicyServiceWorkloadSVIDWithoutKubernetes(t *testing.T, legacySel
 	c.DatabaseURL = noKubeActionsDatabase.Clone(t)
 	c.PolicyNamespace = noKubePolicyNamespace
 	c.PolicyService = policy.PeerFor(peertls.ActionsURI)
-	c.ResolveWorkloadsViaPolicyService = legacySelector
 	c.CallerServiceAccountNamespaces = []string{noKubeWorkloadNamespace}
 	c.RPC = listener.Config{
 		ListenAddress: freeTCPAddress(t),

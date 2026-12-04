@@ -180,6 +180,8 @@ def test_actions_uses_the_scoped_policy_service_reader(
         assert _allowed(permissions, "", "serviceaccounts", verb) == caller_namespaces
     for verb in ("get", "list"):
         assert _allowed(permissions, GROUP, "sandboxes", verb) == caller_namespaces
+    # Action box credentials remain readable only in Actions' own namespace; caller lookup is through PolicyService.
+    assert _allowed(permissions, GROUP, "workloadcredentials", "get") == {STAGING_NAMESPACE}
 
 
 def test_history_uses_policy_service_for_staging_workloads(staging_manifests: list[dict[str, Any]]) -> None:
