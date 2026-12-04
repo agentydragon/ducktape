@@ -257,12 +257,10 @@ pub fn extract_single_declarator_facts(
     Ok(extractor.facts)
 }
 
-/// Which AST relations the selector program needs. A module-member use is a
-/// member read whose base joins to the chunk's import table in the resolver.
+/// Which AST relations the selector program needs.
 #[derive(Debug, Default)]
 pub struct RelationalFactNeeds {
     pub member_reads: bool,
-    pub call_arguments: bool,
     pub decorate_calls: bool,
     pub intrinsic_aliases: bool,
 }
@@ -270,7 +268,6 @@ pub struct RelationalFactNeeds {
 #[derive(Debug, Default)]
 pub struct RelationalFacts {
     pub member_reads: Vec<(SourceUnitOrdinal, MemberReadFact)>,
-    pub call_arguments: Vec<CallArgumentFact>,
     pub decorate_calls: Vec<DecorateCallFact>,
     pub intrinsic_aliases: Vec<IntrinsicAliasFact>,
 }
@@ -280,16 +277,6 @@ pub struct RelationalFacts {
 pub struct MemberReadFact {
     pub object: Option<String>,
     pub member: String,
-}
-
-/// A bare identifier passed to a non-computed member call, keyed by the
-/// argument binding so the resolver can join it to its declaration.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CallArgumentFact {
-    pub argument: String,
-    pub callee_member: String,
-    pub callee_object: Option<String>,
-    pub arg_index: usize,
 }
 
 /// A structural match for an esbuild/TypeScript decorator application. The
@@ -311,7 +298,7 @@ pub struct IntrinsicAliasFact {
 
 /// Project each statement once for the requested relations. An unsupported
 /// subtree discards that statement's entire projection. Rows retain statement
-/// and node order, with call arguments in positional order.
+/// and node order.
 pub fn extract_relational_facts(
     module: &Module,
     mut needs: RelationalFactNeeds,
@@ -320,11 +307,7 @@ pub fn extract_relational_facts(
         needs.intrinsic_aliases = false;
     }
     let mut rows = RelationalFacts::default();
-    if !(needs.member_reads
-        || needs.call_arguments
-        || needs.decorate_calls
-        || needs.intrinsic_aliases)
-    {
+    if !(needs.member_reads || needs.decorate_calls || needs.intrinsic_aliases) {
         return rows;
     }
 
@@ -353,13 +336,8 @@ pub fn extract_relational_facts(
                         ));
                     }
                 }
-                NodeKind::Call | NodeKind::New | NodeKind::OptCall => {
-                    if needs.call_arguments {
-                        index.call_arguments(node, &mut rows.call_arguments);
-                    }
-                    if needs.decorate_calls && kind == NodeKind::Call {
-                        rows.decorate_calls.extend(index.decorate_call(node));
-                    }
+                NodeKind::Call if needs.decorate_calls => {
+                    rows.decorate_calls.extend(index.decorate_call(node));
                 }
                 NodeKind::VarDeclarator if needs.intrinsic_aliases => {
                     rows.intrinsic_aliases.extend(index.intrinsic_alias(node));
@@ -431,26 +409,6 @@ impl<'a> StatementFactIndex<'a> {
             .child(node, 0)
             .and_then(|node| self.ident(node, NodeKind::Ident));
         Some((object, property))
-    }
-
-    fn call_arguments(&self, node: NodeId, rows: &mut Vec<CallArgumentFact>) {
-        let Some((object, member)) = self.child(node, 0).and_then(|callee| self.member(callee))
-        else {
-            return;
-        };
-        for arg_index in 0.. {
-            let Some(arg) = self.child(node, arg_index + 1) else {
-                break;
-            };
-            if let Some(argument) = self.ident(arg, NodeKind::Ident) {
-                rows.push(CallArgumentFact {
-                    argument: argument.to_owned(),
-                    callee_member: member.to_owned(),
-                    callee_object: object.map(str::to_owned),
-                    arg_index: arg_index as usize,
-                });
-            }
-        }
     }
 
     // The first argument must be an array literal of decorators. The class form

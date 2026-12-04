@@ -95,54 +95,6 @@ pub(super) fn lower_atom_constraint(
                 support_cache,
             )
         }
-        SelectorAtom::ConsumesModuleMember {
-            source_unit,
-            module,
-            member,
-        } => {
-            let (facts, relation_key) = module_member_use_support(domains, module, member)?;
-            add_cached_source_unit_allowed_tuples(
-                model,
-                variables,
-                source_unit,
-                facts,
-                relation_key,
-                support_cache,
-            )
-        }
-        SelectorAtom::PassedToCall {
-            source_unit,
-            callee_member,
-            arg_index,
-        } => {
-            let (facts, relation_key) = call_argument_support(domains, callee_member, *arg_index)?;
-            add_cached_source_unit_allowed_tuples(
-                model,
-                variables,
-                source_unit,
-                facts,
-                relation_key,
-                support_cache,
-            )
-        }
-        SelectorAtom::PassedToCallOfSourceUnit {
-            source_unit,
-            callee_object,
-            callee_member,
-            arg_index,
-        } => {
-            let (facts, relation_key) =
-                call_argument_from_source_unit_support(domains, callee_member, *arg_index)?;
-            add_cached_source_unit_pair_allowed_tuples(
-                model,
-                variables,
-                source_unit,
-                callee_object,
-                facts,
-                relation_key,
-                support_cache,
-            )
-        }
         SelectorAtom::MakesDecorateCallForSourceUnit {
             source_unit,
             class_anchor,
@@ -221,50 +173,6 @@ fn reads_member_of_source_unit_support<'a>(
         .relation_supports
         .reads_member_of_source_unit(&member);
     Ok((facts, format!("reads_member_of_unit:{member}")))
-}
-
-fn module_member_use_support<'a>(
-    domains: &'a FactDomains,
-    module: &StringTerm,
-    member: &StringTerm,
-) -> Result<RelationSupport<'a, SourceUnitId>, CompiledSelectorProblemBuildError> {
-    let module = required_string_term_const(module, "consumes_module_member.module")?;
-    let member = required_string_term_const(member, "consumes_module_member.member")?;
-    let facts = domains
-        .relation_supports
-        .module_member_uses(&module, &member);
-    Ok((facts, format!("module_member_uses:{module}:{member}")))
-}
-
-fn call_argument_support<'a>(
-    domains: &'a FactDomains,
-    callee_member: &StringTerm,
-    arg_index: Option<u32>,
-) -> Result<RelationSupport<'a, SourceUnitId>, CompiledSelectorProblemBuildError> {
-    let callee_member = required_string_term_const(callee_member, "passed_to_call.callee_member")?;
-    let facts = domains
-        .relation_supports
-        .call_arguments(&callee_member, arg_index);
-    Ok((
-        facts,
-        format!("call_arguments:{callee_member}:{arg_index:?}"),
-    ))
-}
-
-fn call_argument_from_source_unit_support<'a>(
-    domains: &'a FactDomains,
-    callee_member: &StringTerm,
-    arg_index: Option<u32>,
-) -> Result<RelationSupport<'a, (SourceUnitId, SourceUnitId)>, CompiledSelectorProblemBuildError> {
-    let callee_member =
-        required_string_term_const(callee_member, "passed_to_call_of_source_unit.callee_member")?;
-    let facts = domains
-        .relation_supports
-        .call_arguments_from_source_unit(&callee_member, arg_index);
-    Ok((
-        facts,
-        format!("call_arguments_from_unit:{callee_member}:{arg_index:?}"),
-    ))
 }
 
 fn decorate_call_support<'a>(
@@ -517,35 +425,6 @@ fn add_source_unit_string_rows<'a, K: Ord>(
     };
     model.add_encoded_allowed_row_set(variables.to_vec(), row_set)?;
     Ok(())
-}
-
-fn add_cached_source_unit_allowed_tuples(
-    model: &mut CompiledSelectorProblemBuilder,
-    variables: &[ConstraintVariableId],
-    source_unit: &SourceUnitTerm,
-    facts: &BTreeSet<SourceUnitId>,
-    relation_key: String,
-    support_cache: &mut EncodedSupportCache,
-) -> Result<(), CompiledSelectorProblemBuildError> {
-    match source_unit {
-        SourceUnitTerm::Const { source_unit } => {
-            facts.contains(source_unit).then_some(()).ok_or_else(|| {
-                CompiledSelectorProblemBuildError::ConstantOnlyAtomUnsatisfied {
-                    atom: format!("source unit fact {source_unit:?}"),
-                }
-            })
-        }
-        SourceUnitTerm::Var { id } => {
-            let variable = model_variable(variables, *id)?;
-            let domain_id = cached_source_unit_domain(
-                model,
-                support_cache,
-                relation_key,
-                facts.iter().copied(),
-            )?;
-            restrict_variable_to_domain(model, variable, domain_id)
-        }
-    }
 }
 
 fn add_cached_source_unit_pair_allowed_tuples(

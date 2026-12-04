@@ -69,14 +69,6 @@ pub fn encode_raw_member_selector(
             .reads_member
             .as_ref()
             .map(encode_reads_member_selector),
-        member_of_module: value
-            .member_of_module
-            .as_ref()
-            .map(encode_member_of_module_selector),
-        passed_to_call: value
-            .passed_to_call
-            .as_ref()
-            .map(encode_passed_to_call_selector),
         makes_decorate_call: value
             .makes_decorate_call
             .as_ref()
@@ -97,14 +89,6 @@ pub fn decode_raw_member_selector(
         reads_member: v
             .reads_member
             .map(decode_reads_member_selector)
-            .transpose()?,
-        member_of_module: v
-            .member_of_module
-            .map(decode_member_of_module_selector)
-            .transpose()?,
-        passed_to_call: v
-            .passed_to_call
-            .map(decode_passed_to_call_selector)
             .transpose()?,
         makes_decorate_call: v
             .makes_decorate_call
@@ -169,48 +153,6 @@ pub fn decode_reads_member_selector(
     Ok(spec::member_selectors::ReadsMemberSelector {
         member: required(v.member)?,
         object: v.object,
-        kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
-    })
-}
-
-pub fn encode_member_of_module_selector(
-    value: &spec::member_selectors::MemberOfModuleSelector,
-) -> pb::MemberOfModuleSelector {
-    pb::MemberOfModuleSelector {
-        module: Some(value.module.clone()),
-        member: Some(value.member.clone()),
-        kind: value.kind.map(|kind| kind as i32),
-    }
-}
-
-pub fn decode_member_of_module_selector(
-    v: pb::MemberOfModuleSelector,
-) -> Result<spec::member_selectors::MemberOfModuleSelector> {
-    Ok(spec::member_selectors::MemberOfModuleSelector {
-        module: required(v.module)?,
-        member: required(v.member)?,
-        kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
-    })
-}
-
-pub fn encode_passed_to_call_selector(
-    value: &spec::member_selectors::PassedToCallSelector,
-) -> pb::PassedToCallSelector {
-    pb::PassedToCallSelector {
-        callee_member: Some(value.callee_member.clone()),
-        object: value.object.clone(),
-        arg_index: value.arg_index.map(|index| index as u64),
-        kind: value.kind.map(|kind| kind as i32),
-    }
-}
-
-pub fn decode_passed_to_call_selector(
-    v: pb::PassedToCallSelector,
-) -> Result<spec::member_selectors::PassedToCallSelector> {
-    Ok(spec::member_selectors::PassedToCallSelector {
-        callee_member: required(v.callee_member)?,
-        object: v.object,
-        arg_index: v.arg_index.map(usize::try_from).transpose()?,
         kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
     })
 }

@@ -379,7 +379,7 @@ impl SupportSearch<'_> {
 #[cfg(test)]
 mod tests {
     use selector_test_fixtures::{
-        broad_specific_targets, call_argument_use, declared_binding, source_unit_fact,
+        broad_specific_targets, declared_binding, member_read, source_unit_fact,
     };
     use source_identity::SourceUnitOrdinal;
     use std::collections::BTreeSet;
@@ -1004,12 +1004,12 @@ mod tests {
     }
 
     #[test]
-    fn cpsat_solves_passed_to_call_of_source_unit_allowed_tuple() {
+    fn cpsat_solves_reads_member_of_source_unit_allowed_tuple() {
         let mut program = SelectorProgram::default();
         let registry_source_unit =
             program.add_variable(VariableDomain::SourceUnit, Some("registry".to_string()));
-        let widget_source_unit =
-            program.add_variable(VariableDomain::SourceUnit, Some("widget".to_string()));
+        let reader_source_unit =
+            program.add_variable(VariableDomain::SourceUnit, Some("reader".to_string()));
         let registry_target = program.add_target(
             registry_source_unit,
             "module",
@@ -1017,11 +1017,11 @@ mod tests {
                 export_name: Some("Registry".to_string()),
             },
         );
-        let widget_target = program.add_target(
-            widget_source_unit,
+        let reader_target = program.add_target(
+            reader_source_unit,
             "module",
             ClaimKind::Binding {
-                export_name: Some("RegisteredWidget".to_string()),
+                export_name: Some("RegistryReader".to_string()),
             },
         );
         program.add_atom(SelectorAtom::SourceUnitDeclaresBinding {
@@ -1032,42 +1032,31 @@ mod tests {
                 value: "registry".to_string(),
             },
         });
-        program.add_atom(SelectorAtom::PassedToCallOfSourceUnit {
+        program.add_atom(SelectorAtom::ReadsMemberOfSourceUnit {
             source_unit: SourceUnitTerm::Var {
-                id: widget_source_unit,
+                id: reader_source_unit,
             },
-            callee_object: SourceUnitTerm::Var {
+            object: SourceUnitTerm::Var {
                 id: registry_source_unit,
             },
-            callee_member: StringTerm::Const {
-                value: "register".to_string(),
+            member: StringTerm::Const {
+                value: "entries".to_string(),
             },
-            arg_index: Some(1),
         });
-        program.require_all_different(vec![registry_target, widget_target]);
+        program.require_all_different(vec![registry_target, reader_target]);
 
         let mut facts = SelectorFactStore::default();
         facts.push(source_unit_fact(10, 0, "var_decl"));
         facts.push(declared_binding(10, "registry"));
-        facts.push(source_unit_fact(20, 1, "class"));
-        facts.push(declared_binding(20, "Widget"));
-        facts.push(call_argument_use("Widget", Some("registry"), "register", 1));
-        facts.push(source_unit_fact(30, 2, "class"));
-        facts.push(declared_binding(30, "WrongIndex"));
-        facts.push(call_argument_use(
-            "WrongIndex",
-            Some("registry"),
-            "register",
-            0,
-        ));
-        facts.push(source_unit_fact(40, 3, "class"));
-        facts.push(declared_binding(40, "WrongObject"));
-        facts.push(call_argument_use(
-            "WrongObject",
-            Some("otherRegistry"),
-            "register",
-            1,
-        ));
+        facts.push(source_unit_fact(20, 1, "function"));
+        facts.push(declared_binding(20, "reader"));
+        facts.push(member_read(1, Some("registry"), "entries"));
+        facts.push(source_unit_fact(30, 2, "function"));
+        facts.push(declared_binding(30, "wrongMember"));
+        facts.push(member_read(2, Some("registry"), "size"));
+        facts.push(source_unit_fact(40, 3, "function"));
+        facts.push(declared_binding(40, "wrongObject"));
+        facts.push(member_read(3, Some("otherRegistry"), "entries"));
 
         let backend = OrToolsCpSatBackend::default();
         let result = solve_with_backend(&program, &facts, &backend).unwrap();
@@ -1083,12 +1072,12 @@ mod tests {
             })
         );
         assert_eq!(
-            result.outcome_for(widget_target),
+            result.outcome_for(reader_target),
             Some(&ClaimOutcome::Unique {
                 claim: ResolvedClaim {
                     source_unit: SourceUnitId(20),
                     statement_ordinal: SourceUnitOrdinal(1),
-                    binding: Some("Widget".to_string()),
+                    binding: Some("reader".to_string()),
                 }
             })
         );

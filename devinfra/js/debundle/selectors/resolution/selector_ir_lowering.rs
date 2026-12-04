@@ -486,36 +486,6 @@ impl MemberSelectorProgramBuilder {
                 self.add_kind_atom(source_unit, target.kind);
                 Ok(())
             }
-            MemberSelectorSpec::MemberOfModule(target) => {
-                self.program.add_atom(SelectorAtom::ConsumesModuleMember {
-                    source_unit: source_unit_term(source_unit),
-                    module: const_str(&target.module),
-                    member: const_str(&target.member),
-                });
-                self.add_kind_atom(source_unit, target.kind);
-                Ok(())
-            }
-            MemberSelectorSpec::PassedToCall(target) => {
-                let arg_index = optional_index(target.arg_index)?;
-                if let Some(object) = &target.object {
-                    let object = self.source_unit_for_global_export(object)?;
-                    self.program
-                        .add_atom(SelectorAtom::PassedToCallOfSourceUnit {
-                            source_unit: source_unit_term(source_unit),
-                            callee_object: object,
-                            callee_member: const_str(&target.callee_member),
-                            arg_index,
-                        });
-                } else {
-                    self.program.add_atom(SelectorAtom::PassedToCall {
-                        source_unit: source_unit_term(source_unit),
-                        callee_member: const_str(&target.callee_member),
-                        arg_index,
-                    });
-                }
-                self.add_kind_atom(source_unit, target.kind);
-                Ok(())
-            }
             MemberSelectorSpec::MakesDecorateCall(target) => {
                 let class_anchor = self.source_unit_for_global_export(&target.class)?;
                 self.program
@@ -585,17 +555,6 @@ fn const_str(value: &str) -> StringTerm {
     }
 }
 
-fn optional_index(index: Option<usize>) -> Result<Option<u32>, SelectorIrLoweringError> {
-    index
-        .map(|index| {
-            u32::try_from(index).map_err(|_| SelectorIrLoweringError::Unsupported {
-                selector_kind: "passed_to_call",
-                reason: "arg_index exceeds solver u32 range",
-            })
-        })
-        .transpose()
-}
-
 fn statement_kind_str_for_spec(kind: BindingSourceKind) -> &'static str {
     let statement_kind = match kind {
         BindingSourceKind::VariableDeclarator => StatementKind::VarDecl,
@@ -614,7 +573,7 @@ pub enum SelectorIrLoweringError {
         reason: &'static str,
     },
     #[error(
-        "cross_ref/reads_member/passed_to_call/makes_decorate_call/intrinsic_alias \
+        "cross_ref/reads_member/makes_decorate_call/intrinsic_alias \
                  selector anchor `@{export_name}` does not name a lowered member in module \
                  {logical_module}"
     )]
@@ -623,7 +582,7 @@ pub enum SelectorIrLoweringError {
         export_name: String,
     },
     #[error(
-        "cross_ref/reads_member/passed_to_call/makes_decorate_call/intrinsic_alias \
+        "cross_ref/reads_member/makes_decorate_call/intrinsic_alias \
                  selector anchor `@{export_name}` is ambiguous across lowered members"
     )]
     AmbiguousAnchor { export_name: String },

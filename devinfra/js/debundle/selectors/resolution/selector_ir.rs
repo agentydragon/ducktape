@@ -100,22 +100,6 @@ pub enum SelectorAtom {
         object: SourceUnitTerm,
         member: StringTerm,
     },
-    ConsumesModuleMember {
-        source_unit: SourceUnitTerm,
-        module: StringTerm,
-        member: StringTerm,
-    },
-    PassedToCall {
-        source_unit: SourceUnitTerm,
-        callee_member: StringTerm,
-        arg_index: Option<u32>,
-    },
-    PassedToCallOfSourceUnit {
-        source_unit: SourceUnitTerm,
-        callee_object: SourceUnitTerm,
-        callee_member: StringTerm,
-        arg_index: Option<u32>,
-    },
     MakesDecorateCallForSourceUnit {
         source_unit: SourceUnitTerm,
         class_anchor: SourceUnitTerm,
@@ -224,37 +208,6 @@ impl SelectorAtom {
                 source(object, "reads_member_of_source_unit.object"),
                 Some(string(member, "reads_member_of_source_unit.member")),
             ],
-            Self::ConsumesModuleMember {
-                source_unit,
-                module,
-                member,
-            } => [
-                source(source_unit, "consumes_module_member.source unit"),
-                Some(string(module, "consumes_module_member.module")),
-                Some(string(member, "consumes_module_member.member")),
-            ],
-            Self::PassedToCall {
-                source_unit,
-                callee_member,
-                ..
-            } => [
-                source(source_unit, "passed_to_call.source unit"),
-                Some(string(callee_member, "passed_to_call.callee_member")),
-                None,
-            ],
-            Self::PassedToCallOfSourceUnit {
-                source_unit,
-                callee_object,
-                callee_member,
-                ..
-            } => [
-                source(source_unit, "passed_to_call_of_source_unit.source unit"),
-                source(callee_object, "passed_to_call_of_source_unit.callee_object"),
-                Some(string(
-                    callee_member,
-                    "passed_to_call_of_source_unit.callee_member",
-                )),
-            ],
             Self::MakesDecorateCallForSourceUnit {
                 source_unit,
                 class_anchor,
@@ -358,35 +311,6 @@ impl SelectorAtom {
                 source_unit: remap_source_unit_term(source_unit, variable_map),
                 object: remap_source_unit_term(object, variable_map),
                 member: remap_string_term(member, variable_map),
-            },
-            Self::ConsumesModuleMember {
-                source_unit,
-                module,
-                member,
-            } => Self::ConsumesModuleMember {
-                source_unit: remap_source_unit_term(source_unit, variable_map),
-                module: remap_string_term(module, variable_map),
-                member: remap_string_term(member, variable_map),
-            },
-            Self::PassedToCall {
-                source_unit,
-                callee_member,
-                arg_index,
-            } => Self::PassedToCall {
-                source_unit: remap_source_unit_term(source_unit, variable_map),
-                callee_member: remap_string_term(callee_member, variable_map),
-                arg_index: *arg_index,
-            },
-            Self::PassedToCallOfSourceUnit {
-                source_unit,
-                callee_object,
-                callee_member,
-                arg_index,
-            } => Self::PassedToCallOfSourceUnit {
-                source_unit: remap_source_unit_term(source_unit, variable_map),
-                callee_object: remap_source_unit_term(callee_object, variable_map),
-                callee_member: remap_string_term(callee_member, variable_map),
-                arg_index: *arg_index,
             },
             Self::MakesDecorateCallForSourceUnit {
                 source_unit,
@@ -798,17 +722,6 @@ pub enum SelectorFact {
         statement_ordinal: SourceUnitOrdinal,
         object: Option<String>,
         member: String,
-    },
-    ModuleMemberUse {
-        statement_ordinal: SourceUnitOrdinal,
-        module: String,
-        member: String,
-    },
-    CallArgumentUse {
-        argument: String,
-        callee_object: Option<String>,
-        callee_member: String,
-        arg_index: usize,
     },
     DecorateCallUse {
         callee: String,

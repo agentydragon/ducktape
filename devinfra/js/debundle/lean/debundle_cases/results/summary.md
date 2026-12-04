@@ -1,27 +1,27 @@
 # debundle e2e cases against the Lean checker
 
-207 spec entries from `devinfra/js/debundle/e2e/cases`. Definitions: [README](../README.md).
+195 spec entries from `devinfra/js/debundle/e2e/cases`. Definitions: [README](../README.md).
 
 ## Outcomes
 
 | Outcome           | debundle: accept | debundle: reject:atomic_conflict | debundle: reject:cycle | debundle: reject:stderr | Total |
 | ----------------- | ---------------- | -------------------------------- | ---------------------- | ----------------------- | ----- |
-| agree-accept      | 122              | 0                                | 0                      | 0                       | 122   |
+| agree-accept      | 118              | 0                                | 0                      | 0                       | 118   |
 | agree-reject      | 0                | 7                                | 8                      | 0                       | 15    |
-| strict-but-runs   | 12               | 0                                | 0                      | 0                       | 12    |
+| strict-but-runs   | 11               | 0                                | 0                      | 0                       | 11    |
 | strict-and-breaks | 1                | 0                                | 0                      | 0                       | 1     |
-| refusal-test      | 0                | 0                                | 0                      | 21                      | 21    |
+| refusal-test      | 0                | 0                                | 0                      | 14                      | 14    |
 | unsupported       | 18               | 2                                | 1                      | 15                      | 36    |
 
 ## What the runs check
 
 | Measure                                                                                   | Value      |
 | ----------------------------------------------------------------------------------------- | ---------- |
-| Accepted splits that agree with debundle                                                  | 122        |
-| Of them, with at least one module besides the entry                                       | 113        |
-| Statements moved out of the entry, of all statements in those cases                       | 332 of 618 |
-| Of them, with assertions I do not compare (`exports`, `source`, `probes`, `check_all_js`) | 88         |
-| Accept entries run whose original chunk prints the expected stdout                        | 135 of 135 |
+| Accepted splits that agree with debundle                                                  | 118        |
+| Of them, with at least one module besides the entry                                       | 109        |
+| Statements moved out of the entry, of all statements in those cases                       | 321 of 593 |
+| Of them, with assertions I do not compare (`exports`, `source`, `probes`, `check_all_js`) | 84         |
+| Accept entries run whose original chunk prints the expected stdout                        | 130 of 130 |
 | Expected rejections whose modules, written anyway, print other output or fail             | 14 of 15   |
 
 ## Cases the adapter does not run, by cause
@@ -46,7 +46,6 @@
 | strict-but-runs   | `emission/chunk_rename_peeled_import/spec`                                                      | ImportOutsideEntry, OrderOk | expected output                                         |
 | strict-but-runs   | `emission/cross_module/import_specifier_reimport/spec`                                          | ImportOutsideEntry          | expected output                                         |
 | strict-but-runs   | `emission/global_selector_assignment/individual/spec`                                           | ExportOutsideEntry          | expected output                                         |
-| strict-but-runs   | `emission/member_of_module/empty_subclasses/spec`                                               | ImportOutsideEntry          | expected output                                         |
 | strict-but-runs   | `emission/node_builtin_import/spec`                                                             | ImportOutsideEntry          | expected output                                         |
 | strict-but-runs   | `emission/proxy_constructor/fresh_args/spec`                                                    | OrderOk                     | expected output                                         |
 | strict-but-runs   | `emission/syntactic_holes/exported_declaration_range/spec`                                      | ExportOutsideEntry          | expected output                                         |
@@ -59,7 +58,7 @@
 
 | Area               | Entries | Agree | Strict | Unsound or lenient | Refusal tests | Not run |
 | ------------------ | ------- | ----- | ------ | ------------------ | ------------- | ------- |
-| emission           | 140     | 95    | 8      | 0                  | 19            | 18      |
+| emission           | 128     | 91    | 7      | 0                  | 12            | 18      |
 | realizability      | 26      | 16    | 2      | 0                  | 1             | 7       |
 | initialization     | 24      | 20    | 2      | 0                  | 0             | 2       |
 | admission          | 11      | 3     | 0      | 0                  | 1             | 7       |
