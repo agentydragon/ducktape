@@ -664,3 +664,57 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 	}
 	stop()
 }
+
+func TestRuntimeDrainDeadlineDuringProviderAttemptDoesNotSpendBudget(t *testing.T) {
+	store := runtimetesting.NewStore(t, integrationDatabase)
+	session := runtimetesting.OpenSessionForStore(t, store, "")
+	const commandID = "sampling-across-drain"
+	runtimetesting.AdmitInput(t, store, session.ID, commandID, "continue across a sampler rollout")
+	firstRequest := make(chan struct{})
+	var count atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.ReadAll(r.Body); err != nil {
+			t.Errorf("read provider request: %v", err)
+			return
+		}
+		if count.Add(1) == 1 {
+			// Outlive the drain deadline, as a long generation does.
+			close(firstRequest)
+			<-r.Context().Done()
+			return
+		}
+		if err := writeSamplingSuccess(w, "after-drain-response", "sampled by the successor"); err != nil {
+			t.Errorf("write provider success: %v", err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	settings := providerSamplingSettings(server.URL, 1)
+	settings.ProviderAttemptBudget = new(1)
+	drainSeconds := 1
+	settings.ShutdownDrainSeconds = &drainSeconds
+
+	draining, stopDraining := startProviderSamplingRuntime(t, store, settings)
+	draining.Wake(session.ID)
+	select {
+	case <-firstRequest:
+	case <-time.After(10 * time.Second):
+		t.Fatal("provider was not called")
+	}
+	stopDraining()
+	var class string
+	var budget int
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE(result->>'failure_class',''),provider_attempt_budget FROM sampler_intent
+		WHERE provider_command_id=$1 AND provider_attempt_no=1`, commandID).Scan(&class, &budget); err != nil {
+		t.Fatal(err)
+	}
+	if class != string(sessionstore.ProviderAttemptDraining) || budget != 2 {
+		t.Fatalf("drained attempt class=%q budget=%d, want draining/2", class, budget)
+	}
+
+	successor, _ := startProviderSamplingRuntime(t, store, settings)
+	successor.Wake(session.ID)
+	waitProviderCommandOutcome(t, store, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+	if got := count.Load(); got != 2 {
+		t.Fatalf("provider requests=%d, want the drained attempt and one successor attempt", got)
+	}
+}

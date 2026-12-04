@@ -78,8 +78,10 @@ func (s *Store) FailProviderCommand(ctx context.Context, owner Owner, sessionID,
 		// to stop this command. That reason can include a changed route after a transient
 		// attempt; preserve the predecessor's result and evidence while clearing its due time.
 		if suppressed == string(ProviderRetrySuppressionInterrupted) ||
-			failureClass == string(ProviderAttemptInterrupted) || failureClass == string(ProviderAttemptDraining) ||
-			failureClass != "" && failureClass != string(ProviderAttemptPermanent) && failureClass != string(ProviderAttemptTransient) {
+			failureClass == string(ProviderAttemptInterrupted) ||
+			failureClass == string(ProviderAttemptDraining) && suppressed != string(ProviderRetrySuppressionHostLoss) ||
+			failureClass != "" && failureClass != string(ProviderAttemptPermanent) && failureClass != string(ProviderAttemptTransient) &&
+				failureClass != string(ProviderAttemptDraining) {
 			return protocol.ErrPrecondition
 		}
 		var unresolved bool
