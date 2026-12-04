@@ -7517,6 +7517,7 @@ data:
         cert_file: /run/agentplane/environments-client-tls/tls.crt
         key_file: /run/agentplane/environments-client-tls/tls.key
         client_uri: spiffe://agentplane/sandbox-controller
+    policy_service_workload_writer: true
     identity_claims:
       mode: enabled
       request_timeout_s: 5
