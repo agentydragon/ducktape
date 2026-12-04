@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	claimstesting "github.com/agentydragon/ducktape/agentplane/policy/identityclaims/testing"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -17,9 +18,10 @@ const claimedSandboxKey = namespace + "/" + sandboxName + "/uid-sandbox"
 
 // newClaimingReconciler is a reconciler over a running Sandbox naming the fixture's default Identity, whose claims go
 // to a fake PolicyService. The Identity is live in the fake unless unknownToPolicyService.
-func newClaimingReconciler(t *testing.T, unknownToPolicyService bool) (*Reconciler, client.WithWatch, *claimstesting.Fake, auth.Identity) {
+func newClaimingReconciler(t *testing.T, unknownToPolicyService bool, objects ...client.Object) (*Reconciler, client.WithWatch, *claimstesting.Fake, auth.Identity) {
 	t.Helper()
-	r, c := newIdentityReconciler(t, defaultTestIdentity)
+	r, c := newIdentityReconciler(t, defaultTestIdentity, objects...)
+	r.Namespace = namespace
 	identity := defaultIdentityOf(t, r)
 	fake := claimstesting.New()
 	if !unknownToPolicyService {
@@ -152,6 +154,21 @@ func TestSyncDropsAClaimWhoseSandboxWasNeverCommittedAndRestoresALostOne(t *test
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil {
 		t.Fatal("the Sandbox did not start")
+	}
+}
+
+func TestSyncClaimsOnlyTheSandboxesInTheControllersNamespace(t *testing.T) {
+	// The controller's Role is namespaced: a Sandbox elsewhere is not its own, even if it names the same Identity.
+	elsewhere := &sandboxapi.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "test-other-sandboxes", Name: sandboxName, UID: "uid-elsewhere"},
+		Spec:       sandboxapi.SandboxSpec{Template: templateName, Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity}},
+	}
+	r, _, fake, _ := newClaimingReconciler(t, false, elsewhere)
+	if err := r.Claims.Sync(context.Background(), r.listBindings); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.Claims(); len(got) != 1 || got[0].Key != claimedSandboxKey {
+		t.Fatalf("claims after sync = %+v, want only %s", got, claimedSandboxKey)
 	}
 }
 
