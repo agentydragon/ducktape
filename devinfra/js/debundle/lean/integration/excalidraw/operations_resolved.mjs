@@ -1,9 +1,12 @@
 // Excalidraw pilot for `operations --placements --keep-going`: feed the
 // authored spec's resolved ownership to the operations CLI in one run, then
-// rename the moved members. A refused owner or rename is a finding; the owner's
-// units stay in their chunk. Test arguments (`--test_arg`) are passed to the CLI
-// as leading flags, for example `--host-profile browser-page`. Writes
-// `report.json` to the undeclared outputs.
+// rename the moved members. The owners are checked as one batch; if it is
+// refused, one at a time. A refused owner or rename is a finding; the owner's
+// units stay in their chunk. Test arguments (`--test_arg`) are passed to the
+// CLI: `--sequential` (skip the batch) and `--exclude CHUNK::OWNER` (leave an
+// owner in its chunk) after `--placements`, anything else as leading flags,
+// for example `--host-profile browser-page`. Writes `report.json` to the
+// undeclared outputs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -24,11 +27,20 @@ const original = new Map(
 // A resolver rule may also emit its canonical (unselected) view; pass only the selected one.
 const placements = process.env.PLACEMENTS.split(" ").filter((file) => !path.basename(file).startsWith("canonical_"));
 assert.equal(placements.length, 1, process.env.PLACEMENTS);
+const leading = [];
+const resolvedOptions = [];
+for (let i = 2; i < process.argv.length; i++) {
+  const arg = process.argv[i];
+  if (arg === "--sequential") resolvedOptions.push(arg);
+  else if (arg === "--exclude") resolvedOptions.push(arg, process.argv[++i]);
+  else leading.push(arg);
+}
 const args = [
   "--keep-going",
-  ...process.argv.slice(2),
+  ...leading,
   "--placements",
   placements[0],
+  ...resolvedOptions,
   ...["main", "editor"].flatMap((chunk) => ["--chunk", `${chunk}=${original.get(chunk)}`]),
   path.join(bundle, "main.js"),
   path.join(process.env.TEST_TMPDIR, "split"),
@@ -50,6 +62,7 @@ const report = {
   exitCode: result.status,
   elapsedMs,
   reason: verdict.reason,
+  batchRefusal: verdict.batchRefusal,
   accepted: (verdict.moves ?? []).map(owner),
   refused: verdict.refused
     .filter((refusal) => !isRename(refusal))
@@ -62,6 +75,10 @@ const report = {
     reason,
   })),
 };
+if (report.batchRefusal) {
+  const { implicated, reason } = report.batchRefusal;
+  console.log(`batch refused, implicating moves ${JSON.stringify(implicated)}: ${reason}`);
+}
 for (const refusal of report.refused) {
   console.log(`refused ${refusal.chunk}::${refusal.owner} (${refusal.units} units): ${refusal.reason}`);
 }
