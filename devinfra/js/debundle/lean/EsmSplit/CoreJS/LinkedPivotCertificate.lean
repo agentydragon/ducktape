@@ -512,15 +512,6 @@ private def checkSchedule (intrinsics : List StableIntrinsic) (ready : State Wor
     return ⟨original (prefixRev.reverse ++ remaining), 0,
       RunsAgree.refl intrinsics ready (original (prefixRev.reverse ++ remaining))⟩
   | id :: rest => do
-    match h : remaining with
-    | u :: tail =>
-      if u.unit.id == id then
-        let next ← checkSchedule intrinsics ready (u :: prefixRev) tail rest
-        return ⟨next.units, next.moves, by
-            simpa only [h, List.reverse_cons, List.append_assoc, List.singleton_append] using
-              next.equivalent⟩
-    | [] =>
-      pure ()
     let crossed := remaining.takeWhile (fun u => u.unit.id != id)
     match h : remaining.dropWhile (fun u => u.unit.id != id) with
     | [] =>
@@ -533,7 +524,9 @@ private def checkSchedule (intrinsics : List StableIntrinsic) (ready : State Wor
         rw [h] at joined
         exact joined.symm
       let regions := (pivot.nodes.get.map (·.addr.region)).filter (· != pivot.unit.id + 1)
-      if !regions.isEmpty then
+      -- A capturer already in order needs a gather only when its successor is not requested next.
+      let displaced := !crossed.isEmpty || suffix.head?.map (·.unit.id) != rest.head?
+      if !regions.isEmpty && displaced then
         if let some g := gather? intrinsics ready (prefixRev.reverse ++ crossed) regions pivot [] []
             suffix rest then
           let group := pivot :: g.members'
@@ -552,6 +545,13 @@ private def checkSchedule (intrinsics : List StableIntrinsic) (ready : State Wor
                   List.reverse_reverse, List.append_assoc, List.cons_append, List.nil_append,
                   original, List.map_append, List.map_cons, List.map_nil] at gathered before after ⊢
                 exact gathered.trans (before.trans after)⟩
+      if hc : crossed = [] then
+        let next ← checkSchedule intrinsics ready (pivot :: prefixRev) suffix rest
+        return ⟨next.units, next.moves, by
+            have after := next.equivalent
+            simp only [split, hc, List.nil_append, List.reverse_cons, List.append_assoc,
+              List.singleton_append] at after ⊢
+            exact after⟩
       let ⟨move⟩ ← checkMove intrinsics ready prefixRev.reverse crossed suffix pivot
       let next ← checkSchedule intrinsics ready (pivot :: prefixRev) (crossed ++ suffix) rest
       return ⟨next.units, next.moves + 1, by
