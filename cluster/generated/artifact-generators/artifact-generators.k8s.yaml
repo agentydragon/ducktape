@@ -143,11 +143,6 @@ spec:
       name: gitlab-spike-gitops
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/gitlab-spike/integrations/**"
-          to: "@artifact/cluster/generated/gitlab-spike/integrations/"
-      name: gitlab-spike-integrations
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/k8s/forgejo-images/**"
           to: "@artifact/cluster/k8s/forgejo-images/"
       name: forgejo-images
