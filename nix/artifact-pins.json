@@ -241,12 +241,12 @@
       "sha256": "y1dN8F+DoJwS0yExTwSbAjptaI01M4+TBhhT+MQ0wXk="
     },
     "plaid-spend-desktop": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/plaid-spend-desktop-029c62f23363/plaid_spend_desktop-0.1.0-py3-none-any.whl",
-      "sha256": "5vzaqMlCbZntdU/QU6vNDKgjbYQpRiGmQp2cNdDtl5I="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/plaid-spend-desktop-1ac042f18a96/plaid_spend_desktop-0.1.0-py3-none-any.whl",
+      "sha256": "MxbjfAz8YpqBp1xb2i4LYuZcNSMZp1JKe6C1nEQeoR4="
     },
     "plaid-spend-desktop-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/plaid-spend-desktop-029c62f23363/plaid-spend-desktop.zip",
-      "sha256": "8JzPGg5Tx0rMZ8yEek7q1l3GRMbu5Ba5JbnDtImKolA="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/plaid-spend-desktop-1ac042f18a96/plaid-spend-desktop.zip",
+      "sha256": "tkBVr7McNxg67QpCv0ckrCnQ5DhbJ3dZ88LKHCalz1g="
     },
     "pr-visuals": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/pr-visuals-8a418c9b4c1d/pr_visuals-0.1.0-py3-none-any.whl",
@@ -265,8 +265,8 @@
       "sha256": "Htujf8y5WsVDj5x0g/pA5mpaL1dZeossbnaP9ypiJYw="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/agentplane-cli-c88abd64205f/agentplane-cli",
-      "sha256": "yIq9ZCBf+zkqPU/ElVtzwaOsgnxSbM+lpRGX8Z640tY="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/agentplane-cli-46d5331a82e3/agentplane-cli",
+      "sha256": "RtUzGoLjJigS3ES+A6jcER2usz2Oy4eUbxL0EBzEiF4="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/ducktape-network-monitor-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",
