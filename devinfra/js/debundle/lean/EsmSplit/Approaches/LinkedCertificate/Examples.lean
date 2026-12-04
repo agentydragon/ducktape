@@ -217,7 +217,7 @@ private def imported (name : String) : ESTree.Expr :=
 
 -- The captures come from every element, including those with a spread tag.
 #guard
-  ((FromESTree.linkedUnit ["direct", "iterable"]
+  ((FromESTree.linkedUnit ["direct", "iterable"] []
             (closureUnit (arrayLiteral #[.expr (imported "direct"), .spread (imported "iterable")]))).map
         Stmt.free).toOption ==
     some ["direct", "iterable"]
@@ -246,7 +246,7 @@ private theorem objectSpreadExecution :
   !checkClosure (objectSpreads #[stringLiteral "first"]) objectSpreadProgram objectSpreadExecution
 
 #guard
-  ((FromESTree.linkedUnit ["source"] (closureUnit (objectSpreads #[imported "source"]))).map
+  ((FromESTree.linkedUnit ["source"] [] (closureUnit (objectSpreads #[imported "source"]))).map
         Stmt.free).toOption ==
     some ["source"]
 
