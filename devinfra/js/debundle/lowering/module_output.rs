@@ -24,7 +24,7 @@ use crate::naturalize::NaturalizedModuleBody;
 use crate::plans::ModulePlan;
 use crate::rewrite_runtime::rewrite_runtime_sources_for_target;
 use crate::visitors::{IdentifierRenamer, RenameCaptureProbe};
-use analysis::{BindingId, ImportedSourceTarget, ModuleId, ModuleRole, top_level_id};
+use analysis::{BindingId, ImportedSourceTarget, ModuleId, ModuleRole};
 use anyhow::{Result, bail, ensure};
 use artifact::paths::join_module_path;
 use artifact::reports::SelectedModuleLowering;
@@ -33,6 +33,7 @@ use frontend_elaboration::source_ast::{
     RuntimeImportFacts, RuntimeImportInfo, RuntimeImportKind, runtime_import_bindings,
 };
 use gate::AssignmentAnalysis;
+use js_ast::top_level_id;
 use js_ast::{
     ParsedJsModule, format_comment_block_lines, set_str_value, str_value, synthesized_module,
 };

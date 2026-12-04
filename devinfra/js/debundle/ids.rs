@@ -4,20 +4,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 use swc_atoms::Atom;
-use swc_common::{Mark, SyntaxContext};
 use swc_ecma_ast::Id;
-
-/// Construct the hygiene-aware `Id` for a chunk-top-level binding.
-/// SWC's `resolver` pass assigns `ctxt = SyntaxContext::empty().apply_mark(top_level_mark)`
-/// to every top-level binding in a parsed `Module`. Spec-derived
-/// String names (which carry no ctxt) are resolved to their `Id` by
-/// pairing the sym with this canonical ctxt.
-pub fn top_level_id(sym: &str, top_level_mark: Mark) -> Id {
-    (
-        Atom::from(sym),
-        SyntaxContext::empty().apply_mark(top_level_mark),
-    )
-}
 
 /// Identity of a destination in the module-quotient graph and schedule.
 /// Planned outputs use dense indices into `planned_modules`; a materialized
@@ -207,7 +194,7 @@ impl LocalBindings<'_> {
 #[cfg(test)]
 mod binding_id_tests {
     use super::*;
-    use swc_common::{GLOBALS, Globals};
+    use swc_common::{GLOBALS, Globals, Mark, SyntaxContext};
 
     #[test]
     fn catalogue_checks_chunk_and_keeps_swc_hygiene() {

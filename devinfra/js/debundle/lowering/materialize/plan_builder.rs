@@ -11,7 +11,6 @@ use crate::plans::ModulePlan;
 use crate::target_paths::target_file_for_request;
 use analysis::{
     BindingCatalogue, BindingKind, EntryDestination, ImportedSourceTarget, ModuleId, ModuleRole,
-    top_level_id,
 };
 use anyhow::{Context, Result, bail, ensure};
 use frontend_elaboration::MemberClaimProjection;
@@ -25,6 +24,7 @@ use graph::placement_projection::{
     NestedVarDestinationClassification, NestedVarStatement, SourceUnitLayout,
     classify_destructuring_group_owners, classify_nested_var_placement,
 };
+use js_ast::top_level_id;
 use ownership_subset::SelectedModule;
 use selector_outcome::{
     Declaration, Entity, EntityRef, Outcome, ResolvedBy, SelectorOutcome, SelectorOutcomeReport,

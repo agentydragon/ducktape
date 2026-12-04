@@ -124,7 +124,7 @@ pub fn project_member_claims(input: MemberClaimInput<'_>) -> Result<MemberClaimP
                 request.id, member.export_name
             )
         })?;
-        let binding_id = analysis::top_level_id(binding, top_level_mark);
+        let binding_id = js_ast::top_level_id(binding, top_level_mark);
         if !ast.declaration_by_name.contains_key(&binding_id) {
             continue;
         }

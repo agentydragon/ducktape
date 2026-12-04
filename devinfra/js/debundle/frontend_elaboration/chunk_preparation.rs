@@ -173,7 +173,7 @@ pub fn eligible_member_indices(
                     let declaration = binding_declaration(
                         body,
                         &ast.declaration_by_name,
-                        &analysis::top_level_id(&member.binding, top_level_mark),
+                        &js_ast::top_level_id(&member.binding, top_level_mark),
                     )?;
                     let owner_request = &requests[owner_request_index];
                     let owner_member = &owner_request.members[owner_member_index];
@@ -198,7 +198,7 @@ pub fn eligible_member_indices(
                 continue;
             }
             if member.resolves_after_chunk_analysis() {
-                let binding_id = analysis::top_level_id(&member.binding, top_level_mark);
+                let binding_id = js_ast::top_level_id(&member.binding, top_level_mark);
                 if matches!(
                     member.selector,
                     MemberSelector::Authored(MemberSelectorSpec::Binding(_))

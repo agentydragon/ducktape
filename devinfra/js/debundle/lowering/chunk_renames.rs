@@ -3,8 +3,8 @@
 //! disagree on one binding's target surface as a seal-time conflict
 //! naming both entries.
 
-use analysis::top_level_id;
 use anyhow::Result;
+use js_ast::top_level_id;
 use rename_ledger::{RenameIntent, RenameLedger, RenameOrigin, RenameScope};
 use spec::ChunkRenames;
 
