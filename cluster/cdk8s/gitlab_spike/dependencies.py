@@ -1,13 +1,11 @@
-"""Spike object storage retained during database and bucket retirement."""
+"""Spike S3 identities and credentials kept through bucket finalization."""
 
 from cdk8s import App, Chart
-from seaweed_bucket_crds.com.seaweedfs.seaweed import BucketSpecReclaimPolicy
 from seaweed_s3credentials_crds.com.seaweedfs.seaweed import S3CredentialsSpecReclaimPolicy
 from seaweed_s3identity_crds.com.seaweedfs.seaweed import S3IdentitySpecReclaimPolicy
 
 from cluster.cdk8s.gitlab_spike import app
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
-from cluster.cdk8s.providers.seaweedfs.bucket import BucketAccess
 from cluster.cdk8s.seaweedfs import s3
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/gitlab-spike/dependencies"
@@ -16,10 +14,10 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/gitlab-spike/dependencies"
 def chart(app_instance: App) -> Chart:
     chart = Chart(app_instance, f"{app.NAME}-dependencies", disable_resource_name_hashes=True)
     for feature, name in [*app.OBJECT_BUCKETS.items(), ("registry", app.REGISTRY_BUCKET)]:
-        _bucket(chart, name, f"GitLab spike {feature} objects.", backup_identity=app.BACKUP_BUCKET)
-    _bucket(chart, app.BACKUP_BUCKET, "Full GitLab backup archives.")
-    _bucket(chart, app.BACKUP_TMP_BUCKET, "Temporary GitLab restore objects.", backup_identity=app.BACKUP_BUCKET)
-    _bucket(
+        _identity(chart, name, f"GitLab spike {feature} objects.")
+    _identity(chart, app.BACKUP_BUCKET, "Full GitLab backup archives.")
+    _identity(chart, app.BACKUP_TMP_BUCKET, "Temporary GitLab restore objects.")
+    _identity(
         chart,
         f"{app.NAMESPACE}-db-backups",
         f"Private CNPG physical backups and WAL archive for {app.NAMESPACE}/{app.GITLAB_DB.name}.",
@@ -27,18 +25,7 @@ def chart(app_instance: App) -> Chart:
     return chart
 
 
-def _bucket(chart: Chart, name: str, description: str, *, backup_identity: str | None = None) -> None:
-    identities = (name,) if backup_identity is None else (name, backup_identity)
-    s3.bucket(
-        chart,
-        f"{name}-bucket",
-        name=name,
-        namespace=app.NAMESPACE,
-        access=[BucketAccess.read_write(identity) for identity in identities],
-        adopt_existing=True,
-        reclaim_policy=BucketSpecReclaimPolicy.DELETE,
-        description=description,
-    )
+def _identity(chart: Chart, name: str, description: str) -> None:
     s3.identity(
         chart,
         f"{name}-identity",

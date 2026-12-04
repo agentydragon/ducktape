@@ -112,34 +112,6 @@ data:
 immutable: false
 ---
 apiVersion: seaweed.seaweedfs.com/v1
-kind: Bucket
-metadata:
-  annotations:
-    description: GitLab spike lfs objects.
-  name: gitlab-spike-lfs
-  namespace: gitlab-spike
-spec:
-  access:
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: gitlab-spike-lfs
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: gitlab-spike-backups
-  adoptExisting: true
-  clusterRef:
-    name: seaweedfs
-    namespace: seaweedfs
-  name: gitlab-spike-lfs
-  reclaimPolicy: Delete
----
-apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
 metadata:
   annotations:
@@ -168,34 +140,6 @@ spec:
     accessKeyField: AWS_ACCESS_KEY_ID
     name: gitlab-spike-lfs-s3-credentials
     secretKeyField: AWS_SECRET_ACCESS_KEY
----
-apiVersion: seaweed.seaweedfs.com/v1
-kind: Bucket
-metadata:
-  annotations:
-    description: GitLab spike artifacts objects.
-  name: gitlab-spike-artifacts
-  namespace: gitlab-spike
-spec:
-  access:
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: gitlab-spike-artifacts
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: gitlab-spike-backups
-  adoptExisting: true
-  clusterRef:
-    name: seaweedfs
-    namespace: seaweedfs
-  name: gitlab-spike-artifacts
-  reclaimPolicy: Delete
 ---
 apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
@@ -228,34 +172,6 @@ spec:
     secretKeyField: AWS_SECRET_ACCESS_KEY
 ---
 apiVersion: seaweed.seaweedfs.com/v1
-kind: Bucket
-metadata:
-  annotations:
-    description: GitLab spike uploads objects.
-  name: gitlab-spike-uploads
-  namespace: gitlab-spike
-spec:
-  access:
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: gitlab-spike-uploads
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: gitlab-spike-backups
-  adoptExisting: true
-  clusterRef:
-    name: seaweedfs
-    namespace: seaweedfs
-  name: gitlab-spike-uploads
-  reclaimPolicy: Delete
----
-apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
 metadata:
   annotations:
@@ -284,34 +200,6 @@ spec:
     accessKeyField: AWS_ACCESS_KEY_ID
     name: gitlab-spike-uploads-s3-credentials
     secretKeyField: AWS_SECRET_ACCESS_KEY
----
-apiVersion: seaweed.seaweedfs.com/v1
-kind: Bucket
-metadata:
-  annotations:
-    description: GitLab spike packages objects.
-  name: gitlab-spike-packages
-  namespace: gitlab-spike
-spec:
-  access:
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: gitlab-spike-packages
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: gitlab-spike-backups
-  adoptExisting: true
-  clusterRef:
-    name: seaweedfs
-    namespace: seaweedfs
-  name: gitlab-spike-packages
-  reclaimPolicy: Delete
 ---
 apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
@@ -344,34 +232,6 @@ spec:
     secretKeyField: AWS_SECRET_ACCESS_KEY
 ---
 apiVersion: seaweed.seaweedfs.com/v1
-kind: Bucket
-metadata:
-  annotations:
-    description: GitLab spike registry objects.
-  name: gitlab-spike-registry
-  namespace: gitlab-spike
-spec:
-  access:
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: gitlab-spike-registry
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: gitlab-spike-backups
-  adoptExisting: true
-  clusterRef:
-    name: seaweedfs
-    namespace: seaweedfs
-  name: gitlab-spike-registry
-  reclaimPolicy: Delete
----
-apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
 metadata:
   annotations:
@@ -400,28 +260,6 @@ spec:
     accessKeyField: AWS_ACCESS_KEY_ID
     name: gitlab-spike-registry-s3-credentials
     secretKeyField: AWS_SECRET_ACCESS_KEY
----
-apiVersion: seaweed.seaweedfs.com/v1
-kind: Bucket
-metadata:
-  annotations:
-    description: Full GitLab backup archives.
-  name: gitlab-spike-backups
-  namespace: gitlab-spike
-spec:
-  access:
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: gitlab-spike-backups
-  adoptExisting: true
-  clusterRef:
-    name: seaweedfs
-    namespace: seaweedfs
-  name: gitlab-spike-backups
-  reclaimPolicy: Delete
 ---
 apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
@@ -454,34 +292,6 @@ spec:
     secretKeyField: AWS_SECRET_ACCESS_KEY
 ---
 apiVersion: seaweed.seaweedfs.com/v1
-kind: Bucket
-metadata:
-  annotations:
-    description: Temporary GitLab restore objects.
-  name: gitlab-spike-backup-tmp
-  namespace: gitlab-spike
-spec:
-  access:
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: gitlab-spike-backup-tmp
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: gitlab-spike-backups
-  adoptExisting: true
-  clusterRef:
-    name: seaweedfs
-    namespace: seaweedfs
-  name: gitlab-spike-backup-tmp
-  reclaimPolicy: Delete
----
-apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
 metadata:
   annotations:
@@ -510,28 +320,6 @@ spec:
     accessKeyField: AWS_ACCESS_KEY_ID
     name: gitlab-spike-backup-tmp-s3-credentials
     secretKeyField: AWS_SECRET_ACCESS_KEY
----
-apiVersion: seaweed.seaweedfs.com/v1
-kind: Bucket
-metadata:
-  annotations:
-    description: Private CNPG physical backups and WAL archive for gitlab-spike/gitlab-db.
-  name: gitlab-spike-db-backups
-  namespace: gitlab-spike
-spec:
-  access:
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: gitlab-spike-db-backups
-  adoptExisting: true
-  clusterRef:
-    name: seaweedfs
-    namespace: seaweedfs
-  name: gitlab-spike-db-backups
-  reclaimPolicy: Delete
 ---
 apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
