@@ -348,7 +348,7 @@ distinct observations regardless of backend.
 
 The rows illustrate responsibilities in two example workflows. They can share API objects,
 tables and services. The operator registers an Environment once. Sessions target its UID even
-when there is no runtime connected. [Environment design task](task_dag.md#sandbox_record_db--design-the-database-records-that-replace-the-durable-sandbox-record)
+when there is no runtime connected. [Environment record task](task_dag.md#sandbox_record_db--move-the-durable-sandbox-record-into-an-agentplane-database)
 
 | Concept                         | Example fields                                                                                            | Source of truth                                                                |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |

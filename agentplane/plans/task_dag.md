@@ -1761,8 +1761,8 @@ For the selected workflow, identify what must start, authenticate callers and en
 there is no API server. A lighter test fixture can proceed independently.
 [Deployment options](kubernetes_decoupling.md#options)
 
-PolicyService owns Identities, policy sets and bindings in PostgreSQL. `SANDBOX_RECORD_DB` tracks
-the shape and ownership of the future database-backed Environment records.
+PolicyService owns Identities, policy sets and bindings in PostgreSQL. `SANDBOX_RECORD_DB` moves
+the Sandbox record into an Agentplane database.
 
 ### `BUILD_BOX_BAZEL` — build Sandboxes can run Bazel
 
@@ -3574,7 +3574,15 @@ flowchart LR
     IDENTITY_CROSSPLANE_PROVIDER[Exercise the Identity provider against PolicyService in k3s]
     IDENTITY_DB_CUTOVER[Verify Identity consumers on staging]
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
-    SANDBOX_RECORD_DB[Design the database records that replace the durable Sandbox record]
+    ENVIRONMENT_SERVICE_SOLE_OWNER[EnvironmentService is the only reader and writer of Sandbox records]
+    SANDBOX_RECORD_DB[Move the durable Sandbox record into an Agentplane database]
+    ENVIRONMENT_RECORD_GRANULARITY[Deferred: reconsider the Environment record's granularity]
+    ENVIRONMENT_ATTACHMENT_AUTH[Authenticate the Environment attachment, not a Kubernetes owner]
+    WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN[Decision: certificates and revocation instead of a per-request lookup?]
+    WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN -. URI contents .-> ENVIRONMENT_ATTACHMENT_AUTH
+    POLICY_WATCH_FRESHNESS -. partition behavior .-> WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN
+    ENVIRONMENT_SERVICE_SOLE_OWNER --> SANDBOX_RECORD_DB
+    SANDBOX_RECORD_DB --> ENVIRONMENT_RECORD_GRANULARITY
     SANDBOX_RECORD_DB -. if registration and Identity share a database .-> IDENTITY_CLAIMS_RETIRE
     KUBERNETES_DECOUPLING_DESIGN -. same direction .-> SANDBOX_RECORD_DB
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
@@ -3645,25 +3653,81 @@ which owner can enforce that rule. Retire each owner's claim and repair loop onc
 works under concurrent binding and deletion. After the last owner moves, remove the claims table,
 RPCs, clients, settings and fixtures.
 
-### `SANDBOX_RECORD_DB` — design the database records that replace the durable Sandbox record
+### `ENVIRONMENT_SERVICE_SOLE_OWNER` — EnvironmentService is the only reader and writer of Sandbox records
 
-**Storage direction agreed, December 2. Implementation unscheduled.** Today the Sandbox CR
-holds the Environment UID, acting Identity binding and desired state. Move the durable record,
-in whatever shape the review selects, into an Agentplane database. Kubernetes continues to own
-the Pods, VMs and volumes that its provisioner manages. A Crossplane declaration could
-express Git-authored intent through the Agentplane API.
+**In progress (thread "Migrate Sandbox records behind EnvironmentService", 2026-12-04).** Moving
+the record is then one service's change. Inventory at `aca94bd3` of Sandbox record access outside
+Environments:
 
-The open decision is which facts belong together. Trace a managed Pod and an externally
-started runtime through registration, credential rotation, disconnect and teardown. Identify
-what Sessions must still be able to address after a roll, which observations can be rebuilt
-and who can replace the runtime. Compare keeping optional provisioning intent on the Environment
-with giving it its own record. Choose the API objects, their writers and database allocation
-from those use cases. If registration shares a database with Identity, a reference could
-replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`).
-[Architecture review and Environment sketch](https://github.com/agentydragon/ducktape/pull/21162)
+- **Session Dispatcher:** a Sandbox informer for delivery inventory and readiness; uncached reads for
+  the execution Identity and account, `bind_session` grants and `session_inbox_access` tags.
+  Automatic wake patches `spec.running` and `spec.wakeGeneration` through `environments/lifecycle`.
+- **`orchestration_v1`:** reads after launch, on every Session command and for refused-launch
+  Identity cleanup.
+- **Policy Controller:** launcher-grant and Sandbox-grant checks, and owner garbage collection of
+  Sandbox-owned policy records. The Sandbox check in `EnsureWorkloadRegistration` moves with the
+  [registration handoff](../docs/workload_registration_cutover.md).
+- **App:** no reads; its Sandbox, SandboxTemplate and Pod RBAC is unused.
+- **Not record reads:** History ingress and the Dispatcher mailbox check that a credential's
+  Kubernetes owner is a Sandbox (`ENVIRONMENT_ATTACHMENT_AUTH`). Egress, inference and History keep
+  Sandbox RBAC from their retired workload readers until their Kubernetes cleanup. KubeVirt launcher
+  admission reads the Sandbox chain as provisioning.
 
-Check EnvironmentService, the app, History, PVC ownership and garbage collection. Complete the
-inventory of every reader of the CRD before any slice. Related: `KUBERNETES_DECOUPLING_DESIGN`.
+Slices, each its own PR: `orchestration_v1` reads; EnvironmentService additions for the Dispatcher
+(inbox tags on the descriptor, an automatic-wake RPC, Sessions as reader); Dispatcher reads;
+Dispatcher wake, with the wake budget staying in Sessions; Policy Controller reads; RBAC removal
+once the new images run; Bazel visibility keeping `sandboxes/api`, `sandboxreader` and
+`environments/lifecycle` inside Environments.
+**Exit:** nothing outside `environments/` can import the Sandbox API or readers, and no deployment
+outside Environments holds Sandbox RBAC except operator diagnostics roles.
+
+### `SANDBOX_RECORD_DB` — move the durable Sandbox record into an Agentplane database
+
+**Decided (operator, 2026-12-04).** Shape: "We start with monolithic environment like we have
+today and we will go back to consider refactoring it once it no longer lives in Kubernetes CRs".
+Sequencing: "first move to DB, then consider granularity and such". The database record carries
+today's Sandbox record over as one row that EnvironmentService owns. Kubernetes keeps the Pods,
+VMs and volumes its provisioner manages; the Sandbox CR becomes provisioning derived from the row.
+Kept open: "I might potentially still want to have it in a crossplane cr if it comes to it", a
+Crossplane declaration writing through the EnvironmentService API as Identities and policy do.
+Identity deletion keeps its claims as built (operator chose to decide later, 2026-12-04).
+
+Preserve existing Environment UIDs: Dispatcher placement, queued work and History use them.
+Inventory controller owner references on Pods, VMs and PVCs before retiring the CR. Slices: a
+schema written through while the CR stays authoritative; a UID-preserving import as a data-only
+PR; the authority switch with its rollback. If registration shares a database with Identity, a
+reference could replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`). Related:
+`KUBERNETES_DECOUPLING_DESIGN`.
+[Architecture review and Environment sketch](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
+
+### `ENVIRONMENT_RECORD_GRANULARITY` — reconsider the Environment record's granularity
+
+**Deferred until `SANDBOX_RECORD_DB` lands** (operator sequencing, 2026-12-04). Compare splitting
+the registration, credential binding, runtime attachment and optional provisioning intent, using
+the managed Pod and local process traces in the
+[Environment sketch](service_and_storage_boundaries.md#sketch-two-ways-to-start-an-environment).
+
+### `ENVIRONMENT_ATTACHMENT_AUTH` — authenticate the Environment attachment, not a Kubernetes owner
+
+**Decided in direction (operator, 2026-12-04).** On the proposal to "authenticate the Environment
+attachment instead, keyed by Environment UID and credential ID, and drop the namespace and
+OwnerReference. That is what lets a local process attach.", the operator answered "Yes this sounds
+good". Registrations resolve to the Environment's current Identity. This changes the SPIFFE URI
+contract, Certificate admission and the receivers that require a Sandbox owner (History ingress,
+Dispatcher mailbox). Receivers accept the new form before issuers write it. The URI's contents and
+how revocation reaches receivers remain open (`WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN`). Starts
+after the [PostgreSQL registration handoff](../docs/workload_registration_cutover.md).
+
+### `WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN` — decide whether certificates and revocation replace the per-request credential lookup
+
+**Open operator decision.** Receivers either keep calling `ResolveWorkloadCredential` on every
+request, or verify the facts carried in the SPIFFE ID (Environment UID, credential ID, Identity
+UID) and consult a pushed revocation watch keyed by credential ID. Also decide whether SPIRE
+issues the certificates and whether receivers accept JWT-SVIDs alongside X.509.
+**Recommendation, not decided:** the SPIFFE ID plus a revocation watch, adopted with
+`ENVIRONMENT_ATTACHMENT_AUTH`; settle behavior while the watch is partitioned under
+`POLICY_WATCH_FRESHNESS`.
+[Review question](service_and_storage_boundaries.md#can-certificates-and-revocation-replace-the-per-request-lookup)
 
 ### `POLICY_SUBJECTS_IDENTITY_ONLY` — retire Sandbox-scoped grants and ServiceAccount subjects
 
