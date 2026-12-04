@@ -320,6 +320,21 @@ need that operation? Similarly, readiness can be learned from a reconnecting run
 attachment facts must a replacement replica remember to avoid routing commands to a stale runtime?
 The answers inform the API, table layout and owning service.
 
+**Before migrating the Sandbox record.** Preserve the existing Environment UID. Dispatcher uses it
+for Session placement and queued work, and History stores it with the Session. Inventory the
+controller owner references on managed Pods, VMs and PVCs before retiring the CR. The controller
+currently seals Sessions and handles workload teardown before releasing its finalizer. A database
+import should first verify that each existing UID and acting Identity binding can be represented
+while the native writer is still authoritative.
+[Dispatcher inventory](https://github.com/agentydragon/ducktape/blob/360b627535a581f8182bde1c9f9a0d362c7825bf/agentplane/session_dispatcher/internal/sandboxinventory/sandbox_kubernetes.go) · [Controller teardown](https://github.com/agentydragon/ducktape/blob/360b627535a581f8182bde1c9f9a0d362c7825bf/agentplane/environments/internal/controller/controller.go) · [PVC ownership](https://github.com/agentydragon/ducktape/blob/360b627535a581f8182bde1c9f9a0d362c7825bf/agentplane/environments/internal/controller/claim.go)
+
+The Identity deletion rule affects database placement. If an existing Environment must block
+deletion, an Environments-owned table in the policy database could enforce that reference in one
+transaction. Separate databases would need a claim and repair protocol to enforce the same rule.
+If deletion may revoke the binding while the Environment keeps its UID for attribution, the
+reference has a different lifetime. Settle that behavior before choosing the constraint.
+[Identity deletion choices](#what-does-an-identity-reference-mean-after-deletion-and-recreation)
+
 Consider two ways the same Environment could become available. In one, Agentplane is asked
 to keep it running; a provisioner creates the Pod or container. In the other, an operator
 registers the Environment, obtains a workload credential and starts the runtime locally.
@@ -442,6 +457,12 @@ Environment to Y, X loses same-Identity exec access and Y gains it. Refuse a que
 from X in that case. Recreating an Identity under the same name also gives it a new UID.
 Creating an Environment can still require operator approval. Resume, deletion, rebind and Session placement each have
 their own authorization.
+
+Dispatcher already rechecks the Session's recorded execution Identity UID before delivering a
+queued Session command. A changed binding fails the command with `execution_identity_changed`.
+For a standalone shell call, the current `sandbox/exec` Action targets an Action box. A future
+Environment exec API can take the Environment UID and use its binding to select the backend.
+[Dispatcher delivery](https://github.com/agentydragon/ducktape/blob/360b627535a581f8182bde1c9f9a0d362c7825bf/agentplane/session_dispatcher/dispatcher/delivery.go#L420) · [Action box tools](../action_service/sandbox/README.md#tool-surface)
 
 Today command-box Actions use Action auto-approval policy. The shared design could expose exec
 through Actions or directly through Environments. Either route must implement the same binding
