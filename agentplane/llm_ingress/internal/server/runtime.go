@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -11,15 +10,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
-	"k8s.io/client-go/rest"
 )
 
 func Run() int {
@@ -46,21 +42,13 @@ func Run() int {
 }
 
 func serve(ctx context.Context, c config) error {
-	kubeConfig, err := kubernetesConfig(c)
-	if err != nil {
-		return err
-	}
 	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.PolicyService, identitycache.StandardGrace)
 	if err != nil {
 		return err
 	}
 	defer stopIdentities()
-	callers, err := workloadclient.SVIDResolver(c.ResolveWorkloadsViaPolicyService, policyClient, kubeConfig, c.AllowedServiceAccountNamespaces, identities)
-	if err != nil {
-		return err
-	}
 	service := &EmbeddedService{config: c}
-	return service.serve(ctx, callers, identities, identities.WaitCurrent, 5*time.Second)
+	return service.Serve(ctx, policyClient, identities, identities.WaitCurrent, 5*time.Second)
 }
 
 // newModelConfigServer serves budgets to any caller the resolver authenticates; the handler never
@@ -81,16 +69,6 @@ func newModelConfigServerWithHealth(
 	healthStatus := health.NewServer()
 	healthpb.RegisterHealthServer(server, healthStatus)
 	return server, healthStatus
-}
-
-func kubernetesConfig(c config) (*rest.Config, error) {
-	kubeconfig, err := kubeclient.Config(c.Kubeconfig)
-	if err != nil {
-		return nil, errors.New("could not load Kubernetes client configuration")
-	}
-	kubeconfig.ContentType = "application/json"
-	kubeconfig.AcceptContentTypes = "application/json"
-	return kubeconfig, nil
 }
 
 func configureLogging(levels map[string]string) *slog.Logger {

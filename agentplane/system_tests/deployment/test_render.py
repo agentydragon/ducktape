@@ -614,6 +614,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
         ACTIONS_URI: [NAMESPACE],
         EGRESS_PROXY_URI: [NAMESPACE],
         GATEWAY_SESSIONS_URI: [NAMESPACE],
+        LLM_INGRESS_URI: [NAMESPACE],
         NOTIFICATIONS_URI: [NAMESPACE],
         SANDBOX_CONTROLLER_URI: [NAMESPACE],
     }
