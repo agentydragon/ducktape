@@ -272,6 +272,16 @@ js_test(
 )
 
 js_test(
+    name = "capture_group_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "capture_group_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "effect_exchange_test",
     data = [
         "fixtures/effect_exchange/consumer.mjs",
