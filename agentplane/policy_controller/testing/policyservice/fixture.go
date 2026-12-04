@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -17,7 +18,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"github.com/google/uuid"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 // waitTimeout bounds a wait for a view to observe a write; a view that has not caught up by then is wedged.
@@ -89,6 +92,29 @@ func NewAPIOnly(
 	claimOwners map[string]string, ca *peertesting.CA,
 ) *Fixture {
 	t.Helper()
+	return newAPIOnly(t, databaseURL, namespace, serviceURIs, claimOwners, ca, workloadResolution{})
+}
+
+// NewAPIOnlyWithWorkloadReader serves the production PolicyService without a Kubernetes API client and grants one
+// service caller a namespace-scoped workload lookup. ImportWorkloads switches the fixture's registration authority
+// to its PostgreSQL snapshot before a workload is resolved.
+func NewAPIOnlyWithWorkloadReader(
+	t *testing.T, databaseURL, namespace string, serviceURIs []string,
+	claimOwners map[string]string, ca *peertesting.CA, workloadReaderURI string, workloadNamespaces []string,
+) *Fixture {
+	t.Helper()
+	if workloadReaderURI == "" || len(workloadNamespaces) == 0 {
+		t.Fatal("API-only PolicyService workload reader requires a service caller and namespaces")
+	}
+	return newAPIOnly(t, databaseURL, namespace, serviceURIs, claimOwners, ca,
+		workloadResolution{reader: workloadReaderURI, namespaces: slices.Clone(workloadNamespaces)})
+}
+
+func newAPIOnly(
+	t *testing.T, databaseURL, namespace string, serviceURIs []string,
+	claimOwners map[string]string, ca *peertesting.CA, lookup workloadResolution,
+) *Fixture {
+	t.Helper()
 	if databaseURL == "" || namespace == "" || len(serviceURIs) == 0 || ca == nil {
 		t.Fatal("API-only PolicyService fixture requires a database, namespace, service callers, and CA")
 	}
@@ -106,6 +132,18 @@ func NewAPIOnly(
 	if err := records.Listen(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	var objects client.WithWatch
+	if lookup.reader != "" {
+		scheme := runtime.NewScheme()
+		for _, add := range []func(*runtime.Scheme) error{policyapi.AddToScheme, workloadapi.AddToScheme} {
+			if err := add(scheme); err != nil {
+				t.Fatal(err)
+			}
+		}
+		objects = migratingWorkloadClient{
+			WithWatch: clientfake.NewClientBuilder().WithScheme(scheme).Build(), store: records,
+		}
+	}
 	readers := slices.Clone(serviceURIs)
 	if !slices.Contains(readers, peertls.CrossplaneProviderAgentplaneURI) {
 		readers = append(readers, peertls.CrossplaneProviderAgentplaneURI)
@@ -115,7 +153,7 @@ func NewAPIOnly(
 	for uri, kind := range claimOwners {
 		owners[uri] = policyrpc.ClaimOwnerKind(kind)
 	}
-	peers := serveConfigured(t, nil, namespace, records, readers, serviceURIs, managers, owners, ca, workloadResolution{})
+	peers := serveConfigured(t, objects, namespace, records, readers, serviceURIs, managers, owners, ca, lookup)
 	primary := serviceURIs[0]
 	connection, err := peers[primary].Dial()
 	if err != nil {
@@ -130,7 +168,7 @@ func NewAPIOnly(
 	return &Fixture{
 		t: t, namespace: namespace, peer: peers[primary], peers: peers,
 		policy: policypb.NewPolicyServiceClient(connection), manager: policypb.NewPolicyServiceClient(managerConnection),
-		records: records,
+		records: records, objects: objects,
 	}
 }
 

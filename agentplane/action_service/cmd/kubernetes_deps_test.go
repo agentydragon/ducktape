@@ -49,6 +49,27 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 	if remoteMCP.needsKubernetes() {
 		t.Fatal("remote MCP-only configuration needs Kubernetes")
 	}
+	serviceOnly := remoteMCP
+	serviceOnly.CallerServiceAccountNamespaces = []string{"test-agentplane"}
+	if serviceOnly.RPC.HasSPIFFE() || serviceOnly.needsKubernetes() {
+		t.Fatal("a service-only listener needs Kubernetes for unused workload namespaces")
+	}
+
+	policyServiceReader := remoteMCP
+	policyServiceReader.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: "/test/client-ca"}}
+	policyServiceReader.CallerServiceAccountNamespaces = []string{"test-agentplane"}
+	policyServiceReader.ResolveWorkloadsViaPolicyService = true
+	loadCalls = 0
+	d, err = runtimeDeps(policyServiceReader, func() (*rest.Config, error) {
+		loadCalls++
+		return nil, errors.New("PolicyService-backed workload resolution must not load Kubernetes")
+	})
+	if err != nil || loadCalls != 0 || d.Kube != nil {
+		t.Fatalf("PolicyService workload resolver dependencies = %+v, %v; kube loads = %d", d, err, loadCalls)
+	}
+	if policyServiceReader.needsKubernetes() {
+		t.Fatal("PolicyService-backed workload resolver needs Kubernetes")
+	}
 
 	for name, source := range map[string]string{
 		"Pod executor": `test-pod:
@@ -86,7 +107,7 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 		})
 	}
 
-	serviceOnly := remoteMCP
+	serviceOnly = remoteMCP
 	serviceOnly.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: "/test/client-ca"}}
 	if _, err := gate(serviceOnly, deps{}, nil, nil, nil); err != nil {
 		t.Fatalf("service-only SVID gate without Kubernetes: %v", err)
@@ -96,6 +117,13 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 	verified.CallerServiceAccountNamespaces = []string{"test-agentplane"}
 	if !verified.needsKubernetes() {
 		t.Fatal("workload SVID verification did not require Kubernetes")
+	}
+	loadCalls = 0
+	if _, err := runtimeDeps(verified, func() (*rest.Config, error) {
+		loadCalls++
+		return nil, errors.New("direct workload reader requires Kubernetes")
+	}); err == nil || loadCalls != 1 {
+		t.Fatalf("direct workload reader runtimeDeps error = %v, kube loads = %d; want failed dependency load", err, loadCalls)
 	}
 	if _, err := gate(verified, deps{}, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "require Kubernetes") {
 		t.Fatalf("workload SVID gate without Kubernetes = %v; want fail closed", err)
