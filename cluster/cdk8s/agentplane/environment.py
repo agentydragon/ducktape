@@ -227,7 +227,6 @@ class Environment:
     vm_sandboxes: bool
     history_event_block_writes: bool = False
     history_resolve_workloads_via_policy_service: bool = False
-    environment_service_resolve_workloads_via_policy_service: bool = False
     sandbox_policy_service_workload_writer: bool = False
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: Catalog | None = None

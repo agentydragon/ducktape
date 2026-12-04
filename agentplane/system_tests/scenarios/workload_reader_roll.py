@@ -73,20 +73,17 @@ async def _roll_settings(
     updates: dict[str, object],
     *,
     watch_overlap: bool = False,
-    section: str | None = None,
 ) -> AsyncIterator[None]:
     resource = f"deployment/{deployment}"
     original = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))
     settings = yaml.safe_load(original["data"][filename])
-    receiver = settings if section is None else settings[section]
-    overlapping = receiver.keys() & updates.keys()
+    overlapping = settings.keys() & updates.keys()
     assert overlapping <= {"workload_reader_namespaces"}, "only workload-reader scopes may extend fixture defaults"
-    replacement_receiver = receiver | updates
+    replacement_settings = settings | updates
     if "workload_reader_namespaces" in updates:
-        replacement_receiver["workload_reader_namespaces"] = (
-            receiver.get("workload_reader_namespaces", {}) | updates["workload_reader_namespaces"]
+        replacement_settings["workload_reader_namespaces"] = (
+            settings.get("workload_reader_namespaces", {}) | updates["workload_reader_namespaces"]
         )
-    replacement_settings = replacement_receiver if section is None else settings | {section: replacement_receiver}
     volumes = json.loads(await cluster.kubectl("get", resource, "-o", "json"))["spec"]["template"]["spec"]["volumes"]
     (slot,) = [i for i, volume in enumerate(volumes) if volume.get("configMap", {}).get("name") == config_map]
     # Each replacement must start with these settings. An in-place ConfigMap edit could leave the
@@ -444,27 +441,18 @@ async def live_session_continues_after_the_reader_roll(
                 "after-dispatcher-rollback", "Read the marker after restoring the Dispatcher Pod template."
             )
 
-            # The mandatory reader must work both with staging's legacy key and without it.
-            async with _roll_settings(
-                cluster,
-                "environments",
-                "environments-settings",
-                "config.yaml",
-                choose_policy,
-                section="environment_service",
-            ):
+            # Replace and restore the Environments Pod template with selector-free settings.
+            async with _roll_settings(cluster, "environments", "environments-settings", "config.yaml", {}):
                 assert await credential_id() == original_credential_id
                 await _wait_for_service_account_get(
                     cluster, "environments", GROUP, "workloadcredentials", expected=True
                 )
                 await check_next_turn(
-                    "after-environment-legacy-settings-roll",
-                    "Read the marker after Environments rolls with the legacy key.",
+                    "after-environment-settings-roll", "Read the marker after the Environments rollout."
                 )
             assert await credential_id() == original_credential_id
             await check_next_turn(
-                "after-environment-settings-restore",
-                "Read the marker after Environments restores settings without the key.",
+                "after-environment-settings-restore", "Read the marker after restoring the Environments Pod template."
             )
 
             # Roll Actions with its normal settings and verify fresh admissions through PolicyService

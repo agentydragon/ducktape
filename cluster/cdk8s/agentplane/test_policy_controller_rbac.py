@@ -209,10 +209,10 @@ def test_notifications_uses_policy_service_without_direct_reads(staging_manifest
 
 
 @pytest.mark.parametrize(
-    ("account", "filename", "section", "client_uri", "renders_reader_selector", "retains_direct_read"),
+    ("account", "filename", "section", "client_uri", "retains_direct_read"),
     [
-        ("environments", "config.yaml", "environment_service", SANDBOX_CONTROLLER_URI, True, True),
-        ("sessions", "settings.yaml", None, GATEWAY_SESSIONS_URI, False, False),
+        ("environments", "config.yaml", "environment_service", SANDBOX_CONTROLLER_URI, True),
+        ("sessions", "settings.yaml", None, GATEWAY_SESSIONS_URI, False),
     ],
 )
 def test_staged_grant_matches_the_outbound_client_and_direct_reads(
@@ -222,7 +222,6 @@ def test_staged_grant_matches_the_outbound_client_and_direct_reads(
     filename: str,
     section: str | None,
     client_uri: str,
-    renders_reader_selector: bool,
     retains_direct_read: bool,
 ) -> None:
     config = config_map_yaml(staging_manifests, f"{account}-settings", filename)
@@ -230,10 +229,7 @@ def test_staged_grant_matches_the_outbound_client_and_direct_reads(
     assert peer["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     assert peer["tls"]["client_uri"] == client_uri
     receiver = config[section] if section is not None else config
-    if renders_reader_selector:
-        assert receiver["resolve_workloads_via_policy_service"] is True
-    else:
-        assert "resolve_workloads_via_policy_service" not in receiver
+    assert "resolve_workloads_via_policy_service" not in receiver
     permissions = Rbac(staging_manifests).identity("ServiceAccount", account, STAGING_NAMESPACE)
     assert settings.workload_reader_namespaces[client_uri] == {STAGING_NAMESPACE}
     assert _allowed(permissions, GROUP, "workloadcredentials", "get") == (

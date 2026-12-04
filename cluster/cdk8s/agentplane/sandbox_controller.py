@@ -232,7 +232,6 @@ class SandboxController(Construct):
         workload_tls.mount_trust_bundle(environments_scope, environments_workload.container)
         serving = EnvironmentService(
             rpc=client.spiffe_listener(environments.port.number),
-            resolve_workloads_via_policy_service=env.environment_service_resolve_workloads_via_policy_service,
             policy_namespace=namespace,
             service_readers=tuple(sorted(authority.service_readers)),
             service_managers=tuple(sorted(authority.service_managers)),
