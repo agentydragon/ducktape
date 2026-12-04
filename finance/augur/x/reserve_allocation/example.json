@@ -1,0 +1,13 @@
+{
+  "years": 3,
+  "annual_spending_usd": 10000,
+  "protected_spending_usd": 8000,
+  "initial_gross_draw_bps": 1000,
+  "spending_guardrail_bps": 1500,
+  "withdrawal_tax_bps": 2000,
+  "allocations": [
+    {"name": "all_stock", "stock_bps": 10000, "bond_bps": 0, "bill_bps": 0},
+    {"name": "mixed", "stock_bps": 5000, "bond_bps": 2500, "bill_bps": 2500}
+  ],
+  "panel_source": "Synthetic example_panel.csv in the same package"
+}

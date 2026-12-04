@@ -1,0 +1,43 @@
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+py_binary(
+    name = "run_bin",
+    main_module = "finance.augur.x.reserve_allocation.run",
+    deps = [":run"],
+)
+
+py_library(
+    name = "run",
+    srcs = ["run.py"],
+    deps = [
+        "//finance/augur/policy:sleeves",
+        "//finance/augur/sim:actions",
+        "//finance/augur/sim:agent",
+        "//finance/augur/sim:books",
+        "//finance/augur/sim:fixed_point",
+        "//finance/augur/sim:ids",
+        "//finance/augur/sim:market_path",
+        "//finance/augur/sim:observations",
+        "//finance/augur/study/guyton_klinger:panel",
+        "//finance/augur/study/guyton_klinger:paths",
+        "@pypi//pydantic",
+    ],
+)
+
+py_test(
+    name = "test_run",
+    srcs = ["test_run.py"],
+    data = [
+        "example.json",
+        "example_panel.csv",
+        ":run_bin",
+    ],
+    deps = [
+        ":run",
+        "//:conftest",
+        "//finance/augur:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)
