@@ -608,7 +608,6 @@ class Egress(Construct):
             rules_namespace=env.namespace,
             credentials_namespace=env.egress.credentials_namespace,
             allowed_service_account_namespaces=frozenset((env.namespace, *env.egress.external_workload_namespaces)),
-            resolve_workloads_via_policy_service=env.egress.resolve_workloads_via_policy_service,
             admin_grpc_service_callers=frozenset({APP_URI}),
             ca_cert=Path("/etc/agentplane-egress/ca/tls.crt"),
             ca_key=Path("/etc/agentplane-egress/ca/tls.key"),
