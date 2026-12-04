@@ -2,8 +2,8 @@
 
 ## Checkpoint provisioning
 
-- Make TabbyAPI checkpoint staging declarative. Pin the upstream revision and file
-  digests for each checkpoint, including the abliterated build. Resume incomplete
+- Extend the 3.18-bpw staging Job to the existing 2.68-bpw and abliterated
+  checkpoints. Pin their upstream revisions and verify their file digests. Resume incomplete
   downloads and publish each verified checkpoint to its own directory before
   GitOps points the serving workload at it. Keep the previous checkpoint available
   for rollback. See the [current staging procedure](README.md#tabbyapi-checkpoint-staging).

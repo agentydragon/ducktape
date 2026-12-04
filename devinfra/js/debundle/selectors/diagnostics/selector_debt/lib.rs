@@ -436,13 +436,11 @@ impl<'a> DebtTally<'a> {
                 }
                 MemberSelectorSpec::CrossRef(_)
                 | MemberSelectorSpec::ReadsMember(_)
-                | MemberSelectorSpec::MemberOfModule(_)
-                | MemberSelectorSpec::PassedToCall(_)
                 | MemberSelectorSpec::MakesDecorateCall(_)
                 | MemberSelectorSpec::IntrinsicAlias(_) => {
                     // Relational selectors are re-minify-proof by construction —
-                    // each rides an invariant identity (property name, import
-                    // source, callee identity, decorated class, intrinsic method)
+                    // each rides an invariant identity (anchor member, property
+                    // name, decorated class, intrinsic method)
                     // rather than the minified binding. They are the debt solution,
                     // not name-pin debt, so they contribute nothing to the tallies.
                 }

@@ -44,6 +44,7 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     TLS,
 )
+from agentplane.policy_controller.settings import WorkloadWriterNamespaces
 from agentplane.sampler.settings import (
     ActionsConfig,
     AnthropicBlockBindingConfig,
@@ -158,7 +159,7 @@ from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSec
 from cluster.cdk8s.public_coder import egress as public_coder_egress
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.ssh_mcp import config as ssh_mcp
-from model_catalog.catalog import TABBYAPI_QWEN_ABLITERATED, TABBYAPI_QWEN_STOCK, Provider, Route, TokenLimits
+from model_catalog.catalog import TABBYAPI_QWEN_STOCK, Provider, Route, TokenLimits
 
 _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
@@ -570,9 +571,7 @@ def environment(*, identity_catalog: bool) -> Environment:
                 chat_completions_id(route, STAGING_APP_MODELS.central_sampler): ModelConfig(
                     connection="llm-ingress",
                     provider_model=route.id,
-                    response_header_timeout_seconds=360
-                    if route in (TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_ABLITERATED)
-                    else None,
+                    response_header_timeout_seconds=360 if route.upstream.provider == Provider.TABBYAPI else None,
                     api="chat_completions",
                     exec_encoding="json",
                     reasoning_efforts={"", *route.reasoning_efforts},
@@ -632,7 +631,6 @@ def environment(*, identity_catalog: bool) -> Environment:
             litellm_key_secret_name=_LITELLM_KEY_SECRET,
             models=model_configs(STAGING_APP_MODELS),
             codex_routes=STAGING_APP_MODELS.codex,
-            resolve_workloads_via_policy_service=True,
             attribution=AttributionConfig(
                 json_headers=[
                     AttributionJsonHeader(
@@ -916,8 +914,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         )
     # The issuer serves Sandboxes' own namespace and every namespace holding standing records.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
-    # The Sandbox Controller still writes natively. Prepare its PolicyService path in its own namespace.
-    sandbox_workload_writer = True
+    workload_writers = WorkloadWriterNamespaces(sandbox_controller={env.namespace}, actions={env.namespace})
     controller = policy_controller.PolicyController(
         chart,
         "policy-controller",
@@ -927,7 +924,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
-        sandbox_workload_writer=sandbox_workload_writer,
+        workload_writer_namespaces=workload_writers,
         # Match each receiver's existing WorkloadCredential read access before enabling its client.
         workload_reader_namespaces={
             ACTIONS_URI: env.actions.caller_service_account_namespaces,
@@ -950,7 +947,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         assignable_grants=ASSIGNABLE_GRANTS,
         accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
-        sandbox_workload_writer=sandbox_workload_writer,
+        sandbox_workload_writer=env.namespace in workload_writers.sandbox_controller,
     )
     reader = ServiceAccount(
         chart,

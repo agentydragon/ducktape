@@ -131,6 +131,29 @@ func TestABoxPresentsACredentialOfItsOwnFromItsSidecarAlone(t *testing.T) {
 	}
 }
 
+func TestPolicyServiceBoxPinsItsRegistrationWithoutAnOwnerReference(t *testing.T) {
+	const registrationUID = "5407a509-c30d-41de-ae5c-92e20ee34253"
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+		Name: "test-box",
+		Annotations: map[string]string{
+			registrationUIDAnnotation: registrationUID,
+		},
+	}}
+
+	if got := (&Inventory{}).boxRecordUID(pod); got != types.UID(registrationUID) {
+		t.Errorf("PolicyService box registration UID = %q, want %q", got, registrationUID)
+	}
+	if got := (&Inventory{records: objects}).boxRecordUID(pod); got != "" {
+		t.Errorf("native box trusted the PolicyService UID annotation %q", got)
+	}
+	for _, invalid := range []string{"", "not-a-uuid", "00000000-0000-0000-0000-000000000000"} {
+		pod.Annotations[registrationUIDAnnotation] = invalid
+		if got := (&Inventory{}).boxRecordUID(pod); got != "" {
+			t.Errorf("PolicyService box trusted invalid registration UID %q", got)
+		}
+	}
+}
+
 // A box made from a template with no egress sidecar has nothing that could present a credential, and mounts none.
 func TestAnOfflineBoxMountsNoCredential(t *testing.T) {
 	f := newFixture(t, func(spec *corev1.PodSpec) { spec.Containers = spec.Containers[:1] })

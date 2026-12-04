@@ -12,15 +12,7 @@ open EsmSplit.SplitFiles
 
 namespace EsmSplit.Approaches.Operations
 
-private def operation (json : Json) : Except String Operation := do
-  match json.getObjValAs? String "op" with
-  | .ok "rename" =>
-    return .rename {
-      module := ← json.getObjValAs? String "module"
-      binding := ← json.getObjValAs? String "binding"
-      to := ← json.getObjValAs? String "to" }
-  | .ok "move" | .error _ => pure ()
-  | .ok other => throw s!"unknown operation `{other}`"
+private def moveOperation (json : Json) : Except String MoveOperation := do
   let source ← json.getObjValAs? String "source"
   let target ← json.getObjValAs? String "target"
   let units ← json.getObjValAs? (List Nat) "units"
@@ -28,7 +20,24 @@ private def operation (json : Json) : Except String Operation := do
     match json.getObjVal? "importOrder" with
     | .ok value => value.getArr? >>= (·.toList.mapM (·.getStr?))
     | .error _ => pure []
-  return .move { source, target, units, importOrder }
+  return { source, target, units, importOrder }
+
+private def operation (json : Json) : Except String Operation := do
+  match json.getObjValAs? String "op" with
+  | .ok "rename" =>
+    return .rename {
+      module := ← json.getObjValAs? String "module"
+      binding := ← json.getObjValAs? String "binding"
+      to := ← json.getObjValAs? String "to" }
+  | .ok "batch" =>
+    let moves ← json.getObjValAs? (Array Json) "moves"
+    if moves.isEmpty then throw "a batch needs at least one move"
+    return .batch (← moves.toList.zipIdx.mapM fun (move, k) => do
+      if let .ok op := move.getObjVal? "op" then
+        unless op == .str "move" do throw s!"move {k + 1}: a batch holds only moves"
+      (moveOperation move).mapError fun why => s!"move {k + 1}: {why}")
+  | .ok "move" | .error _ => return .move (← moveOperation json)
+  | .ok other => throw s!"unknown operation `{other}`"
 
 private def verdict (status : String) (fields : List (String × Json)) : Json :=
   Json.mkObj (("status", .str status) :: fields)
@@ -39,47 +48,59 @@ private def operations (json : Json) : Except String (List Operation) := do
   rows.toList.zipIdx.mapM fun (item, i) =>
     (operation item).mapError fun why => s!"operation {i + 1}: {why}"
 
-/-- The import-free constructor has no template registry. A source with tagged
-template sites takes the one-file graph route, which installs one. `nodes` are
-the units of the input at path `name`; units that use `import()` or
-`import.meta` stay in it. -/
+/-- The import-free constructor has no template registry and checks every
+move. A source with tagged template sites, or a log with a batch, takes the
+one-file graph route. `nodes` are the units of the input at path `name`; units
+that use `import()` or `import.meta` stay in it. -/
 private def standalone? (name : String) (nodes : Array ESTree.TopLevel) (requests : List Operation) :
     Except String (Option (CoreJS.LinkedInput.DecodedSource × LocationUses)) := do
-  let first :: _ := requests | throw "expected at least one operation"
+  let some module := requests.head?.bind (·.modules.head?) | throw "expected at least one operation"
   let uses ← LocationUses.scan [(name, nodes)]
-  if uses.dependent && first.module != name then
-    throw s!"the operation module `{first.module}` must name the input `{name}`, which uses import() or import.meta"
-  let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes first.module
-  return if source.hasTemplates then none else some (source, uses)
+  if uses.dependent && module != name then
+    throw s!"the operation module `{module}` must name the input `{name}`, which uses import() or import.meta"
+  let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes module
+  return if source.hasTemplates || requests.any (· matches .batch _) then none else some (source, uses)
+
+/-- Record a refused operation in `refusal` before failing. -/
+private def ofLog (refusal : IO.Ref (Option LogRefusal)) : Except LogRefusal α → IO α
+  | .ok value => pure value
+  | .error refused => do
+    refusal.set (some refused)
+    throw (IO.userError (toString refused))
 
 /-- Apply operations in order. Without `keepGoing` the first refusal refuses
-the log (`applyAll`); with it, refused operations are skipped and returned
-(`applyKeepGoing`). -/
-private def applyOperations {σ α : Type} (keepGoing : Bool) (step : σ → α → Except String σ) (init : σ)
-    (operations : List α) : Except String (σ × List (Nat × String)) :=
+the log (`applyAll`) and is recorded in `refusal`; with it, refused operations
+are skipped and returned (`applyKeepGoing`). -/
+private def applyOperations {σ α : Type} (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
+    (step : σ → α → Except Refusal σ) (init : σ) (operations : List α) : IO (σ × List LogRefusal) :=
   if keepGoing then pure (applyKeepGoing step init operations)
-  else return (← applyAll step init operations, [])
+  else return (← ofLog refusal (applyAll step init operations), [])
 
-/-- One operation on an import-free input. `existing` is as for `checkedGraph`.
+/-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
 Renames change only the display table of the input's bindings, which is kept
-beside the proven program. -/
+beside the proven program. A batch takes the graph route (`standalone?`). -/
 private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : List String)
-    (state : ProvenCoreJS × Renames) : Operation → Except String (ProvenCoreJS × Renames)
-  | .move request => do
-    uses.checkTarget existing request.target
-    return (← applyChecked state.1 request, state.2)
-  | .rename op => do
-    let some current := state.1.program.find op.module |
-      throw s!"the rename module `{op.module}` does not name a current module"
-    let identity ← op.check facts state.2 fun unit => current.body.any (·.1 == unit)
-    return (state.1, state.2.set identity op.to)
+    (state : ProvenCoreJS × Renames) (operation : Operation) : Except Refusal (ProvenCoreJS × Renames) :=
+  (match operation with
+    | .move request => do
+      uses.checkTarget existing request.target
+      return (← applyChecked state.1 request, state.2)
+    | .rename op => do
+      let some current := state.1.program.find op.module |
+        throw s!"the rename module `{op.module}` does not name a current module"
+      let identity ← (op.check facts state.2 fun unit => current.body.any (·.1 == unit)).mapError
+        RenameRefusal.reason
+      return (state.1, state.2.set identity op.to)
+    | .batch _ => throw "a batch takes the graph route").mapError Refusal.ofReason
 
-private def checked (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
-    (requests : List Operation) (existing : List String) (keepGoing : Bool) :
-    Except String ((CoreJS.Program × Renames) × List (Nat × String)) := do
+private def checked (intrinsics : List CoreJS.StableIntrinsic)
+    (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
+    (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal)) :
+    IO ((CoreJS.Program × Renames) × List LogRefusal) := do
   let (source, uses) := source
-  let ((state, renames), refused) ← applyOperations keepGoing
-    (checkedStep uses (RenameFacts.ofNodes source.nodes) existing) (← initialDecoded source, []) requests
+  let ((state, renames), refused) ← applyOperations keepGoing refusal
+    (checkedStep uses (RenameFacts.ofNodes source.nodes) existing)
+    (← IO.ofExcept (initialDecoded intrinsics source), []) requests
   return ((state.program, renames), refused)
 
 /-- `pinned` names the original modules, which keep their paths and may hold
@@ -185,9 +206,10 @@ private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) : I
   return graph.program
 
 /-- `record` receives the refused operations once all are checked, before
-anything is published. -/
-private def runSource (path out work : System.FilePath) (requests : List Operation) (standIns keepGoing : Bool)
-    (record : List (Nat × String) → IO Unit) : IO CoreJS.Program := do
+anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
+private def runSource (intrinsics : List CoreJS.StableIntrinsic) (path out work : System.FilePath)
+    (requests : List Operation) (standIns keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
+    (record : List LogRefusal → IO Unit) : IO CoreJS.Program := do
   let source ← IO.FS.readFile path
   let input := work / "input.mjs"
   IO.FS.writeFile input source
@@ -196,11 +218,10 @@ private def runSource (path out work : System.FilePath) (requests : List Operati
   let entry ← IO.ofExcept (GraphModule.fromAST name ast)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
   let root := path.parent.getD "."
-  let targets := requests.filterMap fun | .move request => some request.target | .rename _ => none
-  let existing ← targets.filterM fun (target : String) => (root / target).pathExists
+  let existing ← (requests.flatMap (·.targets)).filterM fun (target : String) => (root / target).pathExists
   if deps.isEmpty then
     if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests) then
-      let ((program, renames), refused) ← IO.ofExcept (checked decoded requests existing keepGoing)
+      let ((program, renames), refused) ← checked intrinsics decoded requests existing keepGoing refusal
       record refused
       let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source (some name) renames.display)
       let worker (module : String) := module != name && (program.find module).isSome
@@ -208,15 +229,21 @@ private def runSource (path out work : System.FilePath) (requests : List Operati
         (restoreProgram renames.restore worker) [name]
       return program
   IO.ofExcept (validateModulePaths [name])
-  let files ← discover entry deps root work standIns (requests.map (·.module)) []
-  let (state, refused) ← IO.ofExcept (applyOperations keepGoing (·.apply · existing)
-    (← IO.ofExcept (GraphState.init name files)) requests)
+  let files ← discover entry deps root work standIns (requests.flatMap (·.modules)) []
+  let (state, refused) ← applyOperations keepGoing refusal (·.apply · existing)
+    (← IO.ofExcept (GraphState.init intrinsics name files)) requests
   record refused
   publishGraph state.checked out work
 
-/-- A `--keep-going` refusal: the operation's number (from 1), its request and why it was refused. -/
-private def refusal (number : Nat) (request : Json) (reason : String) : Json :=
-  Json.mkObj [("operation", Lean.toJson number), ("request", request), ("reason", .str reason)]
+/-- A refusal: the operation's number (from 1), its request, why it was
+refused and, for a batch, the implicated moves. -/
+private def refusalJson (refused : LogRefusal) (request : Json) : Json :=
+  Json.mkObj ([("operation", Lean.toJson refused.operation), ("request", request)] ++ refused.refusal.fields)
+
+/-- A refused rename from `--placements`, with its category (`RenameRefusal.Category`). -/
+private def renameRefusal (number : Nat) (rename : Resolved.Rename) (why : RenameRefusal) : Json :=
+  Json.mkObj [("operation", Lean.toJson number), ("request", rename.toJson), ("reason", .str why.reason),
+    ("category", .str why.category.toString)]
 
 /-- What a `--keep-going` run reports before it publishes. -/
 private structure KeepGoingReport where
@@ -224,15 +251,33 @@ private structure KeepGoingReport where
   accepted : List Nat := []
   refused : List Json := []
 
+/-- Resolved-mode options: resolver outputs, `ID=MODULE` bindings of each chunk ID
+to its module path relative to the entry, `(chunk ID, owner)` pairs to leave
+unmoved, and whether to check each owner's move on its own instead of all as
+one batch. -/
+private structure ResolvedArgs where
+  placements : Array String := #[]
+  chunks : Array String := #[]
+  excluded : Array (String × String) := #[]
+  sequential : Bool := false
+
 /-- Moves from resolver exports (`Resolved.moves`); `chunks` pairs each export
-with its chunk's module path relative to the entry. Without `keepGoing`,
-`moves` receives the converted moves before they are checked. With it, each
-move is converted after the previous one is checked (`Resolved.convert`), so a
-refused owner's units stay in its chunk exactly as with `--exclude`; `moves`
-receives the accepted moves and `report` the operation numbers and refusals. -/
-private def runResolved (path out work : System.FilePath) (chunks : List (String × Json))
-    (excluded : List (String × String)) (standIns keepGoing : Bool) (moves : IO.Ref (List Resolved.Move))
-    (report : IO.Ref KeepGoingReport) : IO CoreJS.Program := do
+with its chunk's module path relative to the entry. The converted moves are
+checked as one batch, or with `sequential` one at a time. Without `keepGoing`,
+`moves` receives the converted moves and `renamed` the renames before they are
+checked, and `refusal` the refusal. With it, a refused batch goes to
+`batchRefusal`, and each move is then converted after the previous one is
+checked (`Resolved.convert`), so a refused owner's units stay in its chunk
+exactly as with `--exclude`; `moves` and `renamed` receive the accepted
+operations and `report` the operation numbers and refusals. With
+`renameMembers`, the members of the accepted moves are renamed after the last
+move (`Resolved.renames`), batch or not. -/
+private def runResolved (intrinsics : List CoreJS.StableIntrinsic) (path out work : System.FilePath)
+    (chunks : List (String × Json)) (options : ResolvedArgs) (standIns keepGoing renameMembers : Bool)
+    (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
+    (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal)) :
+    IO CoreJS.Program := do
+  let excluded := options.excluded.toList
   let chunks ← IO.ofExcept (chunks.mapM fun (file, placement) => do
     return (← placement.getObjValAs? String "chunk_id", file, placement))
   let digests ← IO.ofExcept (chunks.mapM fun (_, file, placement) => do
@@ -248,39 +293,92 @@ private def runResolved (path out work : System.FilePath) (chunks : List (String
   let resolved ← IO.ofExcept (Resolved.moves files chunks excluded)
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
-  let init ← IO.ofExcept (GraphState.init name files)
+  let init ← IO.ofExcept (GraphState.init intrinsics name files)
+  -- Every rename names a chunk's binding, so scan each chunk once.
+  let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
+    fun (file, _, _) => if chunks.any (·.2.1 == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
+      else none
+  let facts (file : GraphModule) : RenameFacts :=
+    match chunkFacts[file.name]? with
+    | some facts => facts
+    | none => RenameFacts.ofNodes file.nodes
+  let renamesOf (accepted : List Resolved.Move) := if renameMembers then Resolved.renames accepted else []
+  let rename (renames : List Resolved.Rename) (state : GraphState) (rename : Resolved.Rename) :
+      Except RenameRefusal GraphState := do
+    Resolved.distinct renames rename
+    state.rename facts rename.operation
+  let requests := resolved.map (·.operation)
+  let operations := if options.sequential then requests.map .move
+    else if requests.isEmpty then [] else [.batch requests]
+  -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
+  let explain (applied : List Resolved.Move) (refused : List ((String × String) × String)) (why : Refusal) :=
+    ({ excluded, applied := applied.map fun m => (m.chunk, m.owner), refused } : Resolved.Progress).explainRefusal
+      chunks resolved why
+  -- A batch puts every owner in the checked layout; a sequential log those before the refused move.
+  let explainLog {σ : Type} (result : Except LogRefusal σ) : Except String (Except LogRefusal σ) :=
+    match result with
+    | .ok state => pure (.ok state)
+    | .error r => do
+      let applied := if options.sequential then resolved.take (r.operation - 1) else resolved
+      return .error { r with refusal := ← explain applied [] r.refusal }
   unless keepGoing do
     moves.set resolved
-    let state ← IO.ofExcept (applyAll (·.apply · existing) init (resolved.map (.move ·.operation)))
+    let renames := renamesOf resolved
+    renamed.set renames
+    let state ← ofLog refusal (← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)))
+    -- Renames are numbered after the moves, one per move even in a batch.
+    let state ← ofLog refusal (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
+      (rename renames state next).mapError fun (why : RenameRefusal) =>
+        { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
     return ← publishGraph state.checked out work
+  -- The state also holds each refused owner and its refusal, for later explanations.
   let step (move : Resolved.Move) :
-      StateT (GraphState × Array Resolved.Move × KeepGoingReport) (Except String) Bool := do
-    let (state, accepted, report) ← get
+      StateT (GraphState × Array Resolved.Move × KeepGoingReport × Array ((String × String) × String))
+        (Except String) Bool := do
+    let (state, accepted, report, owners) ← get
     let number := report.accepted.length + report.refused.length + 1
     match state.apply (.move move.operation) existing with
     | .ok next =>
-      set (next, accepted.push move, { report with accepted := report.accepted ++ [number] })
+      set (next, accepted.push move, { report with accepted := report.accepted ++ [number] }, owners)
       return true
     | .error why =>
-      set (state, accepted, { report with refused := report.refused ++ [refusal number move.toJson why] })
+      let why ← explain accepted.toList owners.toList why
+      let refused := refusalJson { operation := number, refusal := why } move.toJson
+      set (state, accepted, { report with refused := report.refused ++ [refused] },
+        owners.push ((move.chunk, move.owner), why.reason))
       return false
-  let ((), (state, accepted, checked)) ←
-    IO.ofExcept ((Resolved.convert files chunks excluded step).run (init, #[], {}))
-  moves.set accepted.toList
-  report.set checked
+  let sequential : IO (GraphState × Array Resolved.Move × KeepGoingReport) := do
+    let ((), (state, accepted, checked, _)) ←
+      IO.ofExcept ((Resolved.convert files chunks excluded step).run (init, #[], {}, #[]))
+    pure (state, accepted, checked)
+  let (state, accepted, checked) ← if options.sequential then sequential else
+    match ← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)) with
+    | .ok state => pure (state, resolved.toArray, { accepted := (List.range resolved.length).map (· + 1) })
+    | .error refused => do
+      batchRefusal.set (some refused)
+      sequential
   if checked.accepted.isEmpty && !checked.refused.isEmpty then
+    report.set checked
     throw (IO.userError "every operation was refused")
+  let renames := renamesOf accepted.toList
+  let mut state := state
+  let mut checked := checked
+  let mut kept := #[]
+  for request in renames do
+    let number := checked.accepted.length + checked.refused.length + 1
+    match rename renames state request with
+    | .ok next =>
+      state := next
+      kept := kept.push request
+      checked := { checked with accepted := checked.accepted ++ [number] }
+    | .error why => checked := { checked with refused := checked.refused ++ [renameRefusal number request why] }
+  moves.set accepted.toList
+  renamed.set kept.toList
+  report.set checked
   publishGraph state.checked out work
 
-/-- Resolved-mode options: resolver outputs, `ID=MODULE` bindings of each chunk ID
-to its module path relative to the entry, and `(chunk ID, owner)` pairs to leave
-unmoved. -/
-private structure ResolvedArgs where
-  placements : Array String := #[]
-  chunks : Array String := #[]
-  excluded : Array (String × String) := #[]
-
 private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except String (ResolvedArgs × List String)
+  | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
   | "--placements" :: file :: rest => resolvedArgs { acc with placements := acc.placements.push file } rest
   | "--chunk" :: id :: rest => resolvedArgs { acc with chunks := acc.chunks.push id } rest
   | "--exclude" :: pair :: rest =>
@@ -290,28 +388,83 @@ private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except S
   | rest => pure (acc, rest)
 
 private def usage : String :=
-  "usage: operations [--lower-all] [--keep-going] SOURCE.js OPERATION.json OUT, " ++
-    "operations AST.json OPERATION.json, or operations [--lower-all] [--keep-going] " ++
-    "(--placements RESOLVED.json)+ (--chunk ID=MODULE)+ (--exclude ID::OWNER)* ENTRY.js OUT"
+  "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
+    "operations [--host-profile NAME] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
+    "(--placements RESOLVED.json)+ (--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
+    "FLAGS are --lower-all, --keep-going and --host-profile browser-page"
 
-/-- Leading `--lower-all` and `--keep-going`, in either order. -/
-private partial def flags (standIns keepGoing : Bool) : List String → Bool × Bool × List String
-  | "--lower-all" :: rest => flags false keepGoing rest
-  | "--keep-going" :: rest => flags standIns true rest
-  | rest => (standIns, keepGoing, rest)
+/-- A named host premise (`--host-profile`): its stable intrinsics enter every
+move check as the hypothesis `StableIntrinsic.Worlds`. -/
+private structure HostProfileArg where
+  profile : CoreJS.HostProfile
+  intrinsics : List CoreJS.StableIntrinsic
+
+/-- Only `browser-page` is offered, with the ordered-plan route's stable intrinsic for it. -/
+private def hostProfile (name : String) : Except String HostProfileArg := do
+  unless name == CoreJS.HostProfile.browserPage.label do
+    throw s!"unsupported host profile `{name}` (expected {CoreJS.HostProfile.browserPage.label})"
+  return { profile := .browserPage
+           intrinsics := (CoreJS.StableIntrinsic.presets.filter (·.1 == .browserPage)).map (·.2) }
+
+/-- The verdict field recording a host profile and the premises it adds. -/
+private def HostProfileArg.toJson (arg : HostProfileArg) : Json :=
+  Json.mkObj [
+    ("name", .str arg.profile.label),
+    ("stableIntrinsics", Lean.toJson (arg.intrinsics.map (·.id))),
+    ("premises", Lean.toJson (arg.intrinsics.map (·.assumption)))]
+
+/-- Leading flags. -/
+private structure Flags where
+  standIns : Bool := true
+  keepGoing : Bool := false
+  /-- `--renames=on|off`, for `--placements` only. -/
+  renames : Option Bool := none
+  hostProfile : Option HostProfileArg := none
+
+/-- Leading `--lower-all`, `--keep-going`, `--renames=on|off` and
+`--host-profile NAME`, in any order. -/
+private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
+  | "--lower-all" :: rest => flags { acc with standIns := false } rest
+  | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
+  | "--renames=on" :: rest => flags { acc with renames := some true } rest
+  | "--renames=off" :: rest => flags { acc with renames := some false } rest
+  | "--host-profile" :: name :: rest => do
+    if acc.hostProfile.isSome then throw "--host-profile is given twice"
+    flags { acc with hostProfile := some (← hostProfile name) } rest
+  | arg :: rest =>
+    if arg.startsWith "--renames" then throw s!"expected --renames=on or --renames=off, got {arg}"
+    else pure (acc, arg :: rest)
+  | [] => pure (acc, [])
 
 /-- Exit codes: 0 when every operation is accepted, 2 when `--keep-going`
 published the accepted operations and refused others, 1 when nothing was
 published (a refused input, operation log or output, or every operation refused). -/
 def main (args : List String) : IO UInt32 := do
   let moves ← IO.mkRef ([] : List Resolved.Move)
+  let renamed ← IO.mkRef ([] : List Resolved.Rename)
   let kept ← IO.mkRef ({} : KeepGoingReport)
+  let refusal ← IO.mkRef (none : Option LogRefusal)
+  let batchRefusal ← IO.mkRef (none : Option LogRefusal)
   -- Graph dependencies that no operation names as a source are read as
   -- opaque stand-ins (`CoreJS.StandIn`); `--lower-all` lowers them instead.
-  let (standIns, keepGoing, args) := flags true false args
+  let (flagged, args) ← match flags {} args with
+    | .ok parsed => pure parsed
+    | .error why =>
+      IO.println (verdict "rejected" [("reason", .str why)]).compress
+      return 1
+  let { standIns, keepGoing, hostProfile := profile, .. } := flagged
+  let intrinsics := (profile.map (·.intrinsics)).getD []
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
+    let fields := match profile with
+      | some arg => fields ++ [("hostProfile", arg.toJson)]
+      | none => fields
     let converted ← moves.get
+    let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
+      (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []
+    let fields := fields ++ refusalField "refusal" (← refusal.get) ++ refusalField "batchRefusal" (← batchRefusal.get)
     let fields := if converted.isEmpty then fields else fields ++ [("moves", .arr (converted.map (·.toJson)).toArray)]
+    let renames ← renamed.get
+    let fields := if renames.isEmpty then fields else fields ++ [("renames", .arr (renames.map (·.toJson)).toArray)]
     let checked ← kept.get
     return if keepGoing then
         fields ++ [("accepted", Lean.toJson checked.accepted), ("refused", .arr checked.refused.toArray)]
@@ -339,9 +492,14 @@ def main (args : List String) : IO UInt32 := do
       unless bound.size == chunks.size do
         throw (IO.userError "a --chunk binding names no resolved chunk")
       let outDir ← IO.ofExcept (outputDirectory out)
+      -- Strict runs rename only on request: `RenameOperation.check` refuses
+      -- function and class names, which resolver members routinely include.
+      let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work =>
-        runResolved entry outDir work chunks.toList options.excluded.toList standIns keepGoing moves kept
+        runResolved intrinsics entry outDir work chunks.toList options standIns keepGoing renameMembers
+          moves renamed kept refusal batchRefusal
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
+    if flagged.renames.isSome then throw (IO.userError "--renames applies only to --placements")
     let (sourcePath, operationPath, output) ←
       match args with
       | [ast, op] => pure (ast, op, none)
@@ -352,11 +510,11 @@ def main (args : List String) : IO UInt32 := do
     let rows := match log with
       | .arr rows => rows
       | _ => #[]
-    let record (refused : List (Nat × String)) : IO Unit := do
+    let record (refused : List LogRefusal) : IO Unit := do
       kept.set {
         accepted := (List.range requests.length).filterMap fun i =>
-          if refused.any (·.1 == i + 1) then none else some (i + 1)
-        refused := refused.map fun (number, why) => refusal number rows[number - 1]! why }
+          if refused.any (·.operation == i + 1) then none else some (i + 1)
+        refused := refused.map fun r => refusalJson r rows[r.operation - 1]! }
       if !refused.isEmpty && refused.length == requests.length then
         throw (IO.userError "every operation was refused")
     let program ← IO.FS.withTempDir fun work => do
@@ -365,17 +523,19 @@ def main (args : List String) : IO UInt32 := do
         if keepGoing then throw (IO.userError "--keep-going needs an output directory")
         let ast ← readProgram sourcePath
         let nodes ← IO.ofExcept (ESTreeUnits.nodes ast)
-        let some first := requests.head? | throw (IO.userError "expected at least one operation")
+        let some module := requests.head?.bind (·.modules.head?) |
+          throw (IO.userError "expected at least one operation")
         -- Without a deployment, the first operation's module names the input.
-        match ← IO.ofExcept (standalone? first.module nodes requests) with
-        | some decoded => return (← IO.ofExcept (checked decoded requests [] false)).1.1
+        match ← IO.ofExcept (standalone? module nodes requests) with
+        | some decoded => return (← checked intrinsics decoded requests [] false refusal).1.1
         | none =>
-          let file ← IO.ofExcept (GraphModule.fromAST first.module ast)
+          let file ← IO.ofExcept (GraphModule.fromAST module ast)
           let input ← IO.ofExcept (({} : GraphInput).push file)
-          return (← IO.ofExcept (checkedGraph first.module input requests)).program
+          let init ← IO.ofExcept (GraphState.init intrinsics module input)
+          return (← ofLog refusal (applyAll (·.apply · []) init requests)).checked.program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
-        runSource sourcePath out work requests standIns keepGoing record
+        runSource intrinsics sourcePath out work requests standIns keepGoing refusal record
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
       | _ => []

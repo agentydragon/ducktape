@@ -5,12 +5,12 @@
 
 use super::super::scope_names::{collect_nested_binding_names, collect_occupied_local_names};
 use crate::visitors::{IdentifierRenamer, RenameCaptureProbe};
-use analysis::top_level_id;
 use anyhow::{Context, Result};
 use artifact::reports::SelectedModuleLowering;
 use artifact::{ArtifactIndexes, ChunkBundle};
 use binding_targets::imported_export_name;
 use js_ast::is_binding_identifier;
+use js_ast::top_level_id;
 use rename_ledger::{
     RenameIntent, RenameLedger, RenameOrigin, RenameScope, ScopeOccupancy, SealValidation,
 };

@@ -25,6 +25,18 @@ use swc_ecma_parser::{Parser, StringInput, Syntax, TsSyntax, lexer::Lexer};
 use swc_ecma_transforms_base::resolver;
 use swc_ecma_visit::{VisitMutWith, VisitWith};
 
+/// Construct the hygiene-aware `Id` for a chunk-top-level binding.
+/// SWC's `resolver` pass assigns `ctxt = SyntaxContext::empty().apply_mark(top_level_mark)`
+/// to every top-level binding in a parsed `Module`. Spec-derived
+/// String names (which carry no ctxt) are resolved to their `Id` by
+/// pairing the sym with this canonical ctxt.
+pub fn top_level_id(sym: &str, top_level_mark: Mark) -> Id {
+    (
+        Atom::from(sym),
+        SyntaxContext::empty().apply_mark(top_level_mark),
+    )
+}
+
 /// A literal whose evaluation produces a primitive JS value (in particular, not a RegExp).
 /// Callers matching source syntax choose whether to unwrap parentheses first.
 pub fn is_primitive_literal(expr: &Expr) -> bool {

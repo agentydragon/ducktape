@@ -126,32 +126,69 @@ def RenameFacts.ofNodes (nodes : Array TopLevel) : RenameFacts :=
     let exported := node.item matches .exportNamed { declaration := some _, .. }
     scan i exported facts (Node.ofModuleItem node.item)
 
+/-- Why a rename was refused, for reports that count refusals by kind. -/
+inductive RenameRefusal.Category where
+  /-- The named module is not a current module, or is an opaque stand-in. -/
+  | module
+  /-- The binding is not a module-scope declaration held by the module. -/
+  | notDeclared
+  | invalidName
+  | unchanged
+  /-- The spelling is a function's or class's `name`. -/
+  | functionOrClassName
+  | inlineExport
+  | shorthandProperty
+  | unknownSyntax
+  /-- `to` already names a binding, reference or global of the module. -/
+  | collision
+  /-- Several requested renames of one original module claim the same `to`. -/
+  | duplicateName
+  deriving Repr, DecidableEq
+
+def RenameRefusal.Category.toString : RenameRefusal.Category → String
+  | .module => "module"
+  | .notDeclared => "not-declared"
+  | .invalidName => "invalid-name"
+  | .unchanged => "unchanged"
+  | .functionOrClassName => "function-or-class-name"
+  | .inlineExport => "inline-export"
+  | .shorthandProperty => "shorthand-property"
+  | .unknownSyntax => "unknown-syntax"
+  | .collision => "collision"
+  | .duplicateName => "duplicate-name"
+
+structure RenameRefusal where
+  category : RenameRefusal.Category
+  reason : String
+
 /-- The identity a rename gives the new spelling `to`, after the checks.
 `holds unit` says whether the named module currently holds the source unit. -/
 def RenameOperation.check (op : RenameOperation) (facts : RenameFacts) (renames : Renames)
-    (holds : Nat → Bool) : Except String String := do
+    (holds : Nat → Bool) : Except RenameRefusal String := do
+  let refuse {α : Type} (category : RenameRefusal.Category) (reason : String) : Except RenameRefusal α :=
+    throw { category, reason }
   let some x := renames.identity? op.binding
-    | throw s!"`{op.binding}` names no binding of `{op.module}`"
+    | refuse .notDeclared s!"`{op.binding}` names no binding of `{op.module}`"
   let units := facts.declaring.getD x []
   if units.isEmpty then
-    throw s!"`{op.binding}` is not a module-scope declaration of `{op.module}`"
+    refuse .notDeclared s!"`{op.binding}` is not a module-scope declaration of `{op.module}`"
   unless units.any holds do
-    throw s!"the declaration of `{op.binding}` is not in `{op.module}`"
+    refuse .notDeclared s!"the declaration of `{op.binding}` is not in `{op.module}`"
   unless ESTreeEmit.printableBinding op.to do
-    throw s!"`{op.to}` is not a valid binding name"
+    refuse .invalidName s!"`{op.to}` is not a valid binding name"
   if op.to == op.binding then
-    throw s!"`{op.binding}` already has that name"
+    refuse .unchanged s!"`{op.binding}` already has that name"
   if facts.named.contains x then
-    throw s!"`{op.binding}` names a function or class, whose `name` property would change"
+    refuse .functionOrClassName s!"`{op.binding}` names a function or class, whose `name` property would change"
   if facts.inlineExported.contains x then
-    throw s!"`{op.binding}` is published by an inline export, whose public name would change"
+    refuse .inlineExport s!"`{op.binding}` is published by an inline export, whose public name would change"
   if facts.shorthand.contains x then
-    throw s!"`{op.binding}` appears in a shorthand property, whose key would change"
+    refuse .shorthandProperty s!"`{op.binding}` appears in a shorthand property, whose key would change"
   if facts.unknown.contains x || facts.unknown.contains op.to then
-    throw s!"`{op.binding}` or `{op.to}` appears in syntax the printer cannot rename"
+    refuse .unknownSyntax s!"`{op.binding}` or `{op.to}` appears in syntax the printer cannot rename"
   -- Returning to the original spelling needs no new check: the input prints it.
   if op.to != x && (facts.resolved.contains op.to || renames.any (·.2 == op.to)) then
-    throw s!"`{op.to}` already names a binding or global in `{op.module}`"
+    refuse .collision s!"`{op.to}` already names a binding or global in `{op.module}`"
   return x
 
 /-! ## Printing and reading back -/

@@ -47,7 +47,10 @@ in
     9100
   ];
   services.openssh.enable = lib.mkForce false;
-  services.journald.console = "/dev/ttyS0";
+  services.journald.settings.Journal = {
+    ForwardToConsole = true;
+    TTYPath = "/dev/ttyS0";
+  };
   services.qemuGuest.enable = true;
   services.timesyncd = {
     servers = [ "time.cloudflare.com" ];

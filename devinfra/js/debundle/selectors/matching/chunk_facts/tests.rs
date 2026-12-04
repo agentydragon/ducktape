@@ -299,71 +299,6 @@ fn member_reads_by_ordinal_skips_computed_access() {
     );
 }
 
-fn call_args(src: &str) -> Vec<CallArgumentFact> {
-    relational_facts(
-        src,
-        RelationalFactNeeds {
-            call_arguments: true,
-            ..Default::default()
-        },
-    )
-    .call_arguments
-}
-
-#[test]
-fn call_argument_uses_records_object_none_for_deep_callee() {
-    // A deeper callee chain `a.b.register(X)` has no bare-ident object, so the
-    // object is `None` but the callee member and argument are still recorded.
-    let facts = call_args("a.b.register(X);\n");
-    assert_eq!(
-        facts,
-        vec![CallArgumentFact {
-            argument: "X".to_string(),
-            callee_member: "register".to_string(),
-            callee_object: None,
-            arg_index: 0,
-        }],
-    );
-}
-
-#[test]
-fn call_argument_uses_skips_non_member_callee_and_non_ident_args() {
-    // A bare callee (`register(X)`) has no callee member name to pin by, and a
-    // non-identifier argument (`new Y()`, an object literal) names no static
-    // target binding — both contribute nothing. Only the member-callee call
-    // with a bare-ident argument yields a row.
-    let facts =
-        call_args("register(X);\nr.register(new Y());\nr.register({ a: 1 });\nr.register(Kept);\n");
-    assert_eq!(
-        facts,
-        vec![CallArgumentFact {
-            argument: "Kept".to_string(),
-            callee_member: "register".to_string(),
-            callee_object: Some("r".to_string()),
-            arg_index: 0,
-        }],
-    );
-}
-
-#[test]
-fn call_argument_uses_tolerates_unmodeled_statement() {
-    // The unsupported index signature discards an earlier registration
-    // in the same statement. The next statement still contributes its call.
-    let facts = call_args(
-        "function f() { r.register(Dropped); class C { [k: string]: number; } }\n\
-         r.register(Kept);",
-    );
-    assert_eq!(
-        facts,
-        vec![CallArgumentFact {
-            argument: "Kept".to_string(),
-            callee_member: "register".to_string(),
-            callee_object: Some("r".to_string()),
-            arg_index: 0,
-        }],
-    );
-}
-
 fn decorate_calls(src: &str) -> Vec<DecorateCallFact> {
     relational_facts(
         src,
@@ -408,8 +343,8 @@ fn decorate_call_uses_records_class_decorator_shape() {
 fn decorate_call_uses_requires_array_first_argument() {
     // Without the decorator-array first argument, a 2/3-argument call is an
     // arbitrary call, not a decorate application — no row. The structural array
-    // guard is what keeps `passed_to_call`-shaped registrations
-    // (`h(x, C.prototype, "m")`) from being misread as decorate applications.
+    // guard is what keeps ordinary registration calls (`h(x, C.prototype, "m")`)
+    // from being misread as decorate applications.
     let facts = decorate_calls("h(x, C.prototype, \"m\");\nObject.assign(C, D);\n");
     assert!(facts.is_empty());
 }

@@ -24,5 +24,5 @@ pub mod reports;
 
 pub use ids::{
     BindingCatalogue, BindingId, BindingKind, BindingScopeError, EntryDestination,
-    ImportedSourceTarget, LocalBindings, ModuleId, ModuleRole, PlannedModule, top_level_id,
+    ImportedSourceTarget, LocalBindings, ModuleId, ModuleRole, PlannedModule,
 };

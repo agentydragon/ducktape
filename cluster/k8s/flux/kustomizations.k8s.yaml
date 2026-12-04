@@ -1907,11 +1907,34 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  name: tabbyapi-checkpoints
+  namespace: ducktape-flux
+spec:
+  deletionPolicy: Orphan
+  dependsOn:
+    - name: kyverno
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/tabbyapi-checkpoints
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: tabbyapi-checkpoints
+    namespace: ducktape-flux
+  timeout: 2h
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
   name: ollama
   namespace: ducktape-flux
 spec:
   deletionPolicy: Orphan
   dependsOn:
+    - name: tabbyapi-checkpoints
+      namespace: ducktape-flux
     - name: external-secrets-operator
       namespace: ducktape-flux
     - name: kyverno
@@ -2670,7 +2693,7 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: gitlab-spike-dependencies
+  name: gitlab-dependencies
   namespace: ducktape-flux
 spec:
   deletionPolicy: Orphan
@@ -2690,12 +2713,12 @@ spec:
       current: has(status.applied) && status.applied && has(status.observedGeneration) && status.observedGeneration == metadata.generation
       kind: Database
   interval: 10m
-  path: ./cluster/generated/gitlab-spike/dependencies
+  path: ./cluster/generated/gitlab/dependencies
   prune: true
   retryInterval: 1m
   sourceRef:
     kind: ExternalArtifact
-    name: gitlab-spike-dependencies
+    name: gitlab-dependencies
     namespace: ducktape-flux
   timeout: 20m
   wait: true
@@ -2703,22 +2726,22 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: gitlab-spike
+  name: gitlab
   namespace: ducktape-flux
 spec:
   deletionPolicy: Orphan
   dependsOn:
-    - name: gitlab-spike-dependencies
+    - name: gitlab-dependencies
       namespace: ducktape-flux
     - name: crossplane-sso-providers
       namespace: ducktape-flux
   interval: 10m
-  path: ./cluster/generated/gitlab-spike/app
+  path: ./cluster/generated/gitlab/app
   prune: true
   retryInterval: 1m
   sourceRef:
     kind: ExternalArtifact
-    name: gitlab-spike
+    name: gitlab
     namespace: ducktape-flux
   timeout: 30m
   wait: true
@@ -2726,19 +2749,19 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: gitlab-spike-bootstrap
+  name: gitlab-bootstrap
   namespace: ducktape-flux
 spec:
   dependsOn:
-    - name: gitlab-spike
+    - name: gitlab
       namespace: ducktape-flux
   interval: 10m
-  path: ./cluster/generated/gitlab-spike/bootstrap
+  path: ./cluster/generated/gitlab/bootstrap
   prune: true
   retryInterval: 1m
   sourceRef:
     kind: ExternalArtifact
-    name: gitlab-spike-bootstrap
+    name: gitlab-bootstrap
     namespace: ducktape-flux
   timeout: 15m
   wait: true
@@ -2746,27 +2769,54 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: gitlab-spike-gitops
+  name: gitlab-gitops
   namespace: ducktape-flux
 spec:
   deletionPolicy: Orphan
   dependsOn:
-    - name: gitlab-spike-bootstrap
-      namespace: ducktape-flux
-    - name: forgejo
+    - name: gitlab-bootstrap
       namespace: ducktape-flux
     - name: crossplane-provider-opentofu
       namespace: ducktape-flux
+  healthCheckExprs:
+    - apiVersion: opentofu.upbound.io/v1beta1
+      current: has(status.conditions) && status.conditions.exists(c, has(c.type) && c.type == 'Synced' && has(c.status) && c.status == 'True' && has(c.observedGeneration) && c.observedGeneration == metadata.generation) && status.conditions.exists(c, has(c.type) && c.type == 'Ready' && has(c.status) && c.status == 'True')
+      kind: Workspace
   interval: 10m
-  path: ./cluster/generated/gitlab-spike/gitops
+  path: ./cluster/generated/gitlab/gitops
   prune: true
   retryInterval: 1m
   sourceRef:
     kind: ExternalArtifact
-    name: gitlab-spike-gitops
+    name: gitlab-gitops
     namespace: ducktape-flux
   timeout: 15m
   wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: gitlab-integrations
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: gitlab-gitops
+      namespace: ducktape-flux
+  healthChecks:
+    - apiVersion: helm.toolkit.fluxcd.io/v2
+      kind: HelmRelease
+      name: gitlab-runner
+      namespace: gitlab-ci
+  interval: 10m
+  path: ./cluster/generated/gitlab/integrations
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: gitlab-integrations
+    namespace: ducktape-flux
+  timeout: 10m
+  wait: false
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization

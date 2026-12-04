@@ -14,15 +14,72 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior
 
-/-- One entry of an operation log. -/
+/-- One entry of an operation log. A batch applies its moves, in order, as one
+checked transition: only the layout after its last move is checked. -/
 inductive Operation where
   | move (m : MoveOperation)
   | rename (r : RenameOperation)
+  | batch (moves : List MoveOperation)
 
-/-- The current module an operation names. -/
-def Operation.module : Operation → String
-  | .move m => m.source
-  | .rename r => r.module
+/-- The current modules an operation names, in order. -/
+def Operation.modules : Operation → List String
+  | .move m => [m.source]
+  | .rename r => [r.module]
+  | .batch moves => moves.map (·.source)
+
+/-- The modules an operation creates. -/
+def Operation.targets : Operation → List String
+  | .move m => [m.target]
+  | .rename _ => []
+  | .batch moves => moves.map (·.target)
+
+/-- A binding that stays in original module `module` while modules split from
+the graph read it, so `module` would have to export it to them: a back edge
+into the leftover module (the README's "No back edges"). Units are ordinals
+in the source file of the module that holds them. -/
+structure BackEdge where
+  module : String
+  /-- The public name the leftover module would export. -/
+  publicName : String
+  /-- The binding's source spelling. -/
+  binding : String
+  /-- The leftover units of `module` that declare `binding`. -/
+  declaring : List Nat
+  /-- Each module that reads `binding`, with its reading units. -/
+  readers : List (String × List Nat)
+
+def BackEdge.toJson (edge : BackEdge) : Lean.Json :=
+  Lean.Json.mkObj [
+    ("module", .str edge.module), ("publicName", .str edge.publicName), ("binding", .str edge.binding),
+    ("declaringUnits", Lean.toJson edge.declaring),
+    ("readers", .arr (edge.readers.map fun (m, units) =>
+      Lean.Json.mkObj [("module", .str m), ("units", Lean.toJson units)]).toArray)]
+
+/-- Why an operation was refused. `implicated` lists the positions (from 1) of
+the batch moves that select a unit the refusal names; `none` when the
+operation is not a batch or the refusal names no such unit. `backEdges`
+explains an export mismatch that bindings left behind caused;
+`missingDependencies`, when set, replaces their JSON with a caller's richer
+form (`Resolved.explain`). Neither affects whether the operation is refused. -/
+structure Refusal where
+  reason : String
+  implicated : Option (List Nat) := none
+  backEdges : List BackEdge := []
+  missingDependencies : Option (List Lean.Json) := none
+
+def Refusal.ofReason (reason : String) : Refusal := { reason }
+
+def Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
+  let dependencies := r.missingDependencies.getD (r.backEdges.map (·.toJson))
+  ("reason", .str r.reason) :: (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
+    (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)])
+
+/-- A refused operation and its number (from 1) in the log. -/
+structure LogRefusal where
+  operation : Nat
+  refusal : Refusal
+
+instance : ToString LogRefusal := ⟨fun r => s!"operation {r.operation}: {r.refusal.reason}"⟩
 
 structure GraphModule where
   name : String
@@ -237,30 +294,25 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : Lean.
   return (next, deps.toList)).mapError
   fun why => s!"{name}: {why}"
 
-/-- Apply a rename to the part that holds its module. Moves leave `parts` to `checkedGraph`. -/
-private def renameParts (parts : Array GraphPart) : Operation → Except String (Array GraphPart)
-  | .move _ => pure parts
-  | .rename op => do
-    let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
-        pair.1.modules.any (·.name == op.module)) |
-      throw s!"the rename module `{op.module}` does not name a current module"
-    if part.standIn then
-      throw s!"the rename module `{op.module}` was read as an opaque stand-in"
-    let some current := part.modules.find? (·.name == op.module) |
-      throw s!"the rename module `{op.module}` does not name a current module"
-    let identity ← op.check (RenameFacts.ofNodes part.file.nodes) part.renames
-      fun unit => current.body.any (·.1 == part.base + unit)
-    return parts.set! index { part with renames := part.renames.set identity op.to }
-
 structure CheckedGraph where
   program : Program
   parts : List GraphPart
   nodes : Array ESTree.TopLevel
 
+/-- A checked layout of the graph and its guarantee against `baseline` in every
+world that satisfies `intrinsics` (`checkLinkedMove`). Both programs include
+the template objects' provider. -/
+structure CheckedLayout (intrinsics : List StableIntrinsic) (baseline : Program) where
+  installed : Program
+  preserves : Preserves (StableIntrinsic.Worlds intrinsics) baseline installed
+
 /-- The graph between operations. Every check compares the current layout,
 `parts`, with the original one, `before` (`installed` with template objects),
-so a state depends only on the operations that were applied to it. -/
+so a state depends only on the operations that were applied to it. `layout`
+is the guarantee of the last check. -/
 structure GraphState where
+  /-- The host profile's stable intrinsics that every move check assumes (`checkLinkedMove`). -/
+  intrinsics : List StableIntrinsic
   entry : String
   nodes : Array ESTree.TopLevel
   parts : Array GraphPart
@@ -270,11 +322,18 @@ structure GraphState where
   installed : Program
   /-- The link of `installed`, shared by every check: each links the same program. -/
   originalLink : Except String (CheckedLink installed World.probe)
+  layout : CheckedLayout intrinsics installed
 
-private def GraphState.layout (state : GraphState) (parts : Array GraphPart) : Program :=
+/-- Every accepted operation, a batch included, preserves the original graph. -/
+theorem GraphState.preservesBaseline (state : GraphState) :
+    Preserves (StableIntrinsic.Worlds state.intrinsics) state.installed state.layout.installed :=
+  state.layout.preserves
+
+private def GraphState.together (state : GraphState) (parts : Array GraphPart) : Program :=
   ⟨state.entry, parts.toList.flatMap (·.modules)⟩
 
-def GraphState.init (entry : String) (input : GraphInput) : Except String GraphState := do
+def GraphState.init (intrinsics : List StableIntrinsic) (entry : String) (input : GraphInput) :
+    Except String GraphState := do
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
   let mut templates := #[]
@@ -295,19 +354,111 @@ def GraphState.init (entry : String) (input : GraphInput) : Except String GraphS
   -- A site keeps its binding wherever its unit moves, so both layouts read the
   -- one template object the registry allocates for it.
   let installed ← LinkedInput.installTemplates before templates.toList
-  return { entry, nodes, parts, templates := templates.toList, uses, before, installed
-           originalLink := checkLink installed }
+  return { intrinsics, entry, nodes, parts, templates := templates.toList, uses, before, installed
+           originalLink := checkLink installed
+           layout := { installed, preserves := Preserves.refl _ installed } }
 
-/-- Check one operation against `state`. `existing` is as for `checkedGraph`. -/
-def GraphState.apply (state : GraphState) (operation : Operation) (existing : List String) :
-    Except String GraphState := do
+/-- Apply a rename to the part that holds its module. `facts` gives an
+original module's rename facts, so a caller renaming many bindings can scan
+each module once. -/
+def GraphState.rename (state : GraphState) (facts : GraphModule → RenameFacts) (op : RenameOperation) :
+    Except RenameRefusal GraphState := do
+  let refuse {α : Type} (reason : String) : Except RenameRefusal α := throw { category := .module, reason }
   let parts := state.parts
-  let .move request := operation | do
-    let parts ← renameParts parts operation
-    return { state with parts }
+  let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
+      pair.1.modules.any (·.name == op.module)) |
+    refuse s!"the rename module `{op.module}` does not name a current module"
+  if part.standIn then
+    refuse s!"the rename module `{op.module}` was read as an opaque stand-in"
+  let some current := part.modules.find? (·.name == op.module) |
+    refuse s!"the rename module `{op.module}` does not name a current module"
+  let identity ← op.check (facts part.file) part.renames
+    fun unit => current.body.any (·.1 == part.base + unit)
+  return { state with parts := parts.set! index { part with renames := part.renames.set identity op.to } }
+
+/-- A layout refusal. `units` are graph-wide (`exportUnits`). -/
+private structure Refused where
+  reason : String
+  units : List Nat := []
+  backEdges : List BackEdge := []
+
+/-- The units an export mismatch of `original` implicates: those declaring a
+public binding whose cell differs, and, for a public name only `after` has
+(a binding left behind for a worker to import), the units elsewhere that read it. -/
+private def exportUnits (original : CoreJS.Module) (after : Program) (a b : EntryExports.Bindings) : List Nat :=
+  let differs := (a.filter fun (name, cell) => b.lookup name != some cell).map (·.1)
+  let extra := (b.filter fun (name, _) => (a.lookup name).isNone).map (·.1)
+  let locals := original.exports.filterMap fun (pub, loc) => if differs.contains pub then some loc else none
+  let exported := ((after.find original.name).map (·.exports)).getD []
+  let glue := exported.filterMap fun (pub, loc) => if extra.contains pub then some loc else none
+  let readers := after.modules.flatMap fun m =>
+    if m.name == original.name then [] else
+      m.body.filterMap fun (id, stmt) => if stmt.free.any glue.contains then some id else none
+  readers ++ original.body.filterMap fun (id, stmt) =>
+    if stmt.bindings.any (locals.contains ·.1) then some id else none
+
+/-- The back edges behind the public names only `b` has. -/
+private def backEdges (parts : Array GraphPart) (original : CoreJS.Module) (after : Program)
+    (a b : EntryExports.Bindings) : List BackEdge :=
+  let localUnit (module : String) (id : Nat) : Nat :=
+    match parts.find? (·.modules.any (·.name == module)) with
+    | some part => id - part.base
+    | none => id
+  let kept := after.find original.name
+  let exported := (kept.map (·.exports)).getD []
+  (b.filter fun (name, _) => (a.lookup name).isNone).filterMap fun (publicName, _) => do
+    let binding ← exported.lookup publicName
+    let declaring := ((kept.map (·.body)).getD []).filterMap fun (id, stmt) =>
+      if stmt.bindings.any (·.1 == binding) then some (localUnit original.name id) else none
+    -- Only modules that import the new public name read it: other modules'
+    -- free names are their own bindings, whatever their spelling.
+    let readers := after.modules.filterMap fun m =>
+      let locals := (m.imports.filter (·.source == original.name)).flatMap fun req =>
+        (req.names.filter (·.1 == publicName)).map (·.2)
+      match m.body.filterMap fun (id, stmt) =>
+          if stmt.free.any locals.contains then some (localUnit m.name id) else none with
+      | [] => none
+      | units => some (m.name, units)
+    return { module := original.name, publicName, binding, declaring, readers }
+
+private def named (result : Except String α) : Except Refused α :=
+  result.mapError fun reason => { reason }
+
+/-- Check the layout `parts` against the original graph: the linked schedules
+and every original module's public live cells. A refusal names graph-wide units. -/
+private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
+    Except Refused (CheckedLayout state.intrinsics state.installed) := do
+  let after := state.together parts
+  named (checkGraph after)
+  let candidate ← named (LinkedInput.installTemplates after state.templates)
+  -- `checkProbePair state.installed candidate`, with the original side shared.
+  let pair : CheckedProbePair state.installed candidate :=
+    ⟨← named (state.originalLink.mapError ("original linker: " ++ ·)),
+      ← named ((checkLink candidate).mapError ("candidate linker: " ++ ·))⟩
+  -- The schedule check may refuse first while public names also differ.
+  let edges : Unit → List BackEdge := fun _ => state.before.modules.flatMap fun original =>
+    let resolve := (EntryExports.resolve original.name ·)
+    match resolve pair.before.linked, resolve pair.after.linked with
+    | .ok a, .ok b => backEdges parts original after a b
+    | _, _ => []
+  let ⟨_, preserves⟩ ← (checkLinkedMoveNaming state.intrinsics pair (allowInitializerSwap := true)).mapError
+    fun (refused : ExactProjectedSwap.ExchangeRefusal) =>
+      ({ reason := refused.reason, units := refused.units, backEdges := edges () } : Refused)
+  for original in state.before.modules do
+    let a ← named (EntryExports.resolve original.name pair.before.linked)
+    let b ← named (EntryExports.resolve original.name pair.after.linked)
+    unless decide (a.Perm b) do
+      throw { reason := s!"{original.name}: {EntryExports.mismatch a b}", units := exportUnits original after a b
+              backEdges := backEdges parts original after a b }
+  return { installed := candidate, preserves }
+
+/-- Apply `request` to `parts` without checking the layout. Also returns the
+graph-wide units it selects. `existing` is as for `GraphState.apply`. -/
+private def GraphState.plan (state : GraphState) (parts : Array GraphPart) (existing : List String)
+    (request : MoveOperation) (retainRequests : Bool) : Except String (Array GraphPart × List Nat) := do
   validateModulePaths [request.target]
   unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
-  unless ((state.layout parts).find request.target).isNone do
+  unless ((state.together parts).find request.target).isNone do
     throw s!"the operation target `{request.target}` must be a new module"
   state.uses.checkTarget existing request.target
   let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
@@ -315,61 +466,87 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
     throw s!"the operation source `{request.source}` does not name a current module"
   if part.standIn then
     throw s!"the operation source `{request.source}` was read as an opaque stand-in"
-  let attempt (retainRequests : Bool) : Except String (Array GraphPart) := do
-    let next := parts.set! index (← (part.move request retainRequests).mapError
-      fun why => s!"{part.file.name}: {why}")
-    let after := state.layout next
-    checkGraph after
-    let candidate ← LinkedInput.installTemplates after state.templates
-    -- `checkProbePair state.installed candidate`, with the original side shared.
-    let pair : CheckedProbePair state.installed candidate :=
-      ⟨← state.originalLink.mapError ("original linker: " ++ ·),
-        ← (checkLink candidate).mapError ("candidate linker: " ++ ·)⟩
-    let _ ← checkLinkedMove pair (allowInitializerSwap := true)
-    for original in state.before.modules do
-      let a ← EntryExports.resolve original.name pair.before.linked
-      let b ← EntryExports.resolve original.name pair.after.linked
-      unless decide (a.Perm b) do
-        throw s!"{original.name}: {EntryExports.mismatch a b}"
-    return next
-  let next ← match attempt false with
+  let moved ← (part.move request retainRequests).mapError fun why => s!"{part.file.name}: {why}"
+  return (parts.set! index moved, request.units.map (part.base + ·))
+
+/-- Apply `moves` in order without checking any layout. A planning refusal
+names the position (from 1) of its move. -/
+private def GraphState.planAll (state : GraphState) (existing : List String) (moves : List MoveOperation)
+    (retainRequests : Bool) : Except (Nat × String) (Array GraphPart × List (List Nat)) := do
+  let mut parts := state.parts
+  let mut selected := #[]
+  for (request, k) in moves.zipIdx do
+    let (next, units) ← (state.plan parts existing request retainRequests).mapError fun why => (k + 1, why)
+    parts := next
+    selected := selected.push units
+  return (parts, selected.toList)
+
+/-- Check `moves` as one transition: plan every move, then check the final
+layout once. A plain layout is tried first; the layout in which every move
+keeps its modules' earlier requests (`GraphPart.move`) is tried only when the
+plain one is refused and evaluates modules in another order. -/
+private def GraphState.batch (state : GraphState) (existing : List String) (moves : List MoveOperation) :
+    Except Refusal GraphState := do
+  let attempt (retainRequests : Bool) := (state.planAll existing moves retainRequests).mapError
+    fun (k, why) => ({ reason := s!"move {k}: {why}", implicated := some [k] } : Refusal)
+  let (plain, selected) ← attempt false
+  let refusal ← match state.check plain with
+    | .ok layout => return { state with parts := plain, layout }
+    | .error refused =>
+      let implicated := (selected.zipIdx.filter fun (units, _) => units.any refused.units.contains).map (·.2 + 1)
+      pure ({ reason := refused.reason, implicated := if implicated.isEmpty then none else some implicated
+              backEdges := refused.backEdges } : Refusal)
+  let some (kept, _) := (attempt true).toOption | throw refusal
+  if (state.together kept).evalOrder == (state.together plain).evalOrder then throw refusal
+  match state.check kept with
+  | .ok layout => return { state with parts := kept, layout }
+  | .error _ => throw refusal
+
+/-- Check one operation against `state`. `existing` lists the requested
+targets that already exist next to the input. A graph that uses `import()` or
+`import.meta` may request them at run time, so it refuses those targets and
+the targets of its literal requests. -/
+def GraphState.apply (state : GraphState) (operation : Operation) (existing : List String) :
+    Except Refusal GraphState := do
+  match operation with
+  | .rename op => (state.rename (RenameFacts.ofNodes ·.nodes) op).mapError (Refusal.ofReason ·.reason)
+  | .batch moves => state.batch existing moves
+  | .move request =>
+    let attempt (retainRequests : Bool) : Except Refusal GraphState := do
+      let (next, _) ← (state.plan state.parts existing request retainRequests).mapError Refusal.ofReason
+      let layout ← (state.check next).mapError fun refused =>
+        ({ reason := refused.reason, backEdges := refused.backEdges } : Refusal)
+      return { state with parts := next, layout }
+    match attempt false with
     | .ok next => pure next
-    | .error reason =>
+    | .error refusal =>
       -- Keep earlier requests when that gives a different module order.
-      let plain := (part.move request false).toOption.map fun p => (state.layout (parts.set! index p)).evalOrder
-      let kept := (part.move request true).toOption.map fun p => (state.layout (parts.set! index p)).evalOrder
-      if plain == kept then throw reason
-      (attempt true).mapError fun _ => reason
-  return { state with parts := next }
+      let order (retainRequests : Bool) : Option (List String) :=
+        (state.plan state.parts existing request retainRequests).toOption.map
+          fun (planned : Array GraphPart × List Nat) => (state.together planned.1).evalOrder
+      if order false == order true then throw refusal
+      else (attempt true).mapError fun _ => refusal
 
 def GraphState.checked (state : GraphState) : CheckedGraph :=
-  { program := state.layout state.parts, parts := state.parts.toList, nodes := state.nodes }
+  { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
 
 /-- Apply `step` to each operation in order. A refusal names its operation
 (from 1) and refuses the whole log. -/
-def applyAll {σ α : Type} (step : σ → α → Except String σ) (init : σ) (operations : List α) :
-    Except String σ :=
+def applyAll {σ α : Type} (step : σ → α → Except Refusal σ) (init : σ) (operations : List α) :
+    Except LogRefusal σ :=
   operations.zipIdx.foldlM (init := init) fun state (operation, i) =>
-    (step state operation).mapError fun why => s!"operation {i + 1}: {why}"
+    (step state operation).mapError fun refusal => { operation := i + 1, refusal }
 
 /-- Apply `step` to each operation in order, skipping refused ones. A refusal
 leaves the state as it was, so the result is the state `applyAll` reaches on
 the log without the refused operations. Each refusal is returned with its
-operation's number (from 1) and reason. -/
-def applyKeepGoing {σ α : Type} (step : σ → α → Except String σ) (init : σ) (operations : List α) :
-    σ × List (Nat × String) :=
+operation's number (from 1). -/
+def applyKeepGoing {σ α : Type} (step : σ → α → Except Refusal σ) (init : σ) (operations : List α) :
+    σ × List LogRefusal :=
   let (state, refused) := operations.zipIdx.foldl (init := (init, #[])) fun (state, refused) (operation, i) =>
     match step state operation with
     | .ok next => (next, refused)
-    | .error why => (state, refused.push (i + 1, why))
+    | .error refusal => (state, refused.push { operation := i + 1, refusal })
   (state, refused.toList)
-
-/-- `existing` lists the requested targets that already exist next to the
-input. A graph that uses `import()` or `import.meta` may request them at run
-time, so it refuses those targets and the targets of its literal requests. -/
-def checkedGraph (entry : String) (input : GraphInput)
-    (requests : List Operation) (existing : List String := []) : Except String CheckedGraph := do
-  let state ← GraphState.init entry input
-  return (← applyAll (·.apply · existing) state requests).checked
 
 end EsmSplit.Approaches.Operations

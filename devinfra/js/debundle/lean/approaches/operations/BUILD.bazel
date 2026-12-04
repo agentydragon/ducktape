@@ -40,6 +40,17 @@ js_test(
 )
 
 js_test(
+    name = "batch_move_test",
+    data = [
+        "fixtures/batch_moves/entry.mjs",
+        "fixtures/batch_moves/operations.json",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "batch_move_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "base_independent_url_test",
     data = [
         "fixtures/base_independent_url/entry.mjs",
@@ -272,6 +283,16 @@ js_test(
 )
 
 js_test(
+    name = "capture_group_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "capture_group_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "effect_exchange_test",
     data = [
         "fixtures/effect_exchange/consumer.mjs",
@@ -458,6 +479,18 @@ js_test(
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "keep_going_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "host_profile_test",
+    data = [
+        "fixtures/host_profile/consumer.mjs",
+        "fixtures/host_profile/entry.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "host_profile_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 

@@ -2,7 +2,6 @@
 //! source declarations their selectors name.
 
 use super::{FrontendChunk, ResolvedMemberSite};
-use analysis::facts::statement_facts::StructuralChunkSourceFacts;
 use analysis_projection::{
     self, AnalysisNativeOperationInput, AnalysisSourceSites, ProjectedChunkOptions,
 };
@@ -17,24 +16,7 @@ use source_identity::ChunkId;
 use source_match::source_match_claim_member_selectors;
 use spec::annotations::SourceMatchClaim;
 use spec::input_contracts::SourceUnitSelector;
-use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-
-/// The analysis entry may differ from the materialized entry. Key censuses by
-/// the borrowed AST's identity so a different parse gets its own source facts.
-type PreparedCensuses<'a> =
-    HashMap<*const js_ast::ParsedJsModule, &'a StructuralChunkSourceFacts<'a>>;
-
-fn source_premise_selector<'a>(
-    name: &str,
-    parsed: &'a js_ast::ParsedJsModule,
-    prepared: &PreparedCensuses<'a>,
-) -> SelectorChunk<'a> {
-    match prepared.get(&std::ptr::from_ref(parsed)) {
-        Some(facts) => SelectorChunk::new(name, &parsed.module, Cow::Borrowed(facts)),
-        None => SelectorChunk::analyze(name, &parsed.module),
-    }
-}
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn resolve_analysis_source_sites(
     artifact: &ChunkBundle,
@@ -47,16 +29,10 @@ pub(super) fn resolve_analysis_source_sites(
     BTreeMap<String, Vec<AnalysisNativeOperationInput>>,
 )> {
     let indexes = ArtifactIndexes::build(artifact)?;
-    let (selected_chunk_ids, prepared): (Vec<_>, PreparedCensuses<'_>) = prepared
+    let selected_chunk_ids = prepared
         .iter()
-        .map(|chunk| {
-            let census = (
-                std::ptr::from_ref(chunk.runtime_ast),
-                &chunk.structural_analysis,
-            );
-            (chunk.chunk_id.clone(), census)
-        })
-        .unzip();
+        .map(|chunk| chunk.chunk_id.clone())
+        .collect::<Vec<_>>();
     let provider_closure =
         artifact::selected_static_import_closure(artifact, &indexes, &selected_chunk_ids)?;
     let mut source_sites = AnalysisSourceSites::default();
@@ -147,7 +123,7 @@ pub(super) fn resolve_analysis_source_sites(
         let parsed = entry_file.ast().with_context(|| {
             format!("{prefix} provider entry has no retained source-premise AST")
         })?;
-        let selector = source_premise_selector(chunk_name, parsed, &prepared);
+        let selector = SelectorChunk::new(chunk_name, &parsed.module);
         let resolved =
             resolve_provider_source_sites(chunk_name, &selector, options, resolved_member_sites)?;
         let ProviderSourceSites {
@@ -165,7 +141,6 @@ pub(super) fn resolve_analysis_source_sites(
             &selector,
             &options.imported_primitive_array_spread_inputs,
             provenance,
-            &prepared,
         )?;
         source_sites.source_sha256.extend(provider_digests);
         if !imported_array_spreads.is_empty() {
@@ -213,7 +188,6 @@ fn resolve_imported_array_spread_inputs(
     consumer_selector: &SelectorChunk<'_>,
     contracts: &[spec::input_contracts::ImportedPrimitiveArraySpreadInputContract],
     graph_provenance: &GraphProvenance,
-    prepared: &PreparedCensuses<'_>,
 ) -> Result<(
     Vec<analysis_vocabulary::inputs::AnalysisImportedPrimitiveArraySpreadInput>,
     BTreeMap<String, String>,
@@ -329,7 +303,7 @@ fn resolve_imported_array_spread_inputs(
                     )
                 })?;
             let provider_selector =
-                source_premise_selector(&operand.provider_chunk, provider_entry, prepared);
+                SelectorChunk::new(&operand.provider_chunk, &provider_entry.module);
             let provider_declaration = select_one_source_declaration(
                 &provider_selector,
                 &format!("{request}.operands.provider_source_match"),

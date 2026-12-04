@@ -46,16 +46,8 @@ impl SourceUnitStringIndex {
 
 #[derive(Debug, Default)]
 pub(super) struct RelationSupportCache {
-    empty_source_unit_support: BTreeSet<SourceUnitId>,
     empty_source_unit_pair_support: BTreeSet<(SourceUnitId, SourceUnitId)>,
-    module_member_uses_by_module_member: BTreeMap<(String, String), BTreeSet<SourceUnitId>>,
     reads_member_of_source_unit_by_member: BTreeMap<String, BTreeSet<(SourceUnitId, SourceUnitId)>>,
-    call_arguments_by_member: BTreeMap<String, BTreeSet<SourceUnitId>>,
-    call_arguments_by_member_arg_index: BTreeMap<String, BTreeMap<usize, BTreeSet<SourceUnitId>>>,
-    call_arguments_from_source_unit_by_member:
-        BTreeMap<String, BTreeSet<(SourceUnitId, SourceUnitId)>>,
-    call_arguments_from_source_unit_by_member_arg_index:
-        BTreeMap<String, BTreeMap<usize, BTreeSet<(SourceUnitId, SourceUnitId)>>>,
     makes_decorate_call_for_source_unit_all: BTreeSet<(SourceUnitId, SourceUnitId)>,
     makes_decorate_call_for_source_unit_by_member:
         BTreeMap<String, BTreeSet<(SourceUnitId, SourceUnitId)>>,
@@ -67,53 +59,12 @@ impl RelationSupportCache {
     fn from_domains(domains: &FactDomains) -> Self {
         let mut cache = Self::default();
 
-        for (source_unit, module, member) in &domains.module_member_uses {
-            cache
-                .module_member_uses_by_module_member
-                .entry((module.clone(), member.clone()))
-                .or_default()
-                .insert(*source_unit);
-        }
-
         for (source_unit, object, member) in &domains.reads_member_of_unit {
             cache
                 .reads_member_of_source_unit_by_member
                 .entry(member.clone())
                 .or_default()
                 .insert((*source_unit, *object));
-        }
-
-        for (source_unit, callee_member, arg_index) in &domains.call_arguments {
-            cache
-                .call_arguments_by_member
-                .entry(callee_member.clone())
-                .or_default()
-                .insert(*source_unit);
-            cache
-                .call_arguments_by_member_arg_index
-                .entry(callee_member.clone())
-                .or_default()
-                .entry(*arg_index)
-                .or_default()
-                .insert(*source_unit);
-        }
-
-        for (source_unit, callee_object, callee_member, arg_index) in
-            &domains.call_arguments_from_unit
-        {
-            let support = (*source_unit, *callee_object);
-            cache
-                .call_arguments_from_source_unit_by_member
-                .entry(callee_member.clone())
-                .or_default()
-                .insert(support);
-            cache
-                .call_arguments_from_source_unit_by_member_arg_index
-                .entry(callee_member.clone())
-                .or_default()
-                .entry(*arg_index)
-                .or_default()
-                .insert(support);
         }
 
         for (source_unit, class_anchor, member) in &domains.makes_decorate_call_for_unit {
@@ -141,12 +92,6 @@ impl RelationSupportCache {
         cache
     }
 
-    pub(super) fn module_member_uses(&self, module: &str, member: &str) -> &BTreeSet<SourceUnitId> {
-        self.module_member_uses_by_module_member
-            .get(&(module.to_string(), member.to_string()))
-            .unwrap_or(&self.empty_source_unit_support)
-    }
-
     pub(super) fn reads_member_of_source_unit(
         &self,
         member: &str,
@@ -154,50 +99,6 @@ impl RelationSupportCache {
         self.reads_member_of_source_unit_by_member
             .get(member)
             .unwrap_or(&self.empty_source_unit_pair_support)
-    }
-
-    pub(super) fn call_arguments(
-        &self,
-        callee_member: &str,
-        arg_index: Option<u32>,
-    ) -> &BTreeSet<SourceUnitId> {
-        match arg_index {
-            Some(arg_index) => self
-                .call_arguments_by_member_arg_index
-                .get(callee_member)
-                .and_then(|by_arg_index| {
-                    usize::try_from(arg_index)
-                        .ok()
-                        .and_then(|arg_index| by_arg_index.get(&arg_index))
-                })
-                .unwrap_or(&self.empty_source_unit_support),
-            None => self
-                .call_arguments_by_member
-                .get(callee_member)
-                .unwrap_or(&self.empty_source_unit_support),
-        }
-    }
-
-    pub(super) fn call_arguments_from_source_unit(
-        &self,
-        callee_member: &str,
-        arg_index: Option<u32>,
-    ) -> &BTreeSet<(SourceUnitId, SourceUnitId)> {
-        match arg_index {
-            Some(arg_index) => self
-                .call_arguments_from_source_unit_by_member_arg_index
-                .get(callee_member)
-                .and_then(|by_arg_index| {
-                    usize::try_from(arg_index)
-                        .ok()
-                        .and_then(|arg_index| by_arg_index.get(&arg_index))
-                })
-                .unwrap_or(&self.empty_source_unit_pair_support),
-            None => self
-                .call_arguments_from_source_unit_by_member
-                .get(callee_member)
-                .unwrap_or(&self.empty_source_unit_pair_support),
-        }
     }
 
     pub(super) fn makes_decorate_call_for_source_unit(
@@ -228,9 +129,6 @@ struct DerivedFactRequirements {
     references_unit: bool,
     member_reads: bool,
     reads_member_of_unit: bool,
-    module_member_uses: bool,
-    call_arguments: bool,
-    call_arguments_from_unit: bool,
     makes_decorate_call_for_unit: bool,
     intrinsic_alias_referenced_by: bool,
 }
@@ -248,15 +146,6 @@ impl DerivedFactRequirements {
                 }
                 SelectorAtom::ReadsMemberOfSourceUnit { .. } => {
                     requirements.reads_member_of_unit = true;
-                }
-                SelectorAtom::ConsumesModuleMember { .. } => {
-                    requirements.module_member_uses = true;
-                }
-                SelectorAtom::PassedToCall { .. } => {
-                    requirements.call_arguments = true;
-                }
-                SelectorAtom::PassedToCallOfSourceUnit { .. } => {
-                    requirements.call_arguments_from_unit = true;
                 }
                 SelectorAtom::MakesDecorateCallForSourceUnit { .. } => {
                     requirements.makes_decorate_call_for_unit = true;
@@ -284,11 +173,6 @@ pub(super) struct FactDomains {
     raw_member_reads: BTreeSet<(SourceUnitOrdinal, Option<String>, String)>,
     pub(super) member_reads: BTreeSet<(SourceUnitId, String)>,
     reads_member_of_unit: BTreeSet<(SourceUnitId, SourceUnitId, String)>,
-    raw_module_member_uses: BTreeSet<(SourceUnitOrdinal, String, String)>,
-    module_member_uses: BTreeSet<(SourceUnitId, String, String)>,
-    raw_call_arguments: BTreeSet<(String, Option<String>, String, usize)>,
-    call_arguments: BTreeSet<(SourceUnitId, String, usize)>,
-    call_arguments_from_unit: BTreeSet<(SourceUnitId, SourceUnitId, String, usize)>,
     decorate_calls: BTreeSet<(String, String, Option<String>)>,
     makes_decorate_call_for_unit: BTreeSet<(SourceUnitId, SourceUnitId, Option<String>)>,
     intrinsic_aliases: BTreeSet<(String, String)>,
@@ -380,39 +264,6 @@ impl FactDomains {
                         member.clone(),
                     ));
                 }
-                SelectorFact::ModuleMemberUse {
-                    statement_ordinal,
-                    module,
-                    member,
-                    ..
-                } => {
-                    self.add_string(module);
-                    self.add_string(member);
-                    self.raw_module_member_uses.insert((
-                        *statement_ordinal,
-                        module.clone(),
-                        member.clone(),
-                    ));
-                }
-                SelectorFact::CallArgumentUse {
-                    argument,
-                    callee_object,
-                    callee_member,
-                    arg_index,
-                    ..
-                } => {
-                    self.add_string(argument);
-                    if let Some(callee_object) = callee_object {
-                        self.add_string(callee_object);
-                    }
-                    self.add_string(callee_member);
-                    self.raw_call_arguments.insert((
-                        argument.clone(),
-                        callee_object.clone(),
-                        callee_member.clone(),
-                        *arg_index,
-                    ));
-                }
                 SelectorFact::DecorateCallUse {
                     callee,
                     class_anchor,
@@ -447,8 +298,6 @@ impl FactDomains {
     pub(super) fn discard_unneeded_raw_relations(&mut self) {
         self.raw_source_unit_references_binding.clear();
         self.raw_member_reads.clear();
-        self.raw_module_member_uses.clear();
-        self.raw_call_arguments.clear();
         self.decorate_calls.clear();
         self.intrinsic_aliases.clear();
     }
@@ -463,39 +312,20 @@ impl FactDomains {
             self.derive_references_unit();
         }
 
-        let needs_source_unit_by_ordinal = requirements.member_reads
-            || requirements.reads_member_of_unit
-            || requirements.module_member_uses;
-        let source_unit_by_ordinal = needs_source_unit_by_ordinal.then(|| {
-            self.source_unit_statement_ordinals
-                .iter()
-                .map(|(source_unit, ordinal)| (*ordinal, *source_unit))
-                .collect::<BTreeMap<_, _>>()
-        });
-
         let member_reads_from_binding =
             if requirements.member_reads || requirements.reads_member_of_unit {
-                let source_unit_by_ordinal = source_unit_by_ordinal
-                    .as_ref()
-                    .expect("source unit ordinal index should be built for member reads");
-                self.derive_member_reads(requirements, source_unit_by_ordinal)
+                let source_unit_by_ordinal = self
+                    .source_unit_statement_ordinals
+                    .iter()
+                    .map(|(source_unit, ordinal)| (*ordinal, *source_unit))
+                    .collect::<BTreeMap<_, _>>();
+                self.derive_member_reads(requirements, &source_unit_by_ordinal)
             } else {
                 BTreeSet::new()
             };
 
         if requirements.reads_member_of_unit {
             self.derive_reads_member_of_unit(&member_reads_from_binding);
-        }
-
-        if requirements.module_member_uses {
-            let source_unit_by_ordinal = source_unit_by_ordinal
-                .as_ref()
-                .expect("source unit ordinal index should be built for module member uses");
-            self.derive_module_member_uses(source_unit_by_ordinal);
-        }
-
-        if requirements.call_arguments || requirements.call_arguments_from_unit {
-            self.derive_call_arguments(requirements);
         }
 
         if requirements.makes_decorate_call_for_unit {
@@ -571,58 +401,6 @@ impl FactDomains {
                         (*source_unit, *object_source_unit, member.clone())
                     }),
                 );
-            }
-        }
-    }
-
-    fn derive_module_member_uses(
-        &mut self,
-        source_unit_by_ordinal: &BTreeMap<SourceUnitOrdinal, SourceUnitId>,
-    ) {
-        for (statement_ordinal, module, member) in &self.raw_module_member_uses {
-            let Some(source_unit) = source_unit_by_ordinal.get(statement_ordinal) else {
-                continue;
-            };
-            if !self
-                .declared_bindings_index
-                .values_by_unit
-                .contains_key(source_unit)
-            {
-                continue;
-            }
-            self.module_member_uses
-                .insert((*source_unit, module.clone(), member.clone()));
-        }
-    }
-
-    fn derive_call_arguments(&mut self, requirements: &DerivedFactRequirements) {
-        let source_units_by_binding = &self.declared_bindings_index.source_units_by_value;
-        for (argument, callee_object, callee_member, arg_index) in &self.raw_call_arguments {
-            let Some(argument_source_units) = source_units_by_binding.get(argument) else {
-                continue;
-            };
-            for source_unit in argument_source_units {
-                if requirements.call_arguments {
-                    self.call_arguments
-                        .insert((*source_unit, callee_member.clone(), *arg_index));
-                }
-                if requirements.call_arguments_from_unit
-                    && let Some(callee_object) = callee_object
-                    && let Some(callee_object_source_units) =
-                        source_units_by_binding.get(callee_object)
-                {
-                    self.call_arguments_from_unit
-                        .extend(callee_object_source_units.iter().map(
-                            |callee_object_source_unit| {
-                                (
-                                    *source_unit,
-                                    *callee_object_source_unit,
-                                    callee_member.clone(),
-                                    *arg_index,
-                                )
-                            },
-                        ));
-                }
             }
         }
     }

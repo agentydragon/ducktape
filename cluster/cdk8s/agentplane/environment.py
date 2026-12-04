@@ -47,7 +47,6 @@ class LlmIngressProps:
     codex_routes: Sequence[Route]
     attribution: AttributionConfig = field(default_factory=default_attribution)
     log_llm_requests: bool = False
-    resolve_workloads_via_policy_service: bool = False
 
 
 @dataclass(frozen=True)

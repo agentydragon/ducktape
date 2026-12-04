@@ -43,9 +43,9 @@ invalid intermediate state never enters the operation sequence.
 The operation log is a replayable construction script. Each step still needs
 to be checked against the current state; the log alone is not a proof.
 
-A request file is a nonempty JSON array of operations in execution order: moves
-and [renames](#renaming-bindings). This example moves source unit 0 into
-`elements.mjs`.
+A request file is a nonempty JSON array of operations in execution order:
+moves, [batches](#batches) and [renames](#renaming-bindings). This example
+moves source unit 0 into `elements.mjs`.
 
 ```json
 [{ "source": "entry.mjs", "target": "elements.mjs", "units": [0] }]
@@ -64,13 +64,71 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 `a.mjs`. A refusal identifies the failing operation (starting at 1) and
 prevents publication of the output directory.
 
+### Batches
+
+`{"op": "batch", "moves": [<move>, …]}` applies its moves in order as one
+transition. Each move is planned as on its own: its selection, target and
+`importOrder` are checked against the layout the earlier moves leave. The
+linked graph is checked once, after the last move, with the checks a single
+move runs (`GraphState.check`: `checkLinkedMoveNaming`, then each original
+module's public cells). Every graph move is checked against the original
+program, not the previous state, so a batch has the guarantee of its moves one
+at a time: `Preserves` from the original graph to the final layout, in every
+world that satisfies the [host profile](#host-profiles)'s stable intrinsics
+(`GraphState.preservesBaseline`). An import-free input with a batch takes the
+graph route.
+
+**Accepted sets.** Moves accepted one at a time are accepted as a batch with
+the same output: the batch's one check is the last check of the sequence. The
+converse fails. A batch may pass through a layout that would be refused on its
+own, e.g. a move that reads a binding left in the entry before the next move
+takes that binding too ([batch test](batch_move_test.mjs)). A batch tries the
+retained-requests layout for all its moves together, never per move, so it can
+refuse a sequence that needs it for some moves only. On the Excalidraw pilots
+(below) both ways accepted the same owners.
+
+**Refusals.** A refused batch is one refusal of its operation, with
+`implicated`: the positions (from 1) of the moves that select a unit the
+refusal names. A move that cannot be planned is implicated alone. A schedule
+refusal names the first pair of units that cannot exchange; an export refusal
+names the units that declare or read the changed public names. `implicated` is
+absent when the refusal names no moved unit. A refusal reports only the first
+failure, and a linked-pivot refusal can turn on units outside the named pair
+(`unit 2211 has access to the moved region of unit 2216`), so `implicated` is
+a lead, neither minimal nor complete.
+
+**Finding the accepted owners.** With `--placements --keep-going`, a refused
+batch is reported as `batchRefusal` and the owners are checked one at a time,
+as below. Dropping the implicated owners and checking the rest as a batch
+again was measured and is not offered: on the 46-owner smoke subset it kept
+9 owners (35 units) where one owner at a time keeps 29 (120), because
+`implicated` blames the first failing pair, and on the 61-owner placement it
+did not finish in 900 s, one batch check per dropped owner.
+
+**Measured** (Excalidraw pilots, `--keep-going`, 2026-12-04; bbr invocations
+`1847b711-13e5-4b82-a1f7-26f7a2ce3735` batch first,
+`7b39a9a9-a123-466c-8037-ae39c1c2bcf4` `--sequential`):
+
+| Placement               | Accepted             | Batch first | `--sequential` |
+| ----------------------- | -------------------- | ----------- | -------------- |
+| Full spec, 61 owners    | 9 owners, 118 units  | 91 s        | 85 s           |
+| Smoke subset, 46 owners | 29 owners, 120 units | 95 s        | 76 s           |
+
+With the other 52 owners excluded, the 9 accepted owners check as one batch in
+17.6 s (`87e98878-7a4f-45a5-b6b5-8e0da1a19049`), against 18.9 s for the same
+9 moves one at a time before batches (`cb3394e7-a155-46d6-9549-67b392cbdb22`).
+The per-move check is a small part of a run: parsing, decoding and publishing
+dominate. A refused batch adds its one check, 6 s when a
+move fails to plan and 19 s when the linked schedule is refused.
+
 ### Keep going past refusals
 
 `--keep-going` (before the other arguments, with a request file or
 `--placements`, and an output directory) checks every operation and skips each
 refused one. The output holds the accepted operations. The verdict adds
 `accepted` (operation numbers) and `refused`, one
-`{"operation", "request", "reason"}` per refusal. `request` echoes the request
+`{"operation", "request", "reason"}` per refusal, with `implicated` for a
+[batch](#batches). `request` echoes the request
 row, or the converted move for `--placements`. Refusals have no codes; `reason`
 is the message a strict run prints after `operation N:`.
 
@@ -628,7 +686,7 @@ ownership export ([format](../../../docs/selector_resolution.md#exporting-resolv
 
 ```sh
 operations --placements resolved.json --chunk main=main.js --chunk editor=editor.js \
-  [--exclude editor::packages/math/line] main.js OUT
+  [--exclude editor::packages/math/line] [--sequential] main.js OUT
 ```
 
 `--placements` takes a single-chunk export or a batch (`{"placements": [...]}`)
@@ -642,23 +700,95 @@ reads the graph as usual, then converts each chunk before any move runs:
   (`ESTreeUnits.nodes`), with ordinals `0…n−1`, and each source binding in a
   row's `members` must be declared by that unit. Any mismatch refuses the run;
   nothing is remapped.
-- **Moves.** One batched move per owner, in `import_order`, from the chunk to
+- **Moves.** One move per owner, in `import_order`, from the chunk to
   `<chunk dir>/<chunk ID>/<owner>.mjs`. Its `importOrder` lists the providers
   of the chunk's imports that the units use, then earlier targets holding units
   they mention (in creation order), then the chunk itself for a back edge.
   `--exclude CHUNK::OWNER` leaves an owner's units in the chunk.
 
-The verdict carries the converted `moves` (chunk, owner, target, units,
-`importOrder` and `members`), so a refusal's `operation N` names an owner.
-`members` is not applied yet: once the CLI has a `rename` operation, each
-entry becomes a rename after its move.
+The moves form one [batch](#batches); `--sequential` checks each as its own
+operation instead. The verdict carries the converted `moves` (chunk, owner,
+target, units, `importOrder` and `members`), so a refusal names owners: the
+batch refusal's `implicated` positions, or `operation N` with `--sequential`.
+With `--keep-going`, a refused batch is reported as `batchRefusal` and the
+owners are then checked one at a time as below.
+
+### No back edges
+
+A moved owner may not read a binding that stays in its chunk (owner decision,
+2026-12-04). Such a spec misstates the original module DAG: bundlers emit
+dependencies first, and nothing imports from the entry. The check keeps
+refusing these moves; real source cycles may later be admitted, but only
+between extracted modules. A read through a name the chunk already exports
+is not refused today ([facade pattern](#existing-esm-graphs)).
+
+A refusal caused by such a read (the chunk would gain an export) carries
+`missingDependencies`, one row per binding and reading module:
+
+| Field                                        | Meaning                                                                         |
+| -------------------------------------------- | ------------------------------------------------------------------------------- |
+| `readerModule`, `readerChunk`, `readerOwner` | the moved module that reads the binding, and its owner                          |
+| `readerUnits`                                | its units that read it                                                          |
+| `binding`, `readable`                        | source spelling; the resolver's `members` name, when the declaring unit has one |
+| `chunk`, `module`, `declaringUnit`           | where the binding stays: chunk ID, module path and unit ordinal                 |
+| `status`, `owner`, `ownerRefusal`            | why it stays (below)                                                            |
+
+| `status`    | The declaring unit                                                                      |
+| ----------- | --------------------------------------------------------------------------------------- |
+| `unclaimed` | has no owner: a spec gap                                                                |
+| `later`     | belongs to an `owner` later in `import_order`, not yet moved: an order problem          |
+| `refused`   | belongs to an `owner` whose move was refused (`ownerRefusal`): a `--keep-going` cascade |
+| `excluded`  | belongs to an `owner` left in the chunk by `--exclude`                                  |
+| `owned`     | belongs to an `owner` already in the checked layout                                     |
+
+`reason` starts with one sentence per reading owner, then the checker's own
+message in parentheses. Rows without a resolved chunk (request files) carry
+only `module`, `publicName`, `binding`, `declaringUnits` and `readers`. All of
+this is diagnostics: it is computed after the refusal and never changes it.
+
+### Renaming moved members
+
+With renames on, each accepted move's `members` entry becomes a
+[rename](#renaming-bindings) of the source binding in the move's target to its
+readable name. A member already spelled that way needs none. Renames are
+numbered after the last move, in move order, one number per move even when
+the moves were checked as one batch. Renames commute with moves, so
+this equals renaming after each owner's move. A refused move's members are not
+renamed. Accepted renames appear in the verdict's `renames`.
+
+`--renames=on|off` defaults to `on` with `--keep-going` and `off` without.
+The rename check refuses function and class names, which resolver members
+routinely include. A strict run would then refuse the whole placement. With
+`--keep-going`, each refused rename is reported and the rest are published.
+`--renames=on` without `--keep-going` refuses the run on the first refused
+rename. `--renames` is accepted only with `--placements`.
+
+Each rename refusal in `refused` adds `category`, so reports can count them
+by kind:
+
+| `category`                            | The rename check refused because                                  |
+| ------------------------------------- | ----------------------------------------------------------------- |
+| `function-or-class-name`              | the binding names a function or class                             |
+| `collision`                           | the readable name already names a binding or global of the module |
+| `duplicate-name`                      | another member of the same chunk claims the readable name         |
+| `inline-export`                       | an inline export publishes the binding                            |
+| `shorthand-property`                  | the binding appears in a shorthand property or pattern            |
+| `unknown-syntax`                      | syntax the frontend does not model mentions either name           |
+| `invalid-name`                        | the readable name is not a valid binding name                     |
+| `not-declared`, `module`, `unchanged` | the request does not match the current state                      |
+
+A `duplicate-name` refuses every claim, never the second only, so the outcome
+does not depend on order. A chunk is one original module, with one display
+table. Move refusals and request-file refusals carry no `category`.
 
 The conversion is outside what the guarantee depends on. Every converted move is
 checked exactly like a hand-written one, so a wrong conversion can only yield a
 refused or unwanted move, never an unsound split; it therefore carries no proof.
 The [resolved placement test](resolved_placement_test.mjs) resolves a
 [fixture spec](fixtures/resolved/) with the real resolver and checks the moves,
-the split's behavior in Node, and the three refusals.
+the split's behavior in Node, that `--sequential` publishes the same modules,
+`--keep-going` after a refused batch, the three input refusals, and member
+renames: accepted, refused as a function name, as a collision and as a duplicate.
 
 ## Sequential placement
 
@@ -798,6 +928,36 @@ would throw one naming `second`.
 Initializers outside the completion fragment keep their order when they would
 cross a unit, for example `!binding`, an object literal with duplicate keys, or
 a class whose static field reads a binding.
+
+## Host profiles
+
+Without a profile, every guarantee holds in every modeled host: ambient names
+such as `Math` lower as reads from the world, which may return anything and
+have effects. `--host-profile NAME` (a leading flag in every mode) adds named
+premises about the host. Each accepted move then preserves normal completion
+**and** uncaught exceptions ([Uncaught exceptions](#uncaught-exceptions)) in
+every host that satisfies them (`StableIntrinsic.Worlds` in
+[`Hoisted.lean`](../../EsmSplit/Approaches/Operations/Hoisted.lean)). Neither
+guarantee is weakened.
+
+| Profile        | Premise                                                                                                                                                                                                                                         | What it admits                                                                                                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `browser-page` | `Math.PI@1`: throughout initialization, reading the ambient binding `Math` returns one host object, and reading its own data property `PI` returns the Number with binary64 bits `0x400921fb54442d18` (π). Neither read has observable effects. | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
+
+The premise is the ordered-plan route's `browser-page` stable intrinsic
+(`StableIntrinsic.presets`). The profile adds nothing else. Lowering is
+unchanged. It assumes no identities or `typeof` results for other browser
+globals, and no other `Math` member. The ordered-plan route's native-metadata
+and empty-import-map premises are not part of it: this route's
+[dynamic import premises](#dynamic-imports-and-importmeta) apply with or
+without a profile.
+
+The verdict adds `hostProfile`: `name`, `stableIntrinsics` (descriptor IDs) and
+`premises` (their text). It lists the premises offered to every move, not
+which moves needed them. The [host profile test](host_profile_test.mjs) moves
+`const ANGLE = Math.PI / 12` and `var HALF = Math.PI / 2` ahead of a logging
+prologue: each is refused without the profile, accepted with it, and the
+consumer prints the same output.
 
 ## Import order
 

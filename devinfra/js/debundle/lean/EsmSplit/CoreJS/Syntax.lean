@@ -508,8 +508,10 @@ def lexNames (ss : List Stmt) : List Name :=
 
 def freeFunctionNames (params : List Name) (body : List Stmt) (names : List Name) :
     List Name :=
-  names.filter fun x =>
-    !(params.contains x || (varNamesOf body).contains x || (lexNames body).contains x)
+  -- Bound once, not per name: the compiler does not hoist them out of the filter.
+  let vars := varNamesOf body
+  let lex := lexNames body
+  names.filter fun x => !(params.contains x || vars.contains x || lex.contains x)
 
 /-- The receiver binding shared by pre-super arrows, outside the source identifier namespace. -/
 def derivedReceiverName : Name :=
@@ -615,10 +617,12 @@ def Stmt.free : Stmt → List Name
   | .varDecl x => [x]
   | .funDecl f => f.name :: f.free
   | .ite c t e => c.free ++ (t.free ++ e.free)
-  | .block ss => (freeStmts ss).filter fun x => !(lexNames ss).contains x
+  | .block ss =>
+    let lex := lexNames ss
+    (freeStmts ss).filter fun x => !lex.contains x
   | .loop init test update body _ =>
-    (freeStmts init ++ (test.free ++ (update.free ++ body.free))).filter fun x =>
-      !(lexNames init).contains x
+    let lex := lexNames init
+    (freeStmts init ++ (test.free ++ (update.free ++ body.free))).filter fun x => !lex.contains x
   | .breakScope body => body.free
   | .labelScope _ body | .labelContinue _ body => body.free
   | .forOf kind pattern source body =>

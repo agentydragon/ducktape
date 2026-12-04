@@ -51,8 +51,9 @@ test("one batched move per owner in import order, with derived dependency order"
       },
     ]
   );
-  // Rename data reaches the verdict for the future rename operation.
   assert.deepEqual(verdict.moves[2].members, { 4: { label: "areaLabel" }, 5: { describe: "describeArea" } });
+  // A strict run renames only with --renames=on.
+  assert.equal(verdict.renames, undefined);
 
   const original = path.join(tmp, "original");
   mkdirSync(original);
@@ -77,6 +78,79 @@ test("an excluded owner's units stay in the chunk and later moves import it", ()
   );
 });
 
+const renamed = (verdict) => verdict.renames.map(({ module, binding, to }) => [module, binding, to]);
+const refusedRenames = (verdict) =>
+  verdict.refused
+    .filter(({ request }) => request.op === "rename")
+    .map(({ operation, request, category }) => [operation, request.binding, request.to, category]);
+
+test("--keep-going renames moved members after the moves and refuses the rest per rename", async () => {
+  const { out, status, verdict } = split("renamed", undefined, [], ["--keep-going"]);
+  assert.equal(status, 2, JSON.stringify(verdict));
+  assert.equal(verdict.status, "partial");
+  assert.deepEqual(
+    verdict.moves.map(({ owner }) => owner),
+    ["geometry/size", "geometry/area", "text/describe"]
+  );
+  // Renames follow the three moves, in move order.
+  assert.deepEqual(verdict.accepted, [1, 2, 3, 4, 7]);
+  assert.deepEqual(renamed(verdict), [
+    ["main/geometry/size.mjs", "width", "boardWidth"],
+    ["main/text/describe.mjs", "label", "areaLabel"],
+  ]);
+  assert.deepEqual(refusedRenames(verdict), [
+    [5, "height", "label", "collision"],
+    [6, "area", "scaledArea", "function-or-class-name"],
+    [8, "describe", "describeArea", "function-or-class-name"],
+  ]);
+
+  const files = tree(out);
+  assert.match(files["main/geometry/size.mjs"], /\bboardWidth\b/);
+  assert.doesNotMatch(files["main/geometry/size.mjs"], /\bwidth = /);
+  assert.match(files["main/text/describe.mjs"], /\bareaLabel\b/);
+  assert.match(files["main/geometry/area.mjs"], /\barea = /);
+  // The original module's public names are unchanged.
+  assert.match(files["main.js"], /\bwidth\b/);
+
+  const original = path.join(tmp, "renamed-original");
+  mkdirSync(original);
+  copyFileSync(source, path.join(original, "main.js"));
+  const before = await load(original, "main.js");
+  const after = await load(out, "main.js");
+  assert.deepEqual(Object.keys(after).sort(), Object.keys(before).sort());
+  assert.equal(after.describe(), before.describe());
+  assert.equal(after.width, before.width);
+});
+
+test("two members claiming one readable name are both refused", () => {
+  const { status, verdict } = split(
+    "duplicate",
+    (p) => {
+      p.units[0].members = { width: "areaLabel" };
+      return p;
+    },
+    [],
+    ["--keep-going"]
+  );
+  assert.equal(status, 2, JSON.stringify(verdict));
+  assert.equal(verdict.renames, undefined);
+  assert.deepEqual(
+    refusedRenames(verdict).filter(([, , to]) => to === "areaLabel"),
+    [
+      [4, "width", "areaLabel", "duplicate-name"],
+      [7, "label", "areaLabel", "duplicate-name"],
+    ]
+  );
+});
+
+test("a strict run with --renames=on refuses on the first refused rename", () => {
+  const { out, status, verdict } = split("strict-renames", undefined, [], ["--renames=on"]);
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, /^operation 5: `label` already names/);
+  assert.equal(existsSync(out), false);
+});
+
 function tree(dir) {
   return Object.fromEntries(
     readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -87,12 +161,22 @@ function tree(dir) {
   );
 }
 
+test("owner by owner, the moves publish the same modules as one batch", () => {
+  const batch = split("batch");
+  const sequential = split("sequential", undefined, ["--sequential"]);
+  assert.equal(sequential.status, 0, JSON.stringify(sequential.verdict));
+  assert.deepEqual(sequential.verdict.moves, batch.verdict.moves);
+  assert.deepEqual(tree(sequential.out), tree(batch.out));
+});
+
 test("--keep-going leaves a refused owner in its chunk, as --exclude does", () => {
   // With `area` excluded, `describe` needs a back edge into the chunk and is refused.
   const excluded = ["--exclude", "main::geometry/area"];
-  const kept = split("keep-going", undefined, excluded, ["--keep-going"]);
+  const kept = split("keep-going", undefined, excluded, ["--keep-going", "--renames=off"]);
   assert.equal(kept.status, 2, JSON.stringify(kept.verdict));
   assert.equal(kept.verdict.status, "partial");
+  // The whole batch is refused first and implicates `describe`; the owners are then checked one at a time.
+  assert.deepEqual(kept.verdict.batchRefusal.implicated, [2]);
   assert.deepEqual(kept.verdict.accepted, [1]);
   assert.deepEqual(
     kept.verdict.refused.map(({ operation, request }) => [operation, request.owner, request.units]),
@@ -102,10 +186,75 @@ test("--keep-going leaves a refused owner in its chunk, as --exclude does", () =
     kept.verdict.moves.map(({ owner }) => owner),
     ["geometry/size"]
   );
+  // Each refusal names the binding left behind, who reads it and why it stayed.
+  const area = {
+    readerModule: "main/text/describe.mjs",
+    readerChunk: "main",
+    readerOwner: "text/describe",
+    readerUnits: [5],
+    binding: "area",
+    readable: "scaledArea",
+    chunk: "main",
+    module: "main.js",
+    declaringUnit: 2,
+    status: "excluded",
+    owner: "geometry/area",
+  };
+  assert.deepEqual(kept.verdict.batchRefusal.missingDependencies, [area], JSON.stringify(kept.verdict));
+  assert.deepEqual(kept.verdict.refused[0].missingDependencies, [area]);
+  assert.match(
+    kept.verdict.refused[0].reason,
+    /^main::text\/describe reads 1 binding\(s\) left in its chunk: `area` \(scaledArea\), unit 2, owned by geometry\/area, excluded \(checker: /
+  );
   const strict = split("keep-going-strict", undefined, [...excluded, "--exclude", "main::text/describe"]);
   assert.equal(strict.status, 0, JSON.stringify(strict.verdict));
   assert.deepEqual(kept.verdict.moves, strict.verdict.moves);
   assert.deepEqual(tree(kept.out), tree(strict.out));
+});
+
+// Owners in this order, each keeping its units.
+const reorder = (order) => (p) => ({ ...p, import_order: order });
+const dependencies = (refusal) =>
+  refusal.missingDependencies.map(({ readerOwner, binding, declaringUnit, status, owner }) => [
+    readerOwner,
+    binding,
+    declaringUnit,
+    status,
+    owner,
+  ]);
+
+test("a back edge to a unit no owner claims is a spec gap", () => {
+  const { status, verdict } = split("unclaimed", (p) => {
+    p.units[2] = { ordinal: 2, owner: null };
+    return reorder(["geometry/size", "text/describe"])(p);
+  });
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.deepEqual(dependencies(verdict.refusal), [["text/describe", "area", 2, "unclaimed", undefined]]);
+  assert.match(verdict.refusal.reason, /`area`, unit 2, unclaimed/);
+});
+
+test("a back edge to an owner later in import order is an order problem, and its refusal cascades", () => {
+  const later = split(
+    "later",
+    reorder(["text/describe", "geometry/size", "geometry/area"]),
+    ["--sequential"],
+    ["--keep-going", "--renames=off"]
+  );
+  assert.equal(later.status, 2, JSON.stringify(later.verdict));
+  assert.deepEqual(later.verdict.refused.map(dependencies), [[["text/describe", "area", 2, "later", "geometry/area"]]]);
+
+  // `area` reads `height` from the later `size` and is refused; `describe` then reads the refused `area`.
+  const cascade = split(
+    "cascade",
+    reorder(["geometry/area", "geometry/size", "text/describe"]),
+    ["--sequential"],
+    ["--keep-going", "--renames=off"]
+  );
+  assert.equal(cascade.status, 2, JSON.stringify(cascade.verdict));
+  const [areaRefusal, describeRefusal] = cascade.verdict.refused;
+  assert.deepEqual(dependencies(areaRefusal), [["geometry/area", "height", 1, "later", "geometry/size"]]);
+  assert.deepEqual(dependencies(describeRefusal), [["text/describe", "area", 2, "refused", "geometry/area"]]);
+  assert.equal(describeRefusal.missingDependencies[0].ownerRefusal, areaRefusal.reason);
 });
 
 test("refuse an export that does not identify the input", () => {

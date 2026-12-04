@@ -1,7 +1,9 @@
 # GitLab replacement spike
 
-This directory contains disposable acceptance material for the GitLab spike. It does not
-enable or reconcile the deployment. Current results: [live rollout and evidence, 2026-10-25](../../debug/gitlab_spike/2026-10-25-live.md).
+This directory archives the acceptance procedure for the retired GitLab spike. The commands below refer to that historical
+deployment. See the [original manifests](https://github.com/agentydragon/ducktape/tree/5e9555fa34b4a63154f73967b4a5ceebd4fd6201/cluster/generated/gitlab-spike),
+[live evidence from 2026-10-25](../../debug/gitlab_spike/2026-10-25-live.md), and
+[production acceptance procedure](../../cdk8s/gitlab/README.md).
 
 | Boundary                            | Expected value                                                 |
 | ----------------------------------- | -------------------------------------------------------------- |

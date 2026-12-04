@@ -5,6 +5,7 @@ import functools
 from pathlib import Path
 
 from cdk8s import App
+from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 from python.runfiles import Runfiles
 
 from agentplane.crds.generate import CRD_FILES
@@ -161,12 +162,14 @@ from cluster.cdk8s.github_secrets_sync import (
     secrets as github_secrets_sync_secrets,
     workspace as github_secrets_sync_workspace,
 )
-from cluster.cdk8s.gitlab_spike import (
-    app as gitlab_spike_app,
-    bootstrap as gitlab_spike_bootstrap,
-    demo as gitlab_spike_demo,
-    dependencies as gitlab_spike_dependencies,
-    flux as gitlab_spike_flux,
+from cluster.cdk8s.gitlab import (
+    app as gitlab_app,
+    bootstrap as gitlab_bootstrap,
+    delivery as gitlab_delivery,
+    demo as gitlab_demo,
+    dependencies as gitlab_dependencies,
+    flux as gitlab_flux,
+    runner as gitlab_runner,
 )
 from cluster.cdk8s.grocy import app as grocy_app, mcp as grocy_mcp, user_perms as grocy_user_perms
 from cluster.cdk8s.haku import (
@@ -204,7 +207,7 @@ from cluster.cdk8s.litellm import (
     proxy as litellm_proxy,
     secrets as litellm_secrets,
 )
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT, PARKED_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT, PARKED_ROOT
 from cluster.cdk8s.matrix import matrix, user_provisioner as matrix_user_provisioner
 from cluster.cdk8s.monitoring import (
     aiquota_analytics,
@@ -231,7 +234,7 @@ from cluster.cdk8s.monitoring import (
 )
 from cluster.cdk8s.nix_cache import attic as nix_cache_attic
 from cluster.cdk8s.oci_cache import flux_kustomizations as oci_cache_flux_kustomizations, zot as oci_cache_zot
-from cluster.cdk8s.ollama import app as ollama_app
+from cluster.cdk8s.ollama import app as ollama_app, tabby
 from cluster.cdk8s.parked import (
     augur_evidence as parked_augur_evidence,
     flux_kustomizations as parked_flux_kustomizations,
@@ -262,7 +265,7 @@ from devinfra.bazel.workspace import get_build_workspace_directory
 def generate_manifests(root: Path) -> None:
     """Write every converted directory's generated manifests under ``root``."""
     write_generated_readme(root)
-    gitlab_spike_demo.write_manifests(root)
+    gitlab_demo.write_manifests(root)
     mesh = nebula_mesh.load(Runfiles.CreateOrRaise().root() / "ducktape/nebula-mesh.json")
     agentplane_staging_resource_chart = agentplane_generation.write_environment_manifests(
         root, staging.LAYOUT, staging.chart
@@ -760,7 +763,7 @@ def generate_manifests(root: Path) -> None:
             functools.partial(
                 crossplane.opentofu_provider_chart,
                 kubernetes_identities=(
-                    gitlab_spike_flux.KUBERNETES_IDENTITY,
+                    gitlab_flux.KUBERNETES_IDENTITY,
                     sso_providers.KUBERNETES_IDENTITY,
                     agent_machine_access.KUBERNETES_IDENTITY,
                     forgejo_images.KUBERNETES_IDENTITY,
@@ -1106,6 +1109,15 @@ def generate_manifests(root: Path) -> None:
             seaweedfs_operator_kustomization,
         ),
     )
+    checkpoint_artifact = artifact(tabby.STAGING_NAMESPACE, f"{GENERATED_ROOT}/{tabby.STAGING_NAMESPACE}")
+    checkpoints = flux.flux_kustomization(
+        flux_chart,
+        tabby.STAGING_NAMESPACE,
+        write_directory(root, checkpoint_artifact, tabby.checkpoint_chart),
+        timeout="2h",
+        deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
+        depends_on=flux.flux_kustomization_depends_on_many(kyverno_kustomization),
+    )
     ollama_app_artifact = artifact("ollama-app", ollama_app.OUTPUT_DIR, ollama_app.PINS_DIR)
     ollama_kustomization = ollama_app.ollama(
         flux_chart,
@@ -1114,6 +1126,7 @@ def generate_manifests(root: Path) -> None:
         external_secrets_operator_kustomization,
         kyverno_kustomization,
         monitoring_crds_kustomization,
+        checkpoints,
     )
     seaweedfs_cluster_artifact = artifact("seaweedfs-cluster", seaweedfs_cluster.OUTPUT_DIR)
     flux.flux_kustomization(
@@ -1443,14 +1456,11 @@ def generate_manifests(root: Path) -> None:
         monitoring_crds_kustomization,
         valkey_kustomization,
     )
-    gitlab_spike_dependencies_artifact = artifact("gitlab-spike-dependencies", gitlab_spike_dependencies.OUTPUT_DIR)
-    gitlab_spike_dependencies_kustomization = gitlab_spike_flux.dependencies(
+    gitlab_dependencies_artifact = artifact("gitlab-dependencies", gitlab_dependencies.OUTPUT_DIR)
+    gitlab_dependencies_kustomization = gitlab_flux.dependencies(
         flux_chart,
         write_directory(
-            root,
-            gitlab_spike_dependencies_artifact,
-            gitlab_spike_bootstrap.namespace_chart,
-            gitlab_spike_dependencies.chart,
+            root, gitlab_dependencies_artifact, gitlab_bootstrap.namespace_chart, gitlab_dependencies.chart
         ),
         external_secrets_operator_kustomization,
         cnpg_kustomization,
@@ -1458,28 +1468,40 @@ def generate_manifests(root: Path) -> None:
         valkey_kustomization,
         piraeus_cluster_kustomization,
     )
-    gitlab_spike_app_artifact = artifact(gitlab_spike_app.NAME, gitlab_spike_app.OUTPUT_DIR)
-    gitlab_spike_app_kustomization = gitlab_spike_flux.app(
+    gitlab_app_artifact = artifact(gitlab_app.NAME, gitlab_app.OUTPUT_DIR)
+    gitlab_app_kustomization = gitlab_flux.app(
         flux_chart,
-        write_directory(root, gitlab_spike_app_artifact, gitlab_spike_app.chart),
-        gitlab_spike_dependencies_kustomization,
+        write_directory(root, gitlab_app_artifact, gitlab_app.chart),
+        gitlab_dependencies_kustomization,
         sso_providers_kustomization,
     )
-    gitlab_spike_bootstrap_artifact = artifact(gitlab_spike_bootstrap.NAME, gitlab_spike_bootstrap.OUTPUT_DIR)
-    gitlab_spike_bootstrap_kustomization = flux.flux_kustomization(
+    gitlab_bootstrap_artifact = artifact(gitlab_bootstrap.NAME, gitlab_bootstrap.OUTPUT_DIR)
+    gitlab_bootstrap_kustomization = flux.flux_kustomization(
         flux_chart,
-        "gitlab-spike-bootstrap",
-        write_directory(root, gitlab_spike_bootstrap_artifact, gitlab_spike_bootstrap.chart),
+        "gitlab-bootstrap",
+        write_directory(root, gitlab_bootstrap_artifact, gitlab_bootstrap.chart),
         timeout="15m",
-        depends_on=flux.flux_kustomization_depends_on_many(gitlab_spike_app_kustomization),
+        depends_on=flux.flux_kustomization_depends_on_many(gitlab_app_kustomization),
     )
-    gitlab_spike_gitops_artifact = artifact(gitlab_spike_flux.GITOPS_NAME, gitlab_spike_flux.GITOPS_DIR)
-    gitlab_spike_flux.gitops(
+    gitlab_gitops_artifact = artifact(gitlab_flux.GITOPS_NAME, gitlab_flux.GITOPS_DIR)
+    gitlab_gitops_kustomization = gitlab_flux.gitops(
         flux_chart,
-        write_directory(root, gitlab_spike_gitops_artifact, gitlab_spike_flux.gitops_chart),
-        gitlab_spike_bootstrap_kustomization,
-        forgejo_kustomization,
+        write_directory(root, gitlab_gitops_artifact, gitlab_flux.gitops_chart),
+        gitlab_bootstrap_kustomization,
         crossplane_opentofu_provider_kustomization,
+    )
+    gitlab_integrations_artifact = artifact(gitlab_flux.INTEGRATIONS_NAME, gitlab_flux.INTEGRATIONS_DIR)
+    gitlab_integrations_app = App()
+    gitlab_runner_chart = gitlab_runner.chart(gitlab_integrations_app)
+    flux.flux_kustomization(
+        flux_chart,
+        gitlab_flux.INTEGRATIONS_NAME,
+        write_directory(root, gitlab_integrations_artifact, gitlab_delivery.chart, app=gitlab_integrations_app),
+        timeout="10m",
+        # The source and demo cannot become ready before the manual seed and first image.
+        wait=False,
+        health_checks=flux.health_checks(gitlab_runner_chart, ["HelmRelease"]),
+        depends_on=flux.flux_kustomization_depends_on_many(gitlab_gitops_kustomization),
     )
     matrix_app_artifact = artifact("matrix-app", matrix.OUTPUT_DIR)
     matrix_kustomization = matrix.matrix(
@@ -2479,10 +2501,11 @@ def generate_manifests(root: Path) -> None:
             external_secrets_config_artifact,
             external_secrets_operator_artifact,
             forgejo_artifact,
-            gitlab_spike_dependencies_artifact,
-            gitlab_spike_app_artifact,
-            gitlab_spike_bootstrap_artifact,
-            gitlab_spike_gitops_artifact,
+            gitlab_dependencies_artifact,
+            gitlab_app_artifact,
+            gitlab_bootstrap_artifact,
+            gitlab_gitops_artifact,
+            gitlab_integrations_artifact,
             forgejo_images_artifact,
             gateway_artifact,
             kyverno_artifact,
@@ -2607,6 +2630,7 @@ def generate_manifests(root: Path) -> None:
             monitoring_tempo_artifact,
             node_feature_discovery_artifact,
             oci_cache_artifact,
+            checkpoint_artifact,
             ollama_app_artifact,
             piraeus_operator_artifact,
             piraeus_cluster_artifact,

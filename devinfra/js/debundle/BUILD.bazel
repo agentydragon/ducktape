@@ -290,6 +290,18 @@ rust_test(
 )
 
 rust_library(
+    name = "source_layout",
+    srcs = ["source_layout.rs"],
+    crate_root = "source_layout.rs",
+    edition = "2024",
+    deps = [
+        ":source_identity",
+        "@crates//:serde",
+        "@crates//:swc_ecma_ast",
+    ],
+)
+
+rust_library(
     name = "binding_targets",
     srcs = ["binding_targets.rs"],
     crate_root = "binding_targets.rs",
@@ -451,6 +463,31 @@ rust_test(
     ],
 )
 
+# TODO(option C, TODO.md § Selector reference census): delete with the census.
+rust_test(
+    name = "source_unit_census_equivalence_test",
+    srcs = ["source_unit_census_equivalence_test.rs"],
+    crate_root = "source_unit_census_equivalence_test.rs",
+    data = [
+        "//devinfra/js/debundle/e2e:corpus_files",
+        "//devinfra/js/debundle/excalidraw:inputs",
+    ],
+    edition = "2024",
+    env = {
+        "DEBUNDLE_TEST_CORPUS_MANIFEST": "$(rlocationpath //devinfra/js/debundle/e2e:corpus_files)",
+        "EXCALIDRAW_INPUTS": "$(rlocationpaths //devinfra/js/debundle/excalidraw:inputs)",
+    },
+    deps = [
+        ":analysis",
+        ":js_ast",
+        "//devinfra/js/debundle/selectors/resolution:source_unit_census",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:swc_ecma_ast",
+        "@rules_rust//tools/runfiles",
+    ],
+)
+
 _GATE_SRCS = [
     "assignment_analysis.rs",
     "assignment_analysis/tests.rs",
@@ -557,12 +594,7 @@ rust_library(
     srcs = [
         "frontend_elaboration.rs",
         "frontend_elaboration/binding_contracts.rs",
-        "frontend_elaboration/chunk_ast.rs",
-        "frontend_elaboration/chunk_preparation.rs",
         "frontend_elaboration/elaboration.rs",
-        "frontend_elaboration/member_claims.rs",
-        "frontend_elaboration/resolved_ownership.rs",
-        "frontend_elaboration/source_ast.rs",
         "frontend_elaboration/source_sites.rs",
     ],
     crate_root = "frontend_elaboration.rs",
@@ -574,11 +606,12 @@ rust_library(
         ":graph_provenance",
         ":js_ast",
         ":source_identity",
+        ":source_layout",
         ":spec_resolution",
         "//devinfra/js/debundle/analysis_vocabulary",
         "//devinfra/js/debundle/artifacts:artifact",
-        "//devinfra/js/debundle/graph",
         "//devinfra/js/debundle/selectors/matching/source_match",
+        "//devinfra/js/debundle/selectors/ownership:selector_ownership",
         "//devinfra/js/debundle/selectors/resolution:selector_outcome",
         "//devinfra/js/debundle/selectors/resolution/selector_resolve",
         "//devinfra/js/debundle/spec",
@@ -599,7 +632,6 @@ rust_library(
     crate_root = "program_analysis.rs",
     edition = "2024",
     deps = [
-        ":analysis",
         ":analysis_model",
         ":binding_targets",
         ":js_ast",
@@ -752,14 +784,13 @@ rust_library(
     srcs = ["resolved_placement.rs"],
     edition = "2024",
     deps = [
-        ":analysis",
-        ":command_diagnostics",
-        ":frontend_elaboration",
         ":graph_provenance",
         ":ownership_subset",
         ":prepare_chunks",
         ":transform_inputs",
         "//devinfra/js/debundle/artifacts:artifact",
+        "//devinfra/js/debundle/selectors/ownership:selector_ownership",
+        "//devinfra/js/debundle/selectors/resolution:selector_outcome",
         "//devinfra/js/debundle/selectors/resolution/selector_resolve",
         "//devinfra/js/debundle/spec",
         "@crates//:anyhow",
@@ -898,10 +929,10 @@ rust_library(
     crate_root = "spec_resolution.rs",
     edition = "2024",
     deps = [
-        ":analysis",
         "//devinfra/js/debundle/analysis_vocabulary",
         "//devinfra/js/debundle/selectors/matching/source_match",
         "//devinfra/js/debundle/selectors/resolution:selector_outcome",
+        "//devinfra/js/debundle/selectors/resolution:source_unit_census",
         "//devinfra/js/debundle/selectors/resolution/selector_resolve",
         "//devinfra/js/debundle/spec",
         "@crates//:anyhow",

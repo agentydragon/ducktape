@@ -114,6 +114,16 @@ impl<'a> Diagnostics<'a> {
             .push(diagnostic);
     }
 
+    /// Record warning-severity selector outcomes under their own chunks.
+    pub fn record_selector_warnings(&self, warnings: Vec<selector_outcome::SelectorOutcome>) {
+        for warning in warnings {
+            self.record_chunk(
+                &warning.chunk.clone(),
+                ChunkDiagnostic::Selector(Box::new(warning)),
+            );
+        }
+    }
+
     pub fn record_invocation(&self, diagnostic: InvocationDiagnostic) {
         self.collected
             .lock()

@@ -79,7 +79,7 @@ fn with_chunk<T>(test: impl FnOnce(&Chunk<'_>) -> T) -> T {
 fn with_source<T>(source: &str, test: impl FnOnce(&Chunk<'_>) -> T) -> T {
     js_ast::with_swc_globals(|| {
         let parsed = js_ast::parse_js_module_ast("placement-scope.js", source).unwrap();
-        let chunk = Chunk::analyze("main", &parsed);
+        let chunk = Chunk::new("main", &parsed);
         test(&chunk)
     })
 }

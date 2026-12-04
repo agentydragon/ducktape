@@ -2,14 +2,16 @@
 use anyhow::{Context, Result, ensure};
 use artifact::load_js_chunks;
 use clap::Args as ClapArgs;
-use frontend_elaboration::{CanonicalOwnership, ClaimSelector, resolve_ownership};
 use ownership_subset::OwnershipSubset;
 use prepare_chunks::prepare_js_chunks;
+use selector_outcome::SelectorOutcome;
+use selector_ownership::{CanonicalOwnership, ClaimSelector, resolve_ownership};
 use selector_resolve::Elimination;
 use serde::{Deserialize, Serialize};
 use spec::annotations::SourceMatchClaim;
 use spec::{ModulePath, PlacementSpec};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use transform_inputs::SpecSourceArgs;
@@ -166,7 +168,7 @@ impl PlacementOutputs {
         fragments: &[(&str, &ProposalFragment)],
         shape: PlacementShape,
         elimination: Elimination,
-        diagnostics: &analysis::diagnostics::Diagnostics,
+        warnings: &mut Vec<SelectorOutcome>,
     ) -> Result<()> {
         let subset = self.ownership_subset.as_deref();
         let canonical_out = self.canonical_out.as_deref();
@@ -185,7 +187,7 @@ impl PlacementOutputs {
             fragments,
             canonical_out.is_some(),
             elimination,
-            diagnostics,
+            warnings,
         )?;
         // Proposal inputs may live anywhere. Never truncate an authored file via
         // an output path (including symlinks or hard links) in these modes.
@@ -211,7 +213,7 @@ fn resolve_placements_inner(
     fragments: &[(&str, &ProposalFragment)],
     include_canonical: bool,
     elimination: Elimination,
-    diagnostics: &analysis::diagnostics::Diagnostics,
+    warnings: &mut Vec<SelectorOutcome>,
 ) -> Result<(Vec<ResolvedPlacement>, Option<Vec<ResolvedPlacement>>)> {
     ensure!(!chunks.is_empty(), "at least one --chunk is required");
     let mut unique_chunks = BTreeSet::new();
@@ -264,7 +266,7 @@ fn resolve_placements_inner(
         source_hashes.insert(chunk.clone(), hash);
     }
     let source = prepare_js_chunks(&chunk_ids, &BTreeSet::new(), &BTreeMap::new(), loaded)?;
-    let mut resolved = resolve_ownership(source.artifact(), &spec, elimination, diagnostics)?;
+    let mut resolved = resolve_ownership(source.artifact(), &spec, elimination, warnings)?;
 
     let subset = subset.map(OwnershipSubset::read).transpose()?;
     if let Some(view) = &subset {
@@ -308,6 +310,45 @@ fn resolve_placements_inner(
     Ok((selected, canonical))
 }
 
+/// Run one resolve, then write its selector warnings to stderr even when it
+/// failed. A failed write never hides the operation's own error.
+fn run_reporting_warnings(
+    stderr: &mut (dyn std::io::Write + Send),
+    operation: impl FnOnce(&mut Vec<SelectorOutcome>) -> Result<()>,
+) -> Result<()> {
+    let mut warnings = Vec::new();
+    let result = operation(&mut warnings);
+    match (result, write_selector_warnings(stderr, warnings)) {
+        (result, Ok(())) => result,
+        (Ok(()), Err(emission)) => Err(emission),
+        (Err(operation), Err(emission)) => Err(operation.context(emission)),
+    }
+}
+
+/// Chunks in name order; within a chunk, outcomes in selector-identity order.
+fn write_selector_warnings(
+    stderr: &mut (dyn std::io::Write + Send),
+    warnings: Vec<SelectorOutcome>,
+) -> Result<()> {
+    let mut by_chunk = BTreeMap::<String, Vec<SelectorOutcome>>::new();
+    for warning in warnings {
+        by_chunk
+            .entry(warning.chunk.clone())
+            .or_default()
+            .push(warning);
+    }
+    for outcomes in by_chunk.values_mut() {
+        outcomes.sort_by(|left, right| left.identity().cmp(&right.identity()));
+    }
+    for warning in by_chunk.values().flatten() {
+        writeln!(stderr, "{}", warning.render_line())
+            .context("writing selector warnings to stderr")?;
+    }
+    stderr
+        .flush()
+        .context("flushing selector warnings to stderr")
+}
+
 fn elimination(no_elimination: bool) -> Elimination {
     if no_elimination {
         Elimination::Forbidden
@@ -323,7 +364,6 @@ fn write_json<T: Serialize>(path: &Path, value: &T, fresh: bool) -> Result<()> {
         std::fs::File::create(path)
     }
     .with_context(|| format!("open resolved placement output {}", path.display()))?;
-    use std::io::Write;
     // Buffer the whole document, rather than issuing a syscall per JSON token.
     (&file)
         .write_all(&serde_json::to_vec(value)?)
@@ -427,7 +467,7 @@ pub struct ResolvePlacementArgs {
 
 impl ResolvePlacementArgs {
     pub fn run(self, stderr: &mut (dyn std::io::Write + Send)) -> Result<()> {
-        command_diagnostics::run(stderr, |diagnostics| {
+        run_reporting_warnings(stderr, |warnings| {
             let fragments = self
                 .proposal_fragment
                 .iter()
@@ -439,7 +479,7 @@ impl ResolvePlacementArgs {
                 &fragments,
                 PlacementShape::Single,
                 elimination(self.no_elimination),
-                diagnostics,
+                warnings,
             )
         })
     }
@@ -466,7 +506,7 @@ pub struct ResolvePlacementsArgs {
 
 impl ResolvePlacementsArgs {
     pub fn run(self, stderr: &mut (dyn std::io::Write + Send)) -> Result<()> {
-        command_diagnostics::run(stderr, |diagnostics| {
+        run_reporting_warnings(stderr, |warnings| {
             let fragments = self
                 .proposal_fragment
                 .iter()
@@ -478,7 +518,7 @@ impl ResolvePlacementsArgs {
                 &fragments,
                 PlacementShape::Batch,
                 elimination(self.no_elimination),
-                diagnostics,
+                warnings,
             )
         })
     }

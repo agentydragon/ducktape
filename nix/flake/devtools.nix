@@ -1,4 +1,5 @@
 {
+  checkov,
   pkgs,
   pkgsUnstable,
   ducktapePkgs,
@@ -45,7 +46,7 @@ let
     ducktapePkgs.prettier
     pkgs.kubeconform
     pkgs.tflint
-    pkgs.checkov
+    checkov
     rustToolchain.rustfmt
     pkgs.ansible
   ];

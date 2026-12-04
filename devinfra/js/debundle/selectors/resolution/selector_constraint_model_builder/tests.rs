@@ -2,7 +2,7 @@ use super::*;
 use selector_constraint_backend::{AllowedTupleConstraintId, BackendValueId};
 use selector_ir::{ClaimKind, SelectorFact, SelectorProjectedValue};
 use selector_test_fixtures::{
-    broad_specific_targets, declared_binding, member_read, module_member_use, source_unit_fact,
+    broad_specific_targets, declared_binding, member_read, source_unit_fact,
 };
 use source_identity::SourceUnitId;
 use std::collections::BTreeSet;
@@ -359,10 +359,6 @@ fn relational_atoms_lower_to_allowed_tuple_constraints() {
         Some("intrinsic_referencer".to_string()),
     );
     let read_member = program.add_variable(VariableDomain::String, Some("read_member".to_string()));
-    let module_consumer = program.add_variable(
-        VariableDomain::SourceUnit,
-        Some("module_consumer".to_string()),
-    );
 
     program.add_atom(SelectorAtom::SourceUnitReferencesSourceUnit {
         source_unit: SourceUnitTerm::Const {
@@ -387,17 +383,6 @@ fn relational_atoms_lower_to_allowed_tuple_constraints() {
         },
         member: StringTerm::Const {
             value: "value".to_string(),
-        },
-    });
-    program.add_atom(SelectorAtom::ConsumesModuleMember {
-        source_unit: SourceUnitTerm::Var {
-            id: module_consumer,
-        },
-        module: StringTerm::Const {
-            value: "./accessors".to_string(),
-        },
-        member: StringTerm::Const {
-            value: "Widget".to_string(),
         },
     });
     program.add_atom(SelectorAtom::MakesDecorateCallForSourceUnit {
@@ -437,16 +422,6 @@ fn relational_atoms_lower_to_allowed_tuple_constraints() {
         declared_binding(50, "objectBinding"),
         source_unit_fact(60, 5, "function"),
         declared_binding(60, "decorate"),
-        source_unit_fact(65, 55, "function"),
-        declared_binding(65, "moduleConsumer"),
-        module_member_use(55, "./accessors", "Widget"),
-        source_unit_fact(66, 56, "function"),
-        declared_binding(66, "otherModuleConsumer"),
-        module_member_use(56, "./accessors", "Other"),
-        // Same member of a different module: not a consumer of `./accessors`.
-        source_unit_fact(67, 57, "function"),
-        declared_binding(67, "otherSourceConsumer"),
-        module_member_use(57, "./other", "Widget"),
         source_unit_fact(70, 6, "class"),
         declared_binding(70, "Class"),
         decorate_call("decorate", "Class", Some("field")),
@@ -483,10 +458,6 @@ fn relational_atoms_lower_to_allowed_tuple_constraints() {
         decoded_variable_domain(&model, ConstraintVariableId(4)),
         vec![source_unit(90)]
     );
-    assert_eq!(
-        decoded_variable_domain(&model, ConstraintVariableId(6)),
-        vec![source_unit(65)]
-    );
 }
 
 #[test]
@@ -494,13 +465,14 @@ fn unsupported_atoms_fail_closed() {
     let mut program = SelectorProgram::default();
     let source_unit_var =
         program.add_variable(VariableDomain::SourceUnit, Some("source unit".to_string()));
+    let object_var = program.add_variable(VariableDomain::SourceUnit, Some("object".to_string()));
     let member_var = program.add_variable(VariableDomain::String, Some("member".to_string()));
-    program.add_atom(SelectorAtom::PassedToCall {
+    program.add_atom(SelectorAtom::ReadsMemberOfSourceUnit {
         source_unit: SourceUnitTerm::Var {
             id: source_unit_var,
         },
-        callee_member: StringTerm::Var { id: member_var },
-        arg_index: None,
+        object: SourceUnitTerm::Var { id: object_var },
+        member: StringTerm::Var { id: member_var },
     });
 
     let facts = fact_store(vec![source_unit_fact(10, 0, "var")]);

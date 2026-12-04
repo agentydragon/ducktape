@@ -1,0 +1,547 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: opentofu-gitlab
+  namespace: crossplane-system
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opentofu-gitlab-impersonate
+  namespace: crossplane-system
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - opentofu-gitlab
+    resources:
+      - serviceaccounts
+    verbs:
+      - impersonate
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rolebindingc84b11ce3e1e72ff0e6732c151635d83aa899d8f81
+  namespace: crossplane-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opentofu-gitlab-impersonate
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: crossplane-opentofu
+    namespace: crossplane-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opentofu-gitlab
+  namespace: gitlab
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - gitlab-bootstrap-token
+    resources:
+      - secrets
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resourceNames:
+      - gitlab-oidc
+    resources:
+      - secrets
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resourceNames:
+      - gitlab-proof
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rolebindingc848ea3692bd4e5439f6b412e9199526df62de2b5d
+  namespace: gitlab
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opentofu-gitlab
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: opentofu-gitlab
+    namespace: crossplane-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opentofu-gitlab
+  namespace: flux-system
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - gitlab-git
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - gitlab-registry
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - gitlab-webhook
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rolebindingc848ea3692bd4e5439f6b412e9199526df62de2b5d
+  namespace: flux-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opentofu-gitlab
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: opentofu-gitlab
+    namespace: crossplane-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opentofu-gitlab
+  namespace: gitlab-demo
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - gitlab-registry
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rolebindingc848ea3692bd4e5439f6b412e9199526df62de2b5d
+  namespace: gitlab-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opentofu-gitlab
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: opentofu-gitlab
+    namespace: crossplane-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opentofu-gitlab
+  namespace: gitlab-ci
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - gitlab-runner
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rolebindingc848ea3692bd4e5439f6b412e9199526df62de2b5d
+  namespace: gitlab-ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opentofu-gitlab
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: opentofu-gitlab
+    namespace: crossplane-system
+---
+apiVersion: opentofu.upbound.io/v1beta1
+kind: ProviderConfig
+metadata:
+  name: crossplane-gitlab
+spec:
+  backendFile: |
+    conn_str = "postgres://tfstate@tofu-state-db-ovh-rw.tofu-state.svc:5432/tfstate?sslmode=disable"
+    schema_name = "gitlab"
+  configuration: |
+    terraform {
+      backend "pg" {}
+    }
+    provider "kubernetes" {
+      config_path = "/etc/opentofu/kubernetes/opentofu-gitlab"
+    }
+---
+apiVersion: opentofu.upbound.io/v1beta1
+kind: Workspace
+metadata:
+  annotations:
+    crossplane.io/external-name: gitlab
+  name: gitlab
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    env:
+      - name: PGPASSWORD
+        secretKeyRef:
+          key: password
+          name: tofu-state-db-credentials
+          namespace: flux-system
+    module: |
+      data "kubernetes_secret_v1" "bootstrap_token" {
+        metadata {
+          name      = "gitlab-bootstrap-token"
+          namespace = "gitlab"
+        }
+      }
+
+      data "kubernetes_secret_v1" "oidc" {
+        metadata {
+          name      = "gitlab-oidc"
+          namespace = "gitlab"
+        }
+      }
+
+      provider "gitlab" {
+        base_url = "http://gitlab-webservice-default.gitlab.svc:8181/api/v4/"
+        token    = data.kubernetes_secret_v1.bootstrap_token.data["token"]
+      }
+
+      resource "random_password" "agentydragon" {
+        length  = 48
+        special = false
+      }
+
+      resource "gitlab_group" "platform" {
+        name             = "Platform"
+        path             = "platform"
+        description      = "GitLab platform projects"
+        visibility_level = "private"
+      }
+
+      resource "gitlab_user" "agentydragon" {
+        name              = data.kubernetes_secret_v1.oidc.data["name"]
+        username          = data.kubernetes_secret_v1.oidc.data["username"]
+        email             = data.kubernetes_secret_v1.oidc.data["email"]
+        password          = random_password.agentydragon.result
+        is_admin          = false
+        can_create_group  = false
+        skip_confirmation = true
+        projects_limit    = 0
+      }
+
+      resource "gitlab_user_identity" "agentydragon" {
+        user_id           = tonumber(gitlab_user.agentydragon.id)
+        external_provider = "openid_connect"
+        external_uid      = data.kubernetes_secret_v1.oidc.data["subject"]
+      }
+
+      resource "gitlab_group_membership" "agentydragon" {
+        group_id     = tonumber(gitlab_group.platform.id)
+        user_id      = tonumber(gitlab_user.agentydragon.id)
+        access_level = "owner"
+      }
+
+      resource "gitlab_user_sshkey" "agentydragon" {
+        for_each = var.human_ssh_keys
+
+        user_id    = tonumber(gitlab_user.agentydragon.id)
+        title      = each.key
+        key        = each.value.key
+        expires_at = each.value.expires_at
+      }
+
+      resource "gitlab_project" "acceptance" {
+        # checkov:skip=CKV_GLB_1:Required MR approvals are Premium; evaluate Free without enforcing two reviewers.
+        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium; this repo contains only disposable acceptance fixtures.
+        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium; the delivery acceptance fixture includes unsigned synthetic commits.
+        name                            = "Acceptance"
+        path                            = "acceptance"
+        description                     = "Private GitLab delivery acceptance project"
+        namespace_id                    = tonumber(gitlab_group.platform.id)
+        visibility_level                = "private"
+        default_branch                  = "main"
+        initialize_with_readme          = true
+        repository_access_level         = "private"
+        builds_access_level             = "private"
+        merge_requests_access_level     = "private"
+        container_registry_access_level = "private"
+      }
+
+      resource "gitlab_branch_protection" "acceptance_main" {
+        project          = gitlab_project.acceptance.id
+        branch           = "main"
+        allowed_to_push  = [{ access_level = "maintainer" }]
+        allowed_to_merge = [{ access_level = "maintainer" }]
+        allow_force_push = false
+      }
+
+      resource "gitlab_deploy_key" "acceptance" {
+        for_each = var.project_deploy_keys
+
+        project    = gitlab_project.acceptance.id
+        title      = each.key
+        key        = each.value.key
+        can_push   = each.value.can_push
+        expires_at = each.value.expires_at
+      }
+
+      resource "gitlab_project_access_token" "flux" {
+        project      = gitlab_project.acceptance.id
+        name         = "gitlab-flux"
+        description  = "Read the Git source and push Flux image updates for the acceptance project"
+        access_level = "maintainer"
+        scopes       = ["read_repository", "write_repository"]
+
+        rotation_configuration = {
+          expiration_days    = 90
+          rotate_before_days = 14
+        }
+      }
+
+      resource "gitlab_project_access_token" "proof" {
+        project      = gitlab_project.acceptance.id
+        name         = "gitlab-proof"
+        description  = "Push unprotected proof branches and read acceptance project metadata"
+        access_level = "developer"
+        scopes       = ["read_api", "write_repository"]
+
+        rotation_configuration = {
+          expiration_days    = 90
+          rotate_before_days = 14
+        }
+      }
+
+      data "gitlab_user" "flux" {
+        user_id = gitlab_project_access_token.flux.user_id
+      }
+
+      resource "gitlab_project_deploy_token" "registry" {
+        project  = gitlab_project.acceptance.id
+        name     = "gitlab-registry-pull"
+        username = "gitlab-registry-reader"
+        scopes   = ["read_registry"]
+      }
+
+      resource "gitlab_user_runner" "acceptance" {
+        runner_type = "project_type"
+        project_id  = tonumber(gitlab_project.acceptance.id)
+        description = "gitlab project runner"
+        untagged    = true
+        tag_list    = []
+      }
+
+      resource "random_password" "flux_webhook" {
+        length  = 40
+        special = false
+      }
+
+      locals {
+        flux_receiver_url = "https://flux-webhook.allegedly.works/hook/${sha256(join("", [random_password.flux_webhook.result, "gitlab", "flux-system"]))}"
+      }
+
+      resource "gitlab_project_hook" "flux_receiver" {
+        project                 = gitlab_project.acceptance.id
+        url                     = local.flux_receiver_url
+        name                    = "Flux GitOps receiver"
+        description             = "Notify Flux when Git source or pipeline status changes"
+        token                   = random_password.flux_webhook.result
+        push_events             = true
+        pipeline_events         = true
+        tag_push_events         = false
+        enable_ssl_verification = true
+      }
+
+      resource "kubernetes_secret_v1" "flux_git" {
+        metadata {
+          name      = "gitlab-git"
+          namespace = "flux-system"
+        }
+
+        data = {
+          username = data.gitlab_user.flux.username
+          password = gitlab_project_access_token.flux.token
+        }
+      }
+
+      resource "kubernetes_secret_v1" "proof_token" {
+        metadata {
+          name      = "gitlab-proof"
+          namespace = "gitlab"
+        }
+
+        data = {
+          username = "oauth2"
+          token    = gitlab_project_access_token.proof.token
+        }
+      }
+
+      resource "kubernetes_secret_v1" "registry_pull" {
+        for_each = toset(["flux-system", "gitlab-demo"])
+
+        metadata {
+          name      = "gitlab-registry"
+          namespace = each.value
+        }
+
+        type = "kubernetes.io/dockerconfigjson"
+
+        data = {
+          ".dockerconfigjson" = jsonencode({
+            auths = {
+              "registry-gitlab.allegedly.works" = {
+                username = gitlab_project_deploy_token.registry.username
+                password = gitlab_project_deploy_token.registry.token
+                auth     = base64encode("${gitlab_project_deploy_token.registry.username}:${gitlab_project_deploy_token.registry.token}")
+              }
+            }
+          })
+        }
+      }
+
+      resource "kubernetes_secret_v1" "flux_webhook" {
+        metadata {
+          name      = "gitlab-webhook"
+          namespace = "flux-system"
+        }
+
+        data = {
+          token = random_password.flux_webhook.result
+        }
+      }
+
+      resource "kubernetes_secret_v1" "runner" {
+        metadata {
+          name      = "gitlab-runner"
+          namespace = "gitlab-ci"
+        }
+
+        data = {
+          "runner-token"              = gitlab_user_runner.acceptance.token
+          "runner-registration-token" = ""
+        }
+      }
+
+
+      terraform {
+        required_version = ">= 1.0"
+
+        required_providers {
+          gitlab = {
+            source  = "gitlabhq/gitlab"
+            version = "~>19.6.0"
+          }
+          kubernetes = {
+            source  = "hashicorp/kubernetes"
+            version = "~>3.0"
+          }
+          random = {
+            source  = "hashicorp/random"
+            version = "~>3.9.0"
+          }
+        }
+      }
+
+      variable "human_ssh_keys" {
+        description = "Optional SSH public keys attached to the managed Authentik human account, keyed by GitLab title."
+        type = map(object({
+          key        = string
+          expires_at = optional(string)
+        }))
+        default = {}
+      }
+
+      variable "project_deploy_keys" {
+        description = "Optional project SSH deploy keys keyed by GitLab title."
+        type = map(object({
+          key        = string
+          can_push   = optional(bool, false)
+          expires_at = optional(string)
+        }))
+        default = {}
+      }
+    planArgs:
+      - -lock-timeout=5m
+    source: Inline
+    vars:
+      - key: human_ssh_keys
+        value: '{"atlas": {"key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG6/fkFmt/yOWY0s+PHulmGoTh8kll0WHoL8NXWluTn/ agentydragon@atlas-forgejo"}, "iguana": {"key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMZZ91cQfULMM/rcBcYGaJ4HSiGeD8/G140ElIToYvIV agentydragon@iguana-forgejo"}, "rugged": {"key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILlk0/g/0s5plFxzC8V/G8IHlTmlX+0ZYqIPr5+Tglcp agentydragon@rugged-forgejo"}, "wyrm2": {"key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKp26ICwuhnkiPNqhFjly2k/iW5vs7n5Rq27imnrpK/e agentydragon@wyrm2-forgejo"}}'
+  managementPolicies:
+    - Observe
+    - Create
+    - Update
+  providerConfigRef:
+    name: crossplane-gitlab

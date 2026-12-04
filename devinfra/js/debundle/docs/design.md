@@ -3275,7 +3275,7 @@ elaboration → chunk analysis → output-plan construction and lowering) →
 `validate_emitted_exports` (duplicate-public-export tripwire) →
 optional tree/harness outputs.
 
-Frontend source structure (<../frontend_elaboration/chunk_ast.rs>) and chunk
+Frontend source structure (<../selectors/ownership/chunk_ast.rs>) and chunk
 analysis (statement facts and dependency graph construction —
 <../facts/mod.rs>, <../graph/>) feed the materialization stages that carry
 design invariants:

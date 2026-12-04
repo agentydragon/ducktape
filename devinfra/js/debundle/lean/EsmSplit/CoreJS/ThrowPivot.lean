@@ -222,7 +222,7 @@ def completionChecked (intrinsics : List StableIntrinsic) (ready : State World.p
     | .decl kind x e =>
       declChecked ready pivot kind x &&
         ((e.total && e.allocOnly && readsChecked ready pivot reads e) ||
-          (kind != .var && (pureInitializer? intrinsics e).isSome))
+          (pureInitializer? intrinsics e).isSome)
     | .opaque _ decls _ _ (.closures fns) =>
       decls.length == fns.length && decls.all fun (x, kind) => declChecked ready pivot kind x
     | .funDecl _ | .varDecl _ => true
@@ -245,7 +245,7 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
   split at h
   · rename_i kind x e hs
     simp only [Bool.and_eq_true, Bool.or_eq_true] at h
-    obtain ⟨decl, total | pure⟩ := h
+    obtain ⟨decl, total | found⟩ := h
     · obtain ⟨⟨hr, ha⟩, readsOk⟩ := total
       refine ⟨e.need + 1, fun w hw n hn t ht => ?_⟩
       have initialized : Initialized { t with region := pivot.id + 1 } pivot.env e.readsNow := by
@@ -274,21 +274,27 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
         (declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1)
       rw [hs]
       exact ⟨f, u, run⟩
-    · simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at pure
-      obtain ⟨notVar, found⟩ := pure
-      obtain ⟨⟨evaluate⟩⟩ := Option.isSome_iff_exists.mp found
+    · obtain ⟨⟨evaluate⟩⟩ := Option.isSome_iff_exists.mp found
       obtain ⟨bound, eventually⟩ := evaluate.2
       refine ⟨bound + 1, fun w hw n hn t ht => ?_⟩
       obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-      obtain ⟨a, hl, _⟩ := declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1
+      obtain ⟨a, hl, writable⟩ :=
+        declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1
       obtain ⟨v, hv⟩ := eventually w hw n pivot.env (by omega)
-      obtain ⟨_, u, hu, _, _⟩ := total_initVar (W := w) (env := pivot.env) (x := x)
-        (by simp [hl]) v { t with region := pivot.id + 1 } (sized t ht)
-      refine ⟨.normal, u, ?_⟩
       rw [hs]
       cases kind
-      case var => exact (notVar rfl).elim
+      case var =>
+        -- The initializer leaves the state as it was, so the binding is still writable.
+        obtain ⟨u, run, _⟩ := writeVar_ok v hl (writable rfl) (sized t ht)
+        refine ⟨.normal, u, ?_⟩
+        rw [show execStmt (n + 1) pivot.env (.decl .var x e) { t with region := pivot.id + 1 } =
+          (evalExpr n pivot.env e >>= fun v => writeVar pivot.env x v >>= fun _ => pure Flow.normal)
+            { t with region := pivot.id + 1 } from rfl, hv, M.pure_bind, M.bind_apply, run]
+        rfl
       all_goals
+        obtain ⟨_, u, hu, _, _⟩ := total_initVar (W := w) (env := pivot.env) (x := x)
+          (by simp [hl]) v { t with region := pivot.id + 1 } (sized t ht)
+        refine ⟨.normal, u, ?_⟩
         rw [show execStmt (n + 1) pivot.env (.decl _ x e) { t with region := pivot.id + 1 } =
           (evalExpr n pivot.env e >>= fun v => initVar pivot.env x v >>= fun _ => pure Flow.normal)
             { t with region := pivot.id + 1 } from rfl, hv, M.pure_bind, M.bind_apply, hu]
@@ -439,36 +445,22 @@ theorem RunsAgree.of_runs {intrinsics : List StableIntrinsic} {ready : State Wor
   ⟨fun w hw n final => by rw [runs w hw n], 0, fun w hw n _ v out world view => by
     simp only [ThrowsAt, runs w hw n]⟩
 
-/-- A run of units that never throw ends without an exception. -/
-theorem runUnits_noThrow {n : Nat} :
-    ∀ (us : List LinkedUnit), (∀ u ∈ us, ∀ s : State W, (unitStep n u s).NoThrow) →
-      ∀ s : State W, (runUnits n us s).NoThrow
-  | [], _, _ => trivial
-  | u :: us, quiet, s => by
-    rw [runUnits_cons_apply]
-    have hu := quiet u List.mem_cons_self s
-    cases h : unitStep n u s with
-    | ok f t => exact runUnits_noThrow us (fun v hv => quiet v (List.mem_cons_of_mem _ hv)) t
-    | throw => rw [h] at hu; exact hu.elim
-    | unknown | fuel => trivial
-
-/-- Exchanging two blocks of units that never throw, and that end normally in
-the same states, keeps the uncaught exceptions of any surrounding run. -/
-theorem throwsAt_quiet_segment {n : Nat} {pre a b suffix : List LinkedUnit}
-    (quiet : ∀ u ∈ a ++ b, ∀ s : State W, (unitStep n u s).NoThrow)
-    (ok : ∀ (s t : State W), runUnits n a s = .ok () t ↔ runUnits n b s = .ok () t)
-    (s : State W) (v : Val) (out : Array String) (world : Host W)
+/-- Two segments with the same normal completions, neither of which throws
+after `pre`, end the same runs with the same uncaught exceptions. -/
+theorem throwsAt_quiet_segment {n : Nat} {pre a b suffix : List LinkedUnit} (s : State W)
+    (quietA : ∀ t, runUnits n pre s = .ok () t → (runUnits n a t).NoThrow)
+    (quietB : ∀ t, runUnits n pre s = .ok () t → (runUnits n b t).NoThrow)
+    (ok : ∀ (t u : State W), runUnits n a t = .ok () u ↔ runUnits n b t = .ok () u)
+    (v : Val) (out : Array String) (world : Host W)
     (view : HeapNode → Option (Obj ⊕ Binding)) :
     ThrowsAt n (pre ++ a ++ suffix) s v out world view ↔
       ThrowsAt n (pre ++ b ++ suffix) s v out world view := by
-  have quietA := runUnits_noThrow a (fun u hu => quiet u (List.mem_append_left _ hu))
-  have quietB := runUnits_noThrow b (fun u hu => quiet u (List.mem_append_right _ hu))
-  have dropA : ∀ t, ¬ ThrowsAt n a t v out world view := fun t ⟨u, run, _⟩ => by
-    have := quietA t; rw [run] at this; exact this
-  have dropB : ∀ t, ¬ ThrowsAt n b t v out world view := fun t ⟨u, run, _⟩ => by
-    have := quietB t; rw [run] at this; exact this
   rw [List.append_assoc, List.append_assoc, throwsAt_append, throwsAt_append]
-  refine or_congr Iff.rfl (exists_congr fun t => and_congr_right fun _ => ?_)
+  refine or_congr Iff.rfl (exists_congr fun t => and_congr_right fun ht => ?_)
+  have dropA : ¬ ThrowsAt n a t v out world view := fun ⟨u, run, _⟩ => by
+    have := quietA t ht; rw [run] at this; exact this
+  have dropB : ¬ ThrowsAt n b t v out world view := fun ⟨u, run, _⟩ => by
+    have := quietB t ht; rw [run] at this; exact this
   rw [throwsAt_append, throwsAt_append]
   simp only [dropA, dropB, false_or]
   exact exists_congr fun u => and_congr_left fun _ => ok t u

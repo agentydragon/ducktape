@@ -61,7 +61,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
-	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -165,23 +164,6 @@ func (e executors) Route(action store.ActionIdentity) (worker.Executor, bool) {
 		return nil, false
 	}
 	return executor, true
-}
-
-// readiness is the health service of probes, whose readiness also needs the policy index available: a replica whose
-// watches are failing would auto-decide from a copy it cannot vouch for, so it leaves the Service instead.
-type readiness struct {
-	*probes.Probes
-	policy *watchhealth.Health
-}
-
-func (r readiness) Check(ctx context.Context, request *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
-	if request.GetService() == "" {
-		if status := r.policy.Status(); !status.Available {
-			slog.WarnContext(ctx, "policy index unavailable", "synced", status.Synced, "draining", status.Draining, "failing", status.Failing)
-			return &healthpb.HealthCheckResponse{Status: healthpb.HealthCheckResponse_NOT_SERVING}, nil
-		}
-	}
-	return r.Probes.Check(ctx, request)
 }
 
 // sandboxExecutors builds the Executor of each sandbox group, and gives the group the Actions it offers: they are
@@ -637,7 +619,16 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		<-watching
 	}()
 
-	health := probes.New(db, hub)
+	// A replica whose watches are failing would auto-decide from a copy it cannot vouch for, so it leaves
+	// the Service instead.
+	health := probes.New(db, hub, probes.Dependency{
+		Name:  "policy index",
+		Ready: policy.Health.Available,
+		Facts: func() []any {
+			facts := policy.Health.Status()
+			return []any{"synced", facts.Synced, "draining", facts.Draining, "failing", facts.Failing}
+		},
+	})
 	grpcOptions := []grpc.ServerOption{
 		observability.GRPCServerOption(),
 		grpc.ChainUnaryInterceptor(admission.UnaryInterceptor), grpc.ChainStreamInterceptor(admission.StreamInterceptor),
@@ -650,7 +641,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		grpcOptions = append(grpcOptions, grpc.Creds(transport))
 	}
 	grpcServer := grpc.NewServer(grpcOptions...)
-	healthpb.RegisterHealthServer(grpcServer, readiness{Probes: health, policy: policy.Health})
+	healthpb.RegisterHealthServer(grpcServer, health)
 	actionAPI := rpc.NewService(requests, hub, c.ActionGroups, admission, policy, rpc.Submissions{
 		Executors: actions, Provider: policies.NewProvider(visibility),
 	})

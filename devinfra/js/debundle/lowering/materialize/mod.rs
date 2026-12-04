@@ -27,7 +27,7 @@ use crate::{
 };
 use analysis::facts::analyze::ExportReentryPolicy;
 use analysis::facts::statement_facts::{ChunkFactAnalysis, StructuralChunkSourceFacts};
-use analysis::{EntryDestination, ImportedSourceTarget, PlannedModule, top_level_id};
+use analysis::{EntryDestination, ImportedSourceTarget, PlannedModule};
 use analysis_projection::AnalysisProjection;
 use anyhow::{Context, Result, ensure};
 pub(super) use apply::{EmissionChunkOutputs, collect_materialized_logical_chunks};
@@ -38,8 +38,7 @@ use assignment::{
     finalize_selected_assignment,
 };
 use chunk_analysis::build_chunk_graph;
-use frontend_elaboration::chunk_ast::ChunkAstAnalysis;
-use frontend_elaboration::{FrontendChunk, MemberClaimProjection};
+use frontend_elaboration::FrontendChunk;
 use gate::ChunkGateRejection;
 use gate_reports::{
     GateOutcome, build_directory_dependency_facts, build_final_module_report,
@@ -49,18 +48,20 @@ use gate_reports::{
 use graph::CommutingStatementsDiagnostic;
 use graph::placement_projection::{PlacementProjectionInput, SourceUnitLayout};
 use graph::report::source_unit_key;
+use js_ast::top_level_id;
 use js_ast::{ParsedJsModule, format_comment_block_lines};
 use output_layout::{COMMUTING_STATEMENTS_DIAGNOSTICS_REPORT, GATE_REJECTED_MARKER};
 use ownership_subset::OwnershipSubset;
 use plan_builder::{ChunkPlanBuilder, ExplicitRequestContext};
 use progress::{Phase, State};
+use selector_ownership::MemberClaimProjection;
+use selector_ownership::chunk_ast::ChunkAstAnalysis;
 use source_identity::ChunkId;
 use spec::{ChunkRenames, UnassignedMode};
 use spec_resolution::LogicalRequest;
 use staged_analysis::chunk_facts::{
     ChunkFacts, ChunkFactsContext, LogicalChunkFacts, compute_logical_chunk_facts,
 };
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Per-chunk inputs that identify the chunk and where its outputs
@@ -361,13 +362,8 @@ pub(super) fn finish_logical_chunk(
         .into_iter()
         .map(|(path, module)| (path.to_string(), module))
         .collect::<BTreeMap<_, _>>();
-    // Keep the canonical census for the later placement-only solve. This is
-    // one bounded preparation copy for a chunk with placement claims, never a
-    // reparse, a second structural analysis, or work repeated per peel seed.
-    let placement_source = (!placement_modules.is_empty()).then(|| {
-        let census = Cow::Owned(structural_analysis.clone());
-        selector_resolve::Chunk::new(chunk_id, &runtime_ast.module, census)
-    });
+    let placement_source = (!placement_modules.is_empty())
+        .then(|| selector_resolve::Chunk::new(chunk_id, &runtime_ast.module));
     let graph_inputs = graph_context
         .chunk_inputs
         .get(chunk_id)
@@ -377,7 +373,6 @@ pub(super) fn finish_logical_chunk(
     let commuting_statements = resolve_chunk_commuting_statements(
         chunk_id,
         &runtime_ast.module,
-        &structural_analysis,
         &graph_inputs.commuting_statements,
         graph_context.graph_provenance,
         graph_context.resolved_member_sites,

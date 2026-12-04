@@ -193,7 +193,7 @@ theorem checkedInit_noThrow {w : World} {ready : State w} {pre crossed : List Li
   exact decl_noThrow (x := x) hk hr ha n pivot.env { t with region := pivot.id + 1 } initialized
 
 /-- Units isolated from region `r` keep every binding there. -/
-private theorem prefix_cells {w : World} {r n : Nat} (hr : r ≠ 0) :
+theorem prefix_cells {w : World} {r n : Nat} (hr : r ≠ 0) :
     ∀ (us : List LinkedUnit), (∀ u ∈ us, IsolatedUnit r u) → ∀ (s t : State w),
       Access [] (Outside r) s → runUnits n us s = .ok () t →
         ∀ c, c.region = r → t.cellAt c = s.cellAt c
@@ -233,15 +233,12 @@ private theorem writable_of_ready {w : World} {ready t : State w} {a : Addr} {r 
   subst hold isMutable
   exact ⟨old, (same a hr).trans hb⟩
 
-/-- A checked `var` pivot does not throw after any successful run of the
-units before it: they are isolated from its region, so its binding and the
-bindings it reads keep their linked values. -/
-theorem checkedVar_noThrow {w : World} {ready : State w} {pre crossed : List LinkedUnit}
-    {pivot : LinkedUnit} (checks : CheckedPivot ready pre crossed pivot)
-    (ok : varPivot ready pivot = true) (n : Nat) (t : State w)
-    (run : runUnits n pre ready = .ok () t) : (unitStep n pivot t).NoThrow := by
-  have same := prefix_cells (n := n) (by omega : pivot.id + 1 ≠ 0) pre
-    (fun u hu => checks.scope u (List.mem_append_left _ hu)) ready t checks.access run
+/-- A checked `var` pivot does not throw from a state that keeps the linked
+bindings of its region: its binding and the bindings it reads. -/
+theorem varPivot_noThrow {w : World} {ready : State w} {pivot : LinkedUnit}
+    (ok : varPivot ready pivot = true) (n : Nat) {t : State w}
+    (same : ∀ c, c.region = pivot.id + 1 → t.cellAt c = ready.cellAt c) :
+    (unitStep n pivot t).NoThrow := by
   unfold varPivot at ok
   split at ok
   · rename_i x e hs
@@ -273,6 +270,16 @@ theorem checkedVar_noThrow {w : World} {ready : State w} {pre crossed : List Lin
       · exact (away rfl).elim
       · exact ⟨a, hl, writable_of_ready same hown cell⟩
   · contradiction
+
+/-- A checked `var` pivot does not throw after any successful run of the
+units before it: they are isolated from its region, so its binding and the
+bindings it reads keep their linked values. -/
+theorem checkedVar_noThrow {w : World} {ready : State w} {pre crossed : List LinkedUnit}
+    {pivot : LinkedUnit} (checks : CheckedPivot ready pre crossed pivot)
+    (ok : varPivot ready pivot = true) (n : Nat) (t : State w)
+    (run : runUnits n pre ready = .ok () t) : (unitStep n pivot t).NoThrow :=
+  varPivot_noThrow ok n (prefix_cells (n := n) (by omega : pivot.id + 1 ≠ 0) pre
+    (fun u hu => checks.scope u (List.mem_append_left _ hu)) ready t checks.access run)
 
 /-- A lexical declaration whose initializer evaluates without touching state. -/
 def pureDecl (intrinsics : List StableIntrinsic) : Stmt → Bool

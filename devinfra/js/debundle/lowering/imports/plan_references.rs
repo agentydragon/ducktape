@@ -11,8 +11,8 @@ use artifact::runtime_resources::{
     UnresolvedResourceReason, local_resource_path,
 };
 use artifact::{ArtifactIndexes, ArtifactSourceImportResolver, ChunkBundle};
-use frontend_elaboration::source_ast::{RuntimeImportFacts, RuntimeImportInfo};
 use gate::AssignmentAnalysis;
+use selector_ownership::source_ast::{RuntimeImportFacts, RuntimeImportInfo};
 use source_identity::ChunkId;
 use source_identity::StatementId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};

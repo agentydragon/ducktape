@@ -3,7 +3,7 @@
 ## TabbyAPI
 
 TabbyAPI starts with Qwen3.8 Flash-Next EXL3 2.68-bit and can switch to the
-abliterated 2.50-bit checkpoint by request. Both use the two 5090s, a configured
+self-calibrated 3.18-bit or abliterated 2.50-bit checkpoint by request. All three use the two 5090s, a configured
 262,144-token context, and one generation slot. TabbyAPI switches checkpoints
 by reloading weights from NVMe. Its model-loading lock does not cover the whole
 interval between preparing a request and starting its generation, so concurrent
@@ -14,12 +14,12 @@ Ducktape builds the [constrained tool-call fork](https://github.com/agentydragon
 as a [source image](tabbyapi-image/Dockerfile). An init container copies the pinned source into
 `/app`. The serving container uses the upstream parent commit’s CUDA 12 image for Python,
 PyTorch and ExLlamaV3. When updating the fork, check its runtime requirements against that image.
-Both Qwen checkpoints enable constrained sampling when a Chat Completions request supplies tools.
+The Qwen checkpoints enable constrained sampling when a Chat Completions request supplies tools.
 
 TabbyAPI uses an 8 GiB pinned RAM prefix cache and a 16 GiB persistent NVMe
 prefix cache on `/games/tabbyapi-prefix-cache`. Kubernetes requests 20 GiB of
 RAM for the pod, including the pinned cache. The NVMe budget is enforced by
-TabbyAPI and shared across both checkpoints. The cache stores prompt token
+TabbyAPI and shared across checkpoints. The cache stores prompt token
 IDs and recurrent state from serving traffic. The dedicated local volume
 retains those files across pod replacement. Keep its directory accessible
 only to the host owner and TabbyAPI's UID 0. See the
@@ -36,9 +36,10 @@ placement. After rollout, measure warm and peak VRAM on both cards while
 completing a cold prompt plus generation near the 256K limit through LiteLLM.
 Repeat with a fresh prefix after mixed requests.
 
-Select `tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k` for the stock checkpoint
-or `tabbyapi/oai-chat/qwen3.8-flash-next-abliterated` for the abliterated checkpoint.
-Agentplane offers both in its Codex and central sampler pickers. Codex uses
+Select `tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k` for 2.68 bpw,
+`tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw` for 3.18 bpw, or
+`tabbyapi/oai-chat/qwen3.8-flash-next-abliterated` for the abliterated checkpoint.
+Agentplane offers all three in its Codex and central sampler pickers. Codex uses
 LiteLLM's Responses bridge and the central sampler also offers Chat Completions.
 Gatus probes the private
 `/v1/models` endpoint. LiteLLM handles client authentication.
@@ -71,12 +72,21 @@ Checkpoint files live under `/games/llm-models/` on `wyrm2`.
 | `qwen38-exl3-268`             | Serving, 2.68 bpw self-calibrated, 8-bit n-gram table | [turboderp revision `d660113`](https://huggingface.co/turboderp/Qwen3.8-Flash-Next-exl3/tree/d660113325e1eba20e760a9063580139bdbdfc22)                           |
 | `qwen38-exl3-250-abliterated` | Serving on demand, 2.50 bpw, 3-bit n-gram table       | [ghost-actual revision `1354024`](https://huggingface.co/ghost-actual/Qwen3.8-Flash-Next-Abliterated-EXL3-2.50bpw/tree/135402464a8d351ca6ecb6969f2a6f4061681a24) |
 
-The candidate quantizes [OrcaRouter's abliterated BF16 checkpoint](https://huggingface.co/orcarouter/Qwen3.8-Flash-Next-Uncensored).
+Flux stages [the pinned 3.18-bpw revision](https://huggingface.co/turboderp/Qwen3.8-Flash-Next-exl3/tree/2bfc9dade6be0b5b42e2b381d7a6cc160c1d409c)
+under `/games/llm-models/tabbyapi-checkpoints/qwen38-exl3-318`. Its CPU-only Job downloads
+the full 106.5 GB snapshot into a resumable staging directory, verifies the upstream checksums,
+and renames it before Flux rolls Tabby. Follow the download with
+`kubectl -n tabbyapi-checkpoints logs -f job/stage-318-2bfc9dad`.
+The candidate uses a 26/30 GiB GPU split to accommodate the larger weights.
+A [261K-token cold prefill](../../docs/inference/runs/2026-12-04_tabby_318/README.md#cold-prefix-and-gpu-headroom)
+left at least 2,010/1,708 MiB free on GPUs 0/1 at one-second sampling intervals.
+
+The abliterated model quantizes [OrcaRouter's abliterated BF16 checkpoint](https://huggingface.co/orcarouter/Qwen3.8-Flash-Next-Uncensored).
 The ablation is in the model weights. The download includes the MTP weights and
 `ngram_embedding.safetensors`. Full-context serving and MTP throughput on the
 cluster image still need measurement.
 
-To stage the candidate from a Ducktape checkout on `wyrm2`, use the Hugging
+To stage the abliterated model from a Ducktape checkout on `wyrm2`, use the Hugging
 Face CLI from the repository's Nixpkgs pin.
 
 ```sh

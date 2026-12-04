@@ -112,10 +112,14 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		}
 		hostLost := previous.Valid && previous.String != instanceID
 		// An older generation is fenced out, so its unresolved intents and live cells can never
-		// settle on their own; a same-generation host failure likewise orphans them.
+		// settle on their own; a same-generation host failure likewise orphans them. A provider
+		// attempt an older generation abandoned at its drain deadline waits for this takeover.
 		var staleWork bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result IS NULL AND generation<$2)
-			OR EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<$2)`, conversation.ID, owner.Generation).Scan(&staleWork); err != nil {
+			OR EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<$2)
+			OR EXISTS(SELECT 1 FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
+				WHERE i.conversation_id=$1 AND i.generation<$2 AND i.provider_command_id=s.active_command
+					AND i.result->>'failure_class'='draining' AND NOT i.result ? 'provider_retry_suppressed')`, conversation.ID, owner.Generation).Scan(&staleWork); err != nil {
 			return err
 		}
 		if !hostLost && !staleWork {
@@ -137,7 +141,8 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 			if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent
 				SET provider_retry_not_before=NULL,
 					result=jsonb_set(result,'{provider_retry_suppressed}',to_jsonb('host_loss'::text),TRUE)
-				WHERE conversation_id=$1 AND provider_command_id=$2 AND provider_retry_not_before IS NOT NULL`, conversation.ID, *session.ActiveCommand); err != nil {
+				WHERE conversation_id=$1 AND provider_command_id=$2
+					AND (provider_retry_not_before IS NOT NULL OR result->>'failure_class'='draining')`, conversation.ID, *session.ActiveCommand); err != nil {
 				return err
 			}
 		}
@@ -306,6 +311,10 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 	return changed, err
 }
 
+// hostLossProviderFailureReason explains an attempt that ended with its sampler host rather than
+// with a provider answer; a budget-exhaustion failure reports it as the last attempt's cause.
+const hostLossProviderFailureReason = "the sampler host running this provider attempt was lost; the provider's completion is unknown"
+
 // abandonIntent settles one unresolved intent as an unknown remote outcome that is never replayed
 // and records the abandonment; a sampling reconciliation, when given, is appended linked to it.
 func (s *Store) abandonIntent(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session,
@@ -317,6 +326,9 @@ func (s *Store) abandonIntent(ctx context.Context, tx *sql.Tx, conversation *Con
 		abandoned["output_committed"] = false
 		if suppression != "" {
 			abandoned["provider_retry_suppressed"] = string(suppression)
+		}
+		if suppression == ProviderRetrySuppressionHostLoss {
+			abandoned["failure_reason"] = hostLossProviderFailureReason
 		}
 	}
 	wire, err := marshal(abandoned)

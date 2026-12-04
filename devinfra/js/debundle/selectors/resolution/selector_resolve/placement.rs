@@ -169,7 +169,7 @@ impl<'m> Chunk<'m> {
                 import.export_name
             );
             ensure!(
-                imported_bindings.contains_key(&import.imported_binding),
+                imported_bindings.contains(&import.imported_binding),
                 "frozen import anchor {}::{} names non-import binding {:?}",
                 import.logical_module,
                 import.export_name,
@@ -239,8 +239,7 @@ impl<'m> Chunk<'m> {
             }
         }
         let known_source_ordinals = self
-            .structural
-            .per_statement
+            .census
             .iter()
             .map(|statement| statement.ordinal)
             .collect::<BTreeSet<_>>();

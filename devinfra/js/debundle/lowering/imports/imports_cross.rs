@@ -10,11 +10,12 @@ use super::import_emit::{
     disambiguate_import_locals, disambiguate_residual_entry_import_locals, import_decl_for_plan,
 };
 use crate::imports::EntryExport;
-use analysis::{ModuleId, top_level_id};
+use analysis::ModuleId;
 use anyhow::{Result, bail};
 use binding_targets::declaration_name_strings;
 use gate::AssignmentAnalysis;
 use js_ast::import_decl_module_item;
+use js_ast::top_level_id;
 use rename_ledger::{RenameIntent, RenameLedger, RenameOrigin, RenameScope};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use swc_ecma_ast::*;

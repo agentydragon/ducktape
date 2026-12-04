@@ -75,6 +75,7 @@ py_library(
     name = "tabby",
     srcs = ["tabby.py"],
     data = [
+        "stage_tabbyapi_checkpoint.sh",
         "tabbyapi-chat-template.jinja",
         "tabbyapi-config.yml",
     ],
@@ -83,6 +84,7 @@ py_library(
         ":tabby_endpoint",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s:container_resources",
+        "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
         "//cluster/cdk8s/monitoring:alloy_endpoints",

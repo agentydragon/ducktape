@@ -1,0 +1,10 @@
+# Byte-identical empty subclasses whose only distinguishing read is the
+# namespace-imported superclass in their `extends` clause.
+spec.yaml:
+  accept:
+    entry: static/app
+    exports:
+      static/app/modules/accessors.js:
+        include: [CardsViewAccessor, TreeViewAccessor]
+    stdout: "cards tree\n"
+    runtime_files: { static/app/accessors.js: static/accessors.js }

@@ -21,11 +21,13 @@ def objectDefineProperty : StableIntrinsic :=
   ⟨"Object.defineProperty@1", "Object", "intrinsic.Object", "defineProperty",
     .identity "intrinsic.Object.defineProperty"⟩
 
+/-- The stable intrinsic that each named host contract offers. -/
+def presets : List (HostProfile × StableIntrinsic) :=
+  [(.browserPage, .mathPI), (.ecmascript, .objectDefineProperty)]
+
 /-- Parse exactly the production contracts used by certification. The returned
 premises are still enforced by the caller when selecting a proof strategy. -/
 def readContract (j : Lean.Json) : Except String (HostProfile × List StableIntrinsic) := do
-  let presets : List (HostProfile × StableIntrinsic) :=
-    [(.browserPage, .mathPI), (.ecmascript, .objectDefineProperty)]
   match
     presets.find?
       (fun (p, d) =>

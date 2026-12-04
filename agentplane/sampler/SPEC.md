@@ -602,7 +602,9 @@ the next replica can then claim the released Session and resume its committed co
 `shutdown_drain_seconds` defaults to 40 and `shutdown_budget_seconds` to 55;
 the latter must fit within the Pod's 60-second termination grace and leave at least 15 seconds
 after the drain deadline for cancellation and cleanup. At the drain deadline, the runtime cancels active work
-and retains any unresolved intent and partial evidence. The next owner reconciles provider attempts
+and retains any unresolved intent and partial evidence. A provider attempt cut off there is abandoned as
+`draining` and grants its step one more attempt, so a rollout does not spend the attempt budget; if that
+write fails, the attempt settles as ordinary host loss. The next owner reconciles provider attempts
 without replaying uncertain executor effects. Claim, release and every result write
 remain fenced, including late writes from the old generation. During shutdown, lease release has
 a five-second timeout; an unreleased owner remains fenced by lease expiry. Shutdown waits for

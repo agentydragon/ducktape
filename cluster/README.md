@@ -83,7 +83,7 @@ nodes. Full set and checklist: <docs/decisions.md> § "OVH-Only Resilience Invar
 Most `tf/gitops/*` roots are Crossplane provider-opentofu `Workspace`s: cdk8s inlines a
 root's HCL into the manifest, so a `.tf` edit regenerates `cluster/generated/**`
 (<docs/crossplane-opentofu-artifact-triggers.md>, `cdk8s/opentofu.py`). The tofu-controller
-runs the `Terraform` CRs: `gitlab-spike` and `home-switch` under `tf/gitops`, and infra-drift.
+runs the `Terraform` CRs for `home-switch` and infra-drift.
 
 ### tofu-controller
 

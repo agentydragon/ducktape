@@ -50,8 +50,6 @@ logical_modules:
         - {name: '', selector: {binding: {name: value, kind: variable_declarator}}}
         - {selector: {cross_ref: {references: value}}}
         - {selector: {reads_member: {member: field, object: value}}}
-        - {selector: {member_of_module: {module: provider, member: value}}}
-        - {selector: {passed_to_call: {callee_member: register, arg_index: 0}}}
         - {selector: {makes_decorate_call: {class: Value, member: field}}}
         - {selector: {intrinsic_alias: {property: defineProperty, referenced_by: decorate}}}
       source_matches:

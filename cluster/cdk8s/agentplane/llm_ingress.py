@@ -139,10 +139,6 @@ class LlmIngress(Construct):
             RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list"]),
             RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
         ]
-        if not env.llm_ingress.resolve_workloads_via_policy_service:
-            reader_rules.append(
-                RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"])
-            )
         reader_role = Role(
             self,
             "sandbox-reader-role",
@@ -170,7 +166,6 @@ class LlmIngress(Construct):
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=LLM_INGRESS_URI),
             ),
-            resolve_workloads_via_policy_service=env.llm_ingress.resolve_workloads_via_policy_service,
             central_sampler_services=([CENTRAL_SAMPLER_URI] if env.central_sampler is not None else []),
             central_sampler_identity_callers=env.central_sampler is not None,
             log_llm_requests=env.llm_ingress.log_llm_requests,
