@@ -102,11 +102,10 @@ jobs:
         run: python3 devinfra/ci/pr_mergeability.py verify-source
 
       # setup-nix-attic (not setup-nix-devtools) so the checks below can substitute
-      # from cache.allegedly.works/main instead of building from source. Packages
-      # pinned to nixpkgs-master (e.g. codex, see nix/home/codex/default.nix) have
-      # no cache.nixos.org binary — only Hydra-built release channels get one — so
-      # without the Attic substituter this job source-builds codex's whole Rust
-      # toolchain on every run and blows the timeout (#5749).
+      # from cache.allegedly.works/main instead of building from source. Codex
+      # substitutes from cache.nixos.org only while Hydra has built the pinned
+      # nixpkgs-master Codex and flake.nix leaves it unmodified; otherwise this job
+      # compiles Codex's Rust tree, which a hosted runner cannot finish (#5749).
       - uses: ./.github/actions/setup-nix-attic
         with:
           attic_token: ${{ secrets[github.event_name != 'pull_request_target' && 'ATTIC_TOKEN' || 'ATTIC_READ_TOKEN'] }}
