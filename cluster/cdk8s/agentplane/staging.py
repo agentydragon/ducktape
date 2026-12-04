@@ -132,7 +132,12 @@ from cluster.cdk8s.agentplane.generation import ManifestLayout
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
 from cluster.cdk8s.agentplane.kubernetes_grants import KubernetesGrant
-from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS, chat_completions_id, model_configs
+from cluster.cdk8s.agentplane.model_selections import (
+    STAGING_APP_MODELS,
+    TABBY_FLASH_NEXT_CHAT_ROUTES,
+    chat_completions_id,
+    model_configs,
+)
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
 from cluster.cdk8s.agentplane.sandbox_pod import (
     SECRET_NAME as SANDBOX_SECRET_NAME,
@@ -573,6 +578,9 @@ def environment(*, identity_catalog: bool) -> Environment:
                     provider_model=route.id,
                     response_header_timeout_seconds=360 if route.upstream.provider == Provider.TABBYAPI else None,
                     api="chat_completions",
+                    chat_continuation_group="tabby-qwen3.8-flash-next"
+                    if route in TABBY_FLASH_NEXT_CHAT_ROUTES
+                    else None,
                     exec_encoding="json",
                     reasoning_efforts={"", *route.reasoning_efforts},
                     auto_compact_tokens=192 * 1024,

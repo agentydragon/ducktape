@@ -33,7 +33,11 @@ from cluster.cdk8s.agentplane import (
     staging,
     workload_tls,
 )
-from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS, chat_completions_id
+from cluster.cdk8s.agentplane.model_selections import (
+    STAGING_APP_MODELS,
+    TABBY_FLASH_NEXT_CHAT_ROUTES,
+    chat_completions_id,
+)
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
 from model_catalog.catalog import Provider, TokenLimits
 
@@ -88,6 +92,12 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     chat_models = [model for model in config["models"].values() if model["api"] == "chat_completions"]
     assert chat_models
     assert all("chat_compaction" in model for model in chat_models)
+    assert {
+        name: m["chat_continuation_group"] for name, m in config["models"].items() if "chat_continuation_group" in m
+    } == {
+        chat_completions_id(route, STAGING_APP_MODELS.central_sampler): "tabby-qwen3.8-flash-next"
+        for route in TABBY_FLASH_NEXT_CHAT_ROUTES
+    }
     llm_connection = config["connections"]["llm-ingress"]
     llm_service = llm_ingress.service(namespace)
     assert llm_connection["base_url"] == f"https://{llm_service.authority}"

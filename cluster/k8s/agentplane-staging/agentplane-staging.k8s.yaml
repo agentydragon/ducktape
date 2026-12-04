@@ -3680,6 +3680,7 @@ data:
           "response_header_timeout_seconds": 360,
           "auto_compact_tokens": 196608,
           "api": "chat_completions",
+          "chat_continuation_group": "tabby-qwen3.8-flash-next",
           "chat_compaction": {
             "max_tokens": 8192,
             "keep_recent_tokens": 16000,
@@ -3703,6 +3704,7 @@ data:
           "response_header_timeout_seconds": 360,
           "auto_compact_tokens": 196608,
           "api": "chat_completions",
+          "chat_continuation_group": "tabby-qwen3.8-flash-next",
           "chat_compaction": {
             "max_tokens": 8192,
             "keep_recent_tokens": 16000,
@@ -3726,6 +3728,7 @@ data:
           "response_header_timeout_seconds": 360,
           "auto_compact_tokens": 196608,
           "api": "chat_completions",
+          "chat_continuation_group": "tabby-qwen3.8-flash-next",
           "chat_compaction": {
             "max_tokens": 8192,
             "keep_recent_tokens": 16000,
