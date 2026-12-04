@@ -46,7 +46,7 @@ def chart(app: App) -> Chart:
             chart, "nfd", NAMESPACE, url="https://kubernetes-sigs.github.io/node-feature-discovery/charts"
         ),
         chart=NAME,
-        version="0.19.0",
+        version="0.20.1",
         interval="15m",
         install=RETRY_FAILED_INSTALL,
         values={

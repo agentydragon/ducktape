@@ -6,9 +6,9 @@ harness is idle, starting the harness if it stopped; it does not acknowledge the
 succeeded. A notice to a suspended Sandbox waits until the Sandbox runs again, and resumes it only when the Sandbox has
 wake on message turned on.
 
-Use `agentplane notifications inbox read` and `agentplane notifications inbox ack`; the commands use
-the configured Notification gRPC URL and credential. `--json` on `read` prints the full response, including
-provider payloads.
+Use `agentplane notifications inbox read` and `agentplane notifications inbox ack`; the commands call the
+Session Dispatcher, which owns your inbox, at the configured Sessions URL. Text output prints each entry's stored
+content as given, quoted; `--json` on `read` prints the full response, with payload bytes as base64.
 
 ## Retrieve and account for entries
 
@@ -16,29 +16,20 @@ Use your Session ID from `AGENTPLANE_SESSION_ID` to address your inbox. The noti
 `through_at_preparation`. They describe when the notice was prepared, not current inbox state.
 Acknowledgement may already have advanced and entries newer than the coverage snapshot may exist.
 
-1. Read a page with `agentplane notifications inbox read SESSION_ID --after CURSOR --limit 128 --json`,
-   starting from `acknowledged_at_preparation` or a later acknowledgement already verified from the
-   inbox. `--after` is exclusive; 0 reads from the start. The command is non-destructive and returns a
-   bounded page. Continue with the last returned entry's cursor until caught up.
-2. Inspect the response's `inbox.acknowledged` and `inbox.expiredThrough` (strings). Skip entries
-   already acknowledged. If `expiredThrough` exceeds your cursor, explicitly account for the retention
-   gap and recover current state from the sources; do not claim to have processed expired payloads.
-3. Process ordered entries after the acknowledged cursor. Each has its own `cursor`, provider
-   identity in `event`, the `subscriptionIds` it matched, and retained provider content in
-   `payload`. An Action event is `event.actions` with `requestId` and `sequence`; that sequence is
-   separate from the inbox cursor. A GitHub webhook event is `event.github`. An Agentplane-generated
-   pull-request mergeability observation is `event.githubMergeability`, with the PR number and an
-   `observation` oneof: `snapshotVersion` identifies a current conflicted snapshot sent to a joining
-   subscriber; `sequence` identifies a transition observed after subscription, including a first
-   conflict from unknown. Transition sequences are durable and globally increasing. Neither has a
-   webhook delivery ID. Its payload describes the observed base and head SHAs, mergeability
-   state, and observation time. A positive result includes a validated `mergeCommit` and its parent
-   refs; a conflict is GitHub-reported without equivalent pair evidence. A message from another agent is `event.message`, with
-   `messageId`, the `sender` ServiceAccount the service authenticated (for an agent acting as an Identity, the
-   Sandbox it sent from, with the Identity in `senderIdentity`), and no `subscriptionIds`; its
-   `payload` is the `body` and, when the sender gave one, `from_session`, an unverified label for the
-   Session it wrote from. Reply only through a send of your own
-   ([messages](messages.md)).
+1. Read a page with `agentplane notifications inbox read SESSION_ID --after CURSOR --limit 100`,
+   starting from `acknowledged_at_preparation` or a later acknowledgement already verified from
+   `agentplane notifications inbox get SESSION_ID`. `--after` is exclusive; 0 reads from the start. The
+   command is non-destructive and returns a bounded page. Continue with the last returned entry's cursor
+   until caught up.
+2. Skip entries already acknowledged. Entries are never discarded while the inbox is unbounded; if a cursor you
+   need is missing, say so rather than assuming it was handled.
+3. Process ordered entries after the acknowledged cursor. Each has its own `cursor` and creation time, and is
+   either an event or a message. An event has the `provider` that recorded it, its `sourceEventKey`, the
+   `subscriptionIds` it matched and the provider's own `payload`, kept as the bytes the provider produced:
+   interpret it by provider, and rely only on the facts the provider documents. A message from another agent
+   has a `messageId`, the `sender` Identity the Dispatcher authenticated, the `senderSandbox` it sent from, its
+   `body` and, when the sender gave one, `fromSession`, an unverified label for the Session it wrote from. Reply
+   only through a send of your own ([messages](messages.md)).
 4. Page after the last returned cursor until caught up, including beyond `through_at_preparation`.
    A notice can cover multiple updates; its coverage or count is not a substitute for retrieving them.
 5. Inspect each relevant source's authoritative state. An Action may have advanced beyond a retained
@@ -56,10 +47,10 @@ unhandled entries. Reads and runner delivery receipts never acknowledge. Handlin
 a progress event does not mean the task finished or stop future updates.
 
 Unacknowledged entries do not cause repeated reminders. Retain deferred handling obligations rather
-than expecting another notice for the same entries. Check `inbox.deliveryError` and the response's
-`notice` (`attempted`, `admitted`, `confirmed`, `error`) if delivery seems broken, and source errors
-on the affected subscriptions.
+than expecting another notice for the same entries. If delivery seems broken, run
+`agentplane notifications inbox get SESSION_ID`: it shows the latest notice with its delivery state and why the
+next one has not been sent (`debounce`, `notice_in_flight` or `due`), and source errors on the affected
+subscriptions are on `agentplane notifications subscriptions`.
 
-When a subscription's purpose is complete, delete that subscription. Do not retire the Session
-inbox to clean up one task. Unsubscribing does not withdraw an Action; use the Actions cancellation
+When a subscription's purpose is complete, delete that subscription. Unsubscribing does not withdraw an Action; use the Actions cancellation
 workflow before abandoning it or executing an alternative.

@@ -1,7 +1,12 @@
 //! Property absence on the intrinsic Object prototype, separate from native call identity.
 
+use super::intrinsic_roots::{
+    IntrinsicRootRead, IntrinsicRoots, NativeReceiverRoot, NativeReceiverRoots,
+    intrinsic_alternative_can_be_unknown, intrinsic_roots, intrinsic_roots_read,
+};
+use super::receiver_flow::CallableReturnInputs;
 use super::*;
-use crate::reports::schema::{NativePrototypeMutation, NativePrototypeMutationKind};
+use analysis_vocabulary::report_schema::{NativePrototypeMutation, NativePrototypeMutationKind};
 use std::cell::RefCell;
 use swc_common::{DUMMY_SP, SyntaxContext};
 
@@ -147,7 +152,7 @@ fn contained_roots(
             }
         }
         ValueExpr::Alternatives(_) | ValueExpr::Conditional { .. } | ValueExpr::Sequence(_) => {
-            let options = value.result_alternatives().expect("alternative expression");
+            let options = value.branching_alternatives();
             for option in options {
                 roots.extend(contained_roots(
                     option,
@@ -1062,7 +1067,7 @@ impl ExecutionIndex {
 #[cfg(test)]
 mod capability_graph_tests {
     use super::*;
-    use crate::analysis_inputs::ValueInputRef;
+    use analysis_vocabulary::inputs::ValueInputRef;
     use std::rc::Rc;
     use swc_common::SyntaxContext;
 

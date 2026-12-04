@@ -8,6 +8,30 @@ API credentials live in the SOPS-encrypted <../secrets/shared/telegram-api.yaml>
 The repository's `tg.sh` and `tg_backup.py` read it directly; the other tools may
 ask you to provide the API ID and hash. Keep the Telegram session file private too.
 
+## This repo's exporter: `tg_backup_bin`
+
+Takeout-API exporter for selected chats (`@username`, numeric ID, `t.me/...` link or
+exact dialog title). Writes `<output>/<slug>/{entity.json,messages.json,media/}`.
+
+```bash
+bb run --run_under="cd $PWD &&" //tgarchive:tg_backup_bin -- "Some Group" @someuser
+```
+
+Saved: full message history (`messages.json`) and each message's photo or document
+(`media/<msgid>_<name>`). **Not saved:** link-preview media (a preview's URL and text stay in
+`messages.json`; its thumbnail or video, which can be hundreds of MB, is skipped), profile
+pictures, deleted messages, edit history, secret chats.
+
+A download running over 15 s is logged every 15 s (`<file>: <received> of <total> MiB after <n>s`), next to
+Telethon's warnings such as `Server closed the connection`.
+
+Rerunning skips media already on disk with the size Telegram reports and re-downloads
+truncated ones. `messages.json` is rewritten before media downloads start.
+
+`--run_under="cd $PWD &&"` keeps the default `--session` (`session.session`) and
+`--output` (`backup/`) relative to your current directory instead of the runfiles tree.
+Needs `sops` access to the secret (repo direnv). First run asks for phone, code and 2FA.
+
 ## Recommended: tg-archive
 
 Exports specific Telegram groups to static websites (like mailing list archives).

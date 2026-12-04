@@ -112,7 +112,7 @@ _REGISTRATION_SECRET = "haku-ci-runner-token"
 # Needs `one-job --wait` and `register --ephemeral`; the latter also needs a Forgejo 15+ server.
 # Since 8.0.0 the runner refuses workflows that fail schema validation -- see README, "Upgrading
 # the runner image".
-_RUNNER_IMAGE = "code.forgejo.org/forgejo/runner:12.13.2"
+_RUNNER_IMAGE = "code.forgejo.org/forgejo/runner:12.13.3"
 # `bazel-ci / image` has taken 27m03s, and with one job per pod the Bazel cache does not carry
 # over between CI jobs, so this needs real headroom.
 _JOB_TIMEOUT_SECONDS = 3600

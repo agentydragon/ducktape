@@ -831,9 +831,9 @@ message CallerBinding {
   repeated ActionPolicySet policy_sets = 3;
   // The binding's metadata labels, for a reader that tells writers apart by them. Operator's view only.
   map<string, string> labels = 4;
-  // The binding's metadata generation; a Ready judged at an older one is stale. Operator's view only.
+  // The binding's metadata generation. Operator's view only.
   optional int64 generation = 5;
-  // The binding's `ActionsReady`; absent until the service has judged the binding at all. Operator's view only.
+  // A summary derived from the current Action-rule resolution, not from persisted PolicyBinding status. Operator's view only.
   ReadyCondition ready = 6;
   // Names in the binding that no set answers to. Operator's view only.
   repeated string missing_policy_sets = 7;
@@ -843,11 +843,11 @@ message ActionPolicySet {
   string name = 1;
   int64 generation = 2;
   // Why a rule does not parse, when one does not; such a set contributes nothing. A PolicySet has no status of its
-  // own: each binding's `ActionsReady` says whether its sets resolved.
+  // own; each binding view derives its diagnostics from the rule resolution used for admission.
   optional string refused = 3;
 }
 
-// The service's verdict on an object's spec, as its informer last wrote it.
+// A summary of a binding's current Action-rule resolution, as used for admission.
 message ReadyCondition {
   ConditionStatus status = 1;
   string reason = 2;

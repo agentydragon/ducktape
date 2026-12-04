@@ -9,7 +9,7 @@ and version-scoped; they do not authorize configuration or client-budget changes
 
 ## Evidence scope
 
-The proxy's package-local lock and upstream image pin are LiteLLM **1.103.0**.
+The following observations were made with LiteLLM **1.103.0**.
 Older observations below name their original LiteLLM version where relevant.
 The root Python lock is not the proxy runtime. Relevant upstream source files are
 `utils.py`, `router.py`, `proxy/proxy_server.py`,

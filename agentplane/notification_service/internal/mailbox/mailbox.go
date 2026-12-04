@@ -1,0 +1,39 @@
+// Package mailbox records provider events in the Session mailboxes the Session Dispatcher owns.
+package mailbox
+
+import (
+	"context"
+
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
+)
+
+// Appender is the part of the Session Dispatcher's API a source uses to record an event.
+type Appender interface {
+	AppendMailboxEvent(ctx context.Context, in *dispatcherpb.AppendMailboxEventRequest, opts ...grpc.CallOption) (*dispatcherpb.AppendMailboxEventResponse, error)
+}
+
+// Event is a provider event to record in one Session's mailbox.
+type Event struct {
+	Provider string
+	// SourceEventKey names the event within its Session and provider. Appending it again with the same payload
+	// stores nothing new and adds SubscriptionID to the entry, so a retry after a crash and a second
+	// subscription matching the event are both safe.
+	SourceEventKey string
+	SubscriptionID uuid.UUID
+	// Payload is the provider's record of the event. The Dispatcher stores it as opaque bytes.
+	Payload []byte
+}
+
+// Append records the event in the Session's mailbox.
+func Append(ctx context.Context, appender Appender, sessionID string, event Event) error {
+	_, err := appender.AppendMailboxEvent(ctx, &dispatcherpb.AppendMailboxEventRequest{
+		SessionId: sessionID,
+		Event: &dispatcherpb.MailboxEvent{
+			Provider: event.Provider, SourceEventKey: event.SourceEventKey,
+			SubscriptionIds: []string{event.SubscriptionID.String()}, Payload: event.Payload,
+		},
+	})
+	return err
+}

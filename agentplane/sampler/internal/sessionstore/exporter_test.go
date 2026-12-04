@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"sync"
@@ -14,6 +13,7 @@ import (
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
@@ -24,6 +24,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
+
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -32,6 +33,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
+
+var fixturePaging = historyexport.Paging{PageEntries: 16, PagesPerTurn: 16}
 
 type fixtureHistory struct {
 	ingresspb.UnimplementedSessionJournalIngressServer
@@ -139,19 +142,14 @@ func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushFram
 
 func startFixtureHistory(t *testing.T, h *fixtureHistory) (string, string) {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	server := grpc.NewServer()
 	ingresspb.RegisterSessionJournalIngressServer(server, h)
-	go server.Serve(listener)
-	t.Cleanup(func() { server.Stop(); listener.Close() })
+	target := grpcserver.Serve(t, server)
 	tokenFile := filepath.Join(t.TempDir(), "history-token")
 	if err := os.WriteFile(tokenFile, []byte("test-history-token"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	return listener.Addr().String(), tokenFile
+	return target, tokenFile
 }
 
 func exportFixtureSession(t *testing.T, store *Store) *Session {
@@ -228,20 +226,33 @@ func TestCommitCheckpointMissingSession(t *testing.T) {
 func TestHistoryExportReconcilesLostAcknowledgementAndConcurrentCommits(t *testing.T) {
 	store := newTestStore(t)
 	session := exportFixtureSession(t, store)
-	for i := 0; i < 40; i++ {
-		if err := admitExportEvent(t.Context(), store, session.ID, i); err != nil {
+	const sealAt = 64
+	for cursor := session.Cursor; cursor < sealAt-1; cursor++ {
+		if err := admitExportEvent(t.Context(), store, session.ID, int(cursor)); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if _, err := store.CompactJournal(t.Context(), session.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1`, session.ID); count == 0 {
+		t.Fatal("export fixture produced no event blocks")
+	}
 	history := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, loseAcknowledgement: true, received: make(chan uint64, 1024)}
-	history.onEntry = func() error { return admitExportEvent(t.Context(), store, session.ID, 40) }
+	history.onEntry = func() error {
+		if err := admitExportEvent(t.Context(), store, session.ID, sealAt); err != nil {
+			return err
+		}
+		_, err := store.CompactJournal(t.Context(), session.ID, true)
+		return err
+	}
 	target, token := startFixtureHistory(t, history)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil); err == nil {
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil, fixturePaging); err == nil {
 		t.Fatal("first export did not observe the lost acknowledgement")
 	}
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil); err != nil {
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil, fixturePaging); err != nil {
 		t.Fatal(err)
 	}
 	current, err := store.GetSession(ctx, session.ID, "")
@@ -272,7 +283,7 @@ func TestHistoryExportReconcilesLostAcknowledgementAndConcurrentCommits(t *testi
 	if _, err := store.DB().ExecContext(ctx, "DELETE FROM sampler_export_checkpoint"); err != nil {
 		t.Fatal(err)
 	}
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil); err != nil {
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil, fixturePaging); err != nil {
 		t.Fatal(err)
 	}
 	checkpoint, err = store.Checkpoint(ctx, session.ID, target)
@@ -295,7 +306,9 @@ func TestHistoryExporterWakesForAnotherWriterAndListenerReconnect(t *testing.T) 
 	}
 	defer hub.Close()
 	stopped := make(chan error, 1)
-	go func() { stopped <- historyexport.Run(ctx, store, target, token, OutboxChannel, hub, nil) }()
+	go func() {
+		stopped <- historyexport.Run(ctx, store, target, token, OutboxChannel, hub, nil, fixturePaging)
+	}()
 	defer func() {
 		cancel()
 		if err := <-stopped; err != nil && !errors.Is(err, context.Canceled) {
@@ -339,7 +352,8 @@ func TestHistoryExporterRotatesOneSessionAcrossFiniteQuanta(t *testing.T) {
 	store, databaseURL := newTestStoreWithDSN(t)
 	session := exportFixtureSession(t, store)
 	// Leave a full quantum for the replacement exporter to drain after the direct first turn.
-	const eventsBeyondTwoQuanta = 2*16*16 + 1
+	paging := historyexport.Paging{PageEntries: 7, PagesPerTurn: 3}
+	eventsBeyondTwoQuanta := 2*paging.PageEntries*paging.PagesPerTurn + 1
 	for i := 0; i < eventsBeyondTwoQuanta; i++ {
 		if err := admitExportEvent(t.Context(), store, session.ID, i); err != nil {
 			t.Fatal(err)
@@ -353,10 +367,13 @@ func TestHistoryExporterRotatesOneSessionAcrossFiniteQuanta(t *testing.T) {
 	target, token := startFixtureHistory(t, history)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil); err != nil {
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil, paging); err != nil {
 		t.Fatal(err)
 	}
 	history.mu.Lock()
+	if got, want := history.cursor, uint64(paging.PageEntries*paging.PagesPerTurn); got != want {
+		t.Errorf("first quantum cursor=%d, want %d", got, want)
+	}
 	if len(history.snapshots) == 0 || !proto.Equal(history.snapshots[0].GetExecutionIdentity(), fixtureExecutionIdentity()) {
 		t.Errorf("export announcement identity=%v, want %v", history.snapshots, fixtureExecutionIdentity())
 	}
@@ -377,7 +394,7 @@ func TestHistoryExporterRotatesOneSessionAcrossFiniteQuanta(t *testing.T) {
 	}
 	defer hub.Close()
 	stopped := make(chan error, 1)
-	go func() { stopped <- historyexport.Run(ctx, store, target, token, OutboxChannel, hub, nil) }()
+	go func() { stopped <- historyexport.Run(ctx, store, target, token, OutboxChannel, hub, nil, paging) }()
 	defer func() {
 		cancel()
 		if err := <-stopped; err != nil && !errors.Is(err, context.Canceled) {

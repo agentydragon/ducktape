@@ -12,7 +12,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 )
 
 type desiredPublicationState struct {
@@ -72,7 +71,7 @@ func TestDesiredPublicationFailureRevokesNativeAdmission(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			cause := errors.New("desired publication failed")
-			store := &desiredPublicationState{State: state.WrapCore(namespaced.NewState(inmem.Build)), committed: make(chan struct{}), failure: cause, commit: committed}
+			store := &desiredPublicationState{State: state.WrapCore(inmem.NewState()), committed: make(chan struct{}), failure: cause, commit: committed}
 			r := admissionTestRuntime(t, store)
 			store.armed.Store(true)
 			old := r.desired
@@ -87,21 +86,21 @@ func TestDesiredPublicationFailureRevokesNativeAdmission(t *testing.T) {
 				t.Fatal("old revision admitted native work after uncertain desired publication")
 			}
 			r.mu.Lock()
-			open, failed := r.admissionOpen, r.failed
+			open, failure := r.admissionOpen, r.failureErr
 			revision := r.desired.Generation
 			r.mu.Unlock()
 			if revision != old.Generation+1 {
 				t.Fatalf("failed publication reused prior revision: got %d", revision)
 			}
-			if open || !failed {
-				t.Fatalf("publication failure: open=%t failed=%t", open, failed)
+			if open || !errors.Is(failure, cause) {
+				t.Fatalf("publication failure: open=%t cause=%v, want %v", open, failure, cause)
 			}
 		})
 	}
 }
 
 func TestPublishedDesiredCannotAdmitPriorRevision(t *testing.T) {
-	store := &desiredPublicationState{State: state.WrapCore(namespaced.NewState(inmem.Build)), committed: make(chan struct{}), release: make(chan struct{}), commit: true}
+	store := &desiredPublicationState{State: state.WrapCore(inmem.NewState()), committed: make(chan struct{}), release: make(chan struct{}), commit: true}
 	r := admissionTestRuntime(t, store)
 	store.armed.Store(true)
 	old := r.desired
@@ -146,7 +145,7 @@ func TestPublishedDesiredCannotAdmitPriorRevision(t *testing.T) {
 }
 
 func TestAcceptedNativeRegistrationRemainsInDrainAccounting(t *testing.T) {
-	store := state.WrapCore(namespaced.NewState(inmem.Build))
+	store := state.WrapCore(inmem.NewState())
 	r := admissionTestRuntime(t, store)
 	expected := r.desired
 	registered, release, finished := make(chan struct{}), make(chan struct{}), make(chan error, 1)
@@ -183,7 +182,7 @@ func TestAcceptedNativeRegistrationRemainsInDrainAccounting(t *testing.T) {
 }
 
 func TestFailedNativeRegistrationCannotReplay(t *testing.T) {
-	r := admissionTestRuntime(t, state.WrapCore(namespaced.NewState(inmem.Build)))
+	r := admissionTestRuntime(t, state.WrapCore(inmem.NewState()))
 	expected := r.desired
 	failure := errors.New("registration publication outcome unknown")
 	calls := 0

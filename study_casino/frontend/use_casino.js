@@ -15,7 +15,7 @@
 import { useEffect, useState } from "react";
 
 import { casinoSync, useCasinoState, useSyncStatus, useMe, useDeploymentInfo } from "./sync.js";
-import { mapSessionRead } from "./shared.jsx";
+import { mapSessionRead } from "./shared/study_data.js";
 
 const ACTIVE_SESSION_LS_KEY = "casino:active_session";
 

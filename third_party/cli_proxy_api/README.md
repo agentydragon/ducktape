@@ -87,8 +87,9 @@ patches. Refresh
 refresh the isolated pnpm lock with Bazel-managed pnpm when frontend dependencies
 change. Frontend unit tests run the upstream Bun suite with a checksum-pinned runtime;
 type checking and the Vite bundle still use Bazel-managed Node. **Gotcha:** `go.mod` omits modules that no package the Bazel targets reach
-imports (gin's optional `sonic`, `jsoniter` and `go_json` JSON backends and their
-transitive modules); do not restore them from upstream's `go.mod`. Recheck
+imports (gin's optional `sonic` and `go_json` JSON backends and their transitive
+modules); do not restore them from upstream's `go.mod`. Keep `jsoniter` and its
+dependencies: the pinned MinIO client uses them. Recheck
 `patches/bazel.patch` against Gazelle's generated BUILD files.
 Run the test suite and image build above. When upstream releases contain the
 features, update the source pins and remove the corresponding patches.

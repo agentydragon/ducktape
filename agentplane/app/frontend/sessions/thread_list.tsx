@@ -2,9 +2,10 @@
  * Threads grouped by their Sandbox, including threadless Sandboxes and retained Threads whose
  * Sandbox no longer exists: the sidebar's navigation and the landing page's whole content.
  */
+import { SandboxStatusTooltip } from "../sandboxes/status_tooltip";
 import { ActionIcon, Button, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
-import { IconArchive, IconArchiveOff, IconSearch } from "../ui/icons";
+import { IconArchive, IconArchiveOff, IconFingerprint, IconSearch } from "../ui/icons";
 import { type JSX, useState } from "react";
 import { Link, useMatch, useNavigate } from "react-router";
 
@@ -15,7 +16,7 @@ import { attachedHarness } from "./harness_behavior";
 import { THREAD_PAGE, useRequiredThreadsLive, useThreadListing } from "./live";
 import { useRequiredSandboxesLive } from "../sandboxes/live";
 import { MarkGlyph } from "../ui/mark_glyph";
-import { sandboxStatusDetail, sandboxSummary } from "../sandboxes/sandbox_status";
+import { sandboxSummary } from "../sandboxes/sandbox_status";
 import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
 import "./thread_list.css";
 import { groupThreads, type ThreadGroup } from "./thread_groups";
@@ -42,7 +43,7 @@ function GroupStateIcon({ sandbox }: { sandbox: EnvironmentDescriptor | null }):
   }
   const { kind } = sandboxSummary(sandbox);
   return (
-    <Tooltip label={sandboxStatusDetail(sandbox)} multiline style={{ whiteSpace: "pre-line" }} withArrow>
+    <Tooltip label={<SandboxStatusTooltip sandbox={sandbox} />} multiline withArrow>
       <span className="agentplane-thread-list-state-icon" data-status={kind}>
         <MarkGlyph mark={SANDBOX_STATUS_MARKS[kind]} />
       </span>
@@ -107,7 +108,7 @@ function ThreadRow({
       <ThreadStatusIndicator
         kind={status.kind}
         label={status.label}
-        inbox={notices.bySession.get(threadId)}
+        status={notices.bySession.get(threadId)}
         live={notices.live.has(threadId)}
       />
       <span className="agentplane-thread-list-row-text">
@@ -116,9 +117,10 @@ function ThreadRow({
           <span className="agentplane-thread-list-row-detail">{sessionMaterializationLabel(thread)}</span>
         )}
         {detailed && (
-          <span className="agentplane-thread-list-row-detail">
-            {harnessLabel(harness)}
-            {model ? ` · ${model}` : ""} · {lastEventAt ? <TimeAgo value={lastEventAt} /> : "no events yet"}
+          <span className="agentplane-thread-list-row-detail agentplane-thread-metadata">
+            <span>{harnessLabel(harness)}</span>
+            <span title={model}>{model}</span>
+            <span>{lastEventAt ? <TimeAgo value={lastEventAt} /> : "no events yet"}</span>
           </span>
         )}
       </span>
@@ -176,27 +178,40 @@ function ThreadGroupSection({
       <span className="agentplane-thread-list-group-name" style={groupNameStyle}>
         {group.sandboxName}
       </span>
-      <span className="agentplane-thread-list-group-count">
-        {group.threads.length} thread{group.threads.length === 1 ? "" : "s"}
-      </span>
     </>
   );
   return (
     <div>
-      {deleted ? (
-        <div className={`agentplane-thread-list-group-label${currentSandbox ? " current" : ""}`}>{groupLabel}</div>
-      ) : (
-        <Link
-          className={`agentplane-thread-list-group-label agentplane-thread-list-group-link${currentSandbox ? " current" : ""}`}
-          aria-current={currentSandbox ? "page" : undefined}
-          // A suspended Sandbox's name is the gray of its icon rather than the link blue.
-          style={suspended ? { color: SANDBOX_STATUS_MARKS.suspended.color } : undefined}
-          to={`/sandboxes/${encodeURIComponent(group.sandboxName)}`}
-          onClick={onNavigate}
-        >
-          {groupLabel}
-        </Link>
-      )}
+      <div className="agentplane-thread-group-links">
+        {deleted ? (
+          <div className={`agentplane-thread-list-group-label${currentSandbox ? " current" : ""}`}>{groupLabel}</div>
+        ) : (
+          <Link
+            className={`agentplane-thread-list-group-label agentplane-thread-list-group-link${currentSandbox ? " current" : ""}`}
+            aria-current={currentSandbox ? "page" : undefined}
+            // A suspended Sandbox's name is the gray of its icon rather than the link blue.
+            style={suspended ? { color: SANDBOX_STATUS_MARKS.suspended.color } : undefined}
+            to={`/sandboxes/${encodeURIComponent(group.sandboxName)}`}
+            onClick={onNavigate}
+          >
+            {groupLabel}
+          </Link>
+        )}
+        {group.sandbox?.identityName && (
+          <Link
+            className="agentplane-thread-identity-link"
+            to={`/identities/${encodeURIComponent(group.sandbox.identityName)}`}
+            title={`Identity: ${group.sandbox.identityName}`}
+            aria-label={`Identity: ${group.sandbox.identityName}`}
+            onClick={onNavigate}
+          >
+            <span className="agentplane-thread-identity-content">
+              <IconFingerprint size={16} />
+              {group.sandbox.identityName !== group.sandboxName && <span>{group.sandbox.identityName}</span>}
+            </span>
+          </Link>
+        )}
+      </div>
       {group.threads.map((thread) => (
         <ThreadRow
           key={thread.metadata.threadId}

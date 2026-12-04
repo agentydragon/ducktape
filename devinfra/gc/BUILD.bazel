@@ -12,11 +12,8 @@ py_library(
     srcs = ["output_base_gc.py"],
     visibility = ["//visibility:public"],
     deps = [
-        ":removal",
         ":scan_progress",
         ":verdict",
-        "@pypi//humanize",
-        "@pypi//tabulate",
     ],
 )
 
@@ -81,20 +78,20 @@ py_library(
     srcs = ["workspace_gc.py"],
     visibility = ["//visibility:public"],
     deps = [
+        ":apply_removals",
         ":branch_gc",
         ":foreign_clone_gc",
         ":git_repo",
         ":github_prs",
         ":output_base_gc",
+        ":output_base_report",
+        ":progress_reporter",
         ":pull_request",
-        ":removal",
         ":repo_contents_cache_gc",
         ":scan_progress",
         ":verdict",
         ":workspace_scan",
         ":worktree_gc",
-        "@pypi//humanize",
-        "@pypi//rich",
         "@pypi//tabulate",
         "@pypi//typer",
     ],
@@ -140,6 +137,8 @@ py_test(
     deps = [
         ":conftest",
         ":output_base_gc",
+        ":output_base_removal",
+        ":output_base_report",
         ":removal",
         "//:conftest",
         "@pypi//pytest",
@@ -199,7 +198,9 @@ py_test(
     name = "test_workspace_gc",
     srcs = ["test_workspace_gc.py"],
     deps = [
+        ":apply_removals",
         ":conftest",
+        ":progress_reporter",
         ":pull_request",
         ":repo_contents_cache_gc",
         ":workspace_gc",
@@ -290,6 +291,7 @@ py_test(
     deps = [
         ":conftest",
         ":output_base_gc",
+        ":output_base_removal",
         ":removal",
         ":repo_contents_cache_gc",
         "//:conftest",
@@ -331,4 +333,52 @@ py_test(
 py_library(
     name = "removal",
     srcs = ["removal.py"],
+)
+
+py_library(
+    name = "apply_removals",
+    srcs = ["apply_removals.py"],
+    deps = [
+        ":branch_gc",
+        ":foreign_clone_gc",
+        ":git_repo",
+        ":output_base_gc",
+        ":output_base_removal",
+        ":progress_reporter",
+        ":pull_request",
+        ":removal",
+        ":repo_contents_cache_gc",
+        ":scan_progress",
+        ":verdict",
+        ":workspace_scan",
+        ":worktree_gc",
+        "@pypi//humanize",
+    ],
+)
+
+py_library(
+    name = "progress_reporter",
+    srcs = ["progress_reporter.py"],
+    deps = ["@pypi//rich"],
+)
+
+py_library(
+    name = "output_base_removal",
+    srcs = ["output_base_removal.py"],
+    deps = [
+        ":output_base_gc",
+        ":output_base_report",
+        ":removal",
+    ],
+)
+
+py_library(
+    name = "output_base_report",
+    srcs = ["output_base_report.py"],
+    deps = [
+        ":output_base_gc",
+        ":verdict",
+        "@pypi//humanize",
+        "@pypi//tabulate",
+    ],
 )

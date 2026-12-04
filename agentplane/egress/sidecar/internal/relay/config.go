@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
 	"gopkg.in/yaml.v3"
 )
@@ -105,31 +109,28 @@ func decodePlatformRouteTransport(node *yaml.Node) (platformRouteTransportConfig
 	}
 }
 
-// spiffeProxyAuth is the workload SVID the sidecar presents to the central proxy, the only hop
-// authentication it accepts.
-type spiffeProxyAuth struct {
-	CertFile string
-	KeyFile  string
-}
-
-// tlsProxyTransportConfig keeps the YAML's tagged `transport.mode: tls` and `auth.mode: spiffe`, the
-// only variants, so existing settings files load unchanged.
-type tlsProxyTransportConfig struct {
-	CAFile string
-	Auth   spiffeProxyAuth
-}
-
 type proxyConfig struct {
-	Address   string
-	Transport tlsProxyTransportConfig
+	Address                        string
+	SVID                           peertls.Config
+	ConnectHandshakeTimeoutSeconds yamlInteger
+	MaxConnectRefusalBodyBytes     yamlInteger
 }
 
-// UnmarshalYAML is the narrow boundary that converts the tagged YAML auth and
-// transport objects into sealed Go variants. Variant fields remain strict.
+// UnmarshalYAML checks the deployed mode tags and decodes the single TLS/SPIFFE hop.
 func (c *proxyConfig) UnmarshalYAML(node *yaml.Node) error {
 	var raw struct {
-		Address   string    `yaml:"address"`
-		Transport yaml.Node `yaml:"transport"`
+		Address                        string      `yaml:"address"`
+		ConnectHandshakeTimeoutSeconds yamlInteger `yaml:"connect_handshake_timeout_seconds"`
+		MaxConnectRefusalBodyBytes     yamlInteger `yaml:"max_connect_refusal_body_bytes"`
+		Transport                      *struct {
+			Mode   string    `yaml:"mode"`
+			CAFile yaml.Node `yaml:"ca_file"`
+			Auth   *struct {
+				Mode     string    `yaml:"mode"`
+				CertFile yaml.Node `yaml:"cert_file"`
+				KeyFile  yaml.Node `yaml:"key_file"`
+			} `yaml:"auth"`
+		} `yaml:"transport"`
 	}
 	if err := decodeKnownFields(node, &raw); err != nil {
 		return err
@@ -137,14 +138,38 @@ func (c *proxyConfig) UnmarshalYAML(node *yaml.Node) error {
 	if raw.Address == "" {
 		return errors.New("proxy.address is required")
 	}
-	if raw.Transport.Kind == 0 {
+	transport := raw.Transport
+	if transport == nil {
 		return errors.New("proxy.transport is required")
 	}
-	transport, err := decodeProxyTransport(&raw.Transport)
-	if err != nil {
-		return fmt.Errorf("proxy.transport: %w", err)
+	if transport.Mode != "tls" {
+		return fmt.Errorf("proxy.transport.mode must be %q: %q", "tls", transport.Mode)
 	}
-	*c = proxyConfig{Address: raw.Address, Transport: transport}
+	caFile, err := requiredYAMLString(&transport.CAFile, "proxy.transport.ca_file")
+	if err != nil {
+		return err
+	}
+	auth := transport.Auth
+	if auth == nil {
+		return errors.New("proxy.transport.auth is required")
+	}
+	if auth.Mode != listener.SPIFFE {
+		return fmt.Errorf("proxy.transport.auth.mode must be %q: %q", listener.SPIFFE, auth.Mode)
+	}
+	certFile, err := requiredYAMLString(&auth.CertFile, "proxy.transport.auth.cert_file")
+	if err != nil {
+		return err
+	}
+	keyFile, err := requiredYAMLString(&auth.KeyFile, "proxy.transport.auth.key_file")
+	if err != nil {
+		return err
+	}
+	*c = proxyConfig{
+		Address:                        raw.Address,
+		SVID:                           peertls.Config{CAFile: caFile, CertFile: certFile, KeyFile: keyFile},
+		ConnectHandshakeTimeoutSeconds: raw.ConnectHandshakeTimeoutSeconds,
+		MaxConnectRefusalBodyBytes:     raw.MaxConnectRefusalBodyBytes,
+	}
 	return nil
 }
 
@@ -156,29 +181,6 @@ func decodeKnownFields(node *yaml.Node, result any) error {
 	decoder := yaml.NewDecoder(&contents)
 	decoder.KnownFields(true)
 	return decoder.Decode(result)
-}
-
-func decodeProxyAuth(node *yaml.Node) (spiffeProxyAuth, error) {
-	var auth struct {
-		Mode     listener.Mode `yaml:"mode"`
-		CertFile yaml.Node     `yaml:"cert_file"`
-		KeyFile  yaml.Node     `yaml:"key_file"`
-	}
-	if err := decodeKnownFields(node, &auth); err != nil {
-		return spiffeProxyAuth{}, err
-	}
-	if auth.Mode != listener.SPIFFE {
-		return spiffeProxyAuth{}, fmt.Errorf("mode must be %q: %q", listener.SPIFFE, auth.Mode)
-	}
-	certFile, err := requiredYAMLString(&auth.CertFile, "cert_file")
-	if err != nil {
-		return spiffeProxyAuth{}, err
-	}
-	keyFile, err := requiredYAMLString(&auth.KeyFile, "key_file")
-	if err != nil {
-		return spiffeProxyAuth{}, err
-	}
-	return spiffeProxyAuth{CertFile: certFile, KeyFile: keyFile}, nil
 }
 
 func requiredYAMLString(node *yaml.Node, name string) (string, error) {
@@ -195,40 +197,37 @@ func requiredYAMLString(node *yaml.Node, name string) (string, error) {
 	return value, nil
 }
 
-const proxyTransportTLS = "tls"
-
-func decodeProxyTransport(node *yaml.Node) (tlsProxyTransportConfig, error) {
-	var transport struct {
-		Mode   string    `yaml:"mode"`
-		CAFile yaml.Node `yaml:"ca_file"`
-		Auth   yaml.Node `yaml:"auth"`
-	}
-	if err := decodeKnownFields(node, &transport); err != nil {
-		return tlsProxyTransportConfig{}, err
-	}
-	if transport.Mode != proxyTransportTLS {
-		return tlsProxyTransportConfig{}, fmt.Errorf("mode must be %q: %q", proxyTransportTLS, transport.Mode)
-	}
-	caFile, err := requiredYAMLString(&transport.CAFile, "ca_file")
-	if err != nil {
-		return tlsProxyTransportConfig{}, err
-	}
-	if transport.Auth.Kind == 0 {
-		return tlsProxyTransportConfig{}, errors.New("TLS transport requires auth")
-	}
-	auth, err := decodeProxyAuth(&transport.Auth)
-	if err != nil {
-		return tlsProxyTransportConfig{}, fmt.Errorf("auth: %w", err)
-	}
-	return tlsProxyTransportConfig{CAFile: caFile, Auth: auth}, nil
+type config struct {
+	Proxy                    proxyConfig                    `yaml:"proxy"`
+	WorkloadRoutes           map[string]workloadRouteConfig `yaml:"workload_routes"`
+	PlatformRoutes           *platformRoutesConfig          `yaml:"platform_routes"`
+	ListenAddress            string                         `yaml:"listen_address"`
+	ReadinessListenAddress   string                         `yaml:"readiness_listen_address"`
+	ReadHeaderTimeoutSeconds yamlInteger                    `yaml:"read_header_timeout_seconds"`
+	IdleTimeoutSeconds       yamlInteger                    `yaml:"idle_timeout_seconds"`
 }
 
-type config struct {
-	Proxy                  proxyConfig                    `yaml:"proxy"`
-	WorkloadRoutes         map[string]workloadRouteConfig `yaml:"workload_routes"`
-	PlatformRoutes         *platformRoutesConfig          `yaml:"platform_routes"`
-	ListenAddress          string                         `yaml:"listen_address"`
-	ReadinessListenAddress string                         `yaml:"readiness_listen_address"`
+// yamlInteger rejects fractional values that yaml.v3 would otherwise truncate.
+type yamlInteger int64
+
+func (value *yamlInteger) UnmarshalYAML(node *yaml.Node) error {
+	if node.ShortTag() != "!!int" {
+		return fmt.Errorf("line %d: expected a YAML integer", node.Line)
+	}
+	var number int64
+	if err := node.Decode(&number); err != nil {
+		return err
+	}
+	*value = yamlInteger(number)
+	return nil
+}
+
+func validateTimeoutSeconds(name string, seconds yamlInteger) error {
+	const maxTimeoutSeconds = math.MaxInt64 / int64(time.Second)
+	if seconds <= 0 || int64(seconds) > maxTimeoutSeconds {
+		return fmt.Errorf("%s is required and must be in 1..%d", name, maxTimeoutSeconds)
+	}
+	return nil
 }
 
 // loadConfig reads the only settings source used by the process.
@@ -250,6 +249,12 @@ func loadConfig(path string) (config, error) {
 
 func (c config) validate() error {
 	if err := c.Proxy.validate(); err != nil {
+		return err
+	}
+	if err := validateTimeoutSeconds("read_header_timeout_seconds", c.ReadHeaderTimeoutSeconds); err != nil {
+		return err
+	}
+	if err := validateTimeoutSeconds("idle_timeout_seconds", c.IdleTimeoutSeconds); err != nil {
 		return err
 	}
 	if c.ListenAddress == "" || c.ReadinessListenAddress == "" {
@@ -329,12 +334,25 @@ func (p proxyConfig) validate() error {
 	if err := validateAuthority(p.Address); err != nil {
 		return fmt.Errorf("proxy.address: %w", err)
 	}
+	if err := validateTimeoutSeconds("proxy.connect_handshake_timeout_seconds", p.ConnectHandshakeTimeoutSeconds); err != nil {
+		return err
+	}
+	if p.MaxConnectRefusalBodyBytes <= 0 || p.MaxConnectRefusalBodyBytes == math.MaxInt64 {
+		return fmt.Errorf("proxy.max_connect_refusal_body_bytes is required and must be in 1..%d", math.MaxInt64-1)
+	}
 	for name, path := range map[string]string{
-		"ca_file": p.Transport.CAFile, "cert_file": p.Transport.Auth.CertFile, "key_file": p.Transport.Auth.KeyFile,
+		"ca_file": p.SVID.CAFile, "cert_file": p.SVID.CertFile, "key_file": p.SVID.KeyFile,
 	} {
 		if path == "" || !filepath.IsAbs(path) {
 			return fmt.Errorf("TLS proxy transport requires an absolute %s", name)
 		}
 	}
 	return nil
+}
+
+func (p proxyConfig) connectLimits() httpconnect.Limits {
+	return httpconnect.Limits{
+		HandshakeTimeout:    time.Duration(p.ConnectHandshakeTimeoutSeconds) * time.Second,
+		MaxRefusalBodyBytes: int64(p.MaxConnectRefusalBodyBytes),
+	}
 }

@@ -19,7 +19,7 @@ from agentplane.crd_group import GROUP, VERSION
 from agentplane.grpc.calls import dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.history_service.api.history import history_service_pb2, history_service_pb2_grpc
-from agentplane.proto import session_pb2
+from agentplane.proto import identity_pb2, session_pb2
 from agentplane.session_dispatcher import api
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.system_tests.driver.action_cli import CLI
@@ -33,13 +33,16 @@ from agentplane.system_tests.driver.identity import (
     ScenarioIdentity,
     create_scenario_identity,
     delete_scenario_identity,
+    identity_ref,
     scenario_identity,
 )
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
+from agentplane.system_tests.driver.policy_service import policy_client
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE
 from agentplane.system_tests.driver.sandbox_diagnostics import container_mount_sources
 from agentplane.system_tests.driver.sandbox_object import create_sandbox_object
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
+from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.testing.scripted_model import Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -64,13 +67,16 @@ async def _list_hosted_sessions(
 
 
 @asynccontextmanager
-async def _sandbox(cluster: Cluster, name: str, policies: list[str]) -> AsyncIterator[str]:
+async def _sandbox(
+    cluster: Cluster, name: str, policies: list[str]
+) -> AsyncIterator[tuple[str, identity_pb2.Identity]]:
+    """Yield the Sandbox UID and the exact Identity it runs as."""
     # A replacement Sandbox of the same name gets its own Identity.
     async with (
         scenario_identity(cluster, f"{name}-{uuid4().hex[:6]}", policies) as identity,
-        _sandbox_as(cluster, name, identity) as uid,
+        _sandbox_as(cluster, name, identity["name"]) as uid,
     ):
-        yield uid
+        yield uid, identity_ref(identity)
 
 
 @asynccontextmanager
@@ -257,16 +263,9 @@ async def deployed_session_command_cannot_cross_deletion(
     persist()
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(scripted.case_scope())
-        uid = await stack.enter_async_context(_sandbox(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
-        spec = session_pb2.SessionSpec(
-            placement=session_pb2.SessionPlacement(
-                environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                    environment=session_pb2.ExactEnvironment(name=name, uid=uid), harness=session_pb2.HARNESS_CODEX
-                )
-            ),
-            model="chatgpt-sub/oai-responses/gpt-6-luna",
-            cwd="/state",
-            reasoning_effort="low",
+        uid, identity = await stack.enter_async_context(_sandbox(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
+        spec = environment_session_spec(
+            name, uid, harness=session_pb2.HARNESS_CODEX, model="chatgpt-sub/oai-responses/gpt-6-luna", cwd="/state"
         )
         target = await stack.enter_async_context(forward(cluster))
         channel = await stack.enter_async_context(
@@ -303,7 +302,7 @@ async def deployed_session_command_cannot_cross_deletion(
         runner: harness_host_pb2_grpc.HarnessHostStub = harness_host_pb2_grpc.HarnessHostStub(runtime_channel)
         metadata = _metadata(cluster, name, uid)
         await dispatcher.CreateSession(
-            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec), timeout=15
+            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
         )
         await session_until(
             dispatcher,
@@ -472,12 +471,14 @@ async def deployed_session_command_cannot_cross_deletion(
         )
         assert retained.session.placement.environment_hosted.environment.uid == uid
         retry = await dispatcher.CreateSession(
-            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec), timeout=15
+            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
         )
         assert retry.session == retained.session
         evidence["retained_session_after_environment_deletion"] = True
         persist()
-        replacement = await stack.enter_async_context(_sandbox(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
+        replacement, replacement_identity = await stack.enter_async_context(
+            _sandbox(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
+        )
         assert replacement != uid
         replacement_session = str(uuid4())
         replacement_spec = session_pb2.SessionSpec()
@@ -485,7 +486,9 @@ async def deployed_session_command_cannot_cross_deletion(
         replacement_spec.placement.environment_hosted.environment.uid = replacement
         # A replacement Environment can host a new Session, but cannot adopt the old one.
         await dispatcher.CreateSession(
-            session_dispatcher_pb2.CreateSessionRequest(session_id=replacement_session, spec=replacement_spec),
+            session_dispatcher_pb2.CreateSessionRequest(
+                session_id=replacement_session, spec=replacement_spec, identity=replacement_identity
+            ),
             timeout=15,
         )
         replacement_metadata = _metadata(cluster, name, replacement)
@@ -520,17 +523,12 @@ async def deployed_session_command_cannot_cross_deletion(
         persist()
 
 
-async def _wait_identity_and_binding_deleted(cluster: Cluster, identity: ScenarioIdentity) -> None:
-    async def wait_absent(kind: str, name: str) -> None:
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(120), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-        ):
-            with attempt:
-                current = await cluster.kubectl("get", kind, name, "--ignore-not-found", "-o", "json")
-                assert not current, f"{kind}/{name} still exists: {current}"
-
-    await wait_absent("identity", identity["name"])
-    await wait_absent("policybinding", f"{identity['name']}.identity")
+async def _assert_identity_and_binding_deleted(cluster: Cluster, identity: ScenarioIdentity) -> None:
+    name = identity["name"]
+    async with policy_client(cluster) as client:
+        assert await client.get_identity(name) is None, f"Identity {name} still exists"
+        binding_name = f"{name}.identity"
+        assert await client.get_policy_binding(binding_name) is None, f"PolicyBinding {binding_name} still exists"
 
 
 async def _wait_retained_turn(history: history_service_pb2_grpc.HistoryServiceAsyncStub, session: str) -> int:
@@ -563,23 +561,20 @@ async def _create_retained_turn(
     runner: harness_host_pb2_grpc.HarnessHostStub,
     sandbox: str,
     sandbox_uid: str,
+    identity: identity_pb2.Identity,
     pod: str,
     marker: str,
 ) -> str:
     session = str(uuid4())
-    spec = session_pb2.SessionSpec(
-        placement=session_pb2.SessionPlacement(
-            environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                environment=session_pb2.ExactEnvironment(name=sandbox, uid=sandbox_uid),
-                harness=session_pb2.HARNESS_CODEX,
-            )
-        ),
+    spec = environment_session_spec(
+        sandbox,
+        sandbox_uid,
+        harness=session_pb2.HARNESS_CODEX,
         model="chatgpt-sub/oai-responses/gpt-6-luna",
         cwd="/state",
-        reasoning_effort="low",
     )
     await dispatcher.CreateSession(
-        session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec), timeout=15
+        session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
     )
     await session_until(
         dispatcher,
@@ -673,12 +668,13 @@ async def managed_cli_reads_retained_history_with_identity_uid_scope(
                     runner=runner,
                     sandbox=shared_name,
                     sandbox_uid=old_uid,
+                    identity=identity_ref(old_identity),
                     pod=old_pod,
                     marker=f"old-identity-{uuid4().hex}",
                 )
             old_cursor = await _wait_retained_turn(history, old_session)
             await delete_scenario_identity(cluster, old_identity)
-            await _wait_identity_and_binding_deleted(cluster, old_identity)
+            await _assert_identity_and_binding_deleted(cluster, old_identity)
             old_cursor_after_identity_delete = await _wait_retained_turn(history, old_session)
 
             other_identity = await create_scenario_identity(cluster, other_name, list(LAUNCH_DEFAULT_POLICY_SETS))
@@ -699,6 +695,7 @@ async def managed_cli_reads_retained_history_with_identity_uid_scope(
                     runner=runner,
                     sandbox=other_name,
                     sandbox_uid=other_uid,
+                    identity=identity_ref(other_identity),
                     pod=other_pod,
                     marker=other_marker,
                 )
@@ -723,6 +720,7 @@ async def managed_cli_reads_retained_history_with_identity_uid_scope(
                     runner=runner,
                     sandbox=shared_name,
                     sandbox_uid=current_uid,
+                    identity=identity_ref(current_identity),
                     pod=current_pod,
                     marker=current_marker,
                 )

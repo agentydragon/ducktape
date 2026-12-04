@@ -11,7 +11,12 @@ import { useThreadSync } from "./thread_sync";
 import { normalizeDeliveryState } from "./client";
 import { deliveryOperationLabel } from "./delivery_labels";
 import { DispatchReceiptProgress, useDispatchOriginals } from "./delivery_notice";
-import { isDeliveryIssue, noticeKey } from "./command_notice_attention";
+import {
+  executionNotice,
+  isDeliveryIssue,
+  noticeKey,
+  type useNoticeAcknowledgements,
+} from "./command_notice_attention";
 import type { ThreadDeliveryState } from "./thread_delivery";
 import {
   ThreadCommandOutcome,
@@ -47,12 +52,7 @@ function subject(operation: Operation | PendingCommand["operation"]["case"]): Co
 }
 
 function commandIssue(value: LocalCommand, errors: ReadonlyMap<string, CommandIssue>): CommandIssue | undefined {
-  const issue = errors.get(value.command.commandId);
-  if (issue) return issue;
-  if (value.destination.kind === "reconcile-only" && !value.admission && !value.dispatch && !value.interruptResult) {
-    return { kind: "unconfirmed", message: "Saved by an older app version. Waiting for History evidence." };
-  }
-  return undefined;
+  return errors.get(value.command.commandId);
 }
 
 function missingLocalReceipt(receipt: LocalCommand["dispatch"]): boolean {
@@ -118,6 +118,36 @@ function CommandOutcome({
   );
 }
 
+export function executionFailureProgress(
+  row: ThreadEntity,
+  attention: ReturnType<typeof useNoticeAcknowledgements>
+): JSX.Element | undefined {
+  if (!isCommandEntity(row)) return;
+  const notice = executionNotice(row);
+  if (!notice) return;
+  const { acknowledged, saving } = attention.state(notice);
+  if (acknowledged) return;
+  return (
+    <>
+      <CommandProgress
+        stage="failed"
+        subject={subject(row.entity.value.operation)}
+        reason={row.entity.value.outcomeReason}
+      />
+      <Button
+        size="compact-xs"
+        variant="subtle"
+        loading={saving}
+        disabled={attention.pending !== null && !saving}
+        onClick={() => attention.acknowledge(notice)}
+        aria-label={`Dismiss execution failure for command ${row.entityId}`}
+      >
+        Dismiss
+      </Button>
+    </>
+  );
+}
+
 export function LocalControlCommands({
   commands,
   entities,
@@ -153,26 +183,31 @@ export function LocalControlCommands({
 export function PendingInputMessages({
   commands,
   entities,
+  localSendRows,
   inputEchoes,
   onInputEchoLoaded,
   errors,
   store,
   deliver,
   localNotice,
+  executionProgress,
+  dismissedExecutionIds,
 }: {
   commands: LocalCommand[];
   entities: ThreadEntity[];
+  localSendRows: ThreadEntity[];
   inputEchoes?: ReadonlyMap<string, string>;
   onInputEchoLoaded?: (commandId: string) => void;
   errors: ReadonlyMap<string, CommandIssue>;
   store: LocalCommands;
   deliver: (value: LocalCommand) => Promise<void>;
   localNotice: LocalNotice;
+  executionProgress: ReadonlyMap<string, JSX.Element>;
+  dismissedExecutionIds: ReadonlySet<string>;
 }): JSX.Element | null {
   const inputCommands = commands.filter((value) => value.command.operation.case === "submitInput");
-  const rows = useThreadSync().useCommandRows(inputCommands.map((value) => value.command.commandId));
-  const byId = new Map(rows.map((row) => [row.entityId, row]));
-  useEffect(() => store.observeCommandIds(new Set(rows.map((row) => row.entityId))), [rows, store]);
+  const byId = new Map(localSendRows.map((row) => [row.entityId, row]));
+  useEffect(() => store.observeCommandIds(new Set(localSendRows.map((row) => row.entityId))), [localSendRows, store]);
   const localCommandIds = new Set(inputCommands.map((value) => value.command.commandId));
   const confirmedCommandIds = new Set(
     entities
@@ -187,6 +222,7 @@ export function PendingInputMessages({
         row.entity.value.operation === Operation.SUBMIT_INPUT &&
         row.entity.value.outcome !== ThreadCommandOutcome.PENDING &&
         row.entity.value.outcome !== ThreadCommandOutcome.UNSPECIFIED &&
+        !dismissedExecutionIds.has(row.entityId) &&
         !localCommandIds.has(row.entityId) &&
         !confirmedCommandIds.has(row.entityId)
     )
@@ -196,7 +232,10 @@ export function PendingInputMessages({
       return leftCursor < rightCursor ? -1 : leftCursor > rightCursor ? 1 : 0;
     });
   const pending = inputCommands.filter(
-    (value) => !historyMessageIds.has(value.command.commandId) && !confirmedCommandIds.has(value.command.commandId)
+    (value) =>
+      !dismissedExecutionIds.has(value.command.commandId) &&
+      !historyMessageIds.has(value.command.commandId) &&
+      !confirmedCommandIds.has(value.command.commandId)
   );
   if (pending.length === 0 && projectedOutcomes.length === 0) return null;
   return (
@@ -214,12 +253,7 @@ export function PendingInputMessages({
         const dispatchAdmitted =
           dispatchState !== undefined && normalizeDeliveryState(dispatchState) === DeliveryState.RUNNER_ADMITTED;
         const admitted = row !== undefined || value.admission !== null || dispatchAdmitted;
-        const canAct =
-          (value.attempted || value.destination.kind === "session") &&
-          !admitted &&
-          !notice?.hasDispatcherReceipt &&
-          value.dispatch === null &&
-          !value.interruptResult;
+        const canAct = !admitted && !notice?.hasDispatcherReceipt && value.dispatch === null && !value.interruptResult;
         const stage = progressStage(outcome, admitted, value.dispatch, issue);
         const failed =
           notice?.failed ||
@@ -242,7 +276,7 @@ export function PendingInputMessages({
             progress={
               effected ? undefined : (
                 <>
-                  {notice?.progress ?? (
+                  {executionProgress.get(id) ?? notice?.progress ?? (
                     <CommandOutcome
                       stage={stage}
                       subject="input"
@@ -258,7 +292,7 @@ export function PendingInputMessages({
               canAct
                 ? value.attempted
                   ? {
-                      label: value.destination.kind === "reconcile-only" ? "Check status" : "Retry",
+                      label: "Retry",
                       onClick: () => void deliver(value),
                     }
                   : { label: "Cancel", onClick: () => store.cancelUnsent(id) }
@@ -280,11 +314,13 @@ export function PendingInputMessages({
             onFallbackLoaded={onInputEchoLoaded ? () => onInputEchoLoaded(row.entityId) : undefined}
             phase={failed ? "failed" : noop ? "noop" : "confirmed"}
             progress={
-              <CommandOutcome
-                stage={failed ? "failed" : noop ? "noop" : "effected"}
-                subject="input"
-                reason={command.outcomeReason}
-              />
+              executionProgress.get(row.entityId) ?? (
+                <CommandOutcome
+                  stage={failed ? "failed" : noop ? "noop" : "effected"}
+                  subject="input"
+                  reason={command.outcomeReason}
+                />
+              )
             }
           />
         );
@@ -349,7 +385,6 @@ function LocalControlRows({
                 )
               }
               action={
-                (value.attempted || value.destination.kind === "session") &&
                 !admitted &&
                 !notice?.hasDispatcherReceipt &&
                 value.dispatch === null &&
@@ -361,11 +396,7 @@ function LocalControlRows({
                       value.attempted ? void deliver(value) : store.cancelUnsent(value.command.commandId)
                     }
                   >
-                    {value.attempted
-                      ? value.destination.kind === "reconcile-only"
-                        ? "Check status"
-                        : "Retry"
-                      : "Cancel"}
+                    {value.attempted ? "Retry" : "Cancel"}
                   </Button>
                 )
               }
@@ -398,7 +429,6 @@ function ControlCommandBubble({
       rowAttributes={{ "data-command-id": id }}
       bubbleAttributes={{
         className: "agentplane-control-command-bubble transcript-inspection-owner",
-        "data-has-action": action ? "true" : undefined,
         "data-model-change": modelChange ? "true" : undefined,
         onClick: entity ? revealEvidenceOnTap : undefined,
       }}

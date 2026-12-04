@@ -1,4 +1,4 @@
-# The pinned nixpkgs revision carries 1.7.2; the Plaid Spend wheel requires 1.8.0.
+# The pinned nixpkgs revision carries 1.7.2; Plaid Spend needs a newer Authlib.
 {
   lib,
   fetchurl,
@@ -6,12 +6,12 @@
 }:
 python3Packages.buildPythonPackage {
   pname = "authlib";
-  version = "1.8.0";
+  version = "1.9.10";
   pyproject = true;
 
   src = fetchurl {
-    url = "https://files.pythonhosted.org/packages/f1/51/bc1729d3cfdc214b4935f4e886e4dd443c3065fd8e1e66423fe84b490f81/authlib-1.8.0.tar.gz";
-    hash = "sha256-8+zV8dpzcmL7U78aTZXE6hrZ3VCTFlh6JVyZqxg4pPA=";
+    url = "https://files.pythonhosted.org/packages/a9/7c/e1963d10d1d7203ca913a20e377893ec27489db27f5115f25ff50ef7b5bd/authlib-1.9.10.tar.gz";
+    hash = "sha256-90U8Sj9ZdflMxVIjxNSP+cfY07Tj1yftJUntrrm4XVA=";
   };
 
   build-system = [ python3Packages.setuptools ];

@@ -3,7 +3,10 @@ package policyview
 import (
 	_ "embed"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -38,7 +41,7 @@ func TestReadersReceiveTheirPolicyViews(t *testing.T) {
 	}
 	for name, v := range golden.Views {
 		t.Run(name, func(t *testing.T) {
-			index := informer.NewIndex()
+			index := informer.NewIndex(time.Second)
 			for _, set := range v.PolicySets {
 				index.Rules.PutPolicySet(&set)
 			}
@@ -59,6 +62,11 @@ func TestReadersReceiveTheirPolicyViews(t *testing.T) {
 					for _, binding := range view.GetBindings() {
 						for _, set := range binding.GetPolicySets() {
 							if set.Refused != nil {
+								if binding.Ready != nil {
+									message := fmt.Sprintf("PolicySet %s refused: %s", set.Name, set.GetRefused())
+									replacement := fmt.Sprintf("PolicySet %s refused: <refused>", set.Name)
+									binding.Ready.Message = strings.ReplaceAll(binding.Ready.Message, message, replacement)
+								}
 								set.Refused = proto.String("")
 							}
 						}

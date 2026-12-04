@@ -65,3 +65,30 @@ provider path/port: first distinguish missing app admission/session-load from
 provider discovery, authorize, exchange or session commit. At seven days,
 compare non-cached physical target exposure and matched setup failures; do not
 use cached passes as post-change evidence. No scheduled monitor is claimed.
+
+## Natural recurrences and mechanism, 2026-11-27 to 2026-11-30 UTC
+
+Two CI recurrences (jobs 140732891936 and a 27 Nov mainline run) stalled at
+provider discovery: the Go app started discovery, the in-loop mock provider
+never admitted the request, and the client's 5 s timer fired about 0.6 s late,
+so the test process itself was not running.
+
+A loop-stall recorder (`agentplane/testing/loop_stalls.py`, wired into
+`app_process`) then measured 64 fresh runs of this target per experiment:
+
+| Source                                                                                                      | Stalls ≥ 1 s | Total  | Max    |
+| ----------------------------------------------------------------------------------------------------------- | ------------ | ------ | ------ |
+| [Baseline](https://app.buildbuddy.io/invocation/4ecfc2cc-c367-43c3-ac70-b94cef4d0c70)                       | 54           | 82.6 s | 3.87 s |
+| [Docker start/stop off the loop](https://app.buildbuddy.io/invocation/962a1d5c-a397-4d93-8374-2b0d989b9d1b) | 10           | 20.1 s | 6.01 s |
+| [All fixes](https://app.buildbuddy.io/invocation/2f73339f-ad2c-4a9c-8051-a5c2329b7ffa)                      | 3            | 8.6 s  | 4.12 s |
+
+48 baseline stalls were synchronous Docker container start/stop in
+`http2_proxy`; the rest were Electric URL lookups, OIDC key generation and the
+readiness probe's CA-bundle load. Those calls now run off the loop.
+
+The final run reproduced the setup `ReadTimeout` once, on a different hop: the
+Go app's `/auth/callback` session commit took 5.53 s while the recorder logged
+a 4.12 s pause of its own thread, so the whole executor was starved. The login
+finished 50 ms after the client's default 5 s timeout. The login client now
+allows 30 s. Executor starvation itself (CPU or I/O, unresolved) remains; the
+next discriminator is executor CPU/IO metrics for a starved shard.

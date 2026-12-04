@@ -235,7 +235,7 @@ async def test_composer_autosuspend_countdown(view: VisualPage, app: AgentplaneF
     await expect(autosuspend).to_be_visible()
     await expect(autosuspend).to_have_text("Sandbox autosuspends in ~12m")
     await expect(activity).to_be_visible()
-    await expect(activity).to_contain_text("Model activity: 13m ago · Idle")
+    await expect(activity).to_contain_text("Model activity: 13 min ago · Idle")
     await view.check(context="autosuspend composer ready")
     await view.capture()
 
@@ -530,6 +530,26 @@ async def test_command_progress_semantics(view: VisualPage, app: AgentplaneFixtu
         await expect(no_op.locator(".agentplane-command-progress")).to_have_count(0)
     await input_row.scroll_into_view_if_needed()
     await view.capture()
+    failed_input = page.locator('[data-command-id="progress-failed-input"]')
+    applied_input = page.locator('[data-command-id="progress-applied-input"]')
+    await expect(failed_input.get_by_role("alert")).to_have_text("Execution failed")
+    await expect(applied_input.locator('[data-stage="effected"]')).to_be_attached()
+    await failed_input.scroll_into_view_if_needed()
+    await wait_for_stable(page)
+    bubble_selector = ".transcript-user-bubble"
+    pending_box = await input_row.locator(bubble_selector).bounding_box()
+    assert pending_box
+    await _expect_dismiss_below_status(
+        failed_input.get_by_role("alert"),
+        failed_input.get_by_role("button", name="Dismiss execution failure", exact=False),
+    )
+    for row in (failed_input, applied_input):
+        box = await row.locator(bubble_selector).bounding_box()
+        assert box
+        assert box["width"] == pytest.approx(pending_box["width"], abs=1)
+        assert box["x"] == pytest.approx(pending_box["x"], abs=1)
+    await view.page.mouse.move(0, 0)
+    await view.capture(name="input_bubble_widths")
     effected = page.locator('[data-command-id="progress-effected"]')
     await expect(effected).to_contain_text("applied-model")
     await expect(effected.locator(".agentplane-command-check")).to_have_count(1)
@@ -565,7 +585,24 @@ async def test_command_progress_semantics(view: VisualPage, app: AgentplaneFixtu
     await view.capture(name="effort_detail")
     await effort_details.click()
     await expect(page.get_by_role("dialog", name="Delivery details")).to_have_count(0)
-    applied_input = page.locator('[data-command-id="progress-applied-input"]')
+    dismiss = effort_row.get_by_role("button", name="Dismiss execution failure", exact=False)
+    await _expect_dismiss_below_status(effort_failure, dismiss)
+    await dismiss.click()
+    await expect(effort_row).to_have_count(0)
+    await failed_input.get_by_role("button", name="Dismiss execution failure", exact=False).click()
+    await expect(failed_input).to_have_count(0)
+    await page.mouse.move(0, 0)
+    await view.capture(name="execution_failures_dismissed")
+    await page.get_by_role("button", name="More", exact=True).click()
+    await page.get_by_role("menuitem", name="Delivery history", exact=True).click()
+    archive = page.get_by_role("dialog", name="Delivery history")
+    await archive.get_by_role("tab", name="Dismissed execution failures").click()
+    await expect(archive).to_contain_text("Not supported by harness")
+    await expect(archive).to_contain_text("The harness stopped before processing the message.")
+    await page.mouse.move(0, 0)
+    await view.capture(name="dismissed_execution_failures_archive", target=archive)
+    await page.keyboard.press("Escape")
+    await expect(archive).to_have_count(0)
     input_hit = applied_input.locator(".agentplane-command-progress-hit")
     await expect(applied_input.locator(".agentplane-command-light")).to_have_count(0)
     await expect(input_hit).to_have_css("opacity", "0")
@@ -695,25 +732,32 @@ async def _expect_command_lights(row: Locator, states: list[str]) -> None:
         await expect(lights.nth(index)).to_have_attribute("data-state", state)
 
 
+async def _expect_dismiss_below_status(progress: Locator, dismiss: Locator) -> None:
+    status_box = await progress.bounding_box()
+    dismiss_box = await dismiss.bounding_box()
+    assert status_box
+    assert dismiss_box
+    assert dismiss_box["y"] >= status_box["y"] + status_box["height"]
+    assert dismiss_box["x"] + dismiss_box["width"] == pytest.approx(status_box["x"] + status_box["width"], abs=1)
+
+
 async def _expect_delivery_gutter(row: Locator) -> None:
     bubble = row.locator(".transcript-user-bubble")
     aside = row.locator(".transcript-user-message-aside")
     progress = aside.locator(".agentplane-command-progress-inline")
+    dismiss = aside.get_by_role("button", name="Dismiss delivery issue", exact=False)
     bubble_box = await bubble.bounding_box()
     aside_box = await aside.bounding_box()
     assert bubble_box
     assert aside_box
     assert aside_box["y"] < bubble_box["y"] + bubble_box["height"]
-    for element in (
-        progress,
-        progress.locator(".agentplane-command-lights"),
-        aside.get_by_role("button", name="Dismiss delivery issue", exact=False),
-    ):
+    for element in (progress, progress.locator(".agentplane-command-lights"), dismiss):
         await expect(element).to_be_visible()
         box = await element.bounding_box()
         assert box
         assert box["width"] > 0
         assert box["x"] + box["width"] <= bubble_box["x"]
+    await _expect_dismiss_below_status(progress, dismiss)
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE_TOUCH], ids=["desktop", "mobile"])
@@ -782,12 +826,6 @@ async def test_outstanding_command_conversation(view: VisualPage, app: Agentplan
     await expect(model_status).to_have_accessible_name("Outcome unknown · latest delivery attempt returned an error")
     await expect(model.get_by_role("alert")).to_have_count(0)
     await _expect_command_lights(model, ["done", "failed", "future", "future"])
-    if viewport.has_touch:
-        model_bubble = await model.locator(".transcript-user-bubble").bounding_box()
-        queued_bubble = await queued.locator(".transcript-user-bubble").bounding_box()
-        assert model_bubble
-        assert queued_bubble
-        assert queued_bubble["width"] > model_bubble["width"]
     await view.page.mouse.move(0, 0)
     await view.capture(name="outstanding_controls_and_new_input")
     model_collapsed = await model.bounding_box()

@@ -12,9 +12,11 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -43,7 +45,11 @@ func sessionClientTestSpec() *sessionpb.SessionSpec {
 }
 
 func sessionClientTestRequest(id string) *dispatcherpb.CreateSessionRequest {
-	return &dispatcherpb.CreateSessionRequest{SessionId: id, Spec: sessionClientTestSpec()}
+	return &dispatcherpb.CreateSessionRequest{SessionId: id, Spec: sessionClientTestSpec(), Identity: sessionClientTestIdentity()}
+}
+
+func sessionClientTestIdentity() *identitypb.Identity {
+	return &identitypb.Identity{Name: "operator-identity", Uid: "identity-uid"}
 }
 
 func TestParseSessionSpecOverlaysDefaultsAndRejectsUnknownFields(t *testing.T) {
@@ -78,11 +84,14 @@ func TestCreateSessionPreservesIdentitySpecAndOptionalSetupScript(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	opening, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionID, spec, &setup)
+	opening, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionClientTestIdentity(), sessionID, spec, &setup)
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := dispatcher.openRequest
+	if !proto.Equal(request.GetIdentity(), sessionClientTestIdentity()) {
+		t.Fatalf("Identity not forwarded: %v", request)
+	}
 	if request.GetSessionId() != sessionID.String() || request.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetName() != "operator-sandbox" ||
 		request.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != "sandbox-uid" || !proto.Equal(request.GetSpec(), spec) {
 		t.Fatalf("CreateSession request = %v", request)
@@ -96,7 +105,7 @@ func TestCreateSessionPreservesIdentitySpecAndOptionalSetupScript(t *testing.T) 
 	}
 
 	dispatcher.opening = nil
-	if _, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionID, spec, nil); err == nil {
+	if _, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionClientTestIdentity(), sessionID, spec, nil); err == nil {
 		t.Fatal("missing or mismatched opening identity was accepted")
 	} else {
 		var notFound *SessionNotFoundError
@@ -108,7 +117,7 @@ func TestCreateSessionPreservesIdentitySpecAndOptionalSetupScript(t *testing.T) 
 		t.Fatalf("absent setup script should stay absent: %v", dispatcher.openRequest)
 	}
 	longScript := strings.Repeat("界", MaxSetupScriptCharacters+1)
-	if _, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionID, spec, &longScript); err == nil {
+	if _, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionClientTestIdentity(), sessionID, spec, &longScript); err == nil {
 		t.Fatal("overlong setup script was accepted")
 	}
 }
@@ -121,27 +130,13 @@ func TestCreateSessionForwardsNilUUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opening, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", uuid.Nil, sessionClientTestSpec(), nil)
+	opening, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionClientTestIdentity(), uuid.Nil, sessionClientTestSpec(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if dispatcher.openRequest.GetSessionId() != uuid.Nil.String() || dispatcher.openRequest.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != "sandbox-uid" ||
 		opening.GetSessionId() != uuid.Nil.String() {
 		t.Fatalf("nil UUID was not forwarded: request=%v opening=%v", dispatcher.openRequest, opening)
-	}
-}
-
-func TestCreateSessionTimeoutCarriesStableIdempotencyKey(t *testing.T) {
-	sessionID := uuid.New()
-	dispatcher := &fakeSessionDispatcher{err: &RequestTimeoutError{Cause: context.DeadlineExceeded}}
-	client, err := New(dispatcher)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionID, sessionClientTestSpec(), nil)
-	var timeout *DispatcherRequestTimeoutError
-	if !errors.As(err, &timeout) || timeout.SessionID != sessionID || !strings.Contains(err.Error(), sessionID.String()) {
-		t.Fatalf("timeout = %#v, error = %v", timeout, err)
 	}
 }
 
@@ -185,6 +180,7 @@ type dispatcherTestServer struct {
 	dispatcherpb.UnimplementedSessionDispatcherServer
 	t          *testing.T
 	blockOpen  bool
+	refuse     error
 	seenBearer []string
 }
 
@@ -206,6 +202,9 @@ func (s *dispatcherTestServer) CreateSession(ctx context.Context, request *dispa
 	if s.blockOpen {
 		<-ctx.Done()
 		return nil, status.FromContextError(ctx.Err()).Err()
+	}
+	if s.refuse != nil {
+		return nil, s.refuse
 	}
 	return &dispatcherpb.CreateSessionResponse{Session: &dispatcherpb.Session{
 		SessionId: request.GetSessionId(), Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: request.GetSpec().GetPlacement().GetEnvironmentHosted()}},
@@ -246,9 +245,36 @@ func TestSessionDispatcherClientUsesRotatingBearerAndMapsDeadline(t *testing.T) 
 		t.Fatal(err)
 	}
 	_, err = slowClient.CreateSession(context.Background(), sessionClientTestRequest(id))
-	var timeout *RequestTimeoutError
-	if !errors.As(err, &timeout) {
-		t.Fatalf("deadline error = %T %v, want RequestTimeoutError", err, err)
+	if status.Code(err) != codes.DeadlineExceeded {
+		t.Fatalf("deadline error = %T %v, want DEADLINE_EXCEEDED", err, err)
+	}
+}
+
+func TestSessionDispatcherClientKeepsRefusalStatusDetails(t *testing.T) {
+	server := grpc.NewServer()
+	refusal, err := status.New(codes.FailedPrecondition, "Session is not confirmed").
+		WithDetails(&errdetails.ErrorInfo{Reason: "TEST_REFUSAL_REASON"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &dispatcherTestServer{t: t, refuse: refusal.Err()}
+	dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	address := grpcserver.Serve(t, server)
+	tokenFile := t.TempDir() + "/token"
+	if err := os.WriteFile(tokenFile, []byte("token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client, err := NewSessionDispatcherClient(SessionDispatcherConfig{Target: address, TokenFile: tokenFile, Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.CreateSession(context.Background(), sessionClientTestRequest(uuid.NewString()))
+	got, ok := status.FromError(err)
+	if !ok || got.Code() != codes.FailedPrecondition || len(got.Details()) != 1 {
+		t.Fatalf("refusal = %T %v, want FAILED_PRECONDITION with its details", err, err)
+	}
+	if info, ok := got.Details()[0].(*errdetails.ErrorInfo); !ok || info.GetReason() != "TEST_REFUSAL_REASON" {
+		t.Fatalf("refusal details = %v", got.Details())
 	}
 }
 

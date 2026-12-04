@@ -141,7 +141,7 @@ architecture.
 
 ### Upgrading the runner image
 
-The image is pinned (`12.13.2`) rather than floating on `:6` as before. That jump crosses
+The image is pinned (`12.13.3`) rather than floating on `:6` as before. That jump crosses
 **8.0.0, which added strict schema validation of workflow files** — a workflow that ran on 6.x
 but does not parse will now be **refused**, not run. Validate before bumping:
 

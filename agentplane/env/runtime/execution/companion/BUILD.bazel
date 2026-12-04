@@ -16,6 +16,7 @@ go_library(
         "//agentplane/env/runtime/execution/companion/control:control_go_proto",
         "//agentplane/env/runtime/supervision",
         "//agentplane/grpc/streaming",
+        "//agentplane/net/listener",
         "@com_github_google_uuid//:uuid",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",

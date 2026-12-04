@@ -12,7 +12,7 @@ import asyncio
 import subprocess
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
-from contextlib import ExitStack, aclosing, asynccontextmanager, contextmanager
+from contextlib import AsyncExitStack, ExitStack, aclosing, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -29,10 +29,18 @@ from agentplane.history_service.api.ingress import session_ingress_pb2, session_
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.settings import IngressSettings, Settings
 from agentplane.identity.auth import listener as workload_listener
-from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, HISTORY_SERVICE_URI, ClientTLS
+from agentplane.net.peertls.config import (
+    APP_URI,
+    CENTRAL_SAMPLER_URI,
+    HISTORY_SERVICE_URI,
+    POLICY_CONTROLLER_URI,
+    ClientTLS,
+    PolicyServicePeer,
+)
+from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
-from agentplane.testing.go_process import GoProcess, go_process
+from agentplane.testing.go_process import GoProcess, GrpcHealth, go_process
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, workload_uri, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -70,7 +78,16 @@ def migrate_history_database(database_url: str) -> None:
             ca, "spiffe://agentplane/history-ingress", directory, dns_name="localhost"
         )
         settings = Settings(
-            policy_namespace="test-policy-namespace",
+            policy_service=PolicyServicePeer(
+                target="test-policy-controller:8443",
+                tls=ClientTLS(
+                    ca_file=ca_file,
+                    server_uri=POLICY_CONTROLLER_URI,
+                    cert_file=cert_file,
+                    key_file=key_file,
+                    client_uri=HISTORY_SERVICE_URI,
+                ),
+            ),
             rpc=workload_listener.Listener(
                 listen_address="127.0.0.1:8080",
                 tls=workload_listener.TLS(cert_file=cert_file, key_file=key_file),
@@ -112,7 +129,7 @@ class GoHistoryService:
     reader_tls: ClientTLS
     svid_ca: CertificateAuthority
     directory: Path
-    policy_namespace: str
+    policy_controller: PolicyController
     _writer_credentials: dict[tuple[ServiceAccountRef, str | None, str | None], grpc.ChannelCredentials] = field(
         default_factory=dict, init=False
     )
@@ -132,7 +149,7 @@ class GoHistoryService:
         pod_uid = str(uuid4())
         custom = k8s_client.CustomObjectsApi(self.api.api)
         core = k8s_client.CoreV1Api(self.api.api)
-        for namespace in {writer.namespace, self.policy_namespace}:
+        for namespace in {writer.namespace, self.policy_controller.namespace}:
             try:
                 await core.create_namespace(k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=namespace)))
             except k8s_client.ApiException as error:
@@ -151,26 +168,16 @@ class GoHistoryService:
             sandbox_uid = sandbox["metadata"]["uid"]
 
         api_version = "agentplane.allegedly.works/v1alpha1"
-        try:
-            identity = await custom.get_namespaced_custom_object(
-                "agentplane.allegedly.works", "v1alpha1", self.policy_namespace, "identities", identity_name
+        if identity_uid is None:
+            identity = await self.policy_controller.ensure_identity(
+                identity_name, f"History test writer {writer.namespace}/{writer.name}"
             )
-        except k8s_client.ApiException as error:
-            if error.status != 404 or identity_uid is not None:
-                raise
-            identity = await custom.create_namespaced_custom_object(
-                "agentplane.allegedly.works",
-                "v1alpha1",
-                self.policy_namespace,
-                "identities",
-                {
-                    "apiVersion": api_version,
-                    "kind": "Identity",
-                    "metadata": {"name": identity_name},
-                    "spec": {"description": f"History test writer {writer.namespace}/{writer.name}"},
-                },
-            )
-        if identity_uid is not None and identity["metadata"]["uid"] != identity_uid:
+        else:
+            existing = await self.policy_controller.get_identity(identity_name)
+            if existing is None:
+                raise ValueError(f"History writer Identity {identity_name!r} does not exist")
+            identity = existing
+        if identity_uid is not None and identity.identity.uid != identity_uid:
             raise ValueError(f"History writer Identity {identity_name!r} is not the attached incarnation")
         uri = workload_uri(writer.namespace, workload_name, credential_id)
         binding = {"podUID": pod_uid}
@@ -195,7 +202,7 @@ class GoHistoryService:
                     ],
                 },
                 "spec": {
-                    "subject": {"identity": {"name": identity_name, "uid": identity["metadata"]["uid"]}},
+                    "subject": {"identity": {"name": identity_name, "uid": identity.identity.uid}},
                     "binding": binding,
                     "pod": {"name": f"history-{writer_id[:12]}", "uid": pod_uid},
                 },
@@ -343,17 +350,22 @@ async def go_history_service(
     database_url: str,
     *,
     api: KubernetesApiServer,
+    policy_controller: PolicyController,
     directory: Path,
     writer_namespaces: Sequence[str] = (WRITER.namespace,),
     watch_lease_s: float = 300,
     sampler_service_actor: str | None = None,
     svid_ca: CertificateAuthority | None = None,
-    policy_namespace: str = WRITER.namespace,
 ) -> AsyncIterator[GoHistoryService]:
-    """The Go History Service on `database_url`, using service SVID reads and workload SVID writes."""
-    with ExitStack() as listeners:
+    """The Go History Service on `database_url`, using service SVID reads and workload SVID writes.
+
+    It resolves Identities through `policy_controller`, whose namespace holds the writers' Identities.
+    """
+    async with AsyncExitStack() as services:
+        listeners = services.enter_context(ExitStack())
         reader_listener = listeners.enter_context(listen_tcp())
         svid_ca = svid_ca or make_ca("history test services")
+        policy_service = policy_controller.peer(HISTORY_SERVICE_URI)
         config = directory / "history-service.yaml"
         reader_fd = reader_listener.socket.fileno()
         tls_directory = directory / "history-tls"
@@ -391,7 +403,7 @@ async def go_history_service(
         )
         settings = Settings(
             reader_service_callers=frozenset({APP_URI, CENTRAL_SAMPLER_URI}),
-            policy_namespace=policy_namespace,
+            policy_service=policy_service,
             request_timeout_s=10,
             rpc=rpc,
             kubeconfig=api.kubeconfig,
@@ -410,10 +422,9 @@ async def go_history_service(
             _SERVICE,
             env={_DATABASE_URL_ENV: _go_database_url(database_url), _CONFIG_FILE_ENV: str(config)},
             stderr=undeclared_outputs_dir() / f"history-service-{uuid4().hex}.log",
-            health_port=reader_listener.port,
+            readiness=GrpcHealth(port=reader_listener.port, credentials=reader_channel_credentials),
             grace_s=_GRACE_SECONDS,
             pass_fds=(reader_fd,),
-            health_credentials=reader_channel_credentials,
         ) as process:
             listeners.close()
             read_target = f"localhost:{reader_listener.port}"
@@ -436,7 +447,7 @@ async def go_history_service(
                 ),
                 svid_ca=svid_ca,
                 directory=directory,
-                policy_namespace=policy_namespace,
+                policy_controller=policy_controller,
             )
             async with service.reader:
                 yield service

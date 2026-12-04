@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 
-import { COLORS, AdminUserPicker, ErrorBanner, SectionTitle } from "./shared.jsx";
+import { COLORS } from "./shared/theme.js";
+import { AdminUserPicker, ErrorBanner, SectionTitle } from "./shared/ui.jsx";
 import { fetchCasinoStats, useCasinoState } from "./sync.js";
 
 const PCT_FORMATTER = new Intl.NumberFormat("en-US", {

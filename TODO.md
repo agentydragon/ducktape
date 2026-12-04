@@ -62,9 +62,18 @@ Target granularity, dependency declarations, generated inputs, lint and tests co
 - [ ] Migrate all Python packages to Bazel monorepo style (colocated tests and flat package structure)
 - [ ] Remove `--per_file_copt=external/or-tools[+]/.*@-Wno-sign-compare` from `.bazelrc` once OR-Tools cleans up signed/unsigned comparisons in `external/or-tools+/`. Currently `or-tools 9.15`.
 - [ ] Pre-commit lint for <devinfra/ci/image_targets.json> completeness: fail if any in-cluster `oci_image` target lacks an entry, and warn on entries whose `target` label points at a non-existent target. Would have caught `airlock`/`fc-vm-pod`-style coverage gaps during the runner-side push rewrite (PR #1290). Easiest implementation: extend `//devinfra/ci:test_plan_image_pushes` to run `bazel query 'kind("oci_image_rule", //...)'` and diff it against `load_images`.
-- [ ] Decide the fate of `secrets/shared/gaffer-private-fetch-pat.yaml` after the private-cache path exists: keep it for another workflow, rotate it, or delete it.
+- [ ] Decide whether to reuse, rotate, or delete `secrets/shared/gaffer-private-fetch-pat.yaml`.
+      The [deployed private-cache path](nix/docs/private_flake_inputs.md) no longer uses it.
 - [ ] Revisit Bazel repository-content caching after the Bazel upgrade: evaluate BuildBuddy or another backend for the experimental remote repository-content cache; measure wyrm2 local-cache hits after deployment and test the known output-base symlink cases on Bazel 9; then decide whether to explicitly configure it on my other developer machines. Account for wyrm2's 100G repository-cache mount and age-only garbage collection.
 - [ ] Package `hetzner-vnc-screenshot` with its skill as an independently released tool.
+- [ ] Pick and adopt one naming convention for first-party Rust crates. Today a `rust_library`
+      for `foo/bar/baz/quux.rs` is just `quux::Whatever` unless the BUILD sets `crate_name`. Crate
+      names are single identifiers, so `foo::bar::baz::quux` paths are impossible. Candidates:
+      derive `crate_name` from the package path in a small macro (precedent: `debundle_cli`,
+      `debundle_e2e_support`, `claude_hook_config`), or enable
+      `@rules_rust//rust/settings:rename_first_party_crates` workspace-wide. Per-dependent `aliases`
+      and facade re-export crates conflict with STYLE.md's aliasing rule (a facade also defeats
+      incremental compilation). Pressing since debundle's 2026-11-26 crate split minted many small crates.
 
 ## Dependency patch retirement
 
@@ -100,6 +109,13 @@ Not covered — need custom regex managers or restructuring:
 ### LLM-powered update summaries
 
 - [ ] Add a scheduled GitHub Action that collects open Renovate PRs / dashboard state and produces an LLM-generated summary of breaking changes, notable features, and update recommendations. Options: `actions/ai-inference` (free, single LLM call, action must pre-fetch changelogs) or Copilot coding agent (assign `@copilot` to issue, agent can browse, costs premium requests). Consider storing verbose LLM-facing context on a branch to enable incremental analysis across runs.
+
+## Telegram export
+
+- [ ] Make `tgarchive/tg_backup.py` incremental. Today every run re-reads each chat's whole history and
+      rewrites `messages.json`. Fetch only messages newer than the highest saved ID (`min_id`) and merge
+      them into the existing file. Edits and deletions to old messages are not seen by this approach;
+      decide whether that matters before building it.
 
 ## Repository
 

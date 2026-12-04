@@ -77,7 +77,7 @@ releases:
     nixPackage:        (optional, default false) has a `.#packages.x86_64-linux.<release_name>`
                        flake output the PR gate builds + imports-checks
     bazelFlags:        (optional) extra flags passed to bazel build
-    releaseMetadata:   (optional, default false) upload a <pkg>.release.json alongside
+    releaseMetadata:   (optional, default false) upload a <binary>.release.json per release binary
     metadataPlatform:  (optional) `platforms` string in that release.json
 ```
 

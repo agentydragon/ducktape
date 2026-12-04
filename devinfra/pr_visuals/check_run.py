@@ -36,7 +36,9 @@ def upsert_check_run(
     if external_id is not None:
         existing = [
             check
-            for check in repo.get_commit(commit_sha).get_check_runs(check_name=name)
+            # The default filter returns only the newest check of this name. A rerun's
+            # check would hide this attempt's own, and a duplicate would replace it.
+            for check in repo.get_commit(commit_sha).get_check_runs(check_name=name, filter="all")
             if check.external_id == external_id
         ]
     if len(existing) > 1:

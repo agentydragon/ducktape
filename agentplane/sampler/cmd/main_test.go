@@ -96,7 +96,7 @@ func TestStartupFailurePreservesCancellation(t *testing.T) {
 }
 
 func TestOwnershipCommandParsesMaintenanceModesBeforeOpeningDatabase(t *testing.T) {
-	t.Setenv(ownershipDatabaseURLEnv, "")
+	t.Setenv(samplerDatabaseURLEnv, "")
 	tests := []struct {
 		args []string
 		want string
@@ -120,5 +120,41 @@ func TestOwnershipCommandParsesMaintenanceModesBeforeOpeningDatabase(t *testing.
 				t.Fatalf("invalid maintenance command wrote stdout: %q", output.String())
 			}
 		})
+	}
+}
+
+func TestCompactJournalRequiresScopeAndMode(t *testing.T) {
+	t.Setenv(samplerDatabaseURLEnv, "")
+	for _, args := range [][]string{
+		{},
+		{"--all"},
+		{"--apply"},
+		{"--all", "--session", "one", "--dry-run"},
+		{"--session", "one", "--apply", "--dry-run"},
+		{"--all", "--apply", "extra"},
+	} {
+		if err := runCompactJournal(t.Context(), args); err == nil || !strings.Contains(err.Error(), "select exactly one") {
+			t.Errorf("compact-journal %v: got %v, want scope/mode error", args, err)
+		}
+	}
+	for _, args := range [][]string{{"--session", "one", "--dry-run"}, {"--all", "--apply"}} {
+		if err := runCompactJournal(t.Context(), args); err == nil || !strings.Contains(err.Error(), samplerDatabaseURLEnv) {
+			t.Errorf("compact-journal %v: got %v, want missing database URL", args, err)
+		}
+	}
+	if err := runCompactJournal(t.Context(), []string{
+		"--session", "one", "--dry-run", "--event-block-level=5",
+	}); err == nil || !strings.Contains(err.Error(), "invalid event block profile") {
+		t.Fatalf("invalid compact-journal profile error=%v", err)
+	}
+}
+
+func TestVerifyJournalRejectsArgumentsAndRequiresDatabaseURL(t *testing.T) {
+	t.Setenv(samplerDatabaseURLEnv, "")
+	if err := runVerifyJournal(t.Context(), []string{"--all"}); err == nil || err.Error() != "verify-journal does not accept arguments" {
+		t.Fatalf("verify-journal argument error=%v", err)
+	}
+	if err := runVerifyJournal(t.Context(), nil); err == nil || !strings.Contains(err.Error(), samplerDatabaseURLEnv) {
+		t.Fatalf("verify-journal missing database error=%v", err)
 	}
 }

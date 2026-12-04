@@ -59,11 +59,19 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
     ):
         first_id = uuid4()
         session = await client.create_session(
-            view.target.name, first_id, sandbox_uid=view.target.uid, overrides={"instructions": INSTRUCTIONS}
+            view.target.name,
+            first_id,
+            sandbox_uid=view.target.uid,
+            identity_name=view.identity_name,
+            overrides={"instructions": INSTRUCTIONS},
         )
         assert session.status.materialization == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_WAITING
         retried = await client.create_session(
-            view.target.name, first_id, sandbox_uid=view.target.uid, overrides={"instructions": INSTRUCTIONS}
+            view.target.name,
+            first_id,
+            sandbox_uid=view.target.uid,
+            identity_name=view.identity_name,
+            overrides={"instructions": INSTRUCTIONS},
         )
         assert (retried.session_id, retried.placement.environment_hosted.environment.name, retried.created_at) == (
             session.session_id,
@@ -127,7 +135,9 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
                 )
 
         suspended_id = uuid4()
-        suspended_session = await client.create_session(view.target.name, suspended_id, sandbox_uid=view.target.uid)
+        suspended_session = await client.create_session(
+            view.target.name, suspended_id, sandbox_uid=view.target.uid, identity_name=view.identity_name
+        )
         assert (
             suspended_session.status.materialization
             == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_WAITING
@@ -172,7 +182,11 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
     ):
         inherited_id = uuid4()
         await client.create_session_and_wait(
-            view.target.name, inherited_id, dispatcher=dispatcher, sandbox_uid=view.target.uid
+            view.target.name,
+            inherited_id,
+            dispatcher=dispatcher,
+            sandbox_uid=view.target.uid,
+            identity_name=view.identity_name,
         )
         inherited = await client.wait_for_thread_feed(inherited_id, timeout_s=RUNNER_ANSWERS_SECONDS)
         local_model = "systest-local-model-override"
@@ -182,6 +196,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
             local_id,
             dispatcher=dispatcher,
             sandbox_uid=view.target.uid,
+            identity_name=view.identity_name,
             overrides={"model": local_model},
         )
         local = await client.wait_for_thread_feed(local_id, timeout_s=RUNNER_ANSWERS_SECONDS)

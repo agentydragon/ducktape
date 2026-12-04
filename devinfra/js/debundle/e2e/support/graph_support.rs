@@ -5,9 +5,11 @@ mod graph_fixture;
 pub mod reflective_provider;
 pub use graph_fixture::GraphFixture;
 
-use analysis::reports::schema::SourceUnitReport;
-use analysis::{DependencyGraphReport, ProgramGraphReport};
-use debundle_e2e_support::{Fixture, RejectedFixture, read_gzip_json};
+use analysis_model::DepKind;
+use debundle_e2e_support::saved_analysis::StagedInvocation;
+use debundle_e2e_support::{Fixture, RejectedFixture, read_gzip_json, read_json};
+use graph::report::{DependencyGraphReport, ProgramGraphReport};
+use graph::{report::EdgeRoleReport, report::SourceUnitReport};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -17,56 +19,45 @@ use std::path::{Path, PathBuf};
 pub fn commuting_statements_diagnostics(
     report_root: &Path,
     chunk_id: &str,
-) -> Vec<analysis::CommutingStatementsDiagnostic> {
+) -> Vec<graph::CommutingStatementsDiagnostic> {
     let path = report_root
         .join(chunk_id)
         .join("commuting_statements_diagnostics.json");
     if !path.exists() {
         return Vec::new();
     }
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-    serde_json::from_str(&text).unwrap_or_else(|error| panic!("parse {}: {error}", path.display()))
+    read_json(&path)
 }
 
 /// Typed graph accessors for fixtures that otherwise only need the CLI harness.
 pub trait FixtureGraphExt {
-    fn dependency_graph(&self) -> DependencyGraphReport;
-    fn program_graph(&self) -> ProgramGraphReport;
-}
+    fn dependency_graph_path(&self) -> PathBuf;
 
-impl FixtureGraphExt for Fixture {
     fn dependency_graph(&self) -> DependencyGraphReport {
-        read_dependency_graph(
-            &self
-                .report_root
-                .join(&self.chunk_id)
-                .join("dependency_graph.json.gz"),
-        )
+        read_dependency_graph(&self.dependency_graph_path())
     }
 
     fn program_graph(&self) -> ProgramGraphReport {
-        read_program_graph(
-            &self
-                .report_root
-                .join(&self.chunk_id)
-                .join("dependency_graph.json.gz"),
-        )
+        read_program_graph(&self.dependency_graph_path())
+    }
+}
+
+impl FixtureGraphExt for Fixture {
+    fn dependency_graph_path(&self) -> PathBuf {
+        self.report_path("dependency_graph.json.gz")
     }
 }
 
 impl FixtureGraphExt for RejectedFixture {
-    fn dependency_graph(&self) -> DependencyGraphReport {
-        read_dependency_graph(
-            &self
-                .report_root
-                .join(&self.chunk_id)
-                .join("dependency_graph.json.gz"),
-        )
+    fn dependency_graph_path(&self) -> PathBuf {
+        self.report_path("dependency_graph.json.gz")
     }
+}
 
-    fn program_graph(&self) -> ProgramGraphReport {
-        read_program_graph(&self.report_path("dependency_graph.json.gz"))
+impl FixtureGraphExt for StagedInvocation {
+    fn dependency_graph_path(&self) -> PathBuf {
+        self.output_root()
+            .join("reports/tree/static/app/dependency_graph.json.gz")
     }
 }
 
@@ -173,6 +164,28 @@ pub fn node_declaring<'a>(graph: &'a DependencyGraphReport, binding: &str) -> &'
 /// SourceUnit-graph node id that declares `binding`.
 pub fn source_unit_for_binding<'a>(graph: &'a DependencyGraphReport, binding: &str) -> &'a str {
     node_declaring(graph, binding).id.as_str()
+}
+
+/// Whether `graph` has an eager at-init read from the node declaring `reader`
+/// to the node declaring `target`, promoted through the call to the node
+/// declaring `callee`.
+pub fn has_promoted_read(
+    graph: &DependencyGraphReport,
+    reader: &str,
+    target: &str,
+    callee: &str,
+) -> bool {
+    let (reader, target, callee) = (
+        source_unit_for_binding(graph, reader),
+        source_unit_for_binding(graph, target),
+        source_unit_for_binding(graph, callee),
+    );
+    graph.edges.iter().any(|edge| {
+        edge.source == reader
+            && edge.target == target
+            && edge.edge_kind == DepKind::EagerUse
+            && matches!(&edge.role, Some(EdgeRoleReport::PromotedAtInit { callee_source_unit }) if callee_source_unit == callee)
+    })
 }
 
 /// The dependency-graph node at source-unit `ordinal`.

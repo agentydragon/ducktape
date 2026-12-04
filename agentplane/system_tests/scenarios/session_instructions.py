@@ -62,6 +62,7 @@ async def the_model_obeys_the_standing_instruction_its_session_was_created_with(
             dispatcher,
             sandbox=view.target.name,
             sandbox_uid=view.target.uid,
+            identity_name=view.identity_name,
             harness=harness,
             model=model,
             instructions=INSTRUCTIONS,
@@ -76,7 +77,13 @@ async def the_model_obeys_the_standing_instruction_its_session_was_created_with(
         "system_test.session_instructions.plain_turn", record_exception=False, set_status_on_exception=False
     ):
         plain = await Agent.create(
-            client, dispatcher, sandbox=view.target.name, sandbox_uid=view.target.uid, harness=harness, model=model
+            client,
+            dispatcher,
+            sandbox=view.target.name,
+            sandbox_uid=view.target.uid,
+            identity_name=view.identity_name,
+            harness=harness,
+            model=model,
         )
         uninstructed = await plain.run(PROMPT)
     assert MARKER not in uninstructed.transcript, (
@@ -103,6 +110,7 @@ async def the_standing_instruction_reaches_the_model_and_only_in_its_own_session
         dispatcher,
         sandbox=view.target.name,
         sandbox_uid=view.target.uid,
+        identity_name=view.identity_name,
         harness=harness,
         model=offered_model,
         instructions=INSTRUCTIONS,
@@ -119,7 +127,13 @@ async def the_standing_instruction_reaches_the_model_and_only_in_its_own_session
     assert MARKER in obeyed.result().answer
 
     plain = await Agent.create(
-        client, dispatcher, sandbox=view.target.name, sandbox_uid=view.target.uid, harness=harness, model=offered_model
+        client,
+        dispatcher,
+        sandbox=view.target.name,
+        sandbox_uid=view.target.uid,
+        identity_name=view.identity_name,
+        harness=harness,
+        model=offered_model,
     )
     with tracer.start_as_current_span(
         "system_test.session_instructions.plain_exchange", record_exception=False, set_status_on_exception=False

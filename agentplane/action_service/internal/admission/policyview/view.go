@@ -12,18 +12,18 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 )
 
@@ -33,8 +33,8 @@ type Reader int
 const (
 	// Workload is a caller: it is shown each binding's sets that resolved, present and valid.
 	Workload Reader = iota + 1
-	// Operator is also shown each binding's diagnostics: its labels, generation and ActionsReady, the sets it names that
-	// are refused, and the names no set answers to.
+	// Operator is also shown each binding's diagnostics: its labels and generation, the sets it names that are refused,
+	// and the names no set answers to.
 	Operator
 )
 
@@ -111,28 +111,32 @@ func binding(bound reader.BindingResolution[policies.Policy], viewer Reader) *ac
 	view.MissingPolicySets = bound.Missing
 	view.Labels = bound.Binding.Labels
 	view.Generation = &bound.Binding.Generation
-	if condition := meta.FindStatusCondition(bound.Binding.Status.Conditions, informer.ActionsReady.Type); condition != nil {
-		view.Ready = &action_servicepb.ReadyCondition{
-			Status: conditionStatus(condition.Status), Reason: condition.Reason, Message: condition.Message,
-		}
-		// A generation is at least 1, so 0 is a condition that names none.
-		if condition.ObservedGeneration != 0 {
-			view.Ready.ObservedGeneration = &condition.ObservedGeneration
-		}
-	}
+	view.Ready = resolutionStatus(bound)
 	return view
 }
 
-// conditionStatus maps a condition's status; the CRD admits only True, False and Unknown.
-func conditionStatus(status metav1.ConditionStatus) action_servicepb.ConditionStatus {
-	switch status {
-	case metav1.ConditionTrue:
-		return action_servicepb.ConditionStatus_CONDITION_STATUS_TRUE
-	case metav1.ConditionFalse:
-		return action_servicepb.ConditionStatus_CONDITION_STATUS_FALSE
-	default:
-		return action_servicepb.ConditionStatus_CONDITION_STATUS_UNKNOWN
+// resolutionStatus preserves the Action policy API's summary while deriving it from the same current resolution that
+// supplies the rules used by admission. No PolicyBinding status is read or written.
+func resolutionStatus(bound reader.BindingResolution[policies.Policy]) *action_servicepb.ReadyCondition {
+	generation := bound.Binding.Generation
+	result := &action_servicepb.ReadyCondition{
+		Status: action_servicepb.ConditionStatus_CONDITION_STATUS_TRUE,
+		Reason: "Applied", Message: fmt.Sprintf("Action rules: %d", bound.Rules()), ObservedGeneration: &generation,
 	}
+	if len(bound.Missing) == 0 && len(bound.Refused) == 0 {
+		return result
+	}
+	result.Status = action_servicepb.ConditionStatus_CONDITION_STATUS_FALSE
+	result.Reason = policyapi.PolicySetUnavailable
+	var unavailable []string
+	if len(bound.Missing) > 0 {
+		unavailable = append(unavailable, "missing PolicySets: "+strings.Join(bound.Missing, ", "))
+	}
+	for _, refusal := range bound.Refused {
+		unavailable = append(unavailable, fmt.Sprintf("PolicySet %s refused: %s", refusal.Set, refusal.Reason))
+	}
+	result.Message = strings.Join(unavailable, "; ")
+	return result
 }
 
 func policy(rule policies.Policy) *action_servicepb.Policy {

@@ -20,7 +20,6 @@
 # gazelle:exclude nix/nixos
 # Nix install check uses the packaged, locally patched LiteRT wheel closure.
 # gazelle:exclude nix/packages/litert-lm-serve-check.py
-# gazelle:exclude tgarchive
 # gazelle:exclude x/domains
 # gazelle:exclude x/local_llm
 
@@ -137,6 +136,13 @@ filegroup(
     name = "session_backup_sops_source",
     srcs = ["secrets/shared/session-backup.yaml"],
     visibility = ["//cluster/validation:__pkg__"],
+)
+
+# Encrypted Telegram API credentials, decrypted at runtime by //tgarchive:tg_backup_bin.
+filegroup(
+    name = "telegram_api_sops_source",
+    srcs = ["secrets/shared/telegram-api.yaml"],
+    visibility = ["//tgarchive:__pkg__"],
 )
 
 # Root conftest.py for shared pytest configuration
@@ -282,4 +288,11 @@ py_wheel(
     version = "0.1.0",
     visibility = ["//visibility:public"],
     deps = [":ducktape_git_hooks_pkg"],
+)
+
+# The splitter baseline reads the published bytes from the existing root lock.
+alias(
+    name = "pinned_retrier_package",
+    actual = ":.aspect_rules_js/node_modules/@humanwhocodes+retry@0.4.3/dir",
+    visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
 )

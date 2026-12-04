@@ -1,36 +1,25 @@
-// Package fanout matches committed GitHub facts and publishes them to inboxes.
+// Package fanout matches committed GitHub facts and publishes them to Session mailboxes.
 package fanout
 
 import (
-	"context"
 	"database/sql"
-	"encoding/json"
 	"time"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
-	"github.com/google/uuid"
 )
 
 type Coordinator struct {
-	db      *sql.DB
-	runner  *transaction.Runner
-	inboxes *inboxstore.Store
+	db            *sql.DB
+	runner        *transaction.Runner
+	subscriptions *subscriptionstore.Store
+	// mailbox receives the events the Session Dispatcher stores for each Session.
+	mailbox mailbox.Appender
 }
 
-func New(db *sql.DB, runner *transaction.Runner, inboxes *inboxstore.Store) *Coordinator {
-	return &Coordinator{db: db, runner: runner, inboxes: inboxes}
-}
-
-func (c *Coordinator) append(ctx context.Context, tx transaction.Tx, inboxID, subscriptionID uuid.UUID,
-	event sourceadapter.EventIdentity, payload json.RawMessage,
-) error {
-	input, err := sourceadapter.AppendInputFor(event, payload)
-	if err != nil {
-		return err
-	}
-	return c.inboxes.AppendTx(ctx, tx, inboxID, subscriptionID, input)
+func New(db *sql.DB, runner *transaction.Runner, subscriptions *subscriptionstore.Store, mailbox mailbox.Appender) *Coordinator {
+	return &Coordinator{db: db, runner: runner, subscriptions: subscriptions, mailbox: mailbox}
 }
 
 func now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }

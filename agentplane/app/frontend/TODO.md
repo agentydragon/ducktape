@@ -10,6 +10,9 @@ a field a harness adds sends every such call to the JSON view while the tests st
 
 ## Thread view UX
 
+The [October disclosure review](../../debug/thread_view_weirdness.md) records remaining feedback on
+wrapped output counts, failure indicators, and the raw-frame layout.
+
 - **Consider squashing the "observation" naming layer**: not remembered as a deliberate design choice. `Event`
   (`agentplane/proto/event.proto`)'s payload is a `oneof` field literally named `observation`; that name then propagated
   outward into Runtime's observation handling, History's `ReadSessionObservations` and
@@ -35,18 +38,9 @@ from quieter formatting markers. Ordinary Action titles and descriptions still r
 thread tool call's one-line summaries other than a shell command's (the model's description, a
 tool's JSON); decide whether they also need inline markers or an approval-card warning.
 
-## Durable local storage for thread windows
-
-`RetainedThreads` (`sessions/electric_sync.tsx`) keeps the last few left threads' rows, complete bodies and log
-positions in memory, so it covers switching threads but not a reload or a second tab, which still read every
-row and body again. Consider persisting them in IndexedDB, keyed by thread, projection epoch, owner and
-generation, so a reload only catches up from the saved log position. It needs a size budget with eviction,
-invalidation when the epoch changes, and a decision on whether the proxy's per-user authorization allows
-keeping thread content at rest in the browser.
-
 ## Bound reading thread bodies ahead by size
 
-A window reads the bodies of every row it holds (`PayloadShape.readAhead` in `sessions/electric_sync.tsx`), but a
+A window reads the bodies of every row it holds (`PayloadShape.readAhead` in `sessions/electric/shape.ts`), but a
 payload reference carries `chunk_count` and no byte size, so the only bound on a read ahead is 20 bodies per
 read. A large tool output is read, and kept in memory with its thread's retained window, whether or not it is
 ever opened. Consider putting `content_bytes`, which the payload manifest already stores, on the reference so the

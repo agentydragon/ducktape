@@ -2,13 +2,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use analysis::reports::{atomic_group_key, source_unit_key};
-use analysis::{BindingId, ModuleId, ModuleRole, SourceLocation, StatementKind};
+use analysis::{BindingId, ModuleId, ModuleRole};
+
+use analysis_domain::item_views::StatementKind;
 use analysis_model::DepKind;
+use analysis_vocabulary::execution_evidence::SourceLocation;
 use gate::AssignmentAnalysis;
+use graph::{report::atomic_group_key, report::source_unit_key};
 use serde::Serialize;
 
-use crate::ownership_subset::SelectedModule;
+use ownership_subset::SelectedModule;
 
 const EDGE_EXAMPLES_PER_KIND: usize = 4;
 
@@ -87,7 +90,7 @@ fn destination(assignment: &AssignmentAnalysis, id: ModuleId) -> Destination {
 fn add_edge(
     summaries: &mut BTreeMap<DepKind, EdgeSummary>,
     assignment: &AssignmentAnalysis,
-    edge: &analysis::DependencyEdge,
+    edge: &graph::DependencyEdge,
     other_group: usize,
     other_unit: source_identity::SourceUnitId,
 ) {

@@ -50,6 +50,7 @@ go_library(
 
 go_test(
     name = "auth_test",
+    size = "medium",
     srcs = [
         "auth_test.go",
         "methods_test.go",
@@ -58,6 +59,7 @@ go_test(
         "svid_tls_test.go",
     ],
     embed = [":auth"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/identity/auth/listener",
         "//agentplane/identity/auth/testing",
@@ -66,6 +68,7 @@ go_test(
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
         "//agentplane/policy/api/v1alpha1",
+        "//agentplane/policy_controller/testing/policyservice",
         "//agentplane/proto:delegation_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/sandboxes/api",
@@ -87,5 +90,18 @@ go_test(
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//encoding/protowire",
         "@org_golang_google_protobuf//proto",
+    ],
+)
+
+py_library(
+    name = "delegation",
+    srcs = ["delegation.py"],
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s/agentplane:__pkg__",
+    ],
+    deps = [
+        "//agentplane/net/peertls:config",
+        "@pypi//pydantic",
     ],
 )

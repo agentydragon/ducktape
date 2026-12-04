@@ -99,6 +99,8 @@ def require_gitops_chart(app: App) -> Chart:
         ("authentik", "authentik"),
         # Stakater Reloader (triggers rolling restarts on secret changes)
         ("reloader-reloader", "kube-system"),
+        # Piraeus reconciles GitOps-managed storage CRs into satellite DaemonSets.
+        ("piraeus-operator", "piraeus-datastore"),
     ]
     exempt_usernames = [f"system:serviceaccount:{namespace}:{name}" for name, namespace in exempt_service_accounts]
     chart = _chart(app, "require-gitops")

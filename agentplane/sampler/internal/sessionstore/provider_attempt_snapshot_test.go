@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func installSnapshotFixtureCompaction(t *testing.T, store *Store, owner Owner) {
 		t.Fatal(err)
 	}
 	replacement := responseContextForTest(t, []responses.Item{{Type: responses.ItemCompaction, EncryptedContent: "fixture-opaque-summary"}})
-	if err := store.FinishCompaction(t.Context(), owner, intentID, map[string]string{"status": "completed"}, source.Context(), replacement); err != nil {
+	if err := store.FinishCompaction(t.Context(), owner, intentID, map[string]string{"status": "completed"}, source.Context(), replacement, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -41,7 +42,7 @@ func installSnapshotFixtureCompaction(t *testing.T, store *Store, owner Owner) {
 func beginSnapshotFixture(t *testing.T, store *Store, owner Owner, source *Conversation) (string, []byte, *ProviderAttemptSnapshot) {
 	t.Helper()
 	request, preparation := providerAttemptTestPreparation(PendingIntentSampling)
-	id, wire, snapshot, err := store.BeginPreparedSampling(t.Context(), owner, source, &ExecutionState{}, request, preparation, providerAttemptTestPolicy())
+	id, wire, snapshot, err := store.BeginPreparedSampling(t.Context(), owner, source, request, preparation, providerAttemptTestPolicy())
 	if err != nil || id == "" || len(wire) == 0 || snapshot == nil {
 		t.Fatalf("begin prepared sampling: id=%q wire=%d bytes snapshot=%v err=%v", id, len(wire), snapshot != nil, err)
 	}
@@ -106,17 +107,19 @@ func TestPreparedSamplingParity(t *testing.T) {
 				if err := store.SetExecutorSession(t.Context(), owner, "fixture-executor-session", &shell); err != nil {
 					t.Fatal(err)
 				}
+				if err := store.CellResult(t.Context(), owner, "fixture-live-cell", executionstate.CellLive); err != nil {
+					t.Fatal(err)
+				}
 				before := snapshotFixtureCursor(t, store, session.ID)
-				state := &ExecutionState{Cells: []LiveCell{{ID: "fixture-live-cell", Status: executionstate.CellLive}}}
 				request, preparation := providerAttemptTestPreparation(PendingIntentSampling)
 				var snapshot *ProviderAttemptSnapshot
 				var id string
 				var wire []byte
 				if prepared {
 					source := snapshotFixtureRead(t, store, owner)
-					id, wire, snapshot, err = store.BeginPreparedSampling(t.Context(), owner, source, state, request, preparation, providerAttemptTestPolicy())
+					id, wire, snapshot, err = store.BeginPreparedSampling(t.Context(), owner, source, request, preparation, providerAttemptTestPolicy())
 				} else {
-					if _, err := store.PrepareSamplingContext(t.Context(), owner, state); err != nil {
+					if _, err := store.PrepareSamplingContext(t.Context(), owner); err != nil {
 						t.Fatal(err)
 					}
 					id, wire, err = store.Begin(t.Context(), owner, request, preparation, providerAttemptTestPolicyPointer())
@@ -169,8 +172,8 @@ func TestPreparedSamplingParity(t *testing.T) {
 				}
 				t.Fatalf("request byte counts differ: old=%d prepared=%d", len(old.wire), len(prepared.wire))
 			}
-			if !bytes.Contains(prepared.wire, []byte("fixture-live-cell")) || !bytes.Contains(prepared.wire, []byte("/fixture/bash")) {
-				t.Fatal("prepared request omitted environment or execution context")
+			if bytes.Contains(prepared.wire, []byte("fixture-live-cell")) || !bytes.Contains(prepared.wire, []byte("/fixture/bash")) {
+				t.Fatal("prepared request added a live-handle notice or omitted the environment update")
 			}
 			if !sameNativeContext(old.conversation.Transcript, prepared.conversation.Transcript) ||
 				!sameNativeContext(old.conversation.Context(), prepared.conversation.Context()) ||
@@ -263,7 +266,7 @@ func TestPreparedSamplingBeginReloadsChangedContext(t *testing.T) {
 }
 
 func TestPreparedSamplingFinishReloadsChangedContext(t *testing.T) {
-	for _, change := range []string{"head", "control"} {
+	for _, change := range []string{"head", "control", "origins"} {
 		t.Run(change, func(t *testing.T) {
 			store, session, owner := claimedSession(t)
 			if change == "control" {
@@ -273,21 +276,36 @@ func TestPreparedSamplingFinishReloadsChangedContext(t *testing.T) {
 			id, _, snapshot := beginSnapshotFixture(t, store, owner, snapshotFixtureRead(t, store, owner))
 			const intervening = "Fixture context committed after dispatch"
 			// Exercise a persisted context change without disturbing the pending attempt.
-			if err := store.transaction(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+			if err := store.transaction(t.Context(), "sampler.test_fixture", func(ctx context.Context, tx *sql.Tx) error {
 				current, err := lockOwner(ctx, tx, owner)
 				if err != nil {
 					return err
 				}
-				if change == "head" {
-					if err := current.Transcript.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: intervening}}); err != nil {
+				switch change {
+				case "head":
+					if err := current.Transcript.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: intervening}}, protocol.RecordOrigin{}); err != nil {
 						return err
 					}
-				} else {
+				case "control":
 					current.executionSnapshots[current.ActiveContext] = &modelExecutionSnapshot{
 						Cells: []modelCell{{CellID: "fixture-intervening-cell", Status: executionstate.CellLive}}, Processes: []modelProcess{},
 					}
+				case "origins":
+					records, err := current.Transcript.Records()
+					if err != nil {
+						return err
+					}
+					bare, err := newNativeContext(current.API)
+					if err != nil {
+						return err
+					}
+					if err := bare.AppendRecords(records); err != nil {
+						return err
+					}
+					current.executionSnapshots[bare] = current.executionSnapshots[current.Transcript]
+					current.Transcript = bare
 				}
-				return updateConversation(ctx, tx, current)
+				return store.updateConversation(ctx, tx, current)
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -316,8 +334,12 @@ func TestPreparedSamplingFinishReloadsChangedContext(t *testing.T) {
 			if len(records) != before.Transcript.RecordCount()+1 {
 				t.Fatalf("durable transcript has %d records, want %d", len(records), before.Transcript.RecordCount()+1)
 			}
-			if change == "control" && !sameJSONValue(before.activeControl, after.activeControl) {
+			if change == "control" && !reflect.DeepEqual(before.executionSnapshots[before.ActiveContext], after.executionSnapshots[after.ActiveContext]) {
 				t.Fatal("finish replaced the current context control with the snapshot control")
+			}
+			providerOrigin := protocol.RecordOrigin{Kind: protocol.RecordOriginProviderResult, SourceID: id}
+			if change == "origins" && (after.Transcript.OriginAt(0).Kind != protocol.RecordOriginUnknown || after.Transcript.OriginAt(after.Transcript.RecordCount()-1) != providerOrigin) {
+				t.Fatal("finish restored an origin root from the stale snapshot")
 			}
 		})
 	}

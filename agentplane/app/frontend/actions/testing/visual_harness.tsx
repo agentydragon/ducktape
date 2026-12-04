@@ -1,4 +1,4 @@
-import { routes } from "../../harness/fetch_mock";
+import { routes } from "../../testing/fetch_mock";
 import "@mantine/core/styles.css";
 
 import type { JsonValue } from "@bufbuild/protobuf";
@@ -15,7 +15,7 @@ import {
   type ActionArguments,
   type ActionKey,
 } from "./visual_fixtures";
-import { mount } from "../../harness/mount";
+import { mount } from "../../testing/mount";
 
 export function installActionVisuals(registry: ActionRegistry): void {
   const rendering = new ActionRendering(registry);

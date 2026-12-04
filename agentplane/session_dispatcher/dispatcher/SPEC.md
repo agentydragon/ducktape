@@ -20,8 +20,9 @@ The database URL comes from the explicit runtime Secret input
   own SVID. Live credential and Identity UID resolution accepts standing credentials with no
   Sandbox or Pod, so no Environment attachment is required.
 - Request fields never assert caller identity. A service principal carries no fabricated account
-  UID or Pod, and certificate-plus-bearer authentication is refused. Retained ServiceAccount
-  attribution and historical Session records remain readable without admitting new bearer calls.
+  UID or Pod, and certificate-plus-bearer authentication is refused. Historical Session and Dispatch
+  records attributed only to a ServiceAccount or a delegated Identity stay readable as unattributed
+  and cannot wake.
 - Creator/broker identity is retained for provenance, not Session ownership. The exact Identity
   creator may recover only its matching `CreateSession` receipt; that narrow retry authority does not
   grant `GetSession`, command, cancellation or watch access to the resulting Session.
@@ -50,9 +51,9 @@ an old receiver must precede caller enablement or explicitly assess pending serv
 - Delegated calls use ordinary Identity Session ownership and `bind_session` checks. Actor grants
   never confer component privileges on the effective Identity. The Action actor's service broker
   grant applies only to automatic wake and does not lend component authority to that Identity.
-  Native Session creation still resolves the selected Sandbox's live execution Identity, which may
-  differ from the creator only under the existing explicit policy grant.
-- Durable openings and dispatch rows retain actor, effective caller and Action correlation
+  Native Session creation resolves the selected Sandbox's live execution Identity, which the request must
+  name, and which may differ from the creator only under the existing explicit policy grant.
+- Durable openings and dispatch rows retain the service actor, effective Identity and Action correlation
   separately. Request and execution UUIDs are correlation only; Session/command IDs and domain
   request equality retain their reconciliation meaning. Retries cannot rewrite admission evidence.
 - Wake eligibility ordinarily uses the effective Identity. A row carrying Action proof uses its
@@ -61,6 +62,57 @@ an old receiver must precede caller enablement or explicitly assess pending serv
   App lookup.
 
 ## Session binding
+
+### Session admission state
+
+The Dispatcher owns a durable admission state per Session (`session.closed_at`; absent means open),
+independent of materialization and Sandbox availability. `OPEN` permits commands to enter the durable
+queue. It does not imply an active turn, an attached harness, or a running Sandbox.
+
+`CloseSession` and `ReopenSession` are served to the app's service identity alone (an explicit rule at
+the server, not the shared Dispatcher caller list); every other caller, including other services, is
+refused `PERMISSION_DENIED`. Both are idempotent.
+
+`CLOSED`:
+
+- refuses new commands, mailbox appends and mailbox acknowledgements with `FAILED_PRECONDITION`. A retry
+  of a command accepted before the close still answers with its original receipt. Mailbox reads and
+  watches keep working;
+- holds queued commands: delivery skips the Session, each queued dispatch carries the `SESSION_CLOSED`
+  delivery blocker, and no wake is requested, whatever the wake policy. Cancellation still works.
+  A command already being delivered resolves as it does today;
+- stops inbox notices: entries wait unannounced, and the Session is told about them after reopening;
+- interrupts the turn the Session's live activity shows, when its Sandbox is Ready. The interrupt goes
+  through delivery without a queue slot, under the command ID `close-abort:<session>:<turn>`, and is
+  retried with backoff if delivery fails. A turn the activity does not show (activity unknown, Sandbox
+  not Ready) is not interrupted, and a turn that starts after the close is not either: closing does not
+  stop the host.
+
+`ReopenSession` clears the close and the `SESSION_CLOSED` blockers. Held commands resume in their
+original order and notices resume. Reopening is explicit and does not happen through App unarchive or
+Sandbox resume.
+
+Pausing a Sandbox does not change Session admission. An open Session can retain queued work while
+the Sandbox is paused. `wakeOnSend` controls whether delivery may request a guarded Sandbox wake.
+With wake disabled, delivery remains blocked until an explicit Sandbox resume. Closed Sessions do
+not wake under any policy. This preserves the same open/closed Session partition across a Sandbox
+pause and later resume.
+
+### Dispatcher-owned mailboxes
+
+Session creation creates one mailbox record in the Dispatcher transaction. Dispatcher owns mailbox
+admission, entry cursors, acknowledgements, entry idempotency, quotas, retention, and watches.
+Notification Service owns provider subscriptions and source-specific authorization and retry state.
+
+`AppendInboxEvent` is the provider-ingestion path. It accepts a source identity, provider event key,
+matched subscription identifiers, and immutable payload. Dispatcher deduplicates the provider key
+and assigns the mailbox cursor. `AppendInboxMessage` is the direct-message path. It accepts sender
+identity, sender idempotency key, and message body, then applies sender access policy and the
+per-sender unacknowledged-message quota. Both paths use the mailbox admission check and append to
+the same cursor sequence.
+
+Closing a Session freezes the mailbox: appends and acknowledgements are refused until reopening, and
+the Notification Service's sources retry their appends. Reads stay available.
 
 - The committed Session is Dispatcher's live Session reservation and placement authority. Its
   immutable `SessionSpec.placement` is a shared `SessionPlacement` message whose oneof is the
@@ -73,6 +125,10 @@ an old receiver must precede caller enablement or explicitly assess pending serv
 - Central sampler V1 keeps today's Sandbox-backed identity, admission, notification and wake
   semantics. Its executor environment is required and fixed for the Session. This is not an optional
   attachment API, and it does not permit a central Session to open without an environment.
+- `CreateSession` requires `identity` (name and UID, the exact incarnation; `INVALID_ARGUMENT` otherwise) and checks it
+  against the Identity the Session will run as, the one the placement's Sandbox names now: a different one fails
+  `FAILED_PRECONDITION` and records nothing. Naming the Identity grants nothing: the caller still needs authority to
+  create a Session as it.
 - `CreateSession` requires `session_id` to be a canonical lowercase UUID before reading Sandbox state or recording a
   Session. Exact retries and authorized reads still find the record after its required Environment disappears.
   Explicit Session deletion is separate and not yet implemented; callers must not deliberately reuse a Session UUID
@@ -85,8 +141,8 @@ an old receiver must precede caller enablement or explicitly assess pending serv
   Dispatcher checks the same retained owner UID or configured service-caller authority as receipt reads; an
   Identity creator can recover its receipt only when the retained creator Identity name and UID match. An
   unauthorized caller gets `NOT_FOUND` without conflict details. The comparison is shared with
-  transactional creation and includes exact environment name/UID, deterministic spec bytes, and optional
-  setup bytes. Matching retries do not consult live environment inventory or change materialization,
+  transactional creation and includes exact environment name/UID, the named Identity, deterministic spec bytes, and
+  optional setup bytes. Matching retries do not consult live environment inventory or change materialization,
   attribution or wake state. Delegated calls still pass middleware's current
   effective-identity validation and never inherit their actor's privilege. An absent row still requires
   normal fresh admission; this path provides no historical deletion registry.
@@ -110,13 +166,38 @@ an old receiver must precede caller enablement or explicitly assess pending serv
   `policy_namespace`) is never privileged. A native `CreateSession` requires an explicit `bind_session`
   grant even on a Sandbox acting as the caller; acting as the Identity alone does not authorize lifecycle control.
   It reads, writes, cancels and watches only Sessions whose recorded execution
-  Identity is that incarnation, never one recorded with only a ServiceAccount; writes and cancellation also
-  require the Sandbox to still name it. Its rows record the Identity and its Pod as creator or actor, in
-  columns separate from ServiceAccount attribution. Its queued work requests an automatic wake as the Identity,
-  which the lifecycle manager authorizes exactly as the Sandbox's own ServiceAccount's: the target Sandbox
+  Identity is that incarnation; writes and cancellation also
+  require the Sandbox to still name it. Its rows record the Identity and its Pod as creator or actor. Its queued work requests an automatic wake as the Identity,
+  which the lifecycle manager authorizes as follows: the target Sandbox
   must act as that live Identity incarnation and its `resumePolicy.allowOwnServiceAccount` must permit its
   own principal to resume it. Messaging between Sessions of one Identity, and the wake it causes, is implied;
   a direct resume or wake request by an Identity still has no rule type and is refused.
+
+## Identity claims
+
+With `identity_claims: enabled`, the Dispatcher claims the exact Identity incarnation every open Session executes as at
+PolicyService, keyed by Session ID, so PolicyService refuses to delete that Identity while the Session is open
+([ownership plan](../../plans/identity_ownership.md), decision 4). With `disabled` it makes no claim call. The setting is
+required, with `identity_claim_sync_interval_seconds` and `identity_claim_timeout_seconds` required exactly when enabled.
+PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps `spiffe://agentplane/sessions` to `session`).
+
+- **Open.** A Session is open until its Sandbox is deleted (`environment_deleted_at`, set by `EndSandbox` from the delivery
+  worker's reconcile). The Dispatcher has no stop, close, delete or rebind operation for a Session yet
+  (`SessionAdmissionState` above is not stored); those paths must release their claim when they land, and
+  `store.ListOpenSessionClaims` must exclude the Session.
+- **Create.** `CreateSession` registers the claim on the Identity the Sandbox runs as (the one the request names, verified
+  equal) before the Session commits, under the same `session_id` key. A failed commit releases the claim unless the Session
+  exists. A dead incarnation fails `FAILED_PRECONDITION`; an unavailable PolicyService fails `UNAVAILABLE`; no Session is
+  recorded either way. An exact retry of a committed create is a read and registers nothing; a retry that races the original
+  registers the same claim again, which is idempotent.
+- **Release.** After `EndSandbox` commits, the claims of the Sandbox's Sessions are released. A failed release is logged and
+  left to the sync.
+- **Sync.** At startup and every interval, a sync replaces the Dispatcher's claims with the open Sessions in the database,
+  repairing a crash between register and commit and a missed release. Within one process, syncs and binds are serialized
+  (a bind holds a shared gate from register to commit, a sync the exclusive one), so a sync never sweeps a claim whose
+  Session has not committed yet. Another replica's uncommitted claim can be swept and is restored by the next sync.
+- **Roll.** The new settings arrive with their manifest values; a pod with the new manifest and the old image crash-loops
+  (unknown keys) until the image rolls, while the old pods keep serving.
 
 ## Method scope
 
@@ -157,7 +238,7 @@ an old receiver must precede caller enablement or explicitly assess pending serv
   quiescence and Runtime's admission barrier remain separate.
 - Automatic wake is attempted only when the live Sandbox has `spec.wakeOnSend: true`. The shared lifecycle service
   rechecks the target UID and retained caller: for an Identity caller, that the Sandbox acts as that live
-  Identity incarnation under its current `resumePolicy`; a retained ServiceAccount caller is never authorized.
+  Identity incarnation under its current `resumePolicy`; an unattributed row is never authorized.
   `wake_service_callers` is an automatic-only broker grant. An Action-attributed row is assessed
   as its verified service actor through the Dispatcher's exact service broker grant; its effective Identity
   remains in the row attribution for Session authority. These grants do not authorize explicit resume or
@@ -307,8 +388,9 @@ contains up to 25 rows and the maximum is 100.
 
 The first page fixes membership for later admissions. Receipt updates read at each page's snapshot
 do not change the order. The continuation token binds the position and deletion frontier to the
-Session and read scope. A physical Dispatch deletion anywhere after that frontier, including one
-whose tombstone was subsequently pruned, can return `OUT_OF_RANGE`. Discard the traversal and
+Session and read scope. A physical deletion of one of this Session's Dispatch rows after that
+frontier returns `OUT_OF_RANGE`. So does pruning any tombstone newer than the frontier, which
+happens only once the traversal is older than tombstone retention. Discard the traversal and
 restart on that status. An empty `next_page_token` completes the retained-row enumeration.
 `coverage=RETAINED_DISPATCH_ROWS` excludes legacy tombstones, which can be read by known ID through
 `BatchGetDispatches` or observed through `WatchDispatches` until expiry. Absence cannot establish that a command was never accepted.
@@ -339,8 +421,9 @@ ID is reused. A retained receipt may include original command content; its retai
 ownership and read scope. A bounded pruner removes tombstones after 24 hours and advances a durable,
 global pruned-through version.
 
-`WatchDispatches` uses payload-free notifications from `postgres/wakeups.Hub` to wake versioned database
-reads. A fresh snapshot includes matching current Dispatch rows and retained tombstones, ordered by version.
+`WatchDispatches` uses notifications from `postgres/wakeups.Hub` to wake versioned database reads. Each
+notification carries the Session ID; a Session-scoped watch wakes only for its own Session, a Sandbox-scoped
+watch for every Session. A fresh snapshot includes matching current Dispatch rows and retained tombstones, ordered by version.
 Incremental reads return records with a version greater than the cursor. Both apply the existing Session
 read scope; a tombstone has no Sandbox name or UID to filter on directly. Token encoding and decoding use
 the shared `dispatcher/internal/resumetoken` package; wakeups use `postgres/wakeups.Hub`.
@@ -355,7 +438,9 @@ require a fresh snapshot even when the filtered scope had no deleted rows in the
 
 `CaughtUp` marks the checkpoint after the initial snapshot and each incremental read; it can appear more
 than once. Its token carries the read frontier even when changes at that frontier did not match the filter.
-This lets unrelated writes advance a watch without causing repeated reads of the same range.
+This lets unrelated writes advance a watch without causing repeated reads of the same range. A quiet
+Session-scoped watch is not woken by them; its next read, at the latest when the watch lease ends and the
+client resumes, advances the token past them, which keeps it within tombstone retention.
 
 The App retains the cursor with its locally applied command receipts and effective filter. Reconnects
 resume from that cursor; recurring or resumed `CaughtUp` frames do not imply any unchanged command is
@@ -416,9 +501,8 @@ by reading the same ID; never blindly replay native, provider or executor effect
 API.
 
 `Session` is a minimal authorized projection: `session_id`, `placement`, creation/update timestamps,
-nested `SessionStatus` and the exact execution ServiceAccount identity once established. It does not
-expose the immutable `SessionSpec` or instructions. A missing identity means no exact owner is
-established; callers must not infer its UID from a current same-name account.
+nested `SessionStatus` and the exact execution Identity incarnation (`identity`). It does not
+expose the immutable `SessionSpec` or instructions.
 `SessionStatus.materialization` is placement-owner progress, not harness state
 ([values](#method-scope)): `SESSION_MATERIALIZATION_ACCEPTED` means the owner durably admitted the
 logical Session, not that a harness is ready, a turn completed or History projected a Thread.

@@ -11,7 +11,7 @@ import {
   type Connection,
 } from "../../../mcp_edge/api/connection/connection_service_pb";
 import { Code } from "../../../proto/google/rpc/code_pb";
-import { IdentitySchema, ServiceAccountSchema } from "../../../proto/identity_pb";
+import { IdentitySchema } from "../../../proto/identity_pb";
 import { answerConnectionFacade, mountConnectionService, type Sent } from "./testing/test_support";
 import { Connections } from "./management";
 import { sampleConnection } from "./testing/fixture";
@@ -185,9 +185,8 @@ it("requires confirmation, permits cancelling, and preserves the row after unlin
   const container = await render();
   await act(async () => button(container, "Unlink").click());
   expect(unbinds(sent)).toEqual([]);
-  expect(container.textContent).toContain("Already claimed executions are not stopped");
   expect(container.querySelector(`[data-connection-id="${row.id}"]`)?.textContent).toContain(
-    "Already claimed executions are not stopped"
+    "Work already claimed will continue"
   );
   await act(async () => button(container, "Cancel").click());
   expect(unbinds(sent)).toEqual([]);
@@ -303,15 +302,6 @@ it("expands grants for the exact live bound Identity", async () => {
 });
 
 it.each([
-  {
-    label: "a paused legacy Connection",
-    row: create(ConnectionSchema, {
-      ...sampleConnection(),
-      boundIdentity: undefined,
-      identityBindingRequired: true,
-      legacyBoundCaller: create(ServiceAccountSchema, { namespace: "legacy", name: "other" }),
-    }),
-  },
   {
     label: "a same-name replacement with a different UID",
     row: create(ConnectionSchema, {

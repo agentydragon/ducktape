@@ -248,7 +248,6 @@ type PolicyBindingSpec struct {
 // +kubebuilder:printcolumn:name="Subject",type=string,JSONPath=".spec.subject.name"
 // +kubebuilder:printcolumn:name="Expires",type=string,JSONPath=".spec.expiresAt"
 // +kubebuilder:printcolumn:name="Kubernetes",type=string,JSONPath=".status.conditions[?(@.type==\"KubernetesReady\")].status"
-// +kubebuilder:printcolumn:name="Egress",type=string,JSONPath=".status.conditions[?(@.type==\"EgressReady\")].status"
 // +kubebuilder:printcolumn:name="Environment",type=string,JSONPath=".status.conditions[?(@.type==\"EnvironmentReady\")].status"
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
 type PolicyBinding struct {
@@ -263,33 +262,6 @@ type PolicyBindingList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []PolicyBinding `json:"items"`
-}
-
-type IdentitySpec struct {
-	// Description says who this agent is, for the operator. An identity is a subject only; it holds no harness,
-	// model or environment configuration.
-	// +kubebuilder:validation:MinLength=1
-	Description string `json:"description" proto:"1"`
-}
-
-// Identity is who an agent is: the subject of PolicyBindings, independent of any environment it runs in.
-// Nothing in Kubernetes owns an identity; its creator deletes it.
-// +genclient
-// +kubebuilder:object:root=true
-// +kubebuilder:resource:scope=Namespaced,path=identities,singular=identity
-// +kubebuilder:printcolumn:name="Description",type=string,JSONPath=".spec.description"
-// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
-type Identity struct {
-	metav1.TypeMeta   `json:",inline"`
-	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              IdentitySpec `json:"spec"`
-}
-
-// +kubebuilder:object:root=true
-type IdentityList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []Identity `json:"items"`
 }
 
 // KubernetesRule is one native RBAC binding the Policy Controller provisions for a granted account.
@@ -318,21 +290,10 @@ type KubernetesRoleSetSpec struct {
 // KubernetesRoleSet is a reusable, named set of Kubernetes RBAC rules that grants attach to ServiceAccounts.
 // A set names no apiserver by design: the Policy Controller resolves its roles where each grant's ServiceAccount
 // is, reporting any that do not exist there as missing.
-// +genclient
-// +kubebuilder:object:root=true
-// +kubebuilder:resource:scope=Namespaced,path=kubernetesrolesets,singular=kubernetesroleset
-// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
 type KubernetesRoleSet struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 	Spec              KubernetesRoleSetSpec `json:"spec"`
-}
-
-// +kubebuilder:object:root=true
-type KubernetesRoleSetList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []KubernetesRoleSet `json:"items"`
 }
 
 // ServiceAccountTarget names a ServiceAccount by namespace and name.
@@ -368,26 +329,11 @@ type ServiceAccountGrantStatus struct {
 }
 
 // ServiceAccountGrant attaches KubernetesRoleSets to one ServiceAccount.
-// +genclient
-// +kubebuilder:object:root=true
-// +kubebuilder:resource:scope=Namespaced,path=serviceaccountgrants,singular=serviceaccountgrant
-// +kubebuilder:subresource:status
-// +kubebuilder:printcolumn:name="Namespace",type=string,JSONPath=".spec.serviceAccount.namespace"
-// +kubebuilder:printcolumn:name="ServiceAccount",type=string,JSONPath=".spec.serviceAccount.name"
-// +kubebuilder:printcolumn:name="Expires",type=string,JSONPath=".spec.expiresAt"
-// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
 type ServiceAccountGrant struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 	Spec              ServiceAccountGrantSpec   `json:"spec"`
 	Status            ServiceAccountGrantStatus `json:"status,omitempty"`
-}
-
-// +kubebuilder:object:root=true
-type ServiceAccountGrantList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []ServiceAccountGrant `json:"items"`
 }
 
 // The ServiceAccount is created on the apiserver the egress proxy and the Policy Controller themselves authenticate to: impersonation
@@ -417,23 +363,9 @@ type ManagedServiceAccountStatus struct {
 
 // ManagedServiceAccount is a ServiceAccount Agentplane creates and deletes, holding the expiry and owner the
 // ServiceAccount itself cannot carry across namespaces or apiservers.
-// +genclient
-// +kubebuilder:object:root=true
-// +kubebuilder:resource:scope=Namespaced,path=managedserviceaccounts,singular=managedserviceaccount
-// +kubebuilder:subresource:status
-// +kubebuilder:printcolumn:name="ServiceAccount",type=string,JSONPath=".status.serviceAccount.name"
-// +kubebuilder:printcolumn:name="Expires",type=string,JSONPath=".spec.expiresAt"
-// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
 type ManagedServiceAccount struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 	Spec              ManagedServiceAccountSpec   `json:"spec"`
 	Status            ManagedServiceAccountStatus `json:"status,omitempty"`
-}
-
-// +kubebuilder:object:root=true
-type ManagedServiceAccountList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []ManagedServiceAccount `json:"items"`
 }

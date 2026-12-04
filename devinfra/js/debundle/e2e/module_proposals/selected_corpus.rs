@@ -1,7 +1,7 @@
 //! Selected-ownership corpus proposals reuse verified program preparation.
 
 use super::support::{
-    graph_for, plan_args, proposal_args, restore_tree, run, run_ok, tree_run_args,
+    graph_for, plan_args, proposal_args, restore_tree, run, run_ok, run_tree_ok,
     unit_id_for_binding,
 };
 use debundle_e2e_graph_support::json_module_path_for_unit;
@@ -105,11 +105,7 @@ fn one_binding_view(binding: &str) -> Value {
 #[track_caller]
 fn capture_selected(root: &Path, output_root: &Path, view: &Path) {
     let view = path_arg(view);
-    run_ok(&tree_run_args(
-        root,
-        output_root,
-        &["--ownership-subset", view.as_str()],
-    ));
+    run_tree_ok(root, output_root, &["--ownership-subset", view.as_str()]);
 }
 
 fn selected_args(root: &Path, args: Vec<String>) -> Vec<String> {

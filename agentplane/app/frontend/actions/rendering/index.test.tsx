@@ -554,9 +554,74 @@ describe("Action presentation slots", () => {
     expect(rendered.textContent).toContain("Failed · Item missing");
   });
 
-  it("shows total inventory stock with the opened subset and matched location", async () => {
+  it("shows saved stock edits and links only lots that could be read", async () => {
+    const action = identity("grocy_sf", "stock_entry_edit");
+    const entry = {
+      entry_id: 8,
+      product_id: 21,
+      product_name: "Kefir",
+      amount: 3,
+      qu_name: "Bottle",
+      location_name: "Fridge",
+    };
+    const receipt = {
+      content: [],
+      structuredContent: [
+        { kind: "ok", entry_id: 7, transaction_id: "tx-merged", changes: { price: { old: 1, new: 2 } }, entry: null },
+        { kind: "ok", entry_id: 8, transaction_id: "tx-current", entry },
+        { kind: "ok", entry: { ...entry, entry_id: 9 } },
+      ],
+      isError: false,
+    };
+    const args = { items: [7, 8, 9].map((entry_id) => ({ entry_id, price: 2 })) };
+    for (const view of [
+      await drawDetailsResult(action, receipt),
+      await mount(appActionRendering.renderActionCall(action, args, receipt)?.content),
+    ]) {
+      expect(view.textContent).toContain("Saved edit to stock entry #7");
+      expect(view.textContent).toContain("Price · 1 → 2");
+      expect(view.textContent).toContain("tx-merged");
+      expect(view.textContent).toContain("tx-current");
+      expect(Array.from(view.querySelectorAll("a"), (a) => a.pathname)).toEqual(["/stockentry/8", "/stockentry/9"]);
+    }
+  });
+
+  it.each([
+    ["get_expiring_stock", { days_until_expiry: 2 }],
+    ["get_expired_stock", { days_overdue: 2 }],
+  ] as const)("opens the individual lot from a %s receipt", async (name, timing) => {
+    const row = {
+      product_id: 21,
+      product_name: "Kefir",
+      amount: 3,
+      qu_name: "Bottle",
+      location_name: "Fridge",
+      best_before_date: "2026-11-25",
+      ...timing,
+    };
+    const result = await drawDetailsResult(identity("grocy_sf", name), {
+      content: [],
+      structuredContent: [
+        { ...row, entry_id: 14 },
+        { ...row, entry_id: 19 },
+      ],
+      isError: false,
+    });
+    expect(Array.from(result.querySelectorAll("a"), (a) => [a.textContent, a.pathname])).toEqual([
+      ["Kefir · Lot #14", "/stockentry/14"],
+      ["Kefir · Lot #19", "/stockentry/19"],
+    ]);
+    const historical = await drawDetailsResult(identity("grocy_sf", name), {
+      content: [],
+      structuredContent: [row],
+      isError: false,
+    });
+    expect(historical.querySelector("a")?.pathname).toBe("/product/21");
+  });
+
+  it("shows each physical location for the same product with its own quantity and opened subset", async () => {
     const action = identity("grocy_sf", "stock_get");
-    const args = { products: ["Kefir"], locations: ["Fridge"] };
+    const args = { products: ["Kefir"], locations: ["Fridge", "Pantry"] };
     expect((await mount(appActionRendering.renderDetailsArguments(action, args))).textContent).toContain(
       "Locations · Fridge"
     );
@@ -572,10 +637,19 @@ describe("Action presentation slots", () => {
           location_name: "Fridge",
           best_before_date: "2026-11-25",
         },
+        {
+          product_id: 21,
+          product_name: "Kefir",
+          amount: 2,
+          amount_opened: 0,
+          qu_name: "Bottle",
+          location_name: "Pantry",
+        },
       ],
       isError: false,
     });
     expect(view.textContent).toContain("Kefir · 3 Bottle in Fridge");
+    expect(view.textContent).toContain("Kefir · 2 Bottle in Pantry");
     expect(view.textContent).toContain("1 opened");
     expect(view.textContent).toContain("Best before 2026-11-25");
   });
@@ -617,6 +691,17 @@ describe("Action presentation slots", () => {
     expect(sent.map((request) => [request.method, request.path, request.query.toString(), request.body])).toEqual([
       ["GET", path, "", undefined],
     ]);
+  });
+
+  it.each([
+    [{ kind: "ok" }, "Shopping list emptied"],
+    [{ kind: "ok", cleared: 0 }, "0 items removed · Shopping list kept"],
+    [{ kind: "ok", cleared: 1 }, "1 item removed · Shopping list kept"],
+    [{ kind: "ok", cleared: 4 }, "4 items removed · Shopping list kept"],
+  ] as const)("displays the recorded shopping-list clear receipt %j", async (structuredContent, label) => {
+    const action = identity("grocy_sf", "shopping_list_clear");
+    const view = await drawDetailsResult(action, { content: [], isError: false, structuredContent });
+    expect(view.textContent).toContain(label);
   });
 
   it("shows Grocy 204 acknowledgements only for successful empty receipts", async () => {

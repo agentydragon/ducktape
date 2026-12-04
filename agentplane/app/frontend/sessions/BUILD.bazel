@@ -32,6 +32,13 @@ ts_library(
 )
 
 ts_library(
+    name = "summary_fields",
+    srcs = ["summary_fields.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//agentplane/history_service/api/history:history_service_pb"],
+)
+
+ts_library(
     name = "model_catalog",
     srcs = ["model_catalog.ts"],
     tsconfig = TSCONFIG,
@@ -150,6 +157,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/history_service/api/history:history_service_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
@@ -194,6 +202,7 @@ ts_library(
         ":stored_command_details",
         ":thread_delivery",
         ":thread_presentation",
+        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -201,6 +210,8 @@ ts_library(
         "//agentplane/app/frontend/shell:topbar",
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/ui:time_ago",
+        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/proto:event_log_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
@@ -396,7 +407,6 @@ ts_library(
         ":virtualized_history",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/date-fns",
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//agentplane/app:app_service_pb",
@@ -723,41 +733,12 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "electric_sync",
-    srcs = ["electric_sync.tsx"],
+    name = "thread_cache",
+    srcs = ["thread_cache.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        ":client",
-        ":thread_entity",
-        ":thread_sync",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@electric-sql/client",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//:node_modules/zod",
-        "//agentplane/app/frontend/transport:client",
-        "//agentplane/app/frontend/transport:stream_reader",
-        "//agentplane/app/frontend/transport:watch_stream",
-        "//agentplane/history_service/api/history:history_service_pb",
-    ],
-)
-
-agentplane_vitest_test(
-    name = "electric_sync_test",
-    srcs = ["electric_sync.test.tsx"],
-    deps = [
-        ":electric_sync",
-        ":thread_sync",
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
-        "//:node_modules/react",
-        "//:node_modules/react-dom",
-        "//:node_modules/vitest",
-        "//agentplane/app/frontend/sessions/testing:electric_entity",
-        "//agentplane/history_service/api/history:history_service_pb",
-        "//agentplane/proto:command_pb",
-        "//agentplane/proto:event_pb",
     ],
 )
 
@@ -900,7 +881,7 @@ ts_library(
         "//agentplane/app/frontend/notifications:thread_notices",
         "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",
-        "//agentplane/notification_service/api/notifications:notifications_pb",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 
@@ -1069,6 +1050,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":client",
+        ":summary_fields",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -1091,6 +1073,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":facade_body",
+        ":summary_fields",
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/app_config:client",

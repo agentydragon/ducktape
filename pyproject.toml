@@ -36,9 +36,13 @@ dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.53.0",
     "httpx>=0.27.0",
-    "Authlib>=1.8.0",
+    "Authlib>=1.9.5",
     "dbus-fast>=4.0.0",
-    "httpx2[ws]>=2.13.0",
+    "httpx2[ws]>=2.16.0",
+    "idna>=3.20",
+    # Used directly by Bazel targets across the repository. FastMCP 4.1 dropped
+    # the keyring extra that previously brought this into the lock transitively.
+    "more-itertools>=11.1.0",
     # mcp/fastmcp v4 use httpx2 for SSE and no longer pull this in transitively;
     # agentplane's replication tests use it directly against a real httpx SSE client.
     "httpx-sse>=0.4.3",
@@ -58,6 +62,7 @@ dependencies = [
     # Async
     "anyio>=4.15.1",
     "aiodocker>=0.22.0",
+    "aiofiles>=25.1.0",
     "asyncpg>=0.29.0",
 
     # LLM/AI
@@ -73,10 +78,12 @@ dependencies = [
     # permanently on an uncaught CancelledError from a mid-request client disconnect (#5786).
     # fastmcp's own minor version is capped, matching its predecessor's cap: fastmcp moves fast
     # post-major-bump, and a repin needs the same deliberate re-audit as any other FastMCP
-    # version bump (see haku/console/docs/agent_authority.md § "The FastMCP seam").
-    "mcp[cli]>=2.0.0",
-    "fastmcp>=4.0.3,<4.1",
-    "py-key-value-aio[valkey]>=0.4.4",
+    # version bump; re-audit the MCP authority, authentication, and transport paths.
+    "mcp[cli]>=2.3.0",
+    "fastmcp>=4.2.6,<4.3",
+    # Keep the FastMCP server dependency resolver aligned with the Nix closure.
+    "uncalled-for>=0.6.1",
+    "py-key-value-aio[valkey]>=0.4.6",
 
     # Docker
     "docker>=7.0.0",
@@ -149,7 +156,7 @@ dependencies = [
     "mitmproxy>=12.2,<13",
     # Exact: the driver is tested against one Chromium, and `@chrome_headless_shell` in MODULE.bazel
     # is that Chromium. Bump both together (MODULE.bazel says how).
-    "playwright==1.62.0",
+    "playwright==1.65.3",
 
     # ducktape-llm-common
     "humanize>=4.0.0",
@@ -207,8 +214,8 @@ dependencies = [
     # haku/runtime/x/agent_framework — durable session history (RedisHistoryProvider) over Valkey. Pinned to
     # Keep Redis aligned with the framework beta family; these releases require
     # the newer core floor and are updated together above.
-    "agent-framework-redis==1.0.0b260910",
-    "pydantic-ai-slim[openai,anthropic,fastmcp]>=1.107.5,<2",
+    "agent-framework-redis==1.0.0b261112",
+    "pydantic-ai-slim[openai,anthropic,mcp]>=2.77.0,<3",
     "openai-agents>=0.22.2",
     # crewai and the langgraph/langchain-* group backed the x/crewai and x/langgraph eval
     # variants, deleted 2026-09-07 (see skills/info_gathering/evals/twenty_questions/x/
@@ -235,6 +242,9 @@ dependencies = [
     "pint>=0.26.1",
     "tqdm>=4.70.1",
 
+    # tgarchive
+    "telethon>=1.40",
+
     # qr_codes
     "qrcode>=7.4",
 
@@ -242,7 +252,7 @@ dependencies = [
     "hypothesis>=6.0",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
-    "pytest-bazel>=0.1.6",
+    "pytest-bazel>=1.0.0",
     "pytest-httpx2>=1.0.0",
     "pytest-timeout>=2.4.0",
     "testcontainers[postgres]>=4.14.1",
@@ -250,14 +260,14 @@ dependencies = [
     "syrupy>=6.1.1",
     "pypdf>=6.18.1",
     "PyHamcrest>=2.1",
-    "mypy==2.3.1",
+    "mypy==2.4.1",
 
     # Protobuf and gRPC code generation for //agentplane/env/runtime/control: grpcio-tools bundles protoc
     # and the gRPC Python plugin; mypy-protobuf adds the .pyi stubs mypy reads.
-    "grpcio>=1.84.0",
+    "grpcio>=1.85.4,<1.86",
     # grpc.health.v1, which the agentplane services serve for Kubernetes gRPC probes.
-    "grpcio-health-checking>=1.84.0",
-    "grpcio-tools>=1.84.0",
+    "grpcio-health-checking>=1.85.4,<1.86",
+    "grpcio-tools>=1.85.4,<1.86",
     "mypy-protobuf>=3.6",
     # @protobuf's protoc embeds its Python version in generated _pb2 modules.
     "protobuf>=7.36.2,<8",
@@ -276,7 +286,7 @@ dependencies = [
     "types-unidiff",
     "types-protobuf",
     "types-grpcio",
-    "types-boto3-s3==1.40.61",
+    "types-boto3-s3==1.43.106",
     "asyncpg-stubs",
     "pandas-stubs>=3.0.5.260914",
     "sqlalchemy>=2.0.32",

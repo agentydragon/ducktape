@@ -25,6 +25,32 @@ def retained_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
+def test_detached_server_owns_its_temporary_directory(retained_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    action_tmp = retained_root.parent / "action-tmp"
+    action_tmp.mkdir()
+    monkeypatch.setenv("TMPDIR", str(action_tmp))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(action_tmp))
+    monkeypatch.setenv("TEST_UNDECLARED_OUTPUTS_DIR", str(retained_root))
+    monkeypatch.setenv("AGENTPLANE_K3S_REQUIRE_KVM", "0")
+    monkeypatch.setattr(baseline, "_data_directory", lambda: retained_root / "data")
+    monkeypatch.setattr(baseline, "_reset_previous_stack", lambda *_: None)
+    monkeypatch.setattr(baseline, "_shadow_kernel_sysctls", lambda: None)
+    monkeypatch.setattr(baseline, "node_ip", lambda: "127.0.0.1")
+    monkeypatch.setattr(baseline.bootstrap.Bootstrap, "wait_for", lambda *args, **kwargs: None)
+    monkeypatch.setattr(baseline.iptables_rule, "ensure_rule", lambda *args, **kwargs: None)
+
+    server_env: dict[str, str] = {}
+    monkeypatch.setattr(baseline.subprocess, "Popen", lambda *args, **kwargs: server_env.update(kwargs["env"]))
+
+    baseline.K3s(retained_root, retained_root / "k3s").start(layers_in_memory=False, detached=True)
+    action_tmp.rmdir()
+
+    runtime_tmp = retained_root / "tmp"
+    assert runtime_tmp.is_dir()
+    assert server_env["TMPDIR"] == server_env["XDG_RUNTIME_DIR"] == str(runtime_tmp)
+    assert os.environ["TMPDIR"] == str(action_tmp)
+
+
 @pytest.fixture
 def docker_namespaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, set[str], list[tuple[str, ...]]]:
     (tmp_path / ".dockerenv").touch()

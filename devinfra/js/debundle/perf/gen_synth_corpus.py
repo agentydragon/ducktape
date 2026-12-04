@@ -18,13 +18,13 @@ Output layout under `--out`:
     snapshot/package.json     ESM marker
     snapshot/static/app.js    the synthetic chunk
     extracted/js-files.txt    chunk list for `inputs.js_list_path`
-    spec.json                 minimal `debundle run` spec (absolute paths)
+    spec.json                 minimal `debundle-run` spec (absolute paths)
     modules/                  spec-modules tree for graph-backed commands
 
 Generation is shared by analysis and placement profiling recipes.
 
     gen_synth_corpus --out /tmp/synth --statements 10000 --seed 1 --claim-blocks 62
-    debundle run --spec /tmp/synth/spec.json
+    debundle-run --spec /tmp/synth/spec.json
 """
 
 import argparse

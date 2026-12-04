@@ -2,7 +2,7 @@ version: "3.8"
 
 services:
   gitea:
-    image: gitea/gitea:1.27.3
+    image: gitea/gitea:28.4.0@sha256:aa90e8f00b755b0d665214ab9c14447ea44d3190dbe6b6d0cb46cd9c4f55d309
     container_name: public-git-gitea
     restart: unless-stopped
     environment:
@@ -27,7 +27,7 @@ services:
       retries: 30
 
   gitea-init:
-    image: gitea/gitea:1.27.3
+    image: gitea/gitea:28.4.0@sha256:aa90e8f00b755b0d665214ab9c14447ea44d3190dbe6b6d0cb46cd9c4f55d309
     depends_on:
       gitea:
         condition: service_healthy

@@ -2,23 +2,15 @@
 
 Baseline: `origin/devel` at
 [`ba0c3367d339a3eb30ae00ee575f656f5e562951`](https://github.com/agentydragon/ducktape/commit/ba0c3367d339a3eb30ae00ee575f656f5e562951).
-The inventory and decisions below come from that tree. This planning change
-branches directly from it and has no dependency on #16762 or #14552. Those PRs
-are candidate material to examine, not implementations that must be preserved
-or landed first. Implement this plan through bounded migrations; the complete
-redesign and the real icons extraction are not prerequisites for an individual
-slice.
+#16762 (open) is optional reference material. Implement this plan through
+bounded migrations; the complete redesign and the real icons extraction are not
+prerequisites for an individual slice.
 
 The goal is to consolidate existing inference and operation semantics while
 extending cross-chunk effects. Do not add another general-purpose fixed-point
-framework or parallel semantic implementation. This plan owns the consolidation algorithm and stage dependencies;
-other plans retain their separate capability, artifact-cache and gate-migration
-obligations. <../TODO.md#remaining-dispatch-order> owns active dispatch;
-<analysis_performance.md#open-analysis-tasks> owns the remaining PF1, PF4
-impact-profile and PF5 cost tasks;
-<analysis_performance.md#pass-standardization-tasks> owns PS1–PS4 common pass
-contracts and infrastructure. Both retain concrete completion criteria. The
-design below is a target, not a completed correctness proof.
+framework or parallel semantic implementation. Ownership and dispatch:
+<../TODO.md#active-work-queue>. The design below is a target, not a completed
+correctness proof.
 
 ## Problem and contract
 
@@ -63,19 +55,19 @@ necessary: may-value flow, a positive capability certificate and an ordered
 execution witness answer different questions. Consolidate their semantics and
 dependencies without collapsing these distinct judgments into one safety bit.
 
-| Existing owner on devel                                                                                                   | Keep / extend                                                                                                                                                                                                      | Retire or forbid                                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `inference/iterative.rs`: `IterativeInference`, `IterativeRules`, `FactContext`                                           | Keep the production scheduler, watched reads, joins, completed strata and proof dependencies. Extend delta consumption only where current changed-key support is insufficient.                                     | A second production worklist copied from the prototype; a generic new solver beside this one.                                                                                                  |
-| `facts/abstract_domain/value.rs` and `facts/value_flow.rs`: `Value`, `ChunkValueFlow`, `FlowRules`, `CandidateRules`      | Extend the existing finite origin/value relations to canonical program-qualified identities, imported values and needed heap/capture facts. Retain the source-only completed stratum and its real consumers.       | A parallel points-to model that separately reinterprets the same bindings, assignments, parameters and returns.                                                                                |
-| `purity/effect_inference.rs` and `cross_module_purity.rs`: `PurityEffectRules`, primitive-export and callable projections | Keep the already program-wide bottom-up effect closure and explicit call obligations. Make purity/export capabilities projections of shared operation facts; preserve module-state and initialization obligations. | Independent body interpretation in projection code, or a claim that devel has no cross-module fixed point.                                                                                     |
-| `facts/semantic_inference.rs` and narrow alias/native/loader rule families                                                | Keep positive certificates and typed premises over closed source/native facts. Keep distinct domains when their questions differ.                                                                                  | Duplicated source censuses and bespoke body recognizers once the shared transfer can prove the same fact. Missing evidence must not certify absence.                                           |
-| `facts/sync_effects/runtime_inference.rs`: `RuntimeRules`                                                                 | Keep bounded prefix/request/result orchestration where needed. It uses single-producer immutable states; treat that as an execution DAG, not the recursive may-analysis fixed point.                               | Using fresh request IDs or imperative replay to simulate convergence of semantic summaries.                                                                                                    |
-| `facts/sync_effects/kernel/`, `world/`, `alternatives/`, `adapters/`                                                      | Keep the ordered proof mechanism, canonical `LocalBody` lowering, shared world operations and application/provider adapters. Adapt it to consume the common facts and summaries.                                   | Another general evaluator inside an adapter, provider-summary projection or cache. Adapters are not separate engines to delete.                                                                |
-| `facts/sync_effects/legacy/{evaluator,call_transfer}.rs`, flat root/call lanes                                            | Retain only the behavior required by unmigrated consumers while porting each operation to the shared semantics.                                                                                                    | Delete superseded evaluator arms and flattened reruns with their last consumer. No permanent second evaluator behind a fallback flag.                                                          |
-| `x/summary_effects/{model,generate,effects}.rs`: `points_to`                                                              | Salvage constraint patterns, regression fixtures and the lessons from stable abstractions, delta propagation and SCC summaries. Audit them against the production domain and assumptions before porting.           | Its separate production scheduler/model, blanket prototype/key assumptions, copied transitive-summary vectors and dense all-pairs tables as defaults.                                          |
-| `x/summary_effects/tier0.rs`                                                                                              | Keep useful counterexamples, reference-reach tests and individually sound classification ideas as inputs to shared transfers or diagnostics.                                                                       | Adoption as an authoritative gate while its default-export, abrupt-completion and optional-rule counterexamples remain. Remove redundant prototype paths after useful material is transferred. |
+| Existing owner on devel                                                                                                 | Keep / extend                                                                                                                                                                                                      | Retire or forbid                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inference/iterative.rs`: `IterativeInference`, `IterativeRules`, `FactContext`                                         | Keep the production scheduler, watched reads, joins, completed strata and proof dependencies. Extend delta consumption only where current changed-key support is insufficient.                                     | A second production worklist copied from the prototype; a generic new solver beside this one.                                                                                                  |
+| `analysis_vocabulary/value.rs` and `value_flow/lib.rs`: `Value`, `ChunkValueFlow`, `FlowRules`, `CandidateRules`        | Extend the existing finite origin/value relations to canonical program-qualified identities, imported values and needed heap/capture facts. Retain the source-only completed stratum and its real consumers.       | A parallel points-to model that separately reinterprets the same bindings, assignments, parameters and returns.                                                                                |
+| `purity/effect_inference.rs` and `cross_module_purity/`: `PurityEffectRules`, primitive-export and callable projections | Keep the already program-wide bottom-up effect closure and explicit call obligations. Make purity/export capabilities projections of shared operation facts; preserve module-state and initialization obligations. | Independent body interpretation in projection code, or a claim that devel has no cross-module fixed point.                                                                                     |
+| `purity/semantic_inference.rs` and narrow alias/native/loader rule families                                             | Keep positive certificates and typed premises over closed source/native facts. Keep distinct domains when their questions differ.                                                                                  | Duplicated source censuses and bespoke body recognizers once the shared transfer can prove the same fact. Missing evidence must not certify absence.                                           |
+| `facts/sync_effects/runtime_inference.rs`: `RuntimeRules`                                                               | Keep bounded prefix/request/result orchestration where needed. It uses single-producer immutable states; treat that as an execution DAG, not the recursive may-analysis fixed point.                               | Using fresh request IDs or imperative replay to simulate convergence of semantic summaries.                                                                                                    |
+| `facts/sync_effects/kernel/`, `world/`, `alternatives/`, `adapters/`                                                    | Keep the ordered proof mechanism, canonical `LocalBody` lowering, shared world operations and application/provider adapters. Adapt it to consume the common facts and summaries.                                   | Another general evaluator inside an adapter, provider-summary projection or cache. Adapters are not separate engines to delete.                                                                |
+| `facts/sync_effects/legacy/{evaluator,call_transfer}.rs`, flat root/call lanes                                          | Retain only the behavior required by unmigrated consumers while porting each operation to the shared semantics.                                                                                                    | Delete superseded evaluator arms and flattened reruns with their last consumer. No permanent second evaluator behind a fallback flag.                                                          |
+| `x/summary_effects/{model,generate,effects}.rs`: `points_to`                                                            | Salvage constraint patterns, regression fixtures and the lessons from stable abstractions, delta propagation and SCC summaries. Audit them against the production domain and assumptions before porting.           | Its separate production scheduler/model, blanket prototype/key assumptions, copied transitive-summary vectors and dense all-pairs tables as defaults.                                          |
+| `x/summary_effects/tier0.rs`                                                                                            | Keep useful counterexamples, reference-reach tests and individually sound classification ideas as inputs to shared transfers or diagnostics.                                                                       | Adoption as an authoritative gate while its default-export, abrupt-completion and optional-rule counterexamples remain. Remove redundant prototype paths after useful material is transferred. |
 
-The production worklist is already usable infrastructure. `cross_module_purity.rs`
+The production worklist is already usable infrastructure. `cross_module_purity/`
 already closes local/imported purity obligations across participating modules;
 it also retains structural value flows for later consumers. The missing work is
 a coherent extension of those facts to the effects and prefix availability needed
@@ -105,22 +97,6 @@ it from the shared, richer operation facts.
 - The points-to experiment has the right worklist ingredients but documented
   semantic gaps and poor large-input cost. The tier-0 experiment has recorded
   incorrect commutation judgments. Neither is a verified replacement.
-
-These are source/audit findings. Causal CLI reproductions and matched performance
-runs are work to complete, not results supplied by this planning change.
-
-### Remaining invocation delta work
-
-Tracked as [PF1 in the analysis performance tracker](analysis_performance.md#pf1--incremental-invocation-targets-and-arguments).
-
-The indexed invocation transfer, its exact-expression/late-edge distinction,
-source-ordered activation semantics, proof propagation and polynomial work/state
-bounds are maintained in
-[Source invocation origin deltas](../docs/inference.md#source-invocation-origin-deltas).
-The implementation no longer loops over old targets or replays unchanged
-argument reads into whole-set formal joins. Remaining PF1 work is the matched
-optimized corpus measurement in the performance tracker; do not infer runtime
-improvement from the deterministic delivery controls.
 
 ### Evaluate unmerged work separately
 
@@ -594,11 +570,9 @@ queue. Independent work proceeds under the dispatch order in <../TODO.md>.
 Measurement and retirement accompany each slice; the final demonstration
 confirms their combined result rather than postponing those checks.
 
-For each slice, the review records its source of reused code, input/output facts,
-consumed dependencies, work/space bound and work-count controls, removed duplicate
-decisions, remaining legacy consumers and their removal gates, relevant
-assumptions, CLI behavior and exact checks. The common completion contract is in
-<analysis_performance.md#per-slice-completion-contract>.
+The per-slice review contract is in
+<analysis_performance.md#per-slice-completion-contract>; the review also records
+the source of reused code and the relevant assumptions.
 Temporary parallel comparison is diagnostic and has a named removal criterion;
 it must not become another permanent effect producer.
 

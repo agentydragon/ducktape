@@ -5,7 +5,7 @@
   },
   "buildbuddy_remote_runner": {
     "image": "ghcr.io/agentydragon/buildbuddy-remote-runner",
-    "digest": "sha256:a6d25b7b6672b802229cb337c66171ebce2e418f1bcdb084a57084f417fa863f"
+    "digest": "sha256:e67e466c7990535af6fbc32fd162ef746a09062eaed11e25469a0dcac8aade65"
   },
   "busybox_1_38": {
     "image": "mirror.gcr.io/library/busybox",
@@ -21,7 +21,7 @@
   },
   "freecad_test": {
     "image": "ghcr.io/agentydragon/freecad-test",
-    "digest": "sha256:bc82d1cbe10cbddec4ea02c7d74ce912e04327c6d1e43080d8a0440d9031d880",
+    "digest": "sha256:c63aeb04a0f4ccb1a1f3d6aadfb0dea7dc1a66d4ce3747e221bfda15e346baa3",
     "platforms": ["linux/amd64"]
   },
   "excalidraw": {
@@ -31,14 +31,14 @@
   },
   "blackbox_exporter": {
     "image": "quay.io/prometheus/blackbox-exporter",
-    "tag": "v0.28.0",
-    "digest": "sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc",
+    "tag": "v0.29.1",
+    "digest": "sha256:ea1c7aa3ef3f307cd03e85f34abb604478ccb90b567fc690da0cd9776da76b13",
     "platforms": ["linux/amd64"]
   },
-  "mitmproxy_12_2_3": {
+  "mitmproxy_12_3_1": {
     "image": "mirror.gcr.io/mitmproxy/mitmproxy",
-    "digest": "sha256:68afa70d7b6ac9d269b88f88534f9ffceb363b4ce31703a78702341fba82e831",
-    "tag": "12.2.3",
+    "digest": "sha256:2711066c855659b5af8b1dbb84494ed3eff69b42ece439c60b4fe09a2db829d4",
+    "tag": "12.3.1",
     "platforms": ["linux/amd64"]
   },
   "registry_3": {
@@ -67,27 +67,27 @@
   },
   "nginx_unprivileged": {
     "image": "mirror.gcr.io/nginxinc/nginx-unprivileged",
-    "digest": "sha256:e1754f434ace974cdf9b9f98d868082b86ab8ee703f8466e6d3d777f553d3fb9",
+    "digest": "sha256:c3bcf3d1a53a027bfa515b9fe4fbbe7bf6b791476a5af853de439ad494b145bd",
     "tag": "1.31-alpine",
     "platforms": ["linux/amd64"]
   },
   "cert_manager_controller": {
-    "digest": "sha256:70f532fd9cfde0b09d55687200942399d89838bc2d5d5b45152eb799a15912b8",
+    "digest": "sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc",
     "image": "quay.io/jetstack/cert-manager-controller",
     "platforms": ["linux/amd64"],
-    "tag": "v1.21.2"
+    "tag": "v1.21.3"
   },
   "cert_manager_webhook": {
-    "digest": "sha256:a60e2dac46dbb8a7f3df95c54ce941012f54c2fe022f0ee55aaa1ab40ed957ae",
+    "digest": "sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458",
     "image": "quay.io/jetstack/cert-manager-webhook",
     "platforms": ["linux/amd64"],
-    "tag": "v1.21.2"
+    "tag": "v1.21.3"
   },
   "cert_manager_cainjector": {
-    "digest": "sha256:c85268c64f2e0e76684bf5fe8906caff34b82523561c6affe0fae3546bd87562",
+    "digest": "sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f",
     "image": "quay.io/jetstack/cert-manager-cainjector",
     "platforms": ["linux/amd64"],
-    "tag": "v1.21.2"
+    "tag": "v1.21.3"
   },
   "trust_manager": {
     "digest": "sha256:0521921c2a46d14d0417336b20bcde69215ef3164f2977cc939d53c6e5224a17",

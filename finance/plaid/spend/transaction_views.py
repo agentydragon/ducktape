@@ -9,7 +9,6 @@ from babel.numbers import get_currency_precision
 
 from finance.plaid.spend.allowance import (
     Disposition,
-    Kind,
     Period,
     PeriodId,
     Transaction,
@@ -32,6 +31,7 @@ from finance.plaid.spend.models import (
     StatementReason,
     TransactionPeriodSummary,
 )
+from finance.plaid.spend.rules import Kind
 
 
 def project_transactions(
@@ -47,9 +47,11 @@ def project_transactions(
 ) -> SpendTransactionsView:
     """Build the transaction response from an already loaded view and ledger facts."""
     today = view.generated_at.astimezone(configuration.time_zone).date()
+    spending = view.spending
+    allowance = spending.allowance if spending.status == "complete" else None
     cycle_report = (
-        next((report for report in view.allowance.spend_periods if report.period.id == PeriodId.CREDIT_CYCLE), None)
-        if view.allowance is not None
+        next((report for report in allowance.spend_periods if report.period.id == PeriodId.CREDIT_CYCLE), None)
+        if allowance is not None and allowance.status == "active"
         else None
     )
     actual_period_id = PeriodId.ROLLING_30D if period == PeriodId.CREDIT_CYCLE and cycle_report is None else period
@@ -169,7 +171,7 @@ def project_transactions(
             unmatched_charge_minor_units=sum(row.allowance.amount_minor_units for row in unmatched_rows),
             excluded_flows=summarize_excluded_flows(rows),
         ),
-        allowance=view.allowance,
+        spending=spending,
         rows=rows,
     )
 

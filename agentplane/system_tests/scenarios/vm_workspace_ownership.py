@@ -12,6 +12,8 @@ from agentplane.app.testing.client import Client
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.proto import session_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.sandbox import VM_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.session import run_session_setup_script
@@ -24,13 +26,18 @@ AGENT_GID = 107
 
 
 async def fresh_vm_session_workspace_is_created_for_harness_identity(
-    client: Client, dispatcher: SessionDispatcherClient, history: HistoryServiceClient, sandbox: Sandboxes
+    cluster: Cluster,
+    client: Client,
+    dispatcher: SessionDispatcherClient,
+    history: HistoryServiceClient,
+    sandbox: Sandboxes,
 ) -> None:
     """Check absence before Session creation, then use the ordinary setup and Git paths."""
     view = await sandbox(f"systest-vm-workspace-{uuid4().hex[:10]}", template=VM_TEMPLATE)
     harness = session_pb2.HARNESS_CODEX
     # Session admission validates model configuration; the test sends no model turn.
     model = (await models_offered_for(client, [harness]))[harness]
+    identity = await sandbox_identity(cluster, view)
 
     session_id = uuid4()
     preflight_session_id = uuid4()
@@ -41,6 +48,7 @@ async def fresh_vm_session_workspace_is_created_for_harness_identity(
         history,
         sandbox_name=view.target.name,
         sandbox_uid=view.target.uid,
+        identity=identity,
         session_id=preflight_session_id,
         harness=harness,
         model=model,
@@ -87,6 +95,7 @@ async def fresh_vm_session_workspace_is_created_for_harness_identity(
         history,
         sandbox_name=view.target.name,
         sandbox_uid=view.target.uid,
+        identity=identity,
         session_id=session_id,
         harness=harness,
         model=model,

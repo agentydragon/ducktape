@@ -72,7 +72,7 @@ async def sandbox_cli_reaches_the_dispatcher_with_its_workload_svid(worker: Work
             case.client,
             lambda harness, model, sandboxes: (
                 dispatcher_workload.sandbox_cli_denies_create_but_lists_its_identity_session(
-                    case.client, worker.dispatcher, sandboxes, harness, model, worker.scripted
+                    worker.cluster, case.client, worker.dispatcher, sandboxes, harness, model, worker.scripted
                 )
             ),
         )

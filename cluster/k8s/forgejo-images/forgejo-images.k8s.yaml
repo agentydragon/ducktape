@@ -223,6 +223,11 @@ spec:
       name: cpap-sync
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
+      filter: req.package.name == 'crossplane-provider-agentplane'
+      kind: ImageRepository
+      name: crossplane-provider-agentplane
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'crossplane-provider-buildbuddy'
       kind: ImageRepository
       name: crossplane-provider-buildbuddy
@@ -363,6 +368,11 @@ spec:
       name: study-casino
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
+      filter: req.package.name == 'tabbyapi'
+      kind: ImageRepository
+      name: tabbyapi
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'tana-firebase-resigner'
       kind: ImageRepository
       name: tana-firebase-resigner
@@ -386,6 +396,11 @@ spec:
       filter: req.package.name == 'website'
       kind: ImageRepository
       name: website
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      filter: req.package.name == 'attendant'
+      kind: ImageRepository
+      name: attendant
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'platform-sessions-blueshield'

@@ -220,7 +220,7 @@ spec:
                 value: /egress-proxy-ca/ca-certificates.crt
               - name: NODE_EXTRA_CA_CERTS
                 value: /egress-proxy-ca/ca-certificates.crt
-            image: code.forgejo.org/forgejo/runner:12.13.2
+            image: code.forgejo.org/forgejo/runner:12.13.3
             name: runner
             resources:
               limits:
@@ -265,7 +265,7 @@ spec:
                 valueFrom:
                   fieldRef:
                     fieldPath: metadata.name
-            image: code.forgejo.org/forgejo/runner:12.13.2
+            image: code.forgejo.org/forgejo/runner:12.13.3
             name: register
             resources:
               limits:

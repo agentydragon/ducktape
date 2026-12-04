@@ -7,21 +7,16 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agentplane.identity.auth.delegation import ServiceDelegation
 from agentplane.identity.auth.listener import Listener
-from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI, ClientTLS, Security, ServiceSPIFFEID
+from agentplane.net.peertls.config import (
+    SANDBOX_CONTROLLER_URI,
+    ClientTLS,
+    PolicyServicePeer,
+    Security,
+    ServiceSPIFFEID,
+)
 from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
-
-
-class ServiceDelegator(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    spiffe_id: ServiceSPIFFEID
-    connection_provenance: Literal[False] = False
-
-
-class ServiceDelegation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    actors: tuple[ServiceDelegator, ...] = Field(min_length=1)
-    methods: tuple[str, ...] = Field(min_length=1)
 
 
 class RuntimeProxy(BaseModel):
@@ -44,6 +39,11 @@ class EnvironmentService(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     rpc: Listener
+    resolve_workloads_via_policy_service: bool = Field(
+        default=False,
+        exclude_if=lambda enabled: not enabled,
+        description="Compatibility key kept in staging until all replicas use the mandatory PolicyService reader.",
+    )
     policy_namespace: str = Field(min_length=1)
     service_readers: tuple[ServiceSPIFFEID, ...] = ()
     service_managers: tuple[ServiceSPIFFEID, ...] = ()
@@ -72,6 +72,22 @@ class EnvironmentService(BaseModel):
         return self
 
 
+class IdentityClaimsDisabled(BaseModel):
+    """The Sandbox Controller makes no claim call; it takes no limits."""
+
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["disabled"]
+
+
+class IdentityClaimsEnabled(BaseModel):
+    """Sandboxes claim the Identities they name through PolicyService."""
+
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["enabled"]
+    request_timeout_s: int = Field(gt=0, description="Bounds each claim call and a whole claim sync.")
+    sync_interval_s: int = Field(gt=0, description="Period of the claim sync that repairs drift.")
+
+
 class Settings(BaseModel):
     """Static deployment configuration read from the Controller's required YAML file."""
 
@@ -81,7 +97,21 @@ class Settings(BaseModel):
     runner_gateway_tls: ClientTLS | None = None
     runner_security: Security
     environment_service: EnvironmentService | None = Field(default=None, exclude_if=lambda value: value is None)
+    policy_service: PolicyServicePeer = Field(
+        description="Where the reconciler and EnvironmentService follow Identities through PolicyService."
+    )
 
+    policy_service_workload_writer: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Manage Sandbox registrations through PolicyService using the Sandbox Controller SVID.",
+    )
+
+    identity_claims: IdentityClaimsDisabled | IdentityClaimsEnabled = Field(
+        discriminator="mode",
+        description="Whether Sandboxes claim the Identities they name, so PolicyService refuses to delete them. "
+        "Required; enabled mode registers claims through PolicyService.",
+    )
     namespace: str = Field(
         min_length=1, description="Namespace where the Sandboxes, their templates, Pods and state PVCs live."
     )
@@ -104,4 +134,5 @@ class Settings(BaseModel):
             self.runner_gateway_tls.validate_caller(self.runner_gateway_token_file, SANDBOX_CONTROLLER_URI)
         elif self.runner_gateway_token_file is None:
             raise ValueError("a bearer token file or service SVID is required")
+        self.policy_service.tls.validate_caller(None, SANDBOX_CONTROLLER_URI)
         return self

@@ -32,6 +32,21 @@
       ended: new Promise((resolve) => area.addEventListener("scrollend", () => resolve(), { once: true })),
     }),
 
+    // Opens `trigger`'s popover by click and presses Escape on the trigger in the microtask after the
+    // dropdown mounts: before a focus trap's deferred move into the dropdown, which a later task runs.
+    escapeAsDropdownMounts: (trigger) =>
+      new Promise((resolve) => {
+        const observer = new MutationObserver(() => {
+          const id = trigger.getAttribute("aria-controls");
+          if (!id || !document.getElementById(id)) return;
+          observer.disconnect();
+          trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          resolve();
+        });
+        observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+        trigger.click();
+      }),
+
     // `anchor` resolves with the reader's place as the next scrollend event sees it, sampled inside
     // the event, which is the instant the app adopts it.
     anchorAtScrollend: (area) => ({

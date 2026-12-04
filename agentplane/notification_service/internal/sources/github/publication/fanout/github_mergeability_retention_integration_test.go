@@ -10,7 +10,7 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 )
 
-func TestCleanupGitHubDeliveriesRetainsSnapshotsAndInboxCopies(t *testing.T) {
+func TestCleanupGitHubDeliveriesRetainsSnapshotsAndMailboxCopies(t *testing.T) {
 	g := newGitHubFixture(t)
 	seed := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "seed")
 	for _, observation := range []githubmodel.PullRequestObservation{
@@ -68,16 +68,16 @@ func TestCleanupGitHubDeliveriesRetainsSnapshotsAndInboxCopies(t *testing.T) {
 		t.Errorf("current snapshot after cleanup = %+v, want preserved current conflict at %s", afterCleanup, currentHead)
 	}
 	if got := mergeabilityEntries(t, g); len(got) != len(seedTransitions) {
-		t.Errorf("seed inbox transition copies after cleanup = %d, want all %d retained", len(got), len(seedTransitions))
+		t.Errorf("seed mailbox transition copies after cleanup = %d, want all %d retained", len(got), len(seedTransitions))
 	}
 
 	// The current conflict remains available for an initial notice after every transition row has expired.
 	late := g.followIn(t, "after-retention", g.source(githubmodel.PullRequestSubject{Number: 7}), "after-retention")
 	g.reconcileSubscription(t, late)
-	if got := len(g.read(t, late.InboxID, 0).Entries); got != 2 {
+	if got := len(g.entries(t, late.SessionID)); got != 2 {
 		t.Fatalf("late subscriber received %d total entries after retention, want current conflict and lifecycle snapshots", got)
 	}
-	lifecycle := prStateObservationEntries(t, g.read(t, late.InboxID, 0).Entries)
+	lifecycle := prStateObservationEntries(t, g.entries(t, late.SessionID))
 	if len(lifecycle) != 1 {
 		t.Fatalf("lifecycle snapshots = %d, want one", len(lifecycle))
 	}
@@ -88,7 +88,7 @@ func TestCleanupGitHubDeliveriesRetainsSnapshotsAndInboxCopies(t *testing.T) {
 	if currentLifecycle.HeadSHA != currentHead {
 		t.Fatalf("lifecycle snapshot head = %s, want %s", currentLifecycle.HeadSHA, currentHead)
 	}
-	entries := mergeabilitySnapshotEntries(t, g, late.InboxID)
+	entries := mergeabilitySnapshotEntries(t, g, late.SessionID)
 	if len(entries) != 1 {
 		t.Fatalf("late subscriber snapshot entries after retention = %v, want one", entries)
 	}

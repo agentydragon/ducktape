@@ -19,7 +19,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 )
 
 type pausedRecoveryState struct {
@@ -68,8 +67,7 @@ func (s *pausedRecoveryState) List(ctx context.Context, kind resource.Kind, opts
 
 func ingressTestRuntime(t *testing.T, store state.State, deps runtimeDeps) *Runtime {
 	t.Helper()
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	config.Config.HistoryIngress.Target = "history.test:8081"
 	r, err := newTestRuntime(t, config.Config, store, deps)
 	if err != nil {
@@ -99,7 +97,7 @@ func ingressTestContext(t *testing.T) context.Context {
 
 func TestRuntimeHistoryStartsAfterSessionRecovery(t *testing.T) {
 	store := &pausedRecoveryState{
-		State: state.WrapCore(namespaced.NewState(inmem.Build)), entered: make(chan struct{}), release: make(chan struct{}),
+		State: state.WrapCore(inmem.NewState()), entered: make(chan struct{}), release: make(chan struct{}),
 	}
 	started := make(chan struct{})
 	r := ingressTestRuntime(t, store, runtimeDeps{runIngress: func(ctx context.Context, _ configuration.Endpoint) error {
@@ -147,7 +145,7 @@ func TestRuntimeHistoryStartsAfterSessionRecovery(t *testing.T) {
 func TestRuntimeRecoveryFailureNeverStartsHistoryDelivery(t *testing.T) {
 	recoveryErr := errors.New("injected Session recovery failure")
 	store := &pausedRecoveryState{
-		State: state.WrapCore(namespaced.NewState(inmem.Build)), entered: make(chan struct{}), release: make(chan struct{}), err: recoveryErr,
+		State: state.WrapCore(inmem.NewState()), entered: make(chan struct{}), release: make(chan struct{}), err: recoveryErr,
 	}
 	started := make(chan struct{})
 	stopping := make(chan struct{})
@@ -181,7 +179,7 @@ func TestRuntimeRecoveryFailureNeverStartsHistoryDelivery(t *testing.T) {
 	waitRuntime(t, r, func() bool {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		return r.failed
+		return r.failureErr != nil
 	}, "Runtime to observe failed Session recovery")
 	if err := r.waitForInitialSessions(ctx); !errors.Is(err, recoveryErr) {
 		t.Fatalf("initial Host wait after Runtime failure = %v, want recovery failure", err)
@@ -238,7 +236,7 @@ func TestRuntimeHistoryFailureFencesAdmissionAndCloses(t *testing.T) {
 	waitRuntime(t, r, func() bool {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		return r.failed
+		return r.failureErr != nil
 	}, "fatal History failure")
 	r.mu.Lock()
 	admissionOpen := r.admissionOpen
@@ -317,8 +315,7 @@ func sealedHistoryConfig(t *testing.T) (runtimeTestConfig, heldHistorySeal) {
 	history := &acknowledgingHistory{
 		acks: map[string]*ingresspb.Acknowledgement{}, sealSeen: sealSeen, releaseSeal: releaseSeal,
 	}
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	config.Config.HistoryIngress.Target = startHistoryService(t, history)
 	return config, heldHistorySeal{received: sealSeen, release: sync.OnceFunc(func() { close(releaseSeal) })}
 }
@@ -516,7 +513,7 @@ func TestRuntimeRetainsOwnerWhenHistoryFailsBeforeSealedAcknowledgement(t *testi
 	waitRuntime(t, r, func() bool {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		return r.failed
+		return r.failureErr != nil
 	}, "Runtime to observe History delivery failure")
 	select {
 	case err := <-closed:
@@ -532,7 +529,7 @@ func TestRuntimeRetainsOwnerWhenHistoryFailsBeforeSealedAcknowledgement(t *testi
 func TestRuntimeRetainsOwnerWhenSessionDeliveryCannotPersistSealedAcknowledgement(t *testing.T) {
 	storageErr := errors.New("injected sealed History acknowledgement storage failure")
 	store := &failingSealedAcknowledgementState{
-		State: state.WrapCore(namespaced.NewState(inmem.Build)), err: storageErr, failed: make(chan struct{}),
+		State: state.WrapCore(inmem.NewState()), err: storageErr, failed: make(chan struct{}),
 	}
 	var r *Runtime
 	t.Cleanup(func() {

@@ -12,14 +12,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
-	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
-	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -108,16 +107,39 @@ func githubSubscription(t *testing.T, service running, id string) map[string]any
 	return at(t, result, "subscription").(map[string]any)
 }
 
-func inboxEntries(t *testing.T, service running) []any {
+// mailboxEvent is an event the Session Dispatcher holds for the Session: the first payload appended under its
+// source event key, and every subscription that appended it.
+type mailboxEvent struct {
+	key             string
+	subscriptionIDs []string
+	payload         map[string]any
+}
+
+// mailboxEvents are the events appended so far, in order, as the Dispatcher stores them: an append of a key already
+// stored adds its subscriptions to the entry and stores nothing new.
+func mailboxEvents(t *testing.T, dispatcher *losingDispatcher) []mailboxEvent {
 	t.Helper()
-	limit := int32(128)
-	code, page := agentGRPC(t, identityToken, func(ctx context.Context) (proto.Message, error) {
-		return service.notifications.ReadInbox(ctx, &notificationspb.ReadInboxRequest{SessionId: testSession, Limit: &limit})
-	})
-	if code != codes.OK {
-		t.Fatalf("read recovered inbox = %s %v", code, page)
+	var events []mailboxEvent
+	index := map[string]int{}
+	for _, request := range dispatcher.appended() {
+		event := request.GetEvent()
+		i, seen := index[event.GetSourceEventKey()]
+		if !seen {
+			var payload map[string]any
+			if err := json.Unmarshal(event.GetPayload(), &payload); err != nil {
+				t.Fatalf("payload of %q: %v", event.GetSourceEventKey(), err)
+			}
+			i = len(events)
+			index[event.GetSourceEventKey()] = i
+			events = append(events, mailboxEvent{key: event.GetSourceEventKey(), payload: payload})
+		}
+		for _, id := range event.GetSubscriptionIds() {
+			if !slices.Contains(events[i].subscriptionIDs, id) {
+				events[i].subscriptionIDs = append(events[i].subscriptionIDs, id)
+			}
+		}
 	}
-	return at(t, page, "entries").([]any)
+	return events
 }
 
 func hasGitHubBaseline(subscription map[string]any) bool {
@@ -162,32 +184,27 @@ func queueGitHubAcceptanceCatchup(t *testing.T, service running, subscriptionID 
 	}
 }
 
-func recoveredGitHubFactSet(t *testing.T, entries []any, subscriptionID string) map[string]map[string]any {
+// recoveredGitHubFactSet is the payload of each observation by event name, checked to be of this App's repository and
+// to name the subscription.
+func recoveredGitHubFactSet(t *testing.T, events []mailboxEvent, subscriptionID string) map[string]map[string]any {
 	t.Helper()
-	facts := make(map[string]map[string]any, len(entries))
-	for _, raw := range entries {
-		entry := raw.(map[string]any)
-		identity := at(t, entry, "event", "githubObservation").(map[string]any)
-		name := identity["event"].(string)
-		if _, exists := facts[name]; exists {
-			t.Fatalf("duplicate %s observation in inbox: %v", name, entries)
+	facts := make(map[string]map[string]any, len(events))
+	for _, event := range events {
+		parts := strings.Split(event.key, ":")
+		if len(parts) != 5 || parts[0] != "observation" || parts[1] != "42" || parts[2] != "100" {
+			t.Errorf("source event key = %q, want an observation of App 42, repository 100", event.key)
+			continue
 		}
-		sequence, ok := identity["sequence"].(string)
-		parsedSequence, err := strconv.ParseInt(sequence, 10, 64)
-		if !ok || err != nil || parsedSequence <= 0 || identity["appId"] != "42" || identity["repositoryId"] != "100" {
-			t.Errorf("observation identity = %v", identity)
+		if _, exists := facts[parts[3]]; exists {
+			t.Fatalf("duplicate %s observation in the mailbox: %v", parts[3], events)
 		}
-		matched := false
-		for _, rawID := range entry["subscriptionIds"].([]any) {
-			if rawID == subscriptionID {
-				matched = true
-				break
-			}
+		if sequence, err := strconv.ParseInt(parts[4], 10, 64); err != nil || sequence <= 0 {
+			t.Errorf("observation sequence in %q", event.key)
 		}
-		if !matched {
-			t.Errorf("observation %s did not name subscription %s: %v", name, subscriptionID, entry["subscriptionIds"])
+		if !slices.Contains(event.subscriptionIDs, subscriptionID) {
+			t.Errorf("observation %s did not name subscription %s: %v", event.key, subscriptionID, event.subscriptionIDs)
 		}
-		facts[name] = entry["payload"].(map[string]any)
+		facts[parts[3]] = event.payload
 	}
 	return facts
 }
@@ -199,14 +216,12 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	apiServer := httptest.NewServer(api)
 	t.Cleanup(apiServer.Close)
 
-	dispatcher, history := &losingDispatcher{}, &journal{}
-	historyAddress := grpcserver.ServeRegistered(t, func(server *grpc.Server) { historypb.RegisterHistoryServiceServer(server, history) })
+	dispatcher := &losingDispatcher{}
 	dispatcherAddress := grpcserver.ServeRegistered(t, func(server *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(server, dispatcher) })
 	tune := func(c *config) {
-		c.GitHub = fixture.Settings(apiServer.URL)
+		c.GitHub.Settings = fixture.Settings(apiServer.URL)
 		c.GitHub.WebhookSecret = acceptanceWebhookKey
-		c.HistoryService.Target, c.SessionDispatcher.Target = historyAddress, dispatcherAddress
-		c.NoticeDebounce.QuietSeconds = 0
+		c.SessionDispatcher.Target = dispatcherAddress
 	}
 	service := start(t, tune)
 
@@ -226,13 +241,13 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 		t.Fatalf("subscribe to GitHub pull request = %s %v", code, created)
 	}
 	subscription := at(t, created, "subscription").(map[string]any)
-	subscriptionID, inboxID := subscription["id"].(string), subscription["inboxId"].(string)
+	subscriptionID := subscription["id"].(string)
 
 	// The OPEN snapshot and empty GitHub collections establish a quiet baseline without webhook history.
 	eventually.Eventually(t, "an empty GitHub baseline", func() bool {
 		return hasGitHubBaseline(githubSubscription(t, service, subscriptionID))
 	})
-	if entries := inboxEntries(t, service); len(entries) != 0 {
+	if entries := mailboxEvents(t, dispatcher); len(entries) != 0 {
 		t.Fatalf("baseline entries = %v, want a quiet OPEN state with no facts", entries)
 	}
 	var receipts int
@@ -259,9 +274,9 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 
 	// Startup must discover the recorded catch-up job without a new webhook, database notification or worker wake.
 	service = restart(t, tune)
-	var recovered []any
+	var recovered []mailboxEvent
 	eventually.Eventually(t, "four current GitHub facts read by the restarted source worker", func() bool {
-		recovered = inboxEntries(t, service)
+		recovered = mailboxEvents(t, dispatcher)
 		return len(recovered) == 4
 	})
 	var recoveredReceipts int
@@ -272,10 +287,10 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 		t.Fatalf("recovery used %d webhook receipts, want polling without a webhook", recoveredReceipts)
 	}
 	facts := recoveredGitHubFactSet(t, recovered, subscriptionID)
-	checkRun, checkPresent := facts["GITHUB_EVENT_NAME_CHECK_RUN"]
-	status, statusPresent := facts["GITHUB_EVENT_NAME_STATUS"]
-	review, reviewPresent := facts["GITHUB_EVENT_NAME_PULL_REQUEST_REVIEW"]
-	lifecycle, lifecyclePresent := facts["GITHUB_EVENT_NAME_PULL_REQUEST"]
+	checkRun, checkPresent := facts["check_run"]
+	status, statusPresent := facts["status"]
+	review, reviewPresent := facts["pull_request_review"]
+	lifecycle, lifecyclePresent := facts["pull_request"]
 	if len(facts) != 4 || !checkPresent || !statusPresent || !reviewPresent || !lifecyclePresent {
 		t.Fatalf("recovered fact categories = %v, want check-run, status, review and lifecycle", facts)
 	}
@@ -290,55 +305,6 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	}
 	if lifecycle["state"] != "MERGED" || lifecycle["action"] != "closed" || lifecycle["headSha"] != acceptanceHeadSHA {
 		t.Errorf("recovered lifecycle = %v", lifecycle)
-	}
-
-	// The four persisted facts arrive through the worker's normal notice and History receipt path.
-	eventually.Eventually(t, "a notice submitted to Dispatcher", func() bool { return len(dispatcher.commands()) > 0 })
-	submitted := dispatcher.commands()
-	for _, again := range submitted[1:] {
-		if again != submitted[0] {
-			t.Fatalf("notice retry %+v differs from initial submission %+v", again, submitted[0])
-		}
-	}
-	if got := hint(t, submitted[0].text); got.InboxID != inboxID || got.ThroughAtPreparation != 4 {
-		t.Fatalf("notice hint = %+v, want inbox %s through cursor 4", got, inboxID)
-	}
-	history.add(
-		runnerEntry(1, &eventpb.Event{Observation: &eventpb.Event_CommandAdmitted{CommandAdmitted: &eventpb.CommandAdmitted{
-			Command: &commandpb.Command{CommandId: submitted[0].id, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: submitted[0].text}}},
-		}}}),
-		runnerEntry(2, &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{HarnessUserMessageConfirmed: &eventpb.HarnessUserMessageConfirmed{
-			OriginCommandIds: []string{submitted[0].id},
-		}}}),
-	)
-	var confirmed map[string]any
-	eventually.Eventually(t, "History confirmation of the notice", func() bool {
-		limit := int32(128)
-		code, page := agentGRPC(t, identityToken, func(ctx context.Context) (proto.Message, error) {
-			return service.notifications.ReadInbox(ctx, &notificationspb.ReadInboxRequest{SessionId: testSession, Limit: &limit})
-		})
-		if code != codes.OK {
-			t.Fatalf("read confirmed inbox = %s %v", code, page)
-		}
-		confirmed = page
-		return at(t, page, "notice", "confirmed") == true
-	})
-	if at(t, confirmed, "notice", "admitted") != true || at(t, confirmed, "notice", "commandId") != submitted[0].id {
-		t.Errorf("notice state = %v, want the submitted command admitted and confirmed", at(t, confirmed, "notice"))
-	}
-	if got := inboxEntries(t, service); !reflect.DeepEqual(got, recovered) {
-		t.Fatalf("History reconciliation changed recovered entries: %v", got)
-	}
-	lastCursor := at(t, recovered, 3, "cursor").(string)
-	throughCursor, err := strconv.ParseInt(lastCursor, 10, 64)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, acknowledged := agentGRPC(t, identityToken, func(ctx context.Context) (proto.Message, error) {
-		return service.notifications.AcknowledgeInbox(ctx, &notificationspb.AcknowledgeInboxRequest{SessionId: testSession, ThroughCursor: throughCursor})
-	})
-	if code != codes.OK || at(t, acknowledged, "inbox", "acknowledged") != lastCursor {
-		t.Fatalf("acknowledge through %v = %s %v", lastCursor, code, acknowledged)
 	}
 
 	// Late matching native webhooks traverse signed HTTP ingress after polling recovered the same facts.
@@ -377,8 +343,8 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 		}
 		postSignedGitHubDelivery(t, service, event, payload)
 	}
-	if got := inboxEntries(t, service); !reflect.DeepEqual(got, recovered) {
-		t.Fatalf("late webhooks changed the recovered identities, cursors or payloads: %v", got)
+	if got := mailboxEvents(t, dispatcher); !reflect.DeepEqual(got, recovered) {
+		t.Fatalf("late webhooks changed the recovered identities or payloads: %v", got)
 	}
 	var deliveries int
 	if err := service.db.QueryRowContext(t.Context(), `SELECT count(*) FROM github_delivery WHERE app_id = 42`).Scan(&deliveries); err != nil {
@@ -408,7 +374,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 		}
 		return githubSubscription(t, service, subscriptionID)["lastSuccessAt"] != before
 	})
-	if got := inboxEntries(t, service); !reflect.DeepEqual(got, recovered) {
-		t.Fatalf("unchanged polls changed recovered identities, cursors or payloads: %v", got)
+	if got := mailboxEvents(t, dispatcher); !reflect.DeepEqual(got, recovered) {
+		t.Fatalf("unchanged polls changed recovered identities or payloads: %v", got)
 	}
 }

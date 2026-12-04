@@ -1,0 +1,17 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
+
+package(default_testonly = True)
+
+go_library(
+    name = "codemodepeer_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing/codemodepeer",
+    visibility = ["//visibility:private"],
+)
+
+go_binary(
+    name = "codemodepeer",
+    embed = [":codemodepeer_lib"],
+    pure = "on",
+    visibility = ["//agentplane/sampler/internal/residentruntime/testing:__pkg__"],
+)

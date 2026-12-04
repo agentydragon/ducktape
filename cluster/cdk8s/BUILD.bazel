@@ -7,12 +7,12 @@
 # gazelle:resolve py external_secrets_crds //cluster/cdk8s/providers/external_secrets:externalsecret
 # gazelle:resolve py flux_kustomize //cluster/cdk8s/providers/flux:kustomization
 # gazelle:resolve py source_watcher_crds //cluster/cdk8s/providers/source_watcher:artifactgenerator
-# gazelle:resolve py agentplane_egresscredential_crds //agentplane/crds:egresscredential
-# gazelle:resolve py agentplane_policybinding_crds //agentplane/crds:policybinding
-# gazelle:resolve py agentplane_policyset_crds //agentplane/crds:policyset
-# gazelle:resolve py agentplane_identity_crds //agentplane/crds:identity
-# gazelle:resolve py agentplane_kubernetesroleset_crds //agentplane/crds:kubernetesroleset
-# gazelle:resolve py agentplane_serviceaccountgrant_crds //agentplane/crds:serviceaccountgrant
+# gazelle:resolve py agentplane_m_policybinding_crds //cluster/cdk8s/providers/crossplane:policy_binding
+# gazelle:resolve py agentplane_m_policyset_crds //cluster/cdk8s/providers/crossplane:policy_set
+# gazelle:resolve py agentplane_m_identity_crds //cluster/cdk8s/providers/crossplane:identity
+# gazelle:resolve py agentplane_m_kubernetesroleset_crds //cluster/cdk8s/providers/crossplane:kubernetes_role_set
+# gazelle:resolve py agentplane_m_egresscredential_crds //cluster/cdk8s/providers/crossplane:egress_credential
+# gazelle:resolve py agentplane_m_serviceaccountgrant_crds //cluster/cdk8s/providers/crossplane:service_account_grant
 # gazelle:resolve py agentplane_workloadcredential_crds //agentplane/crds:workloadcredential
 # gazelle:resolve py cilium_crds //cluster/cdk8s/providers/cilium:ciliumnetworkpolicy
 # gazelle:resolve py crossplane_pkg_provider_crds //cluster/cdk8s/providers/crossplane:provider
@@ -68,6 +68,30 @@ py_library(
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
         "//cluster/cdk8s/providers/crossplane:deploymentruntimeconfig",
         "//cluster/cdk8s/providers/crossplane:provider",
+        "@pypi//cdk8s",
+    ],
+)
+
+py_library(
+    name = "crossplane_provider_agentplane",
+    srcs = ["crossplane_provider_agentplane.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        ":config_format",
+        ":crossplane",
+        ":flux",
+        ":manifest_roots",
+        ":service_ref",
+        ":settings_file",
+        "//agentplane/net/peertls:config",
+        "//cluster/cdk8s/agentplane:namespaces",
+        "//cluster/cdk8s/agentplane:policy_controller",
+        "//cluster/cdk8s/agentplane:workload_tls",
+        "//cluster/cdk8s/cert_manager:cluster_ca",
+        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/providers/crossplane:deploymentruntimeconfig",
+        "//cluster/cdk8s/providers/crossplane:provider",
+        "//cluster/providers/agentplane:settings",
         "@pypi//cdk8s",
     ],
 )
@@ -610,6 +634,28 @@ py_library(
         "//cluster/cdk8s/providers/cilium:network_policy",
         "//cluster/cdk8s/providers/flux:kustomization",
         "//util:settings_contract",
+        "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+    ],
+)
+
+py_library(
+    name = "attendant",
+    srcs = ["attendant.py"],
+    deps = [
+        ":flux",
+        ":gateway",
+        ":manifest_roots",
+        ":namespaces",
+        ":node_scheduling",
+        ":piraeus_storage",
+        ":pod_policy",
+        ":secret_ref",
+        ":service_ref",
+        "//cluster/cdk8s/external_secrets:minted_secret",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
+        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
     ],
@@ -1390,6 +1436,7 @@ py_library(
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
         "//cluster/cdk8s/providers/flux:helmrelease",
         "//cluster/cdk8s/providers/flux:kustomization",
+        "//cluster/cdk8s/providers/litellm:release",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
     ],
@@ -1400,6 +1447,7 @@ py_library(
     srcs = ["opentofu.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
+        ":api_resource",
         ":flux",
         ":secret_ref",
         ":tofu_state",
@@ -1641,6 +1689,7 @@ py_library(
         ":airlock",
         ":alloy_otlp_bearer",
         ":artifact_generators",
+        ":attendant",
         ":buildbuddy_executor",
         ":buildbuddy_kvm_worker",
         ":buildbuddy_provider",
@@ -1649,6 +1698,7 @@ py_library(
         ":cpap_sync",
         ":crossplane",
         ":crossplane_forgejo_agentydragon",
+        ":crossplane_provider_agentplane",
         ":descheduler",
         ":dns_automation",
         ":etcd",
@@ -2289,13 +2339,13 @@ py_library(
     visibility = ["//cluster/cdk8s:deployment_consumers"],
     deps = [
         ":namespace_access",
-        "//agentplane/crds:kubernetesroleset",
-        "//agentplane/crds:policyset",
         "//cluster/cdk8s/agentplane:kubernetes_grants",
         "//cluster/cdk8s/plaid_mcp:pgweb",
         "//cluster/cdk8s/plaid_mcp:spend",
         "//cluster/cdk8s/providers/agentplane:kubernetes_role_set",
         "//cluster/cdk8s/providers/agentplane:policy_set",
+        "//cluster/cdk8s/providers/crossplane:kubernetes_role_set",
+        "//cluster/cdk8s/providers/crossplane:policy_set",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
     ],

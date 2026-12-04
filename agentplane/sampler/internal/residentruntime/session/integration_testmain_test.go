@@ -11,15 +11,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	_ "github.com/lib/pq"
 )
 
 var integrationDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	if runtimetesting.RunCodeModePeer() {
-		return
-	}
 	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &integrationDatabase))
 }
 
@@ -45,7 +41,7 @@ func admitProviderCommand(t *testing.T, store *sessionstore.Store, owner session
 	if err != nil || command == nil || command.ID != commandID {
 		t.Fatalf("next provider command=%v err=%v", command, err)
 	}
-	if _, err := store.PrepareSamplingContext(t.Context(), owner, &sessionstore.ExecutionState{}); err != nil {
+	if _, err := store.PrepareSamplingContext(t.Context(), owner); err != nil {
 		t.Fatal(err)
 	}
 }

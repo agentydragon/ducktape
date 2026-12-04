@@ -3,9 +3,14 @@ package settings
 import (
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +19,78 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 )
+
+func TestJournalPagingSettings(t *testing.T) {
+	for _, tc := range []struct {
+		overrides string
+		want      [3]int
+	}{
+		{`{}`, [3]int{16, 16, 256}},
+		{`{"history_export_page_entries":64,"history_export_pages_per_turn":4,"follow_events_page_entries":4096}`, [3]int{64, 4, 4096}},
+	} {
+		s := fixtureSettings()
+		if err := json.Unmarshal([]byte(tc.overrides), &s); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if got := [3]int{s.ExportPageEntries(), s.ExportPagesPerTurn(), s.FollowPageEntries()}; got != tc.want {
+			t.Errorf("%s: paging=%v, want %v", tc.overrides, got, tc.want)
+		}
+	}
+	for _, overrides := range []string{
+		`{"history_export_page_entries":0}`, `{"history_export_page_entries":4097}`,
+		`{"follow_events_page_entries":-1}`, `{"follow_events_page_entries":4097}`,
+		`{"history_export_pages_per_turn":0}`,
+	} {
+		s := fixtureSettings()
+		if err := json.Unmarshal([]byte(overrides), &s); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Validate(); err == nil {
+			t.Errorf("accepted %s", overrides)
+		}
+	}
+}
+
+func TestEventBlockProfileDefaultsAndBounds(t *testing.T) {
+	settings := fixtureSettings()
+	profile := settings.PackingProfile()
+	if profile.TargetBytes != 64<<10 || profile.TargetEntries != 128 || profile.Level != 3 {
+		t.Fatalf("stock event block profile=%+v", profile)
+	}
+	if err := json.Unmarshal([]byte(`{"event_block_profile":{"target_bytes":32768,"level":2}}`), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if p := settings.PackingProfile(); p.TargetBytes != 32768 || p.TargetEntries != 128 || p.Codec != "zstd" || p.Level != 2 {
+		t.Fatalf("partial JSON profile: %+v", p)
+	}
+	settings.EventBlockProfile.TargetBytes = 32 << 10
+	settings.EventBlockProfile.TargetEntries = 96
+	settings.EventBlockProfile.Level = 2
+	profile = settings.PackingProfile()
+	if profile.TargetBytes != 32<<10 || profile.TargetEntries != 96 || profile.Level != 2 {
+		t.Fatalf("configured event block profile=%+v", profile)
+	}
+	for _, tc := range []struct {
+		name string
+		set  func(*Settings)
+	}{
+		{"bytes", func(s *Settings) { s.EventBlockProfile.TargetBytes = (8 << 20) + 1 }},
+		{"entries", func(s *Settings) { s.EventBlockProfile.TargetEntries = 257 }},
+		{"codec", func(s *Settings) { s.EventBlockProfile.Codec = "gzip" }},
+		{"level", func(s *Settings) { s.EventBlockProfile.Level = 5 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			invalid := fixtureSettings()
+			tc.set(&invalid)
+			if err := invalid.Validate(); err == nil {
+				t.Fatalf("accepted invalid event block %s", tc.name)
+			}
+		})
+	}
+}
 
 func TestSettingsPlatformGuidanceAcceptsOldConfigurationAndRejectsEmptyGuide(t *testing.T) {
 	encoded, err := json.Marshal(fixtureSettings())
@@ -200,7 +277,7 @@ func TestSettingsRejectProviderPhaseLeaseOverflow(t *testing.T) {
 func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
 	settings := fixtureSettings()
 	if settings.ProviderProgressLeaseCoalescing() != 30*time.Second ||
-		settings.ProviderRetryInitialBackoff() != time.Second ||
+		settings.ProviderCapacityRetryWindow() != 10*time.Minute || settings.ProviderRetryInitialBackoff() != time.Second ||
 		settings.ProviderRetryMaxBackoff() != 30*time.Second || settings.ProviderAttemptLimit() != 3 {
 		t.Fatal("provider timing defaults changed")
 	}
@@ -208,6 +285,7 @@ func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
 	settings.ProviderRetryInitialBackoffSeconds = new(2)
 	settings.ProviderRetryMaxBackoffSeconds = new(7)
 	settings.ProviderAttemptBudget = new(5)
+	settings.ProviderCapacityRetryWindowSeconds = new(90)
 	encoded, err := json.Marshal(settings)
 	if err != nil {
 		t.Fatal(err)
@@ -217,7 +295,7 @@ func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	if configured.ProviderProgressLeaseCoalescing() != 19*time.Second ||
-		configured.ProviderRetryInitialBackoff() != 2*time.Second ||
+		configured.ProviderCapacityRetryWindow() != 90*time.Second || configured.ProviderRetryInitialBackoff() != 2*time.Second ||
 		configured.ProviderRetryMaxBackoff() != 7*time.Second || configured.ProviderAttemptLimit() != 5 {
 		t.Fatal("configured provider timing did not round-trip")
 	}
@@ -249,6 +327,7 @@ func TestProviderTimingValidationAndOverflow(t *testing.T) {
 		{"provider_retry_initial_backoff_seconds", func(s *Settings) { s.ProviderRetryInitialBackoffSeconds = new(-1) }},
 		{"provider_retry_max_backoff_seconds", func(s *Settings) { s.ProviderRetryMaxBackoffSeconds = new(maxSeconds + 1) }},
 		{"provider_retry_initial_backoff_seconds", func(s *Settings) { s.ProviderRetryInitialBackoffSeconds = new(31) }},
+		{"provider_capacity_retry_window_seconds", func(s *Settings) { s.ProviderCapacityRetryWindowSeconds = new(-1) }},
 		{"provider_attempt_budget", func(s *Settings) { s.ProviderAttemptBudget = new(0) }},
 		{"provider_attempt_budget", func(s *Settings) { s.ProviderAttemptBudget = new(MaxProviderAttemptBudget + 1) }},
 	} {
@@ -520,6 +599,36 @@ func TestSettingsRequireExplicitSupportedModelConfiguration(t *testing.T) {
 				t.Fatalf("accepted model configuration %+v", config)
 			}
 		})
+	}
+}
+
+func TestAutomaticCompactionThresholdBelongsToTheModel(t *testing.T) {
+	s := fixtureSettings()
+	model := s.Models["test-model"]
+	model.Responses.Dialect = responses.DialectLite
+	model.AutoCompactTokens = new(100)
+	s.Models["alias"] = model
+	model.AutoCompactTokens = new(250)
+	s.Models["test-model"] = model
+	wire, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeSettings(strings.NewReader(string(wire)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]int{"test-model": 250, "alias": 100} {
+		if got := decoded.Models[name].AutoCompactTokens; got == nil || *got != want {
+			t.Fatalf("model %s compaction threshold = %v, want %d", name, got, want)
+		}
+	}
+	if !model.Compatible(s.Models["alias"]) {
+		t.Fatal("compaction threshold should not affect provider continuation compatibility")
+	}
+	model.Responses.Dialect = responses.DialectStandard
+	if err := model.Validate(); err == nil {
+		t.Fatal("accepted an automatic threshold for standard Responses")
 	}
 }
 
@@ -1014,5 +1123,38 @@ func TestEnvironmentNamespaceIsRequired(t *testing.T) {
 	settings.EnvironmentNamespace = ""
 	if err := settings.Validate(); err == nil {
 		t.Fatal("missing environment namespace accepted")
+	}
+}
+
+func TestProviderClientsReuseConnectionsAcrossRequests(t *testing.T) {
+	var opened atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			opened.Add(1)
+		}
+	}
+	server.Start()
+	defer server.Close()
+	clients := NewProviderClients(map[string]ConnectionConfig{"provider": {BaseURL: server.URL}})
+	for range 3 {
+		client, err := clients.Client("provider")
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := client.Get(server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.Copy(io.Discard, response.Body); err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+	}
+	if opened.Load() != 1 {
+		t.Fatalf("opened %d connections for three sequential requests, want 1", opened.Load())
+	}
+	if _, err := clients.Client("unconfigured"); err == nil {
+		t.Fatal("returned a client for an unconfigured connection")
 	}
 }

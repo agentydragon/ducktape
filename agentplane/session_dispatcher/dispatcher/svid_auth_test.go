@@ -11,9 +11,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -71,8 +72,15 @@ func (p *svidAdmissionProbe) WatchDispatches(
 
 func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, workloadTestNamespace, "sandbox-a", workloadTestNamespace).Workload
-	svids, err := auth.NewSVIDResolver(workload.Objects, []string{workloadTestNamespace}, &resolver.Identities{PolicyNamespace: workloadTestNamespace})
+	namespaces := []string{workloadTestNamespace}
+	policy, peer := workloadauthtesting.PolicyWithWorkloadReader(t, api, workloadTestNamespace, peertls.SessionsURI, peertls.SessionsURI, namespaces)
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, workloadTestNamespace, "sandbox-a").Workload
+	policyConnection, err := peer.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = policyConnection.Close() })
+	svids, err := policyservice.SVIDResolver(policypb.NewPolicyServiceClient(policyConnection), namespaces)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,8 +166,15 @@ func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
 
 func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, workloadTestNamespace, "sandbox-a", workloadTestNamespace).Workload
-	svids, err := auth.NewSVIDResolver(workload.Objects, []string{workloadTestNamespace}, &resolver.Identities{PolicyNamespace: workloadTestNamespace})
+	namespaces := []string{workloadTestNamespace}
+	policy, peer := workloadauthtesting.PolicyWithWorkloadReader(t, api, workloadTestNamespace, peertls.SessionsURI, peertls.SessionsURI, namespaces)
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, workloadTestNamespace, "sandbox-a").Workload
+	policyConnection, err := peer.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = policyConnection.Close() })
+	svids, err := policyservice.SVIDResolver(policypb.NewPolicyServiceClient(policyConnection), namespaces)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,8 +186,8 @@ func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing
 	listenerConfig := listener.Config{
 		ListenAddress: ":8080",
 		TLS:           &listener.TLS{CertFile: serverCredential.CertFile, KeyFile: serverCredential.KeyFile},
-		Auth: []listener.Authentication{
-			&listener.SPIFFEAuth{CAFile: ca.RootFile},
+		Auth: []*listener.SPIFFEAuth{
+			{CAFile: ca.RootFile},
 		},
 	}
 	serverCredentials, err := listenerConfig.ServerCredentials(peertls.SessionDispatcherURI)

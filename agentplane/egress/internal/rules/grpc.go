@@ -38,7 +38,7 @@ func (s *Service) GetRules(ctx context.Context, _ *egressrulespb.GetRulesRequest
 	if admitted, ok := admission.(auth.IdentityAdmission); ok {
 		identity := admitted.Caller.Identity
 		subject = reader.Identity{Name: identity.Name, UID: types.UID(identity.UID)}
-		response.Caller = &egressrulespb.GetRulesResponse_Identity{Identity: &egressrulespb.IdentitySubject{Name: identity.Name}}
+		response.Caller = &egressrulespb.GetRulesResponse_Identity{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
 	} else {
 		principal, err := auth.Caller(ctx)
 		if err != nil {

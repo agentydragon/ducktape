@@ -10,7 +10,7 @@ import { createRoot } from "react-dom/client";
 import StudyCasino, { CasinoStyles } from "../../study_casino.jsx";
 import { SessionAwardToast } from "../../StudyView.jsx";
 import { ChangelogModal } from "../../ChangelogModal.jsx";
-import { COLORS } from "../../shared.jsx";
+import { COLORS } from "../../shared/theme.js";
 import { casinoSync } from "../../sync.js";
 
 // The visual sweep freezes the wall clock via an init script before this

@@ -1,0 +1,396 @@
+package rpc
+
+import (
+	"context"
+	"slices"
+	"unicode/utf8"
+
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"k8s.io/apimachinery/pkg/util/validation"
+)
+
+var errPolicyDatabaseRequired = status.Error(codes.Unimplemented, "PostgreSQL policy store is required")
+
+func checkedPolicyName(name string) error {
+	if len(validation.IsDNS1123Subdomain(name)) != 0 {
+		return status.Error(codes.InvalidArgument, "policy name must be a DNS subdomain")
+	}
+	return nil
+}
+
+func policyCreateKey(ctx context.Context, key string) (identitystore.PolicyCreateKey, error) {
+	if utf8.RuneCountInString(key) > maxIdempotencyKeyLength {
+		return identitystore.PolicyCreateKey{}, status.Errorf(codes.InvalidArgument, "idempotency key must be 1 to %d characters", maxIdempotencyKeyLength)
+	}
+	admitted, err := auth.Admitted(ctx)
+	if err != nil {
+		return identitystore.PolicyCreateKey{}, err
+	}
+	caller, ok := admitted.(auth.ServiceAdmission)
+	if !ok {
+		return identitystore.PolicyCreateKey{}, status.Error(codes.Unauthenticated, "service caller required")
+	}
+	return identitystore.PolicyCreateKey{Caller: caller.Caller.SPIFFEID, Key: key}, nil
+}
+
+func (s *Service) readPolicy(ctx context.Context, kind identitystore.PolicyKind, name, key string) (identitystore.PolicyRecord, error) {
+	if err := s.requireReader(ctx); err != nil {
+		return identitystore.PolicyRecord{}, err
+	}
+	if err := checkedPolicyName(name); err != nil {
+		return identitystore.PolicyRecord{}, err
+	}
+	if s.policies == nil {
+		return identitystore.PolicyRecord{}, errPolicyDatabaseRequired
+	}
+	if key == "" {
+		return s.policies.Policy(ctx, kind, name)
+	}
+	created, err := policyCreateKey(ctx, key)
+	if err != nil {
+		return identitystore.PolicyRecord{}, err
+	}
+	return s.policies.PolicyCreatedBy(ctx, kind, name, created)
+}
+
+func (s *Service) GetPolicySet(ctx context.Context, request *policypb.GetPolicySetRequest) (*policypb.GetPolicySetResponse, error) {
+	record, err := s.readPolicy(ctx, identitystore.Set, request.GetName(), request.GetCreateIdempotencyKey())
+	if err != nil {
+		return nil, policyError(ctx, err)
+	}
+	message, err := setRecordMessage(record)
+	return &policypb.GetPolicySetResponse{PolicySet: message}, policyError(ctx, err)
+}
+
+func (s *Service) GetPolicyBinding(ctx context.Context, request *policypb.GetPolicyBindingRequest) (*policypb.GetPolicyBindingResponse, error) {
+	record, err := s.readPolicy(ctx, identitystore.Binding, request.GetName(), request.GetCreateIdempotencyKey())
+	if err != nil {
+		return nil, policyError(ctx, err)
+	}
+	message, err := bindingRecordMessage(record)
+	return &policypb.GetPolicyBindingResponse{Binding: message}, policyError(ctx, err)
+}
+
+func setRecordMessage(record identitystore.PolicyRecord) (*policypb.PolicySet, error) {
+	var set policyapi.PolicySet
+	if err := record.Decode(&set); err != nil {
+		return nil, err
+	}
+	return policySetMessage(&set)
+}
+
+func bindingRecordMessage(record identitystore.PolicyRecord) (*policypb.PolicyBinding, error) {
+	var binding policyapi.PolicyBinding
+	if err := record.Decode(&binding); err != nil {
+		return nil, err
+	}
+	return bindingMessage(&binding)
+}
+
+func (s *Service) CreatePolicySet(ctx context.Context, request *policypb.CreatePolicySetRequest) (*policypb.CreatePolicySetResponse, error) {
+	object, err := s.policySetSpec(request.GetName(), request.GetSpec())
+	if err != nil {
+		return nil, err
+	}
+	record, err := createPolicy(ctx, s, identitystore.Set, object, request.GetSpec(), request.GetIdempotencyKey())
+	if err != nil {
+		return nil, err
+	}
+	message, err := setRecordMessage(record)
+	return &policypb.CreatePolicySetResponse{PolicySet: message}, policyError(ctx, err)
+}
+
+func (s *Service) CreatePolicyBinding(ctx context.Context, request *policypb.CreatePolicyBindingRequest) (*policypb.CreatePolicyBindingResponse, error) {
+	object, err := s.policyBindingSpec(request.GetName(), request.GetSpec())
+	if err != nil {
+		return nil, err
+	}
+	record, err := createPolicy(ctx, s, identitystore.Binding, object, request.GetSpec(), request.GetIdempotencyKey())
+	if err != nil {
+		return nil, err
+	}
+	message, err := bindingRecordMessage(record)
+	return &policypb.CreatePolicyBindingResponse{Binding: message}, policyError(ctx, err)
+}
+
+func createPolicy[O policyObject](ctx context.Context, s *Service, kind identitystore.PolicyKind, desired O, spec proto.Message, key string) (record identitystore.PolicyRecord, err error) {
+	if s.policies == nil {
+		return record, errPolicyDatabaseRequired
+	}
+	keyed, err := keyedRequest(key, spec)
+	if err != nil {
+		return record, err
+	}
+	var createKey identitystore.PolicyCreateKey
+	if keyed != nil {
+		createKey, err = policyCreateKey(ctx, key)
+		if err != nil {
+			return record, err
+		}
+	}
+	err = s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+		if keyed != nil {
+			past, found, err := tx.CreatedByKey(kind, desired.GetName(), createKey, keyed.Digest)
+			if found || err != nil {
+				record = past
+				return err
+			}
+		}
+		record, err = recordObject(desired, kind)
+		if err != nil {
+			return err
+		}
+		if err := resolvePolicySubject(tx, &record, desired); err != nil {
+			return err
+		}
+		if err := tx.Insert(&record); err != nil {
+			return err
+		}
+		if keyed != nil {
+			return tx.RecordCreateKey(record, createKey, keyed.Digest)
+		}
+		return nil
+	})
+	return record, policyError(ctx, err)
+}
+
+func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdatePolicySetRequest) (*policypb.UpdatePolicySetResponse, error) {
+	desired, err := s.policySetSpec(request.GetName(), request.GetSpec())
+	if err != nil {
+		return nil, err
+	}
+	record, err := updatePolicy(ctx, s, identitystore.Set, request.GetRecordUid(), desired, func(current *policyapi.PolicySet) (bool, error) {
+		actual := &resourcepb.PolicySetSpec{}
+		if err := convert(current.Spec, actual); err != nil {
+			return false, err
+		}
+		current.Spec = desired.Spec
+		return !proto.Equal(actual, request.GetSpec()), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	message, err := setRecordMessage(record)
+	return &policypb.UpdatePolicySetResponse{PolicySet: message}, policyError(ctx, err)
+}
+
+func (s *Service) UpdatePolicyBinding(ctx context.Context, request *policypb.UpdatePolicyBindingRequest) (*policypb.UpdatePolicyBindingResponse, error) {
+	desired, err := s.policyBindingSpec(request.GetName(), request.GetSpec())
+	if err != nil {
+		return nil, err
+	}
+	record, err := updatePolicy(ctx, s, identitystore.Binding, request.GetRecordUid(), desired, func(current *policyapi.PolicyBinding) (bool, error) {
+		actual := &resourcepb.PolicyBindingSpec{}
+		if err := convert(current.Spec, actual); err != nil {
+			return false, err
+		}
+		if (len(current.OwnerReferences) != 0 || len(current.IdentityOwners()) != 0) && !proto.Equal(actual.GetSubject(), request.GetSpec().GetSubject()) {
+			return false, status.Error(codes.FailedPrecondition, "an owned grant cannot change its subject")
+		}
+		current.Spec = desired.Spec
+		return !proto.Equal(actual, request.GetSpec()), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	message, err := bindingRecordMessage(record)
+	return &policypb.UpdatePolicyBindingResponse{Binding: message}, policyError(ctx, err)
+}
+
+func updatePolicy[T any, O interface {
+	*T
+	policyObject
+}](ctx context.Context, s *Service, kind identitystore.PolicyKind, recordUID string, desired O, apply func(O) (bool, error)) (record identitystore.PolicyRecord, err error) {
+	if s.policies == nil {
+		return record, errPolicyDatabaseRequired
+	}
+	expected, err := parseRecordUID(recordUID)
+	if err != nil {
+		return record, err
+	}
+	err = s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+		current := O(new(T))
+		record, err = tx.Policy(kind, desired.GetName())
+		if err != nil {
+			return err
+		}
+		if record.UID != expected {
+			return identitystore.ErrPolicyChanged
+		}
+		if err := record.Decode(current); err != nil {
+			return err
+		}
+		changed, err := apply(current)
+		if err != nil || !changed {
+			return err
+		}
+		current.SetGeneration(current.GetGeneration() + 1)
+		edited, err := recordObject(current, kind)
+		if err != nil {
+			return err
+		}
+		record.Object = edited.Object
+		if err := resolvePolicySubject(tx, &record, current); err != nil {
+			return err
+		}
+		return tx.Update(&record)
+	})
+	return record, policyError(ctx, err)
+}
+
+func resolvePolicySubject(tx *identitystore.PolicyTx, record *identitystore.PolicyRecord, object any) error {
+	binding, ok := object.(*policyapi.PolicyBinding)
+	if !ok || binding.Spec.Subject.Identity == nil {
+		record.IdentityUID = uuid.NullUUID{}
+		return nil
+	}
+	uid, err := tx.Identity(binding.Spec.Subject.Identity.Name, uuid.Nil)
+	if err != nil {
+		return err
+	}
+	record.IdentityUID = uuid.NullUUID{UUID: uid, Valid: true}
+	return nil
+}
+
+func (s *Service) DeletePolicySet(ctx context.Context, request *policypb.DeletePolicySetRequest) (*policypb.DeletePolicySetResponse, error) {
+	if err := s.deletePolicy(ctx, identitystore.Set, request.GetName(), request.GetRecordUid()); err != nil {
+		return nil, err
+	}
+	return &policypb.DeletePolicySetResponse{}, nil
+}
+
+func (s *Service) DeletePolicyBinding(ctx context.Context, request *policypb.DeletePolicyBindingRequest) (*policypb.DeletePolicyBindingResponse, error) {
+	if err := s.deletePolicy(ctx, identitystore.Binding, request.GetName(), request.GetRecordUid()); err != nil {
+		return nil, err
+	}
+	return &policypb.DeletePolicyBindingResponse{}, nil
+}
+
+func parseRecordUID(raw string) (uuid.UUID, error) {
+	uid, err := uuid.Parse(raw)
+	if err != nil || uid == uuid.Nil {
+		return uuid.Nil, status.Error(codes.InvalidArgument, "record_uid must be a nonzero UUID")
+	}
+	return uid, nil
+}
+
+func (s *Service) deletePolicy(ctx context.Context, kind identitystore.PolicyKind, name, recordUID string) error {
+	if s.policies == nil {
+		return errPolicyDatabaseRequired
+	}
+	if err := checkedPolicyName(name); err != nil {
+		return err
+	}
+	expected, err := parseRecordUID(recordUID)
+	if err != nil {
+		return err
+	}
+	err = s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+		record, err := tx.Policy(kind, name)
+		if err != nil {
+			return err
+		}
+		if record.UID != expected {
+			return identitystore.ErrPolicyChanged
+		}
+		return tx.Delete(record)
+	})
+	return policyError(ctx, err)
+}
+
+func (s *Service) policySetSpec(name string, wire *resourcepb.PolicySetSpec) (*policyapi.PolicySet, error) {
+	if err := checkedPolicyName(name); err != nil {
+		return nil, err
+	}
+	var spec policyapi.PolicySetSpec
+	if err := decodeSpec(wire, &spec); err != nil {
+		return nil, err
+	}
+	if err := validateRules(spec.Rules); err != nil {
+		return nil, err
+	}
+	return &policyapi.PolicySet{ObjectMeta: newPolicyMeta(s.namespace, name), Spec: spec}, nil
+}
+
+func (s *Service) policyBindingSpec(name string, wire *resourcepb.PolicyBindingSpec) (*policyapi.PolicyBinding, error) {
+	if err := checkedPolicyName(name); err != nil {
+		return nil, err
+	}
+	var spec policyapi.PolicyBindingSpec
+	if err := decodeSpec(wire, &spec); err != nil {
+		return nil, err
+	}
+	if err := validateBindingSpec(spec); err != nil {
+		return nil, err
+	}
+	return &policyapi.PolicyBinding{ObjectMeta: newPolicyMeta(s.namespace, name), Spec: spec}, nil
+}
+
+func validateBindingSpec(spec policyapi.PolicyBindingSpec) error {
+	if err := validateSubject(spec.Subject); err != nil {
+		return err
+	}
+	if len(spec.PolicySets) == 0 || slices.Contains(spec.PolicySets, "") {
+		return status.Error(codes.InvalidArgument, "at least one nonempty PolicySet name is required")
+	}
+	return nil
+}
+
+func validateSubject(subject policyapi.Subject) error {
+	if subject.Identity == nil && subject.Namespace != "" && subject.Name != "" {
+		return nil
+	}
+	if subject.Identity != nil && subject.Identity.Name != "" && subject.Namespace == "" && subject.Name == "" {
+		return nil
+	}
+	return status.Error(codes.InvalidArgument, "subject must name one Identity or one ServiceAccount")
+}
+
+func validateRules(rules []policyapi.Rule) error {
+	if len(rules) < 1 || len(rules) > 256 {
+		return status.Error(codes.InvalidArgument, "a PolicySet needs 1 to 256 rules")
+	}
+	for _, rule := range rules {
+		valid := false
+		switch rule.Type {
+		case "kubernetes_role_binding":
+			valid = rule.Role != nil && rule.Role.Name != "" && (rule.Role.Kind == "Role" || rule.Role.Kind == "ClusterRole") && len(rule.Namespaces) != 0 && !slices.Contains(rule.Namespaces, "")
+		case "kubernetes_cluster_role_binding":
+			valid = rule.ClusterRole != ""
+		case "egress":
+			valid = len(rule.Hosts) > 0 && len(rule.Hosts) <= 256 && !slices.Contains(rule.Hosts, "") &&
+				(!slices.Contains(rule.Hosts, "*") || (!rule.ClusterInternal && rule.CredentialRef == nil))
+		case "action_auto_approve":
+			valid = rule.Policy != nil && rule.Policy.Type != "" && len(rule.Policy.Actions) != 0
+		case "session_inbox_access":
+			valid = slices.Equal(rule.Operations, []string{"send_message"}) && rule.Targets != nil &&
+				(rule.Targets.AllSandboxes || len(rule.Targets.Sandboxes) != 0 || len(rule.Targets.InboxTags) != 0)
+		case "environment":
+			valid = len(rule.Operations) > 0 && len(rule.Environments) > 0 && len(rule.Environments) <= 256
+			for _, operation := range rule.Operations {
+				valid = valid && (operation == "resume" || operation == "bind_session")
+			}
+			for _, target := range rule.Environments {
+				valid = valid && (target.Sandbox != nil || target.BoundIdentity != nil)
+				if bound := target.BoundIdentity; bound != nil {
+					valid = valid && ((bound.Name != "") != bound.Self)
+				}
+				if target.Sandbox != nil {
+					valid = valid && target.Sandbox.Name != "" && (!slices.Contains(rule.Operations, "bind_session") || target.BoundIdentity != nil)
+				}
+			}
+		}
+		if !valid {
+			return status.Errorf(codes.InvalidArgument, "invalid %q policy rule", rule.Type)
+		}
+	}
+	return nil
+}

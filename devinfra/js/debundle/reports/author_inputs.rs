@@ -11,12 +11,13 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use graph_provenance::{CurrentRoots, GraphProvenance};
-use spec::{DependencyGraphOptions, SourceUnitSelector};
+use spec::DependencyGraphOptions;
+use spec::input_contracts::SourceUnitSelector;
 
-use crate::analysis_inputs::{
+use analysis_vocabulary::inputs::{
     NativeOperationInputEvidence, NativeOperationSelectorProvenance, ValueInputEvidence,
 };
-use crate::reports::schema::{
+use analysis_vocabulary::report_schema::{
     InferenceUseReport, NativeMutationWitness, SynchronousExecutionReport,
 };
 
@@ -60,21 +61,19 @@ impl<'a> AuthorInputLocations<'a> {
         let provenance =
             provenance.context("author inputs require explicit graph parser-input provenance")?;
         let mut parser_input_files = BTreeMap::new();
-        for chunk in with_inputs {
-            // Analysis rejects an input whose chunk has no recorded source.
-            let Some(source) = provenance
-                .chunk_sources
-                .iter()
-                .find(|source| source.chunk_id == *chunk)
-            else {
+        for source in &provenance.chunk_sources {
+            if !with_inputs.remove(&source.chunk_id) {
                 continue;
-            };
+            }
             let path = provenance.resolve(
                 &source.input_file.root,
                 &source.input_file.path,
                 &CurrentRoots::default(),
             )?;
-            parser_input_files.insert(chunk.clone(), path.to_string_lossy().into_owned());
+            parser_input_files.insert(source.chunk_id.clone(), path.to_string_lossy().into_owned());
+            if with_inputs.is_empty() {
+                break;
+            }
         }
         Ok(Self {
             spec_path: Some(provenance.author_spec_path()?),
@@ -104,7 +103,7 @@ impl<'a> AuthorInputLocations<'a> {
             .unwrap_or_else(|| panic!("author input chunk {chunk:?} has no analysis options"))
     }
 
-    pub fn render_value_input(&self, evidence: &mut ValueInputEvidence) {
+    pub(crate) fn render_value_input(&self, evidence: &mut ValueInputEvidence) {
         let chunk = &evidence.reference.defining_chunk;
         evidence.note = self.chunk_options(chunk).value_inputs[evidence.reference.input_index]
             .note
@@ -113,7 +112,10 @@ impl<'a> AuthorInputLocations<'a> {
         evidence.spec_location = self.spec_location(&evidence.spec_location);
     }
 
-    pub fn render_native_operation_input(&self, evidence: &mut NativeOperationInputEvidence) {
+    pub(crate) fn render_native_operation_input(
+        &self,
+        evidence: &mut NativeOperationInputEvidence,
+    ) {
         let chunk = &evidence.reference.defining_chunk;
         let options = self.chunk_options(chunk);
         // The reference indexes operation inputs, then call-identity inputs.
@@ -137,7 +139,7 @@ impl<'a> AuthorInputLocations<'a> {
         evidence.spec_location = self.spec_location(&evidence.spec_location);
     }
 
-    pub fn render_inference_use(&self, inference_use: &mut InferenceUseReport) {
+    pub(crate) fn render_inference_use(&self, inference_use: &mut InferenceUseReport) {
         inference_use.argument_input_spec_locations = inference_use
             .argument_input_refs
             .iter()
@@ -150,9 +152,9 @@ impl<'a> AuthorInputLocations<'a> {
             .collect();
     }
 
-    pub fn render_imported_primitive_array_spread_input_use(
+    pub(crate) fn render_imported_primitive_array_spread_input_use(
         &self,
-        input_use: &mut crate::analysis_inputs::ImportedPrimitiveArraySpreadInputUse,
+        input_use: &mut analysis_vocabulary::inputs::ImportedPrimitiveArraySpreadInputUse,
     ) {
         let reference = &input_use.evidence.reference;
         let contract = &self

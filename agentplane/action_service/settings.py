@@ -19,10 +19,12 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     SANDBOX_CONTROLLER_URI,
     ClientTLS,
+    PolicyServicePeer,
     ServiceSPIFFEID,
 )
 
 DEFAULT_DIRECT_WAIT_SECONDS = 30.0
+DEFAULT_ARGUMENT_PATTERN_BUDGET_SECONDS = 1.0
 
 
 class ServicePeer(BaseModel):
@@ -89,17 +91,30 @@ class Settings(BaseModel):
     )
     policy_namespace: str = Field(
         description="Kubernetes namespace whose PolicySets and PolicyBindings this service watches; "
-        "it writes `ActionsReady` conditions only on those bindings."
+        "it keeps a local policy index and derives its diagnostics from the rules used for admission."
+    )
+    policy_service: PolicyServicePeer = Field(
+        description="PolicyService, the one source of every Identity this service reads outside orchestration_v1."
     )
     caller_service_account_namespaces: Set[str] = Field(
-        description="Kubernetes namespaces whose live WorkloadCredentials the SVID resolver reads; "
-        "it does not grant Action approval."
+        default_factory=frozenset,
+        exclude_if=lambda value: not value,
+        description="Kubernetes namespaces whose workload SVIDs may be resolved through PolicyService; "
+        "leave empty when this service accepts only service SVIDs and delegated service calls. "
+        "It does not grant Action approval.",
     )
     direct_wait_seconds: float = Field(
         default=DEFAULT_DIRECT_WAIT_SECONDS,
         ge=0,
         allow_inf_nan=False,
         description="Maximum duration for orchestration_v1 Session operations.",
+    )
+    argument_pattern_budget_seconds: float = Field(
+        default=DEFAULT_ARGUMENT_PATTERN_BUDGET_SECONDS,
+        gt=0,
+        allow_inf_nan=False,
+        description="Bound on the regular-expression matches of one Action argument-schema validation; "
+        "waiting behind other validations of the same schema is not counted.",
     )
     operator_oidc: OperatorOidcSettings | None = None
     action_groups: dict[Key, ActionGroup] = Field(
@@ -136,6 +151,7 @@ class Settings(BaseModel):
             raise ValueError(f"session_delegation_service must be {CENTRAL_SAMPLER_URI}")
         if not any(auth.mode == "spiffe" for auth in self.rpc.auth):
             raise ValueError("rpc must configure TLS and spiffe client trust")
+        self.policy_service.tls.validate_caller(None, ACTIONS_URI)
         return self
 
     @model_validator(mode="after")

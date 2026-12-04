@@ -26,10 +26,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
-	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wirefixture"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
-	"google.golang.org/protobuf/proto"
 )
 
 func TestAnthropicStreamPersistsNativeHistoryObservationsWithSourceLinks(t *testing.T) {
@@ -38,7 +37,7 @@ func TestAnthropicStreamPersistsNativeHistoryObservationsWithSourceLinks(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	stream := wirefixture.SSEEventStream(
+	stream := wiretest.SSEEventStream(
 		`{"type":"message_start","message":{"id":"msg_history","role":"assistant","content":[],"usage":{"input_tokens":1}}}`,
 		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
 		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
@@ -54,30 +53,18 @@ func TestAnthropicStreamPersistsNativeHistoryObservationsWithSourceLinks(t *test
 		t.Fatal("Anthropic response was not reconstructed")
 	}
 
-	rows, err := store.DB().QueryContext(t.Context(), `SELECT entry FROM sampler_event WHERE session_id=$1 ORDER BY sequence`, session.ID)
+	journal, err := store.Events(t.Context(), session.ID, 0, 4096)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
 	entries := map[uint64]*eventlogpb.EventEntry{}
 	var observed []*eventpb.Event
-	for rows.Next() {
-		var wire []byte
-		if err := rows.Scan(&wire); err != nil {
-			t.Fatal(err)
-		}
-		entry := &eventlogpb.EventEntry{}
-		if err := proto.Unmarshal(wire, entry); err != nil {
-			t.Fatal(err)
-		}
+	for _, entry := range journal {
 		entries[entry.GetOrigin().GetSequence()] = entry
 		event := entry.GetEvent()
 		if event.GetItemStarted() != nil || event.GetTextDelta() != nil || event.GetToolArgumentsDelta() != nil || event.GetToolArguments() != nil || event.GetItemCompleted() != nil {
 			observed = append(observed, event)
 		}
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
 	}
 
 	want := []struct {
@@ -160,8 +147,8 @@ func TestAnthropicRequestLoggingFailurePreventsDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	codeHost, _ := newFakeCodeModeManager(t)
-	runtime := &Driver{store: store, settings: settings, codeHost: codeHost, slot: testSlot{}}
-	_, dispatchErr := runtime.advance(t.Context(), owner, nil, server.Client(), session)
+	runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), codeHost: codeHost, slot: testSlot{}}
+	_, dispatchErr := runtime.advance(t.Context(), owner, nil, session)
 	var constraint *pq.Error
 	if !errors.As(dispatchErr, &constraint) || constraint.Code != "23514" || constraint.Constraint != "reject_test_intent" {
 		t.Fatalf("expected the injected intent-journal constraint failure, got %v", dispatchErr)
@@ -188,14 +175,14 @@ func TestAnthropicEvidenceFailureAfterPrefixLeavesIntentUnresolved(t *testing.T)
 	var release sync.Once
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, wirefixture.SSEEventStream(`{"type":"message_start","message":{"id":"msg_evidence_failure","role":"assistant","content":[],"usage":{"input_tokens":1}}}`))
+		_, _ = io.WriteString(w, wiretest.SSEEventStream(`{"type":"message_start","message":{"id":"msg_evidence_failure","role":"assistant","content":[],"usage":{"input_tokens":1}}}`))
 		w.(http.Flusher).Flush()
 		select {
 		case <-resume:
 		case <-r.Context().Done():
 			return
 		}
-		_, _ = io.WriteString(w, wirefixture.SSEEventStream(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"uncommitted"}}`))
+		_, _ = io.WriteString(w, wiretest.SSEEventStream(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"uncommitted"}}`))
 		w.(http.Flusher).Flush()
 	}))
 	defer server.Close()
@@ -213,27 +200,15 @@ func TestAnthropicEvidenceFailureAfterPrefixLeavesIntentUnresolved(t *testing.T)
 	deadline := time.Now().Add(5 * time.Second)
 	observed := false
 	for !observed && time.Now().Before(deadline) {
-		rows, err := store.DB().QueryContext(t.Context(), `SELECT entry FROM sampler_event WHERE session_id=$1 ORDER BY sequence`, session.ID)
+		journal, err := store.Events(t.Context(), session.ID, 0, 4096)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for rows.Next() {
-			var wire []byte
-			if err := rows.Scan(&wire); err != nil {
-				t.Fatal(err)
-			}
-			entry := &eventlogpb.EventEntry{}
-			if err := proto.Unmarshal(wire, entry); err != nil {
-				t.Fatal(err)
-			}
+		for _, entry := range journal {
 			if entry.GetEvent().GetBoundaryRecord().GetBoundary() == "provider_anthropic" {
 				observed = true
 			}
 		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
-		rows.Close()
 		if !observed {
 			time.Sleep(10 * time.Millisecond)
 		}
@@ -241,11 +216,11 @@ func TestAnthropicEvidenceFailureAfterPrefixLeavesIntentUnresolved(t *testing.T)
 	if !observed {
 		t.Fatal("native prefix was not committed")
 	}
-	var cursor uint64
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT MAX(sequence) FROM sampler_event WHERE session_id=$1`, session.ID).Scan(&cursor); err != nil {
+	current, err := store.GetSession(t.Context(), session.ID, "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), fmt.Sprintf(`ALTER TABLE sampler_event ADD CONSTRAINT reject_test_event CHECK (sequence <= %d)`, cursor)); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), fmt.Sprintf(`ALTER TABLE sampler_event ADD CONSTRAINT reject_test_event CHECK (sequence <= %d)`, current.Cursor)); err != nil {
 		t.Fatal(err)
 	}
 	release.Do(func() { close(resume) })
@@ -280,7 +255,7 @@ func TestAnthropicInvalidBlockStartIsPersistedWithoutHistoryObservation(t *testi
 		t.Fatal(err)
 	}
 	invalidStart := `{"type":"content_block_start","index":0,"content_block":{"type":"text"}}`
-	stream := wirefixture.SSEEventStream(
+	stream := wiretest.SSEEventStream(
 		`{"type":"message_start","message":{"id":"msg_invalid","role":"assistant","content":[],"usage":{"input_tokens":1}}}`,
 		invalidStart,
 	)
@@ -290,21 +265,12 @@ func TestAnthropicInvalidBlockStartIsPersistedWithoutHistoryObservation(t *testi
 		t.Fatalf("invalid block start outcome=%+v err=%v; want known rejection", response, err)
 	}
 
-	rows, err := store.DB().QueryContext(t.Context(), `SELECT entry FROM sampler_event WHERE session_id=$1 ORDER BY sequence`, session.ID)
+	journal, err := store.Events(t.Context(), session.ID, 0, 4096)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
 	rawPersisted, observed := false, false
-	for rows.Next() {
-		var wire []byte
-		if err := rows.Scan(&wire); err != nil {
-			t.Fatal(err)
-		}
-		entry := &eventlogpb.EventEntry{}
-		if err := proto.Unmarshal(wire, entry); err != nil {
-			t.Fatal(err)
-		}
+	for _, entry := range journal {
 		event := entry.GetEvent()
 		if boundary := event.GetBoundaryRecord(); boundary != nil {
 			var payload struct {
@@ -316,9 +282,6 @@ func TestAnthropicInvalidBlockStartIsPersistedWithoutHistoryObservation(t *testi
 			rawPersisted = rawPersisted || payload.WireEvent == invalidStart
 		}
 		observed = observed || event.GetItemStarted() != nil || event.GetTextDelta() != nil || event.GetItemCompleted() != nil
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
 	}
 	if !rawPersisted || observed {
 		t.Fatalf("invalid native event should remain raw evidence only: rawPersisted=%v observed=%v", rawPersisted, observed)

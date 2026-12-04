@@ -9,7 +9,6 @@
 # Each *_crds module below is generated at build time by cdk8s_import, not a pip
 # package -- gazelle can't resolve it from the requirements manifest.
 
-load("@aspect_bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
 load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
@@ -23,14 +22,6 @@ filegroup(
         "//cluster/cdk8s:__pkg__",
         "//cluster/validation:__pkg__",
     ],
-)
-
-copy_to_directory(
-    name = "crds_tree",
-    srcs = glob(["manifests/crd-*.yaml"]),
-    out = "crds_tree",
-    root_paths = [package_name() + "/manifests"],
-    visibility = ["//agentplane/testing/kubeapiserver:__pkg__"],
 )
 
 filegroup(
@@ -53,14 +44,17 @@ py_library(
     ],
 )
 
-py_binary(
-    name = "generate_bin",
-    data = [
-        "//agentplane/egress/api/v1alpha1:generated_crds",
+filegroup(
+    name = "controller_gen_outputs",
+    srcs = [
         "//agentplane/identity/credentials/api/v1alpha1:generated_crds",
-        "//agentplane/policy/api/v1alpha1:generated_crds",
         "//agentplane/sandboxes/api:generated_crds",
     ],
+)
+
+py_binary(
+    name = "generate_bin",
+    data = [":controller_gen_outputs"],
     main_module = "agentplane.crds.generate",
     deps = [":generate"],
 )
@@ -69,20 +63,14 @@ py_test(
     name = "test_generate",
     srcs = ["test_generate.py"],
     data = [
+        ":controller_gen_outputs",
         ":crds",
-        "//agentplane/egress/api/v1alpha1:generated_crds",
-        "//agentplane/identity/credentials/api/v1alpha1:generated_crds",
-        "//agentplane/policy/api/v1alpha1:generated_crds",
-        "//agentplane/sandboxes/api:generated_crds",
     ],
     deps = [
         ":generate",
         "//:conftest",
         "//devinfra/testing:undeclared_outputs",
-        "@pypi//jsonschema",
         "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
-        "@pypi//referencing",
         "@rules_python//python/runfiles",
     ],
 )
@@ -90,18 +78,6 @@ py_test(
 py_test(
     name = "test_sandbox_admission",
     srcs = ["test_sandbox_admission.py"],
-    data = [":crds"],
-    deps = [
-        "//:conftest",
-        "//agentplane/testing:crd_admission",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
-    name = "test_policyset_admission",
-    srcs = ["test_policyset_admission.py"],
-    data = [":crds"],
     deps = [
         "//:conftest",
         "//agentplane/testing:crd_admission",
@@ -127,54 +103,6 @@ cdk8s_import(
 )
 
 cdk8s_import(
-    name = "egresscredential",
-    crd = "manifests/crd-egresscredentials.yaml",
-    module_name = "agentplane_egresscredential_crds",
-    module_path = "works/allegedly/agentplane",
-    visibility = ["//visibility:public"],
-)
-
-cdk8s_import(
-    name = "policyset",
-    crd = "manifests/crd-policysets.yaml",
-    module_name = "agentplane_policyset_crds",
-    module_path = "works/allegedly/agentplane",
-    visibility = ["//visibility:public"],
-)
-
-cdk8s_import(
-    name = "policybinding",
-    crd = "manifests/crd-policybindings.yaml",
-    module_name = "agentplane_policybinding_crds",
-    module_path = "works/allegedly/agentplane",
-    visibility = ["//visibility:public"],
-)
-
-cdk8s_import(
-    name = "identity",
-    crd = "manifests/crd-identities.yaml",
-    module_name = "agentplane_identity_crds",
-    module_path = "works/allegedly/agentplane",
-    visibility = ["//visibility:public"],
-)
-
-cdk8s_import(
-    name = "kubernetesroleset",
-    crd = "manifests/crd-kubernetesrolesets.yaml",
-    module_name = "agentplane_kubernetesroleset_crds",
-    module_path = "works/allegedly/agentplane",
-    visibility = ["//visibility:public"],
-)
-
-cdk8s_import(
-    name = "serviceaccountgrant",
-    crd = "manifests/crd-serviceaccountgrants.yaml",
-    module_name = "agentplane_serviceaccountgrant_crds",
-    module_path = "works/allegedly/agentplane",
-    visibility = ["//visibility:public"],
-)
-
-cdk8s_import(
     name = "workloadcredential",
     crd = "manifests/crd-workloadcredentials.yaml",
     module_name = "agentplane_workloadcredential_crds",
@@ -183,21 +111,8 @@ cdk8s_import(
 )
 
 py_test(
-    name = "test_identity_admission",
-    srcs = ["test_identity_admission.py"],
-    data = [":crds"],
-    deps = [
-        "//:conftest",
-        "//agentplane:crd_group",
-        "//agentplane/testing:crd_admission",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
     name = "test_workloadcredential_admission",
     srcs = ["test_workloadcredential_admission.py"],
-    data = [":crds"],
     deps = [
         "//:conftest",
         "//agentplane/testing:crd_admission",

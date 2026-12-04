@@ -8,11 +8,10 @@ the Sandbox route uses the shared local gRPC listener on port 3130 and authentic
 Runner SVID, so it needs no bearer credential. Notification verifies the leaf against the live
 Sandbox and its accepted runner credential, then authorizes as the credential's exact live Identity
 (name and UID). A configured credential is sent as bearer metadata only on other routes.
-The CLI covers subscriptions, inbox listing and inspection, reading and
-acknowledging entries, and messages. Reads do not acknowledge; acknowledgement covers every entry
-through the cursor across all subscriptions in that inbox. Inbox retirement is explicit and
-irreversible: it stops future matching, messages and delivery and cancels the inbox's subscriptions,
-but does not cancel Actions or withdraw commands already submitted to the runner.
+The CLI covers subscriptions, inbox inspection, reading and acknowledging entries, and messages. Subscriptions
+call this service. Inbox and message commands call the Session Dispatcher, which owns every Session's inbox, at
+`AGENTPLANE_SESSIONS_URL`. Reads do not acknowledge; acknowledgement covers every entry through the cursor across
+all subscriptions in that inbox. Inbox entries hold the provider's payload as stored bytes.
 
 The service exposes workload operations over gRPC; its HTTP listener is reserved for the signed GitHub
 webhook. The integration app exposes a separate generated HTTP facade over gRPC. No call lists enabled

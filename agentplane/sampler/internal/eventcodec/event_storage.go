@@ -5,12 +5,13 @@ import (
 	"compress/gzip"
 	"io"
 
+	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"google.golang.org/protobuf/proto"
 )
 
 // Historical journal bytes also exist in History, whose duplicate checks compare
-// exact records. Compress their physical representation without rewriting events.
+// exact records. Compress individual physical rows without rewriting events.
 // A gzip header cannot begin a valid protobuf message (wire type 7 is invalid).
 func Encode(wire []byte) ([]byte, error) {
 	if len(wire) < 4096 {
@@ -34,20 +35,46 @@ func Encode(wire []byte) ([]byte, error) {
 }
 
 func Decode(wire []byte, entry *eventlogpb.EventEntry) error {
-	if len(wire) >= 2 && wire[0] == 0x1f && wire[1] == 0x8b {
+	wire, err := Uncompress(wire)
+	if err != nil {
+		return err
+	}
+	return proto.Unmarshal(wire, entry)
+}
+
+func Uncompress(wire []byte) ([]byte, error) {
+	return unpack(wire, 0)
+}
+
+// UnpackPackableEntry bounds standalone decompression to the shared event block format.
+// A nil frame means the original row is valid standalone storage but too large to pack.
+func UnpackPackableEntry(wire []byte) ([]byte, error) {
+	return unpack(wire, eventblock.MaxBytes-4)
+}
+
+func IsGzip(wire []byte) bool {
+	return len(wire) >= 2 && wire[0] == 0x1f && wire[1] == 0x8b
+}
+
+func unpack(wire []byte, limit int) ([]byte, error) {
+	if IsGzip(wire) {
 		reader, err := gzip.NewReader(bytes.NewReader(wire))
 		if err != nil {
-			return err
+			return nil, err
 		}
-		decoded, err := io.ReadAll(reader)
-		closeErr := reader.Close()
+		defer reader.Close()
+		var input io.Reader = reader
+		if limit > 0 {
+			input = io.LimitReader(input, int64(limit)+1)
+		}
+		decoded, err := io.ReadAll(input)
 		if err != nil {
-			return err
-		}
-		if closeErr != nil {
-			return closeErr
+			return nil, err
 		}
 		wire = decoded
 	}
-	return proto.Unmarshal(wire, entry)
+	if limit > 0 && len(wire) > limit {
+		return nil, nil
+	}
+	return wire, nil
 }
