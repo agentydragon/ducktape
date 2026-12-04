@@ -944,7 +944,7 @@ async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSessi
                 return current
 
             # Pod readiness can precede the issuer's acknowledgement of the exact binding.
-            registration = await AsyncRetrying(
+            registration: dict[str, Any] = await AsyncRetrying(
                 stop=stop_after_delay(30),
                 wait=wait_fixed(0.25),
                 retry=retry_if_result(lambda row: "acceptedBinding" not in row["object"].get("status", {})),
