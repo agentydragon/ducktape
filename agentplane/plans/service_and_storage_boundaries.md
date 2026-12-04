@@ -855,16 +855,18 @@ from cert-manager and deliver keys through Secrets.
 
 Egress, inference, Actions, History, Notifications, Session Dispatcher and EnvironmentService
 now support `ResolveWorkloadCredential`. All seven default to direct Kubernetes reads.
-Staging uses the RPC for central egress, standalone inference and History. After the egress rollout,
-an existing Sandbox read its Rules as the same Identity and made a fresh credentialed GitHub
-request. After both inference replicas rolled, the same Sandbox fetched the model catalog at
-the existing hostname and an existing hosted Session completed its next turn. After both History
+Staging uses the RPC for central egress, standalone inference, History and Notifications. After
+the egress rollout, an existing Sandbox read its Rules as the same Identity and made a fresh
+credentialed GitHub request. After both inference replicas rolled, the same Sandbox fetched the
+model catalog at the existing hostname and an existing hosted Session completed its next turn. After both History
 replicas switched, an existing hosted Session accepted a fresh input. History returned its reply
-and the matching completed turn. A stream on a departing inference pod can still be cut off
-at its shutdown deadline. PolicyService still reads registrations from Kubernetes. Actions,
-Notifications, Session Dispatcher and EnvironmentService still read them directly.
+and the matching completed turn. After both Notifications replicas switched, the same Sandbox
+opened a fresh connection and retrieved an existing subscription by ID. A stream on a departing
+inference pod can still be cut off at its shutdown deadline. PolicyService still reads registrations
+from Kubernetes. Actions, Session Dispatcher and EnvironmentService still read them directly.
 [Staging egress switch](https://github.com/agentydragon/ducktape/pull/21844) · [Staging inference switch](https://github.com/agentydragon/ducktape/pull/21850) ·
 [Staging History switch](https://github.com/agentydragon/ducktape/pull/21857) ·
+[Staging Notifications switch](https://github.com/agentydragon/ducktape/pull/21872) ·
 [Egress and inference readers](https://github.com/agentydragon/ducktape/pull/21827) · [Platform readers](https://github.com/agentydragon/ducktape/pull/21831)
 
 **Reader authorization.** Preserve each receiver's existing read scope. PolicyService now supports
@@ -874,9 +876,11 @@ and `haku-ci`. Actions can read the first two. Standalone inference, History, No
 Sessions and Environments can read only `agentplane-staging`.
 [Scoped lookup implementation](https://github.com/agentydragon/ducktape/pull/21846)
 
-Both staging PolicyService replicas use scoped grants for egress, standalone inference and History.
-History presents `spiffe://agentplane/history-ingress` and can resolve registrations only in
-`agentplane-staging`. [History reader grant](https://github.com/agentydragon/ducktape/pull/21858)
+Both staging PolicyService replicas use scoped grants for egress, standalone inference, History
+and Notifications. History presents `spiffe://agentplane/history-ingress` and Notifications
+presents `spiffe://agentplane/notifications`. Each can resolve registrations only in
+`agentplane-staging`. [History reader grant](https://github.com/agentydragon/ducktape/pull/21858) ·
+[Notifications reader grant](https://github.com/agentydragon/ducktape/pull/21868)
 
 The staging Roles for standalone inference and History now grant only Sandbox and ServiceAccount
 reads. To roll either service back to direct registration lookup, first restore its Kubernetes
