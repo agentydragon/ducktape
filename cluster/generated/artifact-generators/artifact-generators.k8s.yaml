@@ -838,6 +838,11 @@ spec:
       name: oci-cache
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/tabbyapi-checkpoints/**"
+          to: "@artifact/cluster/generated/tabbyapi-checkpoints/"
+      name: tabbyapi-checkpoints
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/ollama/**"
           to: "@artifact/cluster/generated/ollama/"
         - from: "@repo/cluster/k8s/ollama/image-pins/**"

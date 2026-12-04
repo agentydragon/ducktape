@@ -427,6 +427,7 @@ def ollama(
     external_secrets_operator: Kustomization,
     kyverno: Kustomization,
     monitoring_crds: Kustomization,
+    checkpoints: Kustomization,
 ) -> Kustomization:
     return flux_kustomization(
         chart,
@@ -447,6 +448,7 @@ def ollama(
             ),
         ],
         depends_on=flux_kustomization_depends_on_many(
+            checkpoints,
             # ExternalSecret CRD and ESO's failurePolicy: Fail webhook
             external_secrets_operator,
             # Kyverno's failurePolicy: Fail webhooks admit the Deployment, HTTPRoute and Namespace.

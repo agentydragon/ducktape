@@ -158,7 +158,7 @@ from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSec
 from cluster.cdk8s.public_coder import egress as public_coder_egress
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.ssh_mcp import config as ssh_mcp
-from model_catalog.catalog import TABBYAPI_QWEN_ABLITERATED, TABBYAPI_QWEN_STOCK, Provider, Route, TokenLimits
+from model_catalog.catalog import TABBYAPI_QWEN_STOCK, Provider, Route, TokenLimits
 
 _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
@@ -570,9 +570,7 @@ def environment(*, identity_catalog: bool) -> Environment:
                 chat_completions_id(route, STAGING_APP_MODELS.central_sampler): ModelConfig(
                     connection="llm-ingress",
                     provider_model=route.id,
-                    response_header_timeout_seconds=360
-                    if route in (TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_ABLITERATED)
-                    else None,
+                    response_header_timeout_seconds=360 if route.upstream.provider == Provider.TABBYAPI else None,
                     api="chat_completions",
                     exec_encoding="json",
                     reasoning_efforts={"", *route.reasoning_efforts},

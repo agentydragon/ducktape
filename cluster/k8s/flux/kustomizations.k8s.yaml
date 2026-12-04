@@ -1907,11 +1907,34 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  name: tabbyapi-checkpoints
+  namespace: ducktape-flux
+spec:
+  deletionPolicy: Orphan
+  dependsOn:
+    - name: kyverno
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/tabbyapi-checkpoints
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: tabbyapi-checkpoints
+    namespace: ducktape-flux
+  timeout: 2h
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
   name: ollama
   namespace: ducktape-flux
 spec:
   deletionPolicy: Orphan
   dependsOn:
+    - name: tabbyapi-checkpoints
+      namespace: ducktape-flux
     - name: external-secrets-operator
       namespace: ducktape-flux
     - name: kyverno
