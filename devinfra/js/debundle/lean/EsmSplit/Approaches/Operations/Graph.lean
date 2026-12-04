@@ -268,6 +268,8 @@ structure GraphState where
   uses : LocationUses
   before : Program
   installed : Program
+  /-- The link of `installed`, shared by every check: each links the same program. -/
+  originalLink : Except String (CheckedLink installed World.probe)
 
 private def GraphState.layout (state : GraphState) (parts : Array GraphPart) : Program :=
   ⟨state.entry, parts.toList.flatMap (·.modules)⟩
@@ -293,7 +295,8 @@ def GraphState.init (entry : String) (input : GraphInput) : Except String GraphS
   -- A site keeps its binding wherever its unit moves, so both layouts read the
   -- one template object the registry allocates for it.
   let installed ← LinkedInput.installTemplates before templates.toList
-  return { entry, nodes, parts, templates := templates.toList, uses, before, installed }
+  return { entry, nodes, parts, templates := templates.toList, uses, before, installed
+           originalLink := checkLink installed }
 
 /-- Check one operation against `state`. `existing` is as for `checkedGraph`. -/
 def GraphState.apply (state : GraphState) (operation : Operation) (existing : List String) :
@@ -317,7 +320,11 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
       fun why => s!"{part.file.name}: {why}")
     let after := state.layout next
     checkGraph after
-    let pair ← checkProbePair state.installed (← LinkedInput.installTemplates after state.templates)
+    let candidate ← LinkedInput.installTemplates after state.templates
+    -- `checkProbePair state.installed candidate`, with the original side shared.
+    let pair : CheckedProbePair state.installed candidate :=
+      ⟨← state.originalLink.mapError ("original linker: " ++ ·),
+        ← (checkLink candidate).mapError ("candidate linker: " ++ ·)⟩
     let _ ← checkLinkedMove pair (allowInitializerSwap := true)
     for original in state.before.modules do
       let a ← EntryExports.resolve original.name pair.before.linked
