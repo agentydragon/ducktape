@@ -82,7 +82,7 @@ impl FrontendChunk<'_> {
                     .get(&(request_index, member_index))
                     .cloned();
                 let declaration = binding.and_then(|binding| {
-                    let id = analysis::top_level_id(&binding, self.runtime_ast.top_level_mark);
+                    let id = js_ast::top_level_id(&binding, self.runtime_ast.top_level_mark);
                     if !self.member_claims.owned_bindings.contains(&binding) {
                         return None;
                     }

@@ -27,7 +27,7 @@ use crate::{
 };
 use analysis::facts::analyze::ExportReentryPolicy;
 use analysis::facts::statement_facts::{ChunkFactAnalysis, StructuralChunkSourceFacts};
-use analysis::{EntryDestination, ImportedSourceTarget, PlannedModule, top_level_id};
+use analysis::{EntryDestination, ImportedSourceTarget, PlannedModule};
 use analysis_projection::AnalysisProjection;
 use anyhow::{Context, Result, ensure};
 pub(super) use apply::{EmissionChunkOutputs, collect_materialized_logical_chunks};
@@ -49,6 +49,7 @@ use gate_reports::{
 use graph::CommutingStatementsDiagnostic;
 use graph::placement_projection::{PlacementProjectionInput, SourceUnitLayout};
 use graph::report::source_unit_key;
+use js_ast::top_level_id;
 use js_ast::{ParsedJsModule, format_comment_block_lines};
 use output_layout::{COMMUTING_STATEMENTS_DIAGNOSTICS_REPORT, GATE_REJECTED_MARKER};
 use ownership_subset::OwnershipSubset;
