@@ -138,7 +138,7 @@ flowchart LR
     gw --> k8s
     notif -->|Identity watches and workload credential resolution: Notifications SVID mTLS| policy
     actions -->|Action Pods and launched Sandboxes| k8s
-    actions -->|policy watches and launcher grants: Actions SVID mTLS| policy
+    actions -->|policy watches, launcher grants, workload credential resolution: Actions SVID mTLS| policy
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
     hs -->|Identity watches and workload credential resolution: History SVID mTLS| policy
     gw -->|policy watches and mailbox / environment readiness: Sessions SVID mTLS| policy
@@ -748,7 +748,7 @@ flowchart LR
     app -->|ConnectionService RPCs and health: mTLS gRPC :8443| edge
     edge -->|mTLS: edge SVID + typed Connection delegation| actions
     edge -->|public MCP client metadata: gRPC| actions
-    actions -->|create + watch Pods| k8s
+    actions -->|manage box Pods and their WorkloadCredentials| k8s
     actions -->|exec via Kubernetes API| workload
     workload --> box_sidecar
     runner --> sidecar -->|mTLS Runtime SVID :8888| egress
@@ -756,7 +756,7 @@ flowchart LR
     nonSandbox[Action boxes] -->|mTLS box SVID :8888| egress
     standing[Haku UI and Anki sidecars] -->|mTLS standing SVID :8888| egress
     app -->|EgressAdmin mTLS gRPC :8081; App SVID| egress
-    actions -->|policy watches and launcher grants: Actions SVID mTLS| policy[PolicyService]
+    actions -->|policy watches, launcher grants, workload credential resolution: Actions SVID mTLS| policy[PolicyService]
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
     policy -->|live workload registration lookup| k8s
     egress -->|Secret and Sandbox watches, Kubernetes account lookup| k8s
@@ -805,7 +805,10 @@ is separate from the edge's Connection delegation. The App uses that TLS listene
 ## Action Service certificate callers
 
 The Actions receiver accepts exact App and Notifications service SVID grants and live workload
-Identity SVIDs. Kubernetes TokenReview bearers grant no admission. App operator calls also require
+Identity SVIDs. In staging, Actions presents its service SVID to PolicyService to resolve live
+workload credentials in `agentplane-staging` and `haku-sandbox`. PolicyService still reads the native
+registrations. Actions retains Kubernetes access for box inventory and credential lifecycle.
+Kubernetes TokenReview bearers grant no admission. App operator calls also require
 independently verified operator OIDC; Notifications receives read-only request access. MCP edge
 presents its exact service SVID with typed Connection delegation, and Session delegation likewise
 requires its configured service actor. Delegation keeps the service actor separate from the effective
@@ -819,7 +822,8 @@ flowchart LR
     mcp[MCP edge service SVID] -->|mTLS + typed Connection delegation| actions
     session[Configured Session service actor] -->|mTLS + typed Session delegation| actions
     workload[Live workload Identity SVID] -->|mTLS: Identity grants| actions
-    actions -->|effective Identity grants and live UID| policy[Policy bindings]
+    actions -->|resolve workload credential; watch Identity and policy: Actions SVID mTLS| policy[PolicyService]
+    policy -->|native registration lookup| k8s[Kubernetes API]
 ```
 
 ## Service definitions

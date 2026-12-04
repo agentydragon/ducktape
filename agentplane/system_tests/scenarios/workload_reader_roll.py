@@ -6,8 +6,10 @@ from contextlib import asynccontextmanager
 from uuid import uuid4
 
 import yaml
+from google.protobuf.json_format import Parse
 from tenacity import AsyncRetrying, retry_if_result, stop_after_delay, wait_fixed
 
+from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.crd_group import GROUP
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -20,6 +22,7 @@ from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.native_platform import NativePlatformClients
+from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios.workload_session import LiveWorkloadSession, live_workload_session
@@ -250,6 +253,37 @@ async def _subscription_probe(cluster: Cluster, running: LiveWorkloadSession) ->
     return check
 
 
+async def _list_launch_presets(cluster: Cluster, running: LiveWorkloadSession, identity_name: str) -> None:
+    async def actions(*args: str) -> str:
+        return await cluster.exec(
+            running.pod_name, CLI, "--json", "actions", *args, container=ENVIRONMENT_RUNTIME_CONTAINER
+        )
+
+    async def read_policy() -> action_service_pb2.CallerActionPolicy:
+        return Parse(await actions("policy"), action_service_pb2.CallerActionPolicy())
+
+    async with PolicyObjects(cluster) as policies:
+        name = f"{running.sandbox_name}-presets"
+        await policies.create_policy_set(
+            name, [{"type": "exact_actions", "actions": {"orchestration_v1": ["list_launch_presets"]}}]
+        )
+        await policies.create_identity_binding(name, identity_name=identity_name, policy_sets=[name])
+        await policies.wait_for_effective_policy(read_policy, identity_name=identity_name, binding_sets={name: {name}})
+        result = Parse(
+            await cluster.exec(
+                running.pod_name,
+                CLI,
+                "--json",
+                *submission("orchestration_v1", "list_launch_presets", {}, title="List launch presets", wait=True),
+                container=ENVIRONMENT_RUNTIME_CONTAINER,
+            ),
+            action_service_pb2.ActionRequest(),
+        )
+        assert result.state == action_service_pb2.ACTION_STATE_SUCCEEDED
+        assert result.decision.WhichOneof("decider") == "policy"
+        assert name in {binding.name for binding in result.decision.policy.evidence.bindings}
+
+
 async def live_session_continues_after_the_reader_roll(
     cluster: Cluster, platform: NativePlatformClients, create: Sandboxes, scripted: ScriptedUpstream
 ) -> None:
@@ -306,6 +340,19 @@ async def live_session_continues_after_the_reader_roll(
             # through the stable Service address.
             await restore_policy_replicas()
             await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
+            # Only the resolver changes; keep the box lifecycle RBAC and use it for rollback.
+            async with _roll_settings(cluster, "actions", "actions-settings", "settings.yaml", choose_policy):
+                rules = json.loads(
+                    await cluster.exec(
+                        running.pod_name, CLI, "--json", "egress", "rules", container=ENVIRONMENT_RUNTIME_CONTAINER
+                    )
+                )
+                await _list_launch_presets(cluster, running, rules["identity"]["name"])
+                await check_next_turn("after-actions-reader-roll", "Read the marker after the Actions reader rollout.")
+            assert await credential_id() == original_credential_id
+            await check_next_turn(
+                "after-actions-reader-rollback", "Read the marker after restoring the Actions reader."
+            )
             # The binding is restored before the reader rolls back.
             async with (
                 _roll_settings(cluster, "notifications", "notifications-settings", "settings.yaml", choose_policy),
