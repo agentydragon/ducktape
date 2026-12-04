@@ -494,6 +494,15 @@ func (i *Inventory) Dispose(ctx context.Context, caller Identity, name string) (
 	if apierrors.IsNotFound(err) {
 		return false, nil
 	}
+	if apierrors.IsConflict(err) {
+		current, getErr := i.client.CoreV1().Pods(i.binding.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+		if apierrors.IsNotFound(getErr) || (getErr == nil && current.UID != pod.UID) {
+			return false, nil
+		}
+		if getErr != nil {
+			return false, getErr
+		}
+	}
 	return err == nil, err
 }
 
@@ -504,8 +513,66 @@ func (i *Inventory) revoke(ctx context.Context, caller Identity, pod *corev1.Pod
 	if pin == "" {
 		return nil
 	}
-	owner := requester.Owner{Namespace: pod.Namespace, Name: pod.Name, ExpectedUID: pin, Holder: requester.Unowned{Labels: callerLabels(caller)}}
-	return i.credentials.Revoke(ctx, owner)
+	// Disposal may have waited while another replica or an out-of-band caller replaced the Pod.
+	// Never touch a replacement's registration. If the old Pod is already gone, its pinned record
+	// can still be revoked below before the UID-preconditioned Pod delete reports it gone.
+	current, err := i.pod(ctx, caller, pod.Labels[nameLabel])
+	if err != nil {
+		return err
+	}
+	if current != nil && current.UID != pod.UID {
+		return nil
+	}
+	owner := requester.Owner{
+		Namespace: pod.Namespace, Name: pod.Name, ExpectedUID: pin,
+		ExpectedPodUID: pod.UID, ExpectedCredentialID: pod.Labels[credentialLabel],
+		Holder: requester.Unowned{Labels: callerLabels(caller)},
+	}
+	record, err := i.inspect(ctx, owner)
+	if err != nil {
+		return err
+	}
+	if record == nil {
+		return nil
+	}
+	if !boxRecordMatches(record, owner, caller) {
+		current, err := i.pod(ctx, caller, pod.Labels[nameLabel])
+		if err != nil {
+			return err
+		}
+		if current != nil && current.UID != pod.UID {
+			return nil
+		}
+		return requester.ErrRecordChanged
+	}
+	if err := i.credentials.Revoke(ctx, owner); !errors.Is(err, requester.ErrRecordChanged) {
+		return err
+	}
+	// A failed conditional delete can mean either a concurrent write on this registration or a
+	// replacement. Never retry against a newly observed registration, and do not delete this Pod
+	// while its still-current registration has moved to another credential or binding.
+	record, err = i.inspect(ctx, owner)
+	if err != nil {
+		return err
+	}
+	if record == nil {
+		return nil
+	}
+	current, err = i.pod(ctx, caller, pod.Labels[nameLabel])
+	if err != nil {
+		return err
+	}
+	if current != nil && current.UID != pod.UID {
+		return nil
+	}
+	return requester.ErrRecordChanged
+}
+
+func boxRecordMatches(record *requester.Snapshot, owner requester.Owner, caller Identity) bool {
+	return record != nil && !record.Deleting && record.UID == owner.ExpectedUID &&
+		record.Subject.Name == caller.Name && record.Subject.UID == types.UID(caller.UID) &&
+		record.CredentialID == owner.ExpectedCredentialID &&
+		(record.RequestedPodUID == "" || record.RequestedPodUID == owner.ExpectedPodUID)
 }
 
 // The native Pod controller reference pins its registration. Do not replace this with an

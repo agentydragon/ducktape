@@ -106,6 +106,11 @@ type Owner struct {
 	Holder          Holder
 	// ExpectedUID pins operations on a record already observed by its owner.
 	ExpectedUID types.UID
+	// ExpectedPodUID and ExpectedCredentialID pin an Action box revocation to the Pod and
+	// credential it started with. They are checked against the same record snapshot that is
+	// conditionally deleted. Both are empty for other workload owners.
+	ExpectedPodUID       types.UID
+	ExpectedCredentialID string
 }
 
 // Holder is a Controller or Unowned.
@@ -213,6 +218,20 @@ func (n nativeRecords) Delete(ctx context.Context, record *workloadapi.WorkloadC
 	return n.writer.Delete(ctx, record, client.Preconditions{UID: &record.UID, ResourceVersion: &record.ResourceVersion})
 }
 
+func (r *requester) Inspect(ctx context.Context, owner Owner) (*Snapshot, error) {
+	if err := checkOwner(owner); err != nil {
+		return nil, err
+	}
+	record, err := r.records.Get(ctx, types.NamespacedName{Namespace: owner.Namespace, Name: owner.Name})
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read WorkloadCredential %s/%s: %w", owner.Namespace, owner.Name, err)
+	}
+	return InspectRecord(record, owner), nil
+}
+
 func ForRecords(records Records) Requester { return &requester{records: records} }
 
 // New returns a native Requester. The reader must read the API server directly.
@@ -297,9 +316,22 @@ func (r *requester) Revoke(ctx context.Context, owner Owner) error {
 		return fmt.Errorf("read WorkloadCredential %s: %w", key, err)
 	}
 	if (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) || !holds(record, owner.Holder) {
+		if owner.ExpectedPodUID != "" {
+			return ErrRecordChanged
+		}
 		return nil
 	}
+	if owner.ExpectedPodUID != "" {
+		binding := record.Spec.Binding
+		if record.Status.CredentialID != owner.ExpectedCredentialID ||
+			(binding != nil && binding.PodUID != owner.ExpectedPodUID) {
+			return ErrRecordChanged
+		}
+	}
 	if err := r.records.Delete(ctx, record); err != nil && !apierrors.IsNotFound(err) {
+		if apierrors.IsConflict(err) {
+			return fmt.Errorf("%w: delete WorkloadCredential %s: %v", ErrRecordChanged, key, err)
+		}
 		return fmt.Errorf("delete WorkloadCredential %s: %w", key, err)
 	}
 	return nil
@@ -351,6 +383,10 @@ func specFor(request Request) (workloadapi.WorkloadCredentialSpec, error) {
 func checkOwner(owner Owner) error {
 	if owner.Namespace == "" || owner.Name == "" {
 		return errors.New("a WorkloadCredential owner needs a record namespace and name")
+	}
+	if (owner.ExpectedPodUID == "") != (owner.ExpectedCredentialID == "") ||
+		(owner.ExpectedPodUID != "" && owner.ExpectedUID == "") {
+		return errors.New("an exact box revocation needs its registration UID, Pod UID, and credential ID")
 	}
 	switch holder := owner.Holder.(type) {
 	case Controller:
