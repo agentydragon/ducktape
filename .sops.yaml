@@ -752,6 +752,7 @@ creation_rules:
           - *iguana-agentydragon
   # Recovery-only copies of GitLab's Rails encryption keys and SSH host identity.
   - path_regex: ^secrets/gitlab-recovery\.sops\.json$
+    encrypted_regex: ".*" # Kubernetes data keys may end in the default _unencrypted suffix.
     key_groups:
       - age:
           - *admin
