@@ -196,7 +196,7 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
     llm_settings = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")
     assert llm_settings["rpc"]["listen_address"] == f"0.0.0.0:{llm_port}"
     assert {mode["mode"] for mode in llm_settings["rpc"]["auth"]} == {"spiffe"}
-    assert llm_settings["resolve_workloads_via_policy_service"] is True
+    assert "resolve_workloads_via_policy_service" not in llm_settings
     assert llm_settings["central_sampler_services"] == [CENTRAL_SAMPLER_URI]
     assert llm_settings["central_sampler_identity_callers"] is True
 
