@@ -3669,9 +3669,8 @@ Environments:
   [registration handoff](../docs/workload_registration_cutover.md).
 - **App:** no reads; its Sandbox, SandboxTemplate and Pod RBAC is unused.
 - **Not record reads:** History ingress and the Dispatcher mailbox check that a credential's
-  Kubernetes owner is a Sandbox (`ENVIRONMENT_ATTACHMENT_AUTH`). Egress, inference and History keep
-  Sandbox RBAC from their retired workload readers until their Kubernetes cleanup. KubeVirt launcher
-  admission reads the Sandbox chain as provisioning.
+  Kubernetes owner is a Sandbox (`ENVIRONMENT_ATTACHMENT_AUTH`). The Egress Role still grants
+  Sandbox reads. KubeVirt launcher admission reads the Sandbox chain as provisioning.
 
 Slices, each its own PR: `orchestration_v1` reads; EnvironmentService additions for the Dispatcher
 (inbox tags on the descriptor, an automatic-wake RPC, Sessions as reader); Dispatcher reads;
