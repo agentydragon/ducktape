@@ -1,5 +1,6 @@
 # gazelle:resolve py agentplane.llm_ingress.v1.model_config_pb2 //agentplane/llm_ingress/v1:model_config_pb2
 # gazelle:resolve py agentplane.llm_ingress.v1.model_config_pb2_grpc //agentplane/llm_ingress/v1:model_config_pb2_grpc
+# gazelle:map_kind py_test py_test //devinfra/python:defs.bzl
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(
@@ -75,6 +76,7 @@ py_library(
         "//agentplane/history_service/testing:go_service",
         "//agentplane/native/claude/testing:messages",
         "//agentplane/native/codex/testing:responses",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/testing:claude_model",
@@ -220,9 +222,10 @@ py_library(
         ":history_ingress",
         ":process",
         "//agentplane/env:config",
-        "//agentplane/environments/testing:process",
+        "//agentplane/environments/testing:environment_service_process",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",
         "//agentplane/testing:kubernetes_apiserver",

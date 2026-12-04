@@ -29,7 +29,7 @@ def chart(app: App) -> Chart:
         NAMESPACE,
         repository=https_helm_repository(chart, "nvidia", NAMESPACE, url="https://nvidia.github.io/k8s-device-plugin"),
         chart=NAME,
-        version="0.20.0",
+        version="0.20.2",
         interval="15m",
         install=RETRY_FAILED_INSTALL,
         values={

@@ -3,9 +3,10 @@
 import shlex
 from uuid import uuid4
 
-from agentplane.proto import session_pb2
+from agentplane.proto import identity_pb2, session_pb2
 from agentplane.system_tests.driver.native_platform import NativePlatformClients
 from agentplane.system_tests.driver.session import Session
+from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.vm.configuration import CPU_QUOTA_PERIOD_MICROS, RESOURCES
 
 _SETUP = r"""set -eu
@@ -51,23 +52,19 @@ while ! test -e child-ready; do sleep 0.01; done
 
 
 async def session_setup_is_supervised(
-    platform: NativePlatformClients, sandbox_name: str, sandbox_uid: str, harness: session_pb2.Harness, model: str
+    platform: NativePlatformClients,
+    sandbox_name: str,
+    sandbox_uid: str,
+    identity: identity_pb2.Identity,
+    harness: session_pb2.Harness,
+    model: str,
 ) -> Session:
     session_id = uuid4()
     # A fresh nested path exercises Runner's workspace helper rather than a pre-created cwd.
     cwd = f"/state/workspaces/{session_id}/nested"
-    spec = session_pb2.SessionSpec(
-        placement=session_pb2.SessionPlacement(
-            environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                environment=session_pb2.ExactEnvironment(name=sandbox_name, uid=sandbox_uid), harness=harness
-            )
-        ),
-        model=model,
-        reasoning_effort="low",
-        cwd=cwd,
-    )
+    spec = environment_session_spec(sandbox_name, sandbox_uid, harness=harness, model=model, cwd=cwd)
     session = await Session.create(
-        platform.dispatcher, platform.history, spec=spec, session_id=session_id, setup_script=_SETUP
+        platform.dispatcher, platform.history, spec=spec, identity=identity, session_id=session_id, setup_script=_SETUP
     )
     stdout, stderr = await session.setup_output()
     assert stderr == "setup-stderr\n", stderr
@@ -124,6 +121,7 @@ async def session_setup_is_supervised(
         platform.dispatcher,
         platform.history,
         spec=spec,
+        identity=identity,
         session_id=uuid4(),
         setup_script=(
             "set -eu\n"

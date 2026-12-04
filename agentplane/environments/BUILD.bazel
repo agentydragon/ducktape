@@ -32,6 +32,7 @@ py_library(
     srcs = ["settings.py"],
     visibility = ["//cluster/cdk8s/agentplane:__pkg__"],
     deps = [
+        "//agentplane/identity/auth:delegation",
         "//agentplane/identity/auth:listener",
         "//agentplane/net/peertls:config",
         "//agentplane/sandboxes/runtimeconfig:model_catalog",
@@ -45,6 +46,7 @@ py_test(
     deps = [
         ":settings",
         "//:conftest",
+        "//agentplane/net/peertls:config",
         "@pypi//pydantic",
         "@pypi//pytest",
     ],

@@ -256,6 +256,14 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 	// ReverseProxy forwards no protocol switch to LiteLLM.
 	incoming.Header.Del("Upgrade")
 
+	// On HTTP/1 the server closes the unread request body once response headers are written, but
+	// the outbound Transport is still finishing its read of that body, and fails the backend
+	// connection when it errors. HTTP/2 is always full duplex and reports ErrNotSupported.
+	if err := http.NewResponseController(writer).EnableFullDuplex(); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		writeJSONError(writer, http.StatusInternalServerError, "Could not stream the response")
+		return
+	}
+
 	var requestBody *boundedCapture
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(out *httputil.ProxyRequest) {

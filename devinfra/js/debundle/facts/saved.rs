@@ -10,15 +10,17 @@ use serde::{Deserialize, Serialize};
 use source_identity::SourceUnitOrdinal;
 
 use super::statement_facts::{
-    ConstructorFacts, FallbackOnlyEffects, HeapContentAccesses, HeapContentCells, SynchronousCalls,
+    CallbackFactoryBarrierFact, CallbackFactoryUseFact, ChunkFactAnalysis, ConstructorFacts,
+    DataflowOpacityCause, EffectCell, FallbackOnlyEffects, HeapContentAccesses, HeapContentCells,
+    LocalRecordFactoryPurityCertificate, ReturnedRecordUseFact, StatementFacts, SynchronousCalls,
 };
 use super::*;
-use crate::facts::sync_effects::SavedBindingEffectCoverage;
-use crate::purity::saved::{PurityNodeId, PuritySnapshot, RestoredPurities};
-use crate::reports::saved::{
+use crate::facts::binding_effect_coverage::SavedBindingEffectCoverage;
+use analysis_vocabulary::report_schema::saved::{
     SavedExecutionPrecisionLoss, SavedLocalRecordFactoryRejection, SavedLocalRecordFactoryUse,
     SavedNativeOperationInputUse, SavedReentryFreeOperationUse,
 };
+use purity::saved::{PurityNodeId, PuritySnapshot, RestoredPurities};
 
 fn snapshot_bindings(
     bindings: &BTreeSet<Id>,
@@ -203,17 +205,31 @@ fn restore_effect_cells(
 
 #[derive(Serialize, Deserialize)]
 struct SavedFallbackOnlyEffects {
-    reads: Vec<(SavedBinding, crate::execution_evidence::AssumedEffectReason)>,
-    rebinds: Vec<(SavedBinding, crate::execution_evidence::AssumedEffectReason)>,
-    uninitialized_reads: Vec<(SavedBinding, crate::execution_evidence::AssumedEffectReason)>,
+    reads: Vec<(
+        SavedBinding,
+        analysis_vocabulary::execution_evidence::AssumedEffectReason,
+    )>,
+    rebinds: Vec<(
+        SavedBinding,
+        analysis_vocabulary::execution_evidence::AssumedEffectReason,
+    )>,
+    uninitialized_reads: Vec<(
+        SavedBinding,
+        analysis_vocabulary::execution_evidence::AssumedEffectReason,
+    )>,
 }
 
 impl SavedFallbackOnlyEffects {
     fn snapshot(effects: &FallbackOnlyEffects, ordinals: &ContextOrdinals) -> Result<Self> {
         fn snapshot_reasons(
-            reasons: &BTreeMap<Id, crate::execution_evidence::AssumedEffectReason>,
+            reasons: &BTreeMap<Id, analysis_vocabulary::execution_evidence::AssumedEffectReason>,
             ordinals: &ContextOrdinals,
-        ) -> Result<Vec<(SavedBinding, crate::execution_evidence::AssumedEffectReason)>> {
+        ) -> Result<
+            Vec<(
+                SavedBinding,
+                analysis_vocabulary::execution_evidence::AssumedEffectReason,
+            )>,
+        > {
             reasons
                 .iter()
                 .map(|(binding, reason)| Ok((ordinals.snapshot_binding(binding)?, reason.clone())))
@@ -229,9 +245,13 @@ impl SavedFallbackOnlyEffects {
 
     fn restore(self, ordinals: &ContextOrdinals) -> Result<FallbackOnlyEffects> {
         fn restore_reasons(
-            reasons: Vec<(SavedBinding, crate::execution_evidence::AssumedEffectReason)>,
+            reasons: Vec<(
+                SavedBinding,
+                analysis_vocabulary::execution_evidence::AssumedEffectReason,
+            )>,
             ordinals: &ContextOrdinals,
-        ) -> Result<BTreeMap<Id, crate::execution_evidence::AssumedEffectReason>> {
+        ) -> Result<BTreeMap<Id, analysis_vocabulary::execution_evidence::AssumedEffectReason>>
+        {
             reasons
                 .into_iter()
                 .map(|(binding, reason)| Ok((ordinals.restore_binding(binding)?, reason)))
@@ -312,7 +332,7 @@ struct SavedStatementFacts<'a> {
     calls: PositionBucketed<BTreeSet<SavedBinding>>,
     constructor: Option<SavedConstructorFacts>,
     synchronous_calls: Option<SavedSynchronousCalls<'a>>,
-    #[serde(default)]
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     synchronous_prefix_effects: Option<(BTreeSet<SavedBinding>, BTreeSet<SavedBinding>)>,
     at_init_unresolved_sources: BTreeSet<SavedBinding>,
     at_init_unresolved_inline_fn: bool,
@@ -326,7 +346,7 @@ struct SavedStatementFacts<'a> {
     heap_contents: SavedHeapContentCells,
     heap_one_shot_allocations: BTreeSet<SavedEffectCell>,
     deferred_heap_allocations: BTreeSet<SavedEffectCell>,
-    heap_native_integrity_uses: Cow<'a, [crate::reports::schema::NativeIntegrityUse]>,
+    heap_native_integrity_uses: Cow<'a, [analysis_vocabulary::report_schema::NativeIntegrityUse]>,
     purity: PurityNodeId,
     kind: StatementKind,
 }
@@ -478,19 +498,20 @@ impl<'a> SavedStatementFacts<'a> {
 #[derive(Serialize, Deserialize)]
 struct SavedSynchronousCalls<'a> {
     initializer_binding_effects:
-        Cow<'a, Option<Box<crate::reports::schema::InitializerBindingEffectsUse>>>,
+        Cow<'a, Option<Box<analysis_vocabulary::report_schema::InitializerBindingEffectsUse>>>,
     initializer_external_effects:
-        Cow<'a, Option<crate::reports::schema::InitializerExternalEffectsUse>>,
+        Cow<'a, Option<analysis_vocabulary::report_schema::InitializerExternalEffectsUse>>,
     completed_initialization:
-        Cow<'a, Option<super::sync_effects::noninvoking_initialization::CompletedInitialization>>,
-    initialization_coverage_refusal:
-        Cow<'a, Option<crate::facts::OwnerInitializationCoverageRefusalReason>>,
-    root_attempt: Option<crate::facts::RootAttempt>,
+        Cow<'a, Option<super::initialization_effects::CompletedInitialization>>,
+    initialization_coverage_refusal: Cow<
+        'a,
+        Option<crate::facts::initialization_effects::OwnerInitializationCoverageRefusalReason>,
+    >,
+    root_attempt: Option<crate::facts::initialization_effects::RootAttempt>,
     evaluation_effects: Cow<'a, super::evaluation_effects::EvaluationEffects>,
     local_record_factory_uses: Vec<SavedLocalRecordFactoryUse<'a>>,
     local_record_factory_rejections: Vec<SavedLocalRecordFactoryRejection<'a>>,
-    local_record_factory_purity: Cow<'a, Option<super::LocalRecordFactoryPurityCertificate>>,
-    #[serde(default)]
+    local_record_factory_purity: Cow<'a, Option<LocalRecordFactoryPurityCertificate>>,
     proven_private_own_field_reads: Cow<'a, [(SourceUnitOrdinal, swc_common::Span)]>,
     local_record_factory_heap_call: Option<swc_common::Span>,
     reads: Vec<(SavedBinding, SourceUnitOrdinal)>,
@@ -503,17 +524,18 @@ struct SavedSynchronousCalls<'a> {
     heap_contents: SavedHeapContentCells,
     non_assumed_heap_accesses: SavedHeapContentAccesses,
     precision_losses: Vec<SavedExecutionPrecisionLoss<'a>>,
-    native_integrity_checks: Cow<'a, [crate::reports::schema::NativeIntegrityCheck]>,
+    native_integrity_checks: Cow<'a, [analysis_vocabulary::report_schema::NativeIntegrityCheck]>,
     native_prototype_property_checks:
-        Cow<'a, [crate::reports::schema::NativePrototypePropertyCheck]>,
-    native_prefix_observations: Cow<'a, [crate::reports::schema::NativePrefixObservation]>,
-    native_integrity_uses: Cow<'a, [crate::reports::schema::NativeIntegrityUse]>,
+        Cow<'a, [analysis_vocabulary::report_schema::NativePrototypePropertyCheck]>,
+    native_prefix_observations:
+        Cow<'a, [analysis_vocabulary::report_schema::NativePrefixObservation]>,
+    native_integrity_uses: Cow<'a, [analysis_vocabulary::report_schema::NativeIntegrityUse]>,
     native_operation_input_uses: Vec<SavedNativeOperationInputUse<'a>>,
     imported_primitive_array_spread_input_uses:
-        Cow<'a, [crate::analysis_inputs::ImportedPrimitiveArraySpreadInputUse]>,
-    inference_uses: Cow<'a, [crate::analysis_provenance::InferenceUse]>,
-    callback_factory_uses: Cow<'a, [super::CallbackFactoryUseFact]>,
-    returned_record_uses: Cow<'a, [super::ReturnedRecordUseFact]>,
+        Cow<'a, [analysis_vocabulary::inputs::ImportedPrimitiveArraySpreadInputUse]>,
+    inference_uses: Cow<'a, [analysis_vocabulary::provenance::InferenceUse]>,
+    callback_factory_uses: Cow<'a, [CallbackFactoryUseFact]>,
+    returned_record_uses: Cow<'a, [ReturnedRecordUseFact]>,
     author_host_contract_uses: Vec<SavedReentryFreeOperationUse<'a>>,
     purity_disagreement: Option<SavedPurityDisagreement>,
 }
@@ -625,10 +647,12 @@ impl<'a> SavedSynchronousCalls<'a> {
             purity_disagreement: self
                 .purity_disagreement
                 .map(|disagreement| -> Result<_> {
-                    Ok(crate::reports::schema::PurityCompletionDisagreement {
-                        prepared: purities.restore_value(disagreement.prepared)?,
-                        completed: purities.restore_value(disagreement.completed)?,
-                    })
+                    Ok(
+                        analysis_vocabulary::report_schema::PurityCompletionDisagreement {
+                            prepared: purities.restore_value(disagreement.prepared)?,
+                            completed: purities.restore_value(disagreement.completed)?,
+                        },
+                    )
                 })
                 .transpose()?,
             local_record_factory_uses: self
@@ -696,9 +720,9 @@ impl<'a> SavedSynchronousCalls<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis_inputs::ProofDependencies;
-    use crate::purity::{PurityReason, PurityRule};
-    use crate::reports::schema::PurityCompletionDisagreement;
+    use analysis_vocabulary::inputs::ProofDependencies;
+    use analysis_vocabulary::purity::{PurityReason, PurityRule};
+    use analysis_vocabulary::report_schema::PurityCompletionDisagreement;
     use std::sync::Arc;
     use swc_common::{BytePos, Span};
 
@@ -709,14 +733,20 @@ mod tests {
         let calls = SynchronousCalls::default();
         let saved = SavedSynchronousCalls::snapshot(&calls, &ordinals, &mut purities)
             .expect("default facts snapshot");
-        let mut encoded = serde_json::to_value(saved).expect("saved facts serialize");
+        let encoded = serde_json::to_value(saved).expect("saved facts serialize");
         serde_json::from_value::<SavedSynchronousCalls<'_>>(encoded.clone())
             .expect("complete saved facts deserialize");
-        encoded
-            .as_object_mut()
-            .expect("saved synchronous facts are a struct")
-            .remove("binding_effect_coverage");
-        assert!(serde_json::from_value::<SavedSynchronousCalls<'_>>(encoded).is_err());
+        for field in ["binding_effect_coverage", "proven_private_own_field_reads"] {
+            let mut missing = encoded.clone();
+            missing
+                .as_object_mut()
+                .expect("saved synchronous facts are a struct")
+                .remove(field);
+            assert!(
+                serde_json::from_value::<SavedSynchronousCalls<'_>>(missing).is_err(),
+                "missing {field}"
+            );
+        }
     }
 
     // A disagreement denotes a classifier invariant failure, so a normal
@@ -743,10 +773,10 @@ mod tests {
                     }],
                 },
             }),
-            precision_losses: vec![crate::execution_evidence::ExecutionPrecisionLoss {
+            precision_losses: vec![analysis_vocabulary::execution_evidence::ExecutionPrecisionLoss {
                 reason:
-                    crate::execution_evidence::ExecutionPrecisionLossReason::RecursiveInvocation,
-                reach: crate::execution_evidence::HavocReach::Bounded,
+                    analysis_vocabulary::execution_evidence::ExecutionPrecisionLossReason::RecursiveInvocation,
+                reach: analysis_vocabulary::execution_evidence::HavocReach::Bounded,
                 statement_ordinal: SourceUnitOrdinal(3),
                 source_location: None,
                 span: precision_loss_span,

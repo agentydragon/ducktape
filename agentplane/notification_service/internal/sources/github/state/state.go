@@ -19,7 +19,7 @@ import (
 
 // githubIngressLock is the advisory lock every transaction that changes shared GitHub state takes first, so
 // that delivery positions are allocated in commit order and a subscription's start position is a clean
-// boundary. Lock order: this lock, then inboxes. It is never held across a call to GitHub.
+// boundary. Lock order: this lock, then subscriptions. It is never held across a call to GitHub.
 const githubIngressLock = 0x474854504E
 
 func Lock(ctx context.Context, tx transaction.Tx) error {
@@ -78,7 +78,7 @@ func NewSubjectKey(repositoryID int64, subject githubmodel.Subject) (SubjectKey,
 	}
 }
 
-// RefreshKey is a row that holds shared refresh state: a AccessKey or a SubjectKey.
+// RefreshKey identifies a shared access, subject, or pull request resource refresh row.
 type RefreshKey interface {
 	// refresh is the table holding the key's row, with the refresh lease's columns, and the row's key values.
 	refresh() (lease.Table, []any)

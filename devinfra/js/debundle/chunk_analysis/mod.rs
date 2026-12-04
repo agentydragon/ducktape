@@ -21,23 +21,24 @@
 //!
 mod chunk_admission;
 
-pub use chunk_admission::DynamicImportTarget;
-use chunk_admission::{enforce_chunk_admission, enforce_split_admission};
+use chunk_admission::enforce_chunk_admission;
+pub use chunk_admission::{DynamicImportTarget, check_transformed_chunk_admission};
 
 use anyhow::{Context, Result, bail};
 use swc_ecma_ast::Module;
 
-use analysis::AnalysisInputs;
-use analysis::analysis_inputs::ResolvedCommutingStatements;
-use analysis::atomic_groups::{
-    DependencyGraphAndAtomicGroups, compute_dependency_graph_and_atomic_groups_with,
-};
 use analysis::diagnostics::{ChunkDiagnostic, Diagnostics};
-use analysis::execution_evidence::SourceLocator;
-use analysis::facts::{
-    ChunkFactAnalysis, ExportReentryPolicy, StructuralChunkAnalysis, analyze_chunk_with_policy,
+use analysis::facts::analyze::ExportReentryPolicy;
+use analysis::facts::statement_facts::{ChunkFactAnalysis, StructuralChunkAnalysis};
+use analysis_vocabulary::execution_evidence::SourceLocator;
+use analysis_vocabulary::inputs::AnalysisInputs;
+use analysis_vocabulary::inputs::ResolvedCommutingStatements;
+use analyze::analyze_chunk_with_policy;
+use graph::GraphOptions;
+use graph::{
+    atomic_groups::DependencyGraphAndAtomicGroups,
+    atomic_groups::compute_dependency_graph_and_atomic_groups_with,
 };
-use analysis::graph::GraphOptions;
 use spec::{AdmissionCheck, AdmissionOverrides};
 
 /// Analyze a chunk from its precomputed structural layer: compute its facts,
@@ -122,19 +123,6 @@ pub fn check_chunk_facts(
     )
 }
 
-/// The admission checks that hold only for a transformed chunk (split across
-/// modules, reordered or renamed): a lazy direct `eval` names bindings at
-/// run time. Run once the chunk's assignment is known; `transformed` says
-/// whether the emitted tree differs from the source.
-pub fn check_transformed_chunk_admission(
-    chunk_id: &str,
-    module: &Module,
-    admission_overrides: AdmissionOverrides,
-    transformed: bool,
-) -> Result<()> {
-    enforce_split_admission(chunk_id, module, admission_overrides, transformed)
-}
-
 /// Build the chunk's dependency graph and structural atomic groups from its
 /// facts. A `DependencyGraphBuildError` stays downcastable through the added
 /// context, so callers can report rejected `commuting_statements` entries.
@@ -180,8 +168,8 @@ mod tests {
         swc_common::GLOBALS.set(&swc_common::Globals::new(), || {
             let module =
                 raw_js_test_support::parse("function leaf() { return 7; } export { leaf };\n");
-            let structural = analysis::facts::complete_chunk_structural(
-                analysis::facts::collect_chunk_source_facts(&module, None),
+            let structural = analysis::facts::analyze::complete_chunk_structural(
+                analysis::facts::analyze::collect_chunk_source_facts(&module, None),
             );
             let mut inputs = AnalysisInputs::default();
             inputs.assumptions.declared_pure.insert("leaf".to_owned());

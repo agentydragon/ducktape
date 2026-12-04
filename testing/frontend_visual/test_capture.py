@@ -240,7 +240,7 @@ async def test_concurrent_traces_claim_identity_once(tmp_path: Path, monkeypatch
 
         async def start(self, **options: object) -> None:
             assert options == {
-                "name": f"visual capture: {outputs.case_id}",
+                "title": f"visual capture: {outputs.case_id}",
                 "screenshots": True,
                 "snapshots": True,
                 "sources": False,

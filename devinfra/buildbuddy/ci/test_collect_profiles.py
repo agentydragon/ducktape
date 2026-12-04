@@ -4,11 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from devinfra.buildbuddy.ci import collect_profiles
+from devinfra.buildbuddy.ci import collect_profiles, profile_summaries
 
 
 def test_parse_log() -> None:
-    parsed = collect_profiles.parse_log(
+    parsed = profile_summaries.parse_log(
         """
 CI_VM_PROBE_SUMMARY phase=before-test out=/tmp/probes.jsonl previous_run_log=yes stale_current_log=no bazel_servers=1 boot_id=abc uptime=123.4
 CI_VM_PROBE_SERVER pid=556 age=945.0s start=2026-06-10T23:04:45.250000+00:00 sha256=abc123
@@ -62,7 +62,7 @@ CI_VM_PROBE_CAS digest=
 
 
 def test_parse_log_with_github_rendered_ansi() -> None:
-    parsed = collect_profiles.parse_log(
+    parsed = profile_summaries.parse_log(
         """
 CI_BAZEL_COMMAND role=test
 ^[[32mINFO: ^[[mInvocation ID: 80d84017-6804-4fe6-9fdd-4562ff8ea039
@@ -78,7 +78,7 @@ CI_BAZEL_COMMAND role=test
 
 
 def test_bes_summary_extracts_analysis_metrics() -> None:
-    summary = collect_profiles.bes_summary(
+    summary = profile_summaries.bes_summary(
         [
             {"started": {"uuid": "80d84017-6804-4fe6-9fdd-4562ff8ea039", "command": "test", "serverPid": "556"}},
             {

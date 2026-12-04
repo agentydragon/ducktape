@@ -1,5 +1,7 @@
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
 # gazelle:resolve py agentplane.sampler.api.sampler_admin_pb2_grpc //agentplane/sampler/api:sampler_admin_pb2_grpc
 # gazelle:resolve py agentplane.environments.v1.environment_service_pb2 //agentplane/environments/v1:environment_service_pb2
 # gazelle:resolve py agentplane.environments.v1.environment_service_pb2_grpc //agentplane/environments/v1:environment_service_pb2_grpc
@@ -16,6 +18,7 @@ py_library(
     srcs = ["agent.py"],
     deps = [
         ":scripted_turn",
+        ":session_spec",
         ":tracing",
         ":turn",
         "//agentplane/app/testing:client",
@@ -123,6 +126,8 @@ py_library(
 py_test(
     name = "test_agent",
     srcs = ["test_agent.py"],
+    # The driver regression exercises the test driver, but owns only these offline cases.
+    args = ["$(location test_agent.py)"],
     deps = [
         ":agent",
         ":history_fixtures",
@@ -146,6 +151,7 @@ py_library(
     name = "session",
     srcs = ["session.py"],
     deps = [
+        ":session_spec",
         ":tracing",
         ":turn",
         "//agentplane/grpc:calls",
@@ -153,10 +159,10 @@ py_library(
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/history_service/testing:session_events",
         "//agentplane/proto:event_pb2",
+        "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
-        "//agentplane/testing:scripted_model",
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//tenacity",
@@ -178,6 +184,7 @@ py_library(
 py_test(
     name = "test_session",
     srcs = ["test_session.py"],
+    args = ["$(location test_session.py)"],
     deps = [
         ":history_fixtures",
         ":session",
@@ -194,6 +201,7 @@ py_test(
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )
 
@@ -368,6 +376,7 @@ py_library(
     data = [":runner_data_archive_bin"],
     deps = [
         ":cluster",
+        ":host_command",
         ":sandbox",
         ":tracing",
         "//devinfra/testing:undeclared_outputs",
@@ -601,8 +610,15 @@ py_library(
     srcs = ["identity.py"],
     deps = [
         ":cluster",
+        ":policy_service",
         "//agentplane:crd_group",
-        "@pypi//kubernetes_asyncio",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/grpc:calls",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//googleapis_common_protos",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//tenacity",
     ],
 )
 
@@ -625,11 +641,12 @@ py_library(
     deps = [
         ":cleanup",
         ":cluster",
+        ":policy_service",
         ":tracing",
-        "//agentplane:crd_group",
-        "//agentplane:policy_sets",
+        "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/action_service/policies:resources",
         "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/policy/v1:policy_service_pb2",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//tenacity",
         "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
@@ -662,8 +679,11 @@ py_test(
         ":cluster",
         ":policy_objects",
         "//:conftest",
+        "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/system_tests:conftest",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest",
+        "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 
@@ -739,6 +759,7 @@ py_library(
     name = "environment_transport",
     srcs = ["environment_transport.py"],
     deps = [
+        "//agentplane/environments/testing:environment_inventory",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/environments/v1:environment_service_pb2_grpc",
         "//agentplane/grpc:calls",
@@ -934,6 +955,51 @@ py_library(
         "//agentplane/proto:event_pb2",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/testing:scripted_model",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "session_spec",
+    srcs = ["session_spec.py"],
+    deps = [
+        "//agentplane/proto:session_pb2",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "containerd_task",
+    srcs = ["containerd_task.py"],
+    deps = [":host_command"],
+)
+
+py_library(
+    name = "host_command",
+    srcs = ["host_command.py"],
+)
+
+py_test(
+    name = "test_host_command",
+    srcs = ["test_host_command.py"],
+    deps = [
+        ":host_command",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "policy_service",
+    srcs = ["policy_service.py"],
+    deps = [
+        ":cluster",
+        ":dispatcher_transport",
+        ":tls",
+        "//agentplane/grpc:calls",
+        "//agentplane/policy_controller/testing:policy_client",
+        "@pypi//grpcio",
         "@pypi//protobuf",
     ],
 )

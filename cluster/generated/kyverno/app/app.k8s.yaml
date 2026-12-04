@@ -29,7 +29,7 @@ spec:
         kind: HelmRepository
         name: kyverno
         namespace: flux-system
-      version: 3.9.1
+      version: 3.9.2
   install:
     remediation:
       retries: 3

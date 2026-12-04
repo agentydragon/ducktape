@@ -24,11 +24,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/oauthprovider"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/identity/credentials/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -47,6 +49,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -66,6 +69,21 @@ var (
 	readerAccount = auth.Account{Namespace: "test-agentplane", Name: "test-reader"}
 	readerToken   string
 )
+
+// actionsPolicyForTest gives the receiver the same namespace-scoped workload lookup as staging.
+// Tests and the Action Service share its PolicyService identity store.
+var actionTestPolicy *policyservice.Fixture
+
+func actionsPolicyForTest(t *testing.T) *policyservice.Fixture {
+	t.Helper()
+	if actionTestPolicy == nil {
+		actionTestPolicy, _ = workloadauthtesting.PolicyWithWorkloadReader(
+			t, kube, policyNamespace, peertls.ActionsURI, peertls.ActionsURI, []string{readerAccount.Namespace},
+		)
+		t.Cleanup(func() { actionTestPolicy = nil })
+	}
+	return actionTestPolicy
+}
 
 func useAPIServer(server *kubeapiserver.Server) (err error) {
 	kube = server
@@ -104,10 +122,12 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	c.DatabaseURL = integrationDatabase.Clone(t)
 	ca := transporttesting.NewCA(t)
 	serving := ca.Issue(t, peertls.ActionsURI)
-	c.RPC = listener.Config{ListenAddress: "127.0.0.1:0", TLS: &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}, Auth: []listener.Authentication{&listener.SPIFFEAuth{CAFile: ca.RootFile}}}
+	c.RPC = listener.Config{ListenAddress: "127.0.0.1:0", TLS: &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}, Auth: []*listener.SPIFFEAuth{{CAFile: ca.RootFile}}}
 	c.ServiceReaders = []string{peertls.NotificationsURI}
 	c.CallerServiceAccountNamespaces = []string{readerAccount.Namespace}
 	c.PolicyNamespace = policyNamespace
+	// PolicyService reads the real API server even when kubeConfig is one the service itself cannot reach.
+	c.PolicyService = actionsPolicyForTest(t).Peer()
 	cluster := deps{Kube: kubeConfig}
 	configure(&c, &cluster)
 	db := postgres.Open(t, c.DatabaseURL)
@@ -138,19 +158,12 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 		t.Fatal(err)
 	}
 	if c.RPC.TLS != nil {
-		if !c.RPC.Has(listener.SPIFFE) {
+		if !c.RPC.HasSPIFFE() {
 			t.Fatal("test TLS listener must supply SPIFFE roots for its client")
 		}
-		for _, method := range c.RPC.Auth {
-			if spiffe, ok := method.(*listener.SPIFFEAuth); ok {
-				clientCredentials, err = (&peertls.ClientTLS{
-					CAFile: spiffe.CAFile, ServerURI: peertls.ActionsURI,
-				}).Credentials()
-				if err != nil {
-					t.Fatal(err)
-				}
-				break
-			}
+		clientCredentials, err = (&peertls.ClientTLS{CAFile: c.RPC.Auth[0].CAFile, ServerURI: peertls.ActionsURI}).Credentials()
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 	connection := dialService(t, rpcListener.Addr().String(), clientCredentials)
@@ -239,19 +252,37 @@ func TestTheServiceAnswersHealthAndStopsWhenTold(t *testing.T) {
 	}
 }
 
-// refusingAPIServer reaches an API server that refuses every connection, so a policy index of it never lists.
-func refusingAPIServer(t *testing.T) *rest.Config {
+func startWithoutPolicyService(t *testing.T) running {
 	t.Helper()
-	refusing := nettest.RefusingAddress(t)
-	return &rest.Config{Host: "http://" + refusing}
+	target := nettest.RefusingAddress(t)
+	return startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
+		c.PolicyService.Target = target
+	})
+}
+
+// waitAdmitted waits for the caller's binding to reach the Action Service. The source can take
+// longer to observe a new binding than the Action Service takes to receive its first snapshot.
+func waitAdmitted(t *testing.T, actions action_servicepb.ActionServiceClient) {
+	t.Helper()
+	if err := wait.PollUntilContextTimeout(t.Context(), 20*time.Millisecond, callDeadline, true, func(ctx context.Context) (bool, error) {
+		_, err := actions.ListActionGroups(ctx, &action_servicepb.ListActionGroupsRequest{})
+		switch status.Code(err) {
+		case codes.Unauthenticated, codes.Unavailable:
+			return false, nil
+		default:
+			return err == nil, err
+		}
+	}); err != nil {
+		t.Fatalf("the policy index never admitted the caller: %v", err)
+	}
 }
 
 func TestTheServiceIsNotReadyWithoutThePolicyIndex(t *testing.T) {
-	service := start(t, refusingAPIServer(t), &catalog.Catalog{})
+	service := startWithoutPolicyService(t)
 	if got, err := checkHealth(t, service.health, ""); err != nil || got != healthpb.HealthCheckResponse_NOT_SERVING {
 		t.Errorf("readiness = %v, %v; want NOT_SERVING", got, err)
 	}
-	// Liveness never follows the API server, so that waiting out its outage restarts nothing.
+	// Liveness stays serving during a PolicyService outage.
 	if got, err := checkHealth(t, service.health, probes.LivenessService); err != nil || got != healthpb.HealthCheckResponse_SERVING {
 		t.Errorf("liveness = %v, %v; want SERVING", got, err)
 	}
@@ -319,15 +350,9 @@ func TestTheServiceFailsAnActionNoExecutorRuns(t *testing.T) {
 func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 	namespace := sandboxNamespace(t, kube, true)
 	objects := workloadCredentials(t)
-	live := &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "box-" + uuid.NewString()},
-		Spec:       policyapi.IdentitySpec{Description: "command-box integration caller"},
-	}
-	if err := objects.Create(t.Context(), live); err != nil {
-		t.Fatal(err)
-	}
+	live := actionsPolicyForTest(t).CreateIdentityAndWait(t, "box-"+uuid.NewString())
 	service := start(t, kube.Config, sandboxGroups(t, namespace, "null"))
-	caller := store.IdentityPrincipal{Identity: store.Identity{Name: live.Name, UID: string(live.UID)}}
+	caller := store.IdentityPrincipal{Identity: store.Identity{Name: live.Name, UID: live.UID}}
 	id := service.allow(t, caller, store.ActionIdentity{Group: "test-sandbox", Name: "create"},
 		`{"name": "test-box", "template": "test-template"}`)
 	// The box waits for its credential, which the Policy Controller and cert-manager would issue.
@@ -353,7 +378,7 @@ func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(records.Items) != 1 || records.Items[0].Spec.Subject.Identity == nil ||
-		records.Items[0].Spec.Subject.Identity.Name != live.Name || records.Items[0].Spec.Subject.Identity.UID != live.UID {
+		records.Items[0].Spec.Subject.Identity.Name != live.Name || records.Items[0].Spec.Subject.Identity.UID != types.UID(live.UID) {
 		t.Fatalf("box credentials = %v; want the caller's exact Identity incarnation", records.Items)
 	}
 }
@@ -604,9 +629,11 @@ func TestTheServiceAdmitsASubmissionAgainstItsCatalogOnlyWhileThePolicyIndexAdmi
 			})
 	}
 
+	workload := newWorkloadCaller(t)
 	service := start(t, kube.Config, groups)
-	service.actions, _ = service.workloadCaller(t)
+	service.actions = service.connectAs(t, workload)
 	waitReady(t, service)
+	waitAdmitted(t, service.actions)
 	awaitMCPHealth(t, groups, "test-mcp", func(h *action_servicepb.McpHealth) bool {
 		return h.GetState() == action_servicepb.McpLifecycle_MCP_LIFECYCLE_AVAILABLE
 	})
@@ -631,28 +658,24 @@ func TestTheServiceAdmitsASubmissionAgainstItsCatalogOnlyWhileThePolicyIndexAdmi
 	}
 
 	// The policy index never lists, so it admits no caller.
-	unindexed := start(t, refusingAPIServer(t), &catalog.Catalog{})
-	unindexed.actions, _ = unindexed.workloadCaller(t)
+	unindexedWorkload := newWorkloadCaller(t)
+	unindexed := startWithoutPolicyService(t)
+	unindexed.actions = unindexed.connectAs(t, unindexedWorkload)
 	if _, err := submit(unindexed, "test-mcp", "test-unindexed"); status.Code(err) != codes.Unavailable {
-		t.Errorf("without the live API server, over gRPC: %v, want UNAVAILABLE", err)
+		t.Errorf("without PolicyService, over gRPC: %v, want UNAVAILABLE", err)
 	}
 }
 
 func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
+	workload := newWorkloadCaller(t)
+	caller := workload.Subject.Identity
 	service := start(t, kube.Config, &catalog.Catalog{})
-	callerClient, caller := service.workloadCaller(t)
-	service.actions = callerClient
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	policyObjects, err := client.New(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, object := range []client.Object{
+	service.actions = service.connectAs(t, workload)
+	policy := actionsPolicyForTest(t)
+	policy.SeedPolicies(
+		t,
 		&policyapi.PolicySet{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-policy-set"},
 			Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
@@ -666,17 +689,14 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 				PolicySets: []string{"test-policy-set"},
 			},
 		},
-	} {
-		if err := policyObjects.Create(ctx, object); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Once the policy index has listed, it admits the caller and resolves its binding.
+	)
 	waitReady(t, service)
+	waitAdmitted(t, service.actions)
 
 	authorized := ctx
 	var got *action_servicepb.GetActionPolicyResponse
-	err = wait.PollUntilContextTimeout(ctx, 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
+	err := wait.PollUntilContextTimeout(ctx, 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
+		var err error
 		got, err = service.actions.GetActionPolicy(authorized, &action_servicepb.GetActionPolicyRequest{})
 		return got.GetActionPolicy().GetSynced() && len(got.GetActionPolicy().GetAutoApproveIf()) == 2, err
 	})

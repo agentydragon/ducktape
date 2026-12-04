@@ -1,8 +1,9 @@
 # Shared inference
 
-`inference.rs` defines `Judgment`; `inference/iterative.rs` provides the
+The `inference` crate defines `Judgment` (`inference/lib.rs`);
+`inference/iterative.rs` provides the
 dependency worklist (`IterativeInference`) for finite growing facts and
-positive certificates. `facts/semantic_inference.rs` composes native,
+positive certificates. `purity/semantic_inference.rs` composes native,
 construction, and callable rules in that store. Structural analysis supplies
 candidates; candidates alone cannot certify an operation. Rules use typed
 `FactContext` access so an enclosing rule family can project their keys without
@@ -350,7 +351,7 @@ operations, and preparation retains the census's O(N log N) expected bound.
 
 ## Native premises
 
-Native premises are flags, not judgments. `facts/abstract_domain/integrity.rs`
+Native premises are flags, not judgments. `analysis_domain/integrity.rs`
 answers `integrity(slot)` for an intrinsic slot (`%Set%`, `%Object.freeze%`,
 `%Array.prototype%`, `%ArrayIteratorPrototype%`) from the completed census and
 the `IntrinsicIntact` axioms resolved from validated author inputs; rules and
@@ -650,7 +651,7 @@ iteration requires the Set and Array iterator slots and a checked source shape.
 The original restrictions on class identity, construction sites, arguments,
 primitive elements, mutation and escape remain in their structural analyses.
 Returned records and inferred callback factories are projections of a
-derived foreign call summary (`facts/abstract_domain/foreign_call.rs`), not
+derived foreign call summary (`facts/sync_effects/execution_index/foreign_call.rs`), not
 certificates. Each certificate
 records which native premises it consulted, so its report names
 `native_call_identity`, `native_integrity` and `empty_collection_construction`
@@ -682,7 +683,7 @@ fact without a native call key; the consumer composes that origin with its
 separately guarded provider proof.
 
 Native call identity feeds the builtin summary table,
-`facts/abstract_domain/builtins.rs`. Once identity holds for a call's
+`analysis_domain/builtins.rs`. Once identity holds for a call's
 callee, the interpreter looks up the operation's row and admits the call only
 when the row's arity holds, it invokes nothing, every write it lists is proved
 on the call's operands, and every coercion it lists lands on a primitive or
@@ -1196,12 +1197,12 @@ walking, opaque-pool replay or all callback work.
 Completion barriers are valid only at actual one-way dependencies; the old pass
 order alone is insufficient.
 
-- `facts/semantic_inference.rs` requires a completed conditional native write
+- `purity/semantic_inference.rs` requires a completed conditional native write
   census from every analyzed chunk. Native branch refinement consumes
   `callback_object_arguments` from the source-only canonical AST collectors.
   Later generic callback-factory certificates do not produce that field or feed
   the census.
-- `facts/sync_effects/execution_index.rs` completes source-only aliases and
+- `facts/sync_effects/execution_index/mod.rs` completes source-only aliases and
   assignments before captured author-input validation.
   Author assertions cannot establish the source-only absence premises used to
   validate those assertions.
@@ -1364,7 +1365,7 @@ call adds bounded shape checks and indexed identity lookups. The importer
 allocation mask is still shared, and ordinary source propagation retains its
 existing cost.
 
-`facts/value_flow/program.rs` prepares a source-qualified instance of the existing
+`value_flow/program.rs` prepares a source-qualified instance of the existing
 `FlowRules`, lexical-access rules and candidate reachability closure.
 `cross_module_purity` builds it after the raw
 native census and inferred Set roots have closed, then hands its chunk views to

@@ -40,10 +40,11 @@ type Store struct {
 	db           *sql.DB
 	identities   IdentityCatalog
 	identityUIDs auth.IdentityUIDReader
+	claims       *Claimer
 }
 
-func NewStore(db *sql.DB, identities IdentityCatalog, identityUIDs auth.IdentityUIDReader) *Store {
-	return &Store{db: db, identities: identities, identityUIDs: identityUIDs}
+func NewStore(db *sql.DB, identities IdentityCatalog, identityUIDs auth.IdentityUIDReader, claims *Claimer) *Store {
+	return &Store{db: db, identities: identities, identityUIDs: identityUIDs, claims: claims}
 }
 
 func (s *Store) liveIdentity(ctx context.Context, identity auth.Identity) (bool, error) {
@@ -92,10 +93,7 @@ type connection struct {
 	version              int64
 	createdAt, updatedAt time.Time
 	grants               []grant
-	// legacyBoundCaller is historical attribution only and is never an active authentication fallback.
-	legacyBoundCaller       *auth.Account
-	boundIdentity           *auth.Identity
-	identityBindingRequired bool
+	boundIdentity        *auth.Identity
 }
 
 // position is a Connection's place in the oldest-first order.
@@ -157,8 +155,7 @@ func decodeIdentity(document []byte) (auth.Identity, error) {
 	return auth.Identity{Name: identity.Name, UID: identity.UID}, nil
 }
 
-const connectionColumns = `id, display_name, version, created_at, updated_at, legacy_bound_caller, bound_identity,
-	identity_binding_required`
+const connectionColumns = `id, display_name, version, created_at, updated_at, bound_identity`
 
 func scanConnections(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]connection, error) {
 	rows, err := tx.QueryContext(ctx, query, args...)
@@ -169,17 +166,9 @@ func scanConnections(ctx context.Context, tx *sql.Tx, query string, args ...any)
 	var connections []connection
 	for rows.Next() {
 		var c connection
-		var legacyCaller, boundIdentity []byte
-		if err := rows.Scan(&c.id, &c.displayName, &c.version, &c.createdAt, &c.updatedAt, &legacyCaller, &boundIdentity,
-			&c.identityBindingRequired); err != nil {
+		var boundIdentity []byte
+		if err := rows.Scan(&c.id, &c.displayName, &c.version, &c.createdAt, &c.updatedAt, &boundIdentity); err != nil {
 			return nil, err
-		}
-		if legacyCaller != nil {
-			account, err := decodeAccount(legacyCaller)
-			if err != nil {
-				return nil, err
-			}
-			c.legacyBoundCaller = &account
 		}
 		if boundIdentity != nil {
 			identity, err := decodeIdentity(boundIdentity)
@@ -346,7 +335,7 @@ func changeConnection(
 	}
 	changed.version++
 	changed.updatedAt = now()
-	// NULL while the Connection is unbound. Historical ServiceAccount attribution is never overwritten.
+	// NULL while the Connection is unbound.
 	var bound any
 	if changed.boundIdentity != nil {
 		document, err := encodeIdentity(*changed.boundIdentity)
@@ -356,10 +345,8 @@ func changeConnection(
 		bound = document
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE external_connection SET display_name = $2, bound_identity = $3::jsonb,
-			identity_binding_required = $4, version = $5, updated_at = $6
-		WHERE id = $1`, changed.id, changed.displayName, bound, changed.identityBindingRequired,
-		changed.version, changed.updatedAt); err != nil {
+		UPDATE external_connection SET display_name = $2, bound_identity = $3::jsonb, version = $4, updated_at = $5
+		WHERE id = $1`, changed.id, changed.displayName, bound, changed.version, changed.updatedAt); err != nil {
 		return changed, err
 	}
 	return changed, notify(ctx, tx)
@@ -388,8 +375,11 @@ func (s *Store) rename(ctx context.Context, id uuid.UUID, expectedVersion int64,
 }
 
 // rebind retargets the Connection's active grant to an exact live Identity. The grants keep the original consent facts.
+// The new incarnation is claimed before the row commits; the one the Connection left is released after.
 func (s *Store) rebind(ctx context.Context, id uuid.UUID, expectedVersion int64, identity auth.Identity) (connection, error) {
-	return s.change(ctx, id, func(_ *sql.Tx, c *connection) (bool, error) {
+	defer s.claims.bind()()
+	var registered, replaced *auth.Identity
+	c, err := s.change(ctx, id, func(_ *sql.Tx, c *connection) (bool, error) {
 		if err := requireVersion(c, expectedVersion); err != nil {
 			return false, err
 		}
@@ -403,19 +393,34 @@ func (s *Store) rebind(ctx context.Context, id uuid.UUID, expectedVersion int64,
 		if !live {
 			return false, status.Error(codes.FailedPrecondition, refusedCaller.Error())
 		}
-		if c.boundIdentity != nil && *c.boundIdentity == identity && !c.identityBindingRequired {
+		if c.boundIdentity != nil && *c.boundIdentity == identity {
 			return false, nil
 		}
+		if err := s.claims.register(ctx, id, identity); err != nil {
+			if errors.Is(err, refusedCaller) {
+				return false, status.Error(codes.FailedPrecondition, refusedCaller.Error())
+			}
+			return false, err
+		}
+		registered, replaced = &identity, c.boundIdentity
 		c.boundIdentity = &identity
-		c.identityBindingRequired = false
 		return true, nil
 	})
+	switch {
+	case err != nil && registered != nil:
+		s.claims.release(ctx, id, *registered)
+	case err == nil && replaced != nil:
+		s.claims.release(ctx, id, *replaced)
+	}
+	return c, err
 }
 
 // unbind revokes every grant of the Connection and clears its bound caller. A Connection whose grants are all
 // revoked already is answered as it is, whatever version was expected.
 func (s *Store) unbind(ctx context.Context, id uuid.UUID, expectedVersion int64) (connection, error) {
-	return s.change(ctx, id, func(tx *sql.Tx, c *connection) (bool, error) {
+	defer s.claims.bind()()
+	var released *auth.Identity
+	c, err := s.change(ctx, id, func(tx *sql.Tx, c *connection) (bool, error) {
 		if !slices.ContainsFunc(c.grants, func(g grant) bool { return g.status != grantRevoked }) {
 			return false, nil
 		}
@@ -428,11 +433,14 @@ func (s *Store) unbind(ctx context.Context, id uuid.UUID, expectedVersion int64)
 				c.grants[i].status, c.grants[i].revokedAt = grantRevoked, &revokedAt
 			}
 		}
-		c.boundIdentity = nil
-		c.identityBindingRequired = false
+		released, c.boundIdentity = c.boundIdentity, nil
 		_, err := tx.ExecContext(ctx, `
 			UPDATE external_connection_grant SET status = $2, revoked_at = $3 WHERE connection_id = $1 AND status <> $2`,
 			c.id, grantRevoked, revokedAt)
 		return true, err
 	})
+	if err == nil && released != nil {
+		s.claims.release(ctx, id, *released)
+	}
+	return c, err
 }

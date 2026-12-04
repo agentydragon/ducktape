@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ const databaseURLEnv = settingPrefix + "DISPATCHER_DATABASE_URL=postgres://user:
 
 const requiredFile = `sandbox_namespace: agentplane
 policy_namespace: agentplane
+identity_claims: disabled
 runner_token_file: /var/run/token
 runner_control_target_template: 'environments.{namespace}.svc:8082'
 gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/session-dispatcher}
@@ -24,6 +26,14 @@ rpc:
   tls: {cert_file: /tmp/workload-cert, key_file: /tmp/workload-key}
   auth:
     - {mode: spiffe, ca_file: /tmp/workload-ca}
+policy_service:
+  target: policy-controller.test:8443
+  tls:
+    ca_file: /test/workload-ca
+    server_uri: spiffe://agentplane/policy-controller
+    cert_file: /test/sessions-client-cert
+    key_file: /test/sessions-client-key
+    client_uri: spiffe://agentplane/sessions
 `
 
 // required includes the explicit database Secret runtime input plus the static settings file.
@@ -32,6 +42,14 @@ func required(t *testing.T, extra ...string) []string {
 	return append([]string{
 		settingPrefix + "CONFIG_FILE=" + configtest.WriteSettings(t, requiredFile), databaseURLEnv,
 	}, extra...)
+}
+
+func TestRejectsRetiredWorkloadReaderSetting(t *testing.T) {
+	path := configtest.WriteSettings(t, requiredFile+"resolve_workloads_via_policy_service: true\n")
+	_, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
+	if err == nil || err.Error() != "invalid Runner Gateway settings" {
+		t.Fatalf("load retired workload reader setting: got %v, want a strict settings decode error", err)
+	}
 }
 
 func TestPolicyNamespaceIsRequired(t *testing.T) {
@@ -43,6 +61,34 @@ func TestPolicyNamespaceIsRequired(t *testing.T) {
 			path := configtest.WriteSettings(t, contents)
 			if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err == nil {
 				t.Fatal("accepted a missing policy_namespace")
+			}
+		})
+	}
+}
+
+func TestIdentityClaimsSettingsAreExplicitAndConsistent(t *testing.T) {
+	const disabled = "identity_claims: disabled\n"
+	const enabled = "identity_claims: enabled\n"
+	for name, test := range map[string]struct {
+		replacement string
+		accepted    bool
+	}{
+		"missing":                    {"", false},
+		"unknown value":              {"identity_claims: maybe\n", false},
+		"disabled":                   {disabled, true},
+		"disabled with an interval":  {disabled + "identity_claim_sync_interval_seconds: 60\n", false},
+		"disabled with a timeout":    {disabled + "identity_claim_timeout_seconds: 10\n", false},
+		"enabled without settings":   {enabled, false},
+		"enabled without a timeout":  {enabled + "identity_claim_sync_interval_seconds: 60\n", false},
+		"enabled":                    {enabled + "identity_claim_sync_interval_seconds: 60\nidentity_claim_timeout_seconds: 10\n", true},
+		"enabled, timeout past sync": {enabled + "identity_claim_sync_interval_seconds: 10\nidentity_claim_timeout_seconds: 60\n", false},
+		"enabled, zero timeout":      {enabled + "identity_claim_sync_interval_seconds: 10\nidentity_claim_timeout_seconds: 0\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := configtest.WriteSettings(t, strings.Replace(requiredFile, disabled, test.replacement, 1))
+			_, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
+			if (err == nil) != test.accepted {
+				t.Fatalf("load = %v, want accepted=%v", err, test.accepted)
 			}
 		})
 	}
@@ -110,6 +156,19 @@ func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *t
 				t.Fatal("invalid Dispatcher service delegation was accepted")
 			}
 		})
+	}
+}
+
+func TestDispatcherOwnIdentityMayWakeWithoutCallingItself(t *testing.T) {
+	path := configtest.WriteSettings(t, requiredFile+`dispatcher_service_callers: [spiffe://agentplane/app]
+wake_service_callers: [spiffe://agentplane/sessions]
+`)
+	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
+	if err != nil {
+		t.Fatalf("own identity as wake caller: %v", err)
+	}
+	if !slices.Equal(c.WakeServiceCallers, []string{peertls.SessionsURI}) || slices.Contains(c.DispatcherServiceCallers, peertls.SessionsURI) {
+		t.Fatalf("callers loaded as wake %v, dispatcher %v", c.WakeServiceCallers, c.DispatcherServiceCallers)
 	}
 }
 
@@ -210,6 +269,10 @@ func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
 func TestSettingsAreRefusedWithoutEchoingRuntimeSecretValues(t *testing.T) {
 	for _, file := range []string{
 		requiredFile + "max_queued_per_session: 0\n",
+		requiredFile + "mailbox_message_body_limit_bytes: 0\n",
+		requiredFile + "mailbox_notice_quiet_seconds: -1\n",
+		requiredFile + "mailbox_notice_max_wait_seconds: 0\n",
+		requiredFile + "unacknowledged_mailbox_messages_per_sender: 0\n",
 		requiredFile + "unknown_setting: 1\n",
 		requiredFile + "dispatcher_database_url: postgres://file.invalid/dispatcher\n",
 		requiredFile + "delegation: {actor: agentplane/actions, identity_callers: true, caller_namespaces: [agentplane], methods: [x]}\n",
@@ -355,6 +418,46 @@ func TestRuntimeProxyPeerAcceptsEachCutoverReceiver(t *testing.T) {
 				}
 			} else if err != nil || c.GatewayTLS.ServerURI != uri {
 				t.Fatalf("Runtime proxy peer %q: %v", uri, err)
+			}
+		})
+	}
+}
+
+func TestPolicyServiceIsRequiredAndMustBeACompleteMutualTLSCallerAsSessions(t *testing.T) {
+	policyService := requiredFile[strings.Index(requiredFile, "policy_service:"):]
+	base := strings.Replace(requiredFile, policyService, "", 1)
+	block := func(target, clientURI, serverURI string) string {
+		return fmt.Sprintf(`policy_service:
+  target: %q
+  tls:
+    ca_file: /test/workload-ca
+    server_uri: %s
+    cert_file: /test/sessions-client-cert
+    key_file: /test/sessions-client-key
+    client_uri: %s
+`, target, serverURI, clientURI)
+	}
+	sessions, policy := peertls.SessionsURI, peertls.PolicyControllerURI
+	for _, tc := range []struct {
+		name     string
+		settings string
+		valid    bool
+	}{
+		{"complete", block("policy-controller.test:8443", sessions, policy), true},
+		{"missing", "", false},
+		{"no target", block("", sessions, policy), false},
+		{"another caller identity", block("policy-controller.test:8443", peertls.SessionDispatcherURI, policy), false},
+		{"another server", block("policy-controller.test:8443", sessions, peertls.ActionsURI), false},
+		{"no client SVID", "policy_service:\n  target: policy-controller.test:8443\n  tls:\n    ca_file: /test/workload-ca\n    server_uri: " + policy + "\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := configtest.WriteSettings(t, base+tc.settings)
+			c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
+			if tc.valid && (err != nil || c.PolicyService == nil || c.PolicyService.Target != "policy-controller.test:8443") {
+				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
+			}
+			if !tc.valid && err == nil {
+				t.Fatal("loadConfig accepted a missing or incomplete policy_service")
 			}
 		})
 	}

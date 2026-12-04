@@ -27,26 +27,27 @@ TOKEN = TokenConfig(
 )
 
 
-class FakeCoreV1(kubernetes.client.CoreV1Api):
+class FakeCoreV1:
     """The three Secret calls the provisioner makes, against at most one Secret."""
 
     def __init__(self, token: str | None) -> None:
-        super().__init__()
-        self.data = None if token is None else {"token": base64.b64encode(token.encode()).decode()}
+        self.data: dict[str, bytes | str] | None = (
+            None if token is None else {"token": base64.b64encode(token.encode()).decode()}
+        )
         self.created: list[kubernetes.client.V1Secret] = []
         self.patched: list[kubernetes.client.V1Secret] = []
 
-    def read_namespaced_secret(self, name, namespace, **kwargs):
+    def read_namespaced_secret(self, name: str, namespace: str) -> kubernetes.client.V1Secret:
         assert (name, namespace) == (TOKEN.secret_name, TOKEN.secret_namespace)
         if self.data is None:
             raise kubernetes.client.exceptions.ApiException(status=HTTPStatus.NOT_FOUND)
         return kubernetes.client.V1Secret(data=self.data)
 
-    def create_namespaced_secret(self, namespace, body, **kwargs):
+    def create_namespaced_secret(self, namespace: str, body: kubernetes.client.V1Secret) -> None:
         assert namespace == TOKEN.secret_namespace
         self.created.append(body)
 
-    def patch_namespaced_secret(self, name, namespace, body, **kwargs):
+    def patch_namespaced_secret(self, name: str, namespace: str, body: kubernetes.client.V1Secret) -> None:
         assert (name, namespace) == (TOKEN.secret_name, TOKEN.secret_namespace)
         self.patched.append(body)
 
@@ -113,6 +114,7 @@ async def test_a_missing_secret_is_created_with_a_fresh_token(
 
     assert await provision_token(home_assistant_client, v1, TOKEN, OWNER, "secret-password") is True
     [created] = v1.created
+    assert created.metadata is not None
     assert (created.metadata.name, created.metadata.namespace) == (TOKEN.secret_name, TOKEN.secret_namespace)
     assert created.metadata.annotations == {"description": TOKEN.description}
     assert created.string_data == {"token": "fresh-token"}

@@ -39,16 +39,13 @@ independent facts:
   read it.
 - `acknowledged`: the recipient acknowledged its inbox through the message, which acknowledges every
   earlier entry too. It never means the recipient did what you asked.
-- `inboxRetired`: the recipient's inbox was explicitly retired. A message no notice
-  covered will never be noticed.
+  A suspended Sandbox accepts messages, and the notice is prepared, so `covered` turns true, but the recipient
+  reads it only once its Sandbox runs again: at once if the Sandbox has wake on message turned on, otherwise when
+  someone resumes it. Neither the send nor the receipt says whether the recipient is running; the `Sandbox`
+  resource does, if your access includes reading Sandboxes in that namespace. Permission to send never grants
+  that.
 
-A suspended Sandbox accepts messages, and the notice is prepared, so `covered` turns true, but the recipient
-reads it only once its Sandbox runs again: at once if the Sandbox has wake on message turned on, otherwise when
-someone resumes it. Neither the send nor the receipt says whether the recipient is running; the `Sandbox`
-resource does, if your access includes reading Sandboxes in that namespace. Permission to send never grants
-that.
-
-`NOT_FOUND` means no record: an unknown ID, or an inbox purged after retirement. It is not evidence that a
+`NOT_FOUND` means no record: an unknown ID, or a message another Identity sent. It is not evidence that a
 message was not delivered. A reply arrives in your own inbox like any entry, only if the recipient may
 send to you.
 

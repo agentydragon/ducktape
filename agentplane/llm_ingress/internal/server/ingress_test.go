@@ -31,10 +31,13 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/google/uuid"
@@ -43,6 +46,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/rest"
 )
@@ -58,9 +62,11 @@ const (
 var api *kubeapiserver.Server
 
 func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
-		api = server
-		return nil
+	os.Exit(policyservice.RunTests(func() int {
+		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
+			api = server
+			return nil
+		})
 	}))
 }
 
@@ -103,7 +109,7 @@ type ingressTestServer struct {
 
 func identityWorkload(t *testing.T) workloadauthtesting.Workload {
 	t.Helper()
-	return workloadauthtesting.NewIdentityWorkload(t, api, testNamespace, "llm-"+uuid.NewString(), testPolicyNamespace).Workload
+	return workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-"+uuid.NewString()).Workload
 }
 
 func newIngressTestServer(t *testing.T, backendURL string) *ingressTestServer {
@@ -163,12 +169,18 @@ func newIngressFixture(t *testing.T) (*fakeLiteLLM, *ingressTestServer, *http.Cl
 	return backend, ingress, ingress.client(t, caller.URI)
 }
 
+// identityViewOf is an Identity view of the PolicyService of t over policyNamespace.
+func identityViewOf(t *testing.T, policyNamespace string) *identitycache.Cache {
+	t.Helper()
+	return policyservice.ForTest(t, api.Config, policyNamespace, peertls.SessionsURI).View()
+}
+
 func newConfiguredIngressTestHandler(t *testing.T, c config) *ingressHandler {
 	t.Helper()
 	if len(c.Attribution.JSONHeaders) == 0 && len(c.Attribution.Baggage) == 0 {
 		c.Attribution = defaultAttribution()
 	}
-	callers, err := auth.NewKubernetesSVIDResolver(api.Config, []string{testNamespace}, &resolver.Identities{PolicyNamespace: testPolicyNamespace})
+	callers, err := auth.NewKubernetesSVIDResolver(api.Config, []string{testNamespace}, identityViewOf(t, testPolicyNamespace))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -696,7 +708,7 @@ func TestTruncatedBackendResponseDoesNotLookLikeSuccessfulEndOfStream(t *testing
 
 func TestRevokedAndDisallowedNamespaceCertificatesAreRefused(t *testing.T) {
 	caller := identityWorkload(t)
-	foreign := workloadauthtesting.NewIdentityWorkload(t, api, "test-elsewhere", "llm-"+uuid.NewString(), testPolicyNamespace).Workload
+	foreign := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), "test-elsewhere", "llm-"+uuid.NewString()).Workload
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
 	ingress := newIngressTestServer(t, backendServer.URL)
@@ -762,6 +774,52 @@ func TestProxyTransportFailureWarnsWithSafeDiagnosticsWhenBodyLoggingIsDisabled(
 		if strings.Contains(logs.String(), secret) {
 			t.Errorf("warning log leaked %q: %s", secret, logs.String())
 		}
+	}
+}
+
+// The Transport finishes reading the request body after it has written it, concurrently with the
+// response. On HTTP/1, writing response headers to the caller closes the unread request body, which
+// makes the Transport abort the backend connection and truncate the response the caller is reading.
+func TestRequestBodyStaysReadableAfterResponseHeadersReachCaller(t *testing.T) {
+	caller := identityWorkload(t)
+	handler := newConfiguredIngressTestHandler(t, config{LiteLLMURL: "http://upstream.invalid", LiteLLMKey: testBackendKey})
+	headersReceived := make(chan struct{})
+	bodyRead := make(chan string, 1)
+	handler.roundTripper = ingressTestRoundTripper(func(request *http.Request) (*http.Response, error) {
+		reader, writer := io.Pipe()
+		go func() {
+			_, _ = io.WriteString(writer, "first\n")
+			<-headersReceived
+			got, err := io.ReadAll(request.Body)
+			if err != nil {
+				bodyRead <- err.Error()
+			} else {
+				bodyRead <- string(got)
+			}
+			_ = writer.Close()
+		}()
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"text/event-stream"}},
+			Body:       reader,
+			Request:    request,
+		}, nil
+	})
+	server := serveIngressTestHandler(t, handler)
+	client := server.client(t, caller.URI)
+	defer client.CloseIdleConnections()
+
+	response, err := client.Post(server.URL+"/v1/responses", "application/json", strings.NewReader(`{"prompt":"p"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	close(headersReceived)
+	if _, err := io.ReadAll(response.Body); err != nil {
+		t.Fatalf("response was truncated: %v", err)
+	}
+	if got := <-bodyRead; got != `{"prompt":"p"}` {
+		t.Fatalf("request body read after response headers = %q", got)
 	}
 }
 
@@ -888,8 +946,23 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings := filepath.Join(directory, "settings.yaml")
+	ca := transporttesting.NewCA(t)
+	serverFiles := ca.Issue(t, peertls.LLMIngressURI)
+	policyCredentials, err := ca.Issue(t, peertls.PolicyControllerURI).ServerCredentials(peertls.LLMIngressURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policyServer := grpc.NewServer(grpc.Creds(policyCredentials))
+	releaseIdentitySnapshot := make(chan struct{})
+	policypb.RegisterPolicyServiceServer(policyServer, &fakePolicy{
+		namespace:               testPolicyNamespace,
+		identity:                caller.Identity,
+		releaseIdentitySnapshot: releaseIdentitySnapshot,
+	})
+	policyAddress := grpcserver.Serve(t, policyServer)
 	settingsYAML := "allowed_service_account_namespaces: [" + testNamespace + "]\n" +
-		"policy_namespace: " + testPolicyNamespace + "\n" +
+		fmt.Sprintf("policy_service: {target: %q, tls: {ca_file: %q, server_uri: %s, cert_file: %q, key_file: %q, client_uri: %s}}\n",
+			policyAddress, ca.RootFile, peertls.PolicyControllerURI, serverFiles.CertFile, serverFiles.KeyFile, peertls.LLMIngressURI) +
 		"litellm_url: " + backendServer.URL + "\n" +
 		"kubeconfig: " + kubeconfig + "\n" +
 		"models:\n  - model: configured/model\n    total_context_budget_tokens: 8192\n" +
@@ -904,8 +977,6 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 	port := listener.Addr().(*net.TCPAddr).Port
 	address := listener.Addr().String()
 	_ = listener.Close()
-	ca := transporttesting.NewCA(t)
-	serverFiles := ca.Issue(t, peertls.LLMIngressURI)
 	rpcYAML := fmt.Sprintf("rpc: {listen_address: %q, tls: {cert_file: %q, key_file: %q}, auth: [{mode: spiffe, ca_file: %q}]}\n", address, serverFiles.CertFile, serverFiles.KeyFile, ca.RootFile)
 	if err := os.WriteFile(settings, []byte(settingsYAML+rpcYAML), 0o600); err != nil {
 		t.Fatal(err)
@@ -985,12 +1056,13 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer anonymousConn.Close()
+	healthClient := healthpb.NewHealthClient(anonymousConn)
+	waitForModelConfigHealth(t, healthClient, "", healthpb.HealthCheckResponse_NOT_SERVING)
+	close(releaseIdentitySnapshot)
+	waitForModelConfigHealth(t, healthClient, "", healthpb.HealthCheckResponse_SERVING)
+
 	probeCtx, cancelProbe := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancelProbe()
-	healthResponse, err := healthpb.NewHealthClient(anonymousConn).Check(probeCtx, &healthpb.HealthCheckRequest{})
-	if err != nil || healthResponse.GetStatus() != healthpb.HealthCheckResponse_SERVING {
-		t.Fatalf("certificate-free health probe: %v, %v", healthResponse, err)
-	}
 	_, err = modelconfigpb.NewModelConfigServiceClient(anonymousConn).GetModelConfig(probeCtx, &modelconfigpb.GetModelConfigRequest{Model: "configured/model"})
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("anonymous model config: %v, want Unauthenticated", err)
@@ -1188,7 +1260,8 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	caller := identityWorkload(t)
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
-	callers, err := auth.NewKubernetesSVIDResolver(&rest.Config{Host: "http://127.0.0.1:1"}, []string{testNamespace}, &resolver.Identities{PolicyNamespace: testPolicyNamespace})
+	unreachable := &rest.Config{Host: "http://127.0.0.1:1"}
+	callers, err := auth.NewKubernetesSVIDResolver(unreachable, []string{testNamespace}, identityViewOf(t, testPolicyNamespace))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1202,4 +1275,33 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	if response.StatusCode != http.StatusInternalServerError || len(backend.snapshotRequests()) != 0 || bytes.Contains(body, []byte(testBackendKey)) || bytes.Contains(body, []byte("127.0.0.1")) {
 		t.Fatalf("unsafe credential-read failure: status=%d body=%s backend requests=%d", response.StatusCode, body, len(backend.snapshotRequests()))
 	}
+}
+
+// fakePolicy serves one Identity through PolicyService.WatchIdentities, standing in for the Policy Controller.
+type fakePolicy struct {
+	policypb.UnimplementedPolicyServiceServer
+	namespace               string
+	identity                auth.Identity
+	releaseIdentitySnapshot <-chan struct{}
+}
+
+func (f *fakePolicy) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream grpc.ServerStreamingServer[policypb.WatchIdentitiesResponse]) error {
+	if f.releaseIdentitySnapshot != nil {
+		select {
+		case <-f.releaseIdentitySnapshot:
+		case <-stream.Context().Done():
+			return stream.Context().Err()
+		}
+	}
+	resource := &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: f.identity.Name, Uid: f.identity.UID}}
+	for _, frame := range []*policypb.WatchIdentitiesResponse{
+		{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: []*policypb.Identity{resource}}}},
+		{Frame: &policypb.WatchIdentitiesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}},
+	} {
+		if err := stream.Send(frame); err != nil {
+			return err
+		}
+	}
+	<-stream.Context().Done()
+	return stream.Context().Err()
 }

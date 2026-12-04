@@ -22,7 +22,19 @@ from finance.plaid.spend.allowance import (
 )
 from finance.plaid.spend.desktop import cli
 from finance.plaid.spend.desktop.cli import _format_money, _format_summary, _format_timestamp, _format_view, _sparkline
-from finance.plaid.spend.models import AlertState, CardView, SpendView, StatementCycle
+from finance.plaid.spend.models import (
+    AlertState,
+    CardView,
+    CompleteSpending,
+    PartialSpending,
+    RecentSpending,
+    SpendView,
+    StatementCycle,
+    TransactionCoverageIssue,
+    TransactionCoverageReason,
+    UnavailableSpending,
+    UnconfiguredSpending,
+)
 from finance.plaid.spend.pace_history_models import PaceHistory, PaceHistoryPoint, PaceHistoryWindow
 
 NOW = datetime(2026, 1, 31, 16, tzinfo=UTC)
@@ -48,20 +60,18 @@ def sample_card() -> CardView:
     )
 
 
-def sample_allowance(status: Status = Status.ACTIVE) -> AllowanceView:
-    active = status == Status.ACTIVE
+def sample_allowance() -> AllowanceView:
     return AllowanceView(
         time_zone="UTC",
-        status=status,
         currency="USD",
         monthly_minor_units=10000,
         # Deliberately differs from the monthly-derived rate to prove the CLI displays the server field.
         daily_reference_minor_units=2345,
         activation_at=date(2026, 1, 31),
-        available_minor_units=8800 if active else None,
-        next_credit_at=datetime(2026, 2, 28, tzinfo=UTC) if active else None,
-        posted_minor_units=900 if active else 0,
-        pending_minor_units=300 if active else 0,
+        available_minor_units=8800,
+        next_credit_at=datetime(2026, 2, 28, tzinfo=UTC),
+        posted_minor_units=900,
+        pending_minor_units=300,
         review_minor_units=0,
         review_transaction_count=0,
         unmatched_refunds_minor_units=0,
@@ -71,34 +81,44 @@ def sample_allowance(status: Status = Status.ACTIVE) -> AllowanceView:
                 counted_from=NOW.date(),
                 spend_minor_units=1200,
             )
-        ]
-        if active
-        else [],
+        ],
         recorded_pace_periods=[
             RecordedPacePeriod(
                 period=Period.for_id(PeriodId.ROLLING_7D, NOW.date()),
+                recorded_spend_minor_units=8_400,
                 observed_daily_minor_units=1200,
                 unmatched_charges=UnmatchedCharges(count=2, amount_minor_units=300),
             ),
-            RecordedPacePeriod(period=Period.for_id(PeriodId.ROLLING_30D, NOW.date()), observed_daily_minor_units=1000),
-        ]
-        if active
-        else [],
+            RecordedPacePeriod(
+                period=Period.for_id(PeriodId.ROLLING_30D, NOW.date()),
+                recorded_spend_minor_units=30_000,
+                observed_daily_minor_units=1000,
+            ),
+        ],
         forecast=ForecastView(
             basis_period=Period.for_id(PeriodId.ROLLING_7D, NOW.date()),
-            daily_pace_minor_units=1200 if active else None,
-            projected_cycle_end_minor_units=-200 if active else None,
-            estimated_exhaustion_at=datetime(2026, 2, 14, tzinfo=UTC) if active else None,
-            alert_state=PaceAlert.WARNING if active else PaceAlert.UNAVAILABLE,
+            daily_pace_minor_units=1200,
+            projected_cycle_end_minor_units=-200,
+            estimated_exhaustion_at=datetime(2026, 2, 14, tzinfo=UTC),
+            alert_state=PaceAlert.WARNING,
         ),
-        spending_signal=PaceAlert.WARNING if active else PaceAlert.UNAVAILABLE,
-        last_synced_at=NOW if active else None,
-        note=None if active else "Account coverage or sync freshness unavailable; do not rely on the allowance.",
+        spending_signal=PaceAlert.WARNING,
+        last_synced_at=NOW,
     )
 
 
+def sample_recent(allowance: AllowanceView) -> RecentSpending:
+    return RecentSpending(currency=allowance.currency, last_synced_at=NOW, periods=allowance.recorded_pace_periods)
+
+
+def active_spending(allowance: AllowanceView) -> CompleteSpending:
+    return CompleteSpending(recent=sample_recent(allowance), allowance=allowance)
+
+
 def test_formats_active_allowance_and_cards() -> None:
-    output = _format_view(SpendView(generated_at=NOW, cards=[sample_card()], allowance=sample_allowance()), "ready", "")
+    output = _format_view(
+        SpendView(generated_at=NOW, cards=[sample_card()], spending=active_spending(sample_allowance())), "ready", ""
+    )
     assert "Available: $88" in output
     assert "Monthly credit: $100" in output
     assert "Spent this credit cycle: $12" in output
@@ -118,7 +138,7 @@ def test_formats_active_allowance_and_cards() -> None:
 
 
 def test_compact_summary_preserves_pace_and_actionable_information() -> None:
-    view = SpendView(generated_at=NOW, cards=[sample_card()], allowance=sample_allowance())
+    view = SpendView(generated_at=NOW, cards=[sample_card()], spending=active_spending(sample_allowance()))
     output = _format_summary(view, "ready", "", "7d", "history")
     assert "Available: $88" in output
     assert "7d pace: $12/day · 51% of leash · leash ~$23/day" in output
@@ -131,7 +151,7 @@ def test_compact_summary_preserves_pace_and_actionable_information() -> None:
 
 def test_compact_summary_does_not_hide_unknown_source_sync() -> None:
     card = sample_card().model_copy(update={"last_synced_at": None})
-    view = SpendView(generated_at=NOW, cards=[card], allowance=sample_allowance())
+    view = SpendView(generated_at=NOW, cards=[card], spending=active_spending(sample_allowance()))
     assert "Oldest linked sync: unknown" in _format_summary(view, "ready", "", "7d", None)
 
 
@@ -166,7 +186,7 @@ def test_sparkline_scale_thresholds_gaps_and_history_span() -> None:
 async def test_compact_cli_snapshot(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], snapshot: SnapshotAssertion
 ) -> None:
-    view = SpendView(generated_at=NOW, cards=[sample_card()], allowance=sample_allowance())
+    view = SpendView(generated_at=NOW, cards=[sample_card()], spending=active_spending(sample_allowance()))
     history = PaceHistory(
         generated_at=NOW,
         time_zone="UTC",
@@ -209,10 +229,73 @@ async def test_compact_cli_snapshot(
 
 
 @pytest.mark.asyncio
+async def test_partial_cli_marks_incomplete_history_without_color(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    view = SpendView(
+        generated_at=NOW,
+        cards=[],
+        spending=PartialSpending(
+            account_issues=[
+                TransactionCoverageIssue(account_label="Example Checking", reason=TransactionCoverageReason.DETACHED)
+            ],
+            recent=sample_recent(sample_allowance()),
+        ),
+    )
+    history = PaceHistory(
+        generated_at=NOW,
+        time_zone="UTC",
+        currency="USD",
+        status=Status.ACTIVE,
+        last_synced_at=NOW,
+        daily_reference_minor_units=2345,
+        issues=[],
+        windows=[
+            PaceHistoryWindow(
+                period_id=PeriodId.ROLLING_7D,
+                points=[
+                    PaceHistoryPoint(
+                        date=NOW.date() - timedelta(days=2 - index),
+                        observed_daily_minor_units=amount,
+                        coverage_complete=index < 1,
+                    )
+                    for index, amount in enumerate((800, 1200, 1600))
+                ],
+            )
+        ],
+    )
+
+    class Bus:
+        async def connect(self) -> Bus:
+            return self
+
+        def disconnect(self) -> None:
+            pass
+
+    async def call(_bus: object, member: str) -> list[str]:
+        return [history.model_dump_json() if member == "GetPaceHistory" else view.model_dump_json()]
+
+    async def prop(_bus: object, name: str) -> str:
+        return "ready" if name == "Status" else ""
+
+    monkeypatch.setattr(cli, "MessageBus", Bus)
+    monkeypatch.setattr(cli, "_call", call)
+    monkeypatch.setattr(cli, "_property", prop)
+    await cli._run("show", False, color=False)
+    output = capsys.readouterr().out
+    assert "7d pace · last 3 days" in output
+    assert "!!  (! incomplete coverage)" in output
+    assert "Example Checking" in output
+    assert "\x1b[" not in output
+
+
+@pytest.mark.asyncio
 async def test_cli_history_failure_does_not_hide_current_view(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    view = SpendView(generated_at=NOW, cards=[sample_card()], allowance=sample_allowance()).model_dump(mode="json")
+    view = SpendView(generated_at=NOW, cards=[sample_card()], spending=active_spending(sample_allowance())).model_dump(
+        mode="json"
+    )
     calls: list[str] = []
 
     class Bus:
@@ -287,7 +370,7 @@ def test_cli_distinguishes_unknown_and_zero_pace_forecasts() -> None:
         }
     )
     warming = allowance.model_copy(update={"forecast": warming_forecast, "spending_signal": PaceAlert.UNAVAILABLE})
-    warming_output = _format_view(SpendView(generated_at=NOW, cards=[], allowance=warming), "ready", "")
+    warming_output = _format_view(SpendView(generated_at=NOW, cards=[], spending=active_spending(warming)), "ready", "")
     assert "Projected exhaustion (no future credits): unknown (pace warming up)" in warming_output
     assert "no recent spend" not in warming_output
 
@@ -300,31 +383,57 @@ def test_cli_distinguishes_unknown_and_zero_pace_forecasts() -> None:
         }
     )
     zero_pace = allowance.model_copy(update={"forecast": zero_forecast, "spending_signal": PaceAlert.NORMAL})
-    zero_output = _format_view(SpendView(generated_at=NOW, cards=[], allowance=zero_pace), "ready", "")
+    zero_output = _format_view(SpendView(generated_at=NOW, cards=[], spending=active_spending(zero_pace)), "ready", "")
     assert "Projected exhaustion (no future credits): not projected (zero pace)" in zero_output
 
     missing_projection = zero_forecast.model_copy(update={"daily_pace_minor_units": 1})
     inconsistent = allowance.model_copy(update={"forecast": missing_projection})
-    inconsistent_output = _format_view(SpendView(generated_at=NOW, cards=[], allowance=inconsistent), "ready", "")
+    inconsistent_output = _format_view(
+        SpendView(generated_at=NOW, cards=[], spending=active_spending(inconsistent)), "ready", ""
+    )
     assert "Projected exhaustion (no future credits): unknown (forecast unavailable)" in inconsistent_output
 
     exhausted = allowance.model_copy(update={"available_minor_units": 0})
-    exhausted_output = _format_view(SpendView(generated_at=NOW, cards=[], allowance=exhausted), "ready", "")
+    exhausted_output = _format_view(
+        SpendView(generated_at=NOW, cards=[], spending=active_spending(exhausted)), "ready", ""
+    )
     assert "Projected exhaustion (no future credits): already exhausted" in exhausted_output
 
 
-def test_formats_unavailable_allowance_without_inventing_balance() -> None:
-    output = _format_view(
-        SpendView(generated_at=NOW, cards=[], allowance=sample_allowance(Status.UNAVAILABLE)), "ready", ""
+def test_formats_partial_spending_in_both_cli_views() -> None:
+    view = SpendView(
+        generated_at=NOW,
+        cards=[sample_card()],
+        spending=PartialSpending(
+            account_issues=[
+                TransactionCoverageIssue(account_label="Example Checking", reason=TransactionCoverageReason.DETACHED)
+            ],
+            recent=sample_recent(sample_allowance()),
+        ),
     )
-    assert "Status: unavailable" in output
-    assert "do not rely on the allowance" in output
+    for output in (_format_view(view, "ready", ""), _format_summary(view, "ready", "", "7d", None)):
+        assert "Recorded flexible spending · partial coverage" in output
+        assert "Example Checking is missing from the latest Plaid account list." in output
+        assert "7d recorded: $84 · $12/day · 2 unmatched ($3)" in output
+        assert "30d recorded: $300 · $10/day" in output
+        assert "Available:" not in output
+        assert "Sample card" in output
+
+
+def test_formats_unavailable_spending_without_inventing_balance() -> None:
+    view = SpendView(
+        generated_at=NOW, cards=[], spending=UnavailableSpending(reason="no_usable_data", account_issues=[])
+    )
+    output = _format_view(view, "ready", "")
+    assert "No recent spending data is available." in output
     assert "Available:" not in output
     assert "No card data is available." in output
 
 
 def test_without_allowance_keeps_existing_card_output() -> None:
-    output = _format_view(SpendView(generated_at=NOW, cards=[sample_card()]), "ready", "")
+    output = _format_view(
+        SpendView(generated_at=NOW, cards=[sample_card()], spending=UnconfiguredSpending()), "ready", ""
+    )
     assert "Sample card" in output
     assert "Spend: $12" in output
     assert "Flexible allowance" not in output

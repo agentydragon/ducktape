@@ -69,9 +69,3 @@ func (s Source) CommitStatusObservationsSelected() bool {
 func CIEvents() []EventName {
 	return slices.Clone(ciEvents)
 }
-
-// IsWebhookEvent reports whether event is a supported native GitHub webhook name.
-// Agentplane-generated observation selectors, such as mergeability_changed, are excluded.
-func IsWebhookEvent(event EventName) bool {
-	return slices.Contains(knownEvents, event)
-}

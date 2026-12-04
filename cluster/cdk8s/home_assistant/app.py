@@ -32,7 +32,7 @@ from volsync_replicationsource_crds.backube.volsync import (
     ReplicationSourceSpecTrigger,
 )
 
-from cluster.cdk8s import node_scheduling, piraeus_storage
+from cluster.cdk8s import node_scheduling, piraeus_storage, public_web_pki
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
@@ -80,7 +80,7 @@ CONFIG_CLAIM = "home-assistant-config-piraeus"
 _METRICS_TOKEN = SecretRef(namespace=NAMESPACE, name="home-assistant-metrics-token").key("password")
 _BACKUP = "home-assistant-config-restic"
 _BACKUP_LABELS = {"app.kubernetes.io/name": _BACKUP}
-IMAGE = "ghcr.io/home-assistant/home-assistant:2026.9.2"
+IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.0"
 _ONBOARDING = "home-assistant-onboarding"
 _ONBOARDING_JOB = "onboarding"
 _TOKEN_PROVISIONER = "token-provisioner"
@@ -110,9 +110,9 @@ _COMPONENTS = (
         manifest_domain="dreo",
     ),
     components.ComponentConfig(
-        version="1.1.1",
-        url="https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v1.1.1/hass-oidc-auth.zip",
-        sha256="9ce9e6153f80c781e360b93e097ff7d87d09235430fc48e7a67d97dda5fc3322",
+        version="1.4.0",
+        url="https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v1.4.0/hass-oidc-auth.zip",
+        sha256="b0d27b8128ccc9bdca9f0962fd5fa44c5c790c34fa6c01851b73a8ac4b43a0fb",
         archive_path=".",
         install_dir="auth_oidc",
         config_files=("automations.yaml", "scripts.yaml", "scenes.yaml"),
@@ -209,13 +209,18 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
                         k8s.Container(
                             name="provision-components",
                             image=_COMPONENT_INSTALLER_IMAGE,
+                            # Existing components and files created by Home Assistant are root-owned.
+                            security_context=k8s.SecurityContext(
+                                run_as_user=0, run_as_group=0, allow_privilege_escalation=False
+                            ),
                             resources=container_resources(cpu="50m", memory="128Mi", memory_limit="512Mi"),
                             image_pull_policy="Always",
                             command=["/homeassistant/provisioner/components/install_bin"],
-                            env=[_settings_env(components.Settings)],
+                            env=[_settings_env(components.Settings), public_web_pki.SSL_CERT_FILE],
                             volume_mounts=[
                                 k8s.VolumeMount(name="config", mount_path=_CONFIG_DIR),
                                 _settings_mount("installer-settings"),
+                                public_web_pki.VOLUME_MOUNT,
                             ],
                         )
                     ],
@@ -250,7 +255,7 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
                         ),
                         k8s.Container(
                             name="caddy",
-                            image="caddy:2.11.4-alpine",
+                            image="caddy:2.11.9-alpine",
                             env=[_METRICS_TOKEN.env_var("METRICS_TOKEN")],
                             ports=[SERVICE.port.k8s_container_port()],
                             readiness_probe=k8s.Probe(
@@ -280,6 +285,7 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
                         _config_map_volume("configuration", configuration.name),
                         _config_map_volume("installer-settings", installer_settings.name),
                         _config_map_volume("caddy-config", caddy_config.name),
+                        public_web_pki.VOLUME,
                     ],
                 ),
             ),

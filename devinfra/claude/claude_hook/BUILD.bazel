@@ -86,6 +86,7 @@ rust_test(
 rust_binary(
     name = "claude_hook",
     srcs = [
+        "bazelrc.rs",
         "bg_command.rs",
         "daemon_lifecycle.rs",
         "git_shim.rs",

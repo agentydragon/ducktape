@@ -1,7 +1,7 @@
 # gazelle:ignore
 
 # gazelle:resolve py cert_manager_crds //cluster/cdk8s/providers/cert_manager:certificate
-load("@image_pins//:pins.bzl", "MITMPROXY_12_2_3_REFERENCE")
+load("@image_pins//:pins.bzl", "MITMPROXY_12_3_1_REFERENCE")
 load("//devinfra/oci:defs.bzl", "oci_layout_py")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
@@ -14,7 +14,7 @@ oci_layout_py(
 oci_layout_py(
     name = "mitmproxy_image",
     testonly = True,
-    image = "@mitmproxy_12_2_3_linux_amd64",
+    image = "@mitmproxy_12_3_1_linux_amd64",
 )
 
 py_library(
@@ -69,6 +69,7 @@ py_test(
         "//cluster/cdk8s/testing:manifests",
         "@pypi//cdk8s",
         "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )
 
@@ -78,7 +79,7 @@ py_test(
     data = ["@nodejs_linux_amd64//:bin/node"],
     env = {
         "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
-        "MITMPROXY_TEST_IMAGE_REFERENCE": MITMPROXY_12_2_3_REFERENCE,
+        "MITMPROXY_TEST_IMAGE_REFERENCE": MITMPROXY_12_3_1_REFERENCE,
     },
     requires_docker = True,
     deps = [
@@ -91,5 +92,6 @@ py_test(
         "@pypi//cryptography",
         "@pypi//docker",
         "@pypi//mitmproxy",
+        "@pypi//pytest_bazel",
     ],
 )

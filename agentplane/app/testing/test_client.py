@@ -298,13 +298,19 @@ async def test_create_session_preserves_override_presence(
 
     async with _app(opened, requests=observed) as (client, _):
         await client.create_session(
-            "demo", session_id, sandbox_uid=sandbox_uid, overrides=overrides, setup_script=setup_script
+            "demo",
+            session_id,
+            sandbox_uid=sandbox_uid,
+            identity_name="demo-identity",
+            overrides=overrides,
+            setup_script=setup_script,
         )
 
     body = json.loads(observed[0].split("\r\n\r\n", 1)[1])
     assert body == {
         "session_id": str(session_id),
         "sandbox_uid": str(sandbox_uid),
+        "identity_name": "demo-identity",
         "spec": overrides or {},
         **({"setup_script": setup_script} if setup_script is not None else {}),
     }
@@ -918,7 +924,7 @@ async def test_create_session_rejects_a_different_sandbox_uid() -> None:
 
     async with _app(opened) as (client, _):
         with pytest.raises(RuntimeError, match="different Environment identity"):
-            await client.create_session("box", uuid4(), sandbox_uid="expected-uid")
+            await client.create_session("box", uuid4(), sandbox_uid="expected-uid", identity_name="box-identity")
         assert not client.opened_sandbox_uids
 
 

@@ -34,6 +34,7 @@ async def test_agent_create_retries_unavailable_without_creating_another_session
         dispatcher,
         sandbox="test-sandbox",
         sandbox_uid="00000000-0000-4000-8000-000000000001",
+        identity_name="test-identity",
         harness=session_pb2.HARNESS_CODEX,
         model="test-model",
     )
@@ -66,6 +67,7 @@ async def test_create_refusals_and_other_server_failures_are_not_retried(status:
             dispatcher,
             sandbox="test-sandbox",
             sandbox_uid="00000000-0000-4000-8000-000000000001",
+            identity_name="test-identity",
             harness=session_pb2.HARNESS_CODEX,
             model="test-model",
         )

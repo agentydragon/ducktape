@@ -14,5 +14,6 @@ py_test(
     deps = [
         ":flake8_early_bailout",
         "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )

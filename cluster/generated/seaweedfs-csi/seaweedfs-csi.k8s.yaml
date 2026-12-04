@@ -20,7 +20,7 @@ spec:
     !/deploy/helm/seaweedfs-csi-driver
   interval: 24h
   ref:
-    tag: v1.4.38
+    tag: v1.4.40
   url: https://github.com/seaweedfs/seaweedfs-csi-driver
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -111,7 +111,7 @@ spec:
         requests:
           cpu: 100m
           memory: 640Mi
-      tag: v1.4.38
+      tag: v1.4.40
       tolerations:
         - effect: NoSchedule
           key: node-role.kubernetes.io/control-plane
@@ -139,7 +139,7 @@ spec:
           operator: Exists
     seaweedfsCsiPlugin:
       image: chrislusf/seaweedfs-csi-driver
-      tag: v1.4.38
+      tag: v1.4.40
     seaweedfsFiler: seaweedfs-filer.seaweedfs.svc.cluster.local:8888
     storageClassName: ""
     topologyKeys:

@@ -21,6 +21,7 @@ class Database(StrEnum):
     HISTORY = "sandbox_service"  # Persisted History data lives under this legacy name.
     SESSION_DISPATCHER = "session_dispatcher"
     CENTRAL_SAMPLER = "central_sampler"
+    POLICY = "policy"
 
     @property
     def secret_name(self) -> str:

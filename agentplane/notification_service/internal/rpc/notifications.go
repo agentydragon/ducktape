@@ -7,34 +7,22 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/inboxaccess"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/google/uuid"
-	"google.golang.org/protobuf/encoding/protowire"
-	"google.golang.org/protobuf/proto"
 )
 
-// Notifications is the workloads' API: subscriptions that deliver events from a source into a Session's inbox,
-// messages one workload sends to another's Session, and the inbox an agent reads and acknowledges.
+// Notifications is the workloads' API: subscriptions that deliver events from a source into a Session's mailbox,
+// and the watch of their status.
 type Notifications struct {
 	notificationspb.UnimplementedNotificationsServer
-	store     *inboxstore.Store
-	namespace string
-	sandboxes Sandboxes
-	actions   Actions
-	github    GitHub
-	policy    *inboxaccess.Policy
-	history   SessionHistory
-	sessions  Sessions
-	// messageBodyLimit is in UTF-8 bytes.
-	messageBodyLimit int
+	store            *subscriptionstore.Store
+	actions          Actions
+	github           GitHub
+	sessions         Sessions
 	timeout          time.Duration
 	wakeups          *wakeups.Hub
 	operatorServices map[string]struct{}
-	debounce         inboxstore.Debounce
 	draining         context.Context
 	drain            context.CancelFunc
 }
@@ -46,10 +34,8 @@ func NewNotifications(options Options) *Notifications {
 		operatorServices[service] = struct{}{}
 	}
 	return &Notifications{
-		store: options.Store, namespace: options.Namespace, sandboxes: options.Sandboxes,
-		actions: options.Actions, github: options.GitHub, policy: options.SendPolicy,
-		history: options.History, sessions: options.Sessions, messageBodyLimit: options.MessageBodyLimit, timeout: options.RequestTimeout,
-		wakeups: options.Wakeups, operatorServices: operatorServices, debounce: options.Debounce,
+		store: options.Store, actions: options.Actions, github: options.GitHub, sessions: options.Sessions,
+		timeout: options.RequestTimeout, wakeups: options.Wakeups, operatorServices: operatorServices,
 		draining: draining, drain: drain,
 	}
 }
@@ -57,31 +43,19 @@ func NewNotifications(options Options) *Notifications {
 // Drain ends ongoing watches before graceful server shutdown.
 func (s *Notifications) Drain() { s.drain() }
 
-// identityActor is the authenticated Identity incarnation. Sandbox provenance is retained only for
-// the separate Sandbox-scoped message grant.
+// identityActor is the authenticated Identity incarnation.
 type identityActor struct {
 	identity model.Identity
-	sandbox  model.DestinationRef
 }
 
-// admittedActor is the workload Identity Methods admitted. Its inbox authority comes from the Session
-// Dispatcher; an optional Sandbox controller is used only by message grants.
+// admittedActor is the workload Identity Methods admitted. Its Session authority comes from the Session Dispatcher.
 func (s *Notifications) admittedActor(ctx context.Context) (identityActor, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return identityActor{}, admissionRefused{err}
 	}
 	if identity, ok := admission.(auth.IdentityAdmission); ok {
-		var sandbox model.DestinationRef
-		if owner, ok := identity.Caller.Workload.Owner.(auth.ControllerOwner); ok &&
-			owner.APIVersion == sandboxapi.GroupVersion.String() && owner.Kind == sandboxapi.SandboxKind &&
-			owner.Name != "" && owner.UID != "" && identity.Caller.Workload.Namespace != "" {
-			sandbox = model.DestinationRef{Namespace: identity.Caller.Workload.Namespace, Name: owner.Name, UID: owner.UID}
-		}
-		return identityActor{
-			identity: model.Identity{Name: identity.Caller.Identity.Name, UID: identity.Caller.Identity.UID},
-			sandbox:  sandbox,
-		}, nil
+		return identityActor{identity: model.Identity{Name: identity.Caller.Identity.Name, UID: identity.Caller.Identity.UID}}, nil
 	}
 	return identityActor{}, admissionRefused{errors.New("workload Identity admission required")}
 }
@@ -107,10 +81,10 @@ func serve[Request, Response any](
 // serveOwned runs handle under the request timeout for resources owned by the authenticated Identity.
 func serveOwned[Request, Response any](
 	ctx context.Context, s *Notifications, request *Request,
-	handle func(context.Context, inboxstore.Owner, *Request) (*Response, error),
+	handle func(context.Context, subscriptionstore.Owner, *Request) (*Response, error),
 ) (*Response, error) {
 	return serve(ctx, s, request, func(ctx context.Context, caller identityActor, request *Request) (*Response, error) {
-		return handle(ctx, inboxstore.Owner{Identity: caller.identity}, request)
+		return handle(ctx, subscriptionstore.Owner{Identity: caller.identity}, request)
 	})
 }
 
@@ -138,7 +112,7 @@ func (s *Notifications) ListSubscriptions(ctx context.Context, request *notifica
 	return serveOwned(ctx, s, request, s.listSubscriptions)
 }
 
-func (s *Notifications) listSubscriptions(ctx context.Context, owner inboxstore.Owner, request *notificationspb.ListSubscriptionsRequest) (*notificationspb.ListSubscriptionsResponse, error) {
+func (s *Notifications) listSubscriptions(ctx context.Context, owner subscriptionstore.Owner, request *notificationspb.ListSubscriptionsRequest) (*notificationspb.ListSubscriptionsResponse, error) {
 	after, err := parseOptionalID("after_id", request.AfterId)
 	if err != nil {
 		return nil, err
@@ -162,7 +136,7 @@ func (s *Notifications) GetSubscription(ctx context.Context, request *notificati
 	return serveOwned(ctx, s, request, s.getSubscription)
 }
 
-func (s *Notifications) getSubscription(ctx context.Context, owner inboxstore.Owner, request *notificationspb.GetSubscriptionRequest) (*notificationspb.GetSubscriptionResponse, error) {
+func (s *Notifications) getSubscription(ctx context.Context, owner subscriptionstore.Owner, request *notificationspb.GetSubscriptionRequest) (*notificationspb.GetSubscriptionResponse, error) {
 	id, err := parseID("subscription_id", request.GetSubscriptionId())
 	if err != nil {
 		return nil, err
@@ -179,7 +153,7 @@ func (s *Notifications) RenewSubscription(ctx context.Context, request *notifica
 	return serveOwned(ctx, s, request, s.renewSubscription)
 }
 
-func (s *Notifications) renewSubscription(ctx context.Context, owner inboxstore.Owner, request *notificationspb.RenewSubscriptionRequest) (*notificationspb.RenewSubscriptionResponse, error) {
+func (s *Notifications) renewSubscription(ctx context.Context, owner subscriptionstore.Owner, request *notificationspb.RenewSubscriptionRequest) (*notificationspb.RenewSubscriptionResponse, error) {
 	id, err := parseID("subscription_id", request.GetSubscriptionId())
 	if err != nil {
 		return nil, err
@@ -196,7 +170,7 @@ func (s *Notifications) CancelSubscription(ctx context.Context, request *notific
 	return serveOwned(ctx, s, request, s.cancelSubscription)
 }
 
-func (s *Notifications) cancelSubscription(ctx context.Context, owner inboxstore.Owner, request *notificationspb.CancelSubscriptionRequest) (*notificationspb.CancelSubscriptionResponse, error) {
+func (s *Notifications) cancelSubscription(ctx context.Context, owner subscriptionstore.Owner, request *notificationspb.CancelSubscriptionRequest) (*notificationspb.CancelSubscriptionResponse, error) {
 	id, err := parseID("subscription_id", request.GetSubscriptionId())
 	if err != nil {
 		return nil, err
@@ -207,130 +181,4 @@ func (s *Notifications) cancelSubscription(ctx context.Context, owner inboxstore
 	}
 	view, err := subscriptionView(subscription)
 	return &notificationspb.CancelSubscriptionResponse{Subscription: view}, err
-}
-
-func (s *Notifications) ListInboxes(ctx context.Context, request *notificationspb.ListInboxesRequest) (*notificationspb.ListInboxesResponse, error) {
-	return serveOwned(ctx, s, request, s.listInboxes)
-}
-
-func (s *Notifications) listInboxes(ctx context.Context, owner inboxstore.Owner, _ *notificationspb.ListInboxesRequest) (*notificationspb.ListInboxesResponse, error) {
-	inboxes, err := s.store.ListInboxes(ctx, owner)
-	if err != nil {
-		return nil, err
-	}
-	response := &notificationspb.ListInboxesResponse{}
-	for _, inbox := range inboxes {
-		response.Inboxes = append(response.Inboxes, inboxView(inbox))
-	}
-	return response, nil
-}
-
-func (s *Notifications) ReadInbox(ctx context.Context, request *notificationspb.ReadInboxRequest) (*notificationspb.ReadInboxResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-	operator, err := s.operator(ctx)
-	if err != nil {
-		return nil, failure(ctx, err)
-	}
-	if !operator {
-		return serveOwned(ctx, s, request, s.readInbox)
-	}
-	if err := rejectRetiredAddress(request, "inbox", "inbox_id"); err != nil {
-		return nil, failure(ctx, err)
-	}
-	if err := model.CheckText("session_id", request.GetSessionId(), 1, 200); err != nil {
-		return nil, failure(ctx, err)
-	}
-	page, err := s.store.ReadSession(ctx, request.GetSessionId(), request.GetAfterCursor(), readLimit(request.Limit))
-	if err != nil {
-		return nil, failure(ctx, err)
-	}
-	response, err := readInboxResponse(page)
-	if err != nil {
-		return nil, failure(ctx, err)
-	}
-	return response, nil
-}
-
-func (s *Notifications) readInbox(ctx context.Context, owner inboxstore.Owner, request *notificationspb.ReadInboxRequest) (*notificationspb.ReadInboxResponse, error) {
-	id, err := s.ownedInboxID(ctx, owner, request, request.GetSessionId())
-	if err != nil {
-		return nil, err
-	}
-	page, err := s.store.Read(ctx, owner, id, request.GetAfterCursor(), readLimit(request.Limit))
-	if err != nil {
-		return nil, err
-	}
-	return readInboxResponse(page)
-}
-
-func readInboxResponse(page inboxstore.InboxPage) (*notificationspb.ReadInboxResponse, error) {
-	response := &notificationspb.ReadInboxResponse{Inbox: inboxView(page.Inbox), Notice: noticeView(page.Notice)}
-	for _, entry := range page.Entries {
-		view, err := entryView(entry)
-		if err != nil {
-			return nil, err
-		}
-		response.Entries = append(response.Entries, view)
-	}
-	return response, nil
-}
-
-func (s *Notifications) AcknowledgeInbox(ctx context.Context, request *notificationspb.AcknowledgeInboxRequest) (*notificationspb.AcknowledgeInboxResponse, error) {
-	return serveOwned(ctx, s, request, s.acknowledgeInbox)
-}
-
-func (s *Notifications) acknowledgeInbox(ctx context.Context, owner inboxstore.Owner, request *notificationspb.AcknowledgeInboxRequest) (*notificationspb.AcknowledgeInboxResponse, error) {
-	id, err := s.ownedInboxID(ctx, owner, request, request.GetSessionId())
-	if err != nil {
-		return nil, err
-	}
-	inbox, err := s.store.Acknowledge(ctx, owner, id, request.GetThroughCursor())
-	if err != nil {
-		return nil, err
-	}
-	return &notificationspb.AcknowledgeInboxResponse{Inbox: inboxView(inbox)}, nil
-}
-
-func (s *Notifications) RetireInbox(ctx context.Context, request *notificationspb.RetireInboxRequest) (*notificationspb.RetireInboxResponse, error) {
-	return serveOwned(ctx, s, request, s.retireInbox)
-}
-
-func (s *Notifications) retireInbox(ctx context.Context, owner inboxstore.Owner, request *notificationspb.RetireInboxRequest) (*notificationspb.RetireInboxResponse, error) {
-	id, err := s.ownedInboxID(ctx, owner, request, request.GetSessionId())
-	if err != nil {
-		return nil, err
-	}
-	return &notificationspb.RetireInboxResponse{}, s.store.Retire(ctx, owner, id)
-}
-
-// ownedInboxID rejects retired addresses before resolving the Session for its current owner.
-func (s *Notifications) ownedInboxID(ctx context.Context, owner inboxstore.Owner, request proto.Message, sessionID string) (uuid.UUID, error) {
-	if err := rejectRetiredAddress(request, "inbox", "inbox_id"); err != nil {
-		return uuid.Nil, err
-	}
-	if err := model.CheckText("session_id", sessionID, 1, 200); err != nil {
-		return uuid.Nil, err
-	}
-	if err := s.requireSessionIdentity(ctx, owner.Identity, sessionID); err != nil {
-		return uuid.Nil, err
-	}
-	return s.store.InboxIDForSession(ctx, owner, sessionID)
-}
-
-// rejectRetiredAddress refuses a request that still carries the retired field 1, which addressed a Sandbox or an
-// inbox before the Session ID replaced it. kind names the request and field the retired field in the refusal.
-// Native gRPC retains unknown fields, so an old client's explicit address would otherwise be silently discarded.
-func rejectRetiredAddress(request proto.Message, kind, field string) error {
-	for unknown := request.ProtoReflect().GetUnknown(); len(unknown) > 0; {
-		number, _, size := protowire.ConsumeField(unknown)
-		if size < 0 {
-			return invalidRequest("invalid %s request", kind)
-		}
-		if number == 1 {
-			return invalidRequest("%s is no longer accepted; address the Session by ID", field)
-		}
-		unknown = unknown[size:]
-	}
-	return nil
 }

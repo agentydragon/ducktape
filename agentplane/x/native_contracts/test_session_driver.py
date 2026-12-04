@@ -67,7 +67,12 @@ async def test_native_session_driver_reads_exact_turn_across_history_outage_and_
     session_id = uuid4()
     setup_script = "echo NATIVE_SETUP_OUT\necho NATIVE_SETUP_ERR >&2\n"
     session = await Session.create(
-        dispatcher, history_service.reader, spec=spec, session_id=session_id, setup_script=setup_script
+        dispatcher,
+        history_service.reader,
+        spec=spec,
+        identity=sandbox.execution_identity,
+        session_id=session_id,
+        setup_script=setup_script,
     )
     assert session.session_id == session_id
     stored = await dispatcher.get_session(str(session_id))

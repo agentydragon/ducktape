@@ -233,7 +233,7 @@ def chart(app: App) -> Chart:
             chart, _REPOSITORY_NAME, _REPOSITORY_NAMESPACE, url="https://charts.jetstack.io"
         ),
         chart="cert-manager",
-        version="v1.21.2",
+        version="v1.21.3",
         interval="30m",
         chart_interval="12h",
         install=RETRY_FAILED_INSTALL,

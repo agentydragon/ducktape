@@ -38,7 +38,7 @@ def credentials(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
 def test_credential_copy_uses_a_scoped_source_reader(
     credentials: list[dict[str, Any]], credential: str, source_namespace: str, secret: str, key: str
 ) -> None:
-    source = find_resource(credentials, "EgressCredential", credential)["spec"]["source"]["secretRef"]
+    source = find_resource(credentials, "EgressCredential", credential)["spec"]["forProvider"]["source"]["secretRef"]
     copy = find_resource(credentials, "ExternalSecret", source["name"], namespace=STAGING_CREDENTIALS_NAMESPACE)["spec"]
     assert copy["target"].get("name", source["name"]) == source["name"]
     assert copy["data"] == [{"secretKey": source["key"], "remoteRef": {"key": secret, "property": key}}]
@@ -49,7 +49,7 @@ def test_credential_copy_uses_a_scoped_source_reader(
     assert provider["remoteNamespace"] == source_namespace
     assert provider["auth"]["serviceAccount"] == {"name": "external-creds-reader"}
 
-    rbac = Rbac(credentials)
+    rbac = Rbac(resource for resource in credentials if resource["kind"] != "PolicySet")
     read = Permission(source_namespace, "", "secrets", "get", secret)
     readers: set[tuple[str, str | None, str]] = set()
     for binding in rbac.bindings:
@@ -70,9 +70,11 @@ def test_private_archive_token_scope_and_redirect(credentials: list[dict[str, An
     external = find_resource(objects, "ExternalSecret", gaffer_archive.NAME)["spec"]
     assert external["dataFrom"][0]["sourceRef"]["generatorRef"]["name"] == source["metadata"]["name"]
     assert external["target"]["template"]["data"] == {"token": "{{ .token }}"}
-    token = find_resource(credentials, "EgressCredential", gaffer_archive.NAME)["spec"]["source"]["secretRef"]
+    token = find_resource(credentials, "EgressCredential", gaffer_archive.NAME)["spec"]["forProvider"]["source"][
+        "secretRef"
+    ]
     assert token == {"name": external["target"]["name"], "key": "token"}
-    rules = find_resource(credentials, "PolicySet", gaffer_archive.NAME)["spec"]["rules"]
+    rules = find_resource(credentials, "PolicySet", gaffer_archive.NAME)["spec"]["forProvider"]["rules"]
     assert rules == [
         {
             "type": "egress",
@@ -91,7 +93,7 @@ def test_private_archive_token_scope_and_redirect(credentials: list[dict[str, An
 
 
 def test_aiquota_read_limits_egress_and_the_history_credential(credentials: list[dict[str, Any]]) -> None:
-    rules = find_resource(credentials, "PolicySet", AIQUOTA_READ_POLICY)["spec"]["rules"]
+    rules = find_resource(credentials, "PolicySet", AIQUOTA_READ_POLICY)["spec"]["forProvider"]["rules"]
     history = clickhouse.AIQUOTA_HISTORY_CREDENTIALS
     [history_rule] = [rule for rule in rules if rule.get("credentialRef") == {"name": history}]
     assert history_rule["type"] == "egress"
@@ -100,7 +102,7 @@ def test_aiquota_read_limits_egress_and_the_history_credential(credentials: list
     assert history_rule["methods"] == ["GET"]
     assert history_rule["paths"] == ["/"]
     credential = find_resource(credentials, "EgressCredential", history)
-    assert credential["spec"]["targets"] == [{"header": "Authorization", "method": "basicPassword"}]
+    assert credential["spec"]["forProvider"]["targets"] == [{"header": "Authorization", "method": "basicPassword"}]
 
     [api_rule] = [rule for rule in rules if rule["hosts"] == ["aiquota-api.cli-proxy-api.svc.cluster.local"]]
     assert api_rule["clusterInternal"]
@@ -111,12 +113,14 @@ def test_aiquota_read_limits_egress_and_the_history_credential(credentials: list
 
 def test_thrive_read_has_scoped_bearer_and_get_rules(credentials: list[dict[str, Any]]) -> None:
     credential = find_resource(credentials, "EgressCredential", "thrive-read")
-    assert credential["spec"]["source"] == {
+    assert credential["spec"]["forProvider"]["source"] == {
         "secretRef": {"name": "platform-sessions-thrive-read-bearer", "key": "token"}
     }
-    assert credential["spec"]["targets"] == [{"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}]
+    assert credential["spec"]["forProvider"]["targets"] == [
+        {"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}
+    ]
     policy = find_resource(credentials, "PolicySet", "thrive-read")
-    rules = policy["spec"]["rules"]
+    rules = policy["spec"]["forProvider"]["rules"]
     assert [rule["methods"] for rule in rules] == [["GET"]]
     assert rules[0]["hosts"] == ["platform-sessions.allegedly.works"]
     assert set(rules[0]["paths"]) == {
@@ -131,12 +135,14 @@ def test_thrive_read_has_scoped_bearer_and_get_rules(credentials: list[dict[str,
 
 def test_quest_bearer_has_its_own_secret_and_network_access(credentials: list[dict[str, Any]]) -> None:
     credential = find_resource(credentials, "EgressCredential", "quest-scheduler-read")
-    assert credential["spec"]["source"] == {
+    assert credential["spec"]["forProvider"]["source"] == {
         "secretRef": {"name": "platform-sessions-quest-scheduler-bearer", "key": "token"}
     }
-    assert credential["spec"]["targets"] == [{"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}]
+    assert credential["spec"]["forProvider"]["targets"] == [
+        {"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}
+    ]
     policy = find_resource(credentials, "PolicySet", "quest-scheduler-read")
-    rules = policy["spec"]["rules"]
+    rules = policy["spec"]["forProvider"]["rules"]
     assert [rule["methods"] for rule in rules] == [["GET"], ["POST"]]
     assert all(rule["hosts"] == ["platform-sessions.allegedly.works"] for rule in rules)
     assert all(rule["paths"] for rule in rules)

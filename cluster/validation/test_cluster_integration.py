@@ -36,6 +36,7 @@ from cluster.validation.flux import EXTERNAL_ARTIFACT_KIND, DependsOn, FluxKusto
 from cluster.validation.health_checks import check_controller_health_checks, check_retry_policy
 from cluster.validation.image_automation import check_image_automation_webhook, check_image_policy_markers
 from cluster.validation.k8s import (
+    AgentplaneKubernetesRoleSetResource,
     AgentplanePolicySetResource,
     AgentplaneSandboxTemplateResource,
     K8sResource,
@@ -325,7 +326,7 @@ def test_agent_binding_delegation_dependencies_follow_namespace_owners(cluster: 
     binding_namespaces = {
         namespace
         for resource in retained_resources["agentplane-staging"]
-        if isinstance(resource, AgentplanePolicySetResource)
+        if isinstance(resource, (AgentplanePolicySetResource, AgentplaneKubernetesRoleSetResource))
         for rule in resource.rules
         if rule.type in {"kubernetes_role_binding", "role_binding"}
         for namespace in rule.namespaces

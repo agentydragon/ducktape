@@ -64,7 +64,10 @@ py_library(
     deps = [
         "//agentplane/app/testing:gateway_fixtures",
         "//agentplane/app/testing:runtime_fixtures",
+        "//agentplane/env/e2e/testing:failure_journal",
+        "//agentplane/env/e2e/testing:fixtures",
         "//agentplane/history_service/testing:fixtures",
+        "//agentplane/policy_controller/testing:fixtures",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
         "//testing:postgres_fixtures",
     ],
@@ -104,9 +107,12 @@ py_test(
     srcs = ["test_grpc_native.py"],
     data = [
         "@agentplane_codex_cli_linux_x64//:files",  # keep: both pinned native harnesses
+        "@cert_manager_certificate_crd//file",
         "@claude_code_cli_linux_x64//:claude",  # keep: both pinned native harnesses
     ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
+    env = NATIVE_RUNNER_DOCKER_ENV | {
+        "CERT_MANAGER_CERTIFICATE_CRD": "$(rlocationpath @cert_manager_certificate_crd//file)",
+    },
     exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
     requires_docker = True,
     target_compatible_with = [
@@ -127,6 +133,9 @@ py_test(
         "//agentplane/grpc:calls",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/history_service/testing:go_service",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:fixtures",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:command_pb2",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:identity_pb2",
@@ -136,12 +145,17 @@ py_test(
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
         "//agentplane/session_dispatcher/testing:gateway_process",
+        "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:scripted_model",
+        "//testing:postgres",
         "@pypi//grpcio",
         "@pypi//more_itertools",
         "@pypi//protobuf",
         "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pyyaml",
         "@pypi//tenacity",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -170,7 +184,7 @@ py_test(
         "//agentplane/env/runtime/execution:executor_pb2",
         "//agentplane/env/runtime/execution:executor_pb2_grpc",
         "//agentplane/env/runtime/execution/testing:executor_companion",
-        "//agentplane/environments/testing:process",
+        "//agentplane/environments/testing:environment_service_process",
         "//agentplane/grpc:calls",
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/history_service/testing:go_service",
@@ -186,6 +200,7 @@ py_test(
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//pytest",
+        "@pypi//pytest_bazel",
         "@pypi//tenacity",
     ],
 )
@@ -198,6 +213,7 @@ py_library(
         "//cluster/cdk8s/agentplane:__pkg__",
     ],
     deps = [
+        "//agentplane/identity/auth:delegation",
         "//agentplane/identity/auth:listener",
         "//agentplane/net/peertls:config",
         "@pypi//pydantic",

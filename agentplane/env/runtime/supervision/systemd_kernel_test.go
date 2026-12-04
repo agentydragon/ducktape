@@ -21,7 +21,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"github.com/godbus/dbus/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -899,7 +898,7 @@ func reconcileKernelSystemdScope(t *testing.T, launcher *SystemdLauncher, stateD
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	store := state.WrapCore(namespaced.NewState(inmem.Build))
+	store := state.WrapCore(inmem.NewState())
 	var workers sync.WaitGroup
 	host := NewHost(ctx, store, "systemd-kernel-proof", RuntimeDomain, &workers, func(err error) { t.Error(err) })
 	supervisor, err := host.DeclareSystemdScope(ctx, launcher, stateDir, sandboxUID, owner)

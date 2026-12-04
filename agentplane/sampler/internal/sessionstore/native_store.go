@@ -7,9 +7,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
-func (s *Store) PrepareSamplingContext(ctx context.Context, owner Owner, state *ExecutionState) (*Conversation, error) {
+func (s *Store) PrepareSamplingContext(ctx context.Context, owner Owner) (*Conversation, error) {
 	var conversation *Conversation
-	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.transaction(ctx, "sampler.prepare_sampling_context", func(ctx context.Context, tx *sql.Tx) error {
 		var err error
 		conversation, err = lockOwner(ctx, tx, owner)
 		if err != nil {
@@ -22,24 +22,25 @@ func (s *Store) PrepareSamplingContext(ctx context.Context, owner Owner, state *
 		if err != nil {
 			return err
 		}
-		if err := s.applySamplingContext(conversation, session, state); err != nil {
+		if err := s.applySamplingContext(ctx, tx, conversation, session); err != nil {
 			return err
 		}
-		return updateConversation(ctx, tx, conversation)
+		return s.updateConversation(ctx, tx, conversation)
 	})
 	return conversation, err
 }
 
-func (s *Store) applySamplingContext(conversation *Conversation, session *Session, state *ExecutionState) error {
-	if err := s.recordEnvironmentContext(conversation, session); err != nil {
+func (s *Store) applySamplingContext(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session) error {
+	objects := newContentDB(ctx, tx)
+	if err := s.recordEnvironmentContext(objects, conversation, session, false); err != nil {
 		return err
 	}
-	return conversation.appendExecutionState(state.protocolState())
+	return objects.Save()
 }
 
 func (s *Store) GetSessionForConversation(ctx context.Context, owner Owner) (*Session, error) {
 	var session *Session
-	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.transaction(ctx, "sampler.get_session_for_conversation", func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := lockOwnerHeader(ctx, tx, owner); err != nil {
 			return err
 		}

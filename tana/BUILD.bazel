@@ -16,13 +16,3 @@ py_test(
         "@pypi//pytest",
     ],
 )
-
-py_test(
-    name = "test_materialize_searches",
-    srcs = ["test_materialize_searches.py"],
-    deps = [
-        "//:conftest",
-        "//tana/export:materialize_searches",
-        "@pypi//pytest",
-    ],
-)

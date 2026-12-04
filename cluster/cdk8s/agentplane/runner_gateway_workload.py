@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import cast
 
 from cdk8s import ApiObjectMetadata, App, Chart, Duration, Size
 from cdk8s_plus_34 import (
@@ -17,7 +16,6 @@ from cdk8s_plus_34 import (
     CpuResources,
     DeploymentStrategy,
     EnvValue,
-    IApiResource,
     MemoryResources,
     PercentOrAbsolute,
     Role,
@@ -29,17 +27,20 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 
 from agentplane.crd_group import GROUP
+from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
     GATEWAY_SESSIONS_URI,
     NOTIFICATIONS_URI,
+    POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
+    PolicyServicePeer,
     ServiceSPIFFEID,
 )
-from agentplane.session_dispatcher.settings import CentralSamplerTarget, ServiceDelegation, ServiceDelegator, Settings
+from agentplane.session_dispatcher.settings import CentralSamplerTarget, IdentityClaims, Settings
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
@@ -50,6 +51,7 @@ from cluster.cdk8s.agentplane import (
     egress,
     environment_service,
     notifications,
+    policy_controller,
     runner_gateway,
     sandbox_controller,
     workload_tls,
@@ -57,7 +59,7 @@ from cluster.cdk8s.agentplane import (
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
-from cluster.cdk8s.api_resource import custom_resource
+from cluster.cdk8s.api_resource import as_api_resource, custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
@@ -128,9 +130,6 @@ def _add_dispatcher_workload(
         registry_secret_name=registry_secret_name,
         placement=placement,
     )
-    # Keep the legacy label through the root Service selector rollout so reverting the Service can still route.
-    for key, value in runner_gateway.SESSIONS_ROUTING_LABELS.items():
-        workload.deployment.pod_metadata.add_label(key, value)
     # Preserve the OpenTelemetry service identity across the deployment rename.
     workload.container.env.add_variable("OTEL_SERVICE_NAME", EnvValue.from_value("runner-gateway"))
     return workload
@@ -245,6 +244,14 @@ class RunnerGateway(Construct):
         sessions_settings = Settings(
             sandbox_namespace=namespace,
             policy_namespace=namespace,
+            # The gateway Sessions SVID maps to the `session` claim kind in claim_owners (policy_controller.py).
+            identity_claims=IdentityClaims.ENABLED,
+            identity_claim_sync_interval_seconds=60,
+            identity_claim_timeout_seconds=5,
+            policy_service=PolicyServicePeer(
+                target=policy_controller.tls_service(namespace).authority,
+                tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
+            ),
             kubernetes_client_qps=-1,
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
@@ -274,6 +281,7 @@ class RunnerGateway(Construct):
             cilium.dns_egress(),
             EgressRule.to_entities(Entity.KUBE_APISERVER),
             database.egress(namespace),
+            policy_controller.tls_service(namespace).egress(),
             environment_service.environments_service(namespace).egress(),
             *([central_sampler.service(namespace).egress()] if self.env.central_sampler is not None else []),
         ]
@@ -308,30 +316,12 @@ class RunnerGateway(Construct):
 
 
 def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, *, role_name: str) -> None:
-    role = Role(
-        scope,
-        "role",
-        metadata=ApiObjectMetadata(name=role_name, namespace=namespace),
-        rules=[
-            # Session admission rechecks the live Sandbox execution account.
-            RolePolicyRule(
-                resources=[cast(IApiResource, ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]
-            ),
-            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch", "patch"]),
-            # A dispatcher caller's SVID names its WorkloadCredential, read live on every request.
-            RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
-            # One Role covers both reads because the Sandbox namespace is the policy namespace: a
-            # dispatcher caller's SVID names its Identity (policy namespace), and a Sandbox's
-            # `spec.identity` names one beside it (Sandbox namespace).
-            RolePolicyRule(
-                resources=[
-                    custom_resource(GROUP, resource) for resource in ("identities", "policysets", "policybindings")
-                ],
-                verbs=["get", "list", "watch"],
-            ),
-            RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),
-        ],
-    )
+    rules = [
+        # Session admission rechecks the live Sandbox execution account.
+        RolePolicyRule(resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]),
+        RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch", "patch"]),
+    ]
+    role = Role(scope, "role", metadata=ApiObjectMetadata(name=role_name, namespace=namespace), rules=rules)
     RoleBinding(
         scope, "rolebinding", metadata=ApiObjectMetadata(name=role_name, namespace=namespace), role=role
     ).add_subjects(service_account)

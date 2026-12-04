@@ -12,6 +12,12 @@ py_library(
 )
 
 py_library(
+    name = "account_mappings",
+    srcs = ["account_mappings.py"],
+    deps = ["@pypi//pydantic"],
+)
+
+py_library(
     name = "app",
     srcs = ["app.py"],
     deps = [
@@ -37,7 +43,9 @@ py_library(
     srcs = ["allowance.py"],
     visibility = ["//finance/plaid/spend:__subpackages__"],
     deps = [
+        ":counterparty",
         ":reconciliation",
+        ":rules",
         "@pypi//pydantic",
     ],
 )
@@ -48,6 +56,8 @@ py_library(
     visibility = ["//finance/plaid/spend:__subpackages__"],
     deps = [
         ":allowance",
+        ":counterparty",
+        ":rules",
         "@pypi//pydantic",
     ],
 )
@@ -60,6 +70,7 @@ py_library(
         ":account_history",
         ":allowance",
         ":pace_history_models",
+        ":rules",
     ],
 )
 
@@ -77,6 +88,8 @@ py_library(
     name = "service",
     srcs = ["service.py"],
     deps = [
+        ":account_history",
+        ":account_mappings",
         ":allowance",
         ":configuration",
         ":models",
@@ -88,6 +101,7 @@ py_library(
         ":portfolio",
         ":portfolio_models",
         ":reconciliation_views",
+        ":rules",
         ":statement_queries",
         ":sustainability",
         ":transaction_views",
@@ -103,6 +117,8 @@ py_library(
     name = "statement_queries",
     srcs = ["statement_queries.py"],
     deps = [
+        ":account_mappings",
+        ":policy_queries",
         "//finance/plaid/db:models",
         "@pypi//sqlalchemy",
     ],
@@ -113,6 +129,7 @@ py_library(
     srcs = ["net_worth.py"],
     deps = [
         ":account_history",
+        ":account_mappings",
         ":allowance",
         ":plaid_valuation",
         ":policy_queries",
@@ -170,6 +187,7 @@ py_test(
         ":allowance",
         ":conftest",
         ":pace_history",
+        ":rules",
         "//:conftest",
         "//finance/plaid/spend/testing:transaction",
     ],
@@ -183,7 +201,9 @@ py_test(
         ":allowance",
         ":configuration",
         ":conftest",
+        ":counterparty",
         ":reconciliation_views",
+        ":rules",
         "//:conftest",
         "//finance/plaid/spend/testing:transaction",
         "@pypi//pydantic",
@@ -224,6 +244,7 @@ py_test(
     requires_docker = True,
     deps = [
         ":account_history",
+        ":account_mappings",
         ":allowance",
         ":app",
         ":configuration",
@@ -231,11 +252,13 @@ py_test(
         ":models",
         ":plaid_valuation",
         ":portfolio_models",
+        ":rules",
         ":service",
         ":sustainability",
         ":transaction_views",
         "//:conftest",
         "@pypi//asyncpg",
+        "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",
         "@pypi//sqlalchemy",
@@ -362,6 +385,7 @@ py_library(
         ":consumption",
         ":portfolio_models",
         ":reconciliation",
+        ":rules",
         "@pypi//pydantic",
     ],
 )
@@ -375,6 +399,7 @@ py_test(
         ":portfolio_models",
         ":reconciliation",
         ":reconciliation_views",
+        ":rules",
         ":sustainability",
         "//:conftest",
         "//finance/plaid/spend/testing:transaction",
@@ -393,6 +418,7 @@ py_test(
         ":conftest",
         ":portfolio_models",
         ":reconciliation_views",
+        ":rules",
         ":sustainability",
         "//:conftest",
         "//finance/plaid/spend/testing:transaction",
@@ -433,6 +459,7 @@ py_library(
     deps = [
         ":allowance",
         ":reconciliation",
+        ":rules",
     ],
 )
 
@@ -444,6 +471,7 @@ py_test(
         ":conftest",
         ":consumption",
         ":reconciliation",
+        ":rules",
         "//:conftest",
         "//finance/plaid/spend/testing:transaction",
         "@pypi//pytest",
@@ -473,8 +501,10 @@ py_library(
     visibility = ["//finance/plaid/spend/testing:__pkg__"],
     deps = [
         ":account_history",
+        ":account_mappings",
         ":allowance",
         ":models",
+        ":portfolio_models",
         ":sustainability",
         "//finance:yaml_decimal",
         "@pypi//pydantic",
@@ -486,6 +516,7 @@ py_library(
     name = "policy_queries",
     srcs = ["policy_queries.py"],
     deps = [
+        ":account_mappings",
         "//finance/plaid/db:models",
         "@pypi//sqlalchemy",
     ],
@@ -499,6 +530,7 @@ py_library(
         ":allowance",
         ":configuration",
         ":models",
+        ":rules",
         "@pypi//babel",
     ],
 )
@@ -529,5 +561,22 @@ py_test(
         "@pypi//pyjwt",
         "@pypi//pytest",
         "@pypi//starlette",
+    ],
+)
+
+py_library(
+    name = "counterparty",
+    srcs = ["counterparty.py"],
+    visibility = ["//finance/plaid/spend:__subpackages__"],
+    deps = ["@pypi//pydantic"],
+)
+
+py_library(
+    name = "rules",
+    srcs = ["rules.py"],
+    visibility = ["//finance/plaid/spend:__subpackages__"],
+    deps = [
+        ":counterparty",
+        "@pypi//pydantic",
     ],
 )

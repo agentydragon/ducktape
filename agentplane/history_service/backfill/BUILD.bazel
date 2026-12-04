@@ -22,6 +22,7 @@ go_test(
     embed = [":backfill"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/eventblock",
         "//agentplane/history_service/internal/projection",
         "//agentplane/history_service/internal/storage",
         "//agentplane/history_service/testing:integration_migrations",

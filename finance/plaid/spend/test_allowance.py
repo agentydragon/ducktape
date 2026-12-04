@@ -12,12 +12,25 @@ from python.runfiles import Runfiles
 
 from finance.plaid.spend.allowance import (
     AccountingPreparationCache,
-    AllOf,
     AllowancePolicy,
     AllowanceView,
+    AnalysisCategory,
+    PaceAlert,
+    PeriodId,
+    Transaction,
+    TransactionDecision,
+    calculate,
+    matching_rule,
+    month_anniversary,
+    prepare_accounting,
+)
+from finance.plaid.spend.configuration import SpendConfiguration, load_configuration
+from finance.plaid.spend.counterparty import PlaidCounterparty
+from finance.plaid.spend.reconciliation_views import allowance_view
+from finance.plaid.spend.rules import (
+    AllOf,
     AmountExact,
     AmountSign,
-    AnalysisCategory,
     AnyOf,
     CategoryExact,
     Condition,
@@ -27,21 +40,9 @@ from finance.plaid.spend.allowance import (
     Kind,
     NameContains,
     NamePrefix,
-    PaceAlert,
-    PeriodId,
-    PlaidCounterparty,
     Rule,
     RuleScope,
-    Status,
-    Transaction,
-    TransactionDecision,
-    calculate,
-    matching_rule,
-    month_anniversary,
-    prepare_accounting,
 )
-from finance.plaid.spend.configuration import SpendConfiguration, load_configuration
-from finance.plaid.spend.reconciliation_views import allowance_view
 from finance.plaid.spend.testing.transaction import make_transaction
 
 START = datetime(2026, 1, 31, tzinfo=UTC)
@@ -361,7 +362,7 @@ def test_single_config_parses_cards_and_optional_allowance():
 
 
 def test_configured_allowance_is_active_and_no_double_credit():
-    assert view().status == Status.ACTIVE
+    assert view().status == "active"
     with pytest.raises(ValueError, match="future"):
         view(when=START.replace(year=2025))
     assert view([row("2026-01-30", 90)]).available_minor_units == 10_000

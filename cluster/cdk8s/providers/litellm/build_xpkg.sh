@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Build and optionally publish the LiteLLM Crossplane package from a pinned
-# adapter commit. The package tag includes that commit so distinct sources never
-# overwrite the same registry version.
+# adapter commit and Go toolchain. Both are included in the package tag.
 set -euo pipefail
 
 if [[ $# -lt 1 || $# -gt 2 ]]; then
@@ -21,9 +20,19 @@ esac
 
 ADAPTER_REPO="https://github.com/agentydragon/provider-litellm.git"
 ADAPTER_BRANCH="codex/known-null-key-organization-id"
-ADAPTER_REV="5cc2f4308916642f4342cfd61e6ffe1362570fb0"
-PACKAGE_VERSION="v2.1.0-1.ducktape.${ADAPTER_REV:0:12}"
-PUBLISH_REGISTRY="git.allegedly.works/ducktape-ci"
+RELEASE="$(dirname "${BASH_SOURCE[0]}")/release.py"
+ADAPTER_REV="$(python3 "$RELEASE" adapter_revision)"
+GO_VERSION="$(python3 "$RELEASE" go_version)"
+PACKAGE_VERSION="$(python3 "$RELEASE" package_tag)"
+PUBLISH_REGISTRY="$(python3 "$RELEASE" package_registry)"
+
+# Use the exact same compiler for the adapter and Terraform provider builds.
+export GOTOOLCHAIN=local
+actual_go_version="$(go env GOVERSION)"
+if [[ "$actual_go_version" != "go$GO_VERSION" ]]; then
+  echo "expected Go $GO_VERSION, found $actual_go_version" >&2
+  exit 1
+fi
 BUILD_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/ducktape-litellm-xpkg.XXXXXXXX")"
 trap 'rm -rf -- "$BUILD_ROOT"' EXIT
 

@@ -8,13 +8,13 @@ use clap::{Args as ClapArgs, Subcommand};
 use command_output::{infallible, write_report};
 use graph_provenance::CurrentRoots;
 use graph_provenance::VerifiedGraphSourceContext;
-use peel::OutputFormat;
+use peel::output_format::OutputFormat;
+use resolved_placement::{ResolvePlacementArgs, ResolvePlacementsArgs};
 use transform_command::{ProjectAnalysisArgs, ProjectApplyArgs};
 
-use selector_codemod::match_selector::{
-    MatchSelectorConfig, render_match_selector_text, run_match_selector,
-};
-use selector_codemod::{SelectorCodemodConfig, render_selector_codemod_text, run_selector_codemod};
+use match_selector::{MatchSelectorConfig, render_match_selector_text, run_match_selector};
+use selector_codemod::driver::{SelectorCodemodConfig, run_selector_codemod};
+use selector_codemod::report::render_selector_codemod_text;
 use selector_debt::{
     SelectorDebtReport, SourceAwareSelectorDebtConfig, compute_selector_debt_with_source,
     populate_name_only_module_groups, render_selector_debt_text,
@@ -120,7 +120,7 @@ enum SpecNsCommand {
     /// not ok (kinds: SPEC.md § Outcomes) and what each matched template's
     /// free identifiers mean, in one machine-readable pass.
     ///
-    /// The full mode is `debundle run` in dry-run keep-going mode: it
+    /// The full mode is `debundle-run` in dry-run keep-going mode: it
     /// takes the same inputs (`--spec` / `--tree-config` + package
     /// roots) and needs the full pipeline, not just the modules tree —
     /// run it via the Bazel `:debundle` target, not the standalone
@@ -166,12 +166,17 @@ enum SpecNsCommand {
     /// Write the run's analysis projection: everything `debundle analyze`
     /// reads from the spec, with premises resolved by the selector solve.
     ///
-    /// Takes `debundle run`'s inputs and runs the selector solve and nothing
+    /// Takes `debundle-run`'s inputs and runs the selector solve and nothing
     /// after it. The bytes are canonical: an edit the analysis does not read
     /// (module assignment, renames, notes, `commuting_statements`) leaves
     /// them unchanged.
     #[command(name = "project-analysis")]
     ProjectAnalysis(ProjectAnalysisArgs),
+    /// Resolve canonical ownership selectors and export one chunk's source-unit assignment.
+    ResolvePlacement(ResolvePlacementArgs),
+    /// Resolve canonical ownership selectors once and export several chunks' source-unit assignments.
+    #[command(name = "resolve-placements")]
+    ResolvePlacements(ResolvePlacementsArgs),
     /// Internal Bazel action API for canonical apply inputs.
     #[command(hide = true)]
     ProjectApply(ProjectApplyArgs),
@@ -368,11 +373,13 @@ fn run_synthesize_selectors_cmd(
         candidates: args.candidates,
     };
     if format == OutputFormat::Ndjson {
-        let report =
-            selector_codemod::run_selector_codemod_with_module_results(&config, &mut |module| {
+        let report = selector_codemod::driver::run_selector_codemod_with_module_results(
+            &config,
+            &mut |module| {
                 write_section(output, "module", module)?;
                 Ok(())
-            })?;
+            },
+        )?;
         return write_section(output, "summary", &report.summary);
     }
     let report = run_selector_codemod(&config)?;
@@ -442,7 +449,7 @@ fn run_selector_debt_cmd(args: SelectorDebtArgs, output: &mut dyn std::io::Write
     if args.group_module_depth == Some(0) {
         bail!("--group-module-depth must be at least 1");
     }
-    let source_file = selector_codemod::source_input::optional_chunk_source_file(
+    let source_file = source_input::optional_chunk_source_file(
         args.source_file.as_deref(),
         args.source_root.as_deref(),
         args.chunk.as_deref(),
@@ -533,6 +540,8 @@ pub(super) fn run(
         SpecNsCommand::AuditContracts(a) => run_audit_contracts(stderr, a, output),
         SpecNsCommand::Lint(args) => crate::spec_lint::run(stderr, args, output),
         SpecNsCommand::ProjectAnalysis(args) => args.run(stderr),
+        SpecNsCommand::ResolvePlacement(args) => args.run(stderr),
+        SpecNsCommand::ResolvePlacements(args) => args.run(stderr),
         SpecNsCommand::ProjectApply(args) => args.run(),
         SpecNsCommand::ProposeCommutations(p) => crate::propose_commutations::run(
             p,

@@ -19,13 +19,14 @@ MCP_EDGE_URI: Final = "spiffe://agentplane/mcp-edge"
 NOTIFICATIONS_URI: Final = "spiffe://agentplane/notifications"
 SESSION_DISPATCHER_URI: Final = "spiffe://agentplane/session-dispatcher"
 SANDBOX_CONTROLLER_URI: Final = "spiffe://agentplane/sandbox-controller"
+CROSSPLANE_PROVIDER_AGENTPLANE_URI: Final = "spiffe://agentplane/crossplane-provider-agentplane"
 
 
 # Service IDs never use the agent Identity workload grammar.
 type ServiceSPIFFEID = Annotated[
     str,
     Field(
-        pattern=r"^spiffe://agentplane/(app|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|system-test-runtime-proxy-reader)$"
+        pattern=r"^spiffe://agentplane/(app|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"
     ),
 ]
 
@@ -132,6 +133,26 @@ class ClientTLS(BaseModel):
                 raise ValueError(f"client_uri must be {client_uri!r}")
         elif not token_file:
             raise ValueError("a bearer token file or service SVID is required")
+
+
+class PolicyServicePeer(BaseModel):
+    """A service's `policy_service` block: PolicyService over mutual TLS with the service's SVID.
+
+    Mirrors `identitycache.Peer`; each service's settings check `tls.client_uri` is its own.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    target: str = Field(min_length=1)
+    tls: ClientTLS
+
+    @model_validator(mode="after")
+    def mutual_tls_to_policy_controller(self) -> Self:
+        if not self.tls.uses_svid:
+            raise ValueError("policy_service.tls requires the caller's service SVID")
+        if self.tls.server_uri != POLICY_CONTROLLER_URI:
+            raise ValueError(f"policy_service.tls.server_uri must be {POLICY_CONTROLLER_URI!r}")
+        return self
 
 
 class ServerTLSListener(BaseModel):

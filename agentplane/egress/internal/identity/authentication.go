@@ -25,15 +25,12 @@ type Authenticated struct {
 // workload SVIDs alone. Its policy and live identity sources are bound once at startup.
 type Authenticator struct {
 	policy  listener.Config
-	records *resolver.Resolver
+	records resolver.PeerResolver
 }
 
-func NewAuthenticator(policy listener.Config, records *resolver.Resolver) (*Authenticator, error) {
+func NewAuthenticator(policy listener.Config, records resolver.PeerResolver) (*Authenticator, error) {
 	if err := policy.Validate(); err != nil {
 		return nil, err
-	}
-	if !policy.Has(listener.SPIFFE) {
-		return nil, errors.New("workload authentication accepts SPIFFE alone")
 	}
 	if records == nil {
 		return nil, errors.New("SPIFFE authentication requires a live WorkloadCredential resolver")

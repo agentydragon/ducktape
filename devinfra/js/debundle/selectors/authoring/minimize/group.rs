@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use readoff_render::{
     kept_spans_for_anchor_set, kept_spans_for_anchor_sets, unindexed_literal_spans,
 };
@@ -12,13 +12,15 @@ use swc_ecma_ast::*;
 use super::object::{object_anchor_ranking, try_object_read_off_candidates};
 use super::use_site::{render_via_call_use_site, render_via_named_object_use_site};
 use super::var::try_var_read_off_candidates;
-use super::{relax_exact_declaration, render_var_slots, render_via_neighbor_context};
-use crate::regex_anchor::{accepted_regex_anchors, collect_regex_anchor_candidates};
-use crate::render::{AnchorSpan, MAX_MINIMIZER_ANCHORS, holes_present, node_holds_anchor};
-use crate::{
-    ChunkSelectorIndex, IndexedDeclaration, SpecializedSelector, SynthesizedTargetBinding,
-    prove_synthesized_selector, single_ident_pat_name,
+use super::{
+    relax_exact_declaration, render_var_slots, render_via_neighbor_context, single_ident_pat_name,
 };
+use crate::chunk_index::{ChunkSelectorIndex, IndexedDeclaration};
+use crate::group_synthesis::{SpecializedSelector, SynthesizedTargetBinding};
+use crate::minimize::body_item;
+use crate::proof::prove_synthesized_selector;
+use crate::regex_anchor::{accepted_regex_anchors, collect_regex_anchor_candidates};
+use selector_render::{AnchorSpan, MAX_MINIMIZER_ANCHORS, holes_present, node_holds_anchor};
 
 /// Probe prefixes of the shape index's ranking in exponentially growing
 /// batches, find the shortest proving prefix, then remove redundant blocks.
@@ -172,11 +174,7 @@ fn try_var_group_read_off(
             .find(|target| target.runtime_binding == runtime)
             .map(|target| target.selector_local.clone())
     };
-    let item = index
-        .module
-        .body
-        .get(decl.body_idx)
-        .context("read-off body index no longer in module")?;
+    let item = body_item(index, decl)?;
     let ranked_anchor_sets: Vec<_> = index
         .shape_index
         .scored_features(decl.body_idx)
@@ -385,21 +383,6 @@ pub(crate) fn minimize_var_group_selector_candidates(
         .take(limit)
         .map(|(selector, _)| selector)
         .collect())
-}
-
-/// The default pick is exactly the first candidate, so dispatch cannot drift
-/// between ordinary synthesis and the interactive candidate menu.
-pub(crate) fn minimize_var_group_selector(
-    index: &ChunkSelectorIndex<'_>,
-    var: &VarDecl,
-    decl: &IndexedDeclaration,
-    targets: &[SynthesizedTargetBinding],
-) -> Result<Option<SpecializedSelector>> {
-    Ok(
-        minimize_var_group_selector_candidates(index, var, decl, targets, 1)?
-            .into_iter()
-            .next(),
-    )
 }
 
 #[cfg(test)]

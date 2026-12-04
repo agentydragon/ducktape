@@ -128,8 +128,8 @@ message GetHealthRequest {}
 
 // The readiness verdict as `ready`, and the facts it rests on.
 message GetHealthResponse {
-  // Whether the proxy can enforce on a synced index none of whose kinds is failing: the verdict the
-  // standard health service reports for its empty service.
+  // Whether the proxy has a healthy policy index and can commit admission records: the verdict
+  // the standard health service reports for its empty service.
   bool ready = 1;
   bool synced = 2;
   bool draining = 3;
@@ -170,7 +170,7 @@ message DecisionHistoryHealth {
   int64 dropped_shutdown = 6;
   int64 write_failures = 7;
   int64 cleanup_failures = 8;
-  // Whether the latest write succeeded; absent before the first.
+  // Whether admission writes are available; absent before the first result.
   optional bool available = 9;
   int64 queued = 10;
   bool writer_running = 11;

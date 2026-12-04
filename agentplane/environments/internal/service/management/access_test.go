@@ -5,15 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/view"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -44,9 +49,9 @@ func (c *assigningClient) Create(ctx context.Context, object client.Object, opti
 
 func newAccess(t *testing.T, objects ...client.Object) (*Access, client.Client) {
 	t.Helper()
-	underlying := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(append(objects, testAgent())...).Build()
+	underlying := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(objects...).Build()
 	objectsClient := &assigningClient{Client: underlying}
-	access, err := New(namespace, objectsClient, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, objectsClient, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,12 +70,10 @@ func testSandbox(name, uid string, mode sandboxapi.OperatingMode) *sandboxapi.Sa
 }
 
 func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
-	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(
-		testAgent(),
-	).Build()
+	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
 	objects := &assigningClient{Client: base}
 	caller := Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}
-	access, err := New(namespace, objects, caller)
+	access, err := New(namespace, objects, agentView(t, base), sandboxclaims.Disabled(), caller)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +106,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	if err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("same Create retry = %#v, %v", retry, err)
 	}
-	otherCaller, err := New(namespace, objects, Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"})
+	otherCaller, err := New(namespace, objects, agentView(t, base), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +244,7 @@ func TestPatchConflictRetriesAndRechecksUID(t *testing.T) {
 	resource := testSandbox("replaceable", "old-uid", sandboxapi.OperatingModeRunning)
 	underlying := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(resource).Build()
 	conflicts := &conflictOnceClient{Client: underlying}
-	access, err := New(namespace, conflicts, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, conflicts, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +257,7 @@ func TestPatchConflictRetriesAndRechecksUID(t *testing.T) {
 
 	underlying = clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(resource.DeepCopy()).Build()
 	replacing := &replaceBeforeRetryClient{Client: underlying}
-	access, err = New(namespace, replacing, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err = New(namespace, replacing, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,15 +272,15 @@ func TestPatchConflictRetriesAndRechecksUID(t *testing.T) {
 func TestIdentityPatchRetriesWithCurrentResourceVersion(t *testing.T) {
 	resource := testSandbox("rebind", "sandbox-uid", sandboxapi.OperatingModeSuspended)
 	resource.Status.StopStage = sandboxapi.StopStageStopped
-	identity := testAgent()
-	identity.UID = "identity-uid"
-	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(resource, identity).Build()
+	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(resource).Build()
+	policy := policyservicetesting.New(t, base, namespace, peertls.SandboxControllerURI)
+	identity := policy.CreateIdentityAndWait(t, "agent")
 	objects := &concurrentPolicyClient{Client: base}
-	access, err := New(namespace, objects, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, objects, policy.View(), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := access.SetIdentity(t.Context(), resource.Name, string(resource.UID), &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}); err != nil {
+	if err := access.SetIdentity(t.Context(), resource.Name, string(resource.UID), &identitypb.Identity{Name: identity.Name, Uid: identity.UID}); err != nil {
 		t.Fatal(err)
 	}
 	stored := readSandbox(t, base, resource.Name)
@@ -366,11 +369,9 @@ func isInvalid(err error) bool {
 }
 
 func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
-	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(
-		testAgent(),
-	).Build()
+	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
 	objects := &assigningClient{Client: base}
-	access, err := New(namespace, objects, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, objects, agentView(t, base), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,11 +422,9 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 
 // A create whose outcome the client never saw still lands; the caller's retry of it adopts that Sandbox.
 func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
-	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(
-		testAgent(),
-	).Build()
+	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
 	objects := &lostCreateClient{assigningClient: assigningClient{Client: base}}
-	access, err := New(namespace, objects, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, objects, agentView(t, base), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +485,7 @@ func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *te
 		{name: "same-name replacement after uncertain write", uncertain: true, replace: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			underlying := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(testAgent()).Build()
+			underlying := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
 			assigning := &assigningClient{Client: underlying}
 			objects := &createOutcomeClient{Client: assigning}
 			objects.outcome = func(ctx context.Context, object client.Object) error {
@@ -507,7 +506,7 @@ func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *te
 				}
 				return nil
 			}
-			access, err := New(namespace, objects, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+			access, err := New(namespace, objects, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -535,7 +534,7 @@ func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *te
 }
 
 func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
-	underlying := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(testAgent()).Build()
+	underlying := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
 	objects := &createOutcomeClient{Client: &assigningClient{Client: underlying}}
 	objects.outcome = func(ctx context.Context, object client.Object) error {
 		if err := underlying.Delete(ctx, object); err != nil {
@@ -543,7 +542,7 @@ func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
 		}
 		return context.DeadlineExceeded
 	}
-	access, err := New(namespace, objects, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, objects, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -553,7 +552,12 @@ func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
 	}
 }
 
-// testAgent is the Identity created Sandboxes act as.
-func testAgent() *policyapi.Identity {
-	return &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Name: "agent", Namespace: namespace}, Spec: policyapi.IdentitySpec{Description: "Test agent"}}
+// agentView is an Identity view of PolicyService over objects, which serves the Identity "agent" that created Sandboxes act as.
+func agentView(t *testing.T, objects client.WithWatch) *identitycache.Cache {
+	t.Helper()
+	policy := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI)
+	policy.CreateIdentityAndWait(t, "agent")
+	return policy.View()
 }
+
+func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }

@@ -74,10 +74,17 @@ def service_client_tls(server_uri: str, *, client_uri: str) -> ClientTLS:
 
 
 def certificate(scope: Construct, id: str, env: Environment, *, name: str, secret_name: str, uri: str) -> Certificate:
+    return certificate_in_namespace(scope, id, namespace=env.namespace, name=name, secret_name=secret_name, uri=uri)
+
+
+def certificate_in_namespace(
+    scope: Construct, id: str, *, namespace: str, name: str, secret_name: str, uri: str
+) -> Certificate:
+    """A service SVID for a caller outside the Agentplane namespace, such as a Crossplane provider."""
     return Certificate(
         scope,
         id,
-        metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+        metadata=ApiObjectMetadata(name=name, namespace=namespace),
         spec=CertificateSpec(
             secret_name=secret_name,
             uris=[uri],

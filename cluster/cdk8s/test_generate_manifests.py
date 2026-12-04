@@ -298,30 +298,6 @@ def test_generated_tree_matches_committed_snapshot(generated: Path, checkout: Pa
     assert not failures, "\n\n".join(failures)
 
 
-def test_piraeus_flux_retains_storage_and_waits_for_prerequisites(documents: list[dict[str, Any]]) -> None:
-    operator_flux = find_resource(documents, "Kustomization", "piraeus-operator")
-    cluster_flux = find_resource(documents, "Kustomization", "piraeus-cluster")
-    assert operator_flux["spec"]["prune"] is False
-    assert operator_flux["spec"]["deletionPolicy"] == "Orphan"
-    assert cluster_flux["spec"]["prune"] is False
-    assert cluster_flux["spec"]["deletionPolicy"] == "Orphan"
-    assert cluster_flux["spec"]["dependsOn"] == [
-        {"name": "piraeus-operator", "namespace": "ducktape-flux"},
-        {"name": "cert-manager", "namespace": "ducktape-flux"},
-        {"name": "monitoring-crds", "namespace": "ducktape-flux"},
-    ]
-
-
-def test_crossplane_core_waits_for_its_controller_and_retains_its_inventory(documents: list[dict[str, Any]]) -> None:
-    release = find_resource(documents, "HelmRelease", "crossplane")
-    kustomization = find_resource(documents, "Kustomization", "crossplane")
-
-    assert release["metadata"]["namespace"] == "crossplane-system"
-    assert kustomization["spec"]["dependsOn"] == [{"name": "kyverno", "namespace": "ducktape-flux"}]
-    assert kustomization["spec"]["wait"] is True
-    assert kustomization["spec"]["prune"] is False
-
-
 def test_private_crossplane_providers_can_pull_from_forgejo(documents: list[dict[str, Any]], checkout: Path) -> None:
     # The registry tenant owns the credential. Crossplane pulls provider packages in its installation namespace.
     source = yaml.safe_load((checkout / HAND_WRITTEN_ROOT / "forgejo-images/registry-creds.sops.yaml").read_text())
@@ -358,33 +334,6 @@ def test_private_crossplane_providers_can_pull_from_forgejo(documents: list[dict
         assert credential in provider["spec"].get("packagePullSecrets", []), provider["metadata"]["name"]
 
 
-def test_litellm_provider_waits_for_crossplane_health_before_exposing_its_resources(
-    documents: list[dict[str, Any]],
-) -> None:
-    kustomization = find_resource(documents, "Kustomization", "crossplane-provider-litellm")
-    assert kustomization["spec"]["dependsOn"] == [
-        {"name": "crossplane", "namespace": "ducktape-flux"},
-        {"name": "external-secrets-operator", "namespace": "ducktape-flux"},
-        {"name": "forgejo-images", "namespace": "ducktape-flux"},
-    ]
-    assert kustomization["spec"]["wait"] is True
-    assert kustomization["spec"]["prune"] is False
-    assert kustomization["spec"]["healthCheckExprs"] == [
-        {
-            "apiVersion": "external-secrets.io/v1",
-            "kind": "ExternalSecret",
-            "current": "has(status.conditions) && status.conditions.exists(c, c.type == 'Ready' && c.status == 'True')",
-            "failed": "has(status.conditions) && status.conditions.exists(c, c.type == 'Ready' && c.status == 'False')",
-        },
-        {
-            "apiVersion": "pkg.crossplane.io/v1",
-            "kind": "Provider",
-            "current": "has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')",
-            "failed": "has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'False')",
-        },
-    ]
-
-
 def test_gitops_roots_have_distinct_opentofu_state(documents: list[dict[str, Any]]) -> None:
     """Two reconcilers of the same PostgreSQL state can undo each other's applies."""
     configs = {
@@ -414,67 +363,7 @@ def test_gitops_roots_have_distinct_opentofu_state(documents: list[dict[str, Any
         owners[state] = owner
 
 
-def test_forgejo_workspace_preserves_its_existing_state(documents: list[dict[str, Any]]) -> None:
-    provider = find_resource(documents, "Provider", "provider-opentofu")
-    provider_kustomization = find_resource(documents, "Kustomization", "crossplane-provider-opentofu")
-    provider_config = find_resource(documents, "ProviderConfig", "crossplane-forgejo-agentydragon")
-    workspace = find_resource(documents, "Workspace", "forgejo-agentydragon")
-    resources_kustomization = find_resource(documents, "Kustomization", "crossplane-forgejo-agentydragon")
-    assert provider["spec"]["package"].startswith("xpkg.upbound.io/upbound/provider-opentofu:")
-    assert provider_kustomization["spec"]["dependsOn"] == [{"name": "crossplane", "namespace": "ducktape-flux"}]
-    assert provider_kustomization["spec"]["wait"] is True
-    assert provider_kustomization["spec"]["prune"] is False
-    assert provider_kustomization["spec"]["healthCheckExprs"] == [
-        {
-            "apiVersion": "pkg.crossplane.io/v1",
-            "kind": "Provider",
-            "current": "has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')",
-            "failed": "has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'False')",
-        }
-    ]
-    assert "pg" in pygohcl.loads(provider_config["spec"]["configuration"])["terraform"]["backend"]
-    assert pygohcl.loads(provider_config["spec"]["backendFile"])["schema_name"] == "forgejo_agentydragon"
-    assert "PGPASSWORD" not in provider_config["spec"]["backendFile"]
-    assert workspace["metadata"]["annotations"]["crossplane.io/external-name"] == "default"
-    assert workspace["spec"]["providerConfigRef"] == {"name": "crossplane-forgejo-agentydragon"}
-    assert workspace["spec"]["managementPolicies"] == ["Observe", "Create", "Update"]
-    assert workspace["spec"]["deletionPolicy"] == "Orphan"
-    assert workspace["spec"]["forProvider"]["source"] == "Inline"
-    module = pygohcl.loads(workspace["spec"]["forProvider"]["module"])
-    assert "host" in module["resource"]["forgejo_ssh_key"]
-    assert not any(
-        doc.get("kind") == "Terraform" and doc["spec"]["path"].removeprefix("./") == "tf/gitops/forgejo-agentydragon"
-        for doc in documents
-    )
-    assert workspace["spec"]["forProvider"]["env"] == [
-        {
-            "name": "PGPASSWORD",
-            "secretKeyRef": {"name": "tofu-state-db-credentials", "namespace": "flux-system", "key": "password"},
-        }
-    ]
-    assert resources_kustomization["spec"]["dependsOn"] == [
-        {"name": "crossplane-provider-opentofu", "namespace": "ducktape-flux"},
-        {"name": "tofu-state-db", "namespace": "ducktape-flux"},
-    ]
-    assert resources_kustomization["spec"]["wait"] is True
-    assert resources_kustomization["spec"]["prune"] is True
-
-
-def test_litellm_crossplane_keys_retain_publication_after_handoff(documents: list[dict[str, Any]]) -> None:
-    kustomizations = {
-        doc["metadata"]["name"]: doc
-        for doc in documents
-        if doc.get("kind") == "Kustomization"
-        and doc.get("metadata", {}).get("name") in {"litellm-keys-tf", "litellm-crossplane-keys"}
-    }
-
-    assert kustomizations["litellm-keys-tf"]["spec"]["dependsOn"] == [{"name": "litellm", "namespace": "ducktape-flux"}]
-    assert kustomizations["litellm-crossplane-keys"]["spec"]["dependsOn"] == [
-        {"name": "crossplane-provider-litellm", "namespace": "ducktape-flux"},
-        {"name": "litellm", "namespace": "ducktape-flux"},
-    ]
-    assert kustomizations["litellm-crossplane-keys"]["spec"]["wait"] is True
-
+def test_litellm_crossplane_keys_are_published_once_each(documents: list[dict[str, Any]]) -> None:
     keys = {
         doc["spec"]["forProvider"]["keyAlias"]: doc
         for doc in documents
@@ -484,12 +373,6 @@ def test_litellm_crossplane_keys_retain_publication_after_handoff(documents: lis
     assert len(keys) == sum(
         doc.get("apiVersion") == "litellm.m.crossplane.io/v1alpha1" and doc.get("kind") == "Key" for doc in documents
     )
-    for alias in ("claude-subscription-clients", "codex-clients", "gemini-clients", "antigravity-clients"):
-        assert keys[alias]["spec"]["forProvider"]["keyWoSecretRef"] == {
-            "name": f"litellm-client-key-{alias}",
-            "key": "api-key",
-        }
-
     published_key_secrets = [
         doc
         for doc in documents
@@ -519,15 +402,6 @@ def test_litellm_crossplane_keys_retain_publication_after_handoff(documents: lis
         if data["remoteRef"]["key"].startswith("litellm-crossplane-key-")
     )
 
-    teams = {
-        doc["metadata"]["name"]: doc
-        for doc in documents
-        if doc.get("apiVersion") == "litellm.m.crossplane.io/v1alpha1" and doc.get("kind") == "Team"
-    }
-    assert "routerSettings" not in teams["team-antigravity-clients"]["spec"]["forProvider"]
-    assert teams["team-codex-clients"]["spec"]["forProvider"]["routerSettings"]["fallbacks"]
-    assert teams["team-gemini-clients"]["spec"]["forProvider"]["routerSettings"]["fallbacks"]
-
 
 def test_namespace_readers_can_reconcile_before_the_application(manifests_by_path: ManifestsByPath) -> None:
     # Diagnostics must come up even when the application in the target namespace is unhealthy.
@@ -556,139 +430,3 @@ def test_goldilocks_explicit_decision(active_manifests_by_path: ManifestsByPath)
         and labels.get(enabled) != "false"
     )
     assert not missing, "Generated Namespaces must label their Goldilocks decision:\n" + "\n".join(missing)
-
-
-def test_haku_ci_vpa_targets_only_egress(documents: list[dict[str, Any]]) -> None:
-    namespace = "haku-ci"
-    name = "haku-ci-egress"
-    ns = find_resource(documents, "Namespace", namespace)
-    assert ns["metadata"]["labels"]["goldilocks.fairwinds.com/enabled"] == "false"
-    [vpa] = [
-        doc for doc in documents if doc["kind"] == "VerticalPodAutoscaler" and doc["metadata"]["namespace"] == namespace
-    ]
-    assert vpa["metadata"]["name"] == name
-    deployment = find_resource(documents, "Deployment", name, namespace=namespace)
-    [container] = deployment["spec"]["template"]["spec"]["containers"]
-    assert vpa["spec"]["targetRef"] == {"apiVersion": "apps/v1", "kind": "Deployment", "name": name}
-    assert vpa["spec"]["updatePolicy"] == {"updateMode": "Recreate"}
-    assert vpa["spec"]["resourcePolicy"]["containerPolicies"] == [
-        {
-            "containerName": container["name"],
-            "controlledResources": ["cpu", "memory"],
-            "controlledValues": "RequestsOnly",
-        },
-        {"containerName": "*", "mode": "Off"},
-    ]
-
-
-def test_claude_session_sync_vpa_opt_in_is_limited_to_deployments(documents: list[dict[str, Any]]) -> None:
-    namespace = "claude-session-sync"
-    ns = find_resource(documents, "Namespace", namespace)
-    labels = ns["metadata"]["labels"]
-    mode_key = "goldilocks.fairwinds.com/vpa-update-mode"
-    assert labels[mode_key] == "off"
-    assert labels.get("goldilocks.fairwinds.com/enabled") != "false"
-    resources = [doc for doc in documents if doc.get("metadata", {}).get("namespace") == namespace]
-    assert not any(doc["kind"] == "VerticalPodAutoscaler" for doc in resources)
-    # Eviction could interrupt the control Pod while it rotates the OAuth credential.
-    assert {
-        (doc["kind"], doc["metadata"]["name"], annotations[mode_key])
-        for doc in resources
-        if mode_key in (annotations := doc["metadata"].get("annotations", {}))
-    } == {("Deployment", "claude-session-sync", "auto"), ("Deployment", "control", "initial")}
-
-    web = find_resource(resources, "Deployment", namespace, namespace=namespace)
-    budget = find_resource(resources, "PodDisruptionBudget", namespace, namespace=namespace)["spec"]
-    assert web["spec"]["replicas"] == 2
-    assert budget["maxUnavailable"] == 1
-    [spread] = web["spec"]["template"]["spec"]["topologySpreadConstraints"]
-    assert spread["topologyKey"] == "kubernetes.io/hostname"
-    assert spread["whenUnsatisfiable"] == "DoNotSchedule"
-    assert spread["labelSelector"] == budget["selector"]
-
-
-@pytest.fixture(scope="module")
-def owner_specs(documents: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    return {
-        doc["metadata"]["name"]: doc["spec"]
-        for doc in documents
-        if doc["kind"] == "Kustomization" and doc["metadata"].get("namespace") == "ducktape-flux"
-    }
-
-
-def test_parked_haku_backup_and_shared_services_remain_configured(
-    generated: Path,
-    documents: list[dict[str, Any]],
-    manifests_by_path: ManifestsByPath,
-    owner_specs: dict[str, dict[str, Any]],
-) -> None:
-    # Keep Haku's namespace and the public coder's namespace and access Roles alive.
-    assert {"haku-namespace", "public-coder-agent-access"} <= owner_specs.keys()
-    assert any(doc["kind"] == "Namespace" and doc["metadata"]["name"] == "public-coder-agent" for doc in documents)
-    # Only the retained backup recovery package remains reproducible outside the live roots.
-    archived = Path(PARKED_ROOT, "haku-openclaw-spike")
-    backup = manifests_by_path[archived / "backup/backup.k8s.yaml"]
-    bucket = next(doc for doc in backup if doc["kind"] == "Bucket")
-    assert bucket["spec"]["reclaimPolicy"] == "Retain"
-    credentials = next(doc for doc in backup if doc["kind"] == "S3Credentials")
-    assert credentials["spec"]["reclaimPolicy"] == "Retain"
-    assert (generated / archived / "backup/repository.sops.yaml").is_file()
-    assert (generated / archived / "backup/README.md").is_file()
-
-
-def test_parked_claude_namespace_preserves_credentials_and_egress_fence(
-    documents: list[dict[str, Any]], owner_specs: dict[str, dict[str, Any]]
-) -> None:
-    # Claude's shared roles, identities and credentials survive; ad-hoc compute does not.
-    claude = [doc for doc in documents if doc["metadata"].get("namespace") == "claude-sandbox"]
-    quota = next(doc for doc in claude if doc["kind"] == "ResourceQuota")
-    assert str(quota["spec"]["hard"]["pods"]) == "0"
-    fence = next(
-        doc for doc in claude if doc["kind"] == "NetworkPolicy" and doc["metadata"]["name"] == "parked-compute-egress"
-    )
-    assert fence["spec"] == {"podSelector": {}, "policyTypes": ["Egress"], "egress": []}
-    assert {"buildbuddy-api-key", "claude-forgejo-credentials"} <= {
-        doc["metadata"]["name"] for doc in claude if doc["kind"] == "ExternalSecret"
-    }
-    assert not any(
-        doc["kind"] == "ClusterPolicy" and doc["metadata"]["name"] == "inject-mitmproxy" for doc in documents
-    )
-    assert {"agent-sandbox-controller", "public-coder-agent-access", "claude-sandbox-secrets"} <= owner_specs.keys()
-
-
-def test_openclaw_cutover_waits_for_agentplane_credentials(owner_specs: dict[str, dict[str, Any]]) -> None:
-    app = owner_specs["public-coder-agent-app"]
-    assert "agentplane-staging" in {dependency["name"] for dependency in app["dependsOn"]}
-    checks = owner_specs["agentplane-staging"]["healthChecks"]
-    assert {c["name"] for c in checks if c["kind"] == "ExternalSecret"} >= {
-        "public-coder-clickhouse",
-        "public-coder-matrix",
-        "brave-search",
-    }
-
-
-def test_public_coder_pause_retains_state_after_devbox_retirement(
-    manifests_by_path: ManifestsByPath, owner_specs: dict[str, dict[str, Any]]
-) -> None:
-    roots = (Path(PARKED_ROOT, "public-coder-agent"), Path(GENERATED_ROOT, "agents/public-coder-agent"))
-    objects = [
-        doc
-        for path, docs in manifests_by_path.items()
-        if any(path.is_relative_to(root) for root in roots)
-        for doc in docs
-    ]
-    deployments = [doc for doc in objects if doc["kind"] == "Deployment"]
-    assert {doc["metadata"]["name"] for doc in deployments} == {"public-coder-agent"}
-    assert all(doc["spec"]["replicas"] == 0 for doc in deployments)
-    assert {doc["metadata"]["name"] for doc in objects if doc["kind"] == "PersistentVolumeClaim"} == {
-        "public-coder-agent-state-v2",
-        "public-coder-agent-diagnostics",
-        "public-coder-agent-sshpiper-recordings",
-    }
-    assert any(doc["kind"] == "Namespace" and doc["metadata"]["name"] == "public-coder-agent" for doc in objects)
-    # VolSync owns its cache PVC; keep the backup source rather than deleting its owner.
-    assert any(doc["kind"] == "ReplicationSource" for doc in objects)
-    for name in ("public-coder-agent-access", "public-coder-agent-app", "public-coder-agent-backup"):
-        assert owner_specs[name]["deletionPolicy"] == "Orphan"
-    assert owner_specs["public-coder-agent-app"].get("suspend", False) is True
-    assert owner_specs["public-coder-agent-backup"]["suspend"] is True

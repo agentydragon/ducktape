@@ -29,6 +29,10 @@ go_test(
         "provider_turn_progress_test.go",
         "runtime_lifecycle_test.go",
     ],
+    # rules_go sets -test.timeout to Bazel's 300 s, but TestMain starts Postgres before m.Run
+    # arms Go's alarm, so Bazel can kill a hung run before Go prints goroutine stacks. Fire Go's
+    # timeout panic first; it dumps every goroutine.
+    args = ["-test.timeout=270s"],
     embed = [
         ":residentruntime",
     ],
@@ -52,9 +56,9 @@ go_test(
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/providers/responses",
         "//agentplane/testing/eventually",
+        "//agentplane/testing/grpcserver",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
-        "@com_github_lib_pq//:pq",
         "@org_golang_google_grpc//:grpc",
     ],
 )

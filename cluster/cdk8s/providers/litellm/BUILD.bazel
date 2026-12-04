@@ -3,6 +3,13 @@
 # gazelle:resolve py litellm_providerconfig_crds //cluster/cdk8s/providers/litellm:providerconfig
 
 load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
+load("//devinfra/python:defs.bzl", "py_library")
+
+py_library(
+    name = "release",
+    srcs = ["release.py"],
+    visibility = ["//cluster/cdk8s:__pkg__"],
+)
 
 cdk8s_import(
     name = "key",

@@ -1,5 +1,5 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
-load("//devinfra/python:defs.bzl", "py_library")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(default_visibility = ["//agentplane:__subpackages__"])
 
@@ -16,6 +16,10 @@ go_library(
         "workload_source.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/net/peertls",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
     deps = [
         "//agentplane/identity/credentials/workloadid",
         "@com_github_spiffe_go_spiffe_v2//bundle/x509bundle",
@@ -62,7 +66,20 @@ py_library(
     srcs = ["config.py"],
     visibility = [
         "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__pkg__",
         "//cluster/cdk8s/agentplane:__pkg__",
+        "//cluster/providers/agentplane:__pkg__",
     ],
     deps = ["@pypi//pydantic"],
+)
+
+py_test(
+    name = "test_config",
+    srcs = ["test_config.py"],
+    deps = [
+        ":config",
+        "//:conftest",
+        "@pypi//pydantic",
+        "@pypi//pytest",
+    ],
 )

@@ -301,3 +301,17 @@ func TestCommandWithOnlyAPathParameterTakesAnEmptyBody(t *testing.T) {
 		t.Fatalf("servicer cancelled %q", servicer.cancelled)
 	}
 }
+
+func TestCommandRejectsTrailingJSONBeforeCallingServicer(t *testing.T) {
+	servicer, facade := serve(t)
+	response := send(t, http.MethodPost, facade+"/v1/sessions/session-1:submitInput", "Bearer token-1",
+		`{"commandId": "command-1", "text": "hello"} {}`)
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status %d, want %d", response.StatusCode, http.StatusBadRequest)
+	}
+	servicer.mu.Lock()
+	defer servicer.mu.Unlock()
+	if servicer.submitted != nil {
+		t.Fatalf("servicer received %v for a malformed request", servicer.submitted)
+	}
+}

@@ -24,6 +24,7 @@ type Config struct {
 	EgressAdminTLS                      *peertls.ClientTLS         `mapstructure:"egress_admin_tls"`
 	ActionsTLS                          *peertls.ClientTLS         `mapstructure:"actions_tls"`
 	NotificationsTLS                    *peertls.ClientTLS         `mapstructure:"notifications_tls"`
+	SamplerStats                        *SamplerStatsPeer          `mapstructure:"sampler_stats"`
 	HistoryServiceTLS                   *peertls.ClientTLS         `mapstructure:"history_service_tls"`
 	SessionDispatcherTLS                *peertls.ClientTLS         `mapstructure:"session_dispatcher_tls"`
 	EnvironmentService                  *EnvironmentServicePeer    `mapstructure:"environment_service"`
@@ -53,6 +54,8 @@ type Config struct {
 	SessionDispatcherTokenFile          string                     `mapstructure:"session_dispatcher_token_file"`
 	SessionDispatcherRequestTimeoutSecs float64                    `mapstructure:"session_dispatcher_request_timeout_s"`
 	HistoryServiceTokenFile             string                     `mapstructure:"history_service_token_file"`
+	SystemStatusTimeoutSeconds          int                        `mapstructure:"system_status_timeout_s"`
+	HTTPReadHeaderTimeoutSeconds        int                        `mapstructure:"http_read_header_timeout_s"`
 	HistoryServiceRequestTimeoutSeconds float64                    `mapstructure:"history_service_request_timeout_s"`
 	LogLevels                           map[string]string          `mapstructure:"log_levels"`
 	ListenAddress                       string                     `mapstructure:"listen_address"`
@@ -65,33 +68,17 @@ type Config struct {
 	sandboxPresetOrder                  []string
 }
 
-// EnvironmentServicePeer is an optional dedicated EnvironmentService route. Its SVID is required
-// because this peer targets the receiver introduced by the receiver-before-config rollout.
+// EnvironmentServicePeer is the Sandbox Controller's EnvironmentService route. It authenticates
+// with the App service SVID only.
 type EnvironmentServicePeer struct {
 	Target                string             `mapstructure:"target"`
 	RequestTimeoutSeconds float64            `mapstructure:"request_timeout_s"`
 	TLS                   *peertls.ClientTLS `mapstructure:"tls"`
 }
 
-// ServicePeer is a resolved backend connection. When no dedicated EnvironmentService peer is
-// configured, the legacy Session Dispatcher endpoint and credentials remain in use.
-type ServicePeer struct {
-	Target                string
-	TokenFile             string
-	RequestTimeoutSeconds float64
-	TLS                   *peertls.ClientTLS
-}
-
-func (c Config) EnvironmentServicePeer() ServicePeer {
-	if peer := c.EnvironmentService; peer != nil {
-		return ServicePeer{
-			Target: peer.Target, RequestTimeoutSeconds: peer.RequestTimeoutSeconds, TLS: peer.TLS,
-		}
-	}
-	return ServicePeer{
-		Target: c.SessionDispatcherTarget, TokenFile: c.SessionDispatcherTokenFile,
-		RequestTimeoutSeconds: c.SessionDispatcherRequestTimeoutSecs, TLS: c.SessionDispatcherTLS,
-	}
+type SamplerStatsPeer struct {
+	Target string             `mapstructure:"target"`
+	TLS    *peertls.ClientTLS `mapstructure:"tls"`
 }
 
 type ThreadPreset struct {
@@ -171,6 +158,8 @@ func defaultConfig() Config {
 		NotificationsRequestTimeoutSeconds:  5,
 		SessionDispatcherRequestTimeoutSecs: 20,
 		HistoryServiceRequestTimeoutSeconds: 20,
+		SystemStatusTimeoutSeconds:          5,
+		HTTPReadHeaderTimeoutSeconds:        10,
 		LogLevels:                           map[string]string{},
 		ListenAddress:                       "127.0.0.1:8080",
 		EgressAdminTimeoutSeconds:           5,
@@ -349,16 +338,26 @@ func (c Config) validate() error {
 			return err
 		}
 	}
-	if peer := c.EnvironmentService; peer != nil {
-		if strings.TrimSpace(peer.Target) == "" {
-			return errors.New("environment_service.target is required")
+	environmentPeer := c.EnvironmentService
+	if environmentPeer == nil {
+		return errors.New("environment_service is required")
+	}
+	if strings.TrimSpace(environmentPeer.Target) == "" {
+		return errors.New("environment_service.target is required")
+	}
+	if environmentPeer.RequestTimeoutSeconds <= 0 || math.IsNaN(environmentPeer.RequestTimeoutSeconds) || math.IsInf(environmentPeer.RequestTimeoutSeconds, 0) {
+		return errors.New("environment_service.request_timeout_s must be positive")
+	}
+	if p := c.SamplerStats; p != nil {
+		if p.Target == "" || p.TLS == nil {
+			return fmt.Errorf("sampler_stats requires a target and TLS")
 		}
-		if peer.RequestTimeoutSeconds <= 0 || math.IsNaN(peer.RequestTimeoutSeconds) || math.IsInf(peer.RequestTimeoutSeconds, 0) {
-			return errors.New("environment_service.request_timeout_s must be positive")
-		}
-		if err := validateAppServiceCaller("environment_service", peer.TLS, "", []string{peertls.SandboxControllerURI}); err != nil {
+		if err := validateAppServiceCaller("sampler_stats", p.TLS, "", []string{peertls.CentralSamplerURI}); err != nil {
 			return err
 		}
+	}
+	if err := validateAppServiceCaller("environment_service", environmentPeer.TLS, "", []string{peertls.SandboxControllerURI}); err != nil {
+		return err
 	}
 	for _, peer := range []struct {
 		name, serverURI string
@@ -376,6 +375,14 @@ func (c Config) validate() error {
 	}
 	if seconds := c.NewSandboxDefaults.IdleSuspendAfterSeconds; seconds != nil && *seconds < 60 {
 		return errors.New("new_sandbox_defaults.idle_suspend_after_seconds must be at least 60")
+	}
+	for name, seconds := range map[string]int{
+		"system_status_timeout_s":    c.SystemStatusTimeoutSeconds,
+		"http_read_header_timeout_s": c.HTTPReadHeaderTimeoutSeconds,
+	} {
+		if seconds < 1 || seconds > 60 {
+			return fmt.Errorf("%s must be between 1 and 60 seconds", name)
+		}
 	}
 	for name, value := range map[string]float64{
 		"notifications_request_timeout_s":      c.NotificationsRequestTimeoutSeconds,

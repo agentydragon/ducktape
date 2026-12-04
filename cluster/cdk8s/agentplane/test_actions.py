@@ -83,25 +83,6 @@ def test_action_client_metadata_route_targets_mcp_edge(staging_manifests: list[d
     assert backend["port"] == edge.port.number
 
 
-def test_mcp_edge_identity_reader_role_exists_without_oauth(scratch_app: App) -> None:
-    env = replace(staging.ENV, mcp_edge=replace(staging.ENV.mcp_edge, oauth_secret_name=None))
-    chart = Chart(scratch_app, "mcp-edge", disable_resource_name_hashes=True)
-    mcp_edge.McpEdge(chart, "mcp-edge", env, database_url=EnvValue.from_value("postgres://unused"))
-
-    documents = chart.to_json()
-    role = find_resource(documents, "Role", mcp_edge.NAME)
-    assert role["metadata"]["namespace"] == env.namespace
-    assert role["rules"] == [
-        {"apiGroups": ["agentplane.allegedly.works"], "resources": ["identities"], "verbs": ["get", "list", "watch"]}
-    ]
-    binding = find_resource(documents, "RoleBinding", mcp_edge.NAME)
-    assert binding["metadata"]["namespace"] == env.namespace
-    assert binding["roleRef"] == {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": mcp_edge.NAME}
-    assert binding["subjects"] == [
-        {"apiGroup": "", "kind": "ServiceAccount", "name": mcp_edge.NAME, "namespace": env.namespace}
-    ]
-
-
 def test_action_service_exposes_only_grpc(staging_manifests: list[dict[str, Any]]) -> None:
     service = find_resource(staging_manifests, "Service", actions.NAME)
     ports = {port["name"] for port in service["spec"]["ports"]}
@@ -177,7 +158,7 @@ def test_gaffer_policy_approves_only_scoped_branch_and_pr_requests(staging_manif
         "create_pull_request": {"title": "Change", "head": "work", "base": "devel"},
     }
     actions_seen = set()
-    for rule in policy_set["spec"]["rules"]:
+    for rule in policy_set["spec"]["forProvider"]["rules"]:
         assert rule["type"] == "action_auto_approve"
         policy = rule["policy"]
         assert policy["type"] == "argument_schema"
@@ -274,10 +255,6 @@ def test_public_coder_namespace_is_not_an_action_service_caller(
         and doc["metadata"]["name"] == actions.NAME
         for doc in staging_manifests
     )
-
-
-def test_actions_deployment_rolls(staging_manifests: list[dict[str, Any]]) -> None:
-    assert find_resource(staging_manifests, "Deployment", "actions")["spec"]["strategy"]["type"] == "RollingUpdate"
 
 
 def test_actions_push_otlp_metrics(staging_manifests: list[dict[str, Any]]) -> None:

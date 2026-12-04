@@ -1,67 +1,21 @@
 use super::*;
-use crate::execution_evidence::{AssumedEffectReason, ExecutionPrecisionLoss};
+use analysis_vocabulary::execution_evidence::{AssumedEffectReason, ExecutionPrecisionLoss};
+use analysis_vocabulary::report_schema::EffectCellReport;
 use source_identity::SourceUnitOrdinal;
-
-/// One value per syntactic position bucket. Collapses the repeated
-/// eager / lazy / first-order-lazy triples (reads, rebinds, calls)
-/// into a single shape so the "first-order ⊆ lazy" subset invariant
-/// lives in one place ([`Self::record`]) instead of at every
-/// construction site.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PositionBucketed<T> {
-    /// At-init position: outside any function/arrow/method/getter/
-    /// setter body, constructor body, or instance class-field
-    /// initializer.
-    pub eager: T,
-    /// Inside a lazy syntactic position, at any nesting depth. May
-    /// overlap with `eager` if the same name appears in both eager
-    /// and lazy positions of the statement.
-    pub lazy: T,
-    /// Subset of `lazy` whose sites sit in a function's
-    /// **first-order, pre-await** body (depth 1 from this statement).
-    /// Used by at-init call promotion: a synchronous call to the
-    /// function only runs its immediate pre-await body, so sites
-    /// inside nested function/arrow definitions or past an `await`
-    /// don't promote to the caller.
-    pub first_order_lazy: T,
-}
-
-impl PositionBucketed<BTreeSet<Id>> {
-    /// Record `id` in the bucket the cursor position selects: `eager`
-    /// at depth 0; `lazy` at depth ≥ 1, additionally `first_order_lazy`
-    /// at depth 1 before the body's first `await`. Maintains the
-    /// `first_order_lazy ⊆ lazy` invariant structurally.
-    pub(crate) fn record(&mut self, id: &Id, lazy_depth: u32, past_await: bool) {
-        if lazy_depth == 0 {
-            self.eager.insert(id.clone());
-            return;
-        }
-        self.lazy.insert(id.clone());
-        if lazy_depth == 1 && !past_await {
-            self.first_order_lazy.insert(id.clone());
-        }
-    }
-
-    pub(crate) fn extend(&mut self, other: Self) {
-        self.eager.extend(other.eager);
-        self.lazy.extend(other.lazy);
-        self.first_order_lazy.extend(other.first_order_lazy);
-    }
-}
 
 #[derive(Debug, Clone)]
 pub struct StatementFacts {
     pub ordinal: SourceUnitOrdinal,
     /// Local linkage executes no value expression. Dependency-bearing
     /// re-exports additionally require their dependency's evaluation order.
-    pub(crate) export_linkage: Option<ExportLinkage>,
+    pub export_linkage: Option<ExportLinkage>,
     /// Exact protected iterable producers that must remain in this module.
-    pub(crate) stable_iterable_producers: BTreeSet<SourceUnitOrdinal>,
+    pub stable_iterable_producers: BTreeSet<SourceUnitOrdinal>,
     pub source_location: Option<SourceLocation>,
     /// Matched retained callback-factory contracts rejected by a visible
     /// namespace guard for a top-level call in this source unit. These facts
     /// explain conservative fallback; they never affect the analysis result.
-    pub(crate) callback_factory_barriers: Vec<CallbackFactoryBarrierFact>,
+    pub callback_factory_barriers: Vec<CallbackFactoryBarrierFact>,
     pub declared: BTreeSet<Id>,
     /// Bindings introduced inside this statement's lexical scopes (parameters,
     /// local declarations). Used to distinguish callback calls through local
@@ -79,7 +33,7 @@ pub struct StatementFacts {
     /// cell is not.
     pub rebinds: PositionBucketed<BTreeSet<Id>>,
     /// Direct member writes on binding roots, across eager and lazy syntax.
-    pub(crate) member_write_roots: BTreeSet<Id>,
+    pub member_write_roots: BTreeSet<Id>,
     /// Target-local mutations produced by recognized trusted helper
     /// calls. Each binding is the class/prototype source_unit that must
     /// co-locate with the mutating statement.
@@ -98,15 +52,15 @@ pub struct StatementFacts {
     /// The subset of a class statement's lazy effects that `new` executes:
     /// constructor body, instance fields and superclass constructor. Method
     /// bodies remain lazy until invoked by that constructor or another call.
-    pub(crate) constructor: Option<ConstructorFacts>,
+    pub constructor: Option<ConstructorFacts>,
     /// Effects of function bodies that can run while this statement evaluates.
     /// Proven effects are retained even when some targets remain unresolved;
     /// `complete` decides whether the conservative fallback also runs.
-    pub(crate) synchronous_calls: Option<SynchronousCalls>,
+    pub synchronous_calls: Option<SynchronousCalls>,
     /// Every source-indexed callable this statement can publish contributes
     /// its synchronous prefix. `None` means coverage is incomplete, so the
     /// graph fallback must use the whole lazy read/rebind closure.
-    pub(crate) synchronous_prefix_effects: Option<(BTreeSet<Id>, BTreeSet<Id>)>,
+    pub synchronous_prefix_effects: Option<(BTreeSet<Id>, BTreeSet<Id>)>,
     /// Bindings referenced in the callee or arguments of at-init
     /// calls promotion can't follow (member calls `api.read()`,
     /// optional-chain calls, tagged templates). A function value
@@ -158,17 +112,17 @@ pub struct StatementFacts {
     /// distinct from binding effects: mutating an array changes its contents,
     /// not the binding that names it. Its calls' cells are
     /// `SynchronousCalls::heap_contents`.
-    pub(crate) heap_contents: HeapContentCells,
+    pub heap_contents: HeapContentCells,
     /// Array literals in the eager expression syntax of a simple top-level
     /// initializer, excluding deferred code, object setters and classes, plus
     /// proved fresh direct native Set constructions. Each occurrence allocates
     /// at most once at this statement;
     /// a site identifier alone does not establish this property.
-    pub(crate) heap_one_shot_allocations: BTreeSet<EffectCell>,
+    pub heap_one_shot_allocations: BTreeSet<EffectCell>,
     /// Allocation sites in this statement's deferred positions, at any depth.
-    pub(crate) deferred_heap_allocations: BTreeSet<EffectCell>,
+    pub deferred_heap_allocations: BTreeSet<EffectCell>,
     /// Native premises consumed by proved heap construction at this source unit.
-    pub heap_native_integrity_uses: Vec<crate::reports::schema::NativeIntegrityUse>,
+    pub heap_native_integrity_uses: Vec<analysis_vocabulary::report_schema::NativeIntegrityUse>,
     pub purity: Purity,
     pub kind: StatementKind,
 }
@@ -216,26 +170,28 @@ pub struct CallbackFactoryWriteWitness {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct SynchronousCalls {
+pub struct SynchronousCalls {
     pub initializer_binding_effects:
-        Option<Box<crate::reports::schema::InitializerBindingEffectsUse>>,
-    pub initializer_external_effects: Option<crate::reports::schema::InitializerExternalEffectsUse>,
+        Option<Box<analysis_vocabulary::report_schema::InitializerBindingEffectsUse>>,
+    pub initializer_external_effects:
+        Option<analysis_vocabulary::report_schema::InitializerExternalEffectsUse>,
     /// Whole-original-owner coverage, sealed after its checked root evaluation.
-    pub(crate) completed_initialization:
-        Option<super::sync_effects::noninvoking_initialization::CompletedInitialization>,
+    pub completed_initialization: Option<super::initialization_effects::CompletedInitialization>,
     /// Report-only reason the original owner's whole-initialization proof was
     /// refused. This never changes the conservative effect projection.
-    pub(crate) initialization_coverage_refusal:
-        Option<crate::facts::OwnerInitializationCoverageRefusalReason>,
+    pub initialization_coverage_refusal:
+        Option<crate::facts::initialization_effects::OwnerInitializationCoverageRefusalReason>,
     /// Report-only outcome of the owner's attempted kernel lane, if any.
-    pub(crate) root_attempt: Option<crate::facts::RootAttempt>,
+    pub root_attempt: Option<crate::facts::initialization_effects::RootAttempt>,
     /// Report-only, source-site may-accesses; never a legacy graph input.
-    pub(crate) evaluation_effects: super::evaluation_effects::EvaluationEffects,
+    pub evaluation_effects: super::evaluation_effects::EvaluationEffects,
     // SavedSynchronousCalls transports both verdicts through the artifact's
     // shared purity graph; the report projects this runtime field separately.
-    pub purity_disagreement: Option<crate::reports::schema::PurityCompletionDisagreement>,
-    pub local_record_factory_uses: Vec<crate::reports::schema::LocalRecordFactoryUse>,
-    pub local_record_factory_rejections: Vec<crate::reports::schema::LocalRecordFactoryRejection>,
+    pub purity_disagreement:
+        Option<analysis_vocabulary::report_schema::PurityCompletionDisagreement>,
+    pub local_record_factory_uses: Vec<analysis_vocabulary::report_schema::LocalRecordFactoryUse>,
+    pub local_record_factory_rejections:
+        Vec<analysis_vocabulary::report_schema::LocalRecordFactoryRejection>,
     /// Internal call-site certificate produced only after the checked local
     /// constructor-factory proof and ordinary synchronous execution both
     /// succeed. It is deliberately separate from the serialized proof-use
@@ -243,10 +199,10 @@ pub(crate) struct SynchronousCalls {
     pub local_record_factory_purity: Option<LocalRecordFactoryPurityCertificate>,
     /// Direct top-level reads whose executed receiver was a private fresh
     /// instance with an own class data field on every reached path.
-    pub(crate) proven_private_own_field_reads: Vec<(SourceUnitOrdinal, swc_common::Span)>,
+    pub proven_private_own_field_reads: Vec<(SourceUnitOrdinal, swc_common::Span)>,
     /// Exact completed constructor-factory call whose checked bodies have no
     /// immediate array-content operation. Separate from the purity proof.
-    pub(crate) local_record_factory_heap_call: Option<swc_common::Span>,
+    pub local_record_factory_heap_call: Option<swc_common::Span>,
     pub reads: BTreeSet<(Id, SourceUnitOrdinal)>,
     pub rebinds: BTreeSet<(Id, SourceUnitOrdinal)>,
     /// Bindings a synchronous callee can observe before their source-order
@@ -262,29 +218,32 @@ pub(crate) struct SynchronousCalls {
     /// Its saved representation requires this field so a cache missing typed
     /// authority cannot regain `.complete` as legacy authority. Public report
     /// DTOs are separate diagnostics.
-    pub(crate) binding_effect_coverage: super::sync_effects::BindingEffectCoverage,
+    pub binding_effect_coverage: super::binding_effect_coverage::BindingEffectCoverage,
     /// For a statement with the `GlobalObjectAliasEscape` havoc: the
     /// top-level bindings it reads eagerly that may hold the global object
     /// where it starts (`None` when execution did not settle them).
-    pub(crate) global_object_aliases: Option<BTreeSet<Id>>,
+    pub global_object_aliases: Option<BTreeSet<Id>>,
     /// Heap-content cells of the callables this statement invoked.
-    pub(crate) heap_contents: HeapContentCells,
+    pub heap_contents: HeapContentCells,
     /// Heap reads and writes reached without an assumed callback or fallback
     /// path. This is a subset of `heap_contents` and is used only to check
     /// explicit commuting premises; the conservative heap order uses all cells.
-    pub(crate) non_assumed_heap_accesses: HeapContentAccesses,
+    pub non_assumed_heap_accesses: HeapContentAccesses,
     pub precision_losses: Vec<ExecutionPrecisionLoss>,
-    pub native_integrity_checks: Vec<crate::reports::schema::NativeIntegrityCheck>,
-    pub native_prototype_property_checks: Vec<crate::reports::schema::NativePrototypePropertyCheck>,
-    pub native_prefix_observations: Vec<crate::reports::schema::NativePrefixObservation>,
-    pub native_integrity_uses: Vec<crate::reports::schema::NativeIntegrityUse>,
-    pub native_operation_input_uses: Vec<crate::reports::schema::NativeOperationInputUse>,
+    pub native_integrity_checks: Vec<analysis_vocabulary::report_schema::NativeIntegrityCheck>,
+    pub native_prototype_property_checks:
+        Vec<analysis_vocabulary::report_schema::NativePrototypePropertyCheck>,
+    pub native_prefix_observations:
+        Vec<analysis_vocabulary::report_schema::NativePrefixObservation>,
+    pub native_integrity_uses: Vec<analysis_vocabulary::report_schema::NativeIntegrityUse>,
+    pub native_operation_input_uses:
+        Vec<analysis_vocabulary::report_schema::NativeOperationInputUse>,
     pub imported_primitive_array_spread_input_uses:
-        Vec<crate::analysis_inputs::ImportedPrimitiveArraySpreadInputUse>,
-    pub inference_uses: Vec<crate::analysis_provenance::InferenceUse>,
+        Vec<analysis_vocabulary::inputs::ImportedPrimitiveArraySpreadInputUse>,
+    pub inference_uses: Vec<analysis_vocabulary::provenance::InferenceUse>,
     pub callback_factory_uses: Vec<CallbackFactoryUseFact>,
     pub returned_record_uses: Vec<ReturnedRecordUseFact>,
-    pub author_host_contract_uses: Vec<crate::reports::schema::ReentryFreeOperationUse>,
+    pub author_host_contract_uses: Vec<analysis_vocabulary::report_schema::ReentryFreeOperationUse>,
 }
 
 /// Binding effects a statement's synchronous summary assumed rather than
@@ -295,68 +254,74 @@ pub(crate) struct SynchronousCalls {
 /// invocation's outcome the maps are relative to that invocation; the
 /// enclosing statement re-tags them when an assumed path merges them.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub(crate) struct FallbackOnlyEffects {
+pub struct FallbackOnlyEffects {
     pub reads: BTreeMap<Id, AssumedEffectReason>,
     pub rebinds: BTreeMap<Id, AssumedEffectReason>,
     pub uninitialized_reads: BTreeMap<Id, AssumedEffectReason>,
 }
 
 impl SynchronousCalls {
-    pub(crate) fn record_heap_contents(&mut self, cells: &HeapContentCells, non_assumed: bool) {
+    pub fn record_heap_contents(&mut self, cells: &HeapContentCells, non_assumed: bool) {
         self.heap_contents.extend(cells);
         if non_assumed {
             self.non_assumed_heap_accesses.extend_cells(cells);
         }
     }
 
-    pub(crate) fn record_heap_read(&mut self, cell: EffectCell, non_assumed: bool) {
+    pub fn record_heap_read(&mut self, cell: EffectCell, non_assumed: bool) {
         self.heap_contents.reads.insert(cell.clone());
         if non_assumed {
             self.non_assumed_heap_accesses.reads.insert(cell);
         }
     }
 
-    pub(crate) fn record_heap_write(&mut self, cell: EffectCell, non_assumed: bool) {
+    pub fn record_heap_write(&mut self, cell: EffectCell, non_assumed: bool) {
         self.heap_contents.writes.insert(cell.clone());
         if non_assumed {
             self.non_assumed_heap_accesses.writes.insert(cell);
         }
     }
 
-    pub(crate) fn binding_effect_authority(&self) -> super::sync_effects::BindingEffectAuthority {
-        let author_source_only = matches!(
+    /// Whether an authored initializer-binding effects input was applied.
+    /// That is what lets this run claim source-only authority rather than a
+    /// conservative one.
+    fn initializer_effects_are_applied(&self) -> bool {
+        matches!(
             self.initializer_binding_effects.as_deref(),
-            Some(crate::reports::schema::InitializerBindingEffectsUse::Applied { .. })
-        );
+            Some(analysis_vocabulary::report_schema::InitializerBindingEffectsUse::Applied { .. })
+        )
+    }
+
+    pub fn binding_effect_authority(
+        &self,
+    ) -> super::binding_effect_coverage::BindingEffectAuthority {
+        let author_source_only = self.initializer_effects_are_applied();
         self.binding_effect_coverage
             .authority(self.complete, author_source_only)
     }
 
-    pub(crate) fn binding_effect_authority_report(
+    pub fn binding_effect_authority_report(
         &self,
-    ) -> crate::reports::schema::BindingEffectAuthorityReport {
-        let author_source_only = matches!(
-            self.initializer_binding_effects.as_deref(),
-            Some(crate::reports::schema::InitializerBindingEffectsUse::Applied { .. })
-        );
+    ) -> analysis_vocabulary::report_schema::BindingEffectAuthorityReport {
+        let author_source_only = self.initializer_effects_are_applied();
         self.binding_effect_coverage
             .authority_report(self.complete, author_source_only)
     }
 
     /// The assumed path when only a conservative path contributed the read
     /// of `binding`; `None` when it was observed.
-    pub(crate) fn fallback_read(&self, binding: &Id) -> Option<&AssumedEffectReason> {
+    pub fn fallback_read(&self, binding: &Id) -> Option<&AssumedEffectReason> {
         self.fallback_only.reads.get(binding)
     }
 
     /// As [`Self::fallback_read`], for a rebind of `binding`.
-    pub(crate) fn fallback_rebind(&self, binding: &Id) -> Option<&AssumedEffectReason> {
+    pub fn fallback_rebind(&self, binding: &Id) -> Option<&AssumedEffectReason> {
         self.fallback_only.rebinds.get(binding)
     }
 
     /// As [`Self::fallback_read`], for an observation of `binding` before
     /// its initializer ran.
-    pub(crate) fn fallback_uninitialized_read(&self, binding: &Id) -> Option<&AssumedEffectReason> {
+    pub fn fallback_uninitialized_read(&self, binding: &Id) -> Option<&AssumedEffectReason> {
         self.fallback_only.uninitialized_reads.get(binding)
     }
 }
@@ -368,29 +333,29 @@ impl SynchronousCalls {
 /// author assertion may supply otherwise-unproved prototype premises, but
 /// native/source evidence can establish them without an assertion.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct LocalRecordFactoryPurityCertificate {
+pub struct LocalRecordFactoryPurityCertificate {
     pub call_span: swc_common::Span,
     pub checked_owners: BTreeSet<SourceUnitOrdinal>,
-    pub dependencies: crate::analysis_inputs::ProofDependencies,
+    pub dependencies: analysis_vocabulary::inputs::ProofDependencies,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
 pub struct CallbackFactoryUseFact {
     pub imported_local: String,
-    pub evidence: Vec<crate::analysis_inputs::CallbackFactoryEvidence>,
-    pub kind: crate::reports::schema::CallbackFactoryUseKind,
+    pub evidence: Vec<analysis_vocabulary::inputs::CallbackFactoryEvidence>,
+    pub kind: analysis_vocabulary::report_schema::CallbackFactoryUseKind,
     pub lexical_statement_ordinal: SourceUnitOrdinal,
-    pub source_location: Option<crate::execution_evidence::SourceLocation>,
+    pub source_location: Option<analysis_vocabulary::execution_evidence::SourceLocation>,
     pub span: swc_common::Span,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ReturnedRecordUseFact {
     pub imported_local: String,
-    pub evidence: crate::analysis_inputs::ReturnedRecordSummary,
-    pub kind: crate::reports::schema::ReturnedRecordUseKind,
+    pub evidence: analysis_vocabulary::inputs::ReturnedRecordSummary,
+    pub kind: analysis_vocabulary::report_schema::ReturnedRecordUseKind,
     pub lexical_statement_ordinal: SourceUnitOrdinal,
-    pub source_location: Option<crate::execution_evidence::SourceLocation>,
+    pub source_location: Option<analysis_vocabulary::execution_evidence::SourceLocation>,
     pub span: swc_common::Span,
 }
 
@@ -400,7 +365,7 @@ impl StatementFacts {
     /// failure.
     pub fn purity_completion_disagreement(
         &self,
-    ) -> Option<&crate::reports::schema::PurityCompletionDisagreement> {
+    ) -> Option<&analysis_vocabulary::report_schema::PurityCompletionDisagreement> {
         self.synchronous_calls
             .as_ref()
             .and_then(|calls| calls.purity_disagreement.as_ref())
@@ -509,6 +474,24 @@ pub enum EffectCell {
     },
 }
 
+impl From<&EffectCell> for EffectCellReport {
+    fn from(cell: &EffectCell) -> Self {
+        match cell {
+            EffectCell::Binding(id) => Self::Binding {
+                binding: id.0.clone(),
+            },
+            EffectCell::GlobalProp(key) => Self::GlobalProp { key: key.clone() },
+            EffectCell::ArrayContents(origin) => Self::ArrayContents { origin: *origin },
+            EffectCell::SetContents(origin) => Self::SetContents { origin: *origin },
+            EffectCell::ObjectShape(origin) => Self::ObjectShape { origin: *origin },
+            EffectCell::OwnProperty { origin, property } => Self::OwnProperty {
+                origin: *origin,
+                property: property.clone(),
+            },
+        }
+    }
+}
+
 /// The (writes, reads) cell view of one statement, derived by
 /// [`StatementFacts::effects`]. Its completeness is
 /// [`StatementFacts::havoc`] (`cell_writes_summarizable`,
@@ -523,7 +506,7 @@ pub struct StatementEffectSummary {
 /// reads and writes, and whether an operation may touch contents the cells do
 /// not name (a heap-frontier barrier in the graph builder).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct HeapContentCells {
+pub struct HeapContentCells {
     /// Fresh allocations seed later observations without overwriting a prior
     /// content timeline: source-span identities can denote many runtime arrays.
     pub allocations: BTreeSet<EffectCell>,
@@ -533,7 +516,7 @@ pub(crate) struct HeapContentCells {
 }
 
 impl HeapContentCells {
-    pub(crate) fn extend(&mut self, other: &Self) {
+    pub fn extend(&mut self, other: &Self) {
         self.allocations.extend(other.allocations.iter().cloned());
         self.reads.extend(other.reads.iter().cloned());
         self.writes.extend(other.writes.iter().cloned());
@@ -544,13 +527,13 @@ impl HeapContentCells {
 /// Source-known heap may-accesses whose invocation path was not assumed.
 /// Allocations are excluded: a fresh birth is not a content write.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct HeapContentAccesses {
+pub struct HeapContentAccesses {
     pub reads: BTreeSet<EffectCell>,
     pub writes: BTreeSet<EffectCell>,
 }
 
 impl HeapContentAccesses {
-    pub(crate) fn extend(&mut self, other: &Self) {
+    pub fn extend(&mut self, other: &Self) {
         self.reads.extend(other.reads.iter().cloned());
         self.writes.extend(other.writes.iter().cloned());
     }
@@ -590,7 +573,7 @@ fn apply_initializer_binding_effects(
     fact: &mut StatementFacts,
     source_only_bindings: &BTreeSet<String>,
 ) {
-    use crate::reports::schema::InitializerBindingEffectsUse;
+    use analysis_vocabulary::report_schema::InitializerBindingEffectsUse;
 
     let Some(binding) = fact
         .declared
@@ -738,11 +721,12 @@ impl ChunkFactAnalysis {
                 binding.0,
                 fact.ordinal.0
             );
-            calls.initializer_external_effects =
-                Some(crate::reports::schema::InitializerExternalEffectsUse {
+            calls.initializer_external_effects = Some(
+                analysis_vocabulary::report_schema::InitializerExternalEffectsUse {
                     binding: binding.0.to_string(),
                     effects,
-                });
+                },
+            );
             consumed.insert(binding.0.to_string());
         }
         anyhow::ensure!(
@@ -783,7 +767,7 @@ impl ChunkFactAnalysis {
         &self,
         source_only_bindings: &BTreeSet<String>,
     ) -> anyhow::Result<()> {
-        use crate::reports::schema::InitializerBindingEffectsUse;
+        use analysis_vocabulary::report_schema::InitializerBindingEffectsUse;
 
         let mut consumed = BTreeSet::new();
         for fact in &self.facts {
@@ -819,31 +803,9 @@ impl ChunkFactAnalysis {
     }
 }
 
-#[derive(
-    Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize, strum::IntoStaticStr, strum::Display,
-)]
-#[serde(rename_all = "snake_case")]
-#[strum(serialize_all = "snake_case")]
-pub enum StatementKind {
-    /// `var X = ...`, `let X = ...`, `const X = ...`. RHS reads at-init.
-    VarDecl,
-    /// `function X() { ... }`. Hoisted; no at-init reads from body.
-    FnDecl,
-    /// `class X { ... }`. Extends, decorators, computed keys, and
-    /// static blocks read at-init.
-    ClassDecl,
-    /// `export { ... }`, `export X`, etc. Lazy reads (re-exports).
-    Export,
-    /// `import { ... } from ...`. Linked, no at-init body code.
-    Import,
-    /// Bare expression / control-flow / etc. that doesn't declare a
-    /// top-level binding.
-    SideEffect,
-}
-
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum ExportLinkage {
+pub enum ExportLinkage {
     Local,
     Dependency,
 }
@@ -852,13 +814,13 @@ pub(crate) enum ExportLinkage {
 /// can compute about a top-level statement from the module text alone,
 /// without consulting `AnalysisInputs`. Produced by
 /// [`analyze_chunk_structural`] and consumed by
-/// [`analyze_chunk_with_policy`] to assemble the full
+/// `analyze::analyze_chunk_with_policy` to assemble the full
 /// [`StatementFacts`]. See the doc comment on
 /// [`analyze_chunk_structural`] for why this layer exists.
 #[derive(Debug, Clone)]
 pub struct StructuralStatementFacts {
     pub ordinal: SourceUnitOrdinal,
-    pub(crate) export_linkage: Option<ExportLinkage>,
+    pub export_linkage: Option<ExportLinkage>,
     pub source_location: Option<SourceLocation>,
     pub kind: StatementKind,
     pub declared: BTreeSet<Id>,
@@ -870,17 +832,17 @@ pub struct StructuralStatementFacts {
     /// All `var` declaration and initializer occurrences in this statement,
     /// including nested lazy syntax. Retained to prove unique stable bindings
     /// without another AST census.
-    pub(crate) var_declaration_counts: BTreeMap<Id, usize>,
-    pub(crate) var_initializer_counts: BTreeMap<Id, usize>,
+    pub var_declaration_counts: BTreeMap<Id, usize>,
+    pub var_initializer_counts: BTreeMap<Id, usize>,
     /// Direct top-level `var name = ...` candidates. Initializer type is
     /// checked later; this records only source shape and hygienic identity.
-    pub(crate) top_level_var_initializer_candidates: BTreeSet<Id>,
+    pub top_level_var_initializer_candidates: BTreeSet<Id>,
     pub reads: PositionBucketed<BTreeSet<Id>>,
     pub rebinds: PositionBucketed<BTreeSet<Id>>,
-    pub(crate) member_write_roots: BTreeSet<Id>,
-    pub(crate) argument_value_escapes: BTreeMap<Id, BTreeSet<usize>>,
+    pub member_write_roots: BTreeSet<Id>,
+    pub argument_value_escapes: BTreeMap<Id, BTreeSet<usize>>,
     pub calls: PositionBucketed<BTreeSet<Id>>,
-    pub(crate) constructor: Option<ConstructorFacts>,
+    pub constructor: Option<ConstructorFacts>,
     pub at_init_unresolved_sources: BTreeSet<Id>,
     pub at_init_unresolved_inline_fn: bool,
     pub first_order_unresolved_sources: BTreeSet<Id>,
@@ -957,7 +919,7 @@ impl StatementFacts {
     fn has_complete_operation_effects(&self) -> bool {
         self.synchronous_calls.as_ref().is_some_and(|calls| {
             calls.binding_effect_authority()
-                == super::sync_effects::BindingEffectAuthority::OperationReceipt
+                == super::binding_effect_coverage::BindingEffectAuthority::OperationReceipt
                 && calls
                     .completed_initialization
                     .as_ref()
@@ -989,15 +951,15 @@ impl StructuralStatementFacts {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct ConstructorFacts {
-    pub reads: BTreeSet<Id>,
-    pub rebinds: BTreeSet<Id>,
-    pub calls: BTreeSet<Id>,
-    pub unresolved_sources: BTreeSet<Id>,
-    pub unresolved_inline_fn: bool,
+pub struct ConstructorFacts {
+    pub(crate) reads: BTreeSet<Id>,
+    pub(crate) rebinds: BTreeSet<Id>,
+    pub(crate) calls: BTreeSet<Id>,
+    pub(crate) unresolved_sources: BTreeSet<Id>,
+    pub(crate) unresolved_inline_fn: bool,
 }
 
-/// The policy-independent half of [`analyze_chunk`]'s output: the
+/// The policy-independent half of `analyze::analyze_chunk`'s output: the
 /// top-level item view, the shadowed-globals set, the top-level-await
 /// scan, and the per-statement static facts that depend only on the
 /// module text (not on `AnalysisInputs`).
@@ -1007,23 +969,22 @@ pub(crate) struct ConstructorFacts {
 /// without re-running the multi-declarator split.
 pub struct StructuralChunkAnalysis<'a> {
     pub body: Vec<TopLevelItemView<'a>>,
-    pub(crate) imported_bindings: BTreeSet<Id>,
-    pub(crate) value_flow: std::sync::Arc<super::ChunkValueFlow>,
-    pub(crate) dynamic_scope: super::DynamicScopeFact,
-    pub(crate) set_iterable_shapes: super::SetIterableShapes,
-    pub(crate) stable_array_spread_shapes: super::StableArraySpreadShapes,
-    pub(crate) local_class_shapes: super::LocalClassConstructionShapes,
-    pub(crate) plain_data_bindings: Vec<String>,
+    pub imported_bindings: BTreeSet<Id>,
+    pub value_flow: std::sync::Arc<super::ChunkValueFlow>,
+    pub dynamic_scope: analysis_domain::dynamic_scope::DynamicScopeFact,
+    pub set_iterable_shapes: super::SetIterableShapes,
+    pub stable_array_spread_shapes: super::StableArraySpreadShapes,
+    pub local_class_shapes: super::LocalClassConstructionShapes,
+    pub plain_data_bindings: Vec<String>,
     /// Top-level `var` binding IDs that pass the structural stability gates.
     /// Value inference admits only candidates with a proven Number initializer;
     /// at arbitrary module positions the resulting value class is Number or
     /// pre-initialization `undefined`, never exact Number.
-    pub(crate) stable_var_number_candidates: BTreeSet<Id>,
-    pub(crate) plain_data_dependencies: BTreeMap<String, crate::analysis_inputs::ProofDependencies>,
-    pub(crate) plain_data_inference_uses:
-        BTreeMap<String, BTreeSet<crate::analysis_provenance::InferenceUse>>,
-    pub(crate) source_semantic_facts:
-        Option<std::sync::Arc<super::semantic_inference::SemanticFacts>>,
+    pub stable_var_number_candidates: BTreeSet<Id>,
+    pub plain_data_dependencies: BTreeMap<String, analysis_vocabulary::inputs::ProofDependencies>,
+    pub plain_data_inference_uses:
+        BTreeMap<String, BTreeSet<analysis_vocabulary::provenance::InferenceUse>>,
+    pub source_semantic_facts: Option<std::sync::Arc<purity::semantic_inference::SemanticFacts>>,
     pub shadowed: BTreeSet<&'static str>,
     pub per_statement: Vec<StructuralStatementFacts>,
     pub top_level_await: Option<SourceUnitOrdinal>,
@@ -1033,127 +994,10 @@ pub struct StructuralChunkAnalysis<'a> {
 /// value-flow roots supplied by validated author inputs are known.
 #[derive(Clone)]
 pub struct StructuralChunkSourceFacts<'a> {
-    pub body: Vec<TopLevelItemView<'a>>,
+    pub(crate) body: Vec<TopLevelItemView<'a>>,
     pub(crate) stable_array_spread_shapes: super::StableArraySpreadShapes,
     pub(crate) imported_bindings: BTreeSet<Id>,
-    pub shadowed: BTreeSet<&'static str>,
+    pub(crate) shadowed: BTreeSet<&'static str>,
     pub per_statement: Vec<StructuralStatementFacts>,
-    pub top_level_await: Option<SourceUnitOrdinal>,
-}
-
-#[cfg(test)]
-mod initializer_overlay_tests {
-    use super::*;
-    use crate::facts::sync_effects::{BindingEffectAuthority, BindingEffectCoverage};
-    use raw_js_test_support::parse;
-
-    #[test]
-    fn initializer_overlay_preserves_raw_receipts_and_other_effect_domains() {
-        // The author marker hides the source-owned receipt in graph reports;
-        // inspect that independent authority directly after real source analysis.
-        for (source, has_receipt) in [
-            (
-                "const seed = 41; function factory() { return seed; } var result = (seed, factory(), factory());",
-                true,
-            ),
-            (
-                "const seed = 41; function factory() { globalThis.host?.(() => { const value = later; later = 3; return value; }); return seed; } var result = (seed, factory(), factory()); var later = 0;",
-                false,
-            ),
-        ] {
-            let module = parse(source);
-            let mut analysis = analyze_chunk(&module, &AnalysisInputs::default(), None);
-            let result_index = analysis
-                .facts
-                .iter()
-                .position(|fact| fact.declared.iter().any(|binding| binding.0 == "result"))
-                .unwrap();
-            let before = analysis.facts[result_index]
-                .synchronous_calls
-                .as_ref()
-                .unwrap()
-                .clone();
-            let BindingEffectCoverage::OrderedRootInitializer { receipt, .. } =
-                &before.binding_effect_coverage
-            else {
-                panic!("the fixture must exercise ordered root receipt sealing: {before:#?}");
-            };
-            assert_eq!(receipt.is_some(), has_receipt, "{before:#?}");
-            if !has_receipt {
-                assert!(
-                    !before.fallback_only.reads.is_empty(),
-                    "raw fallback must block a source receipt"
-                );
-            }
-            let coverage = serde_json::to_value(&before.binding_effect_coverage).unwrap();
-            let selected = BTreeSet::from(["result".to_string()]);
-            analysis.apply_initializer_binding_effects(&selected);
-            analysis
-                .validate_initializer_binding_effects(&selected)
-                .unwrap();
-            let fact = &analysis.facts[result_index];
-            let after = fact.synchronous_calls.as_ref().unwrap();
-            assert_eq!(
-                serde_json::to_value(&after.binding_effect_coverage).unwrap(),
-                coverage,
-                "an author filter cannot mint, upgrade or reseal a source receipt"
-            );
-            assert_eq!(
-                after.binding_effect_authority(),
-                BindingEffectAuthority::AuthorSourceOnly
-            );
-            assert_eq!(after.complete, before.complete);
-            assert_eq!(after.heap_contents, before.heap_contents);
-            assert_eq!(
-                after.non_assumed_heap_accesses,
-                before.non_assumed_heap_accesses
-            );
-            assert_eq!(
-                serde_json::to_value(&after.completed_initialization).unwrap(),
-                serde_json::to_value(&before.completed_initialization).unwrap()
-            );
-            assert_eq!(after.precision_losses, before.precision_losses);
-            let effects = fact.initialization_effects();
-            assert!(
-                effects.reads.keys().any(
-                    |cell| matches!(cell, EffectCell::Binding(binding) if binding.0 == "seed")
-                ),
-                "the syntax-derived footprint remains in initialization effects"
-            );
-            if !has_receipt {
-                assert!(before.reads.iter().any(|(binding, _)| binding.0 == "later"));
-                assert!(
-                    before
-                        .rebinds
-                        .iter()
-                        .any(|(binding, _)| binding.0 == "later")
-                );
-                for cells in [&effects.reads, &effects.writes] {
-                    assert!(!cells.keys().any(|cell| matches!(cell, EffectCell::Binding(binding) if binding.0 == "later")),
-                        "promoted fallback effects must be narrowed before effect translation validation");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn initializer_overlay_retains_duplicate_and_consumption_guards() {
-        for (source, binding, diagnostic) in [
-            (
-                "var result = 1; var result = 2;",
-                "result",
-                "multiple source units",
-            ),
-            ("var result = 1;", "missing", "consumption mismatch"),
-        ] {
-            let module = parse(source);
-            let mut facts = analyze_chunk(&module, &AnalysisInputs::default(), None);
-            let configured = BTreeSet::from([binding.to_string()]);
-            facts.apply_initializer_binding_effects(&configured);
-            let error = facts
-                .validate_initializer_binding_effects(&configured)
-                .unwrap_err();
-            assert!(error.to_string().contains(diagnostic), "{error:#}");
-        }
-    }
+    pub(crate) top_level_await: Option<SourceUnitOrdinal>,
 }

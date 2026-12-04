@@ -18,6 +18,7 @@ from finance.plaid.spend.models import (
     SpendTransactionsView,
     SpendView,
     TransactionPeriodSummary,
+    UnconfiguredSpending,
 )
 from finance.plaid.spend.net_worth import NetWorthHistory
 from finance.plaid.spend.oidc_principal import InvalidOidcPrincipalError, VerifiedOidcPrincipal
@@ -42,7 +43,7 @@ class _Reader:
 
     async def read_view(self, *, estimate_period_id: EstimatePeriodId | None = None) -> SpendView:
         del estimate_period_id
-        return SpendView(generated_at=datetime(2026, 10, 15, tzinfo=UTC), cards=[])
+        return SpendView(generated_at=datetime(2026, 10, 15, tzinfo=UTC), cards=[], spending=UnconfiguredSpending())
 
     def read_configuration(self) -> SpendConfigurationView:
         return SpendConfigurationView(time_zone="UTC", cards=[], allowance=None)
@@ -59,7 +60,7 @@ class _Reader:
                 unmatched_charge_count=0,
                 unmatched_charge_minor_units=0,
             ),
-            allowance=None,
+            spending=UnconfiguredSpending(),
             rows=[],
         )
 
@@ -112,9 +113,9 @@ async def test_one_api_route_accepts_bearer_or_signed_session() -> None:
     )
     cookie = {"Cookie": f"{config.session_cookie_name}={signed.decode()}"}
     paths = (
-        "/api/v1/view",
+        "/api/v2/view",
         "/api/v1/configuration",
-        "/api/v1/transactions",
+        "/api/v2/transactions",
         "/api/v1/pace-history",
         "/api/v1/spending-history?history_days=90",
         "/api/v1/net-worth",
@@ -136,5 +137,5 @@ async def test_one_api_route_accepts_bearer_or_signed_session() -> None:
         history = await client.get("/api/v1/net-worth", headers=cookie)
         assert history.headers["Cache-Control"] == "no-store"
         assert history.json() == {"days": []}
-        assert (await client.get("/api/v1/events")).status_code == 401
+        assert (await client.get("/api/v2/events")).status_code == 401
         assert (await client.get("/api/v1/web/view", headers=cookie)).status_code == 404

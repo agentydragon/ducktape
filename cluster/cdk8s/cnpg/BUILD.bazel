@@ -55,6 +55,7 @@ py_test(
         "//cluster/cdk8s/providers/cnpg:database",
         "@pypi//cdk8s",
         "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )
 
@@ -77,6 +78,7 @@ py_library(
 py_library(
     name = "operator",
     srcs = ["operator.py"],
+    data = ["table_sizes.yaml"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         "//cluster/cdk8s:helm",
@@ -87,5 +89,7 @@ py_library(
         "//cluster/cdk8s/providers/prometheus_operator:pod_monitor",
         "//cluster/cdk8s/providers/prometheus_operator:podmonitor",
         "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+        "@rules_python//python/runfiles",
     ],
 )

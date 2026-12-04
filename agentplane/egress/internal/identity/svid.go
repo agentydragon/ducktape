@@ -14,7 +14,7 @@ import (
 // the record supplies the Identity subject and the Pod its owner accepted as provenance. A standing record, with no owner and no binding,
 // proves no Pod, so decisions record no source Pod. state must carry a peer certificate, which
 // Authenticator.Authenticate checks, and records must be set, which NewAuthenticator requires.
-func ResolveSVID(ctx context.Context, state *tls.ConnectionState, records *resolver.Resolver) (auth.IdentityPrincipal, error) {
+func ResolveSVID(ctx context.Context, state *tls.ConnectionState, records resolver.PeerResolver) (auth.IdentityPrincipal, error) {
 	resolved, err := records.Resolve(ctx, state.PeerCertificates[0])
 	if errors.Is(err, resolver.ErrUnavailable) {
 		return auth.IdentityPrincipal{}, &Rejection{Reason: decision.Unavailable, Detail: "live WorkloadCredential lookup failed"}

@@ -51,7 +51,9 @@ def harness_app(runfiles: Runfiles) -> Starlette:
     page = index_html.replace(head, f'{head}\n<script type="importmap">{json.dumps(import_map)}</script>', 1)
 
     async def index(_: StarletteRequest) -> HTMLResponse:
-        return HTMLResponse(page)
+        # The pinned upstream bundle registers an unload handler. Chromium disables
+        # it by default, so opt in only on the test harness document.
+        return HTMLResponse(page, headers={"Permissions-Policy": "unload=(self)"})
 
     return Starlette(
         routes=[

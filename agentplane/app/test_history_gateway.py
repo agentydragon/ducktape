@@ -13,7 +13,7 @@ from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.proto import command_pb2, session_pb2
+from agentplane.proto import command_pb2, identity_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SANDBOX, SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -26,9 +26,9 @@ from agentplane.testing.scripted_model import ScriptedModel, Text
 # gazelle:include_dep @pypi//grpcio
 
 
-# gazelle:include_dep //agentplane/app:integration_fixtures
+# gazelle:include_dep //agentplane/app/testing:integration_fixtures
 # gazelle:include_dep //agentplane/app/testing:runtime_fixtures
-pytest_plugins = ("agentplane.app.integration_fixtures", "agentplane.app.testing.runtime_fixtures")
+pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.app.testing.runtime_fixtures")
 
 
 def _exact_session_spec(spec: session_pb2.SessionSpec, sandbox: str, sandbox_uid: str) -> session_pb2.SessionSpec:
@@ -55,7 +55,12 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     exact_spec = _exact_session_spec(spec, SANDBOX, sandbox.uid)
     response = await http.post(
         f"/sandboxes/{SANDBOX}/sessions",
-        json={"session_id": str(uuid4()), "sandbox_uid": sandbox.uid, "spec": MessageToDict(exact_spec)},
+        json={
+            "session_id": str(uuid4()),
+            "sandbox_uid": sandbox.uid,
+            "identity_name": sandbox.execution_identity_name,
+            "spec": MessageToDict(exact_spec),
+        },
     )
     assert response.status_code == 201, response.text
     session = ParseDict(response.json(), session_dispatcher_pb2.Session())
@@ -203,7 +208,11 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     exact_spec = _exact_session_spec(spec, SANDBOX, sandbox.uid)
     await session_dispatcher.unary(
         session_dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(session_id=session_id, spec=exact_spec),
+        session_dispatcher_pb2.CreateSessionRequest(
+            session_id=session_id,
+            spec=exact_spec,
+            identity=identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
+        ),
     )
     await accepted_session(session_dispatcher, UUID(session_id))
     await admitted(

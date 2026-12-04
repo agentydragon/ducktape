@@ -115,29 +115,20 @@ py_library(
 py_library(
     name = "publisher",
     srcs = ["publisher.py"],
-    data = [
-        "gallery.css",
-        "gallery_sort.js",
-        ":gallery_slider_assets",
-    ],
     visibility = ["//:__subpackages__"],
     deps = [
         ":artifacts",
+        ":baseline",
+        ":bundle",
         ":check_run",
-        ":collection",
         ":comment_publishing",
-        ":gallery",
         ":github_comment",
-        ":image_storage",
         ":metadata",
         ":pull_request",
         ":render_common",
         ":targets",
-        ":visual_diff",
         "//devinfra/buildbuddy/ci:invocation_ids",
-        "//devinfra/testing:output_records",
         "@pypi//boto3",
-        "@pypi//botocore",
         "@pypi//pygithub",
         "@pypi//types_boto3_s3",
     ],
@@ -190,24 +181,15 @@ py_test(
     name = "test_publisher",
     srcs = ["test_publisher.py"],
     deps = [
-        ":artifacts",
-        ":collection",
+        ":collected",
         ":comment_publishing",
         ":github_comment",
-        ":image_storage",
-        ":metadata",
         ":publisher",
         ":pull_request",
-        ":targets",
         "//:conftest",
         "//devinfra/buildbuddy/ci:invocation_ids",
-        "//devinfra/pr_visuals/testing:outputs",
-        "//devinfra/testing:output_writer",
-        "@pypi//botocore",
-        "@pypi//pillow",
-        "@pypi//pygithub",
+        "//devinfra/pr_visuals/testing:publisher",
         "@pypi//pytest",
-        "@pypi//types_boto3_s3",
     ],
 )
 
@@ -316,6 +298,8 @@ py_library(
     srcs = ["wheel_render_probe.py"],
     deps = [
         ":artifacts",
+        ":bundle",
+        ":collected",
         ":collection",
         ":publisher",
         ":visual_diff",
@@ -352,6 +336,7 @@ py_test(
 py_library(
     name = "metadata",
     srcs = ["metadata.py"],
+    visibility = ["//devinfra/pr_visuals/testing:__pkg__"],
     deps = ["@pypi//pydantic"],
 )
 
@@ -421,5 +406,103 @@ py_library(
         "@pypi//botocore",
         "@pypi//pillow",
         "@pypi//types_boto3_s3",
+    ],
+)
+
+py_test(
+    name = "test_publisher_bundle",
+    srcs = ["test_publisher_bundle.py"],
+    deps = [
+        ":baseline",
+        ":bundle",
+        ":collected",
+        ":image_storage",
+        ":metadata",
+        ":publisher",
+        "//:conftest",
+        "//devinfra/pr_visuals/testing:outputs",
+        "//devinfra/pr_visuals/testing:publisher",
+        "@pypi//botocore",
+        "@pypi//pillow",
+        "@pypi//pytest",
+        "@pypi//types_boto3_s3",
+    ],
+)
+
+py_test(
+    name = "test_publisher_collection",
+    srcs = ["test_publisher_collection.py"],
+    deps = [
+        ":artifacts",
+        ":bundle",
+        ":collected",
+        ":collection",
+        ":github_comment",
+        ":metadata",
+        ":targets",
+        "//:conftest",
+        "//devinfra/pr_visuals/testing:outputs",
+        "//devinfra/pr_visuals/testing:publisher",
+        "//devinfra/testing:output_writer",
+        "@pypi//pytest",
+    ],
+)
+
+py_test(
+    name = "test_publisher_comment",
+    srcs = ["test_publisher_comment.py"],
+    deps = [
+        ":bundle",
+        ":comment_publishing",
+        ":github_comment",
+        ":metadata",
+        "//:conftest",
+        "//devinfra/pr_visuals/testing:publisher",
+        "@pypi//pygithub",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "baseline",
+    srcs = ["baseline.py"],
+    deps = [
+        ":metadata",
+        "@pypi//botocore",
+        "@pypi//types_boto3_s3",
+    ],
+)
+
+py_library(
+    name = "bundle",
+    srcs = ["bundle.py"],
+    data = [
+        "gallery.css",
+        "gallery_sort.js",
+        ":gallery_slider_assets",
+    ],
+    visibility = ["//devinfra/pr_visuals/testing:__pkg__"],
+    deps = [
+        ":artifacts",
+        ":baseline",
+        ":collected",
+        ":collection",
+        ":gallery",
+        ":image_storage",
+        ":metadata",
+        ":render_common",
+        ":visual_diff",
+        "@pypi//types_boto3_s3",
+    ],
+)
+
+py_library(
+    name = "collected",
+    srcs = ["collected.py"],
+    visibility = ["//devinfra/pr_visuals/testing:__pkg__"],
+    deps = [
+        ":image_storage",
+        ":metadata",
+        "//devinfra/testing:output_records",
     ],
 )

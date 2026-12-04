@@ -1,6 +1,6 @@
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { Alert, Box, Stack, Table, Text, Title } from "@mantine/core";
-import { type JSX, useEffect, useState } from "react";
+import { type JSX, useMemo } from "react";
 
 import {
   GetActionPolicyResponseSchema,
@@ -8,6 +8,7 @@ import {
   type EffectivePolicy,
 } from "../../../action_service/api/contracts/action_service_pb";
 import { CodeBlock } from "../../../../util/frontend/code_block";
+import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { followWatch } from "../transport/watch_stream";
 
 /** The Action Service's own auto-approval policy, in evaluation order. */
@@ -115,42 +116,26 @@ export function ActionPolicyWatch({
   const namespace = subject?.namespace ?? "";
   const name = subject?.name ?? "";
   const identity = namespace && name ? `${fence}\0${namespace}\0${name}` : "";
-  const [observed, setObserved] = useState<{ identity: string; policy: CallerActionPolicy } | null>(null);
-  const [failure, setFailure] = useState<{ identity: string; error: string } | null>(null);
-  useEffect(() => {
-    if (!identity) return;
-    let active = true;
+  const follow = useMemo(() => {
+    if (!identity) return null;
     const params = new URLSearchParams({ "subject.namespace": namespace, "subject.name": name });
-    const stop = followWatch(`/upstream/actions/v1/action-policy:watch?${params}`, {
-      onOpen: () => {
-        if (active) {
-          setObserved(null);
-          setFailure(null);
-        }
-      },
-      onFrame: (result) => {
-        const policy = fromJson(GetActionPolicyResponseSchema, result as JsonValue).actionPolicy;
-        if (!policy || policy.subject?.namespace !== namespace || policy.subject.name !== name)
-          throw new Error("Action Service returned a different subject");
-        if (active) setObserved({ identity, policy });
-      },
-      onConnection: (connection) => {
-        if (!active) return;
-        if (connection.phase === "reconnecting") {
-          setObserved(null);
-          setFailure({ identity, error: connection.lastError ?? "Action policy watch disconnected" });
-        }
-      },
-    });
-    return () => {
-      active = false;
-      stop();
-    };
-  }, [namespace, name, identity]);
+    return (handlers: ValueWatchHandlers<CallerActionPolicy>) =>
+      followWatch(`/upstream/actions/v1/action-policy:watch?${params}`, {
+        onOpen: handlers.onOpen,
+        onFrame: (result) => {
+          const policy = fromJson(GetActionPolicyResponseSchema, result as JsonValue).actionPolicy;
+          if (!policy || policy.subject?.namespace !== namespace || policy.subject.name !== name)
+            throw new Error("Action Service returned a different subject");
+          handlers.onValue(policy);
+        },
+        onConnection: handlers.onConnection,
+      });
+  }, [identity, name, namespace]);
+  const { value: policy, connection } = useWatchValue(follow, true, identity || null);
   return (
     <ActionPolicySection
-      policy={observed?.identity === identity ? observed.policy : null}
-      error={failure?.identity === identity ? failure.error : null}
+      policy={policy}
+      error={connection.phase === "reconnecting" ? (connection.lastError ?? "Action policy watch disconnected") : null}
     />
   );
 }

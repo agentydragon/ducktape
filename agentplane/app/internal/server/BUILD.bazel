@@ -5,6 +5,7 @@ package(default_visibility = ["//agentplane/app:__subpackages__"])
 go_library(
     name = "server",
     srcs = [
+        "facades.go",
         "routes.go",
         "runtime.go",
         "server.go",
@@ -16,6 +17,7 @@ go_library(
         "//agentplane/action_service/api/contracts:linkage_service_go_proto",
         "//agentplane/action_service/api/contracts:operator_action_service_go_proto",
         "//agentplane/action_service/api/web_push:web_push_service_go_proto",
+        "//agentplane/app:app_service_go_proto",
         "//agentplane/app/internal/auth",
         "//agentplane/app/internal/auth/session",
         "//agentplane/app/internal/electricproxy",
@@ -28,6 +30,7 @@ go_library(
         "//agentplane/app/internal/httpapi/streams",
         "//agentplane/app/internal/httpapi/threads",
         "//agentplane/app/internal/httpresponse",
+        "//agentplane/app/internal/journalcache",
         "//agentplane/app/internal/migrations",
         "//agentplane/app/internal/sandboxes",
         "//agentplane/app/internal/sessionclient",
@@ -47,11 +50,12 @@ go_library(
         "//agentplane/notification_service/api/notifications:notifications_go_proto",
         "//agentplane/observability",
         "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/postgres",
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/wakeups",
+        "//agentplane/proto:journal_stats_go_proto",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "@com_github_google_uuid//:uuid",
-        "@com_github_lib_pq//:pq",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//health/grpc_health_v1",
     ],
@@ -67,6 +71,7 @@ go_test(
         "//agentplane/app/internal/settings",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
+        "//agentplane/testing/grpcserver",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//health",
         "@org_golang_google_grpc//health/grpc_health_v1",
@@ -81,12 +86,17 @@ go_test(
 
 go_test(
     name = "action_facade_test",
-    srcs = ["action_facade_test.go"],
+    srcs = [
+        "action_facade_test.go",
+        "facades_test.go",
+    ],
     embed = [":server"],
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/action_service/api/contracts:operator_action_service_go_proto",
         "//agentplane/action_service/api/web_push:web_push_service_go_proto",
+        "//agentplane/app/internal/httpapi/streams",
+        "//agentplane/app/internal/settings",
         "//agentplane/app/internal/upstream",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/grpc/facade",
@@ -111,14 +121,16 @@ go_test(
 
 go_test(
     name = "policy_facade_test",
-    srcs = ["policy_facade_test.go"],
+    srcs = [
+        "facades_test.go",
+        "policy_facade_test.go",
+    ],
     embed = [":server"],
     deps = [
         "//agentplane/app/internal/httpapi/streams",
-        "//agentplane/app/internal/upstream",
+        "//agentplane/app/internal/settings",
         "//agentplane/egress/api/admin:egress_admin_go_proto",
         "//agentplane/egress/api/rules:egress_rules_go_proto",
-        "//agentplane/grpc/facade",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
@@ -151,6 +163,7 @@ go_test(
     embed = [":server"],
     deps = [
         "//agentplane/app/internal/httpapi",
+        "//agentplane/app/internal/journalcache",
         "//agentplane/app/internal/server/testauth",
         "//agentplane/app/internal/status",
     ],
@@ -178,6 +191,7 @@ go_test(
         "//agentplane/app/internal/settings",
         "//agentplane/app/internal/threads",
         "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/sandboxes/api",
@@ -226,6 +240,7 @@ go_test(
         "//agentplane/grpc/facade",
         "//agentplane/history_service/api/history:history_service_go_proto",
         "//agentplane/proto:event_go_proto",
+        "//agentplane/testing/grpcserver",
         "@com_github_google_uuid//:uuid",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_protobuf//encoding/protojson",

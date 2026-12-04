@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	githubtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
 )
@@ -147,10 +147,10 @@ func (g githubFixture) assertNoPullRequestRetry(t *testing.T, sub githubSubscrip
 	}
 }
 
-func mergeabilityEntries(t *testing.T, g githubFixture) []inboxstore.Entry {
+func mergeabilityEntries(t *testing.T, g githubFixture) []githubtesting.Entry {
 	t.Helper()
-	var entries []inboxstore.Entry
-	for _, entry := range g.read(t, g.inbox, 0).Entries {
+	var entries []githubtesting.Entry
+	for _, entry := range g.entries(t, g.sessionID) {
 		if _, ok := entry.Event.(sourceadapter.GitHubMergeabilityEvent); ok {
 			entries = append(entries, entry)
 		}
@@ -158,10 +158,10 @@ func mergeabilityEntries(t *testing.T, g githubFixture) []inboxstore.Entry {
 	return entries
 }
 
-func mergeabilitySnapshotEntries(t *testing.T, g githubFixture, inboxID uuid.UUID) []inboxstore.Entry {
+func mergeabilitySnapshotEntries(t *testing.T, g githubFixture, sessionID string) []githubtesting.Entry {
 	t.Helper()
-	var entries []inboxstore.Entry
-	for _, entry := range g.read(t, inboxID, 0).Entries {
+	var entries []githubtesting.Entry
+	for _, entry := range g.entries(t, sessionID) {
 		if _, ok := entry.Event.(sourceadapter.GitHubMergeabilitySnapshotEvent); ok {
 			entries = append(entries, entry)
 		}
@@ -169,7 +169,7 @@ func mergeabilitySnapshotEntries(t *testing.T, g githubFixture, inboxID uuid.UUI
 	return entries
 }
 
-func sequencesForSubscription(t *testing.T, entries []inboxstore.Entry, subscription uuid.UUID) []int64 {
+func sequencesForSubscription(t *testing.T, entries []githubtesting.Entry, subscription uuid.UUID) []int64 {
 	t.Helper()
 	var sequences []int64
 	for _, entry := range entries {
@@ -187,7 +187,7 @@ func sequencesForSubscription(t *testing.T, entries []inboxstore.Entry, subscrip
 
 func (g githubFixture) reconcileSubscription(t *testing.T, sub githubSubscription) {
 	t.Helper()
-	if err := g.reconcile(t, g.claimInbox(t, sub.InboxID), sub); err != nil {
+	if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -557,7 +557,7 @@ func TestLateSubscriberGetsCurrentConflictSnapshotAfterHeadChanges(t *testing.T)
 
 	newSubscriber := g.followIn(t, "late-subscriber", g.source(githubmodel.PullRequestSubject{Number: 7}), "late-subscriber")
 	g.reconcileSubscription(t, newSubscriber)
-	allEntries := g.read(t, newSubscriber.InboxID, 0).Entries
+	allEntries := g.entries(t, newSubscriber.SessionID)
 	if len(allEntries) != 2 {
 		t.Fatalf("new subscriber received %d total entries, want current conflict and lifecycle snapshots", len(allEntries))
 	}
@@ -572,7 +572,7 @@ func TestLateSubscriberGetsCurrentConflictSnapshotAfterHeadChanges(t *testing.T)
 	if currentLifecycle.HeadSHA != commitC {
 		t.Fatalf("lifecycle snapshot head = %s, want %s", currentLifecycle.HeadSHA, commitC)
 	}
-	entries := mergeabilitySnapshotEntries(t, g, newSubscriber.InboxID)
+	entries := mergeabilitySnapshotEntries(t, g, newSubscriber.SessionID)
 	if len(entries) != 1 {
 		t.Fatalf("new subscriber snapshot entries = %v, want one current conflict snapshot", entries)
 	}
@@ -611,10 +611,10 @@ func TestNewInstallationGetsInitialConflictSnapshot(t *testing.T) {
 	recreated := g.followIn(t, "new-installation-subscriber", g.source(githubmodel.PullRequestSubject{Number: 7}), "recreated")
 	g.observePullRequest(t, recreated, observation)
 	g.reconcileSubscription(t, recreated)
-	if got := len(g.read(t, recreated.InboxID, 0).Entries); got != 1 {
+	if got := len(g.entries(t, recreated.SessionID)); got != 1 {
 		t.Fatalf("new installation received %d total entries, want only the current snapshot", got)
 	}
-	entries := mergeabilitySnapshotEntries(t, g, recreated.InboxID)
+	entries := mergeabilitySnapshotEntries(t, g, recreated.SessionID)
 	if len(entries) != 1 {
 		t.Fatalf("new installation snapshot entries = %v, want one", entries)
 	}
@@ -653,7 +653,7 @@ func TestIdenticalObservationKeepsSnapshotVersionAndOverlappingSubscribersDedupl
 	}
 
 	g.reconcileAll(t, first, second)
-	entries := mergeabilitySnapshotEntries(t, g, g.inbox)
+	entries := mergeabilitySnapshotEntries(t, g, g.sessionID)
 	if len(entries) != 1 {
 		t.Fatalf("overlapping initial snapshot entries = %v, want one deduplicated entry", entries)
 	}

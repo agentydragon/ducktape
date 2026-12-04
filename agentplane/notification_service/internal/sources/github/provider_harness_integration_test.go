@@ -16,13 +16,14 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
+	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"   // Shared fake API server; avoids colliding with Go testing.
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
@@ -138,8 +139,8 @@ func (w *world) serve(rw http.ResponseWriter, r *http.Request, path string) bool
 }
 
 var (
-	// testIncarnation owns the Sessions' inboxes as an Identity incarnation.
-	testIncarnation = inboxstore.Owner{Identity: model.Identity{Name: "test-identity", UID: "test-identity-uid"}}
+	// testIncarnation owns the Sessions' subscriptions as an Identity incarnation.
+	testIncarnation = subscriptionstore.Owner{Identity: model.Identity{Name: "test-identity", UID: "test-identity-uid"}}
 	// baseAccess is the access to the repository the tests follow.
 	baseAccess = githubstate.AccessKey{AppID: fixture.AppID, InstallationID: baseInstallation, RepositoryID: baseRepository}
 	forkAccess = githubstate.AccessKey{AppID: fixture.AppID, InstallationID: forkInstallation, RepositoryID: forkRepository}
@@ -151,17 +152,18 @@ type harness struct {
 	db       *sql.DB
 	fake     *fixture.FakeGitHub
 	world    *world
-	store    *inboxstore.Store
+	store    *subscriptionstore.Store
+	mailbox  *mailboxtesting.Fake
 	provider *Provider
 }
 
-// newHarness starts from a database without the other tests' rows: the worker claims whichever inbox is due.
+// newHarness starts from a database without the other tests' rows: the worker claims whichever subscription is due.
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	db := postgres.Open(t, database.URL)
-	h := &harness{t: t, db: db, fake: fixture.NewFake(t), world: &world{t: t, head: fixture.SHA, base: fixture.BaseSHA}}
+	h := &harness{t: t, db: db, mailbox: &mailboxtesting.Fake{}, fake: fixture.NewFake(t), world: &world{t: t, head: fixture.SHA, base: fixture.BaseSHA}}
 	h.fake.Handler = h.world.serve
-	h.exec(`TRUNCATE inbox, github_installation, github_repository, github_delivery CASCADE`)
+	h.exec(`TRUNCATE subscription, github_installation, github_repository, github_delivery CASCADE`)
 	h.restart()
 	return h
 }
@@ -170,11 +172,11 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) restart() {
 	h.t.Helper()
 	runner := transaction.New(h.db)
-	h.store = inboxstore.New(h.db, runner, inboxstore.Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000})
+	h.store = subscriptionstore.New(h.db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
 	settings := settings.DefaultSettings()
 	settings.AppID = fixture.AppID
 	sharedState := githubstate.New(h.db, runner, time.Duration(settings.FreshnessSeconds)*time.Second, publication.Adapter{})
-	h.provider = NewProvider(newTestClient(h.t, h.fake), fanout.New(h.db, runner, h.store), sharedState, settings)
+	h.provider = NewProvider(newTestClient(h.t, h.fake), fanout.New(h.db, runner, h.store, h.mailbox), sharedState, settings)
 }
 
 func (h *harness) exec(query string, args ...any) {
@@ -210,7 +212,7 @@ func pullRequestSource(number int64, events ...githubmodel.EventFilter) githubmo
 	return source
 }
 
-func (h *harness) follow(source githubmodel.Source, key string) inboxstore.Subscription {
+func (h *harness) follow(source githubmodel.Source, key string) subscriptionstore.Subscription {
 	h.t.Helper()
 	access, err := h.provider.Authorize(h.t.Context(), source)
 	if err != nil {
@@ -225,7 +227,7 @@ func (h *harness) follow(source githubmodel.Source, key string) inboxstore.Subsc
 	return subscription
 }
 
-// deliver is a webhook delivery of the event, as signed HTTP ingress hands it to the inbox.
+// deliver is a webhook delivery of the event, as signed HTTP ingress hands it to the fanout.
 func (h *harness) deliver(event string, payload map[string]any) error {
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -246,17 +248,17 @@ func (h *harness) ingest(event string, payload map[string]any) {
 	}
 }
 
-func (h *harness) claim() inboxstore.Claim {
+func (h *harness) claim() subscriptionstore.Claim {
 	h.t.Helper()
-	claim, err := h.store.Claim(h.t.Context())
+	claim, err := h.store.ClaimSource(h.t.Context())
 	if err != nil || claim == nil {
 		h.t.Fatalf("Claim = %+v, %v", claim, err)
 	}
 	return *claim
 }
 
-// next is the claimed inbox's next due subscription.
-func (h *harness) next(claim inboxstore.Claim) inboxstore.DueSubscription {
+// next is the claimed subscription, if it is due.
+func (h *harness) next(claim subscriptionstore.Claim) subscriptionstore.DueSubscription {
 	h.t.Helper()
 	due, err := h.store.Source(h.t.Context(), claim)
 	if err != nil || due == nil {
@@ -265,49 +267,67 @@ func (h *harness) next(claim inboxstore.Claim) inboxstore.DueSubscription {
 	return *due
 }
 
-func (h *harness) requireNoneDue(claim inboxstore.Claim) {
+func (h *harness) requireNoneDue(claim subscriptionstore.Claim) {
 	h.t.Helper()
 	if due, err := h.store.Source(h.t.Context(), claim); err != nil || due != nil {
 		h.t.Fatalf("Source = %+v, %v; want none due", due, err)
 	}
+	if other, err := h.store.ClaimSource(h.t.Context()); err != nil || other != nil {
+		h.t.Fatalf("ClaimSource = %+v, %v; want none due", other, err)
+	}
 }
 
-// reconcile reads the claimed inbox's next due subscription, and fails the test if that fails.
-func (h *harness) reconcile(claim inboxstore.Claim) {
+// reconcile reads the claimed subscription, and fails the test if that fails.
+func (h *harness) reconcile(claim subscriptionstore.Claim) {
 	h.t.Helper()
 	if err := h.provider.Process(h.t.Context(), claim, h.next(claim)); err != nil {
 		h.t.Fatal(err)
 	}
 }
 
-// reconcileAll reads subscriptions until none is due.
-func (h *harness) reconcileAll(claim inboxstore.Claim) {
+// reconcileAll reads the claimed subscription while it is due, then claims and reads each other subscription
+// that is due, as workers would, until none is.
+func (h *harness) reconcileAll(claim subscriptionstore.Claim) {
 	h.t.Helper()
+	claimed := false
+	release := func() {
+		if claimed {
+			if err := h.store.ReleaseSource(h.t.Context(), claim); err != nil {
+				h.t.Fatal(err)
+			}
+		}
+	}
 	for range 10 {
 		due, err := h.store.Source(h.t.Context(), claim)
 		if err != nil {
 			h.t.Fatal(err)
 		}
-		if due == nil {
-			return
+		if due != nil {
+			if err := h.provider.Process(h.t.Context(), claim, *due); err != nil {
+				h.t.Fatal(err)
+			}
+			continue
 		}
-		if err := h.provider.Process(h.t.Context(), claim, *due); err != nil {
+		release()
+		next, err := h.store.ClaimSource(h.t.Context())
+		if err != nil {
 			h.t.Fatal(err)
 		}
+		if next == nil {
+			return
+		}
+		claim, claimed = *next, true
 	}
 	h.t.Fatal("subscriptions are still due after 10 reads")
 }
 
-func (h *harness) page(inboxID uuid.UUID) inboxstore.InboxPage {
+// page is what was appended to the Session's mailbox, as a page with a cursor for each.
+func (h *harness) page(sessionID string) fixture.Page {
 	h.t.Helper()
-	page, err := h.store.Read(h.t.Context(), testIncarnation, inboxID, 0, 128)
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return page
+	return fixture.Page{Entries: fixture.MailboxEntries(h.mailbox, sessionID)}
 }
 
-func (h *harness) subscription(id uuid.UUID) inboxstore.Subscription {
+func (h *harness) subscription(id uuid.UUID) subscriptionstore.Subscription {
 	h.t.Helper()
 	subscription, err := h.store.GetSubscription(h.t.Context(), testIncarnation, id)
 	if err != nil {
@@ -317,7 +337,7 @@ func (h *harness) subscription(id uuid.UUID) inboxstore.Subscription {
 }
 
 // payloads are the payloads of the entries, as JSON values.
-func payloads(t *testing.T, entries []inboxstore.Entry) []any {
+func payloads(t *testing.T, entries []fixture.Entry) []any {
 	t.Helper()
 	values := make([]any, len(entries))
 	for i, entry := range entries {
@@ -369,6 +389,16 @@ func comment(number int64) map[string]any {
 	}
 }
 
+// commentNotification is the compact issue-comment payload stored in a mailbox entry.
+func commentNotification(number int64) map[string]any {
+	return map[string]any{
+		"action":     "created",
+		"repository": repositoryPayload(baseRepository, baseRepositoryName),
+		"issue":      map[string]any{"number": number, "pull_request": map[string]any{"url": "https://api.github.test/pulls/7"}},
+		"comment":    map[string]any{"body": "kept verbatim"},
+	}
+}
+
 // pullRequestPayload is a push to pull request 7, whose head repository is not named.
 func pullRequestPayload(sha string) map[string]any {
 	return map[string]any{
@@ -393,6 +423,15 @@ func checkInFork(sha string, installation int64) map[string]any {
 	payload["repository"] = repositoryPayload(forkRepository, "fork/repo")
 	payload["installation"] = map[string]any{"id": installation}
 	return payload
+}
+
+// checkNotification is the compact check-run payload stored in a mailbox entry.
+func checkNotification(sha string, repository int64, fullName string) map[string]any {
+	return map[string]any{
+		"action":     "completed",
+		"repository": repositoryPayload(repository, fullName),
+		"check_run":  map[string]any{"head_sha": sha},
+	}
 }
 
 func installationEvent(action string) map[string]any {

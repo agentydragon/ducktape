@@ -14,9 +14,10 @@ import (
 
 const (
 	// idleCleanup is how long the writer waits for a record before cleaning up anyway.
-	idleCleanup   = time.Minute
-	writeAttempts = 3
-	retryBase     = time.Second
+	idleCleanup        = time.Minute
+	writeProbeInterval = 5 * time.Second
+	writeAttempts      = 3
+	retryBase          = time.Second
 )
 
 var (
@@ -50,14 +51,13 @@ type Health struct {
 	DroppedShutdown    int
 	WriteFailures      int
 	CleanupFailures    int
-	// Available is whether the latest write succeeded; nil before the first.
+	// Available is whether admission writes are available; nil before the first result.
 	Available     *bool
 	Queued        int
 	WriterRunning bool
 }
 
-// Log is bounded, best-effort persistence: admission records a decision without waiting for the
-// database, and a decision that cannot be written is counted and dropped.
+// Log commits admissions synchronously and queues denials for best-effort persistence.
 type Log struct {
 	store        batchStore
 	retention    time.Duration
@@ -74,6 +74,8 @@ type Log struct {
 	pending int
 	idle    chan struct{}
 	health  Health
+	// A success from before the latest failure cannot restore readiness.
+	failedWrites uint64
 }
 
 // NewLog starts the writer; Close stops it. The caller closes the store's database after Close.
@@ -98,13 +100,83 @@ func newLog(store batchStore, retention time.Duration, config LogConfig, backoff
 	return l, nil
 }
 
-// Record queues a decision for writing and never blocks.
-func (l *Log) Record(record decision.Record) {
+// RecordDenial queues a refusal for writing and never blocks.
+func (l *Log) RecordDenial(record decision.Record) {
 	if err := l.enqueue(record); err != nil {
 		slog.Warn("decision history dropped", "reason", err.Error())
 		return
 	}
 	slog.Info("egress decision", "decision", record)
+}
+
+// CommitAdmission makes one bounded attempt. An unconfirmed commit must never authorize a
+// request, even if PostgreSQL committed the row. Retrying a client request is a new admission.
+func (l *Log) CommitAdmission(ctx context.Context, record decision.Record) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	if l.closing {
+		l.health.DroppedShutdown++
+		l.mu.Unlock()
+		return errShuttingDown
+	}
+	l.health.Accepted++
+	generation := l.failedWrites
+	l.mu.Unlock()
+
+	err := l.store.Append(ctx, []decision.Record{record})
+	l.observeWrite(generation, err, false)
+	if err == nil {
+		slog.Info("egress decision", "decision", record)
+	}
+	return err
+}
+
+// RunWriteProbes keeps readiness current even when an unready replica receives no client traffic.
+// The serving lifecycle cancels and joins this worker before closing the store.
+func (l *Log) RunWriteProbes(ctx context.Context, probe func(context.Context) error) {
+	ticker := time.NewTicker(writeProbeInterval)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		l.mu.Lock()
+		generation := l.failedWrites
+		l.mu.Unlock()
+		err := probe(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		l.observeWrite(generation, err, true)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (l *Log) observeWrite(generation uint64, err error, probe bool) {
+	l.mu.Lock()
+	if err != nil {
+		l.failedWrites++
+		l.health.setAvailable(false)
+		l.health.WriteFailures++
+		if !probe {
+			l.health.DroppedUnavailable++
+		}
+	} else {
+		if generation == l.failedWrites {
+			l.health.setAvailable(true)
+		}
+		if !probe {
+			l.health.Acknowledged++
+		}
+	}
+	l.mu.Unlock()
+	if err != nil {
+		// Driver errors may include private connection details or SQL values.
+		slog.Warn("decision history admission write failed", "probe", probe, "error_type", fmt.Sprintf("%T", err))
+	}
 }
 
 func (l *Log) enqueue(record decision.Record) error {
@@ -253,7 +325,6 @@ func (l *Log) write(ctx context.Context, batch []decision.Record) {
 		}
 		l.tally(func(h *Health) {
 			h.WriteFailures++
-			h.setAvailable(false)
 		})
 		// Never log SQL parameters, connection URLs, or driver error messages.
 		slog.Warn("decision history write failed", "error_type", fmt.Sprintf("%T", err))
@@ -262,7 +333,6 @@ func (l *Log) write(ctx context.Context, batch []decision.Record) {
 	switch {
 	case err == nil:
 		l.tally(func(h *Health) {
-			h.setAvailable(true)
 			h.Acknowledged += len(current)
 		})
 	case ctx.Err() != nil:

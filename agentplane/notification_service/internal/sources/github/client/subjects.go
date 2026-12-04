@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/google/go-github/v88/github"
+	"github.com/google/go-github/v93/github"
 )
 
 // CheckIssue reads an issue as an installation and returns a SourceChangedError unless it is that issue and not a

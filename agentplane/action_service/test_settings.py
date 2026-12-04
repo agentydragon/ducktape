@@ -4,7 +4,26 @@ import pytest
 from pydantic import ValidationError
 
 from agentplane.action_service.settings import EnvironmentServicePeer, ServicePeer, Settings
-from agentplane.net.peertls.config import ACTIONS_URI, CENTRAL_SAMPLER_URI, SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import (
+    ACTIONS_URI,
+    CENTRAL_SAMPLER_URI,
+    MCP_EDGE_URI,
+    POLICY_CONTROLLER_URI,
+    SANDBOX_CONTROLLER_URI,
+)
+
+
+def _policy_service(*, target: str = "test-policy-controller:8443", client_uri: str = ACTIONS_URI) -> dict[str, object]:
+    return {
+        "target": target,
+        "tls": {
+            "ca_file": "/etc/actions/ca",
+            "server_uri": POLICY_CONTROLLER_URI,
+            "cert_file": "/etc/actions/cert",
+            "key_file": "/etc/actions/key",
+            "client_uri": client_uri,
+        },
+    }
 
 
 def _settings_source() -> dict[str, object]:
@@ -14,6 +33,7 @@ def _settings_source() -> dict[str, object]:
             "tls": {"cert_file": "/etc/actions/cert", "key_file": "/etc/actions/key"},
             "auth": [{"mode": "spiffe", "ca_file": "/etc/actions/ca"}],
         },
+        "policy_service": _policy_service(),
         "policy_namespace": "test-agentplane",
         "caller_service_account_namespaces": ["test-agentplane"],
     }
@@ -135,3 +155,38 @@ def test_environment_service_peer_is_optional_and_pins_controller_svid() -> None
     ):
         with pytest.raises(ValidationError):
             EnvironmentServicePeer.model_validate(invalid)
+
+
+def test_policy_service_is_required() -> None:
+    source = _settings_source()
+    assert Settings.model_validate(source).model_dump(mode="json")["policy_service"]["target"] == (
+        "test-policy-controller:8443"
+    )
+    del source["policy_service"]
+    with pytest.raises(ValidationError):
+        Settings.model_validate(source)
+
+
+def test_workload_caller_namespaces_may_be_empty_for_service_only_installations() -> None:
+    source = _settings_source()
+    del source["caller_service_account_namespaces"]
+    settings = Settings.model_validate(source)
+    assert not settings.caller_service_account_namespaces
+    assert "caller_service_account_namespaces" not in settings.model_dump(mode="json")
+
+
+@pytest.mark.parametrize(
+    "peer",
+    [
+        _policy_service(target=""),
+        _policy_service(client_uri=MCP_EDGE_URI),
+        {**_policy_service(), "tls": {"ca_file": "/etc/actions/ca", "server_uri": ACTIONS_URI}},
+        {
+            "target": "test-policy-controller:8443",
+            "tls": {"ca_file": "/etc/actions/ca", "server_uri": POLICY_CONTROLLER_URI},
+        },
+    ],
+)
+def test_policy_service_rejects_incomplete_or_wrong_peers(peer: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        Settings.model_validate(_settings_source() | {"policy_service": peer})

@@ -23,14 +23,17 @@ type NoticeStore interface {
 	AcknowledgeNotice(context.Context, threadstore.NoticeScope, threadstore.NoticeRevision) error
 	FindNoticeAcknowledgements(context.Context, threadstore.NoticeScope, []threadstore.NoticeRevision) ([]threadstore.NoticeAcknowledgement, error)
 	ListNoticeAcknowledgements(context.Context, threadstore.NoticeScope, *int64, int) ([]threadstore.NoticeAcknowledgement, error)
+	ListExecutionFailureAcknowledgements(context.Context, threadstore.NoticeScope, *int64, int) ([]threadstore.NoticeAcknowledgement, error)
 }
 
 func noticeRevision(n *apppb.CommandNoticeRevision) (threadstore.NoticeRevision, error) {
 	id := n.GetCommandId()
-	if id == "" || len(id) > 1024 || !utf8.ValidString(id) || strings.ContainsRune(id, 0) || n.GetReceiptVersion() <= 0 {
-		return threadstore.NoticeRevision{}, status.Error(codes.InvalidArgument, "A notice requires a command ID of 1 to 1024 bytes and a positive Dispatcher receipt version")
+	receipt, outcome := n.GetReceiptVersion(), n.GetOutcomeCursor()
+	if id == "" || len(id) > 1024 || !utf8.ValidString(id) || strings.ContainsRune(id, 0) ||
+		(n.ReceiptVersion == nil) == (n.OutcomeCursor == nil) || (receipt <= 0 && outcome <= 0) {
+		return threadstore.NoticeRevision{}, status.Error(codes.InvalidArgument, "A notice requires a command ID of 1 to 1024 bytes and exactly one positive receipt version or outcome cursor")
 	}
-	return threadstore.NoticeRevision{CommandID: id, Version: n.GetReceiptVersion()}, nil
+	return threadstore.NoticeRevision{CommandID: id, Version: receipt, OutcomeCursor: outcome}, nil
 }
 
 func (h *Handler) noticeScope(ctx context.Context, threadID string) (threadstore.NoticeScope, error) {
@@ -106,7 +109,18 @@ func (h *Handler) ListCommandNoticeAcknowledgements(ctx context.Context, request
 		return nil, err
 	}
 	var before *int64
+	list := h.store.ListNoticeAcknowledgements
+	prefix := ""
+	if request.GetExecutionFailures() {
+		list = h.store.ListExecutionFailureAcknowledgements
+		prefix = "execution:"
+	}
 	if token := request.GetPageToken(); token != "" {
+		var ok bool
+		token, ok = strings.CutPrefix(token, prefix)
+		if !ok {
+			return nil, status.Error(codes.InvalidArgument, "Invalid notice history page token")
+		}
 		// A positive int64 is at most 19 decimal digits.
 		if len(token) > base64.RawURLEncoding.EncodedLen(19) {
 			return nil, status.Error(codes.InvalidArgument, "Invalid notice history page token")
@@ -118,7 +132,7 @@ func (h *Handler) ListCommandNoticeAcknowledgements(ctx context.Context, request
 		}
 		before = &n
 	}
-	rows, err := h.store.ListNoticeAcknowledgements(ctx, scope, before, int(size))
+	rows, err := list(ctx, scope, before, int(size))
 	if errors.Is(err, threadstore.ErrNoticeCursor) {
 		return nil, status.Error(codes.InvalidArgument, "Invalid notice history page token for this operator and Session")
 	}
@@ -128,7 +142,7 @@ func (h *Handler) ListCommandNoticeAcknowledgements(ctx context.Context, request
 	var next *string
 	if len(rows) > int(size) {
 		rows = rows[:size]
-		token := base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(rows[len(rows)-1].ID, 10)))
+		token := prefix + base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(rows[len(rows)-1].ID, 10)))
 		next = &token
 	}
 	result := noticeAcknowledgements(rows)
@@ -139,8 +153,14 @@ func (h *Handler) ListCommandNoticeAcknowledgements(ctx context.Context, request
 func noticeAcknowledgements(rows []threadstore.NoticeAcknowledgement) *apppb.CommandNoticeAcknowledgements {
 	result := &apppb.CommandNoticeAcknowledgements{}
 	for _, r := range rows {
+		notice := &apppb.CommandNoticeRevision{CommandId: r.CommandID}
+		if r.OutcomeCursor > 0 {
+			notice.OutcomeCursor = &r.OutcomeCursor
+		} else {
+			notice.ReceiptVersion = &r.Version
+		}
 		result.Acknowledgements = append(result.Acknowledgements, &apppb.CommandNoticeAcknowledgement{
-			Notice:         &apppb.CommandNoticeRevision{CommandId: r.CommandID, ReceiptVersion: r.Version},
+			Notice:         notice,
 			AcknowledgedAt: timestamppb.New(r.AcknowledgedAt),
 		})
 	}

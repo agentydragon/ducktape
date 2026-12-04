@@ -1,0 +1,76 @@
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//agentplane:__subpackages__"],
+)
+
+py_library(
+    name = "policy_client",
+    srcs = ["policy_client.py"],
+    deps = [
+        "//agentplane/grpc:calls",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/policy/v1:policy_service_pb2_grpc",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "policy_controller_process",
+    srcs = ["policy_controller_process.py"],
+    data = ["//agentplane/policy_controller/cmd:policy-controller"],
+    deps = [
+        ":policy_client",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/policy_controller:settings",
+        "//agentplane/testing:go_process",
+        "//agentplane/testing:tls",
+        "//devinfra/testing:undeclared_outputs",
+        "//util:net",
+        "@pypi//grpcio",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//protobuf",
+        "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "fixtures",
+    srcs = ["fixtures.py"],
+    deps = [
+        ":policy_controller_process",
+        "//agentplane/net/peertls:config",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//testing:postgres",
+        "//util:db_url",
+        "@pypi//pytest",
+    ],
+)
+
+py_test(
+    name = "test_api_only",
+    size = "medium",
+    srcs = ["test_api_only.py"],
+    requires_docker = True,
+    deps = [
+        ":policy_controller_process",
+        "//:conftest",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/policy/v1:policy_service_pb2_grpc",
+        "//testing:postgres",
+        "//testing:postgres_fixtures",
+        "//util:db_url",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//types_grpcio",
+        "@pypi//types_protobuf",
+    ],
+)

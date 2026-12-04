@@ -20,7 +20,7 @@ from uuid import uuid4
 import pytest
 
 from props.core.ids import SnapshotSlug
-from props.orchestration.agent_registry import GraderPodInfo, ImageResolutionError, ResolvedImage
+from props.orchestration.agent_run import GraderPodInfo, ImageResolutionError, ResolvedImage
 from props.orchestration.executor import PodPhase
 from props.orchestration.grader_supervisor import (
     DEFAULT_BACKOFF_BASE_S,

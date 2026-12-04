@@ -6,7 +6,7 @@ import socket
 import ssl
 import stat
 from asyncio.unix_events import _UnixDefaultEventLoopPolicy
-from collections.abc import AsyncIterator, Buffer
+from collections.abc import AsyncIterator, Buffer, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -148,7 +148,7 @@ async def proxy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
         type: int = 0,
         proto: int = 0,
         flags: int = 0,
-    ) -> list[
+    ) -> Sequence[
         tuple[
             socket.AddressFamily,
             socket.SocketKind,

@@ -36,7 +36,9 @@ def test_flux_bindings_and_launches_name_rendered_policy_sets(catalog_manifests:
     assert bindings
     for binding in bindings:
         namespace = binding["metadata"]["namespace"]
-        assert {(namespace, name) for name in binding["spec"]["policySets"]} <= policy_sets, binding["metadata"]
+        assert {(namespace, name) for name in binding["spec"]["forProvider"]["policySets"]} <= policy_sets, binding[
+            "metadata"
+        ]
 
     config = config_map_yaml(catalog_manifests, "app-config", "config.yaml")
     environments = config_map_yaml(catalog_manifests, "environments-settings", "config.yaml")
@@ -50,7 +52,7 @@ def test_no_policy_set_carries_a_kubernetes_rule(identity_catalog_manifests: lis
     assert [
         (doc["metadata"]["name"], rule["type"])
         for doc in _of(identity_catalog_manifests, "PolicySet")
-        for rule in doc["spec"]["rules"]
+        for rule in doc["spec"]["forProvider"]["rules"]
         if rule["type"].startswith("kubernetes_")
     ] == []
 
@@ -60,9 +62,9 @@ def test_every_identity_binding_names_a_rendered_identity(staging_manifests: lis
     one staging renders, in the binding's namespace."""
     identities = _names(staging_manifests, "Identity")
     named = [
-        (binding["metadata"]["namespace"], binding["spec"]["subject"]["identity"]["name"])
+        (binding["metadata"]["namespace"], binding["spec"]["forProvider"]["subject"]["identity"]["name"])
         for binding in _of(staging_manifests, "PolicyBinding")
-        if "identity" in binding["spec"]["subject"]
+        if "identity" in binding["spec"]["forProvider"]["subject"]
     ]
     assert named
     assert set(named) <= identities
@@ -92,16 +94,20 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
     }
     for docs in (staging_manifests, identity_catalog_manifests):
         identities = _names(docs, "Identity")
-        policy_sets = {doc["metadata"]["name"]: doc["spec"]["rules"] for doc in _of(docs, "PolicySet")}
-        role_sets = {doc["metadata"]["name"]: doc["spec"]["rules"] for doc in _of(docs, "KubernetesRoleSet")}
-        credentials = {doc["metadata"]["name"]: doc["spec"]["source"] for doc in _of(docs, "EgressCredential")}
+        policy_sets = {doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"] for doc in _of(docs, "PolicySet")}
+        role_sets = {
+            doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"] for doc in _of(docs, "KubernetesRoleSet")
+        }
+        credentials = {
+            doc["metadata"]["name"]: doc["spec"]["forProvider"]["source"] for doc in _of(docs, "EgressCredential")
+        }
         grants = _of(docs, "ServiceAccountGrant")
 
         for name, rule_sets in effective_rules.items():
             assert (staging.ENV.namespace, name) in identities
             binding = one(doc for doc in _of(docs, "PolicyBinding") if doc["metadata"]["name"] == name)
-            assert binding["spec"]["subject"] == {"identity": {"name": name}}
-            selected = binding["spec"]["policySets"]
+            assert binding["spec"]["forProvider"]["subject"] == {"identity": {"name": name}}
+            selected = binding["spec"]["forProvider"]["policySets"]
             rules = [policy_sets[policy] for policy in selected]
             assert all(not rule["type"].startswith("kubernetes_") for policy in rules for rule in policy)
             rule_sets.append(rules)
@@ -114,12 +120,13 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
             grant = one(
                 doc
                 for doc in grants
-                if doc["spec"]["serviceAccount"] == {"name": account.name, "namespace": account.namespace}
+                if doc["spec"]["forProvider"]["serviceAccount"]
+                == {"name": account.name, "namespace": account.namespace}
             )
             expected_role_sets = set(expected_role_set_rules)
             if name == "claude-ai":
                 expected_role_sets.add(agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET)
-            assert set(grant["spec"]["roleSets"]) == expected_role_sets
+            assert set(grant["spec"]["forProvider"]["roleSets"]) == expected_role_sets
             assert {name: role_sets[name] for name in expected_role_set_rules} == expected_role_set_rules
 
     assert all(rules[0] == rules[1] for rules in effective_rules.values())
@@ -132,10 +139,10 @@ def test_openclaw_identity_and_grants_are_independent_of_the_catalog_switch(
     identity = public_coder_egress.OPENCLAW.identity
     assert (staging.ENV.namespace, identity) in _names(catalog_manifests, "Identity")
     assert {
-        binding["metadata"]["name"]: binding["spec"]["policySets"]
+        binding["metadata"]["name"]: binding["spec"]["forProvider"]["policySets"]
         for binding in _of(catalog_manifests, "PolicyBinding")
         if binding["metadata"]["namespace"] == staging.ENV.namespace
-        and binding["spec"]["subject"] == {"identity": {"name": identity}}
+        and binding["spec"]["forProvider"]["subject"] == {"identity": {"name": identity}}
     } == {
         public_coder_egress.POLICY: [
             public_coder_egress.POLICY,
@@ -164,7 +171,7 @@ def test_every_binding_names_an_identity_that_exists(identity_catalog_manifests:
     assert bindings
     identities = _names(identity_catalog_manifests, "Identity")
     for binding in bindings:
-        subject = binding["spec"]["subject"]
+        subject = binding["spec"]["forProvider"]["subject"]
         assert set(subject) == {"identity"}, binding["metadata"]["name"]
         assert (binding["metadata"]["namespace"], subject["identity"]["name"]) in identities, binding["metadata"]
 
@@ -178,8 +185,8 @@ def test_every_grant_names_role_sets_and_an_account_that_exist(
     accounts = _names(identity_catalog_manifests, "ServiceAccount")
     for grant in grants:
         namespace = grant["metadata"]["namespace"]
-        assert {(namespace, name) for name in grant["spec"]["roleSets"]} <= role_sets, grant["metadata"]
-        account = grant["spec"]["serviceAccount"]
+        assert {(namespace, name) for name in grant["spec"]["forProvider"]["roleSets"]} <= role_sets, grant["metadata"]
+        account = grant["spec"]["forProvider"]["serviceAccount"]
         assert (account["namespace"], account["name"]) in accounts, grant["metadata"]
 
 
@@ -188,9 +195,11 @@ def test_api_server_is_reached_only_as_rendered_accounts(identity_catalog_manife
     and is its account's one-rule use set. Every launch holds the shared account's use set.
     test_agent_rbac checks the proxy's effective impersonation permissions."""
     docs = identity_catalog_manifests
-    policy_sets = {doc["metadata"]["name"]: doc["spec"]["rules"] for doc in _of(docs, "PolicySet")}
+    policy_sets = {doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"] for doc in _of(docs, "PolicySet")}
     assert not [rule for rule in policy_sets[BASIC_POLICY] if KUBERNETES_HOST in rule.get("hosts", [])]
-    credentials = {doc["metadata"]["name"]: doc["spec"]["source"] for doc in _of(docs, "EgressCredential")}
+    credentials = {
+        doc["metadata"]["name"]: doc["spec"]["forProvider"]["source"] for doc in _of(docs, "EgressCredential")
+    }
     accounts = _names(docs, "ServiceAccount")
     account_sets = set()
     for name, rules in policy_sets.items():

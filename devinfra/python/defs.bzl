@@ -51,11 +51,9 @@ def py_test(name, size = "small", requires_docker = False, uses_syrupy = False, 
         deps: Test dependencies.
         env: Extra env vars.
         env_inherit: Extra env vars to inherit.
-        shard_count: Split the test's cases across this many Bazel shards, item i of
-            the collection on shard i mod shard_count. Loads devinfra/testing/sharding.py,
-            which is what reads the --shard-id/--num-shards pytest_bazel derives from
-            Bazel's shard environment; without it pytest rejects those flags and the
-            test fails at startup rather than sharding.
+        shard_count: Split the test's cases across this many balanced Bazel shards.
+            pytest-bazel assigns sorted node IDs round-robin after filtering.
+            Loads devinfra/testing/sharding.py to reject filters that match no cases.
             Shard only tests whose per-case cost dominates their per-process setup --
             a suite that recompiles the same program in every shard pays that cost
             per shard instead of once.
@@ -81,7 +79,15 @@ def py_test(name, size = "small", requires_docker = False, uses_syrupy = False, 
     # namespace packages spanning the main repo and external repos like @ducktape_haku.
     # Passed via the environment, not `args`: pydantic-settings classes with `cli_parse_args`
     # read sys.argv.
-    env = {"PYTEST_ADDOPTS": "--import-mode=importlib -o consider_namespace_packages=true"} | (env or {})
+    env = {
+        "PYTEST_ADDOPTS": "--import-mode=importlib -o consider_namespace_packages=true",
+        # Existing Bazel filter commands use pytest -k substring matching.
+        "PYTEST_BAZEL_EXACT_TEST_FILTER": "0",
+        # Some Bazel targets run a test module supplied by another package.
+        "PYTEST_BAZEL_SCOPE_COLLECTION_TO_PACKAGE": "0",
+        # Preserve TEST_TMPDIR for fixtures whose Unix socket paths have a length limit.
+        "PYTEST_BAZEL_KEEP_FAILED_TMP_PATH": "0",
+    } | (env or {})
     if kwargs.get("main") == None and kwargs.get("main_module") == None:
         srcs = kwargs.get("srcs", [])
         if type(srcs) == "list":

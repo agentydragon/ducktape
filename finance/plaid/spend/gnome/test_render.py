@@ -105,16 +105,23 @@ def fixture_json_dir(
     for fixture_name, view in allowance_scenarios.items():
         fixture = {"status": "ready", "error": "", "view": view.model_dump(mode="json")}
         (dest / f"{fixture_name}.json").write_text(json.dumps(fixture))
+    partial_view = allowance_scenarios["allowance_paced"].model_dump(mode="json")
+    partial_view["spending"] = {
+        "status": "partial",
+        "account_issues": [{"account_label": "Example Checking", "reason": "detached"}],
+        "recent": partial_view["spending"]["recent"],
+    }
+
     fractional_view = allowance_scenarios["allowance_paced"].model_dump(mode="json")
-    fractional_view["allowance"]["available_minor_units"] = 20025
+    fractional_view["spending"]["allowance"]["available_minor_units"] = 20025
     (dest / "allowance_fractional.json").write_text(
         json.dumps({"status": "ready", "error": "", "view": fractional_view})
     )
     view_payload = allowance_scenarios["allowance_paced"].model_dump(mode="json")
-    allowance = view_payload["allowance"]
+    allowance = view_payload["spending"]["allowance"]
     allowance["available_minor_units"] = 1234500
     allowance["daily_reference_minor_units"] = 2000
-    for period in allowance["recorded_pace_periods"]:
+    for period in view_payload["spending"]["recent"]["periods"]:
         period["observed_daily_minor_units"] = {"rolling_7d": 2200, "rolling_30d": 2800}[period["period"]["id"]]
     history = {
         "status": "active",
@@ -131,6 +138,13 @@ def fixture_json_dir(
     }
     (dest / "panel_composition.json").write_text(
         json.dumps({"status": "ready", "error": "", "view": view_payload, "pace_history": history})
+    )
+    partial_history = json.loads(json.dumps(history))
+    for window in partial_history["windows"]:
+        for point in window["points"][-7:]:
+            point["coverage_complete"] = False
+    (dest / "partial_spending.json").write_text(
+        json.dumps({"status": "ready", "view": partial_view, "pace_history": partial_history})
     )
     flat_history = {
         "status": "active",
@@ -273,6 +287,7 @@ def _card_view(amount_minor_units: int) -> str:
         {
             "generated_at": "2026-10-15T12:00:00Z",
             "cards": [{"spend_minor_units": amount_minor_units, "currency": "USD"}],
+            "spending": {"status": "unconfigured"},
         }
     )
 
@@ -351,7 +366,7 @@ def _menu(session: GnomeSession, fixture_name: str, expected_label: str) -> Iter
 
 def _allowance_menu_text(session: GnomeSession, view: SpendView) -> str:
     menu_text = string_reply(session.call("GetMenuText"))
-    assert view.allowance is not None
+    assert view.spending.status == "complete"
     assert view.cards
     assert all(card.label not in menu_text for card in view.cards)
     assert "Check a purchase / dashboard" in menu_text
@@ -439,12 +454,31 @@ def test_allowance_warning(
         capture_menu.capture(geometry, label="allowance warning")
 
 
+def test_partial_spending_keeps_pace_and_named_warning(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
+    session.close_menu()
+    _set_panel_settings(session, {"panel-visible": ["sparkline"]})
+    session.reload("/fixtures/partial_spending.json")
+    assert "7d " in string_reply(session.call("GetPanelLabel"))
+    assert "sparkline" in json.loads(string_reply(session.call("GetPanelState")))["items"]
+    geometry = session.open_menu()
+    try:
+        menu_text = string_reply(session.call("GetMenuText"))
+        assert "Recorded flexible spending · partial coverage" in menu_text
+        assert "Example Checking is missing from the latest Plaid account list." in menu_text
+        assert "7d recorded:" in menu_text
+        assert "30d recorded:" in menu_text
+        assert "Allowance balance and forecast unavailable" in menu_text
+        assert "Shaded sparkline ranges have incomplete coverage" in menu_text
+        capture_menu.capture(geometry, label="partial spending coverage")
+    finally:
+        session.close_menu()
+        _reset_panel_settings(session)
+
+
 def test_allowance_warming(
     session: GnomeSession, capture_menu: GnomeMenuCapture, allowance_scenarios: dict[str, SpendView]
 ) -> None:
     view = allowance_scenarios["allowance_warming"]
-    allowance = view.allowance
-    assert allowance is not None
     with _menu(session, "allowance_warming", "$700") as geometry:
         menu_text = _allowance_menu_text(session, view)
         assert "7d pace unavailable" in menu_text

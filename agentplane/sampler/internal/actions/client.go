@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -215,6 +216,9 @@ func (s *Session) Await(ctx context.Context, requestID string) (*action_servicep
 	backoff := retry.WithCappedDuration(30*time.Second,
 		retry.WithJitterPercent(50, retry.NewExponential(500*time.Millisecond)))
 	err = retry.Do(callCtx, backoff, func(ctx context.Context) error {
+		// Every return leaves the stream unread; cancelling releases it instead of holding it for callCtx's lifetime.
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
 		stream, err := s.client.service.WatchActionRequest(ctx, &action_servicepb.WatchActionRequestRequest{
 			RequestId: requestID,
 			Until:     action_servicepb.WatchUntil_WATCH_UNTIL_TERMINAL,
@@ -234,15 +238,12 @@ func (s *Session) Await(ctx context.Context, requestID string) (*action_servicep
 			if last.GetId() != requestID {
 				return errors.New("Action Service watch returned a different request")
 			}
-			if terminal(last.GetState()) {
+			if actionstate.Terminal(last.GetState()) {
 				return nil
 			}
 		}
 	})
-	if err != nil {
-		return last, err
-	}
-	return last, nil
+	return last, err
 }
 
 func (s *Session) delegatedContext(ctx context.Context) (context.Context, error) {
@@ -273,19 +274,6 @@ func retryableStreamError(ctx context.Context, err error) error {
 		return retry.RetryableError(err)
 	default:
 		return err
-	}
-}
-
-func terminal(state action_servicepb.ActionState) bool {
-	switch state {
-	case action_servicepb.ActionState_ACTION_STATE_SUCCEEDED,
-		action_servicepb.ActionState_ACTION_STATE_FAILED,
-		action_servicepb.ActionState_ACTION_STATE_DENIED,
-		action_servicepb.ActionState_ACTION_STATE_CANCELLED,
-		action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN:
-		return true
-	default:
-		return false
 	}
 }
 

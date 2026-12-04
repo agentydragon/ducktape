@@ -19,7 +19,7 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.proto import event_log_pb2, session_pb2
+from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -63,7 +63,9 @@ async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
     process = await start_runtime()
     await dispatcher.unary(
         dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(session_id=str(session_id), spec=spec),
+        session_dispatcher_pb2.CreateSessionRequest(
+            session_id=str(session_id), spec=spec, identity=sandbox.execution_identity
+        ),
     )
     await accepted_session(dispatcher, session_id)
     first_id = str(uuid4())
@@ -103,11 +105,13 @@ async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
     assert any(events.turn_completed(entry) for entry in after)
 
 
-async def create_session(dispatcher: SessionDispatcherClient, spec: session_pb2.SessionSpec) -> str:
+async def create_session(
+    dispatcher: SessionDispatcherClient, spec: session_pb2.SessionSpec, identity: identity_pb2.Identity
+) -> str:
     session_id = uuid4()
     await dispatcher.unary(
         dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(session_id=str(session_id), spec=spec),
+        session_dispatcher_pb2.CreateSessionRequest(session_id=str(session_id), spec=spec, identity=identity),
     )
     await accepted_session(dispatcher, session_id)
     return str(session_id)
@@ -136,7 +140,7 @@ async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_
     spec: session_pb2.SessionSpec,
 ) -> None:
     process = await start_runtime()
-    session_id = await create_session(dispatcher, spec)
+    session_id = await create_session(dispatcher, spec, sandbox.execution_identity)
     remote = gateway_service.environment_runtime_client("spiffe://agentplane/sessions")
     command_id = str(uuid4())
     request = harness_host_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text="Reply ORIGINAL")
@@ -196,7 +200,7 @@ async def test_active_runtime_crash_preserves_history_and_does_not_resubmit_the_
     spec: session_pb2.SessionSpec,
 ) -> None:
     process = await start_runtime()
-    session_id = await create_session(dispatcher, spec)
+    session_id = await create_session(dispatcher, spec, sandbox.execution_identity)
     seed_id, active_id, next_id = (str(uuid4()) for _ in range(3))
     seed = await dispatcher.submit_input(session_id, seed_id, sandbox.name, sandbox.uid, "Reply SEED")
     seed_receipt = (await admitted(dispatcher, seed)).admission
@@ -268,7 +272,7 @@ async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader
     spec: session_pb2.SessionSpec,
 ) -> None:
     await start_runtime()
-    session_id = await create_session(dispatcher, spec)
+    session_id = await create_session(dispatcher, spec, sandbox.execution_identity)
     first_id, second_id = (str(uuid4()) for _ in range(2))
     first = await dispatcher.submit_input(session_id, first_id, sandbox.name, sandbox.uid, "Reply FIRST")
     first_receipt = (await admitted(dispatcher, first)).admission

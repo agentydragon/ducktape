@@ -222,7 +222,10 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
     process, original_boot_id = await start_runtime(sandbox.pod_uid)
     session_id = str(uuid4())
     await dispatcher.unary(
-        dispatcher.stub.CreateSession, session_dispatcher_pb2.CreateSessionRequest(session_id=session_id, spec=spec)
+        dispatcher.stub.CreateSession,
+        session_dispatcher_pb2.CreateSessionRequest(
+            session_id=session_id, spec=spec, identity=sandbox.execution_identity
+        ),
     )
     await accepted_session(dispatcher, UUID(session_id))
 

@@ -48,7 +48,9 @@ async def wait_until_running(
 
 
 @asynccontextmanager
-async def native_sandbox_scope(cluster: Cluster, platform: NativePlatformClients) -> AsyncIterator[Sandboxes]:
+async def native_sandbox_scope(
+    cluster: Cluster, platform: NativePlatformClients, *, retain_identities: bool = False
+) -> AsyncIterator[Sandboxes]:
     """Own each acknowledged Sandbox UID before readiness work; retain Identity after uncertain create."""
     async with AsyncExitStack() as identities, AsyncExitStack() as sandboxes:
         owned: list[identity_pb2.EnvironmentTarget] = []
@@ -97,7 +99,8 @@ async def native_sandbox_scope(cluster: Cluster, platform: NativePlatformClients
                 return False
 
             # The identity is released only after every Sandbox that may reference it is gone.
-            identities.push_async_exit(delete_identity)
+            if not retain_identities:
+                identities.push_async_exit(delete_identity)
             if target.name != name:
                 raise RuntimeError(f"EnvironmentService created unexpected name {target.name!r} for {name!r}")
             with tracer.start_as_current_span(

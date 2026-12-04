@@ -9,7 +9,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -36,24 +38,24 @@ func New(dispatcher SessionDispatcher) (*SessionClient, error) {
 }
 
 // CreateSession queues one immutable Session specification. The caller-minted
-// UUID is the dispatcher's idempotency key, so a timeout is returned with that
-// same ID for reconciliation or retry.
+// UUID is the dispatcher's idempotency key: after a DEADLINE_EXCEEDED the caller
+// reconciles or retries with that same ID. Dispatcher errors are returned as
+// their gRPC status.
 func (c *SessionClient) CreateSession(
-	ctx context.Context, sandbox, sandboxUID string, sessionID uuid.UUID, spec *sessionpb.SessionSpec, setupScript *string,
+	ctx context.Context, sandbox, sandboxUID string, identity *identitypb.Identity, sessionID uuid.UUID, spec *sessionpb.SessionSpec,
+	setupScript *string,
 ) (*dispatcherpb.Session, error) {
-	if sandbox == "" || sandboxUID == "" || spec == nil {
-		return nil, errors.New("Sandbox name, UID and Session spec are required")
+	if sandbox == "" || sandboxUID == "" || identity.GetName() == "" || identity.GetUid() == "" || spec == nil {
+		return nil, errors.New("Sandbox name, UID, Identity name, UID and Session spec are required")
 	}
 	if setupScript != nil && utf8.RuneCountInString(*setupScript) > MaxSetupScriptCharacters {
 		return nil, fmt.Errorf("setup script exceeds %d characters", MaxSetupScriptCharacters)
 	}
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: sessionID.String(), Spec: proto.Clone(spec).(*sessionpb.SessionSpec),
+		Identity: proto.Clone(identity).(*identitypb.Identity),
 	}
-	target := spec.GetPlacement().GetEnvironmentHosted().GetEnvironment()
-	if spec.GetPlacement().GetCentralSamplerV1() != nil {
-		target = spec.GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
-	}
+	target := sessionplacement.Target(spec.GetPlacement())
 	if target.GetName() != sandbox || target.GetUid() != sandboxUID {
 		return nil, errors.New("Session placement does not match requested Sandbox")
 	}
@@ -65,20 +67,10 @@ func (c *SessionClient) CreateSession(
 	response, err := c.dispatcher.CreateSession(ctx, request)
 	observability.End(span, err)
 	if err != nil {
-		var timeout *RequestTimeoutError
-		if errors.As(err, &timeout) {
-			return nil, &DispatcherRequestTimeoutError{SessionID: sessionID, Cause: err}
-		}
 		return nil, err
 	}
 	session := response.GetSession()
-	var returnedTarget *sessionpb.ExactEnvironment
-	if session != nil {
-		returnedTarget = session.GetPlacement().GetEnvironmentHosted().GetEnvironment()
-		if session.GetPlacement().GetCentralSamplerV1() != nil {
-			returnedTarget = session.GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
-		}
-	}
+	returnedTarget := sessionplacement.Target(session.GetPlacement())
 	if session == nil || session.GetSessionId() != sessionID.String() || returnedTarget.GetName() != sandbox ||
 		returnedTarget.GetUid() != sandboxUID {
 		return nil, &SessionNotFoundError{SessionID: sessionID, Sandbox: sandbox}

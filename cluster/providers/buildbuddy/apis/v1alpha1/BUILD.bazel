@@ -1,6 +1,6 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_path")
-load("//cluster/providers/buildbuddy:codegen.bzl", "provider_codegen")
 load("//devinfra/go:controller_gen.bzl", "controller_crds")
+load("//devinfra/go:crossplane_codegen.bzl", "provider_codegen")
 load("//devinfra/python:defs.bzl", "py_test")
 
 go_library(
@@ -29,8 +29,11 @@ go_path(
 
 provider_codegen(
     name = "generated",
+    angryjet = "@buildbuddy_crossplane_tools//cmd/angryjet",
+    controller_gen = "@buildbuddy_controller_tools//cmd/controller-gen",
     gopath = ":gopath",
     importpath = "github.com/agentydragon/ducktape/cluster/providers/buildbuddy/apis/v1alpha1",
+    provider_config = True,
 )
 
 controller_crds(

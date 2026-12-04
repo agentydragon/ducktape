@@ -48,6 +48,7 @@ py_library(
     visibility = ["//props:__subpackages__"],
     deps = [
         ":agent_credentials",
+        ":agent_run",
         ":executor",
         "//props/core:agent_types",
         "//props/core:ids",
@@ -93,6 +94,7 @@ py_library(
     visibility = ["//props:__subpackages__"],
     deps = [
         ":agent_registry",
+        ":agent_run",
         ":executor",
         "//props/core:agent_types",
         "//props/core:ids",
@@ -124,7 +126,7 @@ py_test(
     name = "test_grader_supervisor",
     srcs = ["test_grader_supervisor.py"],
     deps = [
-        ":agent_registry",
+        ":agent_run",
         ":executor",
         ":grader_supervisor",
         "//:conftest",
@@ -141,6 +143,7 @@ py_test(
     requires_docker = True,
     deps = [
         ":agent_registry",
+        ":agent_run",
         ":executor",
         "//:conftest",
         "//props:conftest",
@@ -155,5 +158,17 @@ py_test(
         "//props/testing/fixtures:scopes",
         "//testing:postgres_fixtures",
         "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "agent_run",
+    srcs = ["agent_run.py"],
+    visibility = ["//props:__subpackages__"],
+    deps = [
+        ":executor",
+        "//props/core:agent_types",
+        "//props/core:ids",
+        "//props/db:models",
     ],
 )

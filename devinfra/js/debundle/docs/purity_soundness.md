@@ -26,7 +26,7 @@ inherit the global `Array.isArray` rule.
 ## Admission rule: builtin summary rows
 
 Purity classifies an intrinsic call or read through the builtin summary table,
-<../facts/abstract_domain/builtins.rs> (`ROWS` for calls, constructions and
+<../analysis_domain/builtins.rs> (`ROWS` for calls, constructions and
 tags; `DATA_PROPERTIES` for static reads), projected by
 <../purity/native_rows.rs>. A row that admits more than the operation does —
 a missed coercion, iteration, trap, accessor read, mutation or throw — drops S
@@ -63,7 +63,7 @@ namespace facade's fresh result), an object check (a fresh object literal), or
 iteration (a fresh array literal, element by element). An operand that fails
 a conversion keeps a `coercing_operator` reason; any other mismatch leaves the
 call `unknown_call` / `unknown_new`. Every row needs a positive and a negative
-case in `purity/classifier_tests.rs`. The synchronous interpreter reads the
+case in `analyze/classifier_tests.rs`. The synchronous interpreter reads the
 same rows with its census premise (`requires`); a row outside the census
 (empty `requires`) is purity-only.
 
@@ -96,7 +96,7 @@ Synchronous callback analysis excludes an exact `new Map()`, `new Set()`,
 unshadowed global identifier and there are no arguments. Under A11 intrinsic
 integrity, each constructor allocates its empty internal collection and
 returns before looking up an adder or invoking iterator/user code; the
-constructors' rows in `facts/abstract_domain/builtins.rs` cite the algorithms.
+constructors' rows in `analysis_domain/builtins.rs` cite the algorithms.
 The shared intrinsic-write census disables this
 shortcut after a visible write to the corresponding global constructor or
 global-object property, including writes through aliases and unknown computed
@@ -251,7 +251,7 @@ No member precision, purity or exception-free execution is asserted.
 ## Guarded native call summaries
 
 The synchronous interpreter uses one builtin summary table,
-`facts/abstract_domain/builtins.rs`, for both returned values and callback
+`analysis_domain/builtins.rs`, for both returned values and callback
 timing. Each row names one intrinsic operation and its ECMA-262 section
 (`cite`), the argument counts it admits, the coercion and internal-method steps
 it performs on each operand (`coerces`), the operands it invokes, the fresh
@@ -625,7 +625,7 @@ provider-write/dynamic-scope controls.
 
 Chunk-top `const` bindings whose primitive type is Symbol are safe computed
 property keys: `ToPropertyKey` returns a Symbol unchanged. The type comes from
-the `%Symbol%` row of `facts/abstract_domain/builtins.rs` for an unshadowed
+the `%Symbol%` row of `analysis_domain/builtins.rs` for an unshadowed
 callee with at most one spread-free argument proven primitive, or from an
 immutable alias of such a binding. The declaration's evaluation effects remain
 classified separately. Recognized direct writes to `Symbol` and static
@@ -720,7 +720,7 @@ visible intrinsic changes, own-method mutation, argument getters, escapes,
 retained callbacks and reads after mutation.
 
 The synchronous-effects executor models direct static calls of the
-`ITERATION_ROWS` methods in `facts/abstract_domain/builtins.rs` (`forEach`,
+`ITERATION_ROWS` methods in `analysis_domain/builtins.rs` (`forEach`,
 `map`, `filter`, `flatMap`, `some`, `every`, `find`, `findIndex`, `reduce`)
 with one callback, no spread and no `thisArg`; `reduce` may add an initial
 value. This is an effect model, not a purity admission: each known synchronous
@@ -891,9 +891,9 @@ syntax, which alone never exempts an unsettled object.
 
 The incomplete statement's global reach preserves its own ordering constraints;
 it does not prove a later property's value or descriptor. The synthetic CLI
-controls in `e2e/synchronous_precision_report_test.rs` cover reads after skipped
+controls in `e2e/synchronous_precision_report/` cover reads after skipped
 mutations and an unrelated object that remains settled.
-`facts/at_init_fallback_tests.rs` pins the skipped-code routes against plain-array
+`analyze/at_init_fallback_tests.rs` pins the skipped-code routes against plain-array
 element settlement.
 
 ## Plain-array at-init fallback
@@ -1062,85 +1062,22 @@ local heap cells (SPEC § Initializer binding effects). Ordering them around eve
 opaque invocation, not only around such initializers, rejected every
 stateless-provider case of `foreign_state_node_differential_sweep_test`.
 
-`initializer_external_effects: isolated` independently promises that the selected
-simple initializer observes no mutable pre-existing heap, global-property or
-host/environment state, writes only its own fresh allocations, and performs no
-global-property write or observable host operation. A heap-only promise would
-not cover a return value depending on host state. Stable native/inherited
-metadata and opaque mutation paths require
-the author's lifetime audit over every admitted initialization schedule.
-Source-observed external heap reads reject the promise. Admission conservatively
-rejects other observed content accesses too: source allocation-site identity is
-not a proof of fresh runtime ownership across calls. The heap-order graph may
-discharge unknown heap barriers and assumed accesses for this initializer,
-retaining fresh allocation events, non-summarizable impure ordering and all
-other owners' order.
-It does not infer any absent external effects or provide lexical effects,
-completion, result shape or an operation receipt. Neither initializer purity nor
-lexical source-only effects implies external isolation.
-See SPEC § Initializer external effects.
+`initializer_external_effects` (`isolated`, `private_metadata`) is an author
+promise about one selected simple initializer's external heap, global-property
+and host state; admitted shapes, admission rejections, what the heap-order graph
+may discharge and the separate domains: [SPEC § Initializer external effects](../SPEC.md#initializer-external-effects).
 
-`initializer_external_effects: private_metadata` allows an audited provider to
-write private identity-keyed metadata for fresh result-owned objects. It also
-requires stable provider/configuration/environment observations and only
-observationally idempotent private capability memoization over every admitted
-initialization schedule. No key/entry publication except through the result,
-enumeration, interception or application reentry is permitted. These are author
-obligations, not a WeakMap recognizer or an inference of purity. The graph can
-refine the unknown external frontier while retaining source-known heap cells,
-allocation events and all other effect domains. Known global-property accesses
-and external observations remain admission guards. `isolated` keeps its stricter
-meaning. See SPEC § Initializer external effects for the complete contract.
-
-`initializer_call_effect_inputs` is a separate exact AUTHOR premise for one
-direct imported-call initializer with one fresh anonymous ordinary function
-argument. Its required `resolved_member: { module, name }` reference identifies
-an existing logical-module owner in the importer chunk. The joint selector
-solve supplies the actual declaration, which remains subject to the exact
-initializer-shape checks below. It covers the invoked provider operation's
-global-property,
-general-heap and host-effect domains under an audited stable protocol and
-provider-slot lifetime: only fresh per-call allocations may be written, and
-no mutable application/global/host state may be read. It does not infer that
-promise from `pure_exports`, callback factory evidence, or heap locality.
-The original provider and importer parser bytes are digest-bound; a bundled
-partial replacement additionally requires the exact vendor mapping and a
-separately captured effective bundle digest. Static provider initialization
-must precede the importer without reentry. Source-known writes to identified
-module/global bindings in the already prepared original provider callable
-and uniquely resolved direct local helpers contradict the assertion;
-unresolved helper/alias behavior and the effective replacement remain the
-author's exact-byte audit obligations. This negative check is not an inferred
-absence of effects. Callee/argument evaluation,
-lexical effects, abrupt paths, callback timing and retention, result shape,
-and later use remain independent. The normal root can consume the operation
-domains only after separate `initializer_purity: pure` and settled ordered
-execution evidence. See SPEC § Exact initializer call effect inputs.
-At the selected ordered root, existing callback-factory evidence may transfer
-an opaque fresh carrier from the actual single function argument. It is a
-separate result and callback-retention premise, not a consequence of the
-operation-domain assertion or `pure_exports`. The selected initializer also
-needs its own `initializer_purity: pure` assertion to exclude provider throws;
-known operand throws, mixed/unknown callees and later callback use remain
-conservative. A source-known original provider write still contradicts the
-operation input before any carrier transfer can be consumed.
+`initializer_call_effect_inputs` is a separate exact author premise for one
+direct imported-call initializer; its shape, digests, contradiction check,
+carrier transfer and the independent premises the normal root still needs:
+[SPEC § Exact initializer call effect inputs](../SPEC.md#exact-initializer-call-effect-inputs).
 For this exact selected root, creating the fresh function argument has no
 effect from syntax in its deferred body. An opaque callback body therefore
 does not make the creation step opaque. The existing activation and captured
 cell checks still apply, and invocation or escape of the retained callback
 continues through the ordinary conservative transfer.
 
-This does not assert purity or freedom from throws, and it does not complete
-coverage of shared-heap effects, foreign registry or configuration access,
-global-object or host effects, result shape, or callbacks retained for later
-use. Those effects remain subject to ordinary analysis. Omission makes no
-assertion. Logical-module `annotations:` and `chunk_renames.annotations:` use
-the same typed field.
-
-When the annotated binding is selected in an analyzed defining chunk and
-exported, the same author-trusted `pure_new` contract applies to each
-importer's local binding. The export mapping is resolved after structural
-selectors; source-matched classes need no minified export-name assertion.
+Export propagation of `pure_new` to importers: [design.md § A9](design.md#conditions-on-the-input-chunk-assumptions-a1a11).
 
 `pure_members: [<prop>, …]` is a third trust contract on the same member,
 extending "calls of the bound Ident are pure" to "calls of
@@ -1293,27 +1230,12 @@ import cycle. This inference only defers the supplied callback on a successful
 factory return. It does not claim purity, suppress eager import evaluation,
 remove possible throws, or relax the author assertions below.
 
-`chunk_export_purity.<defining chunk>.callback_factory_exports` and
-`callback_factory_members` are not purity annotations. They assert that a call
-to the named export or static namespace member, with one inline function or
-arrow callback or a retained audited-factory result, neither invokes that
-callback or other
-caller-, host-, or export-provided callbacks synchronously nor publishes the
-argument outside the returned fresh ordinary callable/plain-object graph. It
-must not synchronously access importer-owned state through other routes, including
-imported lexical cells or caller-owned objects. Provider-private effects are
-allowed. The analyzer enforces the call-site shape and conservatively handles other shapes;
-the author remains responsible for every provider and type branch, helper,
-ordinary property access on both input and result, and prototype integrity.
-The retained input and returned graph must be fresh ordinary callable/plain-object
-graphs with no proxies or accessors at the call. The returned graph may expose
-or invoke the captured callback later.
-Opaque retained callback sets do not prove this input precondition. Only a result
-of the existing source-proved or audited factory contract has composition
-provenance, and unknown exposure or possible mutation revokes it. Member reads
-and invocation do not transfer provenance to their results. This provenance
-changes callback admission only; it cannot establish purity or the absence of
-other effects from a complete synchronous execution outcome.
+`callback_factory_exports` and `callback_factory_members` are callback-flow
+assertions, not purity annotations; their admitted shapes, author audit and
+composition-provenance rules are in
+[SPEC § Audited callback factories](../SPEC.md#audited-callback-factories).
+Provenance changes callback admission only; it cannot establish purity or the
+absence of other effects from a complete synchronous execution outcome.
 
 A declared bare imported callback factory can refine its exact direct call
 result before source-flow solving only with an independently checked immutable
@@ -1364,18 +1286,12 @@ activate on later reads, and opaque use of the result promotes its retained
 graph. The provider call itself remains ordinarily effectful and throwing.
 
 The separate `retained_callback_factory_exports` and
-`retained_callback_factory_members` contracts additionally admit stable named
-local callbacks and explicitly listed callback positions at exact arities.
-They do not widen either fresh-only assertion. The stronger audit belongs to
-each provider **and each call site**: existing callable identity, aliases and
-property/prototype capabilities cannot expose additional callbacks, proxies or
-accessors outside the tracked callable/capture graphs. The provider must not
-mutate, invoke or publish those inputs synchronously, access importer state,
-or introduce provider callbacks or cross-instance aliases in its fresh result.
+`retained_callback_factory_members` contracts admit stable named local callbacks
+at listed positions and exact arities without widening either fresh-only
+assertion; their per-provider and per-call-site audit is in
+[SPEC § Retaining existing or multiple callbacks](../SPEC.md#retaining-existing-or-multiple-callbacks).
 The analyzer aggregates all admitted callback graphs and retains ordinary
-mutation/publication/invocation checks. Recognized uncertain, rebound, exposed
-or mutated values fall back conservatively. Exact shape checks and the full
-author obligation are in <../SPEC.md> § Retaining existing or multiple callbacks.
+mutation/publication/invocation checks.
 
 Whole-program source-flow multiplicity remains a refusal for raw callback
 identities. At a retained callback call site, a nonempty set made entirely of
@@ -1400,7 +1316,7 @@ summary. Neither annotation asserts call purity.
 ## `ChunkBinding::PlainData`
 
 `PlainData` is a projection of the heap state in
-<../facts/abstract_domain/heap.rs>: a chunk-top binding whose every
+<../purity/heap.rs>: a chunk-top binding whose every
 initializer is a plain-data shape, which is never rebound to anything else,
 and whose every denoted allocation is `escape = Private` and `taint = Clean`.
 The state is solved once per chunk, before purity, from value flow and one
@@ -1539,7 +1455,7 @@ exist), and the mutation in `freeze`'s case targets a value that is not
 aliased through any user-observable channel before the call. On an arbitrary
 receiver the calls stay unknown; reading the functions themselves stays pure
 (§ Function-valued data properties). New rows of this kind need paired tests
-in `purity/classifier_tests.rs`: a positive
+in `analyze/classifier_tests.rs`: a positive
 `object_<prop>_on_plain_<shape>_classifies_pure` (`Object.<prop>({lit})` is
 Pure) and a negative `object_<prop>_on_<non-plain>_stays_unknown`
 (`Object.<prop>(somefn())` and the opaque-binding form are Unknown).
@@ -1576,18 +1492,10 @@ Out of scope (not admitted; flagged for follow-up review):
 ## Host membership nonreentry is separate from purity
 
 `non_reentrant_global_membership` is an explicit root/key host-integrity audit,
-not a builtin row. It narrows callback reentry only for literal-key `in`
-probes on a direct unshadowed `globalThis` or `window`. Key coercion, aliases,
-shadowed roots, effectful receivers and unlisted keys retain fallback. The
-index also rejects recognized root/prototype mutations and global exposure.
-Unknown computed writes on other descendant objects do not themselves identify
-a root mutation. Explicit prototype keys, known identity/prototype paths and
-visible stored back-aliases still reject. Disjointness of other descendants is
-part of the complete author alias-integrity premise, not inferred host trust.
-Source checks cannot establish the complete host or cross-chunk prototype
-surface: its integrity at each probe remains a strong author premise. The
-operator's existing impurity, operand reads/effects and possible throws remain;
-see the complete contract in [SPEC](../SPEC.md#audited-builtin-global-membership-probes).
+not a builtin row: it narrows callback reentry only for listed literal-key `in`
+probes, and source checks cannot establish the host or cross-chunk prototype
+surface it assumes. The operator's impurity, operand reads/effects and possible
+throws remain. Contract: [SPEC § Audited builtin-global membership probes](../SPEC.md#audited-builtin-global-membership-probes).
 
 ## Audited local constructor-factory prototype premises
 

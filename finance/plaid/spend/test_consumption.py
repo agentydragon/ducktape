@@ -8,17 +8,10 @@ import pytest
 
 from finance.plaid.spend.allowance import (
     AccountingPolicy,
-    AllOf,
     AllowancePolicy,
-    AmountExact,
     AnalysisCategory,
     CreditTreatment,
-    DateRange,
     Disposition,
-    Kind,
-    NamePrefix,
-    ReversalPair,
-    Rule,
     Transaction,
     accounting_disposition,
     prepare_accounting,
@@ -26,6 +19,7 @@ from finance.plaid.spend.allowance import (
 )
 from finance.plaid.spend.consumption import ConsumptionMode, prepare_consumption
 from finance.plaid.spend.reconciliation import ReportStatus
+from finance.plaid.spend.rules import AllOf, AmountExact, DateRange, Kind, NamePrefix, ReversalPair, Rule
 from finance.plaid.spend.testing.transaction import make_transaction
 
 _TODAY = date(2026, 4, 1)

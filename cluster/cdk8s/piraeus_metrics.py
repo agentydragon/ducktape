@@ -100,7 +100,7 @@ def add_thin_pool_monitoring(
                     containers=[
                         k8s.Container(
                             name="lvm-collector",
-                            image="quay.io/piraeusdatastore/piraeus-server:v1.35.2",
+                            image="quay.io/piraeusdatastore/piraeus-server:v1.35.3",
                             image_pull_policy="IfNotPresent",
                             command=["/bin/sh", "/collector/collect.sh"],
                             env=[
@@ -131,7 +131,7 @@ def add_thin_pool_monitoring(
                         ),
                         k8s.Container(
                             name="node-exporter",
-                            image="quay.io/prometheus/node-exporter:v1.12.1",
+                            image="quay.io/prometheus/node-exporter:v1.13.1",
                             image_pull_policy="IfNotPresent",
                             args=[
                                 "--collector.disable-defaults",

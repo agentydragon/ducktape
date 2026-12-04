@@ -67,6 +67,29 @@ class QuotaCache:
             )
             for p, out in zip(providers, outputs, strict=True)
         ]
+        # Inventory refresh can fail before the daemon can reconstruct the individual
+        # account providers. Keep each prior account visible in that case instead of
+        # replacing the whole provider group with one empty error row.
+        current_keys = {(p.name, p.account_id) for p in providers}
+        failed_by_name = {
+            p.name: out
+            for p, out in zip(providers, outputs, strict=True)
+            if isinstance(out.result, FetchError) and p.account_id is None
+        }
+        for key, previous in prior.items():
+            if key in current_keys or previous.provider not in failed_by_name:
+                continue
+            results.append(
+                _assemble(
+                    previous.provider,
+                    failed_by_name[previous.provider],
+                    previous,
+                    account_id=previous.account_id,
+                    account_label=previous.account_label,
+                    plan_type=previous.plan_type,
+                    account_tier=previous.account_tier,
+                )
+            )
         fresh = AllQuotas(providers=results, fetched_at=datetime.now(UTC))
         self.write(fresh)
         return fresh
@@ -84,10 +107,12 @@ class QuotaCache:
             return refresh_view(cached)
         try:
             fresh = await fetcher()
-        except (httpx.HTTPError, OSError, ValueError) as exc:
+        except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:
             if cached is None:
                 raise
-            return refresh_view(cached, connection_error=str(exc))
+            message = str(exc)
+            error = f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+            return refresh_view(cached, connection_error=error)
         self.write(fresh)
         return refresh_view(fresh)
 

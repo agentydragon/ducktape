@@ -14,29 +14,21 @@ _NO_PROJECT = UpstreamRegistryConfig(url="http://reg:5000", username=None, passw
 class TestPullAuthority:
     """Tests for RegistryProxyConfig.pull_authority()."""
 
-    def test_pull_host_overrides(self) -> None:
-        # pull_host without pull_port drops the proxy port entirely — the pull
-        # endpoint is a different authority, not the proxy host renamed.
-        config = RegistryProxyConfig(host="props-registry-proxy", port=8000, pull_host="props-registry.example.test")
-        assert config.pull_authority() == "props-registry.example.test"
-
-    def test_pull_host_with_pull_port(self) -> None:
+    @pytest.mark.parametrize(
+        ("pull_port", "expected"),
+        [
+            # No pull_port drops the proxy port entirely: the pull endpoint is a different authority.
+            (None, "props-registry.example.test"),
+            (5000, "props-registry.example.test:5000"),
+            (443, "props-registry.example.test"),
+            (80, "props-registry.example.test"),
+        ],
+    )
+    def test_pull_authority(self, pull_port: int | None, expected: str) -> None:
         config = RegistryProxyConfig(
-            host="props-registry-proxy", port=8000, pull_host="props-registry.example.test", pull_port=5000
+            host="props-registry-proxy", port=8000, pull_host="props-registry.example.test", pull_port=pull_port
         )
-        assert config.pull_authority() == "props-registry.example.test:5000"
-
-    def test_standard_ports_omitted(self) -> None:
-        config = RegistryProxyConfig(
-            host="props-registry-proxy", port=8000, pull_host="props-registry.example.test", pull_port=443
-        )
-        assert config.pull_authority() == "props-registry.example.test"
-
-    def test_port_80_omitted(self) -> None:
-        config = RegistryProxyConfig(
-            host="props-registry-proxy", port=8000, pull_host="props-registry.example.test", pull_port=80
-        )
-        assert config.pull_authority() == "props-registry.example.test"
+        assert config.pull_authority() == expected
 
 
 class TestBuildOciReference:
@@ -79,52 +71,41 @@ class TestIsDigest:
 class TestRewritePath:
     """Tests for UpstreamRegistryConfig.rewrite_path() (client -> upstream)."""
 
-    def test_prepends_project(self) -> None:
-        assert _UPSTREAM.rewrite_path("/v2/critic/blobs/uploads/") == "/v2/props/critic/blobs/uploads/"
-
-    def test_v2_root_unchanged(self) -> None:
-        assert _UPSTREAM.rewrite_path("/v2/") == "/v2/"
-
-    def test_idempotent_no_double_prefix(self) -> None:
-        # A path already under the project must not be prefixed again.
-        assert _UPSTREAM.rewrite_path("/v2/props/critic/manifests/x") == "/v2/props/critic/manifests/x"
-
-    def test_project_exact_unchanged(self) -> None:
-        assert _UPSTREAM.rewrite_path("/v2/props") == "/v2/props"
-
-    def test_no_project_passthrough(self) -> None:
-        assert _NO_PROJECT.rewrite_path("/v2/critic/blobs/uploads/") == "/v2/critic/blobs/uploads/"
+    @pytest.mark.parametrize(
+        ("config", "path", "expected"),
+        [
+            (_UPSTREAM, "/v2/critic/blobs/uploads/", "/v2/props/critic/blobs/uploads/"),
+            (_UPSTREAM, "/v2/", "/v2/"),
+            # A path already under the project must not be prefixed again.
+            (_UPSTREAM, "/v2/props/critic/manifests/x", "/v2/props/critic/manifests/x"),
+            (_UPSTREAM, "/v2/props", "/v2/props"),
+            (_NO_PROJECT, "/v2/critic/blobs/uploads/", "/v2/critic/blobs/uploads/"),
+        ],
+    )
+    def test_rewrite_path(self, config: UpstreamRegistryConfig, path: str, expected: str) -> None:
+        assert config.rewrite_path(path) == expected
 
 
 class TestRewriteLocation:
     """Tests for UpstreamRegistryConfig.rewrite_location() (upstream -> client)."""
 
-    def test_relative_strips_project(self) -> None:
-        assert _UPSTREAM.rewrite_location("/v2/props/critic/blobs/uploads/abc") == "/v2/critic/blobs/uploads/abc"
-
-    def test_preserves_query(self) -> None:
-        assert (
-            _UPSTREAM.rewrite_location("/v2/props/critic/blobs/uploads/abc?_state=xyz")
-            == "/v2/critic/blobs/uploads/abc?_state=xyz"
-        )
-
-    def test_absolute_upstream_host_stripped(self) -> None:
-        assert (
-            _UPSTREAM.rewrite_location("http://test-registry.invalid:3000/v2/props/critic/blobs/uploads/abc?_state=xyz")
-            == "/v2/critic/blobs/uploads/abc?_state=xyz"
-        )
-
-    def test_absolute_public_host_stripped(self) -> None:
-        assert (
-            _UPSTREAM.rewrite_location("https://props-registry.example.test/v2/props/critic/blobs/uploads/abc")
-            == "/v2/critic/blobs/uploads/abc"
-        )
-
-    def test_path_without_project_only_strips_host(self) -> None:
-        assert _UPSTREAM.rewrite_location("/v2/critic/manifests/sha256:abc") == "/v2/critic/manifests/sha256:abc"
-
-    def test_empty_unchanged(self) -> None:
-        assert _UPSTREAM.rewrite_location("") == ""
+    @pytest.mark.parametrize(
+        ("location", "expected"),
+        [
+            ("/v2/props/critic/blobs/uploads/abc", "/v2/critic/blobs/uploads/abc"),
+            ("/v2/props/critic/blobs/uploads/abc?_state=xyz", "/v2/critic/blobs/uploads/abc?_state=xyz"),
+            (
+                "http://test-registry.invalid:3000/v2/props/critic/blobs/uploads/abc?_state=xyz",
+                "/v2/critic/blobs/uploads/abc?_state=xyz",
+            ),
+            ("https://props-registry.example.test/v2/props/critic/blobs/uploads/abc", "/v2/critic/blobs/uploads/abc"),
+            # No project segment: only the host is stripped.
+            ("/v2/critic/manifests/sha256:abc", "/v2/critic/manifests/sha256:abc"),
+            ("", ""),
+        ],
+    )
+    def test_rewrite_location(self, location: str, expected: str) -> None:
+        assert _UPSTREAM.rewrite_location(location) == expected
 
     def test_roundtrip_back_to_upstream_path(self) -> None:
         # The core invariant: a client that follows the rewritten Location and

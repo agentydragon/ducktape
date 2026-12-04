@@ -6,6 +6,10 @@ from cdk8s import ApiObjectMetadata, App, Chart
 from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecInstall,
     HelmReleaseSpecInstallRemediation,
+    HelmReleaseSpecPostRenderers,
+    HelmReleaseSpecPostRenderersKustomize,
+    HelmReleaseSpecPostRenderersKustomizePatches,
+    HelmReleaseSpecPostRenderersKustomizePatchesTarget,
     HelmReleaseSpecUpgrade,
     HelmReleaseSpecUpgradeRemediation,
 )
@@ -33,7 +37,7 @@ DEMO_NAMESPACE = "gitlab-spike-demo"
 OUTPUT_DIR = f"{GENERATED_ROOT}/gitlab-spike/app"
 HOSTNAME = "gitlab-spike.allegedly.works"
 REGISTRY_HOSTNAME = "registry-gitlab-spike.allegedly.works"
-CHART_VERSION = "10.5.1"  # GitLab 19.5.1, published 2026-10-21 in charts.gitlab.io.
+CHART_VERSION = "10.6.3"  # GitLab 19.6.2.
 _SHELL_CPU_REQUEST = "23m"  # Current admitted request on both GitLab Shell replicas.
 
 GITLAB_DB = cluster.PostgresRef.generated(name="gitlab-db", namespace=NAMESPACE)
@@ -213,7 +217,8 @@ def _values() -> dict[str, object]:
                         "httpGet": {"path": "/-/liveness", "port": 8080},
                         "periodSeconds": 5,
                         "timeoutSeconds": 5,
-                        "failureThreshold": 60,
+                        # Cold Rails startup was still loading when the 5-minute probe killed it.
+                        "failureThreshold": 180,
                     }
                 },
             },
@@ -223,9 +228,10 @@ def _values() -> dict[str, object]:
                 "livenessProbe": {"initialDelaySeconds": 300},
                 "deployment": {
                     "annotations": _vpa_annotations(
-                        ContainerPolicy.memory_requests_only(
-                            "sidekiq", cpu_request="900m", memory_floor="3Gi", memory_limit="4Gi"
-                        )
+                        ContainerPolicy.cpu_and_memory_requests_only(
+                            "sidekiq", cpu_floor="25m", memory_floor="3Gi", memory_ceiling="4Gi"
+                        ),
+                        mode=Vpa.AUTO,
                     )
                 },
             },
@@ -262,6 +268,23 @@ def chart(app: App) -> Chart:
         timeout="30m",
         install=HelmReleaseSpecInstall(remediation=HelmReleaseSpecInstallRemediation(retries=-1)),
         upgrade=HelmReleaseSpecUpgrade(remediation=HelmReleaseSpecUpgradeRemediation(retries=3)),
+        # The chart does not expose Deployment progressDeadlineSeconds. Its default
+        # ten minutes expires before the bounded fifteen-minute startup probe.
+        post_renderers=[
+            HelmReleaseSpecPostRenderers(
+                kustomize=HelmReleaseSpecPostRenderersKustomize(
+                    patches=[
+                        HelmReleaseSpecPostRenderersKustomizePatches(
+                            target=HelmReleaseSpecPostRenderersKustomizePatchesTarget(
+                                kind="Deployment", name=f"{NAME}-webservice-default"
+                            ),
+                            patch="apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: "
+                            f"{NAME}-webservice-default\nspec:\n  progressDeadlineSeconds: 1800\n",
+                        )
+                    ]
+                )
+            )
+        ],
         values=_values(),
     )
     https_route(

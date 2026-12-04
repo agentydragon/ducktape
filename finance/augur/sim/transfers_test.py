@@ -173,16 +173,19 @@ def test_recurring_transfer_bounded_by_end_month() -> None:
     ]
 
 
-def test_one_thousand_rollouts_identical_when_inputs_are() -> None:
+def test_many_rollouts_identical_when_inputs_are() -> None:
     """Identical paths conserve cash independently at every month, including the opening mark."""
     case = Situation(
         horizon_months=24,
         balances=((AgentId("alice"), Decimal(1000)), (AgentId("employer"), Decimal(0))),
         payments=(monthly("alice_paycheck", AgentId("employer"), AgentId("alice"), Decimal(2000)),),
     )
-    results = _run(case, rollout_count=1000)
-    assert [result.rollout_id for result in results] == list(range(1000))
-    assert [_cash(result.summary.ending_book, AgentId("alice")) for result in results] == [4900000] * 1000
+    # ActionSession answers every path in one batch per month, so a few dozen paths exercise
+    # cross-rollout isolation as well as a thousand do.
+    rollout_count = 64
+    results = _run(case, rollout_count=rollout_count)
+    assert [result.rollout_id for result in results] == list(range(rollout_count))
+    assert [_cash(result.summary.ending_book, AgentId("alice")) for result in results] == [4900000] * rollout_count
     for result in results:
         assert result.trace is not None
         assert result.trace.events.transfers.height == 24

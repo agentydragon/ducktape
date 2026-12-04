@@ -1,4 +1,4 @@
-load("//devinfra/python:defs.bzl", "py_library")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(
     default_testonly = True,
@@ -19,6 +19,7 @@ py_library(
         ":identity",
         "//agentplane:crd_group",
         "//agentplane:sandbox_resource",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:identity_pb2",
         "//agentplane/testing:kubernetes",
         "//agentplane/testing:kubernetes_apiserver",
@@ -33,11 +34,35 @@ py_library(
     srcs = ["sandbox_namespace.py"],
     deps = [
         "//agentplane:crd_group",
-        "//agentplane:policy_sets",
         "//agentplane:sandbox_resource",
         "//agentplane:subjects",
         "//agentplane/testing:kubernetes",
         "//agentplane/testing:kubernetes_apiserver",
         "@pypi//kubernetes_asyncio",
+    ],
+)
+
+py_library(
+    name = "conftest",
+    testonly = True,
+    srcs = ["conftest.py"],
+    deps = [
+        "//agentplane/policy_controller/testing:fixtures",
+        "//testing:postgres_fixtures",
+    ],
+)
+
+py_test(
+    name = "test_kubernetes",
+    size = "medium",
+    srcs = ["test_kubernetes.py"],
+    requires_docker = True,
+    deps = [
+        ":conftest",
+        ":kubernetes",
+        "//:conftest",
+        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/testing:kubernetes_apiserver",
+        "@pypi//pytest",
     ],
 )

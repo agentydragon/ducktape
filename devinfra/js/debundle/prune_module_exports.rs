@@ -78,12 +78,7 @@ fn collect_import_locals(module: &Module) -> BTreeSet<String> {
             continue;
         };
         for spec in &import.specifiers {
-            let local = match spec {
-                ImportSpecifier::Named(n) => &n.local,
-                ImportSpecifier::Default(d) => &d.local,
-                ImportSpecifier::Namespace(ns) => &ns.local,
-            };
-            locals.insert(local.sym.to_string());
+            locals.insert(spec.local().sym.to_string());
         }
     }
     locals
@@ -205,9 +200,9 @@ mod tests {
     fn pruned_modules(files: &[(&str, &str, FileRole)]) -> Vec<(String, Module)> {
         let mut modules: Vec<_> = files
             .iter()
-            .map(|(path, source, _)| {
+            .map(|&(path, source, _)| {
                 (
-                    (*path).to_string(),
+                    path.to_string(),
                     parse_js_module(path, source).unwrap().module,
                 )
             })

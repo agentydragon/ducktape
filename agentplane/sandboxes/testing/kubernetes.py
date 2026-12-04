@@ -15,7 +15,8 @@ from kubernetes_asyncio import client as k8s_client
 
 from agentplane import sandbox_resource
 from agentplane.crd_group import GROUP, VERSION
-from agentplane.proto.identity_pb2 import EnvironmentTarget, SandboxDestination, ServiceAccount
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
+from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination, ServiceAccount
 from agentplane.sandboxes.testing.identity import SandboxIdentity
 from agentplane.testing.kubernetes import CustomObjectsClient
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -47,6 +48,10 @@ class SandboxCluster:
     @property
     def identity(self) -> SandboxIdentity:
         return SandboxIdentity(namespace=self.namespace, name=self.name, uid=self.uid)
+
+    @property
+    def execution_identity(self) -> Identity:
+        return Identity(name=self.execution_identity_name, uid=self.execution_identity_uid)
 
     @property
     def destination(self) -> SandboxDestination:
@@ -144,26 +149,23 @@ class SandboxCluster:
 
 
 @asynccontextmanager
-async def sandbox_cluster(server: KubernetesApiServer, *, name: str = SANDBOX) -> AsyncIterator[SandboxCluster]:
-    """A namespace of its own on `server` with one Ready, running Sandbox `name` and its runner Pod at 127.0.0.1."""
+async def sandbox_cluster(
+    server: KubernetesApiServer, policy_controllers: PolicyControllers, *, name: str = SANDBOX
+) -> AsyncIterator[SandboxCluster]:
+    """A namespace of its own on `server` with one Ready, running Sandbox `name` and its runner Pod at 127.0.0.1.
+
+    The Sandbox's execution Identity is created through the namespace's Policy Controller, which `policy_controllers`
+    starts, so its UID is the one PolicyService assigned.
+    """
     namespace = f"sandboxes-{uuid4().hex[:8]}-test"
     core = k8s_client.CoreV1Api(server.api)
     custom = cast(CustomObjectsClient, k8s_client.CustomObjectsApi(server.api))
     await core.create_namespace(k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=namespace)))
-    identity = await custom.create_namespaced_custom_object(
-        GROUP,
-        VERSION,
-        namespace,
-        "identities",
-        {
-            "apiVersion": f"{GROUP}/{VERSION}",
-            "kind": "Identity",
-            "metadata": {"name": f"{name}-identity"},
-            "spec": {"description": "Sandbox fixture execution Identity"},
-        },
+    identity = await (await policy_controllers.serving(namespace)).create_identity(
+        f"{name}-identity", "Sandbox fixture execution Identity"
     )
-    identity_name = identity["metadata"]["name"]
-    identity_uid = identity["metadata"]["uid"]
+    identity_name = identity.identity.name
+    identity_uid = identity.identity.uid
     created = await custom.create_namespaced_custom_object(
         GROUP,
         VERSION,

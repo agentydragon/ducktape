@@ -7,7 +7,7 @@ load("//agentplane/app/frontend:visual_tests.bzl", "agentplane_visual_bundle", "
 # Group, renderer module, exported map, owning Bazel target, browser shards.
 _GROUPS = [
     ("environments", "session_delegation", "environmentsPresentationGroup", "session_delegation", 1),
-    ("github", "github/index", "githubPresentationGroup", "github", 3),
+    ("github", "github/index", "githubPresentationGroup", "github", 4),
     ("gmail", "gmail", "gmailPresentationGroup", "gmail", 1),
     ("google_calendar", "google_calendar", "googleCalendarPresentationGroup", "google_calendar", 1),
     ("grocy_sf", "grocy", "grocyPresentationGroup", "grocy", 3),
@@ -43,7 +43,7 @@ def visual_group_bundles():
     for directory in VISUAL_ACTION_GROUPS + ["operation"]:
         copy_file(
             name = directory + "_index",
-            src = "//agentplane/app/frontend:visual_index_html",
+            src = "//agentplane/app/frontend/testing:visual_index_html",
             out = directory + "/index.html",
         )
 

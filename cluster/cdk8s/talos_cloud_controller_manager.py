@@ -39,7 +39,7 @@ def _helmrelease_chart(app: App) -> Chart:
         chart=NAME,
         # Pinned: the inline tofu render reads this version too, so Flux + bootstrap
         # stay reproducible and a chart bump can't silently move defaults.
-        version="0.5.7",
+        version="0.5.8",
         interval="15m",
         install=RETRY_FAILED_INSTALL,
         values={

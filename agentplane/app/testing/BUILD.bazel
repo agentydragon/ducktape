@@ -4,7 +4,10 @@ load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(
     default_testonly = True,
-    default_visibility = ["//agentplane/app:__pkg__"],
+    default_visibility = [
+        "//agentplane/app:__pkg__",
+        "//agentplane/app/browser:__pkg__",
+    ],
 )
 
 py_library(
@@ -59,12 +62,14 @@ py_library(
         ":notifications",
         "//agentplane/app:oidc",
         "//agentplane/app:settings",
-        "//agentplane/environments/testing:process",
+        "//agentplane/environments/testing:environment_service_process",
         "//agentplane/grpc:serving",
         "//agentplane/history_service:client",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/net/peertls:config",
         "//agentplane/notification_service/api/notifications:notifications_pb2_grpc",
+        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/testing:go_process",
         "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
         "//testing:asgi",
@@ -77,7 +82,6 @@ py_library(
         "@pypi//protobuf",
         "@pypi//pyyaml",
         "@pypi//starlette",
-        "@pypi//tenacity",
         "@pypi//uvicorn",
         "@rules_python//python/runfiles",
     ],
@@ -139,6 +143,7 @@ py_library(
     data = ["thread_view_marks.js"],
     visibility = [
         "//agentplane/app:__pkg__",
+        "//agentplane/app/browser:__pkg__",
         "//agentplane/app/frontend/testing:__pkg__",
     ],
     deps = [
@@ -166,6 +171,7 @@ py_library(
         "//agentplane/history_service/testing:history",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
+        "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",
@@ -220,6 +226,7 @@ py_library(
     deps = [
         ":models",
         "//agentplane/app:app_service_pb2",
+        "//agentplane/environments/testing:environment_inventory",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/history_service/api/history:history_service_pb2",
@@ -299,12 +306,14 @@ py_library(
     srcs = ["gateway_fixtures.py"],
     visibility = [
         "//agentplane/app:__pkg__",
+        "//agentplane/app/browser:__pkg__",
         "//agentplane/session_dispatcher:__pkg__",
     ],
     deps = [
         "//agentplane:subjects",
         "//agentplane/grpc:calls",
         "//agentplane/history_service/testing:go_service",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
@@ -377,11 +386,47 @@ py_library(
     deps = [
         ":replication_source",
         "//agentplane/history_service/testing:electric_service",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/testing:kubernetes_apiserver",
         "//devinfra/testing:output_writer",
         "//testing/frontend_visual:capture",
         "@pypi//playwright",
         "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "integration_fixtures",
+    srcs = ["integration_fixtures.py"],
+    data = ["//agentplane/app/cmd:agentplane-app"],  # keep: subprocess fixture migration
+    deps = [
+        ":gateway_fixtures",
+        ":history",
+        ":replication_process",
+        ":thread_test_support",
+        "//agentplane:subjects",
+        "//agentplane/history_service/testing:fixtures",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/history_service/testing:history",
+        "//agentplane/policy_controller/testing:fixtures",
+        "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/sandboxes/testing:sandbox_namespace",
+        "//agentplane/session_dispatcher/testing:gateway_process",
+        "//agentplane/testing:electric_role",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//testing:postgres",
+        "//testing:postgres_fixtures",
+        "//testing:sqlalchemy_engines",
+        "//util:db_url",
+        "//util:net",
+        "@pypi//asyncpg",
+        "@pypi//httpx",
+        "@pypi//protobuf",
+        "@pypi//psycopg",
+        "@pypi//pytest",
+        "@pypi//sqlalchemy",
+        "@rules_python//python/runfiles",
     ],
 )

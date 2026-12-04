@@ -1,7 +1,9 @@
 import { useState } from "react";
 
 import gameRules from "../game_rules.json";
-import { COLORS, SectionTitle, WagerInput, WagerPresets, WinBurst } from "./shared.jsx";
+import { COLORS } from "./shared/theme.js";
+import { SectionTitle, WagerInput, WagerPresets } from "./shared/ui.jsx";
+import { WinBurst } from "./shared/win_burst.jsx";
 
 const RED = new Set(gameRules.red);
 const POCKET_ANGLE = 360 / gameRules.wheel.length;

@@ -15,7 +15,8 @@ from props.core.oci_utils import RegistryProxyConfig
 from props.db.config import DatabaseConfig
 from props.db.database import Database
 from props.db.models import AgentRun, AgentRunStatus
-from props.orchestration.agent_registry import AgentRegistry, AgentRunHandle, ResolvedImage, _slug_to_container_segment
+from props.orchestration.agent_registry import AgentRegistry, _slug_to_container_segment
+from props.orchestration.agent_run import AgentRunHandle, ResolvedImage
 from props.orchestration.executor import ContainerExecutor, ContainerHandle, ContainerResult, Exited, PodInfo, TimedOut
 from props.testing.fixtures.runs import FAKE_CRITIC_DIGEST, ensure_fake_agent_definitions, make_fake_critic_run
 

@@ -35,8 +35,8 @@ def _bound_sets(resources: list[dict[str, Any]], identity: str) -> set[str]:
         for binding in resources
         if binding["kind"] == "PolicyBinding"
         and binding["metadata"]["namespace"] == staging.ENV.namespace
-        and binding["spec"]["subject"].get("identity", {}).get("name") == identity
-        for name in binding["spec"]["policySets"]
+        and binding["spec"]["forProvider"]["subject"].get("identity", {}).get("name") == identity
+        for name in binding["spec"]["forProvider"]["policySets"]
     }
 
 
@@ -56,14 +56,14 @@ def test_haku_ui_standing_access_stays_within_claude_ais_except_ankiweb(resource
         if policy["kind"] == "PolicySet"
         and policy["metadata"]["namespace"] == staging.ENV.namespace
         and policy["metadata"]["name"] in claude
-        for rule in policy["spec"]["rules"]
+        for rule in policy["spec"]["forProvider"]["rules"]
         if rule["type"] == "egress" and not rule.get("paths")
         for host in rule["hosts"]
         for method in rule.get("methods", read_methods)
     }
     notebook = find_resource(resources, "PolicySet", HAKU_NOTEBOOK_FETCH_POLICY, namespace=staging.ENV.namespace)
-    assert notebook["spec"]["rules"]
-    for rule in notebook["spec"]["rules"]:
+    assert notebook["spec"]["forProvider"]["rules"]
+    for rule in notebook["spec"]["forProvider"]["rules"]:
         assert rule["type"] == "egress"
         assert rule["hosts"]
         assert rule["methods"]
@@ -75,7 +75,7 @@ def test_haku_ui_standing_access_stays_within_claude_ais_except_ankiweb(resource
 
 def test_ankiweb_policy_presents_no_credential_and_reaches_only_ankiweb(resources: list[dict[str, Any]]) -> None:
     policy = find_resource(resources, "PolicySet", ANKIWEB_SYNC_POLICY, namespace=staging.ENV.namespace)
-    (rule,) = policy["spec"]["rules"]
+    (rule,) = policy["spec"]["forProvider"]["rules"]
 
     assert rule["type"] == "egress"
     assert rule["hosts"] == ["*.ankiweb.net"]
@@ -131,21 +131,18 @@ def test_the_issuer_serves_every_standing_records_namespace(resources: list[dict
 
 
 def test_the_proxy_resolves_every_standing_records_svid(resources: list[dict[str, Any]]) -> None:
-    """The proxy reads the record, and its Identity in the policy namespace, live on each request; a
-    missing grant fails closed."""
+    """The proxy reads the record live on each request, and resolves its Identity in the policy
+    namespace through PolicyService; a missing grant or Identity fails closed."""
     settings = config_map_yaml(resources, "egress-go-settings", "settings.yaml")
     allowed = set(settings["allowed_service_account_namespaces"])
     policy_namespace = settings["rules_namespace"]
     identities = {(d["metadata"]["namespace"], d["metadata"]["name"]) for d in resources if d["kind"] == "Identity"}
     assert NAMESPACE in allowed
+    assert settings["policy_service"]["target"]
     permissions = Rbac(resources).identity("ServiceAccount", "egress", staging.ENV.namespace)
     for record in _standing_records(resources):
         identity = record["spec"]["subject"]["identity"]["name"]
         assert (policy_namespace, identity) in identities
         assert not uncovered(
-            [
-                Permission(NAMESPACE, GROUP, "workloadcredentials", "get", record["metadata"]["name"]),
-                Permission(policy_namespace, GROUP, "identities", "get", identity),
-            ],
-            permissions,
+            [Permission(NAMESPACE, GROUP, "workloadcredentials", "get", record["metadata"]["name"])], permissions
         )

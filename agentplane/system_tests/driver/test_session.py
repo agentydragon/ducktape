@@ -11,7 +11,7 @@ import pytest
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.client import HistoryServiceClient
-from agentplane.proto import command_pb2, event_pb2, session_pb2
+from agentplane.proto import command_pb2, event_pb2, identity_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver import session as session_module
@@ -19,6 +19,8 @@ from agentplane.system_tests.driver.history_fixtures import events_page
 from agentplane.system_tests.driver.session import Session
 
 # gazelle:include_dep @pypi//protobuf
+
+_IDENTITY = identity_pb2.Identity(name="sandbox-identity", uid="sandbox-identity-uid")
 
 
 def _clients() -> tuple[Any, Any]:
@@ -90,13 +92,15 @@ async def test_create_session_does_not_retry_an_uncertain_mutation(failure_kind:
     dispatcher.unary.side_effect = failure
 
     with pytest.raises(type(failure)):
-        await Session.create(dispatcher, history, spec=spec, session_id=session_id, setup_script="printf setup")
+        await Session.create(
+            dispatcher, history, spec=spec, identity=_IDENTITY, session_id=session_id, setup_script="printf setup"
+        )
 
     dispatcher.unary.assert_awaited_once()
     create_call, request = dispatcher.unary.call_args.args
     assert create_call is dispatcher.stub.CreateSession
     assert request == session_dispatcher_pb2.CreateSessionRequest(
-        session_id=str(session_id), spec=spec, setup_script="printf setup"
+        session_id=str(session_id), spec=spec, identity=_IDENTITY, setup_script="printf setup"
     )
     history.read_session_events.assert_not_awaited()
     dispatcher.submit_input.assert_not_awaited()
@@ -128,11 +132,13 @@ async def test_created_session_keeps_the_original_environment_identity() -> None
     spec = _spec()
     dispatcher.unary.side_effect = [session_dispatcher_pb2.CreateSessionResponse(), _accepted()]
 
-    session = await Session.create(dispatcher, history, spec=spec, session_id=session_id)
+    session = await Session.create(dispatcher, history, spec=spec, identity=_IDENTITY, session_id=session_id)
     create_call, create_request = dispatcher.unary.call_args_list[0].args
     get_call, get_request = dispatcher.unary.call_args_list[1].args
     assert create_call is dispatcher.stub.CreateSession
-    assert create_request == session_dispatcher_pb2.CreateSessionRequest(session_id=str(session_id), spec=spec)
+    assert create_request == session_dispatcher_pb2.CreateSessionRequest(
+        session_id=str(session_id), spec=spec, identity=_IDENTITY
+    )
     assert get_call is dispatcher.stub.GetSession
     assert get_request == session_dispatcher_pb2.GetSessionRequest(session_id=str(session_id))
 

@@ -144,10 +144,15 @@ func (r *Resolver) held(key pinKey, internal bool) (Pin, bool, error) {
 	// The cache is keyed by host and port, not by who admitted it, so a private address pinned for
 	// a rule that declared its host internal must not be served to one that did not: the check
 	// runs again against the address already held.
-	if !Reachable(pin.Address, r.exempt, internal) {
+	if !r.AllowsPin(pin, internal) {
 		return Pin{}, true, fmt.Errorf("%w: %s is pinned to %s", ErrAddressForbidden, key.host, pin.Address)
 	}
 	return pin, true, nil
+}
+
+// AllowsPin checks whether traffic can still use its original address under a different rule.
+func (r *Resolver) AllowsPin(pin Pin, internal bool) bool {
+	return Reachable(pin.Address, r.exempt, internal)
 }
 
 // resolveAndPin resolves the host once for every admission waiting on it, and holds the pin only

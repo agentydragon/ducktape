@@ -29,6 +29,7 @@ py_library(
         ":console_config",
         ":database",
         "//cluster/cdk8s:agent_access_profiles",
+        "//cluster/cdk8s:api_resource",
         "//cluster/cdk8s:config_format",
         "//cluster/cdk8s:disruption_budget",
         "//cluster/cdk8s:gateway",
@@ -247,6 +248,7 @@ py_test(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//more_itertools",
+        "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
 )

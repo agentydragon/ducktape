@@ -11,7 +11,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"github.com/cosi-project/runtime/pkg/state/owned"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -41,7 +40,7 @@ func (s *pausedSessionStatusReadState) Get(ctx context.Context, pointer resource
 func TestNativeStopWaitDoesNotMissStatusPublishedDuringRead(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), lifecycleTestTimeout)
 	defer cancel()
-	base := state.WrapCore(namespaced.NewState(inmem.Build))
+	base := state.WrapCore(inmem.NewState())
 	paused := &pausedSessionStatusReadState{State: base, read: make(chan struct{}), resume: make(chan struct{})}
 	defer paused.release()
 	r := &Runtime{desired: lifecycle.EnvironmentDesired{Generation: 3}, lifecycleState: paused, changes: make(chan struct{})}
@@ -69,7 +68,7 @@ func TestNativeStopWaitDoesNotMissStatusPublishedDuringRead(t *testing.T) {
 }
 
 func TestNativeStopWaitRejectsStaleGeneration(t *testing.T) {
-	base := state.WrapCore(namespaced.NewState(inmem.Build))
+	base := state.WrapCore(inmem.NewState())
 	writer := owned.New(base, "test-session-lifecycle")
 	if _, err := lifecycle.WriteStatus(t.Context(), writer, lifecycle.Status{Generation: 2, NativeStopped: true}); err != nil {
 		t.Fatal(err)
@@ -83,7 +82,7 @@ func TestNativeStopWaitRejectsStaleGeneration(t *testing.T) {
 func TestNativeStopWaitRejectsGenerationSupersededDuringStatusRead(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), lifecycleTestTimeout)
 	defer cancel()
-	base := state.WrapCore(namespaced.NewState(inmem.Build))
+	base := state.WrapCore(inmem.NewState())
 	writer := owned.New(base, "test-session-lifecycle")
 	if _, err := lifecycle.WriteStatus(ctx, writer, lifecycle.Status{Generation: 2, NativeStopped: true}); err != nil {
 		t.Fatal(err)

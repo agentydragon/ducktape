@@ -7,7 +7,8 @@ import base64
 import json
 import time
 from dataclasses import dataclass
-from typing import Any, cast
+from datetime import datetime, tzinfo
+from typing import Any, Self, cast
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -296,13 +297,23 @@ async def test_rejects_nonpositive_token_lifetime(
 )
 async def test_applies_thirty_second_clock_skew(
     jwks_server,
+    monkeypatch: pytest.MonkeyPatch,
     signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey],
     iat_offset: int,
     exp_offset: int,
     accepted: bool,
 ) -> None:
     _state, jwks_uri = jwks_server
-    now = int(time.time())
+    now = 1_789_000_000
+
+    class FixedUtcClock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> Self:
+            return cls.fromtimestamp(now, tz)
+
+    # Use the same instant for synthetic claims and JWT validation so the
+    # one-second margin survives key loading, signing, and loopback JWKS I/O.
+    monkeypatch.setattr(jwt.api_jwt, "datetime", FixedUtcClock)
     resolution = _resolver(jwks_uri).resolve(
         _token_response(_token(signing_keys[0], claims=_claims(iat=now + iat_offset, exp=now + exp_offset)))
     )

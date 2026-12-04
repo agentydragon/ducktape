@@ -98,6 +98,7 @@ py_test(
     deps = [
         ":assign_jellybean",
         "//:conftest",
+        "@pypi//inventree",
     ],
 )
 
@@ -118,5 +119,17 @@ py_test(
         ":lcsc_util",
         "//:conftest",
         "@pypi//pytest",
+    ],
+)
+
+py_test(
+    name = "test_upload_lcsc_images",
+    srcs = ["test_upload_lcsc_images.py"],
+    deps = [
+        ":upload_lcsc_images",
+        "//:conftest",
+        "@pypi//inventree",
+        "@pypi//pytest",
+        "@pypi//requests",
     ],
 )

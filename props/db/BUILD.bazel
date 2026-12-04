@@ -47,6 +47,7 @@ py_library(
     srcs = ["models.py"],
     visibility = ["//props:__subpackages__"],
     deps = [
+        ":column_types",
         ":snapshots",
         "//openai_utils:api_shape",
         "//props/core:agent_types",
@@ -87,6 +88,7 @@ py_library(
     srcs = ["examples.py"],
     visibility = ["//props:__subpackages__"],
     deps = [
+        ":column_types",
         ":models",
         "//props/core:ids",
         "//props/core:splits",
@@ -192,8 +194,8 @@ py_test(
     ],
     requires_docker = True,
     deps = [
+        ":column_types",
         ":database",
-        ":models",
         "//:conftest",
         "//props:conftest",
         "//props/testing/fixtures:db",
@@ -230,6 +232,18 @@ py_test(
         "//testing:postgres_fixtures",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",  # keep
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "column_types",
+    srcs = ["column_types.py"],
+    visibility = ["//props:__subpackages__"],
+    deps = [
+        "//props/core:ids",
+        "//props/core/models:examples",
+        "@pypi//pydantic",
         "@pypi//sqlalchemy",
     ],
 )

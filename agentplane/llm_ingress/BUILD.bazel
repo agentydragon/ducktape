@@ -70,3 +70,15 @@ py_test(
         "//:conftest",
     ],
 )
+
+py_test(
+    name = "test_settings",
+    srcs = ["test_settings.py"],
+    deps = [
+        ":settings",
+        "//:conftest",
+        "//agentplane/net/peertls:config",
+        "@pypi//pydantic",
+        "@pypi//pytest",
+    ],
+)

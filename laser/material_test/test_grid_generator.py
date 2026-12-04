@@ -10,7 +10,7 @@ import pytest
 from python.runfiles import Runfiles
 
 from laser.lightburn.lbrn2_writer import LightBurnProject, RectShape, TextShape
-from laser.material_test.grid_generator import (
+from laser.material_test.config import (
     AxisConfig,
     BorderConfig,
     CellContent,
@@ -19,6 +19,8 @@ from laser.material_test.grid_generator import (
     GeometryConfig,
     GridConfig,
     LabelsConfig,
+)
+from laser.material_test.grid_generator import (
     _constant_params,
     _param_short_label,
     fmt_val,

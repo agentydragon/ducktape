@@ -58,9 +58,6 @@ var (
 	prEvents        = slices.Concat(webhookPREvents, []EventName{EventMergeabilityChanged})
 	issueEvents     = []EventName{EventIssues, EventIssueComment}
 	refEvents       = []EventName{EventPush, EventCreate, EventDelete}
-	// knownEvents are GitHub webhook event names. The generated mergeability selector is deliberately excluded:
-	// it has its own identity and can never be decoded as a webhook delivery.
-	knownEvents = slices.Concat(ciEvents, webhookPREvents, issueEvents, refEvents)
 )
 
 // EventFilter selects one event name, and optionally some of its `action` values.

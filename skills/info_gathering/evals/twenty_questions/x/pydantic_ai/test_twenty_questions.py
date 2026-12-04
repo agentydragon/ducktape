@@ -8,7 +8,6 @@ All real game logic, state management, and tool execution runs unmodified.
 
 from collections.abc import Iterator
 
-import pytest_bazel
 from pydantic_ai import models
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -147,7 +146,3 @@ async def test_log_entries_contain_tool_calls():
     assert len(guesser_entries) >= 1
     assert len(sim_entries) >= 1
     assert sim_entries[0].tool_calls[0]["name"] == "correct_answer"
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

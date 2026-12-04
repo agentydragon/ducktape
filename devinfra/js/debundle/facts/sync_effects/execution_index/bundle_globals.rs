@@ -1,20 +1,24 @@
 //! Bundle-owned global properties: one finite invalidation closure across chunks.
 
-use super::super::value_model::{MemberKey, ValueExpr};
-use super::{
-    CallKind, CallableReturnInputs, ExecutionIndex, GlobalNames, IntrinsicRootMap,
-    IntrinsicRootRead, IntrinsicWriteTarget, NativeReceiverRoot, NativeReceiverRoots,
-    PreparedCallableCapabilities, PropertyKeyDomain, PropertyKeyEvidence, PropertyKeyExpr,
-    close_raw_intrinsic_aliases, intrinsic_roots_read, key_domain_may_name, property_key_evidence,
+use super::callable_capabilities::PreparedCallableCapabilities;
+use super::intrinsic_roots::{
+    IntrinsicRootMap, IntrinsicRootRead, NativeReceiverRoot, NativeReceiverRoots,
+    close_raw_intrinsic_aliases, intrinsic_roots_read,
 };
-use crate::analysis_inputs::{
+use super::receiver_flow::CallableReturnInputs;
+use super::{
+    CallKind, ExecutionIndex, GlobalNames, IntrinsicWriteTarget, PropertyKeyDomain,
+    PropertyKeyEvidence, PropertyKeyExpr, key_domain_may_name, property_key_evidence,
+};
+use analysis::facts::standard_globals::is_predefined_global;
+use analysis_vocabulary::inputs::{
     BundleGlobalNames, NativeIntrinsic, NoAccessorInstallRef, ResolvedNoAccessorInstall,
 };
-use crate::facts::standard_globals::is_predefined_global;
-use crate::inference::{FactContext, IterativeInference, IterativeRules};
-use crate::reports::schema::NativeMutationOperation;
+use analysis_vocabulary::report_schema::NativeMutationOperation;
+use inference::{FactContext, IterativeInference, IterativeRules};
 use std::collections::{BTreeMap, BTreeSet};
 use swc_ecma_ast::Id;
+use value_model::{MemberKey, ValueExpr};
 
 const KEYED_COLLECTIONS: [&str; 4] = ["Map", "Set", "WeakMap", "WeakSet"];
 const LEGACY_ACCESSOR_METHODS: [&str; 2] = ["__defineGetter__", "__defineSetter__"];
@@ -112,8 +116,7 @@ impl<Inputs: IntrinsicRootRead> BundleGlobalContext<'_, Inputs> {
             | ValueExpr::NonCallable(_) => Ownership::Any,
             ValueExpr::Alternatives(_) | ValueExpr::Conditional { .. } | ValueExpr::Sequence(_) => {
                 value
-                    .result_alternatives()
-                    .expect("alternative expression")
+                    .branching_alternatives()
                     .iter()
                     .fold(Ownership::Any, |current, option| {
                         current.meet(self.ownership(option))
@@ -660,7 +663,7 @@ impl IterativeRules for &Rules<'_> {
     }
 }
 
-pub(crate) fn resolve<'a>(
+pub fn resolve<'a>(
     modules: impl IntoIterator<
         Item = (
             &'a PreparedCallableCapabilities,
@@ -764,8 +767,9 @@ fn global_property_reads(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{prepare_callable_capabilities, var_decl_of_item};
+    use super::super::callable_capabilities::prepare_callable_capabilities;
     use super::*;
+    use js_ast::item_var_decl;
     use raw_js_test_support::parse;
 
     #[test]
@@ -779,7 +783,7 @@ mod tests {
             }
             source.push_str("function poison() { globalThis.leftRegistry = globalThis; }");
             let parsed = parse(&source);
-            let views = crate::facts::top_level_item_views(&parsed.body);
+            let views = analysis_domain::item_views::top_level_item_views(&parsed.body);
             let prepared = prepare_callable_capabilities(
                 &views,
                 BTreeSet::new(),
@@ -828,7 +832,7 @@ mod tests {
         for depth in [1, 16, 64] {
             let source = format!("const result = alias{};", ".getPrototypeOf()".repeat(depth));
             let parsed = parse(&source);
-            let declaration = var_decl_of_item(&parsed.body[0]).unwrap();
+            let declaration = item_var_decl(&parsed.body[0]).unwrap();
             let expression = ValueExpr::from_expr(declaration.decls[0].init.as_ref().unwrap());
             let mut inputs = Counted { reads: 0 };
             let roots = intrinsic_roots_read(

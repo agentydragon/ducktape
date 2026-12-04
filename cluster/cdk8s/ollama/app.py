@@ -22,7 +22,7 @@ from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.ollama import tabby
 from cluster.cdk8s.ollama.tabby_endpoint import NAMESPACE
@@ -35,6 +35,7 @@ from cluster.cdk8s.volume_claim import volume_claim
 from model_catalog import ollama as models
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/ollama"
+PINS_DIR = f"{HAND_WRITTEN_ROOT}/ollama/image-pins"
 _SOURCE_DIR = "ducktape/cluster/cdk8s/ollama"
 _NAME = "ollama"
 _PODS = Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),))
@@ -95,7 +96,7 @@ def _ollama_container() -> k8s.Container:
     probe_action = k8s.HttpGetAction(path="/", port=k8s.IntOrString.from_string("ollama"))
     return k8s.Container(
         name="ollama",
-        image="ollama/ollama:0.34.4",
+        image="ollama/ollama:0.40.19",
         ports=[k8s.ContainerPort(name="ollama", container_port=SERVICE.pod_port, protocol="TCP")],
         env=[
             k8s.EnvVar(name="OLLAMA_MODELS", value=_MODELS_DIR),
@@ -141,7 +142,7 @@ def _ollama_container() -> k8s.Container:
 def _link_ssd_models_container() -> k8s.Container:
     return k8s.Container(
         name="link-ssd-models",
-        image="ollama/ollama:0.34.4",
+        image="ollama/ollama:0.40.19",
         command=["/bin/sh", f"{_SCRIPTS_DIR}/{_LINK_SCRIPT}"],
         resources=container_resources(cpu="10m", memory="16Mi", memory_limit="64Mi"),
         volume_mounts=[
@@ -278,7 +279,11 @@ def _setup_job(scope: Construct, scripts: ConfigMap) -> None:
         scope,
         "setup-gpt-oss",
         # Explicit version bumps own reruns.
-        metadata=k8s.ObjectMeta(name="setup-gpt-oss-v10", namespace=NAMESPACE),
+        metadata=k8s.ObjectMeta(
+            name="setup-gpt-oss-v10",
+            namespace=NAMESPACE,
+            annotations={"kustomize.toolkit.fluxcd.io/ssa": "IfNotPresent"},
+        ),
         spec=k8s.JobSpec(
             template=k8s.PodTemplateSpec(
                 spec=k8s.PodSpec(
@@ -307,7 +312,7 @@ def _setup_job(scope: Construct, scripts: ConfigMap) -> None:
                         # serving Deployment keeps its SSD mount read-only.
                         k8s.Container(
                             name="registration-api",
-                            image="ollama/ollama:0.34.4",
+                            image="ollama/ollama:0.40.19",
                             args=["serve"],
                             restart_policy="Always",
                             env=[
@@ -332,7 +337,7 @@ def _setup_job(scope: Construct, scripts: ConfigMap) -> None:
                     containers=[
                         k8s.Container(
                             name="setup",
-                            image="curlimages/curl:8.22.0",
+                            image="curlimages/curl:8.23.0",
                             command=[f"{_SCRIPTS_DIR}/{_SETUP_SCRIPT}"],
                             env=[k8s.EnvVar(name="OLLAMA_HOST", value="http://127.0.0.1:11434")],
                             # curl calls against the local registration API.

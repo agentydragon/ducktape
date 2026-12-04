@@ -1,8 +1,5 @@
 # Debundler — Open Work Items
 
-Forward-looking gaps in the Rust debundler. Items are written to be removed
-once closed; this file is not a changelog.
-
 ## Active work queue
 
 This file is the dispatch queue, not a design record or changelog. Detailed
@@ -15,11 +12,10 @@ plans and evidence live here:
   diagnostic workflows.
 - <plans/explicit_import_order.md> — explicit-order delivery contract, residual
   proof and the remaining downstream and selected-view work in W9 below.
-- <plans/purity_analysis.md> — purity annotation and redundant-hint follow-ups.
 - <plans/native_receiver_identity.md> — native receiver identity and its
   descriptor, alias, method-receiver and initialization proof obligations.
 - <plans/convergence_landing.md> — gate-migration debt, discrepancy controls
-  and exit gates; draft #14552 is optional reference material.
+  and exit gates; closed #14552 is optional reference material.
 - <plans/analysis_consolidation.md> — devel-based keep/extend/delete decisions
   for existing analyses; shared dataflow/effects, bounded cross-chunk propagation,
   ordered proof refinement and polynomial cost obligations. No dependency on #16762.
@@ -33,7 +29,6 @@ plans and evidence live here:
 - <plans/synchronous_execution_fallback.md> — make modeled effects authoritative
   for incomplete at-init calls before removing the graph builder's conservative
   read-closure fallback; reported havoc reach is not yet consumed.
-- <ARCHITECTURE_BACKLOG.md> — unrelated deferred integrity and test/spec items.
 - `perf/` — measured performance notes. Update from real
   profiles before major matcher/index rewrites.
 
@@ -51,37 +46,21 @@ The sections below hold details, not competing priority queues.
    throughout the work below. Use the cyclic export-cell item and AR7 for
    concrete soundness gaps, with causal CLI evidence and canonical controls.
 2. **Shared analysis and bounded propagation.** Follow
-   <plans/analysis_consolidation.md>. Restore bounded private-consumer completion
-   through opt-in SDK work metrics and measured fixes (PF0 in
-   <plans/analysis_performance.md>), retaining the Excalidraw 10% regression bound.
-   Complete namespace provenance's remaining
-   recursive path unfolding (PF6); #17181 bounds the local-class slice. For the
-   measured Tana flow bottleneck, prioritize incremental source transfers (PF7)
-   and dependency registration,
-   storage and useful wakeups (PF8) together. #17179 and #17180 cover property
-   receiver/expression reuse and compact reverse subscriptions; remaining set
-   operand costs, bitmap sharing, and repeated registrations stay open. Take
-   independent, bounded immutable preparation/query reuse slices (PF9);
-   loader rescans (PF10), receiver-flow
-   aggregate/restart work (PF11) and remaining capability payload work (PF12)
-   follow their corpus reach and measured costs. Record matched invocation (PF1)
-   and capability-containment (PF4) impact profiles. Replace callback replay in
-   bounded families through PF5 as their dependencies become explicit.
-   Task completion criteria live in
-   <plans/analysis_performance.md>; preserve separate proof-change propagation
-   and conservative unknowns. Standardize pass contracts (PS1),
-   sealed/consumed inputs (PS2), and adapter conformance (PS4) alongside those
-   migrations. Invocation origin deltas and activation/snapshot semantics are
-   maintained in <docs/inference.md#source-invocation-origin-deltas>; typed proof
-   additions use the shared inference context's premise-edge propagation.
-   Independent sealed
-   graph passes need not wait for general notification infrastructure. Reuse
-   the existing inference and operation semantics.
+   <plans/analysis_consolidation.md> and the [performance tasks](plans/analysis_performance.md#open-analysis-tasks).
+   Restore bounded private-consumer completion (PF0), including the Excalidraw
+   10% regression bound. Finish namespace provenance (PF6) and address measured
+   Tana costs through source transfers and dependency registration together
+   (PF7–PF8). Take bounded preparation reuse (PF9) independently. Rank remaining
+   loader, receiver-flow and containment changes (PF10–PF12) by measured corpus
+   costs. Record matched impact profiles (PF1, PF4), replace callback replay as
+   dependencies become explicit (PF5), and standardize pass contracts alongside
+   those migrations (PS1, PS2, PS4). Independent sealed graph passes can proceed
+   before general notification infrastructure.
 3. **Consumer consolidation and gate migration.** AR1–AR4 follow the shared
    facts and operation semantics above. Delete each superseded decision path
    with its last consumer; name any remaining legacy authority and removal
    gate. Additional coverage and the effect-gate flip retain the independent
-   obligations in <plans/convergence_landing.md>. Neither draft #14552 nor
+   obligations in <plans/convergence_landing.md>. Neither closed #14552 nor
    #16762 is a prerequisite.
 4. **Single-input spec assistance.** Keep selector synthesis and repair
    diagnostics scoped to one configured input program and one exact spec.
@@ -109,17 +88,73 @@ The sections below hold details, not competing priority queues.
 ### Cyclic export-cell observation soundness
 
 - Cover future export-cell observations by arbitrary unknown execution.
-  The partial source-derived may-read path handles direct imported function
-  declarations and local aliases; it does not cover transitive calls,
-  re-export chains, namespace calls or host/global callees. The broad fence
-  tried in draft #16539 rejects the frozen Excalidraw spec (868-unit atomic
-  group). <debug/2026_11_14_cyclic_export_cells.md> records the reproduction,
-  exact checks, policy blockers and witness. Next lane: establish loader
-  reachability or transport the missing cell-access obligations without
-  weakening the gate. Close when the opaque observer counterexample is
+  The source-derived may-read path follows source-known calls and local
+  re-export aliases. Namespace calls and unresolved host/global callees remain open. The broad fence
+  tried during merged [PR #16539](https://github.com/agentydragon/ducktape/pull/16539)
+  rejected the frozen Excalidraw spec (868-unit atomic group).
+  <debug/2026_11_14_cyclic_export_cells.md> records the reproduction,
+  exact checks, policy blockers and witness. The remaining global-call case
+  is accepted by the ordinary gate on `devel` at `fc6336654b` without author
+  premises; see <docs/design.md#soundness-boundary-and-regressions>. Next lane:
+  establish loader reachability or transport the missing cell-access
+  obligations without weakening the gate. Close when the opaque observer counterexample is
   rejected and the unchanged canonical reconstruction passes.
 
 ### Architecture review follow-ups
+
+**Give the Rust gate a separate binary.** Both workflows consume Rust's
+selector resolver, which already stands on its own: `debundle spec
+resolve-placement` and `//devinfra/js/debundle:debundle_resolve_placement`
+produce the requested plan (source digest, resolved unit identities,
+destination modules and authored import priority) and report missing or
+ambiguous selectors without a gate run
+(<docs/selector_resolution.md> § Exporting resolved ownership).
+
+The gate binary and the [Lean splitter](lean/PLAN.md) must consume the
+same versioned placement interface. Write one resolved plan
+to disk and pass that very file to each binary with the pinned source and its
+checker-specific assumptions. Keep selectors and checker verdicts out of this
+interface. Lean must check placement, observable behavior and its own
+premises against the actual output. Neither checker may silently repair the
+requested assignment or inherit the other checker's verdict. Separate the
+authored placement fields from the gate-specific assumptions in the spec
+schema first. Consider separate files or directories once both consumers
+use the interface; keep existing specs usable during migration.
+
+Add a compatibility test that resolves once and passes the artifact unchanged
+to both binaries, including a stale source digest that both must reject.
+Run both checkers on identical plans for real, version-pinned programs. Record
+what each certifies, refuses or cannot model, the assumptions it used, and
+the output of independent behavioral checks. Keep known Rust false positives
+as regression cases. Once Lean certifies the placements and guarantees needed
+by a production workflow, including rejecting bad output on disk, switch that
+workflow to Lean. The two workflows may also share materialization: one
+writer assembles the module tree from the resolved plan. Lean must still
+reparse the actual emitted files and certify that tree against the source
+and plan before publishing it. A printer mutation that changes an exported
+binding should fail that check even if both workflows used the same writer.
+The goal is one proven-correct splitter, with Lean as the sole certification
+authority. Retire the Rust gate when its last consumer has migrated; the
+shared Rust resolver remains useful.
+
+For the first multi-chunk placement format, each emitted module draws its
+source units from one input chunk. A chunk may split into many modules. Keep
+each original entry and lazy loading boundary, and check the resolved edges
+and initialization order of the whole emitted graph, including generated
+glue. An eager entry must not start evaluating a plugin just because the two
+chunks use the same helper.
+
+Explore reusable Lean proofs at static ESM boundaries. A component summary
+should describe a transition from related incoming states, with corresponding
+imported live cells, to corresponding effects, outcomes and exported live
+cells under the declared host contract. Importers can call exported code
+later. Equal namespace values just after initialization are insufficient.
+Compose summaries in dependency order for acyclic imports, preserving shared
+module identity and evaluate-once behavior. Treat a cycle as one proof unit
+so reads of uninitialized bindings and callbacks across the cycle remain
+visible. Keep the whole-graph check as the reference while comparing proof
+cost and reuse; dynamic loading and async evaluation need their own loader
+and scheduling contract.
 
 These IDs identify remaining work; dispatch order stays above. Existing plans
 retain the detailed semantic designs. Preserve the ordinary realizability gate,
@@ -145,37 +180,30 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   and current-prefix primitive-return checks without replay
   (<docs/inference.md>). Remaining families include writers, source calls,
   foreign callbacks, captured environments and heap operations.
-  `invoke_callback_pool_once` in <facts/sync_effects/interpreter.rs> supplies
+  `invoke_callback_pool_once` in <facts/sync_effects/interpreter/callback_promotion.rs> supplies
   other callbacks as possible arguments, evaluates against evolving state, and
   falls back at depth, expansion and pool limits. Reduce repeated cross-product
   exploration with proved callee/reach summaries and shared effect composition;
   keep global/unknown behavior explicit. Also distinguish a callback's
-  primitive argument from its collection receiver: for a fresh dense array
-  with an own data index, a callback that only passes and returns that primitive
-  must not taint the array merely because the primitive reaches opaque code.
-  Retain the later own-index fact only with an interpreter proof, across every
-  reachable callback execution, that the receiver does not escape, is not
-  written, and has no descriptor or prototype change. With that proof, a later
-  read of the same index must remain an ordinary own-data read without the
-  possible-getter/callback fallback; if any proof obligation is incomplete,
-  keep the current conservative taint and fallback. The algorithm and bounded
-  summary structure are owned by <plans/analysis_consolidation.md>; capability and
-  effect-authority work also follows <plans/abstract_interpreter.md> and
-  <plans/synchronous_execution_fallback.md>.
-  Close with a neutral positive CLI case for that shape and adversarial negatives
-  for receiver escape, receiver writes, changed descriptors or prototype,
-  replaced callback-producing methods, getters or proxies, recursion, dynamic
-  scope and truncated execution. Each negative must retain conservative
-  behavior; the positive must pass the ordinary realizability gate and
-  original/emitted translation validation. Also retain controls around the
-  current limits, callback order and reentry, plus a real profiler comparison
-  on identical inputs. Exhaustion must retain conservative effects, dependencies
+  primitive argument from its collection receiver
+  (`e2e/callbacks/iteration_receiver.rs`): the receiver-preservation proof, its
+  consumers and acceptance criteria are in
+  <plans/analysis_consolidation.md#next-bounded-callback-slice> and
+  <debug/2026_11_17_receiver_confinement.md>. Capability and effect-authority
+  work also follows <plans/abstract_interpreter.md> and
+  <plans/synchronous_execution_fallback.md>. Close with that slice's positive
+  CLI case and adversarial negatives (receiver escape or writes, changed
+  descriptors or prototype, replaced callback-producing methods, getters or
+  proxies, recursion, dynamic scope,
+  truncated execution), each keeping conservative behavior. Also retain
+  controls around the current limits, callback order and reentry, plus a real
+  profiler comparison on identical inputs. Exhaustion must retain conservative effects, dependencies
   and precision-loss evidence. Increasing limits alone is not a resolution; the
   rejected global-prefix fixpoint in <docs/design.md> needs new evidence before
   reconsideration.
 
 - **AR3 — Compose callable capabilities and initialization availability.**
-  `CallableSummary` in <analysis_inputs.rs> and <cross_module_purity.rs> still
+  `CallableSummary` in <analysis_vocabulary/inputs.rs> and <cross_module_purity/> still
   distribute return, callback, capture and availability proofs across
   specialized paths. Source initialization sites and summary eligibility share
   the flow census (<docs/inference.md>); reached-prefix readiness remains
@@ -192,14 +220,14 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   preconditions rather than declaration-form shortcuts.
 
 - **AR4 — Give execution data, runtime state and orchestration separate owners.**
-  The interpreter no longer nests under <facts/sync_effects/execution_index.rs>
+  The interpreter no longer nests under <facts/sync_effects/execution_index/mod.rs>
   (#15073), and the kernel, `world/` and both `adapters/` are peers, but
   interpreter-read `ExecutionIndex` fields are `pub(super)` rather than an
   interface. <lowering/mod.rs> also prepares whole-program summaries and loads
   analysis. Extract immutable execution program/index interfaces. Put phase
   orchestration above those services; finish moving
-  semantic records still owned by `reports/schema.rs` to domain owners, retaining
-  <execution_evidence.rs> and report projections. Close when real callers use
+  semantic records still owned by `analysis_vocabulary/report_schema.rs` to domain owners, retaining
+  <analysis_vocabulary/execution_evidence.rs> and report projections. Close when real callers use
   those interfaces without reverse ownership, with unchanged semantic facts,
   report/saved fields, proof provenance, gate results and staged replay. File
   moves alone do not establish that boundary. PS1/PS2 in
@@ -207,7 +235,7 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   pass-contract and sealed-input handoffs.
 
 - **AR5 — Reuse one prepared source/index across analysis phases.**
-  <frontend_elaboration/elaboration.rs> and <staged_analysis/chunk_facts.rs>
+  <frontend_elaboration/source_sites.rs> and <staged_analysis/chunk_facts.rs>
   recollect structural facts. Prepared syntax now survives through the selected
   static provider closure; consolidate the remaining censuses. Extend
   `SourceProgram`/manifest ownership so selectors, provider analysis and local
@@ -230,20 +258,27 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   strategy needs ordinary-gate and original/emitted differential controls under
   <docs/design.md>; weakening constraints cannot supply missing emitter behavior.
 
-- **AR7 — Reconcile the documented soundness guarantee with executable behavior.**
-  <docs/design.md> promises observational equivalence, but its "Side effects we
-  can't see locally" section says accepted global-effect reorderings can change
-  behavior. This is a contract inconsistency, not a reproduced new soundness
-  bug. Check the claims against neutral CLI cases for global reads/writes,
-  imported-object mutation and refused dynamic scope, including the relevant
-  admitted host premises. Close by replacing stale claims with the verified
-  scope and regression references, or repairing any reproduced unsafe acceptance
-  conservatively before updating the contract. Expected rarity in bundled code
-  is not a soundness condition.
+- **AR7 — Finish the conditional soundness contract audit.**
+  <docs/design.md#soundness-boundary-and-regressions> now separates false author
+  premises from independent engine defects. The former can change behavior;
+  <e2e/commuting_statements_gate_test.rs> demonstrates an intentionally false
+  commutation promise and a modeled contradiction the gate rejects. The latter
+  occurred for foreign mutable-state reads without a premise; see
+  <debug/2026_11_09_l4c_discrepancy_audit.md#unsafe-legacy-acceptance>, its
+  repaired-gate fixture <e2e/foreign_cell_read_order_test.rs>, and the
+  accepted-output sweep <e2e/foreign_state_node_differential_sweep_test.rs>.
+  The current cyclic export-cell defect is separately tracked under
+  [Cyclic export-cell observation soundness](#cyclic-export-cell-observation-soundness).
+  Check remaining host and dynamic-scope assumptions against neutral CLI cases
+  and A1's admission rules. Record any newly reproduced ordinary-gate unsafe
+  acceptance with a minimal bundle/spec and repair it conservatively; do not
+  infer one from stale prose, `--emit-on-rejection`, or a report-only prototype.
+  Close when the documented preconditions and executable cases agree. Finite
+  fixtures and expected rarity do not prove universal soundness.
 
 - **AR8 — Separate qualified module identity from author spelling and output paths.**
   `ModulePath::parse` in <spec/spec.rs> folds case and accepts chunk-qualified
-  spellings; `logical_module_path` in <selectors/resolution/selector_resolve.rs>
+  spellings; `logical_module_path` in <selectors/resolution/selector_resolve/>
   and <lowering/materialize/plan_builder.rs> independently split qualified
   strings. Use a typed chunk-qualified logical reference between services and
   convert to author/wire spelling or physical output paths only at boundaries.
@@ -295,60 +330,6 @@ to one exact source/spec pair and held to the interactive budget in
    premises with domain reductions before attributing a smaller conflict.
    Assumption-core localization remains rejected for its measured cost
    (<docs/selector_resolution.md> § Unsatisfiable programs).
-
-### Audit features unused by gaffer-private — dispositions
-
-The originating downstream census covered authored specs, the Tana canonical,
-baselines and fixtures at `gaffer-private/main` on 2026-11-14 and reported no
-configured uses. The public configuration search found two configured callers:
-plain `partial_swap` in <excalidraw/spec/vendor_marks.yaml> and
-`no_reentry_callback_exports` in
-<skills/shared/examples/contract_examples/persistent_registry/spec_config.yaml>;
-the other ten have no configured public spec caller. E2E cases establish
-contract boundaries, not demand. Current-source review supports retaining all
-twelve; no further deletion or consolidation is recommended. Any future proposal
-must name the capability being retired or prove an equivalent replacement and
-check current caller migration.
-
-- **Retain `member_of_module`:** pins the consumer through both import source
-  specifier and export name, which `reads_member` does not preserve.
-- **Retain `passed_to_call`:** pins a registration target by callee, optional
-  receiver, argument position and declaration kind. The closed
-  [#16600](https://github.com/agentydragon/ducktape/pull/16600) template
-  experiment showed why these constraints differ: call-only templates
-  mix class/function registrations, class-only templates match unregistered
-  identical classes, and a free template receiver alpha-renames instead of
-  binding the selector's explicit `object`. Do not retry blanket replacement.
-- **Retain `value_inputs`:** lets an author assert that an otherwise opaque
-  provider binding holds an ordinary non-Proxy object distinct from global and
-  native identities, with exact source and import provenance.
-- **Retain `argument_inputs`:** lets an author certify that a stable helper's
-  exact parameter index and arity do not allow its function or callees to
-  mutate, retain, return, publish or expose the argument graph through callbacks
-  or opaque calls during or after activation; it does not assert helper purity.
-- **Retain `imported_primitive_array_spread_inputs`:** carries finite primitive
-  contents across a direct imported-array spread while auditing array identity,
-  contents, iterator/prototype behavior and lifetime.
-- **Retain binding-level `pure_members`:** admits selected static calls through
-  a chosen binding, including a local or imported namespace, in that chunk; it
-  does not propagate an export-wide purity claim.
-- **Retain `retained_callback_factory_exports`:** covers existing named or
-  captured callbacks at audited argument positions; inline-only factory
-  contracts do not cover those values.
-- **Retain `descriptor_copy_factory_exports`:** models exact own-descriptor
-  copying, including deferred getter callbacks and assigned-key checks; generic
-  callback retention does not establish those descriptor effects.
-- **Retain `no_reentry_callback_exports`:** audits callback registration calls
-  that store callbacks without invoking them during the call; callbacks become
-  escaped afterward, unlike returned-graph factory contracts.
-- **Retain `host_behavior.reentry_free_operations`:** supplies host-specific
-  timing for exact Bun `Promise.resolve()` and `AsyncLocalStorage` construction
-  sites; it makes no purity or return-shape claim.
-- **Retain plain `partial_swap`:** the Excalidraw spec uses this package
-  replacement path; migration must preserve its import and export behavior.
-- **Retain `typescript_decorate_helper`:** asserts target-local mutation only;
-  the stronger metadata variants add separate callback-timing promises and are
-  not substitutes.
 
 ### Test infrastructure
 
@@ -418,7 +399,7 @@ closure`, conflating unresolved host requests, missing captured chunks,
   Retain an explicit diagnostic discriminator through graph/report and gate
   explanations while preserving the current ordering and projection rules.
 
-- **F4 — Explain callback-fallback read provenance.** A pool-limit report names
+- **F7 — Explain callback-fallback read provenance.** A pool-limit report names
   the pool size and promoted read without a path from an actual callback seed
   through the static source-owner closure. Add a bounded predecessor witness
   with callable creation/initialization availability and the first cache
@@ -428,7 +409,7 @@ closure`, conflating unresolved host requests, missing captured chunks,
   hypothesis until a neutral failing fixture establishes it.
 - **F6 — Expose a read-only bulk resolved-claim inventory.** `coverage`
   resolves every non-empty module claim set in one joint call, but emits only
-  module-level binding/atomic-group summaries (<peel/plan.rs>).
+  module-level binding/atomic-group summaries (<peel/patch_plan.rs>).
   `modules.json` describes materialized selected claims. Add a source-only,
   provenance-checked query such as
   `debundle claims inventory` that reports every authored claim in the scoped
@@ -488,7 +469,7 @@ Their priority stays in the dispatch order above.
   while changes to the selected declaration, source or effect contract still
   invalidate them.
 
-Placement-gate, `debundle run` (report opt-out, chunk-level incremental
+Placement-gate, `debundle-run` (report opt-out, chunk-level incremental
 rebuilds, codegen cache), and materialize-stage performance work lives in
 <perf/pipeline.md>.
 
@@ -500,9 +481,7 @@ rebuilds, codegen cache), and materialize-stage performance work lives in
    That AST is also consulted by `module_output::anonymous_statement_comments_by_span`
    and carries source maps/hygiene into output. A draining split is therefore
    an ownership-boundary change, not a local `iter()` → `into_iter()` edit.
-   The residual-item helper now returns `Option<ModuleItem>` (no temporary
-   result vector or fictitious error path). Profile the remaining required
-   copies before redesigning source ownership.
+   Profile the remaining required copies before redesigning source ownership.
 
 ### Read-off minimizer polish
 
@@ -531,12 +510,17 @@ rebuilds, codegen cache), and materialize-stage performance work lives in
 
 ## Purity classifier
 
-Statement-level overrides, the redundant-hint guardrail and compositional proof:
-<plans/purity_analysis.md>.
+- **Statement-level purity override.** Member `purity: pure` covers calls;
+  `initializer_purity: pure` covers a simple variable initializer. Consider a
+  statement-level override for an otherwise unprovable source unit outside those
+  contracts. Prefer compositional analysis for recurring expression families.
+- **Redundant-hint guardrail.** Use [spec lint](SPEC.md#spec-lint)
+  to check for newly inferable purity hints in CI or pre-commit, with a narrow
+  allowlist for intentional hints. Validate each removal against the resulting spec.
 
 The ignored `inferred_pure_collection_constructors_with_literal_args_emit_no_s_cycle`
 fixture is a deferred **RegExp admission feature**, not a contradictory classifier
-bug. The `RegExp` row in `facts/abstract_domain/builtins.rs` throws on pattern
+bug. The `RegExp` row in `analysis_domain/builtins.rs` throws on pattern
 values, so purity needs static ECMA-262 pattern validation before admitting
 literal `RegExp` construction; the active classifier test correctly expects
 Unknown today. Keep the future test ignored until that precondition is
@@ -595,13 +579,6 @@ Add neutral CLI/Node cases for both forms; a minimal default case is
 `import a from "./dependency.js"` with a member claim for `a` carrying
 `kind: import_specifier`.
 
-## Suspected bugs
-
-Findings from a read-only code review (2026-09-30), each with where to look and
-how to confirm. An entry is deleted when it is reproduced and fixed with a test,
-or disproved. Status says how far it was checked; "reported" means nobody has
-confirmed it.
-
 ## CLI usability
 
 Open usability and scripting-safety findings from exercising the documented
@@ -629,8 +606,7 @@ paths and source-unit IDs belong in the consuming repo.
   a whole-spec assignment replay. Reuse the source-only validation mode where
   it supplies that context; close any missing tree/global-context support.
   Include a deleted-anchor example caught before full analysis. Use bounded
-  `describe` output first; the concise explain mode below covers missing compact
-  diagnostics.
+  `describe` output first.
 - **W4 — Avoid unrelated rebuilds and unnecessary full graphs.** Investigate
   chunk-scoped selector/projection reuse and runtime-fixture invalidation so an
   ownership edit does not regenerate independent whole-program fixtures.
@@ -677,16 +653,7 @@ paths and source-unit IDs belong in the consuming repo.
   is intrinsically impossible or hide it with purity assertions.
 
 - **W9 — Complete downstream explicit-order adoption and extraction acceptance.**
-  Follow <plans/explicit_import_order.md>. Bound the source-analysis fact-store
-  memory before resuming large consumer runs. Migrate and validate
-  every configured downstream consumer with its reviewed complete priority;
-  preserve diagnostic and passing controls as distinct inputs. Update maintained
-  downstream guidance and land the production pin only after the final engine
-  passes fresh configured validation and emitted-runtime checks. Demonstrate
-  useful unseeded discovery, check, preview, application and behavior on that pin.
-  Selected-view semantic premises and selector anchors remain grounded in the
-  full authored tree while the selected placement view is edited; do not
-  substitute a rejected canonical graph or weaken full-context constraints.
+  Follow <plans/explicit_import_order.md>.
 
 - **W10 — Prove additional useful residual families.** The first complete
   constructor only moves true-entry atoms to one fresh owner while retaining the
@@ -708,3 +675,43 @@ core, retain source/vendor/native compatibility evidence, then bind the exact
 current inventory. Require accepted and rejected graph replay tests, note and
 membership freshness, relocation between execroots, and measured Bazel cache
 reuse before removing raw YAML from graph export inputs.
+
+## Deferred architecture decisions
+
+- **Strict selector resolution: only mode or revert.** `--no-elimination`
+  (<docs/selector_resolution.md> § Strict resolution) is opt-in. Decide whether
+  it becomes the resolver's only mode (dropping `resolved_by: elimination` and
+  `referenced_by`) or the flag is reverted. Decided by the count of
+  entities that fail under the flag in the Excalidraw and Tana web specs after
+  rewriting them with their own context or use-site anchors: zero, or a few with
+  a documented reason, makes strict the only mode. Baseline (2026-12-04, PR
+  adding the flag): Excalidraw 2 of 474 (`isBindingElementType` by
+  elimination, `vectorMagnitudeSq` by `referenced_by`); Tana web 78d928dca7
+  main chunk 1 of 9,701 (`isAudioCaptureErrorKind`, a `cross_ref` selector the
+  default mode reports as `own_selector`).
+- **Serialization for generated spec types.** Check whether protobuf-aware
+  serialization can replace `spec_wire_serde_enums` in `BUILD.bazel` while keeping
+  authored YAML and JSON field presence, unknown-field rejection and snake_case
+  names. Test schema-derived diagnostic spellings for `ReentryFreeOperation` and
+  `InitializerExternalEffects` before removing their Strum `Display` derives.
+- **Whole-chunk intrinsic integrity.** The census guards exact slots for migrated
+  consumers. Hidden writes and host mutations remain the author's
+  [A11 obligation](docs/design.md#conditions-on-the-input-chunk-assumptions-a1a11).
+  Measure the cost and reach of a mandatory whole-chunk check before changing
+  that contract. Purity consumers follow <plans/abstract_interpreter.md>.
+- **Above-chunk-root import paths.** `lowering/imports/imports_runtime.rs:198-203`
+  rebases an unresolved relative specifier (extra-file asset) with
+  `"../".repeat(depth)` + `normalize_relative_module_specifier`, not an artifact
+  path helper. Open: are specifiers that climb above the chunk root supported?
+  No → reject them and use the shared helper. Yes → add `rebase_relative_specifier`
+  to `artifacts/paths.rs` and call it here. Results differ only above the root.
+
+## Retained spec capabilities
+
+The 2026-11-14 census of gaffer-private authored specs, Tana canonical,
+baselines and fixtures found no configured uses of the audited opt-ins. Public `partial_swap` and `no_reentry_callback_exports` callers are in
+<excalidraw/spec/vendor_marks.yaml> and
+[the persistent registry example](skills/shared/examples/contract_examples/persistent_registry/spec_config.yaml).
+[The audit retained each capability](https://github.com/agentydragon/ducktape/pull/16739/files)
+for a distinct contract or caller. Recheck current consumers and identify the
+contract change or equivalent replacement before proposing a retirement.

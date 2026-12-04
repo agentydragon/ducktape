@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from devinfra.gc import output_base_gc, repo_contents_cache_gc as gc
+from devinfra.gc import output_base_gc, output_base_removal, repo_contents_cache_gc as gc
 from devinfra.gc.conftest import cache_entry_path, hold_posix_lock, link_external, make_base, make_cache_entry
 from devinfra.gc.removal import Failed, RemovalResult, Removed, Skipped
 
@@ -247,7 +247,7 @@ def test_entries_only_deleted_bases_linked_to_become_prunable(cache: FakeCache) 
     """The `all --prune` coupling: bases go first, then a re-scan frees their entries."""
     bases = [item for item in cache.bases() if isinstance(item, output_base_gc.PrunableBase)]
     assert [item.path for item in bases] == [cache.prunable_base]
-    output_base_gc.delete_prunable_bases(bases, proc_root=cache.proc, mountinfo_path=cache.mountinfo)
+    output_base_removal.delete_prunable_bases(bases, proc_root=cache.proc, mountinfo_path=cache.mountinfo)
 
     by_path = cache.scan()
 
@@ -259,7 +259,7 @@ def test_unreferenced_after_deleting_matches_a_rescan_after_the_bases_are_gone(c
     before = list(cache.scan().values())
     predicted = {item.entry.contents for item in gc.unreferenced_after_deleting(before, {cache.prunable_base})}
     bases = [item for item in cache.bases() if isinstance(item, output_base_gc.PrunableBase)]
-    output_base_gc.delete_prunable_bases(bases, proc_root=cache.proc, mountinfo_path=cache.mountinfo)
+    output_base_removal.delete_prunable_bases(bases, proc_root=cache.proc, mountinfo_path=cache.mountinfo)
 
     rescanned = {item.entry.contents for item in cache.prunable()}
 

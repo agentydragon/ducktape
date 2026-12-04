@@ -4,19 +4,18 @@ The agent e2e tests only exercise the OpenAI shapes, so the Anthropic wiring wen
 until a cluster anthropic model existed — and shipped a bug: the SDK posts to
 `/v1/messages`, but it was handed `OPENAI_BASE_URL` (`.../v1`), so it hit `/v1/v1/messages`
 and 404'd. These tests pin the URL handling and drive a real MAF agent turn built by
-`build_chat_client` against a mock `/v1/messages` backend (respx). A regression to the
-wrong path would find no registered route and fail.
+`build_chat_client` against a local fake `/v1/messages` backend. A request to another path fails.
 """
 
 from __future__ import annotations
 
-import httpx
 import pytest
-import respx
 from agent_framework import Agent
+from fastapi import FastAPI, Request
 
 from openai_utils.api_shape import LLMApiShape
 from props.agents.af.client import anthropic_base_url, build_chat_client
+from testing.asgi import serve_app_in_loop
 
 _PROXY = "http://props-llm-proxy:8000"
 
@@ -55,20 +54,21 @@ async def test_anthropic_agent_turn_hits_v1_messages(monkeypatch: pytest.MonkeyP
     """build_chat_client(ANTHROPIC) + a MAF agent turn must reach the proxy's `/v1/messages`
     exactly (not `/v1/v1/messages`). The env mirrors what the orchestrator sets: an
     OPENAI_BASE_URL ending in `/v1`."""
-    monkeypatch.setenv("OPENAI_BASE_URL", f"{_PROXY}/v1")
-    monkeypatch.setenv("OPENAI_API_KEY", "creds")
+    upstream = FastAPI()
 
-    with respx.mock(assert_all_called=True) as mock:
-        route = mock.post(f"{_PROXY}/v1/messages").mock(
-            return_value=httpx.Response(200, json=_anthropic_message_response("hello from glm"))
-        )
+    @upstream.post("/v1/messages")
+    async def messages(request: Request) -> dict:
+        # The proxy expects Authorization: Bearer (auth_token).
+        assert request.headers["authorization"] == "Bearer creds"
+        return _anthropic_message_response("hello from glm")
+
+    async with serve_app_in_loop(upstream) as origin:
+        monkeypatch.setenv("OPENAI_BASE_URL", f"{origin}/v1")
+        monkeypatch.setenv("OPENAI_API_KEY", "creds")
         setup = build_chat_client("glm-4.6", LLMApiShape.ANTHROPIC)
         # The Anthropic SDK rejects a `store` kwarg client-side; it must not be a default option.
         assert "store" not in setup.default_options
         agent = Agent(client=setup.client, instructions="You are a test agent.", default_options=setup.default_options)
         result = await agent.run("hi")
 
-    assert route.called
-    # The agent authenticates to the proxy via Authorization: Bearer (auth_token), not x-api-key.
-    assert route.calls.last.request.headers["authorization"] == "Bearer creds"
     assert "hello from glm" in result.text

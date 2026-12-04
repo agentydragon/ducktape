@@ -54,5 +54,5 @@ async def test_fresh_vm_session_workspace_is_created_for_harness_identity(
 ) -> None:
     async with native_history_client(cluster) as history:
         await vm_workspace_ownership.fresh_vm_session_workspace_is_created_for_harness_identity(
-            client, dispatcher, history, sandbox
+            cluster, client, dispatcher, history, sandbox
         )

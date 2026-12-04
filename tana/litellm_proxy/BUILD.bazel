@@ -1,14 +1,14 @@
-load("@aspect_rules_py//py:defs.bzl", aspect_py_binary = "py_binary")
 load("@bazel_skylib//rules:native_binary.bzl", "native_test")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("@rules_python//python/entry_points:py_console_script_binary.bzl", "py_console_script_binary")
 load("@rules_python//python/uv:lock.bzl", "lock")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 # This package's third-party Python deps come from the package-local LiteLLM
 # lock (the lock() below), not the repo-wide @pypi hub.
+# gazelle:resolve py fastapi @pypi_tana_litellm_proxy//fastapi
 # gazelle:resolve py litellm @pypi_tana_litellm_proxy//litellm
+# gazelle:resolve py litellm_cli @pypi_tana_litellm_proxy//litellm
 # gazelle:resolve py httpx @pypi_tana_litellm_proxy//httpx
 # gazelle:resolve py openai @pypi_tana_litellm_proxy//openai
 
@@ -53,6 +53,7 @@ LITELLM_PROXY_RUNTIME_DEPS = [
     LITELLM_PROXY_PIP + "fastapi_sso",
     LITELLM_PROXY_PIP + "gunicorn",
     LITELLM_PROXY_PIP + "litellm_enterprise",
+    LITELLM_PROXY_PIP + "litellm_proxy",
     LITELLM_PROXY_PIP + "litellm_proxy_extras",
     LITELLM_PROXY_PIP + "mcp",
     LITELLM_PROXY_PIP + "opentelemetry_api",
@@ -80,6 +81,10 @@ py_library(
     srcs = ["provider.py"],
     visibility = ["//visibility:public"],
     deps = [
+        ":config",
+        ":credentials",
+        ":request",
+        ":response",
         "@pypi_tana_litellm_proxy//httpx",
         "@pypi_tana_litellm_proxy//litellm",
     ],
@@ -140,9 +145,28 @@ py_test(
     name = "test_provider",
     srcs = ["test_provider.py"],
     deps = [
+        ":config",
         ":conftest",
+        ":credentials",
         ":provider",
         "//:conftest",
+        "//tana/litellm_proxy/testing:transport",
+        "@pypi//pytest",
+        "@pypi_tana_litellm_proxy//httpx",
+        "@pypi_tana_litellm_proxy//litellm",
+    ],
+)
+
+py_test(
+    name = "test_litellm_handler",
+    srcs = ["test_litellm_handler.py"],
+    deps = [
+        ":conftest",
+        ":provider",
+        ":response",
+        "//:conftest",
+        "//tana/litellm_proxy/testing:client",
+        "//tana/litellm_proxy/testing:transport",
         "@pypi//pytest",
         "@pypi_tana_litellm_proxy//httpx",
         "@pypi_tana_litellm_proxy//litellm",
@@ -162,13 +186,17 @@ py_test(
         ":server_bin",
     ],
     deps = [
+        ":config",
         ":conftest",
         ":custom_handler",
         ":provider",
+        ":response",
         "//:conftest",
+        "//tana/litellm_proxy/testing:client",
         "//testing:asgi",
         "@pypi//anthropic",
         "@pypi//pytest",
+        "@pypi_tana_litellm_proxy//fastapi",
         "@pypi_tana_litellm_proxy//httpx",
         "@pypi_tana_litellm_proxy//litellm",
         "@pypi_tana_litellm_proxy//openai",
@@ -176,15 +204,14 @@ py_test(
     ],
 )
 
-py_console_script_binary(
+py_binary(
     name = "server_bin",
-    binary_rule = aspect_py_binary,
-    pkg = "@pypi_tana_litellm_proxy//litellm",
-    script = "litellm",
+    main_module = "tana.litellm_proxy.server",
     deps = [
         ":__init__",
         ":custom_handler",
         ":provider",
+        ":server",
     ] + LITELLM_PROXY_RUNTIME_DEPS,
 )
 
@@ -219,4 +246,46 @@ py_library(
         "@pypi//pytest",
         "@pypi_tana_litellm_proxy//litellm",
     ],
+)
+
+py_library(
+    name = "config",
+    srcs = ["config.py"],
+    visibility = ["//visibility:public"],
+)
+
+py_library(
+    name = "credentials",
+    srcs = ["credentials.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":config",
+        "@pypi_tana_litellm_proxy//httpx",
+    ],
+)
+
+py_library(
+    name = "request",
+    srcs = ["request.py"],
+    visibility = ["//visibility:public"],
+    deps = [":config"],
+)
+
+py_library(
+    name = "response",
+    srcs = ["response.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":config",
+        ":credentials",
+        ":request",
+        "@pypi_tana_litellm_proxy//httpx",
+        "@pypi_tana_litellm_proxy//litellm",
+    ],
+)
+
+py_library(
+    name = "server",
+    srcs = ["server.py"],
+    deps = ["@pypi_tana_litellm_proxy//litellm"],
 )
