@@ -37,6 +37,5 @@ py_test(
         ":merge_census",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )

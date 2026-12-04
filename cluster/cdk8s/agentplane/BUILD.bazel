@@ -41,7 +41,6 @@ py_test(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//more_itertools",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -378,7 +377,6 @@ py_test(
         "//:conftest",
         "//cluster/cdk8s/agentplane:model_selections",
         "//model_catalog:catalog",
-        "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
 )
@@ -725,7 +723,6 @@ py_test(
         "//:conftest",
         "//cluster/cdk8s/testing:manifests",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -976,7 +973,6 @@ py_test(
         "@pypi//jsonschema",
         "@pypi//more_itertools",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//referencing",
     ],
 )
@@ -998,7 +994,6 @@ py_test(
         "@pypi//cdk8s",
         "@pypi//more_itertools",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//pyyaml",
     ],
 )
@@ -1032,7 +1027,6 @@ py_test(
         "@pypi//kubernetes_asyncio",
         "@pypi//more_itertools",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//pyyaml",
         "@rules_python//python/runfiles",
     ],
@@ -1057,7 +1051,6 @@ py_test(
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s/testing:manifests",
         "@pypi//more_itertools",
-        "@pypi//pytest_bazel",
         "@pypi//pyyaml",
         "@rules_python//python/runfiles",
     ],
@@ -1087,7 +1080,6 @@ py_test(
         "//cluster/cdk8s:conftest",
         "//cluster/cdk8s/testing:manifests",
         "@pypi//more_itertools",
-        "@pypi//pytest_bazel",
         "@pypi//pyyaml",
     ],
 )
@@ -1116,7 +1108,6 @@ py_test(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//more_itertools",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -1203,7 +1194,6 @@ py_test(
         "//cluster/cdk8s:agent_rbac_test_support",
         "//cluster/cdk8s:conftest",
         "@pypi//cdk8s",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -1225,7 +1215,6 @@ py_test(
         "//cluster/cdk8s/testing:manifests",
         "@pypi//cdk8s",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -1252,7 +1241,6 @@ py_test(
         "//cluster/cdk8s:conftest",
         "//cluster/cdk8s/testing:manifests",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
 )
@@ -1283,7 +1271,6 @@ py_test(
         "@pypi//cdk8s_plus_34",
         "@pypi//more_itertools",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -1307,7 +1294,6 @@ py_test(
         "//cluster/cdk8s:conftest",
         "//cluster/cdk8s/testing:manifests",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -1341,7 +1327,6 @@ py_test(
         "//cluster/cdk8s/testing:manifests",
         "@pypi//more_itertools",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -1414,7 +1399,6 @@ py_test(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//more_itertools",
-        "@pypi//pytest_bazel",
         "@pypi//pyyaml",
     ],
 )
@@ -1438,7 +1422,6 @@ py_test(
         "//cluster/cdk8s/testing:manifests",
         "@pypi//more_itertools",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -1524,7 +1507,6 @@ py_test(
         "@pypi//cdk8s",
         "@pypi//more_itertools",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//pyyaml",
     ],
 )
@@ -1563,7 +1545,6 @@ py_test(
         "//:conftest",
         "//cluster/cdk8s/testing:manifests",
         "@pypi//more_itertools",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -1607,7 +1588,6 @@ py_test(
         ":model_selections",
         "//:conftest",
         "//model_catalog:catalog",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -1726,7 +1706,6 @@ py_test(
         "@pypi//cdk8s_plus_34",
         "@pypi//more_itertools",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//pyyaml",
     ],
 )
@@ -1771,7 +1750,6 @@ py_test(
         "@pypi//cdk8s",
         "@pypi//more_itertools",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -1833,6 +1811,5 @@ py_test(
         "@pypi//kubernetes_asyncio",
         "@pypi//more_itertools",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
