@@ -2253,12 +2253,6 @@ rules:
       - list
       - watch
   - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
-  - apiGroups:
       - ""
     resources:
       - serviceaccounts
@@ -2274,62 +2268,6 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: egress
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: egress
-    namespace: agentplane-staging
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: egress-workload-credentials
-  namespace: haku-sandbox
-rules:
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: egress-workload-credentials
-  namespace: haku-sandbox
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: egress-workload-credentials
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: egress
-    namespace: agentplane-staging
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: egress-workload-credentials
-  namespace: haku-ci
-rules:
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: egress-workload-credentials
-  namespace: haku-ci
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: egress-workload-credentials
 subjects:
   - apiGroup: ""
     kind: ServiceAccount
