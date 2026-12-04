@@ -365,11 +365,14 @@ def test_monthly_spend_is_history_even_when_disabled_or_refresh_failed(
             assert positions["spend"] < positions["window"]
         finally:
             session.close_menu()
-    assert "extra usage enabled" not in popup.status
-    assert "⚡" not in popup.panel
     if fixture_name == "extra_spend_fallback":
-        assert "Stale · observation" in popup.status
+        assert "Stale · observation" not in popup.status
         assert "Refresh failed" in popup.status
+        assert "extra usage enabled" in popup.text("GetSpendText")
+        assert "⚡" in popup.panel
+    else:
+        assert "extra usage enabled" not in popup.status
+        assert "⚡" not in popup.panel
 
 
 @pytest.mark.parametrize("fixture_name", ["multi_window_reset_pending", "stale_paid_signals"])
@@ -651,6 +654,30 @@ def test_anthropic_balance_error_remains_visible_under_its_header(
     details = popup.details
     assert "Balance: example lookup failure" in details
     assert "Shared org" not in details
+
+
+def test_disconnected_fallback_uses_provider_and_balance_age_deadlines(
+    session: GnomeSession, fixture_json_dir: Path
+) -> None:
+    _reload_fixture(session, "claude_prepaid_balance_stale")
+    data = json.loads((fixture_json_dir / "claude_prepaid_balance_stale.json").read_text())
+    claude = next(provider for provider in data["providers"] if provider["provider"] == "claude")
+    claude["display"]["source"] = "last_success"
+    claude["stale_since"] = None
+    claude["stale_at"] = "2026-01-15T12:10:00Z"
+    claude["error_summary"] = "Refresh failed"
+    claude["balances"][0].update(stale_since=None, observed_at="2026-01-15T11:55:00Z", stale_at="2026-01-15T12:05:00Z")
+    session.call("SetStreamStatus", "disconnected", "cached view retained")
+    session.call("SetViewForTest", json.dumps(data))
+    popup = _ProviderPopup(session, "claude")
+    assert "Stale" not in popup.status
+    assert "Refresh failed" in popup.status
+    assert "stale" not in popup.balance
+    session.call("SetPresentationTime", str(datetime.fromisoformat("2026-01-15T12:05:00Z").timestamp() * 1000))
+    assert "Stale" not in popup.status
+    assert "stale 10m ago" in popup.balance
+    session.call("SetPresentationTime", str(datetime.fromisoformat("2026-01-15T12:10:00Z").timestamp() * 1000))
+    assert "Stale" in popup.status
 
 
 def test_render_distinct_prepaid_and_quota_staleness(
