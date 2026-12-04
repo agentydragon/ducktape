@@ -1,5 +1,6 @@
 """SQLAlchemy Core reads for the shared card statement view."""
 
+from collections.abc import Sequence
 from datetime import date
 from typing import Any
 
@@ -7,13 +8,15 @@ from sqlalchemy import Text, and_, case, cast, func, select
 from sqlalchemy.sql import Select
 
 from finance.plaid.db.models import AccountRow, LiabilityCreditSnapshotRow, LinkRow, TransactionRow
+from finance.plaid.spend.account_mappings import TransactionSource
+from finance.plaid.spend.policy_queries import AccountScope, logical_account_id, transaction_source_filter
 
 
-def select_card_accounts(account_ids: list[str]) -> Select[*tuple[Any, ...]]:
-    """Select configured, active credit accounts as the statement view currently does."""
+def select_card_accounts(sources: Sequence[TransactionSource]) -> Select[*tuple[Any, ...]]:
+    """Select the current attached credit accounts for statement reporting."""
     return (
         select(
-            AccountRow.account_id,
+            logical_account_id(AccountRow.account_id, sources),
             AccountRow.name.label("account_name"),
             AccountRow.mask,
             func.coalesce(
@@ -27,16 +30,21 @@ def select_card_accounts(account_ids: list[str]) -> Select[*tuple[Any, ...]]:
             LinkRow.last_synced_at,
         )
         .join(LinkRow, LinkRow.item_id == AccountRow.item_id)
-        .where(AccountRow.account_id.in_(account_ids), AccountRow.type == "credit", LinkRow.status == "active")
+        .where(
+            AccountRow.account_id.in_([source.plaid_account_id for source in sources]),
+            AccountRow.type == "credit",
+            AccountRow.detached_at.is_(None),
+            LinkRow.status == "active",
+        )
         .order_by(AccountRow.account_id)
     )
 
 
-def select_statement_snapshots(account_ids: list[str]) -> Select[*tuple[Any, ...]]:
+def select_statement_snapshots(sources: Sequence[TransactionSource]) -> Select[*tuple[Any, ...]]:
     """Select only each account's newest captured credit-liability snapshot."""
     return (
         select(
-            LiabilityCreditSnapshotRow.account_id,
+            logical_account_id(LiabilityCreditSnapshotRow.account_id, sources),
             LiabilityCreditSnapshotRow.raw_json["last_statement_issue_date"]
             .as_string()
             .label("last_statement_issue_date"),
@@ -49,7 +57,10 @@ def select_statement_snapshots(account_ids: list[str]) -> Select[*tuple[Any, ...
             ),
         )
         .join(LinkRow, LinkRow.item_id == AccountRow.item_id)
-        .where(LiabilityCreditSnapshotRow.account_id.in_(account_ids), LinkRow.status == "active")
+        .where(
+            LiabilityCreditSnapshotRow.account_id.in_([source.plaid_account_id for source in sources]),
+            LinkRow.status == "active",
+        )
         .distinct(LiabilityCreditSnapshotRow.account_id)
         .order_by(
             LiabilityCreditSnapshotRow.account_id,
@@ -59,27 +70,32 @@ def select_statement_snapshots(account_ids: list[str]) -> Select[*tuple[Any, ...
     )
 
 
-def select_first_card_transactions(account_ids: list[str], through: date) -> Select[*tuple[Any, ...]]:
+def select_first_card_transactions(sources: Sequence[TransactionSource], through: date) -> Select[*tuple[Any, ...]]:
     """Find the first retained transaction through today for provisional periods."""
+    account_id = logical_account_id(TransactionRow.account_id, sources)
     return (
-        select(TransactionRow.account_id, func.min(TransactionRow.date).label("first_date"))
+        select(account_id, func.min(TransactionRow.date).label("first_date"))
         .join(
             AccountRow,
             and_(AccountRow.account_id == TransactionRow.account_id, AccountRow.item_id == TransactionRow.item_id),
         )
         .join(LinkRow, LinkRow.item_id == AccountRow.item_id)
         .where(
-            TransactionRow.account_id.in_(account_ids),
+            transaction_source_filter(sources, AccountScope.CURRENT),
             TransactionRow.date <= through,
             TransactionRow.removed.is_(False),
-            LinkRow.status == "active",
         )
-        .group_by(TransactionRow.account_id)
+        .group_by(account_id)
     )
 
 
 def select_card_transactions(
-    account_ids: list[str], *, start_date: date, through: date, include_history: bool, include_raw_json: bool
+    sources: Sequence[TransactionSource],
+    *,
+    start_date: date,
+    through: date,
+    include_history: bool,
+    include_raw_json: bool,
 ) -> Select[*tuple[Any, ...]]:
     """Select card transactions, including retained posted replacements when bounded."""
     posted_replacement = and_(TransactionRow.pending.is_(False), TransactionRow.pending_transaction_id.is_not(None))
@@ -94,7 +110,7 @@ def select_card_transactions(
         else_="[]",
     ).label("counterparties")
     columns = [
-        TransactionRow.account_id,
+        logical_account_id(TransactionRow.account_id, sources),
         TransactionRow.transaction_id,
         TransactionRow.date,
         TransactionRow.amount,
@@ -129,9 +145,7 @@ def select_card_transactions(
             and_(AccountRow.account_id == TransactionRow.account_id, AccountRow.item_id == TransactionRow.item_id),
         )
         .join(LinkRow, LinkRow.item_id == AccountRow.item_id)
-        .where(
-            TransactionRow.account_id.in_(account_ids), LinkRow.status == "active", TransactionRow.removed.is_(False)
-        )
+        .where(transaction_source_filter(sources, AccountScope.CURRENT), TransactionRow.removed.is_(False))
     )
     if not include_history:
         query = query.where(within_period_or_replacement)

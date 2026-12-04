@@ -19,6 +19,7 @@ export const linkedSyncDescription =
 export function coverageIssueText(issue: TransactionCoverageIssue): string {
   const detail = {
     missing: "is missing from Plaid",
+    history_missing: "is missing some historical Plaid data",
     detached: "is missing from the latest Plaid account list",
     inactive: "has an inactive Plaid link",
     unsupported: "has an unsupported account type",

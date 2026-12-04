@@ -17,7 +17,7 @@ from playwright.async_api import Locator, Page, Playwright, Route, ViewportSize,
 from python.runfiles import Runfiles
 
 from devinfra.testing.output_writer import BoundTestOutputs
-from finance.plaid.spend.account_history import AccountHistory, DocumentedHistory
+from finance.plaid.spend.account_history import AccountHistory, CoverageGap, DocumentedHistory
 from finance.plaid.spend.allowance import EstimatePeriodId
 from finance.plaid.spend.models import SpendConfigurationView, SpendTransactionsView, SpendView
 from finance.plaid.spend.pace_history import pace_history
@@ -162,7 +162,7 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
                 for account in scenario.configuration.allowance.spending_account_ids
             },
             history_days=history_days,
-            coverage_gaps_from={ledger.CARD: ledger.NOW.date() - timedelta(days=4)} if partial else None,
+            coverage_gaps={ledger.CARD: [CoverageGap(ledger.NOW.date() - timedelta(days=4))]} if partial else None,
         )
 
     @app.get("/api/v2/events")

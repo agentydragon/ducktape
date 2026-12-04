@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest_bazel
 
-from finance.plaid.spend.account_history import AccountHistory, AccountOpening
+from finance.plaid.spend.account_history import AccountHistory, AccountOpening, CoverageGap
 from finance.plaid.spend.allowance import (
     AccountingPreparationCache,
     AllowancePolicy,
@@ -83,7 +83,7 @@ def test_detached_account_shades_affected_windows_and_keeps_retained_purchases()
         last_synced_at=NOW,
         account_history={},
         history_days=7,
-        coverage_gaps_from={"bank": date(2026, 3, 31)},
+        coverage_gaps={"bank": [CoverageGap(date(2026, 3, 31))]},
     )
     assert [day.coverage_complete for day in result.daily] == [True] * 5 + [False, False]
     assert result.daily[-4].categories == {"unclassified": 2_100}

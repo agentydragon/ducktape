@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date as date_type, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -12,7 +12,13 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from finance.plaid.spend.account_history import AccountCoverage, AccountHistory, AccountOpening, DocumentedHistory
+from finance.plaid.spend.account_history import (
+    AccountCoverage,
+    AccountHistory,
+    AccountOpening,
+    CoverageGap,
+    DocumentedHistory,
+)
 from finance.plaid.spend.allowance import AllowancePolicy, Disposition, Transaction
 from finance.plaid.spend.consumption import ConsumptionMode, prepare_consumption
 from finance.plaid.spend.portfolio_models import PortfolioPolicy, PortfolioView
@@ -181,6 +187,7 @@ def calculate_sustainability(
     source_issues: list[str],
     account_labels: dict[str, str] | None = None,
     account_history: Mapping[str, AccountHistory] | None = None,
+    coverage_gaps: Mapping[str, Sequence[CoverageGap]] | None = None,
 ) -> SustainabilityCalculation:
     if now.utcoffset() is None:
         raise ValueError("now must be timezone-aware")
@@ -227,7 +234,7 @@ def calculate_sustainability(
     for index, account in enumerate(sorted(allowance.spending_account_ids), start=1):
         first_recorded = min(days_by_account[account]) if days_by_account[account] else None
         evidence = history_by_account.get(account)
-        boundary = AccountCoverage(first_recorded, evidence)
+        boundary = AccountCoverage(first_recorded, evidence, tuple((coverage_gaps or {}).get(account, ())))
         boundaries.append(boundary)
         label = (account_labels or {}).get(account, f"Spending account {index}")
         if account in contradictory_accounts:

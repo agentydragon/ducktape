@@ -1,5 +1,34 @@
 # Plaid Spend
 
+## Accounts with replacement Plaid IDs
+
+A logical account can use more than one Plaid ID across its transaction
+history. Configure the logical ID in the usual spending, card, and portfolio
+selectors, and set its Plaid sources once at the root of the Spend policy.
+
+```yaml
+account_mappings:
+  everyday_checking:
+    label: Everyday checking
+    current_plaid_account_id: example-current
+    prior_transaction_sources:
+      - plaid_account_id: example-original
+        transactions_before: 2025-04-01
+allowance:
+  spending_account_ids: [everyday_checking]
+```
+
+Balance and freshness checks use the current ID. For transactions, each prior
+source ends before its cutoff. The first prior source has no lower date bound,
+each subsequent source starts on the preceding cutoff, and the current source
+starts on the last cutoff. Dates refer to Plaid's posting date. Spend keeps
+pending transactions only from the current source. Missing prior sources leave
+holes in the affected reporting dates.
+
+Choose each cutoff based on the retained data and the replacement ID's
+backfill. Spend applies classification and reconciliation to the logical
+account. The Plaid mirror keeps the original account and transaction IDs.
+
 The per-user CLI and daemon live in [`desktop/`](desktop/README.md), and the GNOME extension lives in `gnome/`.
 
 `//finance/plaid/spend:server_image` serves the same backend-computed statement-cycle view to the Authentik-protected

@@ -112,6 +112,7 @@ class CardView(_SpendResponseModel):
 
 class TransactionCoverageReason(StrEnum):
     MISSING = "missing"
+    HISTORY_MISSING = "history_missing"
     DETACHED = "detached"
     INACTIVE = "inactive"
     UNSUPPORTED = "unsupported"
@@ -127,6 +128,7 @@ class TransactionCoverageIssue(_SpendResponseModel):
     def explanation(self) -> str:
         detail = {
             TransactionCoverageReason.MISSING: "is missing from Plaid",
+            TransactionCoverageReason.HISTORY_MISSING: "is missing some historical Plaid data",
             TransactionCoverageReason.DETACHED: "is missing from the latest Plaid account list",
             TransactionCoverageReason.INACTIVE: "has an inactive Plaid link",
             TransactionCoverageReason.UNSUPPORTED: "has an unsupported account type",
