@@ -74,7 +74,7 @@ async def _roll_settings(
     *,
     remove: set[str] | None = None,
     watch_overlap: bool = False,
-) -> AsyncIterator[None]:
+) -> AsyncIterator[str]:
     resource = f"deployment/{deployment}"
     original = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))
     settings = yaml.safe_load(original["data"][filename])
@@ -127,7 +127,7 @@ async def _roll_settings(
 
     try:
         await apply(replacement)
-        yield
+        yield replacement
     except BaseException as error:
         await cleanup_without_masking(error, restore)
         raise
@@ -519,14 +519,14 @@ async def live_session_continues_after_the_reader_roll(
                 "llm-ingress-settings",
                 "settings.yaml",
                 {"resolve_workloads_via_policy_service": True},
-            ):
+            ) as legacy_settings:
                 await _assert_direct_registration_read_absent(cluster, "role/llm-ingress-sandbox-reader")
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-inference-legacy-settings", "Read the marker with the legacy setting.")
                 async with _roll_settings(
                     cluster,
                     "llm-ingress",
-                    "llm-ingress-settings",
+                    legacy_settings,
                     "settings.yaml",
                     {},
                     remove={"resolve_workloads_via_policy_service"},
@@ -540,3 +540,8 @@ async def live_session_continues_after_the_reader_roll(
                 await check_next_turn(
                     "after-inference-settings-rollback", "Read the marker after restoring legacy settings."
                 )
+            assert await credential_id() == original_credential_id
+            await check_next_turn(
+                "after-inference-selector-free-restore",
+                "Read the marker after restoring the original selector-free settings.",
+            )
