@@ -814,11 +814,14 @@ and `haku-ci`. Actions can read the first two. Standalone inference, History, No
 Sessions and Environments can read only `agentplane-staging`.
 [Scoped lookup implementation](https://github.com/agentydragon/ducktape/pull/21846)
 
-Both staging PolicyService replicas now use scoped grants for egress and standalone inference.
-The temporary flat grant field can be removed once remaining test fixtures use explicit scopes.
-Staging still grants standalone inference direct Kubernetes registration reads for rollback.
-After removing that RBAC, restore the permission before switching inference back to direct reads.
-[Staging reader grants](https://github.com/agentydragon/ducktape/pull/21849)
+Both staging PolicyService replicas use scoped grants for egress and standalone inference.
+The standalone inference Role now grants only Sandbox and ServiceAccount reads. To roll inference
+back to direct registration lookup, restore its Kubernetes `get` permission on
+`WorkloadCredential` and verify it before switching the reader. The isolated rollout test
+removed that permission and completed another turn in the same Session with its original credential.
+[Staging reader grants](https://github.com/agentydragon/ducktape/pull/21849) ·
+[Inference Role and rollout test](https://github.com/agentydragon/ducktape/pull/21851) ·
+[Flat reader grant retirement](https://github.com/agentydragon/ducktape/pull/21854)
 
 Here, namespace means the location of a Kubernetes `WorkloadCredential`. It is part of the
 SPIFFE URI on issued certificates and of the live registration name in the prepared PostgreSQL
