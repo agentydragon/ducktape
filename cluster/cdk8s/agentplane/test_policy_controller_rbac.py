@@ -95,6 +95,10 @@ def test_workload_resolution_grants_match_existing_registration_reads(
     egress_settings = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
     assert egress_settings["resolve_workloads_via_policy_service"] is True
     assert egress_settings["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
+    inference_settings = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")
+    assert inference_settings["resolve_workloads_via_policy_service"] is True
+    assert inference_settings["policy_service"]["tls"]["client_uri"] == LLM_INGRESS_URI
+    assert inference_settings["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     assert not settings.workload_reader_services
     assert settings.workload_reader_namespaces == {
         EGRESS_PROXY_URI: {STAGING_NAMESPACE, "haku-sandbox", "haku-ci"},
@@ -113,7 +117,6 @@ def test_workload_resolution_grants_match_existing_registration_reads(
         ("actions-settings", "settings.yaml", None),
         ("environments-settings", "config.yaml", "environment_service"),
         ("history-service-config", "config.yaml", None),
-        ("llm-ingress-settings", "settings.yaml", None),
         ("notifications-settings", "settings.yaml", None),
         ("sessions-settings", "settings.yaml", None),
     ],

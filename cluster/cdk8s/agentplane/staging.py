@@ -627,6 +627,7 @@ def environment(*, identity_catalog: bool) -> Environment:
             litellm_key_secret_name=_LITELLM_KEY_SECRET,
             models=model_configs(STAGING_APP_MODELS),
             codex_routes=STAGING_APP_MODELS.codex,
+            resolve_workloads_via_policy_service=True,
             attribution=AttributionConfig(
                 json_headers=[
                     AttributionJsonHeader(

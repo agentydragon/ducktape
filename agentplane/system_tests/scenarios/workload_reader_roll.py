@@ -150,11 +150,11 @@ async def live_session_continues_after_the_reader_roll(
             assert len(replacements) == 2
             assert previous_policy_pods.isdisjoint(replacements)
             assert await credential_id() == original_credential_id
-            await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
             # The RBE kernel lacks the iptables statistic extension k3s uses for multiple
-            # Service endpoints. Restore the fixture replica count before the client roll to
-            # exercise a fresh PolicyService connection through the stable Service address.
+            # Service endpoints. Restore the fixture replica count before probing traffic
+            # through the stable Service address.
             await restore_policy_replicas()
+            await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
             async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy):
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-egress-reader-roll", "Read the marker after the egress reader rollout.")
