@@ -22,8 +22,8 @@ The human account receives the existing Forgejo SSH public keys for `atlas`, `ig
 Provider constraints are declared in both `tf/gitops/gitlab-spike/BUILD.bazel`
 (for Bazel) and `terraform.tf` (for the in-cluster OpenTofu root); update both together.
 
-Praefect manages three separate Gitaly PVCs with one local HDD copy each on distinct OVH
-workers. GitLab and Praefect use separate databases and login roles in one two-instance
+Praefect manages three separate Gitaly PVCs with one 50 GiB local SSD copy each on distinct
+OVH control-plane nodes. GitLab and Praefect use separate databases and login roles in one two-instance
 CNPG cluster, with 25 GiB SSD storage per instance and one coordinated CNPG backup stream.
 Gitaly cgroup isolation is disabled pending validation of the writable cgroup mount on Talos.
 The experimental Praefect chart and beta Kubernetes topology remain evaluation constraints.
@@ -44,6 +44,42 @@ teardown needs an inventory review.
 Acceptance commands, evidence requirements and replacement gaps are in
 [`cluster/x/gitlab_spike/README.md`](../../x/gitlab_spike/README.md). No live acceptance
 result is implied by successful synthesis, chart rendering or CI.
+
+## Moving the existing Gitaly claims to SSD
+
+Schedule a maintenance window before merging the storage-class change. Kubernetes makes
+`volumeClaimTemplates` immutable. The running StatefulSet retains its claims on deletion
+and scale-down, and both storage classes retain their PVs. A Helm upgrade alone cannot
+move the repositories.
+
+1. Record all three `repo-data-gitlab-spike-gitaly-default-{0,1,2}` claim UIDs, PV names,
+   volume handles and node affinities. Check each old PV has reclaim policy `Retain`.
+   Capture repository refs and the [Praefect replica checks](../../x/gitlab_spike/README.md)
+   for the acceptance project. Confirm three Ready OVH control-plane nodes each have room
+   for one 50 GiB `piraeus-ssd-local` volume and one Gitaly pod.
+2. Suspend `Kustomization/ducktape-flux/gitlab-spike` and `HelmRelease/gitlab-spike/gitlab-spike`
+   before the merge. Verify both are suspended and no upgrade is running. Block spike writes,
+   drain background jobs, then stop Praefect and Gitaly. Verify all six pods have exited.
+3. Mount each HDD claim read-only in a temporary pod on its original node. Archive the whole
+   filesystem for each ordinal separately, including dotfiles, numeric ownership, permissions,
+   hard links and extended attributes. Verify each archive against its source before releasing
+   the mount. Keep the ordinal-to-PV mapping and the three retained HDD volumes for rollback.
+4. Remove only the stopped Gitaly StatefulSet and its three inventoried PVCs. Create three
+   50 GiB `ReadWriteOnce` PVCs with the same names and the new storage class. Restore each
+   archive to its matching ordinal using a temporary restore pod. Give each pod a different
+   OVH control-plane hostname **selector** and a control-plane toleration so the scheduler
+   triggers `WaitForFirstConsumer` binding. Verify each restored tree against its archive,
+   remove the restore pods and check SSD PV node affinities before starting Gitaly.
+5. Apply the merged HelmRelease values via the app Kustomization and resume the HelmRelease.
+   Confirm the new StatefulSet has three Ready replicas and Praefect is back at three replicas.
+   Check the previously captured refs, Praefect health, generations and all replica checksums.
+   Verify a push and fetch on the acceptance project before reopening external writes.
+
+If restoration or verification fails before writes reopen, keep the spike offline. Return to
+HDD values, stop Gitaly, and rebind the original retained HDD PVs by ordinal to their original
+claim names. Verify refs and replica health before reopening. After any new writes, including
+the test push, the HDD copies represent the pre-cutover state. Account for those writes before
+rolling back. Retire the old PVs separately after accepting the migration.
 
 ## Recorded performance references
 

@@ -61,11 +61,18 @@ spec:
         antiAffinity: hard
         cgroups:
           enabled: false
+        nodeSelector:
+          node-role.kubernetes.io/control-plane: ""
+          topology.kubernetes.io/zone: hil-ovh
         persistence:
           accessMode: ReadWriteOnce
           enabled: true
           size: 50Gi
-          storageClass: piraeus-hdd-local
+          storageClass: piraeus-ssd-local
+        tolerations:
+          - effect: NoSchedule
+            key: node-role.kubernetes.io/control-plane
+            operator: Exists
       gitlab-exporter:
         deployment:
           annotations:

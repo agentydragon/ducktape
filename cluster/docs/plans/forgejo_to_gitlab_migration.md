@@ -11,8 +11,9 @@ consumers before retiring the old installation; do not assume it is disposable.
   Its Flux stages and demo source are Ready at the time of the inventory. Decide separately whether to harden the spike
   in place or deploy a clean production instance: the former saves effort; the latter allows a clean bootstrap. Preserve
   existing spike data until inventoried.
-- The spike has three independent 50 GiB Piraeus local-HDD Gitaly PVCs, one per OVH worker, and replication at the
-  application level; database PVCs are local SSD. It is not using the SeaweedFS CSI mount for Gitaly, but GitLab object
+- The November inventory found three independent 50 GiB Piraeus local-HDD Gitaly PVCs, one per OVH worker. The
+  [SSD cutover](../../cdk8s/gitlab_spike/README.md#moving-the-existing-gitaly-claims-to-ssd) keeps application-level
+  replication and moves each copy to its own OVH control-plane node. Database PVCs use local SSD. GitLab object
   storage uses SeaweedFS S3.
 - GitLab documents Praefect on Kubernetes as beta and not recommended for production; standalone Gitaly on Kubernetes is
   generally available but does not provide repository-level failover. The GitLab-recommended production-HA alternative

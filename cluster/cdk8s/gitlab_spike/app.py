@@ -197,9 +197,11 @@ def _values() -> dict[str, object]:
                 },
             },
             "gitaly": {
+                "nodeSelector": {**node_scheduling.HIL_OVH_NODE_SELECTOR, node_scheduling.CONTROL_PLANE_TAINT_KEY: ""},
+                "tolerations": [node_scheduling.CONTROL_PLANE_TOLERATION],
                 "persistence": {
                     "enabled": True,
-                    "storageClass": piraeus_storage.HDD_LOCAL,
+                    "storageClass": piraeus_storage.SSD_LOCAL,
                     "accessMode": "ReadWriteOnce",
                     "size": "50Gi",
                 },
