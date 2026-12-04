@@ -410,12 +410,15 @@ private def backEdges (parts : Array GraphPart) (original : CoreJS.Module) (afte
     let binding ← exported.lookup publicName
     let declaring := ((kept.map (·.body)).getD []).filterMap fun (id, stmt) =>
       if stmt.bindings.any (·.1 == binding) then some (localUnit original.name id) else none
+    -- Only modules that import the new public name read it: other modules'
+    -- free names are their own bindings, whatever their spelling.
     let readers := after.modules.filterMap fun m =>
-      if m.name == original.name then none else
-        match m.body.filterMap fun (id, stmt) =>
-            if stmt.free.contains binding then some (localUnit m.name id) else none with
-        | [] => none
-        | units => some (m.name, units)
+      let locals := (m.imports.filter (·.source == original.name)).flatMap fun req =>
+        (req.names.filter (·.1 == publicName)).map (·.2)
+      match m.body.filterMap fun (id, stmt) =>
+          if stmt.free.any locals.contains then some (localUnit m.name id) else none with
+      | [] => none
+      | units => some (m.name, units)
     return { module := original.name, publicName, binding, declaring, readers }
 
 private def named (result : Except String α) : Except Refused α :=
