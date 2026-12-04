@@ -1101,7 +1101,11 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			scopes := map[string][]string{peertls.LLMIngressURI: {"policies"}, peertls.ActionsURI: {"standing-workloads"}}
+			scopes := map[string][]string{
+				peertls.LLMIngressURI:    {"policies"},
+				peertls.ActionsURI:       {"standing-workloads"},
+				peertls.NotificationsURI: {"policies"},
+			}
 			scopes[peertls.EgressProxyURI] = namespaces
 			if err := server.ConfigureWorkloadResolution(scopes); err != nil {
 				t.Fatal(err)
@@ -1113,7 +1117,7 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 			uri := records[0].Status.URI
 			conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(s *grpc.Server) {
 				policypb.RegisterPolicyServiceServer(s, server)
-			}, peertls.EgressProxyURI, peertls.LLMIngressURI, peertls.ActionsURI, peertls.AppURI, uri)
+			}, peertls.EgressProxyURI, peertls.LLMIngressURI, peertls.ActionsURI, peertls.NotificationsURI, peertls.AppURI, uri)
 			resolve := func(caller, uri string, code codes.Code, lookup bool) {
 				t.Helper()
 				before := client.gets.Load()
@@ -1133,6 +1137,9 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 			}
 			resolve(peertls.LLMIngressURI, uri, codes.OK, true)
 			resolve(peertls.LLMIngressURI, records[1].Status.URI, codes.PermissionDenied, false)
+			resolve(peertls.NotificationsURI, uri, codes.OK, true)
+			resolve(peertls.NotificationsURI, records[1].Status.URI, codes.PermissionDenied, false)
+			resolve(peertls.NotificationsURI, records[2].Status.URI, codes.PermissionDenied, false)
 			resolve(peertls.ActionsURI, uri, codes.PermissionDenied, false)
 			resolve(peertls.ActionsURI, records[1].Status.URI, codes.OK, true)
 			resolve(peertls.AppURI, uri, codes.PermissionDenied, false)

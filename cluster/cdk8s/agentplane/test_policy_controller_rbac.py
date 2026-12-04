@@ -11,6 +11,7 @@ from agentplane.net.peertls.config import (
     EGRESS_PROXY_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
+    NOTIFICATIONS_URI,
 )
 from agentplane.policy_controller.settings import Settings
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
@@ -108,6 +109,7 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
         EGRESS_PROXY_URI: {STAGING_NAMESPACE, "haku-sandbox", "haku-ci"},
         HISTORY_SERVICE_URI: {STAGING_NAMESPACE},
         LLM_INGRESS_URI: {STAGING_NAMESPACE},
+        NOTIFICATIONS_URI: {STAGING_NAMESPACE},
     }
     rbac = Rbac(staging_manifests)
     egress_permissions = rbac.identity("ServiceAccount", "egress", STAGING_NAMESPACE)
@@ -125,6 +127,15 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert _allowed(inference_permissions, GROUP, "sandboxes", "get") == {STAGING_NAMESPACE}
     assert _allowed(inference_permissions, GROUP, "sandboxes", "list") == {STAGING_NAMESPACE}
     assert _allowed(inference_permissions, "", "serviceaccounts", "get") == {STAGING_NAMESPACE}
+    notifications_settings = config_map_yaml(staging_manifests, "notifications-settings", "settings.yaml")
+    assert notifications_settings["policy_service"]["tls"]["client_uri"] == NOTIFICATIONS_URI
+    assert notifications_settings["namespace"] == STAGING_NAMESPACE
+    notifications_permissions = rbac.identity("ServiceAccount", "notifications", STAGING_NAMESPACE)
+    assert (
+        _allowed(notifications_permissions, GROUP, "workloadcredentials", "get")
+        == settings.workload_reader_namespaces[NOTIFICATIONS_URI]
+    )
+    assert _allowed(notifications_permissions, "", "serviceaccounts", "get") == {STAGING_NAMESPACE}
 
 
 def test_history_uses_policy_service_for_staging_workloads(staging_manifests: list[dict[str, Any]]) -> None:

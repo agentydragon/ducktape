@@ -8,7 +8,7 @@ from uuid import uuid4
 import yaml
 
 from agentplane.crd_group import GROUP
-from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI
+from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI, NOTIFICATIONS_URI
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.native_platform import NativePlatformClients
@@ -150,7 +150,7 @@ async def live_session_continues_after_the_reader_roll(
             sandbox_prefix="systest-workload-reader",
             reconnect_egress=True,
             reconnect_history=True,
-        ) as (sandbox_name, check_next_turn),
+        ) as (sandbox_name, check_next_turn, check_subscription),
     ):
 
         async def credential_id() -> str:
@@ -175,6 +175,7 @@ async def live_session_continues_after_the_reader_roll(
                     EGRESS_PROXY_URI: [cluster.namespace],
                     HISTORY_SERVICE_URI: [cluster.namespace],
                     LLM_INGRESS_URI: [cluster.namespace],
+                    NOTIFICATIONS_URI: [cluster.namespace],
                 }
             },
         ):
@@ -187,6 +188,13 @@ async def live_session_continues_after_the_reader_roll(
             # through the stable Service address.
             await restore_policy_replicas()
             await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
+            async with _roll_settings(
+                cluster, "notifications", "notifications-settings", "settings.yaml", choose_policy
+            ):
+                await check_subscription()
+                await check_next_turn(
+                    "after-notifications-reader-roll", "Read the marker after the Notifications rollout."
+                )
             async with _roll_settings(
                 cluster, "history-service", "history-service-config", "config.yaml", choose_policy
             ):
