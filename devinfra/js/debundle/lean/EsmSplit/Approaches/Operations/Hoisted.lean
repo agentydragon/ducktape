@@ -115,15 +115,15 @@ pointer into that region, and no crossed unit captures a cell there. So a
 crossed unit cannot read the declared binding (TDZ), observe its objects, or
 call code that does. A binding the initializer reads in another region gets
 the same protection, except from that region's own local declaration, so no
-crossed unit writes it.
+crossed unit writes it. A refusal lists the linked unit ids it names.
 
 The result holds in every world that satisfies `intrinsics` (a host profile's
 stable intrinsics, `StableIntrinsic.Worlds`); with none, in every world. Only
 the pivot proof uses them, to show that an initializer reading one completes
 normally wherever it runs. -/
-def checkLinkedMove (intrinsics : List StableIntrinsic) {source candidate : Program}
+def checkLinkedMoveNaming (intrinsics : List StableIntrinsic) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :
-    Except String (PLift (SameExports source candidate ∧
+    Except ExactProjectedSwap.ExchangeRefusal (PLift (SameExports source candidate ∧
       Preserves (StableIntrinsic.Worlds intrinsics) source candidate)) :=
   match checkExactMove pair allowInitializerSwap with
   | .ok ⟨exports, runs⟩ =>
@@ -133,8 +133,9 @@ def checkLinkedMove (intrinsics : List StableIntrinsic) {source candidate : Prog
     let after := unitsOf pair.after.linked
     let exact := refusal.reason
     -- Names the units in each refusal's schedules (a diagnostic suffix only).
-    let located (ids : List Nat) (why : String) :=
-      if ids.isEmpty then why else s!"{why} ({describeUnits source candidate before after ids})"
+    let located (ids : List Nat) (why : String) : ExactProjectedSwap.ExchangeRefusal :=
+      { reason := if ids.isEmpty then why else s!"{why} ({describeUnits source candidate before after ids})"
+        units := ids.eraseDups }
     unless allowInitializerSwap do throw (located refusal.units exact)
     if let some id := throwingAdvance? intrinsics before after then
       throw (located (refusal.units ++ [id]) s!"{exact}; unit {id} may throw ahead of units it follows in the source")
@@ -146,6 +147,12 @@ def checkLinkedMove (intrinsics : List StableIntrinsic) {source candidate : Prog
       | .normalCompletion, normal =>
         return ⟨exports, normal, throws⟩
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}")
+
+def checkLinkedMove (intrinsics : List StableIntrinsic) {source candidate : Program}
+    (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :
+    Except String (PLift (SameExports source candidate ∧
+      Preserves (StableIntrinsic.Worlds intrinsics) source candidate)) :=
+  (checkLinkedMoveNaming intrinsics pair allowInitializerSwap).mapError (·.reason)
 
 def checkHoistedMove (intrinsics : List StableIntrinsic) (source candidate : Program)
     (allowInitializerSwap := false) :

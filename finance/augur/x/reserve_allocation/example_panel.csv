@@ -1,0 +1,6 @@
+year,cash_income,bonds_income,bonds_price,equity_income,equity_price,inflation
+2000,0,0,0,0,0,0
+2001,0,0,0,0,0,0
+2002,0,0,0,0,0,0
+2003,0.02,0.04,-0.1,0.02,-0.5,0.07
+2004,0.03,0.04,0.1,0.02,0.1,0.04

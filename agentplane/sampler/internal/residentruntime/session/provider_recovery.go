@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"strings"
 	"time"
@@ -44,6 +45,10 @@ func providerFailureReason(reason string) string {
 func (r *Driver) providerFailure(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session, intentID string, cause error) error {
 	var persistence *protocol.ProviderEvidencePersistenceError
 	var lost *sessionstore.LostOwnershipError
+	if ctx.Err() != nil && r.isDraining() {
+		r.abandonDrainedProviderAttempt(owner, session, intentID)
+		return &deferredProviderError{cause: cause}
+	}
 	if ctx.Err() != nil || errors.As(cause, &persistence) || errors.As(cause, &lost) || r.isDraining() {
 		return &deferredProviderError{cause: cause}
 	}
@@ -69,6 +74,23 @@ func (r *Driver) providerFailure(ctx context.Context, owner sessionstore.Owner, 
 		return &deferredProviderError{cause: err}
 	}
 	return errProviderRecovery
+}
+
+// abandonDrainedProviderAttempt records a provider attempt that the drain deadline cut off, so
+// the successor resumes it without spending the step's budget. If the write fails, the successor
+// settles the attempt as ordinary host loss, which does spend budget.
+func (r *Driver) abandonDrainedProviderAttempt(owner sessionstore.Owner, session *sessionstore.Session, intentID string) {
+	timeout := r.cleanupTimeout()
+	if timeout <= 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if err := r.store.AbandonProviderAttempt(ctx, owner, intentID, sessionstore.ProviderAttemptFailure{
+		Class: sessionstore.ProviderAttemptDraining, Reason: "the sampler drain deadline expired during this provider attempt",
+	}); err != nil {
+		slog.Warn("central sampler could not record drained provider attempt", "session_id", session.ID, "intent_id", intentID, "error", err)
+	}
 }
 
 func (r *Driver) failProviderFrontier(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session, frontier *sessionstore.ProviderAttempt, reason string) error {
@@ -106,7 +128,7 @@ func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner,
 	if frontier.FailureClass == sessionstore.ProviderAttemptInterrupted || frontier.RetrySuppressed == sessionstore.ProviderRetrySuppressionInterrupted {
 		return nil, &deferredProviderError{cause: errors.New("interrupted provider command awaits interrupt settlement")}
 	}
-	if frontier.FailureClass == sessionstore.ProviderAttemptDraining {
+	if frontier.FailureClass == sessionstore.ProviderAttemptDraining && frontier.RetrySuppressed != sessionstore.ProviderRetrySuppressionHostLoss {
 		return nil, &deferredProviderError{cause: errors.New("draining provider command awaits a successor")}
 	}
 	if frontier.Number >= frontier.Budget || frontier.FailureClass == sessionstore.ProviderAttemptPermanent {

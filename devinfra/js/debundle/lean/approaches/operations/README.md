@@ -43,9 +43,9 @@ invalid intermediate state never enters the operation sequence.
 The operation log is a replayable construction script. Each step still needs
 to be checked against the current state; the log alone is not a proof.
 
-A request file is a nonempty JSON array of operations in execution order: moves
-and [renames](#renaming-bindings). This example moves source unit 0 into
-`elements.mjs`.
+A request file is a nonempty JSON array of operations in execution order:
+moves, [batches](#batches) and [renames](#renaming-bindings). This example
+moves source unit 0 into `elements.mjs`.
 
 ```json
 [{ "source": "entry.mjs", "target": "elements.mjs", "units": [0] }]
@@ -64,13 +64,71 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 `a.mjs`. A refusal identifies the failing operation (starting at 1) and
 prevents publication of the output directory.
 
+### Batches
+
+`{"op": "batch", "moves": [<move>, …]}` applies its moves in order as one
+transition. Each move is planned as on its own: its selection, target and
+`importOrder` are checked against the layout the earlier moves leave. The
+linked graph is checked once, after the last move, with the checks a single
+move runs (`GraphState.check`: `checkLinkedMoveNaming`, then each original
+module's public cells). Every graph move is checked against the original
+program, not the previous state, so a batch has the guarantee of its moves one
+at a time: `Preserves` from the original graph to the final layout, in every
+world that satisfies the [host profile](#host-profiles)'s stable intrinsics
+(`GraphState.preservesBaseline`). An import-free input with a batch takes the
+graph route.
+
+**Accepted sets.** Moves accepted one at a time are accepted as a batch with
+the same output: the batch's one check is the last check of the sequence. The
+converse fails. A batch may pass through a layout that would be refused on its
+own, e.g. a move that reads a binding left in the entry before the next move
+takes that binding too ([batch test](batch_move_test.mjs)). A batch tries the
+retained-requests layout for all its moves together, never per move, so it can
+refuse a sequence that needs it for some moves only. On the Excalidraw pilots
+(below) both ways accepted the same owners.
+
+**Refusals.** A refused batch is one refusal of its operation, with
+`implicated`: the positions (from 1) of the moves that select a unit the
+refusal names. A move that cannot be planned is implicated alone. A schedule
+refusal names the first pair of units that cannot exchange; an export refusal
+names the units that declare or read the changed public names. `implicated` is
+absent when the refusal names no moved unit. A refusal reports only the first
+failure, and a linked-pivot refusal can turn on units outside the named pair
+(`unit 2211 has access to the moved region of unit 2216`), so `implicated` is
+a lead, neither minimal nor complete.
+
+**Finding the accepted owners.** With `--placements --keep-going`, a refused
+batch is reported as `batchRefusal` and the owners are checked one at a time,
+as below. Dropping the implicated owners and checking the rest as a batch
+again was measured and is not offered: on the 46-owner smoke subset it kept
+9 owners (35 units) where one owner at a time keeps 29 (120), because
+`implicated` blames the first failing pair, and on the 61-owner placement it
+did not finish in 900 s, one batch check per dropped owner.
+
+**Measured** (Excalidraw pilots, `--keep-going`, 2026-12-04; bbr invocations
+`1847b711-13e5-4b82-a1f7-26f7a2ce3735` batch first,
+`7b39a9a9-a123-466c-8037-ae39c1c2bcf4` `--sequential`):
+
+| Placement               | Accepted             | Batch first | `--sequential` |
+| ----------------------- | -------------------- | ----------- | -------------- |
+| Full spec, 61 owners    | 9 owners, 118 units  | 91 s        | 85 s           |
+| Smoke subset, 46 owners | 29 owners, 120 units | 95 s        | 76 s           |
+
+With the other 52 owners excluded, the 9 accepted owners check as one batch in
+17.6 s (`87e98878-7a4f-45a5-b6b5-8e0da1a19049`), against 18.9 s for the same
+9 moves one at a time before batches (`cb3394e7-a155-46d6-9549-67b392cbdb22`).
+The per-move check is a small part of a run: parsing, decoding and publishing
+dominate. A refused batch adds its one check, 6 s when a
+move fails to plan and 19 s when the linked schedule is refused.
+
 ### Keep going past refusals
 
 `--keep-going` (before the other arguments, with a request file or
 `--placements`, and an output directory) checks every operation and skips each
 refused one. The output holds the accepted operations. The verdict adds
 `accepted` (operation numbers) and `refused`, one
-`{"operation", "request", "reason"}` per refusal. `request` echoes the request
+`{"operation", "request", "reason"}` per refusal, with `implicated` for a
+[batch](#batches). `request` echoes the request
 row, or the converted move for `--placements`. Refusals have no codes; `reason`
 is the message a strict run prints after `operation N:`.
 
@@ -628,7 +686,7 @@ ownership export ([format](../../../docs/selector_resolution.md#exporting-resolv
 
 ```sh
 operations --placements resolved.json --chunk main=main.js --chunk editor=editor.js \
-  [--exclude editor::packages/math/line] main.js OUT
+  [--exclude editor::packages/math/line] [--sequential] main.js OUT
 ```
 
 `--placements` takes a single-chunk export or a batch (`{"placements": [...]}`)
@@ -642,21 +700,26 @@ reads the graph as usual, then converts each chunk before any move runs:
   (`ESTreeUnits.nodes`), with ordinals `0…n−1`, and each source binding in a
   row's `members` must be declared by that unit. Any mismatch refuses the run;
   nothing is remapped.
-- **Moves.** One batched move per owner, in `import_order`, from the chunk to
+- **Moves.** One move per owner, in `import_order`, from the chunk to
   `<chunk dir>/<chunk ID>/<owner>.mjs`. Its `importOrder` lists the providers
   of the chunk's imports that the units use, then earlier targets holding units
   they mention (in creation order), then the chunk itself for a back edge.
   `--exclude CHUNK::OWNER` leaves an owner's units in the chunk.
 
-The verdict carries the converted `moves` (chunk, owner, target, units,
-`importOrder` and `members`), so a refusal's `operation N` names an owner.
+The moves form one [batch](#batches); `--sequential` checks each as its own
+operation instead. The verdict carries the converted `moves` (chunk, owner,
+target, units, `importOrder` and `members`), so a refusal names owners: the
+batch refusal's `implicated` positions, or `operation N` with `--sequential`.
+With `--keep-going`, a refused batch is reported as `batchRefusal` and the
+owners are then checked one at a time as below.
 
 ### Renaming moved members
 
 With renames on, each accepted move's `members` entry becomes a
 [rename](#renaming-bindings) of the source binding in the move's target to its
 readable name. A member already spelled that way needs none. Renames are
-numbered after the last move, in move order. Renames commute with moves, so
+numbered after the last move, in move order, one number per move even when
+the moves were checked as one batch. Renames commute with moves, so
 this equals renaming after each owner's move. A refused move's members are not
 renamed. Accepted renames appear in the verdict's `renames`.
 
@@ -690,8 +753,9 @@ checked exactly like a hand-written one, so a wrong conversion can only yield a
 refused or unwanted move, never an unsound split; it therefore carries no proof.
 The [resolved placement test](resolved_placement_test.mjs) resolves a
 [fixture spec](fixtures/resolved/) with the real resolver and checks the moves,
-the split's behavior in Node, the three refusals, and member renames: accepted,
-refused as a function name, as a collision and as a duplicate.
+the split's behavior in Node, that `--sequential` publishes the same modules,
+`--keep-going` after a refused batch, the three input refusals, and member
+renames: accepted, refused as a function name, as a collision and as a duplicate.
 
 ## Sequential placement
 

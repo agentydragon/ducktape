@@ -218,6 +218,35 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
 
   The remaining cost is proportional to the graph, not the move; see "Lower
   only what a move needs".
+  Checking a whole placement as one [batch](README.md#batches) saves the
+  per-move checks only: 9 accepted owners of the Excalidraw pilot check in
+  17.6 s as a batch against 18.9 s one at a time.
+
+- [ ] **Smoke-subset parity with the ordered-plan route.** The 46-owner
+      Excalidraw smoke subset (`operations_resolved_selected`) was once
+      accepted whole by `lowersplit` ([deployment replay](../../integration/excalidraw/joint.md)).
+      Without a host profile, the operations route accepts 29 owners (120
+      units), as a batch or one at a time; the batch is refused at the same
+      roots, so the gap is not an artifact of sequential checking. These
+      counts predate `--host-profile` (#21986):
+  - `constants`: unit 2027 may throw ahead of units it follows. With the
+    pre-filter (`throwingAdvance?`) removed, the linked pivot check refuses
+    it too (`not a local allocating declaration`). The owner holds
+    `SHIFT_LOCKING_ANGLE = Math.PI / 12`, which the replay accepted under the
+    `Math.PI@1` stable-intrinsic premise, which `--host-profile browser-page`
+    now passes to this route too. Unit 2027's source is not yet confirmed to
+    be that declaration.
+  - `utils` and the math owners: unit 2211 has access to the moved region
+    of unit 2216. Recording pivots as `pivotHints` does for ordered plans
+    did not change it.
+  - The replay's guarantee was normal completion under the `browser-page`,
+    native metadata, `Math.PI@1` and empty import-map premises; this route
+    proves `Preserves` (normal completion and uncaught exceptions) under
+    `Math.PI@1` alone with `--host-profile browser-page`, otherwise with no
+    host premise.
+  - Next: rerun `operations_resolved_selected` with the host profile
+    (`--test_arg=--host-profile --test_arg=browser-page`), then recheck what
+    remains of the moved-region refusals.
 
 - [ ] **Classic-script chunks.** Worker-style chunks are IIFE scripts (one
       unit, no exports); e.g. the PDF worker's URL is built with
@@ -326,6 +355,3 @@ something of that kind, not necessarily that code or syntax.
 - [ ] **More operation kinds.** Readable output needs more than moves:
       rename or merge modules. Binding renames of functions and classes
       wait on [the presentation in CoreJS](plans/binding_identities.md).
-- [ ] **Whole placements.** A complete module assignment may check faster as
-      one transition than as thousands of moves; decide after the scale
-      measurement.

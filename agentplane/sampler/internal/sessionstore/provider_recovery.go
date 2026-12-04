@@ -99,7 +99,7 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 			return err
 		}
 		if previous.Number >= previous.Budget || previous.Budget != policy.Budget ||
-			previous.FailureClass != "" && previous.FailureClass != ProviderAttemptTransient {
+			previous.FailureClass != "" && previous.FailureClass != ProviderAttemptTransient && previous.FailureClass != ProviderAttemptDraining {
 			return protocol.ErrPrecondition
 		}
 		if kind == PendingIntentCompaction {

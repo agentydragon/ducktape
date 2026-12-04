@@ -1,12 +1,33 @@
 # Plan: move the cluster from Forgejo to GitLab
 
-Status: production installation selected, 2026-12-04. Production Forgejo remains authoritative. User scope: migrate Git repositories and
-current configuration; importing old Forgejo issues and pull requests is unnecessary. Inventory non-Git data and
-consumers before retiring the old installation; do not assume it is disposable.
+Status: paused, 2026-12-04. Production GitLab is installed and Forgejo remains authoritative for the repositories
+below. Importing old Forgejo issues and pull requests is unnecessary. This is not an instruction to retire Forgejo;
+inventory non-Git data and consumers before considering any wider migration.
+
+## Repositories to migrate
+
+The operator selected these Forgejo repositories for an eventual move to GitLab. None has been cut over yet.
+
+- [ ] **augur-evidence** — preferred rehearsal. The operator considers its contents low-value enough that losing the
+      repository would be acceptable, so use it to rehearse the migration. First identify its owner, current use, writers
+      and dependencies. Do not assume that tolerance applies to other repositories.
+- [ ] **thrive-scrape** — determine its GitLab destination, consumers, writers, credentials and CI, then migrate and
+      verify it.
+- [ ] **ledger** — determine its GitLab destination, consumers, writers, credentials and CI, then migrate and verify it.
+
+For each repository, refresh branches, tags, LFS and other relevant data; identify and test the migration method;
+compare the copied refs and data; switch readers and writers with a single authoritative destination; and verify the
+result and rollback path. Preserve existing data unless its disposition is explicitly decided. Use the phases below as
+a checklist where they apply; the broader Forgejo migration is not currently selected.
+
+The new instance has passed synthetic Git, SSH, replicated Gitaly and CI-to-registry-to-Flux checks. An initial GitLab
+archive and PostgreSQL base backup were verified, and Rails and SSH recovery keys were escrowed with SOPS. The backup
+destination is SeaweedFS S3 in the same cluster; an independent copy and a restore remain unverified. The operator
+chose not to require a restore rehearsal as a migration gate.
 
 ## Starting point and architecture
 
-- Retire the evaluation instance and its disposable data. Install a fresh `gitlab` release at
+- The evaluation instance and its disposable data were retired. A fresh `gitlab` release runs at
   `gitlab.allegedly.works` with registry `registry-gitlab.allegedly.works`. Keep the existing Forgejo instance
   authoritative until repository migration and consumer cutover. The [production rollout](../../cdk8s/gitlab/README.md)
   describes the installation order and verification.
