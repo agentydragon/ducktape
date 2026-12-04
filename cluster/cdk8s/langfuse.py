@@ -125,11 +125,8 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
                 "signUpDisabled": False
             },
             "nodeSelector": node_scheduling.HIL_OVH_NODE_SELECTOR,
-            # Langfuse is stateless at the pod level and uses external storage. Allow
-            # control-plane nodes as overflow capacity, while the affinity below keeps
-            # ordinary placement on workers.
+            # Langfuse is stateless at the pod level and uses external storage.
             "tolerations": [node_scheduling.CONTROL_PLANE_TOLERATION],
-            "affinity": node_scheduling.PREFER_WORKERS,
             "nextauth": {
                 "url": "https://langfuse.allegedly.works",
                 "secret": _SECRETS.key("nextauth-secret").value_from(),
