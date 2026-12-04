@@ -97,6 +97,30 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   receiver retirement does not adopt unowned rows or change attachment cardinality.
 - **Queue**: no TTL; at most `max_queued_per_session` queued commands per Session, then
   `RESOURCE_EXHAUSTED`. A command for a Sandbox that does not exist is refused `NOT_FOUND` and stores nothing.
+- **Mailbox**: each Session has one mailbox, created with it, holding provider events and direct
+  messages under one gapless cursor. Appends are for Dispatcher service callers; reads, watches and
+  acknowledgements follow Session owner scope. A direct message is limited to
+  `mailbox_message_body_limit_bytes`, and one sender Identity may hold at most
+  `unacknowledged_mailbox_messages_per_sender` unacknowledged messages (`RESOURCE_EXHAUSTED`). A Session
+  created before mailboxes has none and fails `FAILED_PRECONDITION` until backfilled.
+- **Admission**: `CloseSession`/`ReopenSession`, for the app's service identity alone, close and reopen a
+  Session's admission. A closed Session refuses new commands, mailbox appends and acknowledgements
+  (`FAILED_PRECONDITION`), holds its queued commands with the `SESSION_CLOSED` delivery blocker, sends no
+  notices and requests no wake, and the Dispatcher interrupts the turn its activity shows running. Reopening
+  resumes the held commands in order. See [SPEC.md](SPEC.md#session-admission-state).
+- **Messages**: an Identity workload sends to a Session's mailbox as itself, with the sender and its Sandbox
+  taken from its credential. A Session takes messages from its own Identity without a grant; any other Identity
+  needs a `session_inbox_access` rule allowing `send_message` to the Session's Sandbox, which the Dispatcher
+  watches and reports as `SessionMailboxAccessReady` on each binding. Revoking a grant never withdraws an
+  accepted message.
+- **Inbox notices**: after `mailbox_notice_quiet_seconds` without a new entry, or at most
+  `mailbox_notice_max_wait_seconds` after the oldest, the Dispatcher queues one `SubmitInput` naming the
+  unacknowledged entries (`covered` advances in the same transaction). It is an ordinary command from the
+  Dispatcher's own service identity, so wake follows `wakeOnSend` and `wake_service_callers`. The next
+  notice waits until the previous one is runner-admitted, failed, cancelled or unknown; harness
+  confirmation is not tracked.
+  `WatchMailboxStatus` streams the mailbox counters and the latest notice with its delivery state and why the next
+  one waits (debounce, previous notice in flight, or due); entries come from `WatchMailbox`.
 - **Sandbox deleted** (seen on the Sandbox watch): commands proven unsent end `FAILED` (`sandbox_deleted`).
   Possibly forwarded commands and admitted inputs end `UNKNOWN`; admission evidence and other terminal
   outcomes are preserved. `GetDispatch`, `ListDispatches` and `WatchDispatches` continue to serve the
@@ -136,8 +160,8 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   rate-limited result is retried at its shared-budget `retry_at`. An uncertain patch response is not
   repeated for the same observed generation; the worker reassesses after that generation changes.
   The lifecycle service and PostgreSQL budget adapter share a limit of 10 distinct guarded wake
-  generations per caller principal in a rolling 60-second window. ServiceAccounts use their exact
-  UID, Identities use their namespace/name/UID, and services use their SPIFFE ID; every reservation
+  generations per caller principal in a rolling 60-second window. Identities use their
+  namespace/name/UID and services use their SPIFFE ID; every reservation
   is scoped by target Sandbox UID and generation. Retries of a generation reuse its reservation. After a successful wake
   request, delivery waits for the Sandbox to become `Ready`; if it remains unready for ten minutes,
   the existing queue deadline fails the work with the current Ready condition details. A central
@@ -164,7 +188,7 @@ The detailed delivery and transport contract is in [SPEC.md](SPEC.md).
 
 ## Running
 
-Build the serving binary at `//agentplane/session_dispatcher/cmd:runner-gateway` or the
+Build the serving binary at `//agentplane/session_dispatcher/cmd:sessions` or the
 Sessions image at `//agentplane/session_dispatcher:image`. See the
 [Sessions settings](../README.md#source-and-tests) for TLS and caller grants. The binary uses
 `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` to apply the embedded Goose migrations before

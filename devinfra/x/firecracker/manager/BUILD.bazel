@@ -104,3 +104,16 @@ py_test(
         "@pypi//pytest_bazel",
     ],
 )
+
+py_test(
+    name = "test_k8s_client",
+    srcs = ["test_k8s_client.py"],
+    deps = [
+        ":config",
+        ":k8s_client",
+        "//:conftest",
+        "@pypi//kubernetes",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

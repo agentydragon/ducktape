@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 
-import { COLORS, ErrorBanner, SectionTitle, fmtCredits, fmtDateTime, fmtHoursMin } from "./shared.jsx";
+import { fmtCredits, fmtDateTime, fmtHoursMin } from "./shared/format.js";
+import { COLORS } from "./shared/theme.js";
+import { ErrorBanner, SectionTitle } from "./shared/ui.jsx";
 import { fetchAdminUsers, fetchAdminUserState, useSyncStatus } from "./sync.js";
 
 export function AdminView({ addPrize, deletePrize, editPrize, ownUsername }) {

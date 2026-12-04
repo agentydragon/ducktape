@@ -226,7 +226,7 @@ def seaweed(scope: Construct) -> Seaweed:
             # breaking gRPC changes (only additions to filer_pb / master_pb / iam_pb), and
             # split-brain prevention via persistent ClusterID is single-master-friendly
             # (auto-generates on first start).
-            image="chrislusf/seaweedfs:4.53",
+            image="chrislusf/seaweedfs:4.55",
             volume_server_disk_count=1,
             master=SeaweedSpecMaster(
                 # 3-instance raft, spread across kimsufi hosts. Quorum 2/3 -> cluster survives
@@ -562,7 +562,9 @@ def chart(app: App) -> Chart:
         metadata=ApiObjectMetadata(
             name="replication-repair",
             namespace=namespace.NAME,
-            annotations={"description": "Hourly copy-only repair of SeaweedFS volume replica placement."},
+            annotations={
+                "description": "Hourly copy-only repair of SeaweedFS volume replica placement, then disk-usage balance."
+            },
         ),
         spec=AdminScriptSpec(
             cluster_ref=AdminScriptSpecClusterRef(name=CLUSTER_NAME),
@@ -590,6 +592,11 @@ def chart(app: App) -> Chart:
                 "lock\n"
                 "volume.fix.replication -apply -doDelete=false -maxParallelization=2"
                 " -maxParallelizationPerServer=1 -retry=5\n"
+                # Slot counts are deliberately overcommitted (maxVolumeCounts above), so the
+                # default slot-density balance can't see bytes. -byDiskUsage ranks servers by
+                # their reported filesystem use, and the default -maxDiskUsagePercent=90 skips
+                # full targets. That filesystem is the volume PVC, not the Piraeus thin pool.
+                "volume.balance -collection ALL_COLLECTIONS -byDiskUsage -apply -maxParallelization 1\n"
                 "unlock\n"
             ),
         ),

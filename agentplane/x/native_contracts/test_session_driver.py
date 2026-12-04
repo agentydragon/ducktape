@@ -2,9 +2,7 @@
 
 import asyncio
 import re
-import signal
-from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable
 from typing import Any
 from uuid import uuid4
 
@@ -55,15 +53,6 @@ async def runtime_idle(remote: SandboxControlClient, sandbox: SandboxCluster, se
             await asyncio.sleep(0.05)
 
 
-@contextmanager
-def paused(process: asyncio.subprocess.Process) -> Iterator[None]:
-    process.send_signal(signal.SIGSTOP)
-    try:
-        yield
-    finally:
-        process.send_signal(signal.SIGCONT)
-
-
 async def test_native_session_driver_reads_exact_turn_across_history_outage_and_prior_turn(
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
@@ -79,7 +68,12 @@ async def test_native_session_driver_reads_exact_turn_across_history_outage_and_
     session_id = uuid4()
     setup_script = "echo NATIVE_SETUP_OUT\necho NATIVE_SETUP_ERR >&2\n"
     session = await Session.create(
-        dispatcher, history_service.reader, spec=spec, session_id=session_id, setup_script=setup_script
+        dispatcher,
+        history_service.reader,
+        spec=spec,
+        identity=sandbox.execution_identity,
+        session_id=session_id,
+        setup_script=setup_script,
     )
     assert session.session_id == session_id
     stored = await dispatcher.get_session(str(session_id))
@@ -120,7 +114,7 @@ async def test_native_session_driver_reads_exact_turn_across_history_outage_and_
         with monkeypatch.context() as observer:
             observer.setattr(history_service.reader, "read_session_events", observe_history_read)
             async with asyncio.TaskGroup() as tasks:
-                with paused(history_service.process.process):
+                with history_service.process.paused():
                     second_dispatch = await session.submit_input(second_id, second_text)
                     await admitted(dispatcher, second_dispatch)
                     collecting = tasks.create_task(session.next_turn(awaiting_command_id=second_id))

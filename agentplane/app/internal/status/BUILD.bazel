@@ -7,6 +7,7 @@ go_library(
     srcs = ["status.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/status",
     deps = [
+        "//agentplane/app:app_service_go_proto",
         "@org_golang_google_grpc//health/grpc_health_v1",
         "@org_golang_google_grpc//status",
     ],
@@ -20,6 +21,7 @@ go_test(
     ],
     embed = [":status"],
     deps = [
+        "//agentplane/testing/grpcserver",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//credentials/insecure",
         "@org_golang_google_grpc//health",

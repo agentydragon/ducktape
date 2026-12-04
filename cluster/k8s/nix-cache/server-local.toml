@@ -17,6 +17,9 @@ avg-size = 65536
 max-size = 262144
 
 [garbage-collection]
-interval = "30 days"
+# Attic cache contents are disposable; age out cold entries before the
+# fixed-size local volume fills and blocks uploads.
+interval = "6 hours"
+default-retention-period = "7 days"
 
 # The JWT signing key comes from ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64.

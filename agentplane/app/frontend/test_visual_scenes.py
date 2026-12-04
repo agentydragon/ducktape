@@ -20,8 +20,17 @@ from agentplane.app.frontend.testing.visual_assertions import _focus, _open_phon
 from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
 from testing.frontend_visual.capture import VisualPage
 
-pytest_plugins = ("testing.frontend_visual.fixtures", "agentplane.app.frontend.testing.visual_fixtures")
 pytestmark = pytest.mark.asyncio(loop_scope="session")
+
+
+async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_running_sandbox_conditions("ready-sandbox")
+    await app.mount_app("/sandboxes/ready-sandbox")
+    await view.page.get_by_role("img", name="Sandbox status: Ready").hover()
+    tooltip = view.page.get_by_role("tooltip")
+    await expect(tooltip).to_contain_text("EnvironmentRuntimeConnected")
+    await expect(tooltip).to_contain_text("ContainersReady")
+    await view.capture(target=view.page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE
@@ -167,7 +176,7 @@ async def test_sandboxes(view: VisualPage, app: AgentplaneFixture) -> None:
     ("sandbox", "pending", "reason"),
     [
         ("suspended-sandbox", False, "Resume it or enable wake on send"),
-        ("pending-sandbox", False, "ImagePullBackOff"),
+        ("pending-sandbox", False, "Waiting for the runner image"),
         ("ready-sandbox", True, "Check its status"),
     ],
     ids=["suspended", "not-ready", "unconfirmed-create"],
@@ -189,6 +198,13 @@ async def test_create_thread_disabled_tooltip(
         await expect(
             page.get_by_role("button", name="Forget attempt; Session creation may still complete")
         ).to_be_visible()
+    inline_reason = page.get_by_role("group", name="New thread").get_by_role("status").filter(has_text=reason)
+    if page.viewport_size and page.viewport_size["width"] < 768:
+        await expect(inline_reason).to_be_visible()
+        await button.scroll_into_view_if_needed()
+        await expect(inline_reason).to_be_in_viewport()
+        await view.capture(target=page.locator("#app"))
+        return
     wrapper = button.locator("..")
     await wrapper.hover()
     tooltip = page.get_by_role("tooltip")
@@ -251,10 +267,20 @@ async def test_actions(view: VisualPage, app: AgentplaneFixture) -> None:
 
 @DESKTOP_AND_MOBILE
 async def test_action_request_audit_details(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.PENDING_ACTIONS)
-    await app.mount_app("/actions/70000000-0000-4000-8000-000000000001")
+    await app.show_action_preview(
+        "github",
+        "create_pull_request",
+        {
+            "owner": "example",
+            "repo": "docs",
+            "title": "Document sandbox launch",
+            "head": "sandbox-guide",
+            "base": "devel",
+        },
+    )
+    await app.mount_app("/actions/70000000-0000-4000-8000-000000000009")
     page = view.page
-    audit_toggle = page.get_by_role("button", name="Identity visual-test-identity ·", exact=False)
+    audit_toggle = page.get_by_role("button", name="ready-sandbox ·", exact=False)
     await expect(audit_toggle).to_have_count(1)
     await expect(audit_toggle.locator("time")).to_be_visible()
     await expect(audit_toggle).to_have_attribute("aria-expanded", "false")
@@ -264,10 +290,8 @@ async def test_action_request_audit_details(view: VisualPage, app: AgentplaneFix
     await audit_toggle.click()
     audit_item = page.locator(".ui-disclosure-item").filter(has=audit_toggle).first
     audit_body = audit_item.locator(".ui-disclosure-body")
-    await expect(
-        audit_body.get_by_text("Requested by Identity visual-test-identity · UID visual-test-identity-uid", exact=True)
-    ).to_be_visible()
-    await expect(audit_body.get_by_text("70000000-0000-4000-8000-000000000001", exact=True)).to_be_visible()
+    await expect(audit_body.get_by_text("Requested by agentplane-visual/ready-sandbox", exact=True)).to_be_visible()
+    await expect(audit_body.get_by_text("70000000-0000-4000-8000-000000000009", exact=True)).to_be_visible()
     await _focus(page, audit_body)
     await page.mouse.move(0, 0)
     await view.capture(target=page.locator("#app"))
@@ -422,17 +446,20 @@ async def test_sandbox_status_unmet_conditions(view: VisualPage, app: Agentplane
 @DESKTOP_AND_MOBILE
 async def test_sandbox_policy(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes/ready-sandbox?tab=policy")
-    await expect(view.page.get_by_role("img", name="Refused")).to_have_count(1)
-    await expect(view.page.get_by_role("img", name="Not yet judged")).to_have_count(1)
+    await expect(
+        view.page.get_by_text("Action policy details are unavailable for Identity-backed Sandboxes.", exact=True)
+    ).to_be_visible()
+    await expect(view.page.get_by_role("img", name="Binding has issues", exact=True)).to_have_count(1)
+    await expect(view.page.get_by_role("img", name="Diagnostics pending", exact=True)).to_have_count(1)
     stale = view.page.get_by_role("row").filter(has_text="ready-sandbox-stale-refusal")
-    await expect(stale.get_by_role("img", name="Not yet judged")).to_be_visible()
+    await expect(stale.get_by_role("img", name="Diagnostics pending", exact=True)).to_be_visible()
     await view.capture(target=view.page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE
 async def test_sandbox_policy_stale_refusal_hover(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes/ready-sandbox?tab=policy")
-    await view.page.get_by_role("img", name="Not yet judged").hover()
+    await view.page.get_by_role("img", name="Diagnostics pending", exact=True).hover()
     await expect(view.page.get_by_role("tooltip")).to_contain_text("judged generation 1")
     await view.capture(target=view.page.locator("#app"))
 
@@ -442,14 +469,15 @@ async def test_sandbox_policy_rules(view: VisualPage, app: AgentplaneFixture) ->
     open_rules = "ready-sandbox-k2m9x,ready-sandbox-github-public,ready-sandbox-push-afternoon"
     await app.mount_app(f"/sandboxes/ready-sandbox?tab=policy&rules={open_rules}")
     await expect(view.page.get_by_role("button", name="Hide rules")).to_have_count(3)
-    await expect(view.page.get_by_text("harness-release: not present in the current PolicySet view")).to_be_visible()
+    await expect(view.page.get_by_text("harness-release: missing PolicySet")).to_be_visible()
+    await expect(view.page.get_by_text("rules[0] · egress · resolves for egress", exact=True)).to_be_visible()
     await view.capture(target=view.page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE
 async def test_sandbox_policy_refused_binding_hover(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes/ready-sandbox?tab=policy")
-    await view.page.get_by_role("img", name="Refused").hover()
+    await view.page.get_by_role("img", name="Binding has issues", exact=True).hover()
     await expect(view.page.get_by_role("tooltip")).to_contain_text("harness-release")
     await view.capture(target=view.page.locator("#app"))
 
@@ -610,22 +638,6 @@ async def test_session_pending(view: VisualPage, app: AgentplaneFixture) -> None
     await view.page.wait_for_selector('[data-command-id="queued-model"]', state="attached")
     await view.page.wait_for_selector('[data-thread-anchor="16"]', state="attached")
     await view.page.wait_for_selector('.transcript-user-bubble[data-message-phase="local"]', state="attached")
-    await view.capture()
-
-
-@DESKTOP_AND_MOBILE
-async def test_session_legacy_input_status(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.REMEMBER_LEGACY_INPUT)
-    await app.mount_thread(RUNNING_THREAD)
-    row = view.page.locator('[data-command-id="legacy-input"]')
-    await row.get_by_role("button", name="Dispatcher receipt unconfirmed · delivery details").click()
-    details = view.page.get_by_role("dialog", name="Delivery details")
-    await expect(details).to_contain_text("Dispatcher could not verify the stored command")
-    await view.page.keyboard.press("Escape")
-    await expect(details).to_have_count(0)
-    action = row.get_by_role("button", name="Check status")
-    await action.scroll_into_view_if_needed()
-    await expect(action).to_be_in_viewport(ratio=1)
     await view.capture()
 
 

@@ -141,19 +141,18 @@ def test_empty_success_has_precise_empty_state_and_does_not_render_burn_schedule
     assert "Claude\n  No quota or credit data available" in rendered
 
 
-def test_offline_view_reports_cached_snapshot_age_and_hides_raw_error_by_default(
-    quota_fixture: Callable[[str], AllQuotas],
-) -> None:
+def test_offline_view_reports_cached_snapshot_age_and_error(quota_fixture: Callable[[str], AllQuotas]) -> None:
     view = to_view(quota_fixture("binding_summary"), now=_NOW).model_copy(
-        update={"connection_error": "request timed out", "fetched_at": _NOW - timedelta(minutes=8)}
+        update={"connection_error": "ConnectError: DNS lookup failed", "fetched_at": _NOW - timedelta(minutes=8)}
     )
 
     default = human.render_view(view, now=_NOW, tz=UTC).plain
     detailed = human.render_view(view, now=_NOW, tz=UTC, details=True).plain
 
     assert default.startswith("Offline · cached snapshot from 8m ago")
-    assert "request timed out" not in default
-    assert "connection error: request timed out" in detailed
+    assert "connection error: ConnectError: DNS lookup failed" in default
+    assert "connection error: ConnectError: DNS lookup failed" in detailed
+    assert detailed.count("ConnectError: DNS lookup failed") == 1
 
 
 def test_provider_error_uses_shared_summary_and_details_keep_original_error(
@@ -315,13 +314,14 @@ def test_monthly_spend_history_uses_selected_snapshot(
     view = to_view(quotas, quotas.fetched_at).providers[0]
     assert view.monthly_extra_spend is not None
     assert view.monthly_extra_spend.used_usd == 25.5
-    assert view.extra_status == "informational"
-    assert not view.currently_over_plan
+    assert view.extra_status == ("active" if fixture_name == "extra_spend_fallback" else "informational")
+    assert view.currently_over_plan == (fixture_name == "extra_spend_fallback")
     rendered = human.render(quotas, now=quotas.fetched_at, tz=UTC)
     assert "Extra spend this month: $26 of $100 limit" in rendered
     assert "No quota or credit data available" not in rendered
     if fixture_name == "extra_spend_fallback":
-        assert "Stale data" in rendered
+        assert "Stale data" not in rendered
+        assert "extra usage enabled" in rendered
         assert "Refresh failed" in rendered
 
 

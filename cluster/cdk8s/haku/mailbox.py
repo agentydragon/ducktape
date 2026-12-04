@@ -275,7 +275,7 @@ def _add_smtp_ingress(chart: Chart) -> None:
                     containers=[
                         k8s.Container(
                             name="nginx",
-                            image="nginxinc/nginx-unprivileged:1.31-alpine@sha256:e1754f434ace974cdf9b9f98d868082b86ab8ee703f8466e6d3d777f553d3fb9",
+                            image="nginxinc/nginx-unprivileged:1.31-alpine@sha256:c3bcf3d1a53a027bfa515b9fe4fbbe7bf6b791476a5af853de439ad494b145bd",
                             ports=[
                                 k8s.ContainerPort(name="smtp", container_port=_SMTP_PORT, host_port=25, protocol="TCP")
                             ],

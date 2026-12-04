@@ -12,18 +12,12 @@ import pytest_bazel
 from PIL import Image, ImageDraw
 from playwright.async_api import expect
 
+from devinfra.pr_visuals.bundle import build_bundle, target_slug
+from devinfra.pr_visuals.collected import CollectedAsset, CollectedVariant, CollectedVisualTest
 from devinfra.pr_visuals.metadata import ReviewResult
-from devinfra.pr_visuals.publisher import (
-    CollectedAsset,
-    CollectedVariant,
-    CollectedVisualTest,
-    build_bundle,
-    target_slug,
-)
 from testing.frontend_visual.capture import VisualHarness, VisualPage
 from testing.frontend_visual.viewports import Viewport
 
-pytest_plugins = ("testing.frontend_visual.fixtures",)
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 HEAD_SHA = "0123456789abcdef0123456789abcdef01234567"

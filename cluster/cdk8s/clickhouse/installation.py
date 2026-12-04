@@ -61,6 +61,7 @@ from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomizat
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.providers.prometheus_operator.pod_monitor import Endpoint
+from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/clickhouse/cluster"
@@ -201,8 +202,8 @@ def _keeper_pod_template(
                 {
                     "name": "clickhouse-keeper",
                     "image": (
-                        "clickhouse/clickhouse-keeper:26.8.3.105"
-                        "@sha256:d9aced52deafda7ca716983bc80766641bcde30c23f3f7abdf6cacc9f244bd74"
+                        "clickhouse/clickhouse-keeper:26.11.8.18"
+                        "@sha256:58c3998460477a59de0f6c8ff0ae50d9191ce53bdbde3704ef446bf9f22ee877"
                     ),
                     "imagePullPolicy": "IfNotPresent",
                     "resources": {
@@ -324,8 +325,7 @@ def clickhouse_chart(app: App) -> Chart:
     mint_bearer_secret(
         chart,
         "aiquota-history-password",
-        name=client.AIQUOTA_HISTORY_CREDENTIALS,
-        namespace=client.NAMESPACE,
+        target=SecretRef(namespace=client.NAMESPACE, name=client.AIQUOTA_HISTORY_CREDENTIALS).key(client.PASSWORD_KEY),
         description="Read-only access to typed AIQuota history; never mounted by a sandbox.",
     )
     pod_template = "clickhouse"

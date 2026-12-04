@@ -1,6 +1,6 @@
 //! Retained local instances must not be confused with escaped class members.
-use analysis::execution_evidence::ConstructionRejection;
-use analysis::reports::schema::RecordFactoryRejectionReason;
+use analysis_vocabulary::execution_evidence::ConstructionRejection;
+use analysis_vocabulary::report_schema::RecordFactoryRejectionReason;
 use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::*;
 use serde_json::Value as JsonValue;
@@ -235,7 +235,7 @@ fn modules(bindings: &[&'static str]) -> Vec<LogicalModuleEntry> {
     vec![module(bindings, &[])]
 }
 
-fn assert_factory_complete(graph: &analysis::DependencyGraphReport, binding: &str) {
+fn assert_factory_complete(graph: &graph::report::DependencyGraphReport, binding: &str) {
     let execution = node_declaring(graph, binding)
         .synchronous_execution
         .as_ref()
@@ -252,7 +252,10 @@ fn assert_factory_complete(graph: &analysis::DependencyGraphReport, binding: &st
     );
 }
 
-fn assert_class_members_escape_refusal(graph: &analysis::DependencyGraphReport, binding: &str) {
+fn assert_class_members_escape_refusal(
+    graph: &graph::report::DependencyGraphReport,
+    binding: &str,
+) {
     let execution = node_declaring(graph, binding)
         .synchronous_execution
         .as_ref()
@@ -272,9 +275,9 @@ fn assert_class_members_escape_refusal(graph: &analysis::DependencyGraphReport, 
 }
 
 fn class_members_escape_rejection<'a>(
-    graph: &'a analysis::DependencyGraphReport,
+    graph: &'a graph::report::DependencyGraphReport,
     binding: &str,
-) -> &'a analysis::reports::schema::LocalRecordFactoryRejection {
+) -> &'a analysis_vocabulary::report_schema::LocalRecordFactoryRejection {
     let execution = node_declaring(graph, binding)
         .synchronous_execution
         .as_ref()

@@ -7,14 +7,14 @@ use serde_json::Value;
 use swc_common::{DUMMY_SP, SyntaxContext};
 use swc_ecma_ast::*;
 
-use artifact::paths::path_from_module_path;
+use artifact::paths::{module_path_from_path, path_from_module_path};
 use binding_targets::public_export_name;
 use js_ast::{
     ParsedJsModule, emit_js_module, import_decl_module_item, is_binding_identifier,
     member_property, module_export_name_node, named_export_module_item, named_export_specifier,
-    named_import_specifier, parse_js_module,
+    named_import_specifier, parse_js_module, synthesized_module, synthesized_string_argument,
 };
-use spec::BundledPartialSwapPackage;
+use spec::vendor_marks::BundledPartialSwapPackage;
 
 pub(super) fn generate_named_from_default_wrapper(
     upstream_ast: &ParsedJsModule,
@@ -51,19 +51,7 @@ pub(super) fn generate_named_from_default_wrapper(
             &mut used_idents,
         );
     }
-    emit_js_module(
-        &ParsedJsModule {
-            cm: upstream_ast.cm.clone(),
-            module: Module {
-                span: DUMMY_SP,
-                body,
-                shebang: None,
-            },
-            unresolved_mark: upstream_ast.unresolved_mark,
-            top_level_mark: upstream_ast.top_level_mark,
-        },
-        &[],
-    )
+    emit_js_module(&synthesized_module(upstream_ast, body), &[])
 }
 
 pub(super) fn generate_named_from_json_default_wrapper(
@@ -84,14 +72,7 @@ pub(super) fn generate_named_from_json_default_wrapper(
                 obj: Box::new(Expr::Ident(Ident::new_no_ctxt("JSON".into(), DUMMY_SP))),
                 prop: member_property("parse"),
             }))),
-            args: vec![ExprOrSpread {
-                spread: None,
-                expr: Box::new(Expr::Lit(Lit::Str(Str {
-                    span: DUMMY_SP,
-                    value: json.into(),
-                    raw: None,
-                }))),
-            }],
+            args: vec![synthesized_string_argument(json)],
             type_args: None,
         }),
     ));
@@ -245,19 +226,7 @@ pub(super) fn generate_named_from_module_default_wrapper(
             &mut used_idents,
         );
     }
-    emit_js_module(
-        &ParsedJsModule {
-            cm: upstream_ast.cm.clone(),
-            module: Module {
-                span: DUMMY_SP,
-                body,
-                shebang: None,
-            },
-            unresolved_mark: upstream_ast.unresolved_mark,
-            top_level_mark: upstream_ast.top_level_mark,
-        },
-        &[],
-    )
+    emit_js_module(&synthesized_module(upstream_ast, body), &[])
 }
 
 /// Absolute output path of a full-swap wrapper:
@@ -327,7 +296,7 @@ pub(super) fn plan_bundled_partial_swap_assets(
             package_name.clone(),
             PlannedFacade {
                 abs_path: abs_dir.join(&file_name),
-                app_path: path_to_module_string(&app_dir.join(&file_name)),
+                app_path: module_path_from_path(&app_dir.join(&file_name)),
                 source: generate_bundled_partial_swap_facade(&package.bundle_export)?,
             },
         );
@@ -386,13 +355,6 @@ fn package_slug(package_name: &str) -> String {
             }
         })
         .collect()
-}
-
-fn path_to_module_string(path: &Path) -> String {
-    path.components()
-        .map(|component| component.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 pub(super) fn set_diff(left: &BTreeSet<String>, right: &BTreeSet<String>) -> BTreeSet<String> {

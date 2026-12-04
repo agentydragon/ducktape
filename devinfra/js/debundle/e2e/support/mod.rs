@@ -15,6 +15,7 @@ pub mod process;
 mod runtime;
 pub mod saved_analysis;
 mod serialized;
+pub mod source_record_namespace;
 mod tree_assertions;
 mod unescaped_local_callable;
 mod workspace;
@@ -38,11 +39,11 @@ pub use fixture_spec::{
     BindingGroup, ChunkExportPurityBuilder, FixtureOpts, LogicalModuleEntry, Member,
     OPAQUE_TRACE_CYCLE_INSTALL, OPAQUE_TRACE_CYCLE_OUTPUT, OPAQUE_TRACE_CYCLE_SOURCE,
     anonymous_source_unit, binding_members, bundled_vendor_mark, commuting_pair,
-    composed_global_access_fixture, declared_source_unit, logical_module, logical_module_with_anon,
-    logical_module_with_anon_alpha, logical_module_with_anon_comment,
+    composed_global_access_fixture, declared_source_unit, import_priority_fixture, logical_module,
+    logical_module_with_anon, logical_module_with_anon_alpha, logical_module_with_anon_comment,
     logical_module_with_binding_groups, logical_module_with_comment, member_source_unit,
-    mixed_selector_failure_fixture, opaque_trace_cycle_fixture, source_match_module_yaml,
-    source_match_selector, source_sha256, unassigned_mode_catchall_file,
+    mixed_selector_failure_fixture, native_operation_input, opaque_trace_cycle_fixture,
+    source_match_module_yaml, source_match_selector, source_sha256, unassigned_mode_catchall_file,
     unassigned_mode_coarse_atomic_groups, unassigned_mode_inline, unassigned_mode_per_atomic_group,
 };
 pub use fixture_spec::{
@@ -61,20 +62,24 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+pub use spec::annotations::SourceMatchClaim;
+pub use spec::input_contracts::{
+    ArgumentInputContract, CapturedValueContract, CommutingStatementsContract,
+    ImportedPrimitiveArrayLifetimeContract, ImportedPrimitiveArrayOperandContract,
+    ImportedPrimitiveArraySpreadInputContract, InitializerCallEffectInputContract,
+    NativeCallIdentityInputContract, NativeOperationInputContract,
+    NoAccessorInstallCallableContract, SourceUnitSelector, ValueInputContract,
+};
+pub use spec::vendor_marks::{VendorLevel, VendorMark};
 /// Re-exported so test files can reference the spec enums behind
 /// `Member::with_purity` / `Member::with_effect` without a direct `spec` dep.
 pub use spec::{
-    ArgumentInputContract, BunModule, CapturedValueContract, CapturedValueKind, ChunkExportPurity,
-    CommutingStatementsContract, EmbeddedLoader, HostBehavior,
-    ImportedPrimitiveArrayLifetimeContract, ImportedPrimitiveArrayOperandContract,
-    ImportedPrimitiveArraySpreadInputContract, InitializerCallEffectInputContract,
+    BunModule, CapturedValueKind, ChunkExportPurity, EmbeddedLoader, HostBehavior,
     InitializerPurity, LoaderResultForEvaluatingModule, MemberEffect, MemberPurity,
-    NativeCallIdentityInputContract, NativeCallIdentityKind, NativeOperationInputContract,
-    NativeOperationKind, NoAccessorInstallCallableContract, NodeBuiltinModule,
-    NonLiteralLoaderCalls, PredefinedGlobals, ProcessPrototypeChainAccessors, ProgramPremises,
-    ReentryFreeOperation, ResolvedMemberSelector, SourceMatchClaim, SourceUnitSelector,
-    SynchronousLoadDrainsMicrotasks, SynchronousLoadRunsAppCallbacks, SynchronousModuleLoader,
-    ValueInputContract, VendorLevel, VendorMark,
+    NativeCallIdentityKind, NativeOperationKind, NodeBuiltinModule, NonLiteralLoaderCalls,
+    PredefinedGlobals, ProcessPrototypeChainAccessors, ProgramPremises, ReentryFreeOperation,
+    ResolvedMemberSelector, SynchronousLoadDrainsMicrotasks, SynchronousLoadRunsAppCallbacks,
+    SynchronousModuleLoader,
 };
 
 use artifact::paths::path_from_module_path;
@@ -117,24 +122,25 @@ pub struct RejectedFixture {
     _root: CaseWorkspace,
 }
 
+/// One report beside a run's chunk directory: the report root, the chunk, and
+/// the file name. Every fixture kind answers for its own chunk.
+fn chunk_report(report_root: &Path, chunk: &str, filename: &str) -> PathBuf {
+    report_root.join(chunk).join(filename)
+}
+
 impl Fixture {
+    /// The per-chunk report file `filename`, beside the run's gate evidence.
+    pub fn report_path(&self, filename: &str) -> PathBuf {
+        chunk_report(&self.report_root, &self.chunk_id, filename)
+    }
+
     /// `translation_validation.json`: translation validation beside the gate's verdict.
     pub fn translation_validation(&self) -> Value {
-        read_json(
-            &self
-                .report_root
-                .join(&self.chunk_id)
-                .join("translation_validation.json"),
-        )
+        read_json(&self.report_path("translation_validation.json"))
     }
 
     pub fn effect_translation_validation(&self) -> Value {
-        read_json(
-            &self
-                .report_root
-                .join(&self.chunk_id)
-                .join("effect_translation_validation.json"),
-        )
+        read_json(&self.report_path("effect_translation_validation.json"))
     }
 
     /// `global_resolution.json`: the report-only check that every source
@@ -204,7 +210,7 @@ impl RejectedFixture {
     /// The per-chunk gate evidence report (`cycles.json` or
     /// `atomic_group_conflicts.json`).
     pub fn report_path(&self, filename: &str) -> PathBuf {
-        self.report_root.join(&self.chunk_id).join(filename)
+        chunk_report(&self.report_root, &self.chunk_id, filename)
     }
 
     /// `cycles.json`: one entry per blocking SCC, with its `modules` and `cut`.
@@ -349,7 +355,7 @@ pub struct GateOutcome {
     _root: CaseWorkspace,
 }
 
-/// `debundle run --emit-on-rejection` over a spec the gate may accept or
+/// `debundle-run --emit-on-rejection` over a spec the gate may accept or
 /// refuse: any exit other than acceptance or the gate-only rejection panics.
 pub fn run_fixture_to_gate_outcome(opts: FixtureOpts<'_>) -> GateOutcome {
     let setup = prepare_fixture(&opts);
@@ -485,7 +491,7 @@ pub fn run_rejection_fixture(opts: FixtureOpts<'_>) -> RejectedFixture {
     run_rejection_fixture_with_args(opts, &[], 1)
 }
 
-/// Like [`run_rejection_fixture`] but with `debundle run --emit-on-rejection`,
+/// Like [`run_rejection_fixture`] but with `debundle-run --emit-on-rejection`,
 /// for a spec whose only failure is the gate's rejection: the run exits with
 /// the gate-rejected status, and the logical-module tree is written under
 /// [`RejectedFixture::app_root`] marked unrunnable.
@@ -522,7 +528,7 @@ pub fn assert_pending_split_preserves_output(
     assessment
 }
 
-/// `debundle run --emit-on-rejection` over a spec that fails for more than
+/// `debundle-run --emit-on-rejection` over a spec that fails for more than
 /// the gate's rejection: the run exits 1 like any other refusal.
 pub fn run_emit_on_rejection_failure_fixture(opts: FixtureOpts<'_>) -> RejectedFixture {
     run_rejection_fixture_with_args(opts, &["--emit-on-rejection"], 1)
@@ -552,7 +558,7 @@ pub fn assert_gate_rejected_banner(entry_path: &Path, evidence_report: &Path) {
     );
 }
 
-/// Like [`run_rejection_fixture`] but with `debundle run --dry-run`.
+/// Like [`run_rejection_fixture`] but with `debundle-run --dry-run`.
 pub fn run_dry_run_rejection_fixture(opts: FixtureOpts<'_>) -> RejectedFixture {
     run_rejection_fixture_with_args(opts, &["--dry-run"], 1)
 }
@@ -603,7 +609,7 @@ pub fn assert_fail_fast_stops_at_first_outcome<'a>(
     line.clone()
 }
 
-/// Run `debundle run --dry-run` over `opts` and assert it succeeds. The report
+/// Run `debundle-run --dry-run` over `opts` and assert it succeeds. The report
 /// root holds whatever the pass still writes on success, such as selector
 /// warnings in `selector_diagnostics.json`.
 pub fn run_dry_run_fixture(opts: FixtureOpts<'_>) -> DryRunFixture {
@@ -768,7 +774,7 @@ pub fn outcomes(report: &Value) -> &[Value] {
 /// return its captured stdio + exit status.
 pub fn run_spec_validate(spec_path: &Path, extra_args: &[&str]) -> CommandResult {
     let bin = debundler_path();
-    command_result(
+    CommandResult::from(
         case_commands::debundle_fixture_output(
             Command::new(&bin)
                 .args(["spec", "validate", "--spec"])
@@ -785,7 +791,7 @@ pub fn run_spec_validate(spec_path: &Path, extra_args: &[&str]) -> CommandResult
 /// its report; panics on a non-zero exit.
 pub fn spec_lint_json(spec_path: &Path, extra_args: &[&str]) -> Value {
     let bin = debundler_path();
-    let out = command_result(
+    let out = CommandResult::from(
         case_commands::debundle_fixture_output(
             Command::new(&bin)
                 .args(["spec", "lint", "--spec"])
@@ -949,17 +955,6 @@ pub(crate) struct BrowserHarnessFixture {
     pub(crate) out_dir: PathBuf,
 }
 
-#[derive(Serialize)]
-struct AssetSummaryFixture<'a> {
-    #[serde(rename = "entryPoints")]
-    entry_points: AssetSummaryEntryPoints<'a>,
-}
-
-#[derive(Serialize)]
-struct AssetSummaryEntryPoints<'a> {
-    html: &'a str,
-}
-
 fn prepare_fixture(opts: &FixtureOpts<'_>) -> PreparedFixture {
     let root = CaseWorkspace::default();
     let extracted_root = root.path().join("extracted");
@@ -983,10 +978,7 @@ fn prepare_fixture(opts: &FixtureOpts<'_>) -> PreparedFixture {
         let asset_summary_path = extracted_root.join("asset-summary.json");
         write_text_file(
             &asset_summary_path,
-            &serde_json::to_string(&AssetSummaryFixture {
-                entry_points: AssetSummaryEntryPoints { html: "index.html" },
-            })
-            .unwrap(),
+            r#"{"entryPoints":{"html":"index.html"}}"#,
         );
         BrowserHarnessFixture {
             asset_summary_path,
@@ -1111,7 +1103,16 @@ pub fn parse_stdout_json(out: &std::process::Output) -> Value {
 
 /// Run `debundle <args>` and return its raw output.
 pub fn run_debundle(args: &[&str]) -> std::process::Output {
-    let mut command = Command::new(debundler_path());
+    debundle_tool_output(&debundler_path(), args)
+}
+
+/// Run `debundle-run <args>` and return its raw output.
+pub fn run_materializer(args: &[&str]) -> std::process::Output {
+    debundle_tool_output(&runner_path(), args)
+}
+
+fn debundle_tool_output(binary: &Path, args: &[&str]) -> std::process::Output {
+    let mut command = Command::new(binary);
     command.args(args);
     let hint = case_commands::command_hint(&command);
     if !hint.as_os_str().is_empty() {
@@ -1167,7 +1168,8 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> T {
 }
 
 pub fn read_gzip_json<T: DeserializeOwned>(path: &Path) -> T {
-    read_gzip_json_with_stderr(path, None)
+    report_io::read_json_gzip(path)
+        .unwrap_or_else(|err| panic!("parse gzip JSON report {}: {err}", path.display()))
 }
 
 fn read_json_with_stderr<T: DeserializeOwned>(path: &Path, stderr: Option<&str>) -> T {
@@ -1178,20 +1180,20 @@ fn read_json_with_stderr<T: DeserializeOwned>(path: &Path, stderr: Option<&str>)
         .unwrap_or_else(|err| panic!("parse JSON report {}: {err}{context}", path.display()))
 }
 
-fn read_gzip_json_with_stderr<T: DeserializeOwned>(path: &Path, stderr: Option<&str>) -> T {
-    let context = stderr
-        .map(|stderr| format!("\ndebundler stderr:\n{stderr}"))
-        .unwrap_or_default();
-    report_io::read_json_gzip(path)
-        .unwrap_or_else(|err| panic!("parse gzip JSON report {}: {err}{context}", path.display()))
-}
-
 pub fn debundler_path() -> PathBuf {
     tool_path("DEBUNDLE_TEST_DEBUNDLER")
 }
 
+pub fn runner_path() -> PathBuf {
+    tool_path("DEBUNDLE_TEST_RUNNER")
+}
+
 pub fn analyzer_path() -> PathBuf {
     tool_path("DEBUNDLE_TEST_ANALYZER")
+}
+
+pub fn resolver_path() -> PathBuf {
+    tool_path("DEBUNDLE_TEST_RESOLVER")
 }
 
 pub fn projector_path() -> PathBuf {
@@ -1205,22 +1207,37 @@ fn tool_path(variable: &str) -> PathBuf {
         .unwrap_or_else(|| panic!("could not resolve tool runfile: {relative}"))
 }
 
-/// `debundle` as a release download runs it: a copy of the binary alone in an
-/// otherwise empty directory, spawned with an empty environment (no runfiles).
+/// A release binary installed in an empty directory, invoked without Bazel runfiles.
 pub struct StandaloneDebundle {
-    dir: TempDir,
+    _dir: TempDir,
+    bin: PathBuf,
 }
 
 impl StandaloneDebundle {
-    pub fn install() -> Self {
+    pub fn install_cli() -> Self {
         let dir = TempDir::with_prefix(current_test_prefix()).expect("create install dir");
-        fs::copy(debundler_path(), dir.path().join("debundle")).expect("copy debundle binary");
-        Self { dir }
+        let cli = dir.path().join("debundle");
+        fs::copy(debundler_path(), &cli).expect("install debundle");
+        fs::copy(runner_path(), dir.path().join("debundle-run"))
+            .expect("install paired debundle-run");
+        Self {
+            _dir: dir,
+            bin: cli,
+        }
+    }
+
+    pub fn install_runner() -> Self {
+        let dir = TempDir::with_prefix(current_test_prefix()).expect("create install dir");
+        let runner = dir.path().join("debundle-run");
+        fs::copy(runner_path(), &runner).expect("install debundle-run");
+        Self {
+            _dir: dir,
+            bin: runner,
+        }
     }
 
     pub fn run(&self, args: &[&str]) -> CommandResult {
-        let bin = self.dir.path().join("debundle");
-        let mut command = Command::new(&bin);
+        let mut command = Command::new(&self.bin);
         command.args(args).env_clear();
         let hint = case_commands::command_hint(&command);
         if !hint.as_os_str().is_empty() {
@@ -1228,7 +1245,7 @@ impl StandaloneDebundle {
         }
         let output = case_commands::isolated_debundle_output(&mut command, &hint)
             .unwrap_or_else(|e| panic!("{e}"));
-        command_result(output)
+        CommandResult::from(output)
     }
 }
 
@@ -1238,11 +1255,13 @@ pub struct CommandResult {
     pub status: std::process::ExitStatus,
 }
 
-fn command_result(output: std::process::Output) -> CommandResult {
-    CommandResult {
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        status: output.status,
+impl From<std::process::Output> for CommandResult {
+    fn from(output: std::process::Output) -> Self {
+        Self {
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            status: output.status,
+        }
     }
 }
 
@@ -1253,9 +1272,27 @@ pub fn run_source_only_validate(
     source_file: &Path,
     extra_args: &[&str],
 ) -> CommandResult {
-    let bin = debundler_path();
-    let output = debundle_fixture_output(
-        Command::new(&bin)
+    CommandResult::from(source_only_validate_output(
+        modules_root,
+        source_file,
+        extra_args,
+    ))
+}
+
+/// Run the source-only preflight and parse its JSON report after a successful exit.
+pub fn run_source_only_validate_json(modules_root: &Path, source_file: &Path) -> Value {
+    let output = source_only_validate_output(modules_root, source_file, &["--format", "json"]);
+    process::assert_success(&output);
+    parse_stdout_json(&output)
+}
+
+fn source_only_validate_output(
+    modules_root: &Path,
+    source_file: &Path,
+    extra_args: &[&str],
+) -> std::process::Output {
+    debundle_fixture_output(
+        Command::new(debundler_path())
             .args(["spec", "validate", "--modules"])
             .arg(modules_root)
             .arg("--source-file")
@@ -1264,15 +1301,14 @@ pub fn run_source_only_validate(
             .args(extra_args),
         source_file,
     )
-    .unwrap_or_else(|e| panic!("{e}"));
-    command_result(output)
+    .unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// `debundle spec match-selector --source-file <source_file> --match <selector>
 /// --format json`, parsed; panics on a non-zero exit.
 pub fn run_match_selector(source_file: &Path, selector: &str, extra_args: &[&str]) -> Value {
     let bin = debundler_path();
-    let result = command_result(
+    let result = CommandResult::from(
         debundle_fixture_output(
             Command::new(&bin)
                 .args(["spec", "match-selector", "--source-file"])
@@ -1299,7 +1335,7 @@ pub fn run_match_selector(source_file: &Path, selector: &str, extra_args: &[&str
 }
 
 /// The `outcomes` of the `static/app` chunk's `selector_diagnostics.json`
-/// under a `debundle run --dry-run` report root.
+/// under a `debundle-run --dry-run` report root.
 pub fn read_selector_outcomes(report_root: &Path) -> Vec<Value> {
     read_chunk_selector_outcomes(report_root, "static/app")
 }
@@ -1313,7 +1349,7 @@ pub fn read_chunk_selector_outcomes(report_root: &Path, chunk: &str) -> Vec<Valu
         .clone()
 }
 
-/// The outcome lines of a `debundle run` stderr report, each from its `[kind]` tag on.
+/// The outcome lines of a `debundle-run` stderr report, each from its `[kind]` tag on.
 pub fn reported_outcome_lines(stderr: &str) -> Vec<String> {
     stderr
         .lines()
@@ -1386,12 +1422,11 @@ pub fn find_outcome<'a>(outcomes: &'a [Value], kind: &str, export_name: &str) ->
 }
 
 fn spawn_transform_with_args(spec_path: &Path, extra_args: &[&str]) -> CommandResult {
-    let bin = debundler_path();
-    command_result(
+    let bin = runner_path();
+    CommandResult::from(
         case_commands::debundle_fixture_output(
             Command::new(&bin)
                 .current_dir(spec_path.parent().expect("fixture spec parent"))
-                .arg("run")
                 .arg("--spec")
                 .arg(spec_path)
                 .args(extra_args),
@@ -1401,7 +1436,7 @@ fn spawn_transform_with_args(spec_path: &Path, extra_args: &[&str]) -> CommandRe
     )
 }
 
-/// Run `debundle run --spec <path> [--package-root <name>=<dir> ...]` and return its
+/// Run `debundle-run --spec <path> [--package-root <name>=<dir> ...]` and return its
 /// captured stdio + exit status. Used by tests that exercise pipeline stages
 /// outside the logical-modules harness in [`run_fixture`].
 pub fn run_debundler(spec_path: &Path, package_roots: &[(&str, &Path)]) -> CommandResult {
@@ -1413,9 +1448,9 @@ pub fn run_debundler_with_args(
     package_roots: &[(&str, &Path)],
     extra_args: &[&str],
 ) -> CommandResult {
-    let bin = debundler_path();
+    let bin = runner_path();
     let mut command = Command::new(&bin);
-    command.arg("run").arg("--spec").arg(spec_path);
+    command.arg("--spec").arg(spec_path);
     command.args(extra_args);
     for (name, dir) in package_roots {
         command
@@ -1426,7 +1461,7 @@ pub fn run_debundler_with_args(
     if !hint.as_os_str().is_empty() {
         command.current_dir(&hint);
     }
-    command_result(
+    CommandResult::from(
         case_commands::debundle_fixture_output(&mut command, spec_path)
             .unwrap_or_else(|e| panic!("spawn debundler {}: {e}", bin.display())),
     )

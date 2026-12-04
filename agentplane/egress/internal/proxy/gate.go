@@ -39,17 +39,24 @@ type outcome struct {
 	pin      upstream.Pin
 	// caller is nil on a refusal that never authenticated.
 	caller *authenticated
+	// authorized rechecks whether this forwarding is still allowed. Known policy is sufficient
+	// for traffic already admitted. New admissions also require current watches.
+	authorized func(known bool) bool
 }
 
 // gate decides one request or CONNECT and records the decision. The hop headers are this proxy's
 // alone: they are removed here, before anything else reads the request, whatever is decided.
-func (p *Proxy) gate(req *http.Request, client *connection, body []byte, host string, port int) (policy.Decision, upstream.Pin) {
+func (p *Proxy) gate(req *http.Request, client *connection, body []byte, host string, port int) outcome {
 	_, supplied := req.Header[proxyAuthorization]
 	req.Header.Del(proxyAuthorization)
 	req.Header.Del(identity.UntrustedWorkloadTokenHeader)
 	result := p.decide(req, client, supplied, body, host, port)
-	p.record(req, client, host, port, result)
-	return result.decision, result.pin
+	if denied, ok := result.decision.(policy.Denied); ok {
+		p.recordDenial(req, client, host, port, denied.Reason, result.caller)
+	} else if !p.commitAdmission(req, client, host, port, result) {
+		return outcome{decision: policy.Denied{Reason: decision.Unavailable}}
+	}
+	return result
 }
 
 func (p *Proxy) decide(
@@ -67,9 +74,10 @@ func (p *Proxy) decide(
 		return refused(decision.Unavailable)
 	}
 	caller := policySubject(who.subject)
-	request := policy.Request{Method: req.Method, Host: host, Port: port, Headers: req.Header, Body: body}
+	// Re-evaluation must see the original presentation, even after relay has substituted it.
+	request := policy.Request{Method: req.Method, Host: host, Port: port, Headers: req.Header.Clone(), Body: body}
 	if server := p.options.Policy.LocalAPIServer; server != nil {
-		// Both evaluations below must see one token, or a rotation between them would read as a
+		// All evaluations of this request must see one token, or a rotation would read as a
 		// change of decision. Read lazily: most requests never substitute it.
 		request.APIServerToken = sync.OnceValues(server.Token)
 	}
@@ -95,13 +103,25 @@ func (p *Proxy) decide(
 		slog.Warn("address check failed; refusing", "method", req.Method, "host", host, "port", port, "error", err)
 		return refused(decision.Unavailable)
 	}
-	// Identity and DNS awaited I/O. Reading policy and readiness again after the last await is what
-	// keeps a revocation, expiry or watch failure during admission from authorizing the dial.
-	if !p.options.Policy.Health.Available() ||
-		!reflect.DeepEqual(p.options.Policy.Evaluate(caller, request), first) {
+	// DNS and the admission commit both await I/O. Recheck after each wait so a policy
+	// revocation, expiry or watch failure during admission cannot authorize the dial.
+	authorized := func(known bool) bool {
+		var verdict policy.Decision
+		if known {
+			verdict = p.options.Policy.EvaluateKnown(caller, request)
+		} else {
+			verdict = p.options.Policy.Evaluate(caller, request)
+		}
+		next, ok := verdict.(policy.Allowed)
+		return ok && p.options.Upstream.AllowsPin(pin, next.ClusterInternal) &&
+			reflect.DeepEqual(admitted.Rewrites, next.Rewrites) &&
+			reflect.DeepEqual(admitted.BodyRewrite, next.BodyRewrite) &&
+			reflect.DeepEqual(admitted.Impersonated, next.Impersonated)
+	}
+	if !p.options.Policy.Health.Available() || !authorized(false) {
 		return refused(decision.Unavailable)
 	}
-	return outcome{decision: admitted, pin: pin, caller: who}
+	return outcome{decision: admitted, pin: pin, caller: who, authorized: authorized}
 }
 
 func authenticationFailure(req *http.Request, host string, port int, err error) decision.Reason {
@@ -120,16 +140,16 @@ func authenticationFailure(req *http.Request, host string, port int, err error) 
 func (p *Proxy) authenticate(ctx context.Context, client *connection, supplied bool) (*authenticated, error) {
 	client.mu.Lock()
 	defer client.mu.Unlock()
-	previous := client.auth
 	caller, err := p.options.Authentication.Authenticate(ctx, client.peerState, supplied)
 	if err != nil {
-		client.auth = nil
 		return nil, err
 	}
 	// A tunnel's requests must still identify the same Pod incarnation as its CONNECT.
-	if previous != nil && caller.Subject != previous.subject {
-		client.auth = nil
-		return nil, &identity.Rejection{Reason: decision.PodMismatch, Detail: "authenticated tunnel identity changed"}
+	if client.auth != nil {
+		if caller.Subject != client.auth.subject {
+			return nil, &identity.Rejection{Reason: decision.PodMismatch, Detail: "authenticated tunnel identity changed"}
+		}
+		return client.auth, nil
 	}
 	client.auth = &authenticated{subject: caller.Subject}
 	return client.auth, nil
@@ -137,7 +157,7 @@ func (p *Proxy) authenticate(ctx context.Context, client *connection, supplied b
 
 // policySubject is whose bindings decide: an Identity's only while the live Identity of its name
 // still has the UID its credential named.
-func policySubject(subject auth.IdentityPrincipal) reader.Subject {
+func policySubject(subject auth.IdentityPrincipal) reader.Identity {
 	return reader.Identity{Name: subject.Identity.Name, UID: types.UID(subject.Identity.UID)}
 }
 
@@ -150,11 +170,35 @@ func decisionSubject(subject auth.IdentityPrincipal) decision.Subject {
 // proves none.
 func podUID(subject auth.IdentityPrincipal) string { return subject.PodUID }
 
-func (p *Proxy) record(req *http.Request, client *connection, host string, port int, result outcome) {
+func (p *Proxy) recordDenial(req *http.Request, client *connection, host string, port int, reason decision.Reason, caller *authenticated) {
+	p.options.RecordDenial(decisionRecord(p.producer, req, client, host, port, outcome{
+		decision: policy.Denied{Reason: reason}, caller: caller,
+	}))
+}
+
+func (p *Proxy) commitAdmission(req *http.Request, client *connection, host string, port int, result outcome) bool {
+	if err := p.options.CommitAdmission(req.Context(), decisionRecord(p.producer, req, client, host, port, result)); err != nil {
+		// An error may mean we lost the commit acknowledgement. Do not forward or rewrite the
+		// admission into a denial: the admission record may already be durable.
+		return false
+	}
+	if req.Context().Err() != nil {
+		return false
+	}
+	// The caller can expire or be revoked during the commit wait, even on an existing
+	// client connection. Re-resolve it, then check policy after that last potential await.
+	if _, err := p.authenticate(req.Context(), client, false); err != nil {
+		// The redacted admission already exists. Refuse without a second admission.
+		return false
+	}
+	return true
+}
+
+func decisionRecord(producer uuid.UUID, req *http.Request, client *connection, host string, port int, result outcome) decision.Record {
 	record := decision.Record{
 		EventID:      uuid.New(),
 		At:           time.Now(),
-		ProducerID:   p.producer,
+		ProducerID:   producer,
 		ConnectionID: client.id,
 		Phase:        decision.HTTPRequest,
 		Method:       truncate(req.Method, 32),
@@ -183,7 +227,7 @@ func (p *Proxy) record(req *http.Request, client *connection, host string, port 
 	case policy.Denied:
 		record.Outcome, record.Reason = decision.Deny, &d.Reason
 	}
-	p.options.Record(record)
+	return record
 }
 
 // truncate keeps what fits the history columns, by characters.

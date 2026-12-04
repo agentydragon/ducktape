@@ -22,7 +22,7 @@ import { Settings, type SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
 import { SystemStatus } from "../system/system";
 import { ConnectionIndicator } from "../transport/stream_status";
-import { electricThreadSync } from "../sessions/electric_sync";
+import { threadSync } from "../sessions/electric/sync";
 import { ThreadSyncContext } from "../sessions/thread_sync";
 import { TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
 import { appDocumentTitle } from "./tab_metadata";
@@ -206,7 +206,7 @@ function AppRoutes(): JSX.Element {
 export default function App(): JSX.Element {
   return (
     <ActionRenderingContext.Provider value={appActionRendering}>
-      <ThreadSyncContext.Provider value={electricThreadSync}>
+      <ThreadSyncContext.Provider value={threadSync}>
         <HashRouter>
           <RoutedThreadsLiveProvider>
             <SandboxesLiveProvider>

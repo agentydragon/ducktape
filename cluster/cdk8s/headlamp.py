@@ -93,7 +93,7 @@ def chart(app: App) -> Chart:
         repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://kubernetes-sigs.github.io/headlamp/"),
         chart=NAME,
         # 0.45.0 ships the Prometheus details-view plugin, enabled by default.
-        version="0.45.0",
+        version="0.46.0",
         interval="15m",
         install=RETRY_FAILED_INSTALL,
         upgrade=HelmReleaseSpecUpgrade(remediation=HelmReleaseSpecUpgradeRemediation(retries=3)),

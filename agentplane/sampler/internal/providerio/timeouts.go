@@ -2,132 +2,149 @@ package providerio
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"sync"
 	"time"
 
+	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
-// WithProviderIdleTimeout starts the idle budget after the response head is durably recorded and
-// resets it only after the provider parser reports durable semantic progress. The returned stop
-// function cancels and joins its timer goroutine.
-func WithProviderIdleTimeout(parent context.Context, timeout time.Duration, progress protocol.ProviderProgress) (context.Context, protocol.ProviderHooks, func()) {
+// WithProviderIdleTimeout bounds provider silence: how long the runtime waits for the next valid
+// semantic event while it is reading the stream. The budget starts once the response head is durably
+// recorded. Hooks.Recording stops the clock while evidence is being written, and Hooks.Progress
+// starts a fresh window after a semantic event is recorded. Time spent in the store therefore never
+// counts as silence: a slow write must not look like a silent provider, cancel a healthy stream or
+// abort the write itself. Each write is bounded by the store's own operation timeout instead. The
+// returned stop function cancels the context and stops the timer.
+func WithProviderIdleTimeout(parent context.Context, timeout time.Duration) (context.Context, protocol.ProviderHooks, func()) {
 	ctx, cancel := context.WithCancelCause(parent)
-	responseHeads := make(chan chan struct{})
-	semanticProgress := make(chan chan error)
-	done := make(chan struct{})
-
-	go func() {
-		defer close(done)
-		var timer *time.Timer
-		var timerC <-chan time.Time
-		var deadline time.Time
-		started := false
-		defer func() {
-			if timer != nil {
-				stopAndDrainTimer(timer)
-			}
-		}()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case ack := <-responseHeads:
-				if !started {
-					started = true
-					deadline = time.Now().Add(timeout)
-					timer = time.NewTimer(timeout)
-					timerC = timer.C
-				}
-				close(ack)
-			case ack := <-semanticProgress:
-				if !started {
-					close(ack)
-					continue
-				}
-				if remaining := time.Until(deadline); remaining <= 0 {
-					cause := &protocol.ProviderPhaseTimeoutError{Phase: protocol.ProviderTimeoutSemanticIdle, Timeout: timeout, Cause: context.DeadlineExceeded}
-					cancel(cause)
-					ack <- cause
-					return
-				}
-				stopAndDrainTimer(timer)
-				timer.Reset(timeout)
-				timerC = timer.C
-				deadline = time.Now().Add(timeout)
-				ack <- nil
-			case <-timerC:
-				if remaining := time.Until(deadline); remaining > 0 {
-					timer.Reset(remaining)
-					timerC = timer.C
-					continue
-				}
-				cause := &protocol.ProviderPhaseTimeoutError{Phase: protocol.ProviderTimeoutSemanticIdle, Timeout: timeout, Cause: context.DeadlineExceeded}
-				cancel(cause)
-				return
-			}
-		}
-	}()
-
+	clock := &idleClock{timeout: timeout, cancel: cancel}
 	hooks := protocol.ProviderHooks{
-		ResponseHeadRecorded: func() {
-			ack := make(chan struct{})
-			select {
-			case responseHeads <- ack:
-			case <-ctx.Done():
-				return
-			}
-			select {
-			case <-ack:
-			case <-ctx.Done():
-			}
-		},
-		Progress: func(progressCtx context.Context) error {
+		ResponseHeadRecorded: clock.start,
+		Progress: func() error {
 			if cause := context.Cause(ctx); cause != nil {
 				return cause
 			}
-			ack := make(chan error, 1)
-			select {
-			case semanticProgress <- ack:
-			case <-ctx.Done():
-				return context.Cause(ctx)
-			}
-			select {
-			case err := <-ack:
-				if err != nil {
-					return err
-				}
-			case <-ctx.Done():
-				return context.Cause(ctx)
-			}
-			if progress != nil {
-				if err := progress(progressCtx); err != nil {
-					if progressCtx.Err() != nil && (errors.Is(err, progressCtx.Err()) || errors.Is(err, context.Canceled) && errors.Is(progressCtx.Err(), context.Canceled)) {
-						return context.Cause(progressCtx)
-					}
-					return &protocol.ProviderProgressError{Cause: err}
-				}
-			}
+			clock.restart()
 			return nil
 		},
+		Recording: clock.pause,
 	}
 	stop := func() {
+		clock.stop()
 		cancel(context.Canceled)
-		<-done
 	}
 	return ctx, hooks, stop
 }
 
-func stopAndDrainTimer(timer *time.Timer) {
-	if !timer.Stop() {
-		select {
-		case <-timer.C:
-		default:
-		}
+// IdleClockPausedSink pauses the semantic-idle clock in hooks for the length of every evidence write,
+// including raw wire bytes and non-semantic events. It returns sink unchanged when either is absent.
+func IdleClockPausedSink(sink protocol.EvidenceSink, hooks protocol.ProviderHooks) protocol.EvidenceSink {
+	if sink == nil || hooks.Recording == nil {
+		return sink
+	}
+	return idleClockPausedSink{sink: sink, recording: hooks.Recording}
+}
+
+type idleClockPausedSink struct {
+	sink      protocol.EvidenceSink
+	recording func() func()
+}
+
+func (s idleClockPausedSink) Record(ctx context.Context, evidence protocol.ProviderEvidence, semanticProgress bool, observations ...*eventpb.Event) error {
+	defer s.recording()()
+	return s.sink.Record(ctx, evidence, semanticProgress, observations...)
+}
+
+// idleClock is a timer that can be paused. While running, deadline is when silence expires; while
+// paused (pauses > 0), remaining is the silence budget left when the pause began.
+type idleClock struct {
+	mu        sync.Mutex
+	timeout   time.Duration
+	cancel    context.CancelCauseFunc
+	timer     *time.Timer
+	started   bool
+	stopped   bool
+	pauses    int
+	deadline  time.Time
+	remaining time.Duration
+}
+
+func (c *idleClock) start() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.started || c.stopped {
+		return
+	}
+	c.started = true
+	c.timer = time.AfterFunc(c.timeout, c.expire)
+	c.timer.Stop()
+	c.arm(c.timeout)
+}
+
+// restart gives the stream a fresh silence window after recorded semantic progress.
+func (c *idleClock) restart() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.started && !c.stopped {
+		c.arm(c.timeout)
+	}
+}
+
+// pause stops the clock until the returned function runs. Pauses may nest.
+func (c *idleClock) pause() func() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.pauses++
+	if c.pauses == 1 && c.started && !c.stopped {
+		c.timer.Stop()
+		c.remaining = time.Until(c.deadline)
+	}
+	return c.resume
+}
+
+func (c *idleClock) resume() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.pauses--
+	if c.pauses == 0 && c.started && !c.stopped {
+		c.arm(c.remaining)
+	}
+}
+
+// arm runs the clock for budget, or holds it as the remaining budget while paused. Callers hold mu.
+func (c *idleClock) arm(budget time.Duration) {
+	if c.pauses > 0 {
+		c.remaining = budget
+		return
+	}
+	c.deadline = time.Now().Add(budget)
+	c.timer.Reset(max(budget, 0))
+}
+
+func (c *idleClock) expire() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stopped || c.pauses > 0 {
+		return
+	}
+	// A timer that fired before a restart or resume re-armed it is stale.
+	if remaining := time.Until(c.deadline); remaining > 0 {
+		c.timer.Reset(remaining)
+		return
+	}
+	c.stopped = true
+	c.cancel(&protocol.ProviderPhaseTimeoutError{Phase: protocol.ProviderTimeoutSemanticIdle, Timeout: c.timeout, Cause: context.DeadlineExceeded})
+}
+
+func (c *idleClock) stop() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.stopped = true
+	if c.timer != nil {
+		c.timer.Stop()
 	}
 }
 

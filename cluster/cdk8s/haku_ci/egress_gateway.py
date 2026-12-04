@@ -102,7 +102,11 @@ def add_gateway(scope: Construct, env: Environment, *, clients: Pods) -> Identit
         metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
         content=yaml_config(
             sidecar_config.Settings(
+                idle_timeout_seconds=egress.IDLE_TIMEOUT_SECONDS,
+                read_header_timeout_seconds=egress.READ_HEADER_TIMEOUT_SECONDS,
                 proxy=sidecar_config.Proxy(
+                    connect_handshake_timeout_seconds=egress.CONNECT_HANDSHAKE_TIMEOUT_SECONDS,
+                    max_connect_refusal_body_bytes=egress.MAX_CONNECT_REFUSAL_BODY_BYTES,
                     address=proxy.authority,
                     transport=sidecar_config.TLSProxyTransport(
                         ca_file=_WORKLOAD_CA_DIR / cluster_ca.BUNDLE_KEY,

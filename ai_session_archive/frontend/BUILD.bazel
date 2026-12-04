@@ -22,6 +22,7 @@ filegroup(
     srcs = glob([
         "*.ts",
         "*.tsx",
+        "testing/*.tsx",
     ]),
 )
 
@@ -245,9 +246,9 @@ ts_library(
     name = "session_fixture",
     testonly = True,
     srcs = [
-        "fixtures/claude-work.ts",
-        "fixtures/codex-work.ts",
-        "fixtures/session-data.ts",
+        "testing/fixtures/claude-work.ts",
+        "testing/fixtures/codex-work.ts",
+        "testing/fixtures/session-data.ts",
     ],
     isolated_typecheck = True,
     tsconfig = TSCONFIG,
@@ -267,6 +268,23 @@ vitest_config(
     setup_files = ["//util/frontend:test_setup.js"],
 )
 
+ts_library(
+    name = "viewer_test_utils",
+    testonly = True,
+    srcs = ["testing/viewer.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":api",
+        ":app",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
 vitest_test(
     name = "session_viewer_test",
     srcs = ["session-viewer.test.tsx"],
@@ -276,6 +294,64 @@ vitest_test(
     deps = [
         ":app",
         ":session_fixture",
+        ":viewer_test_utils",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//util/frontend:deferred_test_utils",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+vitest_test(
+    name = "session_viewer_import_test",
+    srcs = ["session-viewer-import.test.tsx"],
+    config = ":vitest_config",
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":app",
+        ":session_fixture",
+        ":viewer_test_utils",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//util/frontend:deferred_test_utils",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+vitest_test(
+    name = "session_viewer_parents_test",
+    srcs = ["session-viewer-parents.test.tsx"],
+    config = ":vitest_config",
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":app",
+        ":session_fixture",
+        ":viewer_test_utils",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//util/frontend:deferred_test_utils",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+vitest_test(
+    name = "session_viewer_records_test",
+    srcs = ["session-viewer-records.test.tsx"],
+    config = ":vitest_config",
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":app",
+        ":session_fixture",
+        ":viewer_test_utils",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
@@ -298,9 +374,9 @@ vitest_test(
 )
 
 ts_library(
-    name = "visual_harness_lib",
+    name = "visual_entry",
     testonly = True,
-    srcs = ["harness/harness.tsx"],
+    srcs = ["testing/visual-entry.tsx"],
     isolated_typecheck = True,
     tsconfig = TSCONFIG,
     deps = [
@@ -317,39 +393,27 @@ ts_library(
 )
 
 esbuild(
-    name = "visual_harness_bundle",
+    name = "visual_bundle",
     testonly = True,
     config = {"jsx": "automatic"},
-    entry_point = "harness/harness.tsx",
+    entry_point = "testing/visual-entry.tsx",
     format = "iife",
     minify = False,
-    output = "harness/dist/harness.js",
-    output_css = "harness/dist/harness.css",
+    output = "testing/dist/visual.js",
+    output_css = "testing/dist/visual.css",
     platform = "browser",
     sourcemap = "linked",
     target = ["es2022"],
-    deps = [":visual_harness_lib"],
-)
-
-filegroup(
-    name = "visual_harness_js",
-    testonly = True,
-    srcs = ["harness/dist/harness.js"],
-)
-
-filegroup(
-    name = "visual_harness_css",
-    testonly = True,
-    srcs = ["harness/dist/harness.css"],
+    deps = [":visual_entry"],
 )
 
 py_visual_test(
     name = "visual",
     assets = [
-        "harness/index.html",
-        ":visual_harness_css",
+        "testing/index.html",
+        ":testing/dist/visual.css",
     ],
-    harness = ":visual_harness_js",
+    harness = ":testing/dist/visual.js",
     shard_count = 4,
     test_deps = [
         "//testing/frontend_visual:capture",
@@ -368,10 +432,10 @@ py_visual_test(
 py_visual_test(
     name = "visual_layout",
     assets = [
-        "harness/index.html",
-        ":visual_harness_css",
+        "testing/index.html",
+        ":testing/dist/visual.css",
     ],
-    harness = ":visual_harness_js",
+    harness = ":testing/dist/visual.js",
     test_deps = [
         "//testing/frontend_visual:capture",
         "//testing/frontend_visual:page_capture",
@@ -389,10 +453,10 @@ py_visual_test(
 py_visual_test(
     name = "visual_claude_tools",
     assets = [
-        "harness/index.html",
-        ":visual_harness_css",
+        "testing/index.html",
+        ":testing/dist/visual.css",
     ],
-    harness = ":visual_harness_js",
+    harness = ":testing/dist/visual.js",
     test_deps = [
         "//testing/frontend_visual:capture",
         "//testing/frontend_visual:page_capture",
@@ -410,10 +474,10 @@ py_visual_test(
 py_visual_test(
     name = "visual_recorder",
     assets = [
-        "harness/index.html",
-        ":visual_harness_css",
+        "testing/index.html",
+        ":testing/dist/visual.css",
     ],
-    harness = ":visual_harness_js",
+    harness = ":testing/dist/visual.js",
     test_deps = [
         "//devinfra/testing:undeclared_outputs",
         "//testing/frontend_visual:capture",

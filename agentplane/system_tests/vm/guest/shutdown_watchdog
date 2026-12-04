@@ -30,12 +30,14 @@ while :; do
 		value=$(/usr/bin/busybox cat "/proc/1/$field")
 		printf '%s\n' "$value"
 	done
-	echo "AGENTPLANE_SHUTDOWN_PID1_descriptors"
-	/usr/bin/busybox ls -l /proc/1/fd
-	echo "AGENTPLANE_SHUTDOWN_PROCESSES"
-	/usr/bin/busybox ps -o pid,ppid,stat,comm
-	# PID 1 can be idle in epoll_wait while a tracked stop job's child is stuck.
+	# Retain bulky inventories with the detailed child snapshot. Keep PID 1's
+	# kernel state and pending shutdown jobs in every sample.
 	if [ "$child_snapshot_tick" -eq 0 ]; then
+		echo "AGENTPLANE_SHUTDOWN_PID1_descriptors"
+		/usr/bin/busybox ls -l /proc/1/fd
+		echo "AGENTPLANE_SHUTDOWN_PROCESSES"
+		/usr/bin/busybox ps -o pid,ppid,stat,comm
+		# PID 1 can be idle in epoll_wait while a tracked stop job's child is stuck.
 		/usr/sbin/agentplane-shutdown-watchdog-children
 	else
 		echo "AGENTPLANE_SHUTDOWN_PID1_CHILDREN_SKIPPED interval_seconds=10"

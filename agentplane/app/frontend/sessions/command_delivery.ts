@@ -90,18 +90,15 @@ export function useThreadCommands(
       };
       try {
         if (!navigator.onLine) return;
-        if (value.attempted || value.destination.kind === "reconcile-only") {
+        if (value.attempted) {
           const receipt = await getDispatch(threadId, id, signal);
           if (signal.aborted) return;
           if (receipt?.command) {
-            if (value.destination.kind === "reconcile-only" && value.destination.target && !receipt.sandboxUid) {
-              throw new Error("Dispatcher receipt could not verify the original Sandbox destination");
-            }
             store.acknowledgeDispatch(value.command, receipt);
             settle(null);
             return;
           }
-          if (receipt !== null || value.destination.kind === "reconcile-only") {
+          if (receipt !== null) {
             settle({
               kind: "unconfirmed",
               message: "Dispatcher could not verify the stored command. The original is saved in this browser.",
@@ -155,7 +152,7 @@ export function useThreadCommands(
       const checks: LocalCommand[] = [];
       for (const value of store.getSnapshot().commands) {
         if (value.admission || value.dispatch || value.interruptResult) continue;
-        if (value.attempted || value.destination.kind === "reconcile-only") checks.push(value);
+        if (value.attempted) checks.push(value);
         else void deliver(value);
       }
       // A slow receipt lookup must not block a fresh draft's first attempt.

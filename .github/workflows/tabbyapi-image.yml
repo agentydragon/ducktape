@@ -1,0 +1,31 @@
+name: TabbyAPI Image
+
+on:
+  push:
+    branches: [devel]
+    paths: [".github/workflows/tabbyapi-image.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: tabbyapi-image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-push:
+    if: github.ref_name == 'devel'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/oci-build-push
+        with:
+          image: git.allegedly.works/ducktape-ci/tabbyapi
+          registry: git.allegedly.works
+          login_username: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
+          login_password: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
+          # Pin tool-call-correctness-v3, including its CUDA 12 runtime dependencies.
+          context: https://github.com/agentydragon/tabbyAPI.git#af927ad90a1cb5d3aaed6b55b64f08f5f120cd04
+          file: docker/Dockerfile

@@ -68,6 +68,14 @@
   ],
   packageRules: [
     {
+      // These dependency graphs follow the pinned CLIProxyAPI source revisions.
+      // Bazel and toolchain pins in MODULE.bazel are maintained separately.
+      description: "Keep CLIProxyAPI dependencies aligned with upstream",
+      matchManagers: ["gomod", "npm"],
+      matchFileNames: ["third_party/cli_proxy_api/go.mod", "third_party/cli_proxy_api/package.json"],
+      enabled: false,
+    },
+    {
       // These managers can alter the Bazel graph, generated code, toolchains,
       // or deployed runtime behavior. Keep their non-patch updates isolated
       // so a red devel result still has a small failure surface.

@@ -23,8 +23,9 @@ class FakeCommit:
     def __init__(self, checks: list[FakeCheckRun]) -> None:
         self.checks = checks
 
-    def get_check_runs(self, *, check_name: str) -> list[FakeCheckRun]:
-        assert check_name == "PR visual review"
+    def get_check_runs(self, **query: str) -> list[FakeCheckRun]:
+        # GitHub's default filter returns only the newest check of a name.
+        assert query == {"check_name": "PR visual review", "filter": "all"}
         return self.checks
 
 

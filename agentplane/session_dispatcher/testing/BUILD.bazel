@@ -8,11 +8,12 @@ package(
 py_library(
     name = "gateway_process",
     srcs = ["gateway_process.py"],
-    data = ["//agentplane/session_dispatcher/cmd:runner-gateway"],
+    data = ["//agentplane/session_dispatcher/cmd:sessions"],
     deps = [
-        "//agentplane/environments/testing:process",
+        "//agentplane/environments/testing:environment_service_process",
         "//agentplane/identity/auth:listener",
         "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/session_dispatcher:client",
         "//agentplane/session_dispatcher:settings",
         "//agentplane/testing:go_process",

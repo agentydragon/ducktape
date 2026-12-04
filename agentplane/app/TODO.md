@@ -8,9 +8,6 @@
 - [ ] Decide whether Sandbox presets are durable Environment metadata or app-owned creation and
       Session configuration. The Environment service stores the preset label and the app resolves Session
       defaults from it; preserve that behavior until the ownership and replacement data flow are settled.
-- [ ] Retire the browser's legacy saved-command reader once there is a supported recovery path for
-      unconfirmed input still stored by older app versions. Preserve authored text and its original
-      Sandbox UID fence through the transition.
 - [ ] Investigate generated HTTP clients and reusable per-language reducers for protobuf watches.
       EnvironmentService clients repeat route spelling and snapshot, upsert and removal assembly;
       preserve authentication, cancellation, stream errors and reconnect behavior.
@@ -25,11 +22,11 @@
 
 ## Session and Environment listings
 
-- [ ] Revisit the Environment-filtered Thread metadata query with
+- [ ] Revisit Environment-filtered Thread listing with
       [`SESSION_HISTORY_PRESENTATION`](../plans/task_dag.md#session_history_presentation--represent-sessions-without-a-required-sandbox),
       once the central Session and principal/attachment contracts in the
       [Session and Environment model](../plans/session_environment_model.md#two-relationships-one-session)
-      are reviewed. The current path repeats History lookups and scans metadata pages for archived
-      counts. Design bounded pagination and counting for the selected Session and Environment
-      relationships, preserving exact Environment UID attribution and service ownership. Avoid
-      optimizing the current single-Sandbox assumption as a standalone migration.
+      are reviewed. The browser joins Dispatcher Sessions with paged App metadata, counts archived
+      Threads locally, and watches History summaries for the selected Threads. Design bounded
+      pagination and counting for the selected Session and Environment relationships, preserving
+      exact Environment UID attribution and each service's ownership.

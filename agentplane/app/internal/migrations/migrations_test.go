@@ -9,16 +9,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	_ "github.com/lib/pq"
 )
 
 var testDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(func(context.Context, *sql.DB) error { return nil }, func(database *postgres.Database) int {
-		testDatabase = database
-		return m.Run()
-	}))
+	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &testDatabase))
 }
 
 func TestUpFreshDatabaseCreatesCurrentSchema(t *testing.T) {
@@ -93,16 +89,8 @@ func TestConcurrentUpRunnersSerialize(t *testing.T) {
 
 func openDatabase(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("postgres", testDatabase.Clone(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := postgres.Open(t, testDatabase.Clone(t))
 	db.SetMaxOpenConns(8)
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	if err := db.PingContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -113,12 +101,12 @@ func assertGooseVersion(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var applied int
 	if err := db.QueryRowContext(t.Context(), `
-		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id IN (3, 4) AND is_applied
+		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id IN (3, 4, 5, 6) AND is_applied
 	`).Scan(&applied); err != nil {
 		t.Fatal(err)
 	}
-	if applied != 2 {
-		t.Fatalf("expected Goose versions 3 and 4 applied once, got %d rows", applied)
+	if applied != 4 {
+		t.Fatalf("expected Goose versions 3 through 6 applied once, got %d rows", applied)
 	}
 }
 

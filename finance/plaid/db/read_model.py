@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import desc, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.selectable import CTE
 
@@ -40,7 +40,7 @@ def latest_holding_captures(account_ids: Sequence[str]) -> CTE:
             func.row_number()
             .over(
                 partition_by=HoldingCaptureRow.item_id,
-                order_by=(desc(HoldingCaptureRow.captured_at), desc(HoldingCaptureRow.id)),
+                order_by=(HoldingCaptureRow.captured_at.desc(), HoldingCaptureRow.id.desc()),
             )
             .label("capture_rank"),
         )
@@ -111,7 +111,7 @@ async def read_current_cash_balances(
             func.row_number()
             .over(
                 partition_by=BalanceSnapshotRow.account_id,
-                order_by=(desc(BalanceSnapshotRow.captured_at), desc(BalanceSnapshotRow.id)),
+                order_by=(BalanceSnapshotRow.captured_at.desc(), BalanceSnapshotRow.id.desc()),
             )
             .label("row_number"),
         )

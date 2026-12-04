@@ -65,8 +65,7 @@ def render_view(
             offline = Text(f"Offline · cached snapshot from {age} ago")
         else:
             offline = Text("Offline · no cached observations")
-        if details:
-            offline.append(f"\n  connection error: {view.connection_error}")
+        offline.append(f"\n  connection error: {view.connection_error}")
         blocks.insert(0, offline)
     return Text("\n\n").join(blocks)
 

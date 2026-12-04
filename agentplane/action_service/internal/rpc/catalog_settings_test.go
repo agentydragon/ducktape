@@ -3,6 +3,7 @@ package rpc
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"gopkg.in/yaml.v3"
@@ -16,7 +17,7 @@ func parseCatalog(document string) (*catalog.Catalog, error) {
 	if err := decoder.Decode(&settings); err != nil {
 		return nil, err
 	}
-	return catalog.New(settings)
+	return catalog.New(settings, time.Second)
 }
 
 func newCatalog(t *testing.T, document string) *catalog.Catalog {

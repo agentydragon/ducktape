@@ -1,8 +1,16 @@
 # gazelle:exclude migrations
+
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+js_library(
+    name = "game_rules",
+    srcs = ["game_rules.json"],
+    visibility = ["//study_casino/frontend:__pkg__"],
+)
 
 py_library(
     name = "config",
@@ -93,6 +101,7 @@ py_library(
 py_library(
     name = "games",
     srcs = ["games.py"],
+    data = ["game_rules.json"],
     visibility = ["//visibility:public"],
     deps = [
         ":actions",
@@ -135,7 +144,8 @@ py_library(
         ":rng",
         ":state",
         ":stats",
-        "@pypi//alembic",
+        ":stats_aggregation",
+        "//util:alembic_upgrade",
         "@pypi//pydantic",
         "@pypi//sqlalchemy",
     ],
@@ -164,6 +174,7 @@ py_library(
     # `:server_bin` instead, the targets that actually run the FastAPI app.
     visibility = ["//visibility:public"],
     deps = [
+        ":action_mutations",
         ":actions",
         ":auth",
         ":changelog",
@@ -177,6 +188,7 @@ py_library(
         ":state",
         ":stats",
         ":store",
+        ":web_support",
         "//util:oidc_login",
         "@pypi//fastapi",
         "@pypi//psycopg",
@@ -301,6 +313,7 @@ py_test(
 
 py_test(
     name = "test_store",
+    size = "medium",
     srcs = ["test_store.py"],
     requires_docker = True,
     deps = [
@@ -310,7 +323,7 @@ py_test(
         ":state",
         ":store",
         "//:conftest",
-        "@pypi//alembic",
+        "//util:alembic_upgrade",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
@@ -327,17 +340,14 @@ py_test(
     requires_docker = True,
     deps = [
         ":app",
+        ":app_fixtures",
         ":config",
         ":conftest",
-        ":games",
-        ":models",
-        ":rng",
         "//:conftest",
         "@pypi//fastapi",
         "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//sqlalchemy",
     ],
 )
 
@@ -354,6 +364,7 @@ py_test(
         ":changelog",
         ":config",
         ":conftest",
+        ":events",
         "//:conftest",
         "//testing:asgi",
         "//util:playwright",
@@ -446,5 +457,87 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//starlette",
+    ],
+)
+
+py_library(
+    name = "stats_aggregation",
+    srcs = ["stats_aggregation.py"],
+    deps = [
+        ":events",
+        ":games",
+        ":models",
+        ":stats",
+    ],
+)
+
+py_library(
+    name = "action_mutations",
+    srcs = ["action_mutations.py"],
+    deps = [
+        ":credit_award",
+        ":events",
+        ":games",
+        ":models",
+        ":store",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "web_support",
+    srcs = ["web_support.py"],
+    deps = ["@pypi//fastapi"],
+)
+
+py_library(
+    name = "app_fixtures",
+    testonly = True,
+    srcs = ["app_fixtures.py"],
+    deps = [
+        ":app",
+        ":config",
+        ":models",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pytest",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_test(
+    name = "test_app_admin",
+    size = "medium",
+    srcs = ["test_app_admin.py"],
+    requires_docker = True,
+    deps = [
+        ":app_fixtures",
+        ":conftest",
+        ":models",
+        "//:conftest",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pytest_bazel",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_test(
+    name = "test_app_games",
+    size = "medium",
+    srcs = ["test_app_games.py"],
+    requires_docker = True,
+    deps = [
+        ":app",
+        ":app_fixtures",
+        ":conftest",
+        ":games",
+        ":models",
+        ":rng",
+        "//:conftest",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pytest_bazel",
+        "@pypi//sqlalchemy",
     ],
 )

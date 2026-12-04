@@ -1,0 +1,29 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "identityclaims",
+    srcs = ["client.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy/identityclaims",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/identity/auth",
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)
+
+go_test(
+    name = "identityclaims_test",
+    srcs = ["client_test.go"],
+    embed = [":identityclaims"],
+    deps = [
+        "//agentplane/identity/auth",
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/testing/grpcserver",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//credentials/insecure",
+        "@org_golang_google_grpc//status",
+    ],
+)

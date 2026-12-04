@@ -2,7 +2,6 @@ package runtimeproxy
 
 import (
 	"context"
-	"database/sql"
 	"net"
 	"testing"
 	"time"
@@ -20,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -29,10 +29,13 @@ import (
 
 type queueCatalog struct{ sandbox dispatcher.SandboxSnapshot }
 
-const queueIdentityUID = "be36780a-b018-4d42-96a3-e8cc68bbe76a"
+const (
+	queueIdentityName = "queue-identity"
+	queueIdentityUID  = "be36780a-b018-4d42-96a3-e8cc68bbe76a"
+)
 
 func (queueCatalog) GetExecutionIdentity(context.Context, dispatcher.SandboxSnapshot) (*identitypb.Identity, bool, error) {
-	return &identitypb.Identity{Name: "queue-identity", Uid: queueIdentityUID}, true, nil
+	return &identitypb.Identity{Name: queueIdentityName, Uid: queueIdentityUID}, true, nil
 }
 
 func (c queueCatalog) GetSandbox(_ context.Context, name string) (dispatcher.SandboxSnapshot, bool, error) {
@@ -123,11 +126,7 @@ func (r *queueHarnessHost) SubmitInput(ctx context.Context, request *harnesshost
 func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	db, err := sql.Open("postgres", integrationDatabase.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := postgres.Open(t, integrationDatabase.URL)
 	const sessionID = "c31d2498-a1bf-40cd-8262-c54fcf3289ce"
 	const commandID = "queue-runner-command"
 	f := newSandboxFixture(t)
@@ -149,7 +148,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 		Environment: &sessionpb.ExactEnvironment{Name: testSandbox, Uid: sandboxUID}, Harness: sessionpb.Harness_HARNESS_CODEX,
 	}}}}
-	if _, err := client.CreateSession(ctx, &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Spec: spec}); err != nil {
+	if _, err := client.CreateSession(ctx, &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Spec: spec, Identity: &identitypb.Identity{Name: queueIdentityName, Uid: queueIdentityUID}}); err != nil {
 		t.Fatal(err)
 	}
 	queued, err := client.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{SessionId: sessionID, CommandId: commandID, Text: "persisted input", ExpectedSandboxUid: sandboxUID})
@@ -207,7 +206,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 
 	select {
 	case created := <-runtime.created:
-		if created.request.GetSessionId() != sessionID || created.request.GetExecutionIdentity().GetName() != "queue-identity" || created.request.GetExecutionIdentity().GetUid() != queueIdentityUID {
+		if created.request.GetSessionId() != sessionID || created.request.GetExecutionIdentity().GetName() != queueIdentityName || created.request.GetExecutionIdentity().GetUid() != queueIdentityUID {
 			t.Fatalf("materialized Session lost its execution Identity: %v", created.request)
 		}
 		for key, value := range map[string]string{

@@ -5,7 +5,7 @@ import {
   ActionRequestSchema,
   type ActionRequest,
 } from "../../../../action_service/api/contracts/action_service_pb";
-import type { Route } from "../../harness/fetch_mock";
+import type { Route } from "../../testing/fetch_mock";
 
 export type ActionKey = { group: string; name: string };
 export type ActionArguments = NonNullable<ActionRequest["arguments"]>;

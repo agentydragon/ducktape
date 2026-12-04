@@ -10,30 +10,29 @@
 //! already ran and summarizes the remainder.
 
 use super::super::adapters::application::LocalExecutionContext;
-use super::super::allocation_transfer::AllocationValue;
-use super::super::array_transfer::{ArrayIterationSelection, iteration_snapshot};
-use super::super::effect_coverage::{EffectCoverageFragment, LocalBodyIdentity, LocalCallReceipt};
-use super::super::execution_index::ExecutionIndex;
 use super::super::interpreter::MAX_SYNCHRONOUS_INVOCATIONS;
-use super::super::kernel::frame::{
-    LocalFrame, LocalValueResult, RemainderDisposition, SelectedValue,
-};
-use super::super::own_data_transfer::OwnDataContext;
-use super::super::value_model::{AbstractValue, CallSite, CapturedContext, HeapAddress, Values};
-use super::operation::{self, IterationResultArray};
-use crate::analysis_inputs::NativeIntrinsic;
-use crate::execution_evidence::{
+use analysis::facts::binding_effect_coverage::{LocalBodyIdentity, LocalCallReceipt};
+use analysis::facts::statement_facts::EffectCell;
+use analysis_domain::builtins::IterationResult;
+use analysis_model::PrimKinds;
+use analysis_vocabulary::execution_evidence::{
     ExecutionOperation, ExecutionPrecisionLossReason, OrderedCallAdmissionRefusal,
 };
-use crate::facts::EffectCell;
-use crate::facts::abstract_domain::builtins::IterationResult;
-use crate::facts::abstract_domain::value::{Kind, Value};
-use analysis_model::PrimKinds;
+use analysis_vocabulary::inputs::NativeIntrinsic;
+use analysis_vocabulary::value::{Kind, Value};
+use execution_index::ExecutionIndex;
+use execution_index::native_operation::{self, IterationResultArray};
+use kernel::frame::{LocalFrame, LocalValueResult, RemainderDisposition, SelectedValue};
 use std::collections::BTreeSet;
 use swc_common::Span;
+use value_model::own_data_transfer::OwnDataContext;
+use value_model::{AbstractValue, CallSite, CapturedContext, HeapAddress, Values};
+use world::allocation_transfer::AllocationValue;
+use world::array_transfer::{ArrayIterationSelection, iteration_snapshot};
+use world::effect_coverage::EffectCoverageFragment;
 
 /// The callback a row may invoke: one local callable with no live captures.
-pub(in crate::facts::sync_effects) struct AdmittedCallback {
+pub(crate) struct AdmittedCallback {
     key: u32,
     owner: source_identity::SourceUnitOrdinal,
     captured: Option<CapturedContext>,
@@ -41,7 +40,7 @@ pub(in crate::facts::sync_effects) struct AdmittedCallback {
 
 /// The callback a row may invoke: one local, synchronous, non-generator
 /// callable with simple parameters and no live captures.
-pub(in crate::facts::sync_effects) fn admitted_callback(
+pub(crate) fn admitted_callback(
     index: &ExecutionIndex,
     values: &Values,
 ) -> Result<AdmittedCallback, OrderedCallAdmissionRefusal> {
@@ -79,10 +78,7 @@ pub(in crate::facts::sync_effects) fn admitted_callback(
 
 /// The iteration rows `iterate_array` executes, by result shape and
 /// argument count. Other rows refuse with a typed reason.
-pub(in crate::facts::sync_effects) fn supported_row(
-    result: IterationResult,
-    arguments: usize,
-) -> bool {
+pub(crate) fn supported_row(result: IterationResult, arguments: usize) -> bool {
     matches!(
         (result, arguments),
         (
@@ -93,7 +89,7 @@ pub(in crate::facts::sync_effects) fn supported_row(
 }
 
 impl LocalExecutionContext<'_, '_, '_> {
-    pub(in crate::facts::sync_effects) fn iterate_array(
+    pub(crate) fn iterate_array(
         &mut self,
         frame: &mut LocalFrame,
         selection: &ArrayIterationSelection,
@@ -153,13 +149,7 @@ impl LocalExecutionContext<'_, '_, '_> {
                 span,
             );
         }
-        let call = self
-            .calls()
-            .iter()
-            .find(|call| {
-                call.kind == super::super::execution_index::CallKind::Call && call.span == span
-            })
-            .expect("a source-covered call has its canonical call record");
+        let call = self.canonical_call_at(span);
         let Some(caller) = self.executor.local_body_identity_for_call(call) else {
             return Err(RemainderDisposition::NeedsSummary);
         };
@@ -220,7 +210,7 @@ impl LocalExecutionContext<'_, '_, '_> {
                 &mut self.executor.state.iteration_element_records,
                 element_records.clone(),
             );
-            let mut nested =
+            let nested =
                 self.executor
                     .invoke(callback.key, operands, callback.captured.clone(), false);
             self.executor.state.iteration_element_records = outer_records;
@@ -240,13 +230,7 @@ impl LocalExecutionContext<'_, '_, '_> {
                 },
                 dependencies: prerequisites,
             });
-            self.executor.apply_rebind_effects(&nested.effects.rebinds);
-            self.outcome
-                .absorb_call_effects(&mut nested.effects, self.executor.state.assumption.as_ref());
-            self.outcome.executed_owners.extend(nested.executed_owners);
-            self.outcome.unknown_call |= nested.unknown_call;
-            self.outcome
-                .inherit_completeness(nested.complete, nested.effects.precision_losses);
+            self.executor.absorb_nested_call(self.outcome, nested);
             frame.inputs.extend(returned.iter().cloned());
             frame
                 .borrowed_records
@@ -304,12 +288,12 @@ impl LocalExecutionContext<'_, '_, '_> {
         };
         let values = match fresh {
             Some((allocation, result)) => {
-                let plan = operation::plan_iteration_result(
+                let plan = native_operation::plan_iteration_result(
                     allocation,
                     result,
                     self.executor.state.world.revision.prefix,
                 );
-                let Ok(Some(values)) = operation::execute(self.executor, plan) else {
+                let Ok(Some(values)) = native_operation::execute(self.executor, plan) else {
                     unreachable!("an iteration result is planned against the current prefix");
                 };
                 for cell in [

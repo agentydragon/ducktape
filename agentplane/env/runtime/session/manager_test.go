@@ -23,7 +23,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"go.uber.org/zap"
 )
 
@@ -51,7 +50,7 @@ func TestSessionOwnerReconcilesRetainedRecord(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	root := t.TempDir()
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
+	resources := state.WrapCore(inmem.NewState())
 	store := newTestStore(t, root, resources)
 	writeTestRecord(t, store, "retained", sessionpb.Harness_HARNESS_CLAUDE, root, "echo interrupted")
 	failures := make(chan error, 1)
@@ -99,7 +98,7 @@ func TestSessionOwnerReportsRecoveryFailure(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	root := t.TempDir()
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
+	resources := state.WrapCore(inmem.NewState())
 	store := newTestStore(t, root, resources)
 	writeTestRecord(t, store, "invalid", sessionpb.Harness_HARNESS_CLAUDE, filepath.Dir(root), "")
 	failures := make(chan error, 1)
@@ -185,7 +184,7 @@ func TestSessionManagerLoadsOneOwnerAndPublishesRecovery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	root := t.TempDir()
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
+	resources := state.WrapCore(inmem.NewState())
 	store := newTestStore(t, root, resources)
 	writeTestRecord(t, store, "one-session", sessionpb.Harness_HARNESS_CLAUDE, root, "echo setup")
 	publishErrors := make(chan error, 16)
@@ -473,7 +472,7 @@ func TestConcurrentLoadsOfSameSessionOpenJournalOnce(t *testing.T) {
 func newLoadTestManager(t *testing.T, ctx context.Context, ids ...string) *Manager {
 	t.Helper()
 	root := t.TempDir()
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
+	resources := state.WrapCore(inmem.NewState())
 	store := newTestStore(t, root, resources)
 	for _, id := range ids {
 		writeTestRecord(t, store, id, sessionpb.Harness_HARNESS_CLAUDE, root, "")
@@ -516,7 +515,7 @@ func TestReopenRetryKeepsCOSIIngressAcknowledgementAfterJournalReopened(t *testi
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	root := t.TempDir()
-	resources := &failAcknowledgementModifyOnce{State: state.WrapCore(namespaced.NewState(inmem.Build))}
+	resources := &failAcknowledgementModifyOnce{State: state.WrapCore(inmem.NewState())}
 	store := newTestStore(t, root, resources)
 	record := writeTestRecord(t, store, "reopen-session", sessionpb.Harness_HARNESS_CLAUDE, root, "echo retained setup")
 	directory, err := store.Directory("reopen-session")
@@ -640,7 +639,7 @@ func TestReopenRetryKeepsCOSIIngressAcknowledgementAfterJournalReopened(t *testi
 func TestCodexExitBeforeProcessInstall(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
+	resources := state.WrapCore(inmem.NewState())
 	store := newTestStore(t, root, resources)
 	record := writeTestRecord(t, store, "codex-session", sessionpb.Harness_HARNESS_CODEX, root, "")
 	directory, err := store.Directory("codex-session")

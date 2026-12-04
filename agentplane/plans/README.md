@@ -7,10 +7,9 @@ the [task DAG](task_dag.md) is authoritative for status and dependencies.
 [Maintenance conventions](../docs/task_dag_maintenance.md) distinguish dispatchable phases,
 operator decisions and proportional acceptance from the [low-priority freezer](task_freezer.md).
 
-Start dispatch from the [stakeholder priorities](task_dag.md#stakeholder-priorities-2026-10-30-pdt),
-stale since their sprint ended on 2026-11-13 until the operator restates them: session resilience
-first, then the daily CI agent and caller-privilege Session spawning, with small launch-UX
-improvements alongside. Component TODOs and research plans do not set a competing queue.
+Start with the [operator’s current interests and release decisions](task_dag.md#operator-interests-2026-11-22).
+The operator listed the directions without ranking them. The DAG also tracks the current
+[staging archive and deletion failure](task_dag.md#wedged_session_and_sandbox_recovery--archive-a-session-and-delete-a-sandbox-when-the-runtime-cannot-recover).
 
 ## Open plans and gates
 
@@ -25,6 +24,8 @@ improvements alongside. Component TODOs and research plans do not set a competin
 - [Decoupling from Kubernetes](kubernetes_decoupling.md) — what ties Agentplane to Kubernetes, which
   tests need it, and four composable options (API-server-only test tier, seams behind service APIs,
   environments without Kubernetes, moving the record store); no direction chosen
+- [Identity ownership](identity_ownership.md) — how Sessions and Sandboxes bind to an Identity, where
+  its record lives, when it may be deleted, and the agent teardown order; no direction chosen
 - [History tags and History's Sandbox records](sandbox_tags.md) — older Sandbox-scoped History
   proposal; inbox tags ship, but grouping ownership, grants and lifetimes need review for independent
   Sessions before this is treated as an approved prerequisite
@@ -34,7 +35,7 @@ improvements alongside. Component TODOs and research plans do not set a competin
 - [Session runtime model](session_runtime_model.md) — current environment component boundaries and
   agreed names/layout; future Session vocabulary for environment-bound
   native harnesses, central sampling, execution attachments and backend-specific constraints
-- [Authored conversation CLI experiment](authored_conversation_experiment.md) — our own loop with
+- [Authored conversation CLI experiment evidence](../debug/authored_conversation/README.md) — our own loop with
   Qwen through LiteLLM, a shared thread operated through tools, and bounded comparative win
   conditions; the eventual history architecture remains open
 - [Thread spike](thread_spike.md) — an off-by-default Thread in Notifications that the operator and a
@@ -43,7 +44,7 @@ improvements alongside. Component TODOs and research plans do not set a competin
   chat, route an agent's speech through explicit message tools; for the Thread spike
 - [Sampling outside Sandboxes](sampling_outside_sandboxes.md) — research on running Codex's agent loop in the
   control plane with only exec servers in Sandboxes: what Codex already routes to an environment, code mode,
-  where AGENTS.md comes from, what it would enable and cost, and why Claude stays put; central upstream Codex and Claude remain open
+  where AGENTS.md comes from, what it would enable and cost, and why Claude stays put; central upstream Codex was rejected, Claude remains open
 - [Native harness interfaces](native_harness_interfaces.md) — what the Runtime translates between
   Claude/Codex and the neutral Commands and Events, who reads each form, and native pass-through
   versus Runtime translation with where a shared commands layer would live; Runtime translation

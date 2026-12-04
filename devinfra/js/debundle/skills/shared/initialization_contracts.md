@@ -209,7 +209,7 @@ From this guide's directory, using the adapter's engine and a Node binary:
 
 ```bash
 python3 examples/contract_examples.py \
-  --debundle /path/to/debundle \
+  --debundle-run /path/to/debundle-run \
   --node /path/to/node \
   --fixtures examples/contract_examples \
   --out /tmp/debundle-contract-examples

@@ -66,7 +66,14 @@ func (s *served) allowed(t *testing.T, identity auth.Identity) uuid.UUID {
 
 func (s *served) activate(t *testing.T, id uuid.UUID, by Operator) error {
 	t.Helper()
-	return s.store.transaction(t.Context(), func(tx *sql.Tx) error { return s.store.Activate(t.Context(), tx, id, by) })
+	var activation *Activation
+	err := s.store.transaction(t.Context(), func(tx *sql.Tx) error {
+		var err error
+		activation, err = s.store.Activate(t.Context(), tx, id, by)
+		return err
+	})
+	activation.Finish(t.Context(), err == nil)
+	return err
 }
 
 func (s *served) resolve(t *testing.T, id uuid.UUID, issuer, clientID string) (ResolvedGrant, error) {

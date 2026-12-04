@@ -62,7 +62,7 @@ _RUNFILES_ROOT = Runfiles.CreateOrRaise().root()
 _REACTOR_CONFIG_PATCH = (_RUNFILES_ROOT / "ducktape/cluster/cdk8s/piraeus-reactor-patch.yaml").read_text()
 _DRBD_ALLOY_CONFIG = (_RUNFILES_ROOT / "ducktape/cluster/cdk8s/piraeus-drbd-metrics.alloy").read_text()
 _DRBD_ALLOY_CONFIG_MAP = "piraeus-drbd-alloy"
-_DRBD_ALLOY_IMAGE = "docker.io/grafana/alloy:v1.21.1"
+_DRBD_ALLOY_IMAGE = "docker.io/grafana/alloy:v1.22.0"
 _DRBD_ALLOY_LABELS = {"app.kubernetes.io/name": "piraeus-drbd-metrics"}
 # Online discard hands blocks freed by deletes back to the overcommitted LVM-thin pools.
 # The CSI driver copies mountOpts into each volume's context at creation, so existing PVs
@@ -139,6 +139,8 @@ def _satellite_configuration(
     pod_template: dict[str, Any],
     storage_pools: list[dict[str, Any]],
     *,
+    satellite_cpu: str,
+    satellite_memory: str,
     properties: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     configuration: dict[str, Any] = {"name": name, "nodeSelector": node_selector}
@@ -147,7 +149,24 @@ def _satellite_configuration(
     configuration.update(
         {
             "patches": _SATELLITE_PATCHES,
-            "podTemplate": pod_template,
+            "podTemplate": {
+                **pod_template,
+                "spec": {
+                    **pod_template["spec"],
+                    "containers": [
+                        {
+                            "name": "linstor-satellite",
+                            "resources": {"requests": {"cpu": satellite_cpu, "memory": satellite_memory}},
+                        },
+                        {
+                            "name": "drbd-reactor",
+                            # Reactor listens on host loopback; kubelet otherwise probes the node IP.
+                            "livenessProbe": {"httpGet": {"host": "127.0.0.1"}},
+                            "resources": {"requests": {"cpu": "30m", "memory": "64Mi"}},
+                        },
+                    ],
+                },
+            },
             "deletionPolicy": "Retain",
             "storagePools": storage_pools,
         }
@@ -204,7 +223,7 @@ def operator_chart(app: App) -> Chart:
         NAMESPACE,
         repository=repository,
         chart="piraeus",
-        version="2.12.0",
+        version="2.12.1",
         interval="30m",
         timeout="10m",
         install=RETRY_FAILED_INSTALL,
@@ -461,7 +480,16 @@ def cluster_chart(app: App) -> Chart:
                 },
                 # Force-deletes Pods and VolumeAttachments stuck on a node whose DRBD primary lost
                 # quorum, so replicated volumes fail over without manual force-deletes.
-                "highAvailabilityController": {"enabled": True},
+                "highAvailabilityController": {
+                    "enabled": True,
+                    "podTemplate": {
+                        "spec": {
+                            "containers": [
+                                {"name": "ha-controller", "resources": {"requests": {"cpu": "50m", "memory": "128Mi"}}}
+                            ]
+                        }
+                    },
+                },
                 "nfsServer": {"enabled": False},
             },
             "linstorSatelliteConfigurations": [
@@ -473,6 +501,8 @@ def cluster_chart(app: App) -> Chart:
                     _FIRST_NODE_SELECTOR,
                     _TALOS_SATELLITE_POD_TEMPLATE,
                     [_storage_pool("ssd", _FIRST_NODE_DATA_DEVICE)],
+                    satellite_cpu="400m",
+                    satellite_memory="576Mi",
                 ),
                 # Keep both the hostname and readiness label in the native selector.
                 # The source device is initialized only after a later cutover adds the label.
@@ -481,6 +511,8 @@ def cluster_chart(app: App) -> Chart:
                     _NEXT_NODE_SELECTOR,
                     _TALOS_SATELLITE_POD_TEMPLATE,
                     [_storage_pool("ssd", _NEXT_NODE_DATA_DEVICE)],
+                    satellite_cpu="150m",
+                    satellite_memory="576Mi",
                 ),
                 # Keep both the hostname and readiness label in the native selector.
                 # The source device is initialized only after a later cutover adds the label.
@@ -489,6 +521,8 @@ def cluster_chart(app: App) -> Chart:
                     _THIRD_NODE_SELECTOR,
                     _TALOS_SATELLITE_POD_TEMPLATE,
                     [_storage_pool("ssd", _THIRD_NODE_DATA_DEVICE)],
+                    satellite_cpu="100m",
+                    satellite_memory="576Mi",
                 ),
                 _satellite_configuration(
                     "ssd-optiplex",
@@ -497,6 +531,8 @@ def cluster_chart(app: App) -> Chart:
                     _OPTIPLEX_SELECTOR,
                     _TALOS_SATELLITE_POD_TEMPLATE,
                     [_storage_pool("ssd", _OPTIPLEX_DATA_DEVICE)],
+                    satellite_cpu="75m",
+                    satellite_memory="512Mi",
                 ),
                 # Keep the longer external-command wait scoped to this HDD satellite.
                 _satellite_configuration(
@@ -506,6 +542,8 @@ def cluster_chart(app: App) -> Chart:
                     _HDD_FIRST_NODE_SELECTOR,
                     _TALOS_SATELLITE_POD_TEMPLATE,
                     [_storage_pool("hdd", _HDD_FIRST_NODE_DATA_DEVICE)],
+                    satellite_cpu="125m",
+                    satellite_memory="640Mi",
                     properties=_HDD_PROPERTIES,
                 ),
                 _satellite_configuration(
@@ -515,6 +553,8 @@ def cluster_chart(app: App) -> Chart:
                     _HDD_NEXT_NODE_SELECTOR,
                     _TALOS_SATELLITE_POD_TEMPLATE,
                     [_storage_pool("hdd", _HDD_NEXT_NODE_DATA_DEVICE)],
+                    satellite_cpu="100m",
+                    satellite_memory="512Mi",
                     properties=_HDD_PROPERTIES,
                 ),
                 _satellite_configuration(
@@ -524,6 +564,8 @@ def cluster_chart(app: App) -> Chart:
                     _HDD_LAST_NODE_SELECTOR,
                     _TALOS_SATELLITE_POD_TEMPLATE,
                     [_storage_pool("hdd", _HDD_LAST_NODE_DATA_DEVICE)],
+                    satellite_cpu="100m",
+                    satellite_memory="576Mi",
                     properties=_HDD_PROPERTIES,
                 ),
                 # Both pools sit on thin Atlas zvols whose free space LINSTOR cannot see.
@@ -533,6 +575,8 @@ def cluster_chart(app: App) -> Chart:
                     _WYRM2_SELECTOR,
                     _NIXOS_SATELLITE_POD_TEMPLATE,
                     [_storage_pool("ssd", _WYRM2_SSD_DATA_DEVICE), _storage_pool("hdd", _WYRM2_HDD_DATA_DEVICE)],
+                    satellite_cpu="75m",
+                    satellite_memory="640Mi",
                     properties=_HDD_PROPERTIES,
                 ),
                 # A roaming laptop: only strict-local `piraeus-ssd-local` claims land here (the
@@ -542,6 +586,8 @@ def cluster_chart(app: App) -> Chart:
                     _RUGGED_SELECTOR,
                     _NIXOS_SATELLITE_POD_TEMPLATE,
                     [_storage_pool("ssd", _RUGGED_DATA_DEVICE)],
+                    satellite_cpu="125m",
+                    satellite_memory="384Mi",
                 ),
             ],
             "storageClasses": [

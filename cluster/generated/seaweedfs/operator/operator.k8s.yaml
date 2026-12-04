@@ -35,7 +35,7 @@ spec:
         kind: HelmRepository
         name: seaweedfs-operator
         namespace: flux-system
-      version: 0.1.42
+      version: 0.1.49
   install:
     crds: CreateReplace
     remediation:

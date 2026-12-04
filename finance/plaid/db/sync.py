@@ -27,7 +27,8 @@ from plaid.model_utils import ModelNormal
 from urllib3.response import HTTPResponse
 
 from finance.plaid.db.client import PlaidClient
-from finance.plaid.db.link_store import ApiEvent, PlaidLinkStorage, StoredLink, SyncAlreadyRunningError
+from finance.plaid.db.errors import SyncAlreadyRunningError
+from finance.plaid.db.link_store import ApiEvent, PlaidLinkStorage, StoredLink
 from finance.plaid.db.products import Product
 from finance.plaid.db.secret_store import SecretStore
 from finance.plaid.payloads import (

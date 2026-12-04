@@ -10,6 +10,7 @@ from finance.plaid.spend.allowance import AnalysisCategory, PeriodId, Status
 class PaceHistoryPoint(BaseModel):
     date: date
     observed_daily_minor_units: int | None
+    coverage_complete: bool = True
 
 
 class PaceHistoryWindow(BaseModel):

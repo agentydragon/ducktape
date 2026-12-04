@@ -27,6 +27,8 @@ data:
       max_termination_grace_period: 1m
       shutdown_cleanup_duration: 15s
       root_directory: /buildbuddy/remotebuilds
+      # Fail readiness when less than one quarter of the shared work filesystem remains.
+      maximum_disk_fullness: 0.75
       local_cache_directory: /buildbuddy/filecache
       local_cache_size_bytes: 40000000000
       docker_socket: /var/run/docker.sock
@@ -126,7 +128,7 @@ spec:
                 - ReadWriteOnce
               resources:
                 requests:
-                  storage: 80Gi
+                  storage: 120Gi
               storageClassName: piraeus-ssd-local-delete
               volumeMode: Filesystem
       runStrategy: Always

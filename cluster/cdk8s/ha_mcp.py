@@ -124,12 +124,7 @@ class HaMcpApp(Construct):
         # (cluster/cdk8s/agentplane/staging.py): this namespace also holds the Home Assistant admin
         # token, which no store may reach.
         mint_bearer_secret(
-            self,
-            "bearer-external-secret",
-            name=BEARER.secret.name,
-            namespace=BEARER.secret.namespace,
-            key=BEARER.key,
-            creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
+            self, "bearer-external-secret", target=BEARER, creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER
         )
         config_map = self._add_config_map()
         deployment = self._add_deployment(config_map)
@@ -202,7 +197,7 @@ class HaMcpApp(Construct):
 
         deployment.add_container(
             name="ha-mcp",
-            image="ghcr.io/homeassistant-ai/ha-mcp:8.4.3@sha256:d5cea47a0115e5d161c2b319ee637b1b0a5bcfafe1597cb490299bbbc6329456",
+            image="ghcr.io/homeassistant-ai/ha-mcp:9.3.0@sha256:8da893a58da84be7c6e2a8057dfac4fc74821bc5bf17676b5223e439e914db2b",
             image_pull_policy=ImagePullPolicy.IF_NOT_PRESENT,
             args=["ha-mcp-web"],
             ports=[_UPSTREAM.container_port()],

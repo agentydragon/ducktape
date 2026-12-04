@@ -26,6 +26,7 @@ from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispa
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.driver.agent import TURN_SECONDS, Agent, Turn
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import NativePlatformClients
 from agentplane.system_tests.driver.sandbox import VM_WORKING_DIRECTORY, Sandboxes
 from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
@@ -210,8 +211,9 @@ async def vm_sandbox_turn(
                     "Missing this VM's supervisor check receipt"
                 )
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
+    execution_identity = await sandbox_identity(cluster, view)
     session = await session_setup_is_supervised(
-        platform, view.target.name, view.target.uid, harness, LOCAL_MODEL_MODELS[harness].id
+        platform, view.target.name, view.target.uid, execution_identity, harness, LOCAL_MODEL_MODELS[harness].id
     )
     with (
         tracer.start_as_current_span("system_test.turn"),
@@ -244,10 +246,13 @@ async def vm_sandbox_turn(
     assert systemctl_denial is not None, turn.transcript
     assert "PING" in turn.answer, turn.transcript
     rules_command = "agentplane --json egress rules"
-    rules_turn = await session.run_shell(model, rules_command)
-    assert rules_turn.shell_json(rules_command).get("identity") == {"name": view.identity_name}, rules_turn.transcript
-    platform_turn = await session.run_shell(
-        model,
+    rules_turn = await model.run_shell(session.run, rules_command)
+    assert rules_turn.shell_json(rules_command).get("identity") == {
+        "name": execution_identity.name,
+        "uid": execution_identity.uid,
+    }, rules_turn.transcript
+    platform_turn = await model.run_shell(
+        session.run,
         "agentplane notifications subscriptions --limit 1 >/dev/null && echo NOTIFICATIONS_GRPC_OK && "
         "agentplane session-dispatcher list --limit 1 >/dev/null && echo SESSIONS_GRPC_OK && "
         "agentplane environments list --limit 1 >/dev/null && echo ENVIRONMENTS_GRPC_OK",
@@ -309,6 +314,7 @@ async def codex_tool_oom(
                 dispatcher,
                 sandbox=view.target.name,
                 sandbox_uid=view.target.uid,
+                identity_name=view.identity_name,
                 harness=session_pb2.HARNESS_CODEX,
                 model=offered_model,
                 cwd=VM_WORKING_DIRECTORY,

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -36,6 +37,9 @@ type ActionDefinition struct {
 	InputSchema json.RawMessage
 	// InputSchemaValidation is the established status of the tool-schema check; nil means unknown.
 	InputSchemaValidation *action_servicepb.InputSchemaValidation
+	// Arguments is InputSchema compiled once, shared by every check of this Action; nil when it has not compiled, and
+	// CheckArguments then compiles InputSchema itself.
+	Arguments *CompiledSchema
 	// Title is the Action's display name; nil when it has none.
 	Title *string
 	// Annotations are the MCP tool's behavior hints; nil when it gives none. They shape how a client presents the
@@ -322,13 +326,14 @@ type annotationSettings struct {
 // which is the MCP executor's report and not configuration: Settings has no field for it.
 //
 // Its errors name keys and fields, never a value: an MCP server's configuration can hold a credential.
-func New(settings Settings) (*Catalog, error) {
+// patternBudget bounds each Action input schema's regex matches, as CompileSchema takes it.
+func New(settings Settings, patternBudget time.Duration) (*Catalog, error) {
 	c := &Catalog{groups: make(map[string]*Group, len(settings)), changed: make(chan struct{})}
 	for _, key := range slices.Sorted(maps.Keys(settings)) {
 		if !IsKey(key) {
 			return nil, fmt.Errorf("group key %q is not a lowercase identifier of at most %d characters", key, maxKeyLength)
 		}
-		group, err := newGroup(key, settings[key])
+		group, err := newGroup(key, settings[key], patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("group %s: %w", key, err)
 		}
@@ -337,7 +342,7 @@ func New(settings Settings) (*Catalog, error) {
 	return c, nil
 }
 
-func newGroup(key string, s groupSettings) (*Group, error) {
+func newGroup(key string, s groupSettings, patternBudget time.Duration) (*Group, error) {
 	if err := checkLength("title", s.Title, 1, 200); err != nil {
 		return nil, err
 	}
@@ -370,7 +375,7 @@ func newGroup(key string, s groupSettings) (*Group, error) {
 		if !IsKey(name) {
 			return nil, fmt.Errorf("Action key %q is not a lowercase identifier of at most %d characters", name, maxKeyLength)
 		}
-		if g.Actions[name], err = newAction(s.Actions[name]); err != nil {
+		if g.Actions[name], err = newAction(s.Actions[name], patternBudget); err != nil {
 			return nil, fmt.Errorf("Action %s: %w", name, err)
 		}
 	}
@@ -455,7 +460,7 @@ func (s *sessionDelegationExecutorSettings) binding() (Binding, error) {
 	return SessionDelegationBinding{Description: s.Description}, nil
 }
 
-func newAction(s actionSettings) (ActionDefinition, error) {
+func newAction(s actionSettings, patternBudget time.Duration) (ActionDefinition, error) {
 	if err := checkLength("description", s.Description, 1, 20_000); err != nil {
 		return ActionDefinition{}, err
 	}
@@ -463,7 +468,10 @@ func newAction(s actionSettings) (ActionDefinition, error) {
 	if err != nil {
 		return ActionDefinition{}, fmt.Errorf("input_schema %w", err)
 	}
-	action := ActionDefinition{Description: s.Description, InputSchema: schema, Title: s.Title, InputSchemaValidation: InspectSchema(schema)}
+	validation, compiled := inspectSchema(schema, patternBudget)
+	action := ActionDefinition{
+		Description: s.Description, InputSchema: schema, Title: s.Title, InputSchemaValidation: validation, Arguments: compiled,
+	}
 	if a := s.Annotations; a != nil {
 		action.Annotations = &ToolAnnotations{
 			Title:           a.Title,

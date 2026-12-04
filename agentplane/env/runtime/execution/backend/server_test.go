@@ -17,7 +17,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 )
@@ -60,7 +59,7 @@ func TestStartOwnedUsesManagedProcessAdmission(t *testing.T) {
 func TestStartOwnedIsOwnedAndFencedByProcessController(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	store := state.WrapCore(namespaced.NewState(inmem.Build))
+	store := state.WrapCore(inmem.NewState())
 	engine, err := runtime.NewRuntime(store, zap.L().Named("executor-process-test"))
 	if err != nil {
 		t.Fatal(err)
@@ -258,6 +257,28 @@ func TestConfigurationRejectsPartialOrOverlappingLaunchers(t *testing.T) {
 	} {
 		if err := config.Validate(harnessLauncher); err == nil {
 			t.Fatalf("accepted %+v", config)
+		}
+	}
+}
+
+func TestOnlyACompanionMayAskForAnEphemeralPort(t *testing.T) {
+	for _, tc := range []struct {
+		url                    string
+		validURL, validCompany bool
+	}{
+		{"ws://127.0.0.1:4501", true, true},
+		{"ws://127.0.0.1:0", false, true},
+		{"ws://127.0.0.1", false, false},
+		{"ws://127.0.0.1:65536", false, false},
+		{"ws://0.0.0.0:4501", false, false},
+		{"wss://127.0.0.1:4501", false, false},
+		{"ws://127.0.0.1:4501/path", false, false},
+	} {
+		if got := ValidateURL(tc.url) == nil; got != tc.validURL {
+			t.Errorf("ValidateURL(%q) accepted = %v, want %v", tc.url, got, tc.validURL)
+		}
+		if got := ValidateCompanionURL(tc.url) == nil; got != tc.validCompany {
+			t.Errorf("ValidateCompanionURL(%q) accepted = %v, want %v", tc.url, got, tc.validCompany)
 		}
 	}
 }

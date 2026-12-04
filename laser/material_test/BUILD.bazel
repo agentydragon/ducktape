@@ -4,9 +4,9 @@ py_library(
     name = "grid_generator",
     srcs = ["grid_generator.py"],
     deps = [
+        ":config",
         "//laser/lightburn:lbrn2_writer",
         "//laser/ruida:rd_format",
-        "@pypi//pydantic",
     ],
 )
 
@@ -24,6 +24,7 @@ py_test(
         "example_config_3d.toml",
     ],
     deps = [
+        ":config",
         ":grid_generator",
         "//:conftest",
         "//laser/lightburn:lbrn2_writer",
@@ -31,5 +32,14 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "config",
+    srcs = ["config.py"],
+    deps = [
+        "//laser/lightburn:lbrn2_writer",
+        "@pypi//pydantic",
     ],
 )

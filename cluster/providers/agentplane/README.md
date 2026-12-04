@@ -1,0 +1,73 @@
+# Agentplane Crossplane provider
+
+Manages Agentplane Identity, policy and Kubernetes account intent records through PolicyService. The managed kinds are in
+the `agentplane.m.allegedly.works` group. Build, codegen and image follow
+[the BuildBuddy provider](../buildbuddy/README.md); the types are adapted from the
+[Crossplane provider template](https://github.com/crossplane/provider-template), licensed under
+[Apache 2.0](LICENSE-APACHE-2.0).
+
+The directory follows the sibling convention (`cluster/providers/buildbuddy`: the system's name, without
+`crossplane-provider-`); the image, Flux Kustomization, `Provider` object and SPIFFE ID carry the full
+`crossplane-provider-agentplane`.
+
+## Identity
+
+- The record's name is the external name (default `metadata.name`; immutable).
+- `status.atProvider.uid` is the record's own UID, not `metadata.uid`; it is what tells this object's record from
+  another caller's record of the same name.
+- Create is `CreateIdentity` with idempotency key `crossplane-provider-agentplane/<metadata.uid>`, so a reconcile
+  repeated after a crash before Crossplane recorded the result meets the same incarnation and never makes a second. Crossplane
+  reverts status writes made in Create, so the UID is learned by the Observe after Create.
+- Observe is `GetIdentity`. A record whose UID is not the recorded one (or any record, when none is recorded and this
+  object's Create has not succeeded) is a conflict: reported as a `Synced=False` condition, never adopted, and never
+  deleted, including when the object is deleted. A record deleted by another caller is reported the same way and not
+  recreated (the key's Identity is gone); delete and re-apply the object to create a new one. Nothing protects a
+  record from another caller's `DeleteIdentity`.
+- `forProvider.description` is immutable: PolicyService has no update, and a new description would need a new record
+  with a new UID. The provider refuses a change with a `Synced=False` condition and changes nothing.
+- Delete (the default policy) is `DeleteIdentity` with the recorded UID, so only that incarnation goes. PolicyService
+  refuses with `FAILED_PRECONDITION` while claims, or PolicyBindings and WorkloadCredentials not owned by the
+  Identity, name it; the object stays held by its finalizer and Crossplane retries with backoff.
+- No ProviderConfig: the provider authenticates with its own service SVID
+  (`spiffe://agentplane/crossplane-provider-agentplane`), mounted by
+  `cluster/cdk8s/crossplane_provider_agentplane.py`; the Policy Controller lists it in `reader_services` and
+  `writer_services` (the writer role also admits the Grant methods; no narrower role exists). `spec.providerConfigRef`
+  is ignored.
+- The settings file (`settings.py`, read by `internal/policyservice`) is the only configuration.
+
+## PolicySet and PolicyBinding
+
+- `spec.forProvider` uses the policy API spec, including its rule and subject validation. The record name is `metadata.name`.
+- Crossplane creates the policy record through the same CRUD API as any authorized client. It uses the Kubernetes
+  object's UID as part of a stable create idempotency key. After an interrupted create it can look up that request's
+  record and recover the UID. Updates and deletes require the observed record UID.
+- PolicyService admits reads from `reader_services` and policy mutations from `policy_manager_services`. Configure the
+  provider's SVID in both lists to manage policy sets and bindings.
+- `status.atProvider.uid` shows the PolicyService record UID. A name collision with a different owner surfaces as a reconcile
+  error. A deleted declaration releases its finalizer without touching a foreign record.
+
+## Kubernetes account intent
+
+ManagedServiceAccount, ServiceAccountGrant and KubernetesRoleSet use the same name, UID,
+authorization and create recovery rules as policy sets and bindings. Synced records can
+still be waiting for Kubernetes: account and grant Ready reflects PolicyService's
+`KubernetesReady` for the current generation. Deletion remains pending until PolicyService
+observes target cleanup. Keep Git declarations free of expiry timestamps for standing accounts
+and grants.
+
+## Layout and adding a kind
+
+- `apis/v1alpha1/`: one `<kind>_types.go` per kind, in the API group `agentplane.m.allegedly.works`.
+- `internal/identity/` and `internal/policy/`: Crossplane reconciliation and controller registration.
+- `internal/policyservice/`: the shared settings file and PolicyService connection.
+
+Add the API type and register it in `apis/v1alpha1/scheme.go`. Add a CRD `genrule` in `apis/v1alpha1/BUILD.bazel` and
+a `cdk8s_import` in `cluster/cdk8s/providers/crossplane/BUILD.bazel`. Register the reconciler in `cmd/provider/main.go`
+and the kind in `cluster/validation/crd_layering.py`. PolicyService must admit the provider SVID on the kind's RPCs.
+
+## TODO
+
+- CLEANUP(added 2026-11-30): k3s system test (provider, database-mode PolicyService and a claim: apply
+  creates the record and reports the UID; re-apply keeps it; delete under a claim stays held and releases when
+  the claim goes). Gate: slice 4.4 (database-backed Identity records) merged. The unit tests here run the
+  real Crossplane reconciler against a fake PolicyService.

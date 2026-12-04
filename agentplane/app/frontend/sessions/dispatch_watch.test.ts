@@ -28,19 +28,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function queued(store: LocalCommands, commandId: string, legacyTarget?: typeof COMMAND_TARGET): Command {
+function queued(store: LocalCommands, commandId: string): Command {
   const command = create(CommandSchema, {
     commandId,
     operation: { case: "submitInput", value: { text: commandId } },
   });
-  if (legacyTarget) {
-    localStorage.setItem(
-      `agentplane.pending:${SESSION}:${commandId}`,
-      JSON.stringify({ command, submittedAt: 1, target: legacyTarget, admission: null })
-    );
-  } else {
-    store.remember(command);
-  }
+  store.remember(command);
   store.acknowledgeDispatch(
     command,
     dispatchFromJson({
@@ -131,37 +124,6 @@ it("does not infer deletion from a resumed or recurring CaughtUp checkpoint", as
   expect(stateOf(store, "unchanged")).toBe(DeliveryState.QUEUED_IN_DISPATCHER);
   expect(watch.url.searchParams.get("resumeToken")).toBe("previous-checkpoint");
 });
-
-it.each(["DELIVERY_STATE_FAILED", "DELIVERY_STATE_CANCELLED_IN_DISPATCHER"])(
-  "applies a changed terminal receipt to a legacy command without losing its original Sandbox address (%s)",
-  async (state) => {
-    const store = new LocalCommands(SESSION);
-    queued(store, "deleted", COMMAND_TARGET);
-    store.saveDispatchWatchResumeToken(SESSION, ["deleted"], "previous-checkpoint");
-    stop = watchDispatches(store, SESSION, ["deleted"]);
-    await settle();
-    fetchMock.served[0].send({
-      dispatch: {
-        commandId: "deleted",
-        sessionId: SESSION,
-        state,
-        reason: "sandbox_deleted",
-        updatedAt: "2026-10-19T12:00:01Z",
-      },
-      resumeToken: "terminal-checkpoint",
-    });
-    await settle();
-
-    expect(stateOf(store, "deleted")).toBe(
-      state === "DELIVERY_STATE_FAILED" ? DeliveryState.FAILED : DeliveryState.CANCELLED_IN_DISPATCHER
-    );
-    expect(new LocalCommands(SESSION).getSnapshot().commands[0]?.destination).toEqual({
-      kind: "reconcile-only",
-      target: COMMAND_TARGET,
-    });
-    expect(fetchMock.served[0].url.searchParams.get("resumeToken")).toBe("previous-checkpoint");
-  }
-);
 
 it("restarts a partial fresh snapshot from the beginning instead of resuming before CaughtUp", async () => {
   const store = new LocalCommands(SESSION);

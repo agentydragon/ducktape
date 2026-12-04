@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
@@ -32,7 +33,17 @@ const requiredRPC = `rpc:
       ca_file: /test/workload-ca.crt
 `
 
-const requiredFile = requiredRPC + `policy_namespace: test-agentplane
+const requiredPolicyService = `policy_service:
+  target: test-policy-controller:8443
+  tls:
+    ca_file: /test/workload-ca.crt
+    server_uri: ` + peertls.PolicyControllerURI + `
+    cert_file: /test/actions.crt
+    key_file: /test/actions.key
+    client_uri: ` + peertls.ActionsURI + `
+`
+
+const requiredFile = requiredRPC + requiredPolicyService + `policy_namespace: test-agentplane
 caller_service_account_namespaces: [test-agentplane]
 `
 
@@ -51,6 +62,23 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	}
 	if c.DatabaseURL == "" || c.RPC.ListenAddress != "0.0.0.0:8080" || c.operatorsEnabled() {
 		t.Errorf("settings: %+v", c)
+	}
+}
+
+func TestLegacyWorkloadResolutionSelectorIsStillAccepted(t *testing.T) {
+	for _, test := range []struct {
+		name, value string
+		want        bool
+	}{{name: "disabled", value: "false", want: false}, {name: "enabled", value: "true", want: true}} {
+		t.Run(test.name, func(t *testing.T) {
+			c, err := loadTestConfig(t, requiredFile+"resolve_workloads_via_policy_service: "+test.value+"\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.ResolveWorkloadsViaPolicyService != test.want {
+				t.Fatalf("legacy selector = %t, want %t", c.ResolveWorkloadsViaPolicyService, test.want)
+			}
+		})
 	}
 }
 
@@ -164,7 +192,7 @@ func TestOperatorIssuerIsRead(t *testing.T) {
 }
 
 func TestThePolicySettingsAreRead(t *testing.T) {
-	c, err := loadTestConfig(t, requiredRPC+`policy_namespace: test-policies
+	c, err := loadTestConfig(t, requiredRPC+requiredPolicyService+`policy_namespace: test-policies
 caller_service_account_namespaces: [test-callers, test-more-callers]
 `)
 	if err != nil {
@@ -172,6 +200,17 @@ caller_service_account_namespaces: [test-callers, test-more-callers]
 	}
 	if c.PolicyNamespace != "test-policies" || !slices.Equal(c.CallerServiceAccountNamespaces, []string{"test-callers", "test-more-callers"}) {
 		t.Errorf("settings: %+v", c)
+	}
+}
+
+func TestWorkloadCallerNamespacesAreOptionalForServiceOnlyInstallations(t *testing.T) {
+	file := strings.Replace(requiredFile, "caller_service_account_namespaces: [test-agentplane]\n", "", 1)
+	c, err := loadTestConfig(t, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.CallerServiceAccountNamespaces) != 0 {
+		t.Errorf("unset caller_service_account_namespaces = %v, want empty", c.CallerServiceAccountNamespaces)
 	}
 }
 
@@ -255,7 +294,6 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"unknown key":                    requiredFile + "test_unknown_setting: never-print-this\n",
 		"unknown listener key":           strings.Replace(requiredFile, "  listen_address: \"0.0.0.0:8080\"", "  unknown: never-print-this", 1),
 		"missing listener":               strings.Replace(requiredFile, requiredRPC, "", 1),
-		"no caller namespaces":           strings.Replace(requiredFile, "[test-agentplane]", "[]", 1),
 		"no policy namespace":            strings.Replace(requiredFile, "policy_namespace: test-agentplane\n", "", 1),
 		"database Secret in static file": requiredFile + "database_url: never-print-this\n",
 		"operator issuer without its audience": requiredFile + `operator_oidc:
@@ -326,6 +364,23 @@ func TestInvalidDirectWaitsAreRefused(t *testing.T) {
 		if _, err := loadTestConfig(t, requiredFile+file); err == nil {
 			t.Fatalf("accepted %s", file)
 		}
+	}
+}
+
+func TestInvalidArgumentPatternBudgetsAreRefused(t *testing.T) {
+	for _, file := range []string{
+		"argument_pattern_budget_seconds: 0\n",
+		"argument_pattern_budget_seconds: -1\n",
+		"argument_pattern_budget_seconds: .inf\n",
+		"argument_pattern_budget_seconds: .nan\n",
+	} {
+		if _, err := loadTestConfig(t, requiredFile+file); err == nil {
+			t.Fatalf("accepted %s", file)
+		}
+	}
+	c, err := loadTestConfig(t, requiredFile+"argument_pattern_budget_seconds: 0.5\n")
+	if err != nil || c.argumentPatternBudget() != 500*time.Millisecond {
+		t.Fatalf("loadTestConfig() = %v, %v; want a 500 ms pattern budget", c.argumentPatternBudget(), err)
 	}
 }
 
@@ -535,5 +590,35 @@ func TestActionsPeersAcceptOwnSVIDInsteadOfToken(t *testing.T) {
 	source = strings.Replace(source, "kind: session_delegation, description: forwards the caller", "kind: orchestration_v1, description: test executor, namespace: test-agentplane", 1)
 	if _, err := loadTestConfig(t, source); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPolicyServiceMustBeACompleteMutualTLSCallerAsActions(t *testing.T) {
+	block := func(target, clientURI, serverURI string) string {
+		return "policy_service:\n  target: \"" + target + "\"\n  tls:\n    ca_file: /test/workload-ca.crt\n    server_uri: " + serverURI +
+			"\n    cert_file: /test/actions.crt\n    key_file: /test/actions.key\n    client_uri: " + clientURI + "\n"
+	}
+	actions, policy := peertls.ActionsURI, peertls.PolicyControllerURI
+	for _, tc := range []struct {
+		name     string
+		settings string
+		valid    bool
+	}{
+		{"complete", block("test-policy-controller:8443", actions, policy), true},
+		{"no target", block("", actions, policy), false},
+		{"another caller identity", block("test-policy-controller:8443", peertls.MCPEdgeURI, policy), false},
+		{"another server", block("test-policy-controller:8443", actions, peertls.ActionsURI), false},
+		{"absent", "", false},
+		{"no client SVID", "policy_service:\n  target: test-policy-controller:8443\n  tls:\n    ca_file: /test/workload-ca.crt\n    server_uri: " + policy + "\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := loadTestConfig(t, strings.Replace(requiredFile, requiredPolicyService, tc.settings, 1))
+			if tc.valid && (err != nil || c.PolicyService.Target != "test-policy-controller:8443") {
+				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
+			}
+			if !tc.valid && err == nil {
+				t.Fatal("loadConfig accepted an incomplete policy_service")
+			}
+		})
 	}
 }

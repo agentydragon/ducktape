@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,28 +15,33 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
-	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicefixture"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/connectivity"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
-	testGroup         = "test-orchestration"
+	testGroup         = "orchestration_v1"
 	testDefaultPolicy = "test-default-policy"
 	testExtraPolicy   = "test-extra-policy"
 	testPresets       = `{"test-preset": {
@@ -55,28 +60,34 @@ var (
 // TestMain runs one API server for every test; each test works in a namespace of its own. No controller runs, so a
 // launched Sandbox never starts and nothing is garbage-collected.
 func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(started *kubeapiserver.Server) error {
-		server = started
-		scheme := runtime.NewScheme()
-		for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme, corev1.AddToScheme} {
-			if err := add(scheme); err != nil {
-				return err
+	os.Exit(policyservice.RunTests(func() int {
+		return kubeapiserver.Run(m, func(started *kubeapiserver.Server) error {
+			server = started
+			scheme := runtime.NewScheme()
+			for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme, corev1.AddToScheme} {
+				if err := add(scheme); err != nil {
+					return err
+				}
 			}
-		}
-		var err error
-		kube, err = client.New(started.Config, client.Options{Scheme: scheme})
-		return err
+			var err error
+			kube, err = client.New(started.Config, client.Options{Scheme: scheme})
+			return err
+		})
 	}))
 }
 
-// fixture is a namespace holding the default and an extra PolicySet, an Executor launching there, and the Session
-// Dispatcher and History Service it calls.
+// fixture is a namespace holding the default and an extra PolicySet, an Executor launching there, and the
+// PolicyService, Session Dispatcher and History Service it calls.
 type fixture struct {
 	namespace  string
 	caller     store.ServiceAccount
 	dispatcher *recordingDispatcher
 	history    *fakeHistory
 	executor   *Executor
+	// identities is PolicyService over namespace; Identities exist only through it, and tests read them with
+	// getIdentity.
+	identities *policyservice.Fixture
+	policy     policypb.PolicyServiceClient
 }
 
 func newFixture(t *testing.T) fixture {
@@ -86,54 +97,42 @@ func newFixture(t *testing.T) fixture {
 	if _, err := server.Clientset.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{testDefaultPolicy, testExtraPolicy} {
-		set := &policyapi.PolicySet{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
-			Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
-				Type: "egress", Hosts: []string{"test.invalid"},
-			}}},
-		}
-		if err := kube.Create(ctx, set); err != nil {
-			t.Fatal(err)
-		}
-	}
 	dispatcher := &recordingDispatcher{openings: map[string]*dispatcherpb.Session{}}
 	history := &fakeHistory{summaries: map[string]*historypb.SessionSummary{}}
 	objects, err := client.NewWithWatch(server.Config, client.Options{Scheme: kube.Scheme()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	environment := servicefixture.Launcher(t, namespace, objects)
+	identities := policyservice.New(t, objects, namespace, peertls.ActionsURI)
+	for _, name := range []string{testDefaultPolicy, testExtraPolicy} {
+		identities.SeedDatabasePolicySet(t, name, policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
+			Type: "egress", Hosts: []string{"test.invalid"},
+		}}})
+	}
+	policy := identities.Policy()
+	environment := servicetest.Launcher(t, namespace, objects, identities)
 	executor, err := NewExecutor(testGroup, catalog.OrchestrationBinding{
 		Description: "test orchestration", Namespace: namespace,
 		Presets: json.RawMessage(testPresets),
-	}, kube, environment,
+	}, kube, policy, environment,
 		dispatcherpb.NewSessionDispatcherClient(serve(t, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })),
-		historypb.NewHistoryServiceClient(serve(t, func(s *grpc.Server) { historypb.RegisterHistoryServiceServer(s, history) })), 30*time.Second)
+		historypb.NewHistoryServiceClient(serve(t, func(s *grpc.Server) { historypb.RegisterHistoryServiceServer(s, history) })), 30*time.Second, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return fixture{
 		namespace: namespace, caller: store.ServiceAccount{Namespace: namespace, Name: "test-caller"},
 		dispatcher: dispatcher, history: history, executor: executor,
+		identities: identities, policy: policy,
 	}
 }
 
 // serve starts the registered in-memory services and returns a ready connection.
 func serve(t *testing.T, register func(*grpc.Server), serverOptions ...grpc.ServerOption) *grpc.ClientConn {
 	t.Helper()
-	listener := bufconn.Listen(1 << 20)
 	grpcServer := grpc.NewServer(serverOptions...)
 	register(grpcServer)
-	go grpcServer.Serve(listener)
-	t.Cleanup(grpcServer.Stop)
-	connection, err := grpc.NewClient("passthrough:///test-peer",
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { connection.Close() })
+	connection := grpcserver.ConnectInMemory(t, grpcServer)
 	connection.Connect()
 	readyCtx, cancelReady := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancelReady()
@@ -159,7 +158,7 @@ type attempted struct {
 func (f fixture) attempt(t *testing.T, caller store.ServiceAccount, action, arguments string) attempted {
 	t.Helper()
 	outcome, err := f.executor.attempt(t.Context(), store.ExecutionRequest{
-		RequestID: uuid.New(), Action: store.ActionIdentity{Group: testGroup, Name: action},
+		RequestID: uuid.New(), Action: store.ActionIdentity{Group: f.executor.group, Name: action},
 		Arguments: json.RawMessage(arguments), Caller: store.ServiceAccountCaller{Account: caller},
 	})
 	return attempted{t, outcome, err}
@@ -173,6 +172,78 @@ func (f fixture) launch(t *testing.T, name string, grants ...string) contract.Sa
 		t.Fatal(err)
 	}
 	return resultOf[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(arguments))).Sandbox
+}
+
+// sandboxIdentity is the exact Identity incarnation a launched Sandbox acts as: the Identity named after it.
+func (f fixture) sandboxIdentity(t *testing.T, launched contract.SandboxRef) *identitypb.Identity {
+	t.Helper()
+	identity := f.getIdentity(t, launched.Name)
+	return &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}
+}
+
+// lookupIdentity reads the Identity name through PolicyService.
+func (f fixture) lookupIdentity(t *testing.T, name string) (auth.Identity, bool) {
+	t.Helper()
+	response, err := f.policy.GetIdentity(t.Context(), &policypb.GetIdentityRequest{Name: name})
+	if status.Code(err) == codes.NotFound {
+		return auth.Identity{}, false
+	}
+	if err != nil {
+		t.Fatalf("get Identity %q: %v", name, err)
+	}
+	named := response.GetIdentity().GetIdentity()
+	return auth.Identity{Name: named.GetName(), UID: named.GetUid()}, true
+}
+
+// getIdentity is lookupIdentity for an Identity that must exist.
+func (f fixture) getIdentity(t *testing.T, name string) auth.Identity {
+	t.Helper()
+	identity, found := f.lookupIdentity(t, name)
+	if !found {
+		t.Fatalf("Identity %q does not exist", name)
+	}
+	return identity
+}
+
+// createIdentity creates the Identity name through PolicyService.
+func (f fixture) createIdentity(t *testing.T, name string) auth.Identity {
+	t.Helper()
+	created := f.identities.CreateIdentityAndWait(t, name)
+	return created
+}
+
+func (f fixture) policySet(t *testing.T, name string) policyapi.PolicySet {
+	t.Helper()
+	for _, set := range f.identities.DatabasePolicySets(t) {
+		if set.Name == name {
+			return set
+		}
+	}
+	t.Fatalf("PolicySet %q is missing", name)
+	return policyapi.PolicySet{}
+}
+
+func (f fixture) policyBinding(t *testing.T, name string) policyapi.PolicyBinding {
+	t.Helper()
+	for _, binding := range f.identities.DatabasePolicyBindings(t) {
+		if binding.Name == name {
+			return binding
+		}
+	}
+	t.Fatalf("PolicyBinding %q is missing", name)
+	return policyapi.PolicyBinding{}
+}
+
+// identityGrant is the one PolicyBinding identity owns: the grant of a launch's PolicySets.
+func (f fixture) identityGrant(t *testing.T, identity auth.Identity) policyapi.PolicyBinding {
+	t.Helper()
+	owned := slices.DeleteFunc(f.identities.DatabasePolicyBindings(t), func(binding policyapi.PolicyBinding) bool {
+		return !binding.OwnedByIdentity(types.UID(identity.UID))
+	})
+	if len(owned) != 1 {
+		t.Fatalf("Identity %s owns %d PolicyBindings, want one", identity.Name, len(owned))
+	}
+	return owned[0]
 }
 
 // resultOf is the result of an attempt that succeeded.

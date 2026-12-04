@@ -65,7 +65,7 @@ ts_library(
     deps = [
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/action_service/api/contracts:action_service_pb",
-        "//agentplane/app/frontend:harness_fetch_mock",
+        "//agentplane/app/frontend/testing:fetch_mock",
     ],
 )
 
@@ -85,13 +85,13 @@ ts_library(
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//agentplane/action_service/api/contracts:action_service_pb",
-        "//agentplane/app/frontend:harness_fetch_mock",
-        "//agentplane/app/frontend:harness_mount",
         "//agentplane/app/frontend/actions:history",
         "//agentplane/app/frontend/actions:requests",
         "//agentplane/app/frontend/actions:sidebar",
         "//agentplane/app/frontend/actions/rendering:dispatch",
         "//agentplane/app/frontend/shell:shell_css",
+        "//agentplane/app/frontend/testing:fetch_mock",
+        "//agentplane/app/frontend/testing:mount",
         "//agentplane/app/frontend/transport:query",
     ],
 )
@@ -104,8 +104,8 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app/frontend:harness_mount",
         "//agentplane/app/frontend/shell:shell_css",
+        "//agentplane/app/frontend/testing:mount",
         "//agentplane/app/frontend/ui:shell_command_view",
         "//agentplane/app/frontend/ui:text_block",
         "//util/frontend:code_block",

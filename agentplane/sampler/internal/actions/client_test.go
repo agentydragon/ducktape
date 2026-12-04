@@ -3,7 +3,6 @@ package actions
 import (
 	"context"
 	"errors"
-	"net"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +13,7 @@ import (
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -42,6 +42,8 @@ type actionsService struct {
 	releaseWatch   chan struct{}
 	catalogWait    <-chan struct{}
 	catalogEntered chan struct{}
+	// streamReleased, when set, keeps the watch open after the terminal receipt and is closed once the client releases it.
+	streamReleased chan struct{}
 }
 
 func (s *actionsService) record(ctx context.Context) error {
@@ -145,9 +147,22 @@ func (s *actionsService) WatchActionRequest(request *action_servicepb.WatchActio
 			return stream.Context().Err()
 		}
 	}
+	// An older Sampler can receive a state added by a newer Action Service.
+	future := proto.Clone(pending).(*action_servicepb.ActionRequest)
+	future.State = action_servicepb.ActionState(99)
+	if err := stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: future}); err != nil {
+		return err
+	}
 	terminal := proto.Clone(pending).(*action_servicepb.ActionRequest)
 	terminal.State = action_servicepb.ActionState_ACTION_STATE_SUCCEEDED
-	return stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: terminal})
+	if err := stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: terminal}); err != nil {
+		return err
+	}
+	if s.streamReleased != nil {
+		<-stream.Context().Done()
+		close(s.streamReleased)
+	}
+	return nil
 }
 
 func TestSessionBindsClonedIdentityAndRecoversWithoutResubmitting(t *testing.T) {
@@ -273,6 +288,26 @@ func TestAwaitRetriesWatchAndDoesNotApplyUnaryTimeout(t *testing.T) {
 	}
 }
 
+func TestAwaitReleasesWatchStreamAfterTerminalReceipt(t *testing.T) {
+	service := &actionsService{streamReleased: make(chan struct{})}
+	client := newTestClient(t, service, 150*time.Millisecond)
+	defer client.Close()
+	session, err := client.Bind(testSessionID, &identitypb.Identity{Name: "sampler-user", Uid: "identity-incarnation-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The caller context outlives Await, as a delegate call's context does.
+	request, err := session.Await(t.Context(), "018f4e32-6632-7e7f-83dd-7f90ccf84f69")
+	if err != nil || request.GetState() != action_servicepb.ActionState_ACTION_STATE_SUCCEEDED {
+		t.Fatalf("Await() = %v, %v", request, err)
+	}
+	select {
+	case <-service.streamReleased:
+	case <-time.After(3 * time.Second):
+		t.Fatal("watch stream stayed open after Await returned")
+	}
+}
+
 func TestUnaryRPCUsesConfiguredTimeout(t *testing.T) {
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
@@ -311,19 +346,11 @@ func newTestClient(t *testing.T, service *actionsService, rpcTimeout time.Durati
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	server := grpc.NewServer(grpc.Creds(serverCredentials))
 	action_servicepb.RegisterActionServiceServer(server, service)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() {
-		server.Stop()
-		_ = listener.Close()
-	})
+	target := grpcserver.Serve(t, server)
 	clientTLS := ca.Issue(t, peertls.CentralSamplerURI)
-	client, err := Dial(context.Background(), listener.Addr().String(), clientTLS, rpcTimeout)
+	client, err := Dial(context.Background(), target, clientTLS, rpcTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}

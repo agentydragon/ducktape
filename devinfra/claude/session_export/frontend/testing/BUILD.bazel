@@ -1,0 +1,83 @@
+load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//devinfra/claude/session_export/frontend:__pkg__"],
+)
+
+exports_files(["index.html"])
+
+TSCONFIG = "//devinfra/claude/session_export/frontend:tsconfig"
+
+filegroup(
+    name = "typed_lint_srcs",
+    testonly = False,
+    srcs = glob([
+        "*.ts",
+        "*.tsx",
+    ]),
+)
+
+ts_library(
+    name = "noisy_session",
+    srcs = ["noisy-session.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = ["//devinfra/claude/session_export/frontend:schema"],
+)
+
+ts_library(
+    name = "pages",
+    srcs = ["pages.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":noisy_session",
+        "//devinfra/claude/session_export/frontend:schema",
+    ],
+)
+
+ts_library(
+    name = "mock_fetch",
+    srcs = ["mock-fetch.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":noisy_session",
+        ":pages",
+    ],
+)
+
+# The screenshot harness mounts the full app with deterministic API fixtures. CI publishes
+# the desktop, dark, and narrow captures on the PR visual-review page.
+ts_library(
+    name = "visual_entry",
+    srcs = ["visual-entry.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":mock_fetch",
+        ":noisy_session",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//devinfra/claude/session_export/frontend:app",
+    ],
+)
+
+esbuild(
+    name = "visual_bundle",
+    config = {"jsx": "automatic"},
+    entry_point = "visual-entry.tsx",
+    format = "iife",
+    minify = False,
+    output = "dist/visual.js",
+    output_css = "dist/visual.css",
+    platform = "browser",
+    sourcemap = "linked",
+    target = ["es2022"],
+    deps = [":visual_entry"],
+)

@@ -7,7 +7,7 @@
 use analysis::diagnostics::{ChunkDiagnostic, Diagnostics, ExportContract};
 use std::collections::{BTreeMap, BTreeSet};
 
-use analysis::cross_module_purity::ModulePurityFacts;
+use cross_module_purity::module_facts::ModulePurityFacts;
 use spec::ChunkExportPurity;
 
 /// One `chunk_export_purity` field for every chunk this run analyzes.
@@ -100,7 +100,7 @@ pub(crate) fn project_export_set(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use analysis::program_bindings::ResolvedImport;
+    use value_flow::program_bindings::ResolvedImport;
 
     fn module(imports: &[(&str, &str, &str)], exports: &[&str]) -> ModulePurityFacts<'static> {
         ModulePurityFacts {

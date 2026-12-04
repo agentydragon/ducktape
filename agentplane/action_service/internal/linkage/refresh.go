@@ -223,10 +223,10 @@ func (a *Authority) storeFailure(ctx context.Context, server Server, c claim, fa
 
 // retryDelay is how long after its attempts-th failure a refresh that may pass is tried again.
 func retryDelay(attempts int) time.Duration {
-	backoff := retry.WithCappedDuration(maxRetryDelay, retry.NewExponential(firstRetryDelay))
-	var delay time.Duration
-	for range attempts {
-		delay, _ = backoff.Next()
+	if attempts <= 0 {
+		return 0
 	}
+	backoff := retry.WithCappedDuration(maxRetryDelay, retry.NewExponential(firstRetryDelay))
+	delay, _ := backoff(uint64(attempts - 1))
 	return delay
 }

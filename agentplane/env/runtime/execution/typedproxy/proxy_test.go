@@ -3,7 +3,6 @@ package typedproxy
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -14,27 +13,18 @@ import (
 	pb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 )
 
 func connect(t *testing.T, s pb.ExecutorServer) pb.ExecutorClient {
 	t.Helper()
-	l := bufconn.Listen(1 << 20)
-	g := grpc.NewServer()
-	pb.RegisterExecutorServer(g, s)
-	go func() { _ = g.Serve(l) }()
-	t.Cleanup(func() { g.Stop(); _ = l.Close() })
-	conn, err := grpc.NewClient("passthrough:///test", grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return l.Dial() }), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	return pb.NewExecutorClient(conn)
+	server := grpc.NewServer()
+	pb.RegisterExecutorServer(server, s)
+	return pb.NewExecutorClient(grpcserver.ConnectInMemory(t, server))
 }
 
 // active reports whether an execution session is open or opening.
@@ -242,6 +232,55 @@ func TestResumeClosesPreviousConnectionFiles(t *testing.T) {
 	response, err := client.ReadFile(ctx, &pb.ReadFileRequest{Scope: scope, ExecutionSessionId: id, RequestId: "read", HandleId: "handle", Length: 10})
 	if err != nil || response.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_REJECTED {
 		t.Fatalf("old connection handle still open: %v %v", response, err)
+	}
+}
+
+// A handle the backend already released is closed, not a cleanup failure: resume still succeeds.
+func TestResumeAfterBackendReleasedHandle(t *testing.T) {
+	core := native.New()
+	t.Cleanup(func() { _ = core.Close() })
+	p, err := New(context.Background(), connect(t, typedbackend.New(core)), func(ctx context.Context, _ *pb.ExecutionScope, _ bool, fn func(context.Context) error) error {
+		return fn(ctx)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Close() })
+	client := connect(t, p)
+	scope := &pb.ExecutionScope{SessionId: "one"}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	old, err := client.OpenSession(ctx, &pb.OpenSessionRequest{Scope: scope, RequestId: "open"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := old.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := first.GetExecutionSessionId()
+	path := filepath.Join(t.TempDir(), "sample")
+	if err := os.WriteFile(path, []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := client.OpenFile(ctx, &pb.OpenFileRequest{Scope: scope, ExecutionSessionId: id, RequestId: "file", HandleId: "released-handle", Path: (&url.URL{Scheme: "file", Path: path}).String()})
+	if err != nil || opened.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
+		t.Fatalf("open file: %v %v", opened, err)
+	}
+	// Release the handle behind the proxy, which still tracks it.
+	backendSession, err := core.Session(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := backendSession.CloseFile("released-handle"); err != nil {
+		t.Fatal(err)
+	}
+	newer, err := client.OpenSession(ctx, &pb.OpenSessionRequest{Scope: scope, RequestId: "resume", ResumeSessionId: &id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response, err := newer.Recv(); err != nil || response.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
+		t.Fatalf("resume after released handle: %v %v", response, err)
 	}
 }
 

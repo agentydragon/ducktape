@@ -10,7 +10,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	_ "github.com/lib/pq"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
 const gooseTable = "runner_gateway_dispatcher_goose_version"
@@ -35,7 +35,7 @@ func TestDispatchVersionUpgradePreservesRows(t *testing.T) {
 		 'test','owner','old-service-account-uid','test','owner','old-service-account-uid')`, uid, []byte{0x08, 0x03}); err != nil {
 		t.Fatal("insert second pre-version dispatch:", err)
 	}
-	if err := Up(t.Context(), db); err != nil {
+	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal("apply dispatch version migration:", err)
 	}
 	assertRetainedEvidence(t, db)
@@ -71,7 +71,7 @@ func TestDispatchVersionUpgradePreservesRows(t *testing.T) {
 
 func TestPreviousImageStartupAndSQLWritesRemainCompatible(t *testing.T) {
 	db := openMigrationDatabase(t)
-	if err := Up(t.Context(), db); err != nil {
+	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal(err)
 	}
 	legacySchema := schema
@@ -81,7 +81,7 @@ func TestPreviousImageStartupAndSQLWritesRemainCompatible(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := legacyProvider.Up(t.Context()); err != nil {
-		t.Fatalf("previous image migrations could not start against version 24 schema: %v", err)
+		t.Fatalf("previous image migrations could not start against the version 33 schema: %v", err)
 	}
 	insertRetainedEvidence(t, db)
 	var beforeUpdate int64
@@ -148,7 +148,7 @@ func TestSessionLeaseUpgradePreservesEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	insertRetainedEvidence(t, db)
-	if err := Up(t.Context(), db); err != nil {
+	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal(err)
 	}
 	assertRetainedEvidence(t, db)
@@ -168,7 +168,7 @@ func TestSessionWatchUpgradeBackfillsAndVersionsOldWriters(t *testing.T) {
 		t.Fatal(err)
 	}
 	insertRetainedEvidence(t, db)
-	if err := Up(t.Context(), db); err != nil {
+	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal(err)
 	}
 	assertRetainedEvidence(t, db)
@@ -206,13 +206,13 @@ func TestSessionWatchUpgradeBackfillsAndVersionsOldWriters(t *testing.T) {
 	}
 }
 
-func TestBaselineCreatesFinalSchema(t *testing.T) {
+func TestBaselineCreatesSchemaThroughWriterOverlap(t *testing.T) {
 	db := openMigrationDatabase(t)
-	if err := Up(t.Context(), db); err != nil {
+	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal(err)
 	}
 	insertRetainedEvidence(t, db)
-	if err := Up(t.Context(), db); err != nil {
+	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal("repeat baseline:", err)
 	}
 	assertRetainedEvidence(t, db)
@@ -349,7 +349,7 @@ func TestCutoverRemovesPreIdentityAndUnattributedRows(t *testing.T) {
 	insertDispatch("standalone-action-command", "missing-session", "action")
 	insertDispatch("standalone-wake-caller-command", "missing-session", "wake_caller")
 
-	if err := Up(t.Context(), db); err != nil {
+	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal("apply cutover migration:", err)
 	}
 
@@ -484,16 +484,7 @@ func assertRetainedEvidence(t *testing.T, db *sql.DB) {
 
 func openMigrationDatabase(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("postgres", integrationDatabase.Clone(t))
-	if err != nil {
-		t.Fatal("open PostgreSQL clone:", err)
-	}
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close PostgreSQL clone: %v", err)
-		}
-	})
-	return db
+	return postgres.Open(t, integrationDatabase.Clone(t))
 }
 
 func TestSessionActivityUpgradeDoesNotRewriteRows(t *testing.T) {
@@ -510,7 +501,7 @@ func TestSessionActivityUpgradeDoesNotRewriteRows(t *testing.T) {
 	if err := db.QueryRowContext(t.Context(), "SELECT version FROM session WHERE session_id='retained-session'").Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if err := Up(t.Context(), db); err != nil {
+	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal(err)
 	}
 	assertRetainedEvidence(t, db)
@@ -538,7 +529,7 @@ func TestSamplerActivityUpgradePreservesHostedLeaseAndOldWrites(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO sandbox_activity_watch (sandbox_uid,stream_epoch) VALUES ($1,$2)`, uid, epoch); err != nil {
 		t.Fatal(err)
 	}
-	if err := Up(t.Context(), db); err != nil {
+	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal(err)
 	}
 	var retained string
@@ -599,7 +590,7 @@ func TestInterruptedReceiptIndexBuildResumes(t *testing.T) {
 	if err := db.QueryRowContext(ctx, completedOID).Scan(&previousOID); err != nil {
 		t.Fatal(err)
 	}
-	if err := Up(ctx, db); err != nil {
+	if _, err := provider.UpTo(ctx, 30); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRowContext(ctx, completedOID).Scan(&currentOID); err != nil || currentOID != previousOID {
@@ -612,4 +603,58 @@ func TestInterruptedReceiptIndexBuildResumes(t *testing.T) {
 		t.Fatalf("valid receipt indexes = %d, want 4: %v", count, err)
 	}
 	assertRetainedEvidence(t, db)
+}
+
+func TestSessionMailboxBackfillCoversEverySession(t *testing.T) {
+	db := openMigrationDatabase(t)
+	provider, err := schema.Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 25); err != nil {
+		t.Fatal(err)
+	}
+	insertRetainedEvidence(t, db)
+	if err := upWithEnumBackfill(t, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 36); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 38); err != nil {
+		t.Fatal(err)
+	}
+	var missing int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM session s
+		WHERE NOT EXISTS (SELECT 1 FROM session_mailbox m WHERE m.session_id=s.session_id)`).Scan(&missing); err != nil {
+		t.Fatal(err)
+	}
+	if missing != 0 {
+		t.Fatalf("%d Sessions have no mailbox after backfill", missing)
+	}
+}
+
+func TestSessionAdmissionUpgradeLeavesExistingSessionsOpen(t *testing.T) {
+	db := openMigrationDatabase(t)
+	provider, err := schema.Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 25); err != nil {
+		t.Fatal(err)
+	}
+	insertRetainedEvidence(t, db)
+	if err := upWithEnumBackfill(t, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 39); err != nil {
+		t.Fatal(err)
+	}
+	var closed int
+	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM session WHERE closed_at IS NOT NULL").Scan(&closed); err != nil {
+		t.Fatal(err)
+	}
+	if closed != 0 {
+		t.Fatalf("%d Sessions were closed by the upgrade", closed)
+	}
 }

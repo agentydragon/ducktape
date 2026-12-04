@@ -1,6 +1,6 @@
 //! E2e for `debundle gate {list,describe,cut}` against REAL pipeline
 //! artifacts. A spec with a cross-module at-init cycle is rejected by
-//! `debundle run`, which writes `dependency_graph.json.gz` + `cycles.json`
+//! `debundle-run`, which writes `dependency_graph.json.gz` + `cycles.json`
 //! under the report root; the gate CLI is then exercised against
 //! those files.
 //!
@@ -403,7 +403,7 @@ fn gate_unknown_id_fails_cleanly() {
 
 #[test]
 fn dry_run_rejection_materializes_gate_artifacts() {
-    // `debundle run --dry-run` keeps the no-output contract on the
+    // `debundle-run --dry-run` keeps the no-output contract on the
     // accept path, but a gate rejection must still write
     // dependency_graph.json.gz + cycles.json at the standard report location
     // so the documented `gate list/describe` follow-up works on the

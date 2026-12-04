@@ -51,7 +51,7 @@ func forward(conn net.Conn, upstream string) {
 func TestRunRetriesTheFirstConnection(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	database, err := postgres.Start(ctx, func(context.Context, *sql.DB) error { return nil })
+	database, err := postgres.Start(ctx, postgres.NoMigrations)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,6 +73,7 @@ func TestRunRetriesTheFirstConnection(t *testing.T) {
 	front := &flakyFront{listener: listener, upstream: target.Host, drop: 4}
 	go front.serve()
 	target.Host = listener.Addr().String()
+	target.Scheme = "postgresql+asyncpg"
 
 	migrated := false
 	err = Run(ctx, target.String(), func(ctx context.Context, db *sql.DB) error {

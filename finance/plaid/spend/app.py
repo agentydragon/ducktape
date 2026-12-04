@@ -16,6 +16,7 @@ import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.types import Lifespan
 
 from finance.plaid.spend.allowance import EstimatePeriodId, PeriodId, TransactionPeriodId
 from finance.plaid.spend.configuration import load_configuration
@@ -86,10 +87,10 @@ def _web_login_config(settings: SpendSettings) -> LoginConfig:
         cookie_name="plaid-spend-session",
         public_paths={"/healthz"},
         auth_handled_paths={
-            "/api/v1/view",
-            "/api/v1/events",
+            "/api/v2/view",
+            "/api/v2/events",
             "/api/v1/configuration",
-            "/api/v1/transactions",
+            "/api/v2/transactions",
             "/api/v1/pace-history",
             "/api/v1/spending-history",
             "/api/v1/net-worth",
@@ -102,7 +103,7 @@ def _web_login_config(settings: SpendSettings) -> LoginConfig:
     )
 
 
-def create_app(settings: SpendSettings, *, service: SpendService, include_ui: bool = True) -> FastAPI:
+def create_app(settings: SpendSettings, *, service: SpendService) -> FastAPI:
     resolver = AuthentikOidcPrincipalResolver(
         expected_issuer=settings.api_oidc_issuer,
         discovered_issuer=settings.api_oidc_discovered_issuer,
@@ -116,31 +117,36 @@ def create_app(settings: SpendSettings, *, service: SpendService, include_ui: bo
         async with service.lifespan():
             yield
 
-    app = FastAPI(title="Plaid Spend", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = build_app(lifespan=lifespan)
     app.state.spend_service = service
     app.state.principal_resolver = resolver
     web_login_config = _web_login_config(settings)
     app.state.web_login_config = web_login_config
     install_login(app, web_login_config)
 
-    @app.get("/healthz")
-    async def healthz() -> JSONResponse:
-        running = service.is_running
-        return JSONResponse({"ok": running}, status_code=200 if running else status.HTTP_503_SERVICE_UNAVAILABLE)
+    @app.get("/", include_in_schema=False)
+    async def root() -> FileResponse:
+        return FileResponse(_UI_DIR / "index.html")
 
-    if include_ui:
-
-        @app.get("/", include_in_schema=False)
-        async def root() -> FileResponse:
-            return FileResponse(_UI_DIR / "index.html")
-
-        app.mount("/static", StaticFiles(directory=_UI_DIR), name="spend-ui")
+    app.mount("/static", StaticFiles(directory=_UI_DIR), name="spend-ui")
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon() -> Response:
         return Response(status_code=204)
 
-    @app.get("/api/v1/view", response_model=SpendView)
+    return app
+
+
+def build_app(*, lifespan: Lifespan[FastAPI] | None) -> FastAPI:
+    """Register the public HTTP contract shared by the deployed app and schema export."""
+    app = FastAPI(title="Plaid Spend", docs_url=None, redoc_url=None, lifespan=lifespan)
+
+    @app.get("/healthz")
+    async def healthz(reader: SpendReader) -> JSONResponse:
+        running = reader.is_running
+        return JSONResponse({"ok": running}, status_code=200 if running else status.HTTP_503_SERVICE_UNAVAILABLE)
+
+    @app.get("/api/v2/view", response_model=SpendView)
     async def get_view(
         _access: SpendAccess, reader: SpendReader, estimate_period_id: EstimatePeriodId | None = None
     ) -> SpendView:
@@ -150,7 +156,7 @@ def create_app(settings: SpendSettings, *, service: SpendService, include_ui: bo
     async def get_configuration(_access: SpendAccess, reader: SpendReader) -> SpendConfigurationView:
         return reader.read_configuration()
 
-    @app.get("/api/v1/transactions", response_model=SpendTransactionsView)
+    @app.get("/api/v2/transactions", response_model=SpendTransactionsView)
     async def get_transactions(
         _access: SpendAccess, reader: SpendReader, period: TransactionPeriodId = PeriodId.ROLLING_30D
     ) -> SpendTransactionsView:
@@ -185,7 +191,7 @@ def create_app(settings: SpendSettings, *, service: SpendService, include_ui: bo
     async def get_sustainability_dashboard(_access: SpendAccess, reader: SpendReader) -> SustainabilityDashboard:
         return await reader.read_sustainability_dashboard()
 
-    @app.get("/api/v1/events")
+    @app.get("/api/v2/events")
     async def events(
         request: Request, _access: SpendAccess, reader: SpendReader, estimate_period_id: EstimatePeriodId | None = None
     ) -> StreamingResponse:

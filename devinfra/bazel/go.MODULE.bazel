@@ -9,7 +9,7 @@ go_sdk = use_extension(
     "go_sdk",
     dev_dependency = True,
 )
-go_sdk.download(version = "1.27.3")
+go_sdk.download(version = "1.27.4")
 go_sdk.nogo(nogo = "//devinfra/lint:nogo")
 
 # ─ Go dependencies ───────────────────────────────────────────────────────
@@ -60,6 +60,39 @@ use_repo(
     buildbuddy_k8s_client_go = "io_k8s_client_go",
 )
 
+# The Identity provider's Crossplane/Kubernetes graph is isolated the same way; the PolicyService
+# client and its mutual-TLS credentials come from the first-party graph, so it shares gRPC and
+# protobuf with it.
+agentplane_provider_deps = use_extension("@bazel_gazelle//:extensions.bzl", "go_deps", dev_dependency = True, isolate = True)
+agentplane_provider_deps.from_file(go_mod = "//cluster/providers/agentplane:go.mod")
+
+override_repo(
+    agentplane_provider_deps,
+    "org_golang_google_grpc",
+    "org_golang_x_net",
+    "org_golang_x_sys",
+    "org_golang_x_text",
+)
+
+agentplane_provider_deps.gazelle_override(
+    build_file_generation = "clean",
+    directives = ["gazelle:proto disable_global"],
+    path = "github.com/crossplane/crossplane-runtime/v2",
+)
+use_repo(
+    agentplane_provider_deps,
+    agentplane_provider_controller_runtime = "io_k8s_sigs_controller_runtime",
+    agentplane_provider_controller_tools = "io_k8s_sigs_controller_tools",
+    agentplane_provider_crossplane_apis = "com_github_crossplane_crossplane_apis_v2",
+    agentplane_provider_crossplane_runtime = "com_github_crossplane_crossplane_runtime_v2",
+    agentplane_provider_crossplane_tools = "com_github_crossplane_crossplane_tools",
+    agentplane_provider_go_logr = "com_github_go_logr_logr",
+    agentplane_provider_grpc = "org_golang_google_grpc",
+    agentplane_provider_k8s_api = "io_k8s_api",
+    agentplane_provider_k8s_apimachinery = "io_k8s_apimachinery",
+    agentplane_provider_k8s_client_go = "io_k8s_client_go",
+)
+
 # COSI Runtime's generated BUILD files import this transitive module directly.
 go_deps.module(
     path = "github.com/gertd/go-pluralize",
@@ -68,8 +101,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "github.com/siderolabs/gen",
-    sum = "h1:pE6shuqov3L+5rEcAUJ/kY6iJofimljQw5G95P8a5c4=",
-    version = "v0.8.6",
+    sum = "h1:wDDlHAT7q4JYr1nD6I8iJml2jUgMKKuCpd05W5UoM+A=",
+    version = "v0.8.8",
 )
 go_deps.module(
     path = "github.com/siderolabs/go-pointer",
@@ -106,13 +139,13 @@ go_deps.gazelle_override(
 # repositories visible even though they are indirect from the root module.
 go_deps.module(
     path = "github.com/k8snetworkplumbingwg/network-attachment-definition-client",
-    sum = "h1:Lq6HJa0JqSg5ko/mkizFWlpIrY7845g9Dzz9qeD5aXI=",
-    version = "v0.0.0-20191119172530-79f836b90111",
+    sum = "h1:z4P744DR+PIpkjwXSEc6TvN3L6LVzmUquFgmNm8wSUc=",
+    version = "v1.7.7",
 )
 go_deps.module(
     path = "golang.org/x/crypto",
-    sum = "h1:3ZVCjf8Ggz7zneR/EHRVx68Ctf+2pmIMP2UFhh9cC6M=",
-    version = "v0.57.0",
+    sum = "h1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR03i8vFDxEc7c=",
+    version = "v0.59.0",
 )
 go_deps.module(
     path = "github.com/kubernetes-csi/external-snapshotter/client/v4",
@@ -162,8 +195,8 @@ go_deps.module(
 # `bazel mod tidy` retains the repositories imported by those BUILD files.
 go_deps.module(
     path = "github.com/dustin/go-humanize",
-    sum = "h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkpeCY=",
-    version = "v1.0.1",
+    sum = "h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=",
+    version = "v1.1.0",
 )
 go_deps.module(
     path = "github.com/go-git/go-git/v5",
@@ -186,8 +219,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "golang.org/x/tools",
-    sum = "h1:k4Xc/1Om9jwkBJBo4NVLMSARBoWtK10mx+W5BnXCeAI=",
-    version = "v0.51.0",
+    sum = "h1:T3bIVp3zjHG9/aEiFk6BXxFh5/Vcbk7JA5hRq1cG8IU=",
+    version = "v0.53.0",
 )
 go_deps.module(
     path = "golang.org/x/exp/typeparams",
@@ -265,11 +298,6 @@ go_deps.module(
     version = "v1.4.0",
 )
 go_deps.module(
-    path = "github.com/coder/websocket",
-    sum = "h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9g=",
-    version = "v1.8.14",
-)
-go_deps.module(
     path = "github.com/pb33f/ordered-map/v2",
     sum = "h1:5319HDO0aw4DA4gzi+zv4FXU9UlSs3xGZ40wcP1nBjY=",
     version = "v2.3.1",
@@ -279,8 +307,8 @@ go_deps.module(
 # Keep the transitive repository visible to the isolated go_deps extension.
 go_deps.module(
     path = "go.yaml.in/yaml/v4",
-    sum = "h1:UP4+v6fFrBIb1l934bDl//mmnoIZEDK0idg1+AIvX5U=",
-    version = "v4.0.0-rc.4",
+    sum = "h1:/LG1pNO84Z4l603j/xMn69CcS5OYhMQ/f7l2LoQUGuw=",
+    version = "v4.0.0",
 )
 go_deps.module(
     path = "github.com/goretk/gore",
@@ -304,13 +332,13 @@ go_deps.module(
 )
 go_deps.module(
     path = "golang.org/x/net",
-    sum = "h1:5zfYln+w5XCxwrnMMJPufRgNoXEaGxl0wo5GqPXyues=",
-    version = "v0.59.0",
+    sum = "h1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=",
+    version = "v0.63.0",
 )
 go_deps.module(
     path = "golang.org/x/text",
-    sum = "h1:JbOZXgfeCPU9gacVtYliJqOhD+zhrEqK4LfdpmlUZqI=",
-    version = "v0.42.0",
+    sum = "h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=",
+    version = "v0.44.0",
 )
 go_deps.module(
     path = "github.com/google/uuid",
@@ -349,8 +377,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "google.golang.org/grpc",
-    sum = "h1:HIO0+BEtBP6soyqvqC8sNUjZ7bTs+0hFQuFF+RAy++Y=",
-    version = "v1.83.1",
+    sum = "h1:BPBCfuVRQ1qvBhKDOq9uvQllMvO59rKsYhXpp7Dd8vw=",
+    version = "v1.85.0",
 )
 go_deps.module(
     path = "google.golang.org/protobuf",
@@ -369,8 +397,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "golang.org/x/sync",
-    sum = "h1:KameEIfc1IkluZyXWLn39Wd4tURc6GbCiISGiZm2bQk=",
-    version = "v0.23.0",
+    sum = "h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=",
+    version = "v0.25.0",
 )
 go_deps.module(
     path = "k8s.io/gengo/v2",
@@ -409,33 +437,33 @@ go_deps.module(
 )
 go_deps.module(
     path = "k8s.io/code-generator",
-    sum = "h1:AC915wukzlVHHODAQYxvQ25WKibPh95faJ2kxf8dzuo=",
-    version = "v0.37.0",
+    sum = "h1:aMwkdIF08QAY4ySYVi4dvzHo+2yumVEEVrkvgzPLzoo=",
+    version = "v0.37.3",
 )
 go_deps.module(
     path = "golang.org/x/time",
-    sum = "h1:bbrp8t3bGUeFOx08pvsMYRTCVSMk89u4tKbNOZbp88U=",
-    version = "v0.15.0",
+    sum = "h1:vMb6ptszcQMkcwiRTAuNNU50gom6++Q/6gY2hDM6VDE=",
+    version = "v0.16.0",
 )
 go_deps.module(
     path = "github.com/prometheus/client_golang",
-    sum = "h1:5XStIklKuAtJSNpdD3s8XJj/Yv78IQmE1kbNk87JrAI=",
-    version = "v1.24.0",
+    sum = "h1:cDtW1TcFsMi1RJc8khwCKB4VhzwV04aKqbYtNOXuiK0=",
+    version = "v1.25.0",
 )
 go_deps.module(
     path = "github.com/prometheus/client_model",
-    sum = "h1:oBsgwpGs7iVziMvrGhE53c/GrLUsZdHnqNwqPLxwZyk=",
-    version = "v0.6.2",
+    sum = "h1:O0jaTVAYNxTHYInEPFJt5I3+sN8zqBtVMPTB1qyxiEo=",
+    version = "v0.6.3",
 )
 go_deps.module(
     path = "github.com/prometheus/common",
-    sum = "h1:bcpru3tWPVnxGnETLgOV5jbp/JRXgYEyv65CuBLAMMI=",
-    version = "v0.70.0",
+    sum = "h1:6iYW8MsYvmEnXFD9zLGgF0qmReaRhs3OMONu1c/nrLI=",
+    version = "v0.74.0",
 )
 go_deps.module(
     path = "github.com/prometheus/procfs",
-    sum = "h1:GljZCt+zSTS+NZq88cyQ1LjZ+RCHp3uVuabBWA5+OJI=",
-    version = "v0.21.1",
+    sum = "h1:ad+S6FTkzwaMgacKLM5h6bNKExS+DMH0YiUwXItH/o4=",
+    version = "v0.23.0",
 )
 go_deps.module(
     path = "github.com/beorn7/perks",
@@ -464,8 +492,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "go.opentelemetry.io/proto/otlp",
-    sum = "h1:5rrYs0Ykyj50sdU/JU0x8etU+LubXWb+gED6TbEdMIk=",
-    version = "v1.11.0",
+    sum = "h1:SCrPqH9NE5CmBrOqpjNCiT0X5mGwMyGERXdogfR7Yjw=",
+    version = "v1.11.1",
 )
 go_deps.module(
     path = "go.opentelemetry.io/auto/sdk",
@@ -474,8 +502,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "sigs.k8s.io/controller-tools",
-    sum = "h1:VWZF71pwSQ2lZZCt7hFGJsOfDc5dVG28/IysjjMWXL8=",
-    version = "v0.20.0",
+    sum = "h1:GFmPTaHSyje/kZv/4XOdR1v3rWz0/OJixwpPnGyV4Sw=",
+    version = "v0.23.0",
 )
 go_deps.module(
     path = "go.etcd.io/bbolt",
@@ -490,14 +518,13 @@ use_repo(
     go_deps,
     "cc_mvdan_garble",
     "co_honnef_go_tools",
-    "com_github_anthropics_anthropic_sdk_go",
+    "com_github_anthropics_anthropic_sdk_go_v2",
     "com_github_beorn7_perks",
     "com_github_blacktop_go_dwarf",
     "com_github_blacktop_go_macho",
     "com_github_bradleyfalzon_ghinstallation_v2",
     "com_github_cespare_xxhash_v2",
     "com_github_cheynewallace_tabby",
-    "com_github_coder_websocket",
     "com_github_coreos_go_iptables",
     "com_github_coreos_go_systemd_v22",
     "com_github_cosi_project_runtime",
@@ -517,12 +544,14 @@ use_repo(
     "com_github_gobuffalo_flect",
     "com_github_godbus_dbus_v5",
     "com_github_google_go_github_v88",
+    "com_github_google_go_github_v93",
     "com_github_google_uuid",
     "com_github_goretk_gore",
     "com_github_goretk_redress",
     "com_github_invopop_jsonschema",
     "com_github_josharian_intern",
     "com_github_k8snetworkplumbingwg_network_attachment_definition_client",
+    "com_github_klauspost_compress",
     "com_github_kubernetes_csi_external_snapshotter_client_v4",
     "com_github_lib_pq",
     "com_github_mailru_easyjson",
@@ -531,6 +560,7 @@ use_repo(
     "com_github_mattn_go_colorable",
     "com_github_mattn_go_isatty",
     "com_github_mdlayher_vsock",
+    "com_github_mennanov_fmutils",
     "com_github_mfridman_interpolate",
     "com_github_moby_moby_client",
     "com_github_modelcontextprotocol_go_sdk",
@@ -604,14 +634,19 @@ use_repo(
 # The remaining first-party Go dependencies stay root-only for RE-only consumers.
 session_go_deps = use_extension("@bazel_gazelle//:extensions.bzl", "go_deps")
 session_go_deps.module(
+    path = "github.com/coder/websocket",
+    sum = "h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9g=",
+    version = "v1.8.14",
+)
+session_go_deps.module(
     path = "github.com/coreos/go-oidc/v3",
     sum = "h1:wZo4Q9Pum8dYEj0eMUPrqR+kvuGkeUplbLpNCkBqoWM=",
     version = "v3.21.0",
 )
 session_go_deps.module(
     path = "github.com/go-jose/go-jose/v4",
-    sum = "h1:moDMcTHmvE6Groj34emNPLs/qtYXRVcd6S7NHbHz3kA=",
-    version = "v4.1.4",
+    sum = "h1:pKfeQkig1NmgK4hJrZYXLEYURXfoJB61Larw0uIW4gY=",
+    version = "v4.1.9",
 )
 session_go_deps.module(
     path = "github.com/gorilla/securecookie",
@@ -620,8 +655,8 @@ session_go_deps.module(
 )
 session_go_deps.module(
     path = "golang.org/x/crypto",
-    sum = "h1:3ZVCjf8Ggz7zneR/EHRVx68Ctf+2pmIMP2UFhh9cC6M=",
-    version = "v0.57.0",
+    sum = "h1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR03i8vFDxEc7c=",
+    version = "v0.59.0",
 )
 session_go_deps.module(
     path = "golang.org/x/oauth2",
@@ -630,18 +665,18 @@ session_go_deps.module(
 )
 session_go_deps.module(
     path = "github.com/grpc-ecosystem/grpc-gateway/v2",
-    sum = "h1:/Tnpcb2E0Pz/tN9s3bfEY2Q8ePCEX9iuS+cneUwncnw=",
-    version = "v2.30.0",
+    sum = "h1:vzlTzzi4tHLa/JQdIE5LeXw6SEX5EVVhq/VPqKHnKOk=",
+    version = "v2.34.0",
 )
 session_go_deps.module(
     path = "google.golang.org/genproto/googleapis/api",
-    sum = "h1:jgCQeWccunvocKNK2RjhQHNiSjSeMMuBpQ/5pbP+2lA=",
-    version = "v0.0.0-20260911204522-f61a6ca850bd",
+    sum = "h1:Sarq1nPxinXbamk46A/FHjQ375qcoDiTSJUhJHnabTg=",
+    version = "v0.0.0-20261201194521-28d205f37f71",
 )
 session_go_deps.module(
     path = "google.golang.org/grpc",
-    sum = "h1:EManeRomTObA0BU7I8vXgg/78uE5MJ9M8B39EX2WscU=",
-    version = "v1.83.2",
+    sum = "h1:BPBCfuVRQ1qvBhKDOq9uvQllMvO59rKsYhXpp7Dd8vw=",
+    version = "v1.85.0",
 )
 session_go_deps.module(
     path = "google.golang.org/protobuf",
@@ -650,36 +685,37 @@ session_go_deps.module(
 )
 session_go_deps.module(
     path = "go.yaml.in/yaml/v3",
-    sum = "h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/OtfdAnq6kESPw=",
-    version = "v3.0.5",
+    sum = "h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=",
+    version = "v3.0.6",
 )
 session_go_deps.module(
     path = "golang.org/x/net",
-    sum = "h1:5zfYln+w5XCxwrnMMJPufRgNoXEaGxl0wo5GqPXyues=",
-    version = "v0.59.0",
+    sum = "h1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=",
+    version = "v0.63.0",
 )
 session_go_deps.module(
     path = "golang.org/x/sys",
-    sum = "h1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4SyadbXoo=",
-    version = "v0.48.0",
+    sum = "h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=",
+    version = "v0.50.0",
 )
 session_go_deps.module(
     path = "golang.org/x/text",
-    sum = "h1:1QivrlhwAsnMOcqgOdl9my7s9OyZl8O5/UGUTJVXoWc=",
-    version = "v0.43.0",
+    sum = "h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=",
+    version = "v0.44.0",
 )
 session_go_deps.module(
     path = "golang.org/x/sync",
-    sum = "h1:iqiDrGoDgyuvAKrhLQthUEzU/R378N78gXbBjxed7oA=",
-    version = "v0.24.0",
+    sum = "h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=",
+    version = "v0.25.0",
 )
 session_go_deps.module(
     path = "google.golang.org/genproto/googleapis/rpc",
-    sum = "h1:29LZPNIJg+GEmJwZXruJJRwqy/wnWAYZXDtROToV/aQ=",
-    version = "v0.0.0-20260911204522-f61a6ca850bd",
+    sum = "h1:EEZX+sNHTiELjDp5e7Oqpul0SOkJe5YkGT8liGd8EhQ=",
+    version = "v0.0.0-20261201194521-28d205f37f71",
 )
 use_repo(
     session_go_deps,
+    "com_github_coder_websocket",
     "com_github_coreos_go_oidc_v3",
     "com_github_go_jose_go_jose_v4",
     "com_github_gorilla_securecookie",

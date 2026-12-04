@@ -6,7 +6,7 @@ metadata:
 spec:
   interval: 1h
   ref:
-    tag: v2.10.0
+    tag: v2.15.0
   url: https://github.com/external-secrets/external-secrets.git
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -19,7 +19,7 @@ metadata:
 spec:
   interval: 1h
   ref:
-    tag: v0.94.0
+    tag: v0.95.2
   url: https://github.com/prometheus-operator/prometheus-operator.git
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -30,7 +30,7 @@ metadata:
 spec:
   interval: 1h
   ref:
-    tag: v8.6.0
+    tag: v8.7.1
   url: https://github.com/kubernetes-csi/external-snapshotter.git
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -48,5 +48,5 @@ spec:
     !/plugin/kubernetes/crd.yaml
   interval: 1h
   ref:
-    tag: v1.6.1
+    tag: v1.6.2
   url: https://github.com/tg123/sshpiper.git

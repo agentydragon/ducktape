@@ -18,6 +18,7 @@ from agentplane.testing.native_service_fixtures import (
     ingress,
     kubeconfig,
     model,
+    policy_controllers,
     postgres_admin_url,
     postgres_container,
     postgres_image,

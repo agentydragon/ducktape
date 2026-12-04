@@ -15,7 +15,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -38,14 +37,14 @@ func (b *reservationBacking) Load(_ context.Context, handler inmem.LoadHandler) 
 	}
 	b.mu.Unlock()
 	for _, value := range values {
-		if err := handler(retained.SessionRecordType, value); err != nil {
+		if err := handler(value.Metadata().Namespace(), retained.SessionRecordType, value); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (b *reservationBacking) Put(_ context.Context, typ resource.Type, value resource.Resource) error {
+func (b *reservationBacking) Put(_ context.Context, _ resource.Namespace, typ resource.Type, value resource.Resource) error {
 	if typ != retained.SessionRecordType {
 		return nil
 	}
@@ -61,7 +60,7 @@ func (b *reservationBacking) Put(_ context.Context, typ resource.Type, value res
 	return nil
 }
 
-func (b *reservationBacking) Destroy(_ context.Context, typ resource.Type, ptr resource.Pointer) error {
+func (b *reservationBacking) Destroy(_ context.Context, _ resource.Namespace, typ resource.Type, ptr resource.Pointer) error {
 	if typ == retained.SessionRecordType {
 		b.mu.Lock()
 		delete(b.values, ptr.ID())
@@ -71,16 +70,14 @@ func (b *reservationBacking) Destroy(_ context.Context, typ resource.Type, ptr r
 }
 
 func reservationState(backing *reservationBacking) state.State {
-	build := inmem.NewStateWithOptions(inmem.WithBackingStore(backing))
-	return state.WrapCore(namespaced.NewState(func(ns resource.Namespace) state.CoreState { return build(ns) }))
+	return state.WrapCore(inmem.NewStateWithOptions(inmem.WithBackingStore(backing)))
 }
 
 func TestUncertainSessionReservationFailsRuntimeUntilRestart(t *testing.T) {
 	for _, committed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("committed=%t", committed), func(t *testing.T) {
-			proxy := modelConfigServer(t)
 			workspace := t.TempDir()
-			config := lifecycleConfig(t, proxy.URL, workspace, nil, "/bin/false")
+			config := lifecycleConfig(t, workspace, nil, "/bin/false")
 			config.expectCloseError = true
 			failure := errors.New("injected uncertain write")
 			backing := &reservationBacking{values: map[string]resource.Resource{}, fail: true, commit: committed, failure: failure}

@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, mountWithMantine, renderWithMantine } from "../../../../util/frontend/testing/react";
 import { getSession, listSessionEvents, listSessions, watchSessions } from "./api";
 import { SessionViewer } from "./viewer";
-import { narrationSession, narrationSessionEvents, noisySession, noisySessionEvents } from "./fixtures/noisy-session";
+import { narrationSession, narrationSessionEvents, noisySession, noisySessionEvents } from "./testing/noisy-session";
 import type { SessionEventPage } from "./schema";
 
 vi.mock("./api", () => ({
@@ -604,11 +604,11 @@ it("catches up every page after a reconnect without dropping the selected older 
     .mockResolvedValueOnce({ data: [session], next_cursor: "older-sessions", resume_token: "watch-1" });
   vi.mocked(listSessionEvents)
     .mockResolvedValueOnce(eventRange(1, 1, true))
-    .mockResolvedValueOnce(eventRange(901, 1000, true, true))
-    .mockResolvedValueOnce(eventRange(1151, 1250, true, true))
-    .mockResolvedValueOnce(eventRange(1001, 1100, false, true))
-    .mockResolvedValueOnce(eventRange(1101, 1200, false, true))
-    .mockResolvedValueOnce(eventRange(1201, 1250, false));
+    .mockResolvedValueOnce(eventRange(91, 95, true, true))
+    .mockResolvedValueOnce(eventRange(103, 107, true, true))
+    .mockResolvedValueOnce(eventRange(96, 100, false, true))
+    .mockResolvedValueOnce(eventRange(101, 105, false, true))
+    .mockResolvedValueOnce(eventRange(106, 107, false));
 
   container = await renderViewer();
   await vi.waitFor(() => expect(container?.textContent).toContain("Message 1"));
@@ -616,7 +616,7 @@ it("catches up every page after a reconnect without dropping the selected older 
   await act(async () => loadMoreSessions.click());
   const olderSessionButton = findButton(container, olderSession.title)!;
   await act(async () => olderSessionButton.click());
-  await vi.waitFor(() => expect(container?.textContent).toContain("Message 1000"));
+  await vi.waitFor(() => expect(container?.textContent).toContain("Message 95"));
 
   const viewport = await scrollTranscriptUp(container, 5000);
   await act(async () => {
@@ -628,22 +628,22 @@ it("catches up every page after a reconnect without dropping the selected older 
     stream.dispatchEvent(new Event("reset"));
   });
 
-  await vi.waitFor(() => expect(container?.querySelectorAll('[data-fold-kind="message"]')).toHaveLength(350));
+  const expectedSequences = Array.from({ length: 17 }, (_, index) => String(91 + index));
+  await vi.waitFor(() => {
+    const renderedSequences = Array.from(container!.querySelectorAll('[data-fold-kind="message"]'), (element) =>
+      element.getAttribute("data-history-sequences")
+    );
+    expect(renderedSequences).toEqual(expectedSequences);
+  });
   expect(container.querySelector('[aria-label="Session transcript"] h4')?.textContent).toBe(olderSession.title);
-  expect(container.querySelectorAll('[data-fold-kind="message"]')[0]?.getAttribute("data-history-sequences")).toBe(
-    "901"
-  );
-  expect(container.querySelectorAll('[data-fold-kind="message"]')[349]?.getAttribute("data-history-sequences")).toBe(
-    "1250"
-  );
   expect(viewport.scrollTop).toBe(100);
   expect(vi.mocked(listSessionEvents).mock.calls.map((call) => call.slice(0, 3))).toEqual([
     [session.id, undefined, "desc"],
     [olderSession.id, undefined, "desc"],
     [olderSession.id, undefined, "desc"],
-    [olderSession.id, "event-1000", "asc"],
-    [olderSession.id, "event-1100", "asc"],
-    [olderSession.id, "event-1200", "asc"],
+    [olderSession.id, "event-95", "asc"],
+    [olderSession.id, "event-100", "asc"],
+    [olderSession.id, "event-105", "asc"],
   ]);
   expect(container.textContent).not.toContain("Could not load transcript");
   expect(getSession).toHaveBeenCalledWith(session.id, expect.any(AbortSignal));

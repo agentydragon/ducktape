@@ -7,13 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
-	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
@@ -26,12 +27,45 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
-	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wirefixture"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
+
+func TestCommandAdmissionWakesOnlyItsConversation(t *testing.T) {
+	store, dsn := newTestStoreWithDSN(t)
+	target := openSessionForStore(t, store, "")
+	other := openSessionForStore(t, store, "")
+	hub, err := wakeups.Listen(t.Context(), dsn, TurnChannel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hub.Close()
+	input, unsubscribe, err := hub.SubscribeKey(TurnChannel, target.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribe()
+	unrelated, unsubscribeOther, err := hub.SubscribeKey(TurnChannel, other.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribeOther()
+	admitInput(t, store, target.ID, "steering", "next input")
+	select {
+	case <-input:
+	case <-time.After(5 * time.Second):
+		t.Fatal("command admission did not wake its conversation")
+	}
+	select {
+	case <-unrelated:
+		t.Fatal("command admission woke an unrelated conversation")
+	default:
+	}
+}
 
 func TestStoreOperationsExpireBeforeTheirCallerWhenBlockedOnDatabaseLocks(t *testing.T) {
 	for _, scenario := range []struct {
@@ -71,7 +105,7 @@ func TestStoreOperationsExpireBeforeTheirCallerWhenBlockedOnDatabaseLocks(t *tes
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			err = scenario.call(ctx, New(store.DB(), 100*time.Millisecond), session)
+			err = scenario.call(ctx, New(store.DB(), 100*time.Millisecond, nil), session)
 			var cancelled *pq.Error
 			if !errors.Is(err, context.DeadlineExceeded) && !(errors.As(err, &cancelled) && cancelled.Code == "57014") {
 				t.Fatalf("database operation error=%v, want deadline cancellation", err)
@@ -256,6 +290,9 @@ func TestStoreFencesEveryWriteToTheLiveLeaseGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	expireLease(t, store, session)
+	if _, err := store.HasSteeringInput(t.Context(), owner, session.ID); !errors.As(err, new(*LostOwnershipError)) {
+		t.Fatalf("expired owner checked steering input: %v", err)
+	}
 	if err := store.Renew(t.Context(), owner, time.Minute); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("expired owner renewed lease: %v", err)
 	}
@@ -263,8 +300,14 @@ func TestStoreFencesEveryWriteToTheLiveLeaseGeneration(t *testing.T) {
 	if newOwner.Generation != owner.Generation+1 {
 		t.Fatalf("generation=%d old=%d", newOwner.Generation, owner.Generation)
 	}
-	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(), protocol.WireBytes{Bytes: []byte("late bytes")}); !errors.As(err, new(*LostOwnershipError)) {
+	evidence := ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}
+	frame := protocol.WireBytes{Bytes: []byte("late bytes")}
+	if err := evidence.Record(t.Context(), frame, true); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("stale generation recorded provider evidence: %v", err)
+	}
+	evidence.Owner = newOwner
+	if err := evidence.Record(t.Context(), frame, true); !errors.Is(err, protocol.ErrPrecondition) {
+		t.Fatalf("new generation recorded progress for original generation's attempt: %v", err)
 	}
 	if err := store.AppendInput(t.Context(), owner, "stale input"); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("stale generation mutated conversation: %v", err)
@@ -287,42 +330,29 @@ func TestResponseEvidenceAcceptsOpenCompactionIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cursor uint64
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE(MAX(sequence),0) FROM sampler_event WHERE session_id=$1`, session.ID).Scan(&cursor); err != nil {
-		t.Fatal(err)
-	}
-	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(), protocol.HTTPResponseHead{
-		ContentType: "text/event-stream", HTTPStatus: 200, ProviderRequestID: "compaction-response",
-	}, &eventpb.Event{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{ItemId: "compaction-output", Text: "summary"}}}); err != nil {
-		t.Fatalf("open compaction evidence was rejected: %v", err)
-	}
-
-	rows, err := store.DB().QueryContext(t.Context(), `SELECT sequence,entry FROM sampler_event WHERE session_id=$1 AND sequence>$2 ORDER BY sequence`, session.ID, cursor)
+	current, err := store.GetSession(t.Context(), session.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
+	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(), protocol.HTTPResponseHead{
+		ContentType: "text/event-stream", HTTPStatus: 200, ProviderRequestID: "compaction-response",
+	}, true, &eventpb.Event{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{ItemId: "compaction-output", Text: "summary"}}}); err != nil {
+		t.Fatalf("open compaction evidence was rejected: %v", err)
+	}
+
+	entries, err := store.Events(t.Context(), session.ID, current.Cursor, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var boundarySequence, observationSource uint64
-	for rows.Next() {
-		var sequence uint64
-		var wire []byte
-		if err := rows.Scan(&sequence, &wire); err != nil {
-			t.Fatal(err)
-		}
-		entry := &eventlogpb.EventEntry{}
-		if err := proto.Unmarshal(wire, entry); err != nil {
-			t.Fatal(err)
-		}
+	for _, entry := range entries {
 		event := entry.GetEvent()
 		if boundary := event.GetBoundaryRecord(); boundary != nil && boundary.GetCorrelationId() == intentID {
-			boundarySequence = sequence
+			boundarySequence = entry.GetCursor()
 		}
 		if event.GetTextDelta().GetItemId() == "compaction-output" && len(event.GetSourceSequences()) == 1 {
 			observationSource = event.GetSourceSequences()[0]
 		}
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
 	}
 	if boundarySequence == 0 || observationSource != boundarySequence {
 		t.Fatalf("compaction observation source=%d, boundary sequence=%d", observationSource, boundarySequence)
@@ -357,21 +387,21 @@ func TestResponseEvidenceRejectsLateRecordsForClosedIntent(t *testing.T) {
 				}
 			}
 
-			var before uint64
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE(MAX(sequence),0) FROM sampler_event WHERE session_id=$1`, session.ID).Scan(&before); err != nil {
+			before, err := store.GetSession(t.Context(), session.ID, "")
+			if err != nil {
 				t.Fatal(err)
 			}
-			err = (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(), protocol.WireBytes{Bytes: []byte("late provider bytes")},
+			err = (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(), protocol.WireBytes{Bytes: []byte("late provider bytes")}, true,
 				&eventpb.Event{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{ItemId: "late-output", Text: "must not be committed"}}})
 			if !errors.Is(err, protocol.ErrPrecondition) {
 				t.Fatalf("late evidence for %s intent error=%v, want ErrPrecondition", scenario, err)
 			}
-			var after uint64
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE(MAX(sequence),0) FROM sampler_event WHERE session_id=$1`, session.ID).Scan(&after); err != nil {
+			after, err := store.GetSession(t.Context(), session.ID, "")
+			if err != nil {
 				t.Fatal(err)
 			}
-			if after != before {
-				t.Fatalf("late evidence changed event cursor from %d to %d", before, after)
+			if after.Cursor != before.Cursor {
+				t.Fatalf("late evidence changed event cursor from %d to %d", before.Cursor, after.Cursor)
 			}
 		})
 	}
@@ -483,7 +513,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	conversation.ActiveContext = conversation.Context()
-	if err := store.transaction(t.Context(), func(ctx context.Context, tx *sql.Tx) error { return updateConversation(ctx, tx, conversation) }); err != nil {
+	if err := store.transaction(t.Context(), "sampler.test_fixture", func(ctx context.Context, tx *sql.Tx) error { return store.updateConversation(ctx, tx, conversation) }); err != nil {
 		t.Fatal(err)
 	}
 
@@ -729,6 +759,16 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const partialItemID = "interrupted-sampling-item"
+	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(),
+		protocol.WireBytes{Bytes: []byte("provider response prefix")}, true,
+		&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: partialItemID}}}); err != nil {
+		t.Fatal(err)
+	}
+	var dispatchSequence int64
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT dispatch_sequence FROM sampler_intent WHERE id=$1`, intentID).Scan(&dispatchSequence); err != nil {
+		t.Fatal(err)
+	}
 	activeCommand := commandID
 	if err := store.FailExecution(t.Context(), owner, session.ID, &activeCommand, errors.New("provider stream interrupted")); err != nil {
 		t.Fatal(err)
@@ -765,6 +805,30 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 	if result["status"] != "abandoned" || result["remote_outcome"] != "unknown" || result["automatic_replay"] != false ||
 		result["provider_completion_unknown"] != true || result["output_committed"] != false {
 		t.Fatalf("sampling abandonment result=%v", result)
+	}
+	events, err := store.Events(t.Context(), session.ID, 0, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reconciliation *eventpb.ConversationReconciled
+	var reconciliationSources []uint64
+	for _, entry := range events {
+		if candidate := entry.GetEvent().GetConversationReconciled(); candidate != nil {
+			reconciliation = candidate
+			reconciliationSources = entry.GetEvent().GetSourceSequences()
+		}
+	}
+	if reconciliation == nil || reconciliation.GetTurnId() != commandID || len(reconciliation.GetItems()) != 1 ||
+		reconciliation.GetItems()[0].GetItemId() != partialItemID ||
+		reconciliation.GetItems()[0].GetDisposition() != eventpb.RecoveryDisposition_RECOVERY_DISPOSITION_ABSENT ||
+		!slices.Contains(reconciliationSources, uint64(dispatchSequence)) {
+		t.Fatalf("interrupted sampling reconciliation=%+v, dispatch sequence=%d", reconciliation, dispatchSequence)
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent_source WHERE intent_id=$1`, intentID); got != 0 {
+		t.Fatalf("interrupted sampling recovery retained source projection rows: %d", got)
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent_started_item WHERE intent_id=$1`, intentID); got != 0 {
+		t.Fatalf("interrupted sampling recovery retained item projection rows: %d", got)
 	}
 	command, err := store.GetCommand(t.Context(), session.ID, commandID)
 	if err != nil || command.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN {
@@ -1256,6 +1320,29 @@ func TestStoreLargeEvidenceIsFragmentedAndReconstructed(t *testing.T) {
 	}
 }
 
+func TestStoreEmptyProcessOutputRemainsNonNull(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	if err := store.RegisterProcess(t.Context(), owner, "empty-output", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RetainProcessOutput(t.Context(), owner, "empty-output", 1, nil, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ProcessResult(t.Context(), owner, "empty-output", nil, executionstate.ProcessRunning, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AbandonProcess(t.Context(), owner, "empty-output", nil, outputbuffer.New(outputbuffer.MaxBytes), NestedUnknown, ""); err != nil {
+		t.Fatal(err)
+	}
+	var length int
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT octet_length(buffered_output) FROM sampler_process WHERE id=$1`, "empty-output").Scan(&length); err != nil {
+		t.Fatal(err)
+	}
+	if length != 0 {
+		t.Fatalf("empty output has %d bytes", length)
+	}
+}
+
 func TestStoreUnreadProcessOutputKeepsHeadAndTail(t *testing.T) {
 	store, _, owner := claimedSession(t)
 	if err := store.RegisterProcess(t.Context(), owner, "process-output", false); err != nil {
@@ -1283,7 +1370,7 @@ func TestStoreAbandonedProcessPreservesEvidenceAndLeavesScheduler(t *testing.T) 
 	if err := store.RegisterModelProcess(t.Context(), owner, "1234-unknown", 1234, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RetainProcessOutput(t.Context(), owner, "1234-unknown", 9, []byte("observed output"), true, ptrInt(17)); err != nil {
+	if err := store.RetainProcessOutput(t.Context(), owner, "1234-unknown", 9, []byte("observed output"), true, new(17)); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.AbandonProcess(t.Context(), owner, "1234-unknown", nil, nil, NestedUnknown, "retained-executor"); err != nil {
@@ -1318,7 +1405,7 @@ func TestStoreReleasesModelSessionNumberOnExit(t *testing.T) {
 	if err != nil || process.ID != "1234-first" {
 		t.Fatalf("session 1234 resolved to %+v err=%v", process, err)
 	}
-	if err := store.ProcessResult(t.Context(), owner, "1234-first", nil, "exited", ptrInt(0), true); err != nil {
+	if err := store.ProcessResult(t.Context(), owner, "1234-first", nil, "exited", new(0), true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.ProcessByModelSession(t.Context(), owner, 1234); !errors.Is(err, protocol.ErrMissing) {
@@ -1346,7 +1433,7 @@ func TestCompletedCompactionReleasesCommandBeforeNextInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	replacement := responseContextForTest(t, []responses.Item{{Type: responses.ItemCompaction, EncryptedContent: "test-opaque"}})
-	if err := store.FinishCompaction(t.Context(), owner, intent, map[string]any{"response": "completed"}, conversation.Context(), replacement); err != nil {
+	if err := store.FinishCompaction(t.Context(), owner, intent, map[string]any{"response": "completed"}, conversation.Context(), replacement, nil); err != nil {
 		t.Fatal(err)
 	}
 	// No FinishCommand call: the context and command outcome must commit together.
@@ -1653,7 +1740,7 @@ func TestGooseInitializationPreservesRetainedState(t *testing.T) {
 	session := openSessionForStore(t, store, "")
 	admitInput(t, store, session.ID, "stored-command", "stored input")
 	owner := claim(t, store, session)
-	if err := store.transaction(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+	if err := store.transaction(t.Context(), "sampler.test_fixture", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -1661,7 +1748,7 @@ func TestGooseInitializationPreservesRetainedState(t *testing.T) {
 		if err := conversation.Transcript.AppendRecords([]json.RawMessage{json.RawMessage(`{"type":"reasoning","provider_id":9007199254740993}`)}); err != nil {
 			return err
 		}
-		return updateConversation(ctx, tx, conversation)
+		return store.updateConversation(ctx, tx, conversation)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1672,7 +1759,7 @@ func TestGooseInitializationPreservesRetainedState(t *testing.T) {
 	if err := store.RegisterProcess(t.Context(), owner, "stored-process", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RetainProcessOutput(t.Context(), owner, "stored-process", 4, []byte("unread"), true, ptrInt(2)); err != nil {
+	if err := store.RetainProcessOutput(t.Context(), owner, "stored-process", 4, []byte("unread"), true, new(2)); err != nil {
 		t.Fatal(err)
 	}
 	beforeEvents, err := store.Events(t.Context(), session.ID, 0, 16)
@@ -1760,8 +1847,6 @@ func intentRequestForDB(t *testing.T, store *Store, id string) (map[string]any, 
 	}
 	return request, nil
 }
-
-func ptrInt(value int) *int { return &value }
 
 func TestDescribePreservesSessionConfigurationAndUpdatesModel(t *testing.T) {
 	store := newTestStore(t)
@@ -1940,6 +2025,9 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 		t.Fatalf("first drain=%v err=%v", drained, err)
 	}
 	// Input admitted behind a model change waits for a later turn, and nothing drains twice.
+	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || found {
+		t.Fatalf("input behind a model change found=%v err=%v", found, err)
+	}
 	if drained, err := store.DrainSteeringInput(t.Context(), owner, session.ID); err != nil || drained {
 		t.Fatalf("second drain=%v err=%v", drained, err)
 	}
@@ -1954,7 +2042,7 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	// Stored and freshly built items serialize their keys in different orders.
 	normalized := func(item responses.Item) string {
 		var fields map[string]any
-		if err := json.Unmarshal([]byte(string(wirefixture.MustMarshalJSON(t, item))), &fields); err != nil {
+		if err := json.Unmarshal([]byte(string(wiretest.MustMarshalJSON(t, item))), &fields); err != nil {
 			t.Fatal(err)
 		}
 		encoded, err := json.Marshal(fields)
@@ -1966,6 +2054,11 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	items := testsupport.ResponsesItems(t, conversation.Transcript)
 	if got, want := normalized(items[len(items)-1]), normalized(expected); got != want {
 		t.Fatalf("last conversation item=%s, want %s", got, want)
+	}
+	if origin := conversation.Transcript.OriginAt(len(items) - 1); origin != (protocol.RecordOrigin{
+		Kind: protocol.RecordOriginUserInput, SourceID: "steer-a",
+	}) {
+		t.Fatalf("steering input did not reference its durable command: %+v", origin)
 	}
 	for id, want := range map[string]samplerpb.CommandOutcome{
 		"steer-a":     samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
@@ -2013,6 +2106,9 @@ func TestPendingInterruptTakesPrecedenceOverSteering(t *testing.T) {
 		t.Fatal(err)
 	}
 	admitInput(t, store, session.ID, "steer", "too late")
+	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || found {
+		t.Fatalf("steering input during pending interrupt found=%v err=%v", found, err)
+	}
 	if drained, err := store.DrainSteeringInput(t.Context(), owner, session.ID); err != nil || drained {
 		t.Fatalf("drain during pending interrupt=%v err=%v", drained, err)
 	}

@@ -14,7 +14,7 @@ from cluster.cdk8s.namespaces import Vpa, VpaProfile
 NAME = "reflector"
 NAMESPACE = "reflector-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/reflector"
-_VERSION = "10.0.65"
+_VERSION = "10.0.81"
 
 
 def mirror_annotations(namespaces: Sequence[str]) -> dict[str, str]:

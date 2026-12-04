@@ -16,7 +16,6 @@ from aiquota.testing.quota_fixtures import meter_quota_view
 from testing.frontend_visual.capture import VisualHarness, VisualPage
 from testing.frontend_visual.viewports import Viewport
 
-pytest_plugins = ("testing.frontend_visual.fixtures",)
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 _FIXTURES = json.loads((Runfiles.CreateOrRaise().root() / os.environ["FIXTURE_CATALOG"]).read_bytes())
@@ -50,7 +49,13 @@ async def view(
     ]
     + [
         pytest.param(scene, "dark", _NARROW_VIEWPORT, id=f"{scene}-dark-narrow")
-        for scene in ("hot", "paid_credits", "observed_account_2026_11_04", "banked_resets_ordinary")
+        for scene in (
+            "hot",
+            "paid_credits",
+            "observed_account_2026_11_04",
+            "banked_resets_ordinary",
+            "multi_account_live_shape",
+        )
     ],
 )
 async def test_dashboard(view: VisualPage) -> None:
@@ -160,11 +165,13 @@ async def test_stale_fallback(view: VisualPage) -> None:
 @pytest.mark.parametrize(("color_scheme", "viewport"), _DESKTOP_THEME_VIEWPORTS)
 async def test_monthly_spend_is_history(view: VisualPage, scene: str) -> None:
     card = view.page.locator('.aiquota-card[aria-label="Claude quota"]')
-    await expect(card.get_by_text("Extra spend this month: $26 of $100 limit", exact=True)).to_be_visible()
-    await expect(card.get_by_text("extra usage enabled", exact=False)).to_have_count(0)
+    await expect(card.get_by_text("Extra spend this month: $26 of $100 limit", exact=False)).to_be_visible()
     if scene == "extra_spend_fallback":
-        await expect(card.locator(".aiquota-badge-stale")).to_be_visible()
+        await expect(card.get_by_text("extra usage enabled", exact=False)).to_be_visible()
+        await expect(card.locator(".aiquota-badge-stale")).to_have_count(0)
         await expect(card.locator(".aiquota-badge-error")).to_be_visible()
+    else:
+        await expect(card.get_by_text("extra usage enabled", exact=False)).to_have_count(0)
 
 
 @pytest.mark.parametrize("scene", ["hot"])
@@ -315,14 +322,12 @@ async def test_live_subscription(visual: VisualHarness) -> None:
         await expect(page.locator("html")).to_have_attribute("data-quota-stream", "connected")
         await expect(page.get_by_text("Loading quota data…")).to_be_visible()
         await expect(page.get_by_role("status")).to_contain_text("Connecting")
-        await expect(page.get_by_role("button", name="Reconnect")).to_be_disabled()
         await expect(page.locator("html")).to_have_attribute("data-quota-stream", "connected")
         await page.evaluate(
             "data => window.dispatchEvent(new MessageEvent('quota-fixture-view', {data: JSON.stringify(data)}))",
             _FIXTURES["hot"],
         )
         await expect(page.locator(".aiquota-card").first).to_be_visible()
-        await expect(page.get_by_role("button", name="Reconnect")).to_be_enabled()
         await expect(page.get_by_role("status")).to_have_text("Live updates connected")
         await page.evaluate("window.dispatchEvent(new Event('quota-fixture-error'))")
         await expect(page.get_by_text("Live updates are interrupted; the browser is retrying.")).to_be_visible()
@@ -336,15 +341,6 @@ async def test_live_subscription(visual: VisualHarness) -> None:
         await expect(page.locator(".aiquota-notice")).to_have_count(0)
         await expect(page.get_by_text("2,746 credits", exact=True).first).to_be_visible()
         await view.capture("live-recovered", target=page.locator("#app"))
-        await page.get_by_role("button", name="Reconnect").click()
-        await expect(page.get_by_role("button", name="Reconnect")).to_be_disabled()
-        await expect(page.locator("html")).to_have_attribute("data-quota-stream", "connected")
-        await page.evaluate(
-            "data => window.dispatchEvent(new MessageEvent('quota-fixture-view', {data: JSON.stringify(data)}))",
-            _FIXTURES["hot"],
-        )
-        await expect(page.get_by_role("button", name="Reconnect")).to_be_enabled()
-        await expect(page.get_by_role("status")).to_have_text("Live updates connected")
 
 
 if __name__ == "__main__":

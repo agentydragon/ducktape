@@ -38,7 +38,7 @@ import (
 var integrationDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTestsWithDatabase(m, migrations.Up, &integrationDatabase))
+	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &integrationDatabase))
 }
 
 const (
@@ -365,7 +365,7 @@ func startWithResource(t *testing.T, resource func(*Server) http.Handler, config
 			Timeout:       callDeadline,
 		},
 	}
-	store := connections.NewStore(db, h.identities, h.identities)
+	store := connections.NewStore(db, h.identities, h.identities, connections.ClaimsOff())
 	h.connections = connections.NewService(store, testGate{}, nil)
 	listener := httptest.NewUnstartedServer(nil)
 	h.url = "http://" + listener.Listener.Addr().String()

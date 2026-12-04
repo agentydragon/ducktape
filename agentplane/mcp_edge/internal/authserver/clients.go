@@ -95,23 +95,28 @@ func (s *Server) documentClient(ctx context.Context, id string) (*client, error)
 	case len(body) > maxDocumentBytes:
 		return refuse(fmt.Sprintf("the client metadata document exceeds %d bytes", maxDocumentBytes), nil)
 	}
-	var document struct {
+	// Decode separately: embedding SDK metadata promotes its UnmarshalJSON method,
+	// which would consume the object without decoding our client_id field.
+	var identity struct {
 		ClientID string `json:"client_id"`
-		oauthex.ClientRegistrationMetadata
 	}
-	if err := json.Unmarshal(body, &document); err != nil {
+	if err := json.Unmarshal(body, &identity); err != nil {
 		return refuse("the client metadata document is not JSON client metadata", err)
 	}
-	if document.ClientID != id {
+	var metadata oauthex.ClientRegistrationMetadata
+	if err := json.Unmarshal(body, &metadata); err != nil {
+		return refuse("the client metadata document is not JSON client metadata", err)
+	}
+	if identity.ClientID != id {
 		return refuse("the client metadata document names another client_id", nil)
 	}
-	if method := document.TokenEndpointAuthMethod; method != "" && method != string(oidc.AuthMethodNone) {
+	if method := metadata.TokenEndpointAuthMethod; method != "" && method != string(oidc.AuthMethodNone) {
 		return refuse("only public clients, with token_endpoint_auth_method none, are supported", nil)
 	}
-	if err := normalize(&document.ClientRegistrationMetadata); err != nil {
+	if err := normalize(&metadata); err != nil {
 		return refuse(err.Description, nil)
 	}
-	return &client{id: id, metadata: document.ClientRegistrationMetadata}, nil
+	return &client{id: id, metadata: metadata}, nil
 }
 
 // validateClientIDURL applies the CIMD draft's rules for an https client identifier URL.

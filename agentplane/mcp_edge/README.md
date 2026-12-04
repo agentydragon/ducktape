@@ -18,6 +18,29 @@ execution `error` object when present. These are the same error details included
 fallback and caller-authorized Action receipt; clients can inspect them without parsing text.
 An unknown outcome still requires inspecting effects before requesting another execution.
 
+## Identity claims
+
+With `identity_claims.mode: "on"`, each Connection's `bound_identity` holds a claim in PolicyService
+(owner kind `connection`, from the edge's `spiffe://agentplane/mcp-edge` SVID; key = Connection ID, fenced by the
+Identity UID), so PolicyService refuses to delete an Identity a Connection is bound to. Only `bound_identity` pins
+an incarnation. A grant's `original_identity` is consent history and an enrollment's `caller_identity` a consent not
+yet exchanged (`Activate` re-checks it); neither is claimed. A Connection whose grants are all revoked stays bound,
+so it keeps its claim until an unbind.
+
+- Register before the row commits: consent activation (new Connection, or reconnect to another Identity) and
+  operator rebind. A dead incarnation refuses the bind (`Identity is missing or no longer current`); an unreachable
+  PolicyService refuses it `UNAVAILABLE` (fail closed). Other calls never touch PolicyService.
+- Release after the commit that drops the old incarnation (rebind, reconnect, unbind), and after a failed commit
+  for the claim just registered. A failed release is logged; the sync repairs it.
+- `SyncClaims` runs at startup and every `identity_claims.sync_period_seconds`: it lists `external_connection`
+  after opening the sync stream and replaces the edge's claims with that set. A bind holds the read side of a
+  process-wide lock from its register to its commit; a sync holds the write side, so a sync never sweeps a claim
+  whose row is about to commit. Multiple replicas each sync their own view; each sees every committed row.
+- `mode: "off"` makes no claim call. All three `identity_claims` fields are required in both modes.
+- Roll: the manifest and the image roll separately. A new pod with the new manifest on the old image crash-loops
+  (unknown key), and one with the new image on the old manifest fails validation (required key); the rolling update
+  keeps the old pods serving until the image carrying the setting rolls, which the operator accepts.
+
 ## Agent guides
 
 `get_guide(name="index")` reads the workflow index; request `session_delegation` before launching
@@ -42,8 +65,8 @@ refused. `Health.Check`, `Health.List` and `Health.Watch` remain registered on t
 kubelet probes use the HTTP health routes. The gate
 re-verifies the bearer for a watch and requires the same operator. Its drain context ends active watches
 and refuses new protected calls. Each MCP request resolves its issued bearer through
-the current grant and Connection binding. Consent and operator rebind choose a live Identity in the
-Action policy namespace and pin its exact Kubernetes UID. Resolution checks that UID directly; an
+the current grant and Connection binding. Consent and operator rebind choose a live Identity from
+PolicyService and pin its exact Kubernetes UID. Resolution checks that UID through PolicyService; an
 unavailable, deleted or replaced Identity refuses the request. The operator-facing picker also
 requires a current Identity watch.
 
@@ -63,25 +86,17 @@ stream write to clear transport backpressure at five seconds; an exceeded bound 
 stream without another frame. This bound does not guarantee when a queued frame reaches the peer.
 Tool arguments never name the caller Identity.
 
-Existing Connections bound to a ServiceAccount are retained for history but paused by the schema
-migration. No same-name Identity is inferred and no old bearer resolves until an operator explicitly
-rebinds the Connection to a live Identity. The migration retains Connection and grant IDs, consent
-and audit facts, revocation status, and the original ServiceAccount attribution. A rollback to an
-old image does not restore authority: the retained `bound_caller` column is NULL and constrained
-against old-writer updates. Recovery after rollback requires a reviewed forward migration/rebind;
-there is no ServiceAccount fallback.
-
 ## Deployment contract
 
 `AGENTPLANE_MCP_EDGE_CONFIG_FILE` names the complete YAML settings file. It is the only environment
 input for static settings; `AGENTPLANE_MCP_EDGE_DATABASE_URL` is read explicitly from the PostgreSQL
 Secret and is not part of the file model. `actions_target` is the internal Action Service gRPC
-endpoint. OAuth deployments set `policy_namespace` to the namespace whose live Identities may be
-selected. `actions_tls` verifies the Action Service SVID and can also present the edge's service
+endpoint. `policy_service` is required: the PolicyService
+endpoint and mutual-TLS caller (the edge's SVID) that supply live Identities. `actions_tls` verifies the Action Service SVID and can also present the edge's service
 SVID. When that client certificate is configured, `actions_token_file` must be absent; there is no
 bearer fallback if the certificate is unavailable. Otherwise, `actions_token_file` selects a
 mounted projected Action audience token. Staging configures the edge's service SVID and has no Action
-audience token mount: the `mcp-edge` Role grants only `identities` reads.
+audience token mount.
 `operator_oidc` requires the
 issuer, audience, JWKS URI and token profile used by the app's operator tokens. `oauth` is an
 optional typed inline object for synthetic deployments. Staging instead sets `oauth_file` to the

@@ -2,6 +2,7 @@
 
 import gzip
 import json
+from compression import zstd
 from dataclasses import dataclass
 from itertools import batched
 from typing import Any
@@ -164,6 +165,8 @@ class Store:
     def _restore_record(self, api: str, content_id: str) -> dict[str, Any]:
         if api == "responses":
             return dict(self._content(content_id, "openai_item"))
+        if api == "chat_completions":
+            return dict(self._content(content_id, "chat_completions_message"))
         assert api == "anthropic_messages", f"unsupported sampler API {api}"
         return self._restore_anthropic_record(content_id)
 
@@ -342,21 +345,46 @@ class Store:
     async def events(self, session_id: str, after: int, *, limit: int = 256) -> list[event_log_pb2.EventEntry]:
         async with self.engine.connect() as connection:
             entries = (
-                await connection.scalars(
+                await connection.execute(
                     text(
-                        "SELECT entry FROM sampler_event "
-                        "WHERE session_id=:session_id AND sequence>:after "
-                        "ORDER BY sequence LIMIT :limit"
+                        "SELECT sequence, sequence, entry, FALSE FROM sampler_event "
+                        "WHERE session_id=:session_id AND sequence BETWEEN :first AND :last "
+                        "UNION ALL "
+                        "SELECT first_sequence, last_sequence, payload, TRUE FROM sampler_event_block "
+                        "WHERE session_id=:session_id AND first_sequence BETWEEN :oldest_block AND :last "
+                        "AND last_sequence >= :first ORDER BY 1"
                     ),
-                    {"session_id": session_id, "after": after, "limit": limit},
+                    {
+                        "session_id": session_id,
+                        "first": after + 1,
+                        "last": after + limit,
+                        "oldest_block": max(1, after + 2 - 256),
+                    },
                 )
             ).all()
         decoded = []
-        for entry in entries:
+        for first, last, entry, is_block in entries:
             raw = bytes(entry)
-            if raw.startswith(b"\x1f\x8b"):
-                raw = gzip.decompress(raw)
-            decoded.append(event_log_pb2.EventEntry.FromString(raw))
+            if not is_block:
+                if raw.startswith(b"\x1f\x8b"):
+                    raw = gzip.decompress(raw)
+                decoded.append(event_log_pb2.EventEntry.FromString(raw))
+                continue
+            assert raw.startswith(b"APB\x01")
+            decoded_size = int.from_bytes(raw[4:8], "big")
+            assert 4 <= decoded_size <= 8 << 20
+            raw = zstd.decompress(raw[8:])
+            assert len(raw) == decoded_size
+            offset = 0
+            for cursor in range(first, last + 1):
+                size = int.from_bytes(raw[offset : offset + 4], "big")
+                offset += 4
+                assert size > 0
+                assert offset + size <= len(raw)
+                if after < cursor <= after + limit:
+                    decoded.append(event_log_pb2.EventEntry.FromString(raw[offset : offset + size]))
+                offset += size
+            assert offset == len(raw)
         return decoded
 
 

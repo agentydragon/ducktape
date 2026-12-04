@@ -46,7 +46,9 @@ reporting ready. Such providers
 navigate in `on_viewer_connect` after authenticated admission and before viewer acceptance. Chromium
 may issue a transient request while restoring a profile before Playwright exposes the context, so
 providers quiesce visible pages before orderly shutdown as well.
-The experimental `launch_mode="cdp"` starts ordinary Chromium without a startup window,
+Attendant selects `launch_mode="desktop"`, which preserves restored pages and permits
+service workers and page traffic; it does not adopt or manage restored tabs. The experimental
+`launch_mode="cdp"` starts ordinary Chromium without a startup window,
 then attaches Playwright over a random loopback-only CDP port. It installs permanent HTTP(S)
 and WebSocket fallback guards before creating a visible page. Provider request routes must use
 `continue_()` for their explicitly allowed requests; `fallback()` remains denied. Only the

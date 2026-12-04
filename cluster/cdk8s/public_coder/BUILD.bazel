@@ -1,4 +1,3 @@
-# gazelle:resolve py agentplane_policybinding_crds //agentplane/crds:policybinding
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(default_visibility = ["//cluster/cdk8s:__subpackages__"])
@@ -54,9 +53,6 @@ py_library(
     srcs = ["egress.py"],
     deps = [
         "//agentplane:subjects",
-        "//agentplane/crds:egresscredential",
-        "//agentplane/crds:policybinding",
-        "//agentplane/crds:policyset",
         "//agentplane/egress:sidecar_config",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s:config_format",
@@ -72,6 +68,9 @@ py_library(
         "//cluster/cdk8s/providers/agentplane:egress_credential",
         "//cluster/cdk8s/providers/agentplane:policy_set",
         "//cluster/cdk8s/providers/cilium:network_policy",
+        "//cluster/cdk8s/providers/crossplane:egress_credential",
+        "//cluster/cdk8s/providers/crossplane:policy_binding",
+        "//cluster/cdk8s/providers/crossplane:policy_set",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",

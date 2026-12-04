@@ -341,7 +341,7 @@ spec:
             - sh
             - -c
             - umask 077; exec mitmdump -q --listen-host 127.0.0.1 --listen-port 18080 --set confdir=/config -w '+/captures/%Y-%m-%d.mitm'
-          image: mitmproxy/mitmproxy:12.2.3
+          image: mitmproxy/mitmproxy:12.3.1
           name: upstream-recorder
           readinessProbe:
             exec:
@@ -758,7 +758,7 @@ spec:
             - sh
             - -c
             - umask 077; exec mitmdump -q --listen-host 127.0.0.1 --listen-port 18080 --set confdir=/config -w '+/captures/%Y-%m-%d.mitm'
-          image: mitmproxy/mitmproxy:12.2.3
+          image: mitmproxy/mitmproxy:12.3.1
           name: upstream-recorder
           readinessProbe:
             exec:
@@ -1175,7 +1175,7 @@ spec:
             - sh
             - -c
             - umask 077; exec mitmdump -q --listen-host 127.0.0.1 --listen-port 18080 --set confdir=/config -w '+/captures/%Y-%m-%d.mitm'
-          image: mitmproxy/mitmproxy:12.2.3
+          image: mitmproxy/mitmproxy:12.3.1
           name: upstream-recorder
           readinessProbe:
             exec:
@@ -1590,7 +1590,7 @@ spec:
             - sh
             - -c
             - umask 077; exec mitmdump -q --listen-host 127.0.0.1 --listen-port 18080 --set confdir=/config -w '+/captures/%Y-%m-%d.mitm'
-          image: mitmproxy/mitmproxy:12.2.3
+          image: mitmproxy/mitmproxy:12.3.1
           name: upstream-recorder
           readinessProbe:
             exec:
@@ -2007,7 +2007,7 @@ spec:
             - sh
             - -c
             - umask 077; exec mitmdump -q --listen-host 127.0.0.1 --listen-port 18080 --set confdir=/config -w '+/captures/%Y-%m-%d.mitm'
-          image: mitmproxy/mitmproxy:12.2.3
+          image: mitmproxy/mitmproxy:12.3.1
           name: upstream-recorder
           readinessProbe:
             exec:
@@ -3080,7 +3080,7 @@ spec:
             - sh
             - -c
             - umask 077; exec mitmdump -q --listen-host 127.0.0.1 --listen-port 18080 --set confdir=/config -w '+/captures/%Y-%m-%d.mitm'
-          image: mitmproxy/mitmproxy:12.2.3
+          image: mitmproxy/mitmproxy:12.3.1
           name: upstream-recorder
           readinessProbe:
             exec:

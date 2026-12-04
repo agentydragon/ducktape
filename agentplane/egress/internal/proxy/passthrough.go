@@ -23,7 +23,7 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 	request.Header.Del(proxyAuthorization)
 	request.Header.Del(identity.UntrustedWorkloadTokenHeader)
 	refuse := func(reason decision.Reason, caller *authenticated) {
-		p.record(request, client, host, port, outcome{decision: policy.Denied{Reason: reason}, caller: caller})
+		p.recordDenial(request, client, host, port, reason, caller)
 		deny(w, reason)
 	}
 	caller, err := p.authenticate(request.Context(), client, supplied)
@@ -47,7 +47,26 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 		refuse(decision.Unavailable, caller)
 		return
 	}
-	upstream, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(request.Context(), "tcp", net.JoinHostPort(pin.Address.String(), strconv.Itoa(port)))
+	if !p.options.Policy.Health.Available() {
+		refuse(decision.Unavailable, caller)
+		return
+	}
+	if !p.commitAdmission(request, client, host, port, outcome{
+		caller: caller, pin: pin, decision: policy.Allowed{ClusterInternal: true},
+	}) {
+		deny(w, decision.Unavailable)
+		return
+	}
+	subject := policySubject(caller.subject)
+	ctx, stop, ok := p.track(request.Context(), func(bool) bool {
+		return p.options.Policy.Rules.KnowsIdentity(subject)
+	}, client.abort)
+	if !ok {
+		deny(w, decision.Unavailable)
+		return
+	}
+	defer stop()
+	upstream, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(pin.Address.String(), strconv.Itoa(port)))
 	if err != nil {
 		refuse(decision.Unavailable, caller)
 		return
@@ -57,24 +76,20 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 		refuse(decision.Unavailable, caller)
 		return
 	}
-	if _, err := p.authenticate(request.Context(), client, false); err != nil {
+	if _, err := p.authenticate(ctx, client, false); err != nil {
 		refuse(authenticationFailure(request, host, port, err), nil)
 		return
 	}
 	incoming, buffered, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		refuse(decision.Unavailable, caller)
-		http.Error(w, "CONNECT requires HTTP/1.1", http.StatusHTTPVersionNotSupported)
 		return
 	}
 	defer incoming.Close()
-	if !p.tunnels.add(incoming) {
+	if ctx.Err() != nil || !p.tunnels.add(incoming) {
 		return
 	}
 	defer p.tunnels.remove(incoming)
-	p.record(request, client, host, port, outcome{
-		caller: caller, pin: pin, decision: policy.Allowed{ClusterInternal: true},
-	})
 	if _, err := io.WriteString(incoming, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
 		return
 	}

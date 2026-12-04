@@ -1,5 +1,21 @@
 # TODO — sampler
 
+## Decide how to represent blocked Session causes
+
+Decide whether the sampler should persist a machine-readable block cause and evidence, or derive
+it from its journal, before using it for recovery decisions. Human-readable `blocked_reason` is not
+a machine contract. Compare the typed HarnessHost `Blocked` projection with SamplerAdmin and the
+stored Session state; distinguish the original failure from the current unresolved effect. Cover
+legacy unknown causes, owner and host fencing, and evidence needed before automatic recovery. The
+decision is tracked by [`SAMPLER_BLOCK_CAUSE_DESIGN`](../plans/task_dag.md#sampler_block_cause_design--represent-blocked-session-causes).
+The staging shutdown wedge is to be recovered separately after its mechanism is fixed.
+
+## Compare sampler and notification-service notifications
+
+Consider whether the sampler's Codex-derived in-turn notifications and the Notification Service's
+notifications should share a mechanism. Compare their recipients, delivery timing, ordering,
+durability, authority, and recovery semantics first; unify them only if those contracts fit.
+
 ## Define model continuation compatibility
 
 Decide who owns same-API model transition policy and where to configure it. Establish compatibility
@@ -7,14 +23,6 @@ for provider accounts, connections, model families, dialects, and tool encodings
 identify the source contract after its route is retired. Test which providers can replay ordinary
 history, encrypted reasoning and opaque compaction items after a switch. Use that evidence to
 decide when a switch can proceed and what recovery to offer when a retained context cannot move.
-
-## Evaluate sampler-managed compaction for Messages and Responses
-
-Consider offering the Chat Completions approach as a per-route alternative to provider-native
-compaction for Anthropic Messages and OpenAI Responses. Append a configurable summary prompt to
-the cached prefix, request text, and replace the compacted prefix with a configurable summary
-message. Preserve complete retained turns and their tool exchanges. Compare cache reuse, latency,
-and summary quality against the existing provider-native modes.
 
 ## Evaluate Anthropic Message Batches for agent turns
 
@@ -36,3 +44,11 @@ turn state and recovery fit the sampler's existing ownership and journal boundar
 uncertain-effect and no-replay guarantees for client-side tools. Report whether a supported
 delay-tolerant Agentplane workflow justifies an implementation, rather than assuming that all
 interactive sessions should use batches. This TODO does not authorize a runtime cutover.
+
+## Revisit conversation retention across the central sampler and History
+
+The central sampler retains conversation items and exports journal entries covering the same
+conversation to History. How much of that overlap do we need? If the sampler only needs the
+current context window to continue a conversation, could it discard superseded items after
+successful compaction? If the sampler keeps the full conversation, could History read older
+items from it on demand, or could the two services share one retained copy?

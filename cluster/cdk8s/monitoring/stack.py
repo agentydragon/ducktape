@@ -134,13 +134,7 @@ def _alertmanager_config() -> dict[str, object]:
                         '|NodeMemoryMajorPagesFaults"'
                     ],
                 },
-                # Same category: fallout of roaming laptops leaving the cluster. These
-                # carry no `node` label, so the RoamingNodeOffline inhibition cannot
-                # reach them. The out-of-service taint now evicts a laptop's pods, which
-                # should end most of them; Cilium still counts offline laptops
-                # (`KubeDaemonSetRolloutStuck`) and a pod pinned to a laptop stays
-                # Pending. Prune after narrowing Cilium's tolerations and reviewing 7d of
-                # `ALERTS`, per the rule above.
+                # These alerts lack the `node` label used by RoamingNodeOffline.
                 {
                     "receiver": "null",
                     "matchers": [
@@ -301,7 +295,6 @@ def _values() -> dict[str, object]:
                         ("kustomize.toolkit.fluxcd.io", "kustomizations"),
                         ("helm.toolkit.fluxcd.io", "helmreleases"),
                         ("source.toolkit.fluxcd.io", "gitrepositories"),
-                        ("agentplane.allegedly.works", "policybindings"),
                         ("volsync.backube", "replicationsources"),
                         ("pool.kubevirt.io", "virtualmachinepools"),
                     )
@@ -347,26 +340,6 @@ def _values() -> dict[str, object]:
                                     },
                                 },
                             ),
-                            # A PolicyBinding still present past it is an expiry the Policy
-                            # Controller has not carried out (agentplane/policy_controller/SPEC.md).
-                            {
-                                "groupVersionKind": {
-                                    "group": "agentplane.allegedly.works",
-                                    "version": "v1alpha1",
-                                    "kind": "PolicyBinding",
-                                },
-                                "labelsFromPath": {
-                                    "namespace": ["metadata", "namespace"],
-                                    "name": ["metadata", "name"],
-                                },
-                                "metrics": [
-                                    {
-                                        "name": "agentplane_policybinding_expires_at",
-                                        "help": "A PolicyBinding's spec.expiresAt, in Unix seconds.",
-                                        "each": {"type": "Gauge", "gauge": {"path": ["spec", "expiresAt"]}},
-                                    }
-                                ],
-                            },
                             # VolSync keeps reporting a paused source out of sync; the
                             # VolSyncVolumeOutOfSync alert (volsync.py) joins on these labels to
                             # skip it.
@@ -432,7 +405,7 @@ def chart(app: App) -> Chart:
             interval="12h",
         ),
         chart="kube-prometheus-stack",
-        version="91.3.0",
+        version="94.4.1",
         interval="30m",
         chart_interval="12h",
         timeout="10m",  # Prometheus stack upgrades can be slow

@@ -776,6 +776,31 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
+  name: crossplane-provider-agentplane
+  namespace: flux-system
+spec:
+  image: git.allegedly.works/ducktape-ci/crossplane-provider-agentplane
+  interval: 5m
+  secretRef:
+    name: forgejo-images-creds
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: crossplane-provider-agentplane
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-[0-9]{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: crossplane-provider-agentplane
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
   name: crossplane-provider-buildbuddy
   namespace: flux-system
 spec:
@@ -1476,6 +1501,31 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
+  name: tabbyapi
+  namespace: flux-system
+spec:
+  image: git.allegedly.works/ducktape-ci/tabbyapi
+  interval: 5m
+  secretRef:
+    name: forgejo-images-creds
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: tabbyapi
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-[0-9]{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: tabbyapi
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
   name: tana-firebase-resigner
   namespace: flux-system
 spec:
@@ -1594,6 +1644,31 @@ spec:
     pattern: ^devel-[0-9]{14}-[0-9a-f]{7}$
   imageRepositoryRef:
     name: website
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: attendant
+  namespace: flux-system
+spec:
+  image: git.allegedly.works/ducktape-ci/attendant
+  interval: 5m
+  secretRef:
+    name: forgejo-images-creds
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: attendant
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^main-[0-9]{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: attendant
   policy:
     alphabetical:
       order: asc

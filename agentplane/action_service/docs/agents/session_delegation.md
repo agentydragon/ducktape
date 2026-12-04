@@ -31,13 +31,14 @@ Start with `environments__list` (or `agentplane environments list`). Its MCP inp
 { "limit": 20 }
 ```
 
-The list is filtered to existing environments whose execution account matches the authenticated
-caller, including its ServiceAccount UID. If it is empty, stop and ask the operator to prepare or
-identify a suitable environment. There is no create-environment action in this workflow.
+The list is filtered to existing environments whose Sandbox is bound to the authenticated Identity,
+at its exact UID. An Identity caller receives resolved `identity_name` rather than the component-owned
+`execution_account`, so do not wait for that field. If the list is empty, stop and ask the operator to
+prepare or identify a suitable environment. There is no create-environment action in this workflow.
 
 Choose a returned `target` and refresh it with `environments__get` (CLI: `agentplane environments get`).
 Keep the complete namespace/name/UID tuple; a replacement with the same name is a different target.
-Check the returned execution account, readiness, workspace, and
+Check the returned Identity, readiness, workspace, and
 `configurations`. Proceed only with a configured workspace root and offered harness/model; choose a
 listed reasoning effort when supplied. Use an absolute working directory under that root, with a
 separate directory per Session; a missing directory is created, but repository preparation is
@@ -102,6 +103,7 @@ the operator before creating or submitting new work. An uncertain resume reply i
 refresh the same target and use only a fresh descriptor's token for another explicit request. Never
 replay an earlier input or execution request.
 
+`sessions__create` works only on an environment that runs as your own Identity; any other is refused.
 Call `sessions__create` with `harness` and `model` from one returned `configurations` entry, and put a
 unique directory below the returned `workspace.root` in `cwd`:
 

@@ -97,6 +97,7 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert int(settings["rpc"]["listen_address"].rsplit(":", 1)[1]) == listener_ports["grpc"]
     assert set(settings["dispatcher_service_callers"]) == {ACTIONS_URI, APP_URI, NOTIFICATIONS_URI}
     service = find_resource(staging_manifests, "Service", runner_gateway.NAME)["spec"]
+    assert service["selector"] == {"app.kubernetes.io/name": runner_gateway.NAME}
     assert service["selector"].items() <= deployment["spec"]["template"]["metadata"]["labels"].items()
     assert one(service["ports"]) == {
         "name": "grpc",
@@ -117,29 +118,19 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert (egress.NAME, str(runner_gateway.sessions_service(staging.ENV.namespace).pod_port)) in ingress
     assert (sandbox_controller.NAME, "8080") not in ingress
     role = find_resource(docs, "Role", runner_gateway.NAME)
-    resources = {resource for rule in role["rules"] for resource in rule["resources"]}
-    assert resources >= {
-        "serviceaccounts",
-        "sandboxes",
-        "workloadcredentials",
-        "identities",
-        "policysets",
-        "policybindings",
+    assert {resource: set(rule["verbs"]) for rule in role["rules"] for resource in rule["resources"]} == {
+        "serviceaccounts": {"get", "list", "watch"},
+        "sandboxes": {"get", "list", "watch", "patch"},
     }
-    assert "leases" not in resources
-    assert not {"pods", "virtualmachines", "virtualmachineinstances"} & resources
     assert not any(
         doc["kind"] in {"ClusterRole", "ClusterRoleBinding"} and "token-reviewer" in doc["metadata"]["name"]
         for doc in docs
     )
-    assert "endpointslices" not in resources
 
 
 def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manifests: list[dict[str, Any]]) -> None:
-    namespace = staging.ENV.namespace
     gateway = config_map_yaml(staging_manifests, f"{runner_gateway.NAME}-settings", "settings.yaml")
     history = config_map_yaml(staging_manifests, f"{history_service.NAME}-config", "config.yaml")
-    assert history["policy_namespace"] == namespace
     gateway_delegation = gateway["dispatcher_service_delegation"]
     assert gateway_delegation["actors"] == [{"spiffe_id": ACTIONS_URI, "connection_provenance": False}]
     assert gateway_delegation["methods"] == [
@@ -168,7 +159,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
         "/agentplane.history_service.HistoryService/FindSessions",
         "/agentplane.history_service.HistoryService/WatchSessionSummaries",
     ]
-    assert history["reader_service_callers"] == [ACTIONS_URI, APP_URI, NOTIFICATIONS_URI]
+    assert history["reader_service_callers"] == [ACTIONS_URI, APP_URI]
 
 
 def test_session_delegation_is_a_dispatcher_caller_without_wake_authority(scratch_app: App) -> None:
@@ -246,7 +237,8 @@ def test_dispatcher_senders_have_credentials_and_egress(staging_manifests: list[
         for sender in senders
         for uri in find_resource(staging_manifests, "Certificate", f"{sender}-workload")["spec"]["uris"]
     }
-    assert wakers <= callers
+    # The Dispatcher's own SVID attributes its in-process mailbox notices; it is no RPC caller.
+    assert wakers - {GATEWAY_SESSIONS_URI} <= callers
     database = find_resource(staging_manifests, "Database", "session-dispatcher")["spec"]
     assert database["name"] == "session_dispatcher"
     assert database["owner"] == "session_dispatcher"

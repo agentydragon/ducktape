@@ -9,9 +9,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/sethvargo/go-retry"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -22,11 +25,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
-
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
 
 const (
@@ -67,6 +69,10 @@ type Reconciler struct {
 	States   *RuntimeStates
 	// Requests each incarnation's WorkloadCredential, which the Policy Controller issues.
 	Credentials requester.Requester
+	// Identities supplies whole Identity observations through PolicyService; required.
+	Identities *identitycache.Cache
+	// Claims holds the claim of each Sandbox on the Identity it names; required, and Disabled makes no claim.
+	Claims *sandboxclaims.Owner
 	// The current time, for observation freshness and idle timers.
 	Now func() time.Time
 	// FirecrackerStatus reads the launcher supervisor through the Kubernetes Pod proxy.
@@ -138,8 +144,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		r.idle.forget(req.NamespacedName)
 		if apierrors.IsNotFound(err) {
 			r.States.Forget(req.NamespacedName)
+			// The finalizer is off and the Sandbox is gone: only now does its claim go, because a deleted Sandbox
+			// that must run once more to seal needs its Identity until then.
+			return ctrl.Result{}, r.Claims.Drop(ctx, req.NamespacedName)
 		}
-		return ctrl.Result{}, client.IgnoreNotFound(err)
+		return ctrl.Result{}, err
 	}
 	w, err := r.workload(ctx, &sandbox)
 	if err != nil {
@@ -1028,9 +1037,59 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}); err != nil {
 		return err
 	}
-	// An Identity appearing or going retries the Sandboxes that name it.
-	setup = setup.Watches(&policyapi.Identity{}, r.sandboxesNaming(identityIndex))
+	// An Identity appearing or going retries the Sandboxes that name it, through the PolicyService view.
+	changes := make(chan event.GenericEvent)
+	if err := mgr.Add(identityChangeSource{view: r.Identities, objects: r.Client, changes: changes}); err != nil {
+		return err
+	}
+	if err := mgr.Add(claimSync{reconciler: r}); err != nil {
+		return err
+	}
+	setup = setup.WatchesRawSource(source.Channel(changes, r.sandboxesNaming(identityIndex)))
 	return setup.Complete(r)
+}
+
+// identityChangeSource translates one PolicyService cache change into events for every Sandbox
+// naming an Identity. The manager owns the source lifetime and cancels it on shutdown.
+type identityChangeSource struct {
+	view    *identitycache.Cache
+	objects client.Reader
+	changes chan<- event.GenericEvent
+}
+
+// Start enqueues every Sandbox once, then after each version of the view. Starting from version 0 means a
+// change landing before the first wait is not lost; WaitAfter coalesces bursts, and the view moving for a
+// change no Sandbox cares about only costs a requeue. A stale transition and the resync after it are both
+// versions, so a start held as IdentityUnknown is retried on recovery.
+func (s identityChangeSource) Start(ctx context.Context) error {
+	for version := uint64(0); ; {
+		snapshot, err := s.view.WaitAfter(ctx, version)
+		if err != nil {
+			return nil // WaitAfter fails only when ctx ends: the manager is stopping.
+		}
+		version = snapshot.Version
+		var sandboxes sandboxapi.SandboxList
+		if err := retry.Do(ctx, identityChangeRetry(), func(ctx context.Context) error {
+			err := s.objects.List(ctx, &sandboxes)
+			if err != nil {
+				ctrl.LoggerFrom(ctx).Error(err, "listing Sandboxes after an Identity change failed; retrying")
+			}
+			return retry.RetryableError(err)
+		}); err != nil {
+			return nil // Every failure is retried, so only ctx ending stops it: the manager is stopping.
+		}
+		for i := range sandboxes.Items {
+			select {
+			case s.changes <- event.GenericEvent{Object: &sandboxes.Items[i]}:
+			case <-ctx.Done():
+				return nil
+			}
+		}
+	}
+}
+
+func identityChangeRetry() retry.Backoff {
+	return retry.WithCappedDuration(30*time.Second, retry.NewExponential(time.Second))
 }
 
 // sandboxesNaming enqueues the Sandboxes whose index field names the object.
