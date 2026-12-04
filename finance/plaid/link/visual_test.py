@@ -19,9 +19,12 @@ _ASSETS = Runfiles.CreateOrRaise().root() / "ducktape/finance/plaid/link/ui/dist
 _ORIGIN = "https://plaid-link.example.test"
 _PLAID_SCRIPT = "https://cdn.plaid.com/link/v2/stable/link-initialize.js"
 _LAST_SYNC = "2025-02-01T11:37:15Z"
+_LAST_FAILURE = "2025-02-02T10:04:32Z"
 _PRODUCTS = ["transactions", "investments", "liabilities"]
 # Keep the length and mixed-case shape of real identifiers while using synthetic values.
 _ITEM_ID = "v7Q62TnHdN40xaPW5YcVjR8M24UqVf61nDz9s"
+_CARD_ID = "sp1hr17dLXj46qn6svwyB4HDKfCBDJaWPaM2g"
+_TOKEN_SECRET = f"plaid-{_ITEM_ID.lower()}-access-token"
 _LINK = {
     "item_id": _ITEM_ID,
     "institution_id": "ins_example",
@@ -38,7 +41,8 @@ _LINK = {
     "latest_transaction_date": "2025-02-01",
     "synced_transaction_count": 2936,
     "last_synced_at": _LAST_SYNC,
-    "access_token_secret": f"plaid-{_ITEM_ID.lower()}-access-token",
+    "sync_running": False,
+    "access_token_secret": _TOKEN_SECRET,
 }
 _CHECKING = {
     "account_id": "nc1AWbCgM4jjkPkLUyE6ChQx93bpeWfHVg847S",
@@ -54,12 +58,13 @@ _CHECKING = {
     "balance_available": "2655.00",
     "balance_iso_currency_code": "USD",
     "transaction_count": 1405,
+    "investment_transaction_count": 0,
     "earliest_transaction_date": "2023-10-01",
     "latest_transaction_date": "2025-01-24",
 }
 _CARD = {
     **_CHECKING,
-    "account_id": "sp1hr17dLXj46qn6svwyB4HDKfCBDJaWPaM2g",
+    "account_id": _CARD_ID,
     "name": "Rewards Visa",
     "official_name": "Example Community Bank Rewards Visa",
     "mask": "5678",
@@ -82,8 +87,8 @@ _RESPONSES = {
             **_LINK,
             "accounts_observed_at": _LAST_SYNC,
             "last_successful_sync_at": _LAST_SYNC,
-            "latest_sync_finished_at": _LAST_SYNC,
-            "latest_sync_status": "succeeded",
+            "latest_sync_finished_at": _LAST_FAILURE,
+            "latest_sync_status": "failed",
             "accounts": [_CHECKING, _CARD],
         }
     ],
@@ -123,20 +128,24 @@ async def test_plaid_link_page_fits_viewport(
         await context.route("**/*", _serve_page)
         page = view.page
         await page.goto(f"{_ORIGIN}/link")
-        await expect(page.get_by_role("button", name="Manage shared accounts")).to_be_visible()
-        await expect(page.get_by_text("Rewards Visa", exact=False).first).to_be_visible()
+        item = page.get_by_role("article", name="Personal banking")
+        await expect(item).to_have_count(1)
+        await expect(item.get_by_role("button", name="Update link")).to_be_visible()
+        await expect(item.get_by_role("region", name="Rewards Visa")).to_be_visible()
+        await expect(
+            item.get_by_role("region", name="Advantage Checking").get_by_text("Detached", exact=True)
+        ).to_be_visible()
+        await expect(item.get_by_text("Last failure", exact=True)).to_be_visible()
+        await expect(item.get_by_text("Last success", exact=True)).to_be_visible()
+        await expect(page.get_by_text(_ITEM_ID, exact=True)).to_have_count(0)
         await view.capture("whole-page", full_page=True)
-        overflow = await page.locator("html, main, article").evaluate_all(
+        overflow = await page.locator("html, main, article, article section").evaluate_all(
             "(elements) => elements.map(el => el.scrollWidth - el.clientWidth)"
         )
         assert all(pixels <= 1 for pixels in overflow), f"Horizontal overflow: {overflow}"
-        action_rows = await page.locator('[aria-label="Link actions"] button').evaluate_all(
-            "(buttons) => new Set(buttons.map(button => button.getBoundingClientRect().top)).size"
-        )
-        assert action_rows > 1
 
 
-async def test_manage_shared_accounts_completes_on_the_existing_link(playwright: Playwright) -> None:
+async def test_update_link_completes_with_account_selection(playwright: Playwright) -> None:
     async def serve_flow(route: Route) -> None:
         if route.request.url == _PLAID_SCRIPT:
             await route.fulfill(
@@ -162,14 +171,40 @@ async def test_manage_shared_accounts_completes_on_the_existing_link(playwright:
         await context.route("**/*", serve_flow)
         page = await context.new_page()
         await page.goto(f"{_ORIGIN}/link")
+        await expect(page.get_by_role("button", name="Repair link")).to_have_count(0)
+        await expect(page.get_by_role("button", name="Manage shared accounts")).to_have_count(0)
         async with page.expect_request(f"{_ORIGIN}/api/links/{_ITEM_ID}/update-link-token") as create:
-            await page.get_by_role("button", name="Manage shared accounts").click()
+            await page.get_by_role("button", name="Update link").click()
         assert (await create.value).post_data_json == {"reason": "select_accounts"}
+        await expect(page.get_by_role("status")).to_have_text(
+            "In Plaid, select every account you want to share. Unselected accounts will stop syncing."
+        )
         await page.wait_for_function("typeof window.finishPlaidForTest === 'function'")
         async with page.expect_request(f"{_ORIGIN}/api/links/{_ITEM_ID}/complete-update") as complete:
             await page.evaluate("window.finishPlaidForTest()")
         assert (await complete.value).post_data_json == {"products": ["transactions"], "sync": True}
         await expect(page.get_by_role("status")).to_have_text("Updated Example Community Bank.")
+
+
+async def test_short_identifiers_copy_the_full_values(playwright: Playwright) -> None:
+    async with deterministic_browser_context(
+        playwright, viewport={"width": 390, "height": 900}, frozen_now_ms=FROZEN_NOW_MS
+    ) as context:
+        await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=_ORIGIN)
+        await context.route("**/*", _serve_page)
+        page = await context.new_page()
+        await page.goto(f"{_ORIGIN}/link")
+        item = page.get_by_role("article", name="Personal banking")
+        card = item.get_by_role("region", name="Rewards Visa")
+        for scope, label, value in (
+            (item, "Item ID", _ITEM_ID),
+            (item, "Secret name", _TOKEN_SECRET),
+            (card, "Account ID", _CARD_ID),
+        ):
+            await expect(scope.get_by_text(f"{value[:10]}…", exact=True)).to_be_visible()
+            await scope.get_by_role("button", name=f"Copy {label}").click()
+            await expect(scope.get_by_role("button", name=f"{label} copied")).to_be_visible()
+            assert await page.evaluate("navigator.clipboard.readText()") == value
 
 
 if __name__ == "__main__":

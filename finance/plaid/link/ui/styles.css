@@ -14,3 +14,12 @@
   text-align: center;
   white-space: normal;
 }
+
+.details {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: var(--mantine-spacing-xs);
+  row-gap: 4px;
+  margin: 0;
+}

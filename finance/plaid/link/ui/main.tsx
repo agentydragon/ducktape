@@ -29,8 +29,8 @@ import {
 } from "./api";
 import type { PendingLink } from "./api";
 import { ConnectInstitution } from "./connect";
-import { AccountInventory, ActiveLinks, linkName } from "./inventory";
-import type { InventoryAccount } from "./inventory";
+import { CopyableId, LinkItems, linkName } from "./inventory";
+import type { InventoryAccount, UpdateReason } from "./inventory";
 import type { components, paths } from "./schema";
 
 type Schema = components["schemas"];
@@ -38,7 +38,6 @@ type Link = Schema["LinkSummary"];
 type Item = Schema["ItemInventory"];
 type DeletePreview =
   paths["/api/links/{item_id}/accounts/{account_id}/deletion-preview"]["get"]["responses"][200]["content"]["application/json"];
-type UpdateReason = NonNullable<Schema["LinkUpdateTokenRequest"]["reason"]>;
 type Confirmation = { type: "remove"; link: Link } | { type: "delete"; preview: DeletePreview };
 
 const theme = createTheme({
@@ -68,9 +67,10 @@ function DeletionDetails({ preview }: { preview: DeletePreview }) {
         {account.name}
         {account.mask ? ` ···${account.mask}` : ""}
       </Text>
-      <Text size="xs" c="dimmed" className="identifier">
-        Account: {account.account_id} · Item: {preview.item_id}
-      </Text>
+      <Group gap="sm">
+        <CopyableId label="Account ID" value={account.account_id} />
+        <CopyableId label="Item ID" value={preview.item_id} />
+      </Group>
       <Text size="sm">History: {history}</Text>
       <Stack component="ul" gap={2} my={0} pl="lg">
         {counts.map(([count, label]) => (
@@ -92,7 +92,7 @@ function App() {
   const [inventory, setInventory] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
+  const [status, setStatus] = useState<{ text: string; error?: boolean; runId?: string } | null>(null);
 
   const refresh = useCallback(async () => {
     const [active, accounts] = await Promise.all([get<Link[]>("/api/links"), get<Item[]>("/api/account-inventory")]);
@@ -195,9 +195,8 @@ function App() {
 
   function update(link: Link, reason: UpdateReason) {
     const messages = {
-      repair: "Opening Plaid repair flow…",
       add_scope: "Opening Plaid consent for the new products…",
-      select_accounts: "Select every account you want to share, including any you already share.",
+      select_accounts: "In Plaid, select every account you want to share. Unselected accounts will stop syncing.",
     };
     const request: Schema["LinkUpdateTokenRequest"] = {
       reason,
@@ -227,8 +226,8 @@ function App() {
   function sync(link: Link) {
     void runAction("Syncing link…", async () => {
       try {
-        const result = await post<Schema["SyncResponse"]>(`${linkPath(link.item_id)}/sync`);
-        setStatus({ text: `Sync completed: ${result.run_id}` });
+        const { run_id } = await post<Schema["SyncResponse"]>(`${linkPath(link.item_id)}/sync`);
+        setStatus({ text: "Sync completed.", runId: run_id });
       } finally {
         await refresh();
       }
@@ -279,19 +278,21 @@ function App() {
         {status && (
           <Alert color={status.error ? "red" : "blue"} role={status.error ? "alert" : "status"} className="identifier">
             {status.text}
+            {status.runId && <CopyableId label="Sync run ID" value={status.runId} />}
           </Alert>
         )}
         {config ? (
           <>
             <ConnectInstitution config={config} disabled={busy} onConnect={connect} />
-            <ActiveLinks
+            <LinkItems
               links={links}
+              items={inventory}
               disabled={busy}
               onUpdate={update}
               onSync={sync}
               onRemove={(link) => setConfirmation({ type: "remove", link })}
+              onDelete={previewDelete}
             />
-            <AccountInventory items={inventory} disabled={busy} onDelete={previewDelete} />
           </>
         ) : (
           !status?.error && (
@@ -305,7 +306,7 @@ function App() {
       <Modal
         opened={confirmation !== null}
         onClose={() => setConfirmation(null)}
-        title={confirmation?.type === "remove" ? "Remove Plaid link?" : "Delete local account data?"}
+        title={confirmation?.type === "remove" ? "Unlink Plaid Item?" : "Delete local account data?"}
         centered
       >
         <Stack>
@@ -321,7 +322,7 @@ function App() {
               Cancel
             </Button>
             <Button color="red" onClick={confirmAction}>
-              {confirmation?.type === "remove" ? "Remove link" : "Delete local data"}
+              {confirmation?.type === "remove" ? "Unlink" : "Delete local data"}
             </Button>
           </Group>
         </Stack>
