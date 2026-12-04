@@ -445,11 +445,6 @@ class SpendService:
                     .mappings()
                     .all()
                 )
-                current = {
-                    row["account_id"]: _as_utc(row["last_synced_at"])
-                    for row in accounts
-                    if row["detached_at"] is None and row["link_status"] == "active"
-                }
                 healthy_syncs: list[datetime] = []
                 by_id = {row["account_id"]: row for row in accounts}
                 configured_labels = self._configuration.account_labels | {
@@ -471,7 +466,7 @@ class SpendService:
                         reason = TransactionCoverageReason.INACTIVE
                     elif row["type"] not in ("credit", "depository"):
                         reason = TransactionCoverageReason.UNSUPPORTED
-                    elif (synced_at := current[account_id]) is None or now - synced_at > max_sync_age:
+                    elif (synced_at := _as_utc(row["last_synced_at"])) is None or now - synced_at > max_sync_age:
                         reason = TransactionCoverageReason.STALE
                     else:
                         healthy_syncs.append(synced_at)

@@ -11,6 +11,7 @@ from finance.plaid.spend.allowance import (
     Disposition,
     Period,
     PeriodId,
+    Status,
     Transaction,
     TransactionDecision,
     TransactionPeriodId,
@@ -51,7 +52,7 @@ def project_transactions(
     allowance = spending.allowance if spending.status == "complete" else None
     cycle_report = (
         next((report for report in allowance.spend_periods if report.period.id == PeriodId.CREDIT_CYCLE), None)
-        if allowance is not None and allowance.status == "active"
+        if allowance is not None and allowance.status == Status.ACTIVE
         else None
     )
     actual_period_id = PeriodId.ROLLING_30D if period == PeriodId.CREDIT_CYCLE and cycle_report is None else period
