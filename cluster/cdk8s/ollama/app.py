@@ -278,7 +278,11 @@ def _setup_job(scope: Construct, scripts: ConfigMap) -> None:
         scope,
         "setup-gpt-oss",
         # Explicit version bumps own reruns.
-        metadata=k8s.ObjectMeta(name="setup-gpt-oss-v10", namespace=NAMESPACE),
+        metadata=k8s.ObjectMeta(
+            name="setup-gpt-oss-v10",
+            namespace=NAMESPACE,
+            annotations={"kustomize.toolkit.fluxcd.io/ssa": "IfNotPresent"},
+        ),
         spec=k8s.JobSpec(
             template=k8s.PodTemplateSpec(
                 spec=k8s.PodSpec(
