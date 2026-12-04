@@ -786,6 +786,7 @@ py_test(
         "//agentplane/system_tests/deployment:stack",
         "//agentplane/system_tests/driver:cleanup_diagnostics",
         "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:identity",
         "//agentplane/system_tests/driver:native_platform",
         "//agentplane/system_tests/driver:native_sandbox",
         "//agentplane/system_tests/driver:sandbox",

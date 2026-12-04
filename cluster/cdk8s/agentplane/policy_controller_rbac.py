@@ -30,6 +30,7 @@ class PolicyControllerRbac(Construct):
         assignable_grants: Sequence[KubernetesGrant],
         accounts_namespace: str,
         workload_namespaces: Set[str],
+        sandbox_workload_writer: bool = False,
     ) -> None:
         super().__init__(scope, id)
         namespace = env.namespace
@@ -91,6 +92,15 @@ class PolicyControllerRbac(Construct):
         # The workload-identity issuer: it alone writes WorkloadCredential status and workload
         # Certificates, and deletes the Secrets cert-manager issued for superseded generations.
         for workload_namespace in sorted(workload_namespaces):
+            writer_rules = []
+            if sandbox_workload_writer and workload_namespace == namespace:
+                writer_rules = [
+                    RolePolicyRule(
+                        resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["create", "update", "delete"]
+                    ),
+                    # OwnerReferencesPermissionEnforcement checks this permission for blockOwnerDeletion.
+                    RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes/finalizers")], verbs=["update"]),
+                ]
             issuer_role = Role(
                 self,
                 f"workload-credentials-role-{workload_namespace}",
@@ -111,6 +121,7 @@ class PolicyControllerRbac(Construct):
                         verbs=["create", "get", "list", "watch", "delete"],
                     ),
                     RolePolicyRule(resources=[as_api_resource(ApiResource.SECRETS)], verbs=["get", "list", "delete"]),
+                    *writer_rules,
                 ],
             )
             RoleBinding(

@@ -919,6 +919,8 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         )
     # The issuer serves Sandboxes' own namespace and every namespace holding standing records.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
+    # The Sandbox Controller still writes natively. Prepare its PolicyService path in its own namespace.
+    sandbox_workload_writer = True
     controller = policy_controller.PolicyController(
         chart,
         "policy-controller",
@@ -928,6 +930,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
+        sandbox_workload_writer=sandbox_workload_writer,
         # Match each receiver's existing WorkloadCredential read access before enabling its client.
         workload_reader_namespaces={
             ACTIONS_URI: env.actions.caller_service_account_namespaces,
@@ -950,6 +953,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         assignable_grants=ASSIGNABLE_GRANTS,
         accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
+        sandbox_workload_writer=sandbox_workload_writer,
     )
     reader = ServiceAccount(
         chart,

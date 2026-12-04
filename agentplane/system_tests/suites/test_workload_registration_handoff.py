@@ -21,7 +21,8 @@ from agentplane.system_tests.deployment.pytest_plugin import load_stack_inputs
 from agentplane.system_tests.deployment.stack import StackInputs
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.native_platform import native_platform_clients
+from agentplane.system_tests.driver.identity import sandbox_identity
+from agentplane.system_tests.driver.native_platform import NativePlatformClients, native_platform_clients
 from agentplane.system_tests.driver.native_sandbox import native_sandbox_scope
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
@@ -84,14 +85,20 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
     )
     issuer_role["rules"].extend(
         [
-            {
-                "apiGroups": [GROUP],
-                "resources": ["workloadcredentials"],
-                "verbs": ["create", "update", "patch", "delete"],
-            },
+            {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["create", "update", "delete"]},
             {"apiGroups": [GROUP], "resources": ["sandboxes/finalizers"], "verbs": ["update"]},
         ]
     )
+    # A successful lifecycle must use the authenticated RPC, with no native write fallback.
+    (sandbox_role,) = (
+        item
+        for item in inputs.fixture.objects
+        if item["kind"] == "Role"
+        and item["metadata"].get("namespace") == inputs.fixture.namespace
+        and item["metadata"]["name"] == "environments"
+    )
+    (registration_rule,) = (rule for rule in sandbox_role["rules"] if rule["resources"] == ["workloadcredentials"])
+    registration_rule["verbs"] = ["get", "list", "watch"]
     for name, filename, patch in settings_patches:
         (config,) = (
             item
@@ -476,6 +483,43 @@ async def _assert_new_issuance(cluster: Cluster, sandbox_name: str, pod_name: st
     await _fresh_egress_connect(
         cluster, pod_name, (await _secret_certificate(cluster, certificate["spec"]["secretName"]))[1]
     )
+
+
+async def _assert_native_registration_lifecycle(
+    cluster: Cluster, platform: NativePlatformClients, create: Sandboxes
+) -> None:
+    name = "systest-native-registration-lifecycle"
+    view = await create(name)
+    identity = await sandbox_identity(cluster, view)
+    registration = json.loads(await cluster.kubectl("get", "workloadcredential", name, "-o", "json"))
+    sandbox = json.loads(await cluster.kubectl("get", "sandbox", name, "-o", "json"))
+    assert registration["metadata"]["ownerReferences"] == [
+        {
+            "apiVersion": sandbox["apiVersion"],
+            "kind": "Sandbox",
+            "name": name,
+            "uid": view.target.uid,
+            "controller": True,
+            "blockOwnerDeletion": True,
+        }
+    ]
+    assert registration["spec"]["subject"]["identity"] == {"name": identity.name, "uid": identity.uid}
+    binding = {"podUID": view.kubernetes_diagnostics.pod.uid}
+    assert registration["spec"]["binding"] == registration["status"]["acceptedBinding"] == binding
+    assert _ready(registration["status"])
+    assert await platform.environment.get_environment_identity_record(view.target) == identity
+
+    # Revocation must remove the registration while the exact owner still exists, not via owner GC.
+    await platform.environment.suspend_environment(view.target)
+    async for attempt in AsyncRetrying(
+        stop=stop_after_delay(90), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError), reraise=True
+    ):
+        with attempt:
+            assert await cluster.kubectl("get", "workloadcredential", name, "--ignore-not-found") == ""
+    owner = json.loads(await cluster.kubectl("get", "sandbox", name, "-o", "json"))
+    assert owner["metadata"]["uid"] == view.target.uid
+    assert "deletionTimestamp" not in owner["metadata"]
+    assert await platform.environment.get_environment_identity_record(view.target) is None
 
 
 @asynccontextmanager
@@ -868,6 +912,7 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         secret_name = registration["status"]["secretName"]
         original_credential = await _secret_certificate(cluster, secret_name)
         assert registration["status"]["acceptedBinding"] == registration["spec"]["binding"]
+        await _assert_native_registration_lifecycle(cluster, platform, create)
         assert _ready(registration["status"])
         await _drain_native_issuer(cluster, legacy_leader)
         assert await _secret_certificate(cluster, secret_name) == original_credential

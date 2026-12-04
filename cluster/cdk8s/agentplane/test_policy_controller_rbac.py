@@ -138,6 +138,25 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert notifications_settings["namespace"] == STAGING_NAMESPACE
 
 
+def test_staging_prepares_only_the_sandbox_registration_writer(
+    settings: Settings, staging_manifests: list[dict[str, Any]], controller_permissions: set[Permission]
+) -> None:
+    assert settings.workload_writer_namespaces is not None
+    assert settings.workload_writer_namespaces.model_dump() == {"sandbox_controller": [STAGING_NAMESPACE]}
+    config = config_map_yaml(staging_manifests, "environments-settings", "config.yaml")
+    assert config["policy_service"]["tls"]["client_uri"] == SANDBOX_CONTROLLER_URI
+    assert not config.get("policy_service_workload_writer", False)
+    for verb in ("create", "update", "delete"):
+        assert _allowed(controller_permissions, GROUP, "workloadcredentials", verb) == {STAGING_NAMESPACE}
+    assert not _allowed(controller_permissions, GROUP, "workloadcredentials", "patch", "deletecollection")
+    assert _allowed(controller_permissions, GROUP, "sandboxes", "get") == {STAGING_NAMESPACE}
+    assert _allowed(controller_permissions, GROUP, "sandboxes/finalizers", "update") == {STAGING_NAMESPACE}
+    assert not _allowed(controller_permissions, GROUP, "sandboxes", "update", "patch", "delete")
+    direct_permissions = Rbac(staging_manifests).identity("ServiceAccount", "environments", STAGING_NAMESPACE)
+    for verb in ("create", "update", "delete"):
+        assert _allowed(direct_permissions, GROUP, "workloadcredentials", verb) == {STAGING_NAMESPACE}
+
+
 def test_actions_uses_the_scoped_policy_service_reader(
     settings: Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:

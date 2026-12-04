@@ -94,6 +94,24 @@ moves with the authority.
   Hand off Action Pod ownership before CRD retirement and prove a late revoke cannot remove a
   replacement box.
 
+## Stage the Sandbox registration writer
+
+Prepare the Policy Controller's `workload_writer_namespaces.sandbox_controller` grant for
+`agentplane-staging` and its native registration RBAC before switching any client. Wait for the
+Policy Controller rollout and confirm every serving replica loaded the grant. The
+`environments` deployment already authenticates to PolicyService with the Sandbox Controller
+SVID; verify the running image supports `policy_service_workload_writer` before enabling it.
+
+In a separate rollout, enable that setting in `environments-settings` while Kubernetes still owns
+registrations. Keep the direct registration RBAC through the rollback window. Check that an
+existing Sandbox keeps its credential and next Session turn, and that a fresh Sandbox can bind
+and revoke a credential. Verify that `EnvironmentService.GetEnvironmentIdentityRecord` inspects the
+exact Sandbox owner and returns the registered Identity through PolicyService; after revocation it
+should return no Identity for that same Sandbox. If the rollout fails, restore the direct writer
+setting and reconcile `environments` while Kubernetes remains authoritative. Retire direct access
+only after verifying the writer has switched; evaluate native reads separately. Actions and
+standing registrations have separate writer grants.
+
 ## Rollback
 
 Before authority moves, restore Kubernetes writers only after confirming that Kubernetes remains
