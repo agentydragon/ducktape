@@ -311,6 +311,10 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 	return changed, err
 }
 
+// hostLossProviderFailureReason explains an attempt that ended with its sampler host rather than
+// with a provider answer; a budget-exhaustion failure reports it as the last attempt's cause.
+const hostLossProviderFailureReason = "the sampler host running this provider attempt was lost; the provider's completion is unknown"
+
 // abandonIntent settles one unresolved intent as an unknown remote outcome that is never replayed
 // and records the abandonment; a sampling reconciliation, when given, is appended linked to it.
 func (s *Store) abandonIntent(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session,
@@ -322,6 +326,9 @@ func (s *Store) abandonIntent(ctx context.Context, tx *sql.Tx, conversation *Con
 		abandoned["output_committed"] = false
 		if suppression != "" {
 			abandoned["provider_retry_suppressed"] = string(suppression)
+		}
+		if suppression == ProviderRetrySuppressionHostLoss {
+			abandoned["failure_reason"] = hostLossProviderFailureReason
 		}
 	}
 	wire, err := marshal(abandoned)

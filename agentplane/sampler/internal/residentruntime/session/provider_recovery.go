@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"strings"
@@ -40,6 +41,14 @@ func providerFailureReason(reason string) string {
 		return "provider request failed"
 	}
 	return reason
+}
+
+func budgetExhaustedReason(frontier *sessionstore.ProviderAttempt) string {
+	reason := fmt.Sprintf("provider attempt budget exhausted after %d attempts", frontier.Number)
+	if frontier.FailureReason == "" {
+		return reason
+	}
+	return reason + "; last attempt: " + frontier.FailureReason
 }
 
 func (r *Driver) providerFailure(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session, intentID string, cause error) error {
@@ -94,9 +103,6 @@ func (r *Driver) abandonDrainedProviderAttempt(owner sessionstore.Owner, session
 }
 
 func (r *Driver) failProviderFrontier(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session, frontier *sessionstore.ProviderAttempt, reason string) error {
-	if reason == "" {
-		reason = "provider attempt budget exhausted"
-	}
 	reason = providerFailureReason(reason)
 	if err := r.store.FailProviderCommand(ctx, owner, session.ID, frontier.CommandID, frontier.IntentID, reason); err != nil {
 		return &deferredProviderError{cause: err}
@@ -131,8 +137,11 @@ func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner,
 	if frontier.FailureClass == sessionstore.ProviderAttemptDraining && frontier.RetrySuppressed != sessionstore.ProviderRetrySuppressionHostLoss {
 		return nil, &deferredProviderError{cause: errors.New("draining provider command awaits a successor")}
 	}
-	if frontier.Number >= frontier.Budget || frontier.FailureClass == sessionstore.ProviderAttemptPermanent {
+	if frontier.FailureClass == sessionstore.ProviderAttemptPermanent {
 		return nil, r.failProviderFrontier(ctx, owner, session, frontier, frontier.FailureReason)
+	}
+	if frontier.Number >= frontier.Budget {
+		return nil, r.failProviderFrontier(ctx, owner, session, frontier, budgetExhaustedReason(frontier))
 	}
 	if frontier.RetrySuppressed != sessionstore.ProviderRetrySuppressionHostLoss && !frontier.Retryable {
 		return nil, r.failProviderFrontier(ctx, owner, session, frontier, frontier.FailureReason)

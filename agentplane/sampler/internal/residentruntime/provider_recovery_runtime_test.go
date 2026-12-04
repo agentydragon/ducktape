@@ -301,8 +301,13 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 				}
 			}
 			failed := waitProviderCommandOutcome(t, store, session.ID, failedCommandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED)
-			if failed.GetFailureReason() == "" {
-				t.Fatal("terminal provider failure did not retain a command failure reason")
+			var lastAttemptReason string
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT result->>'failure_reason' FROM sampler_intent
+				WHERE provider_command_id=$1 AND provider_attempt_no=$2`, failedCommandID, tc.attempts).Scan(&lastAttemptReason); err != nil {
+				t.Fatal(err)
+			}
+			if lastAttemptReason == "" || !strings.Contains(failed.GetFailureReason(), lastAttemptReason) {
+				t.Fatalf("command failure reason %q does not report the last attempt's reason %q", failed.GetFailureReason(), lastAttemptReason)
 			}
 			sessionState, err := store.GetSession(t.Context(), session.ID, "")
 			if err != nil || sessionState.Blocked {

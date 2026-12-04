@@ -1043,6 +1043,10 @@ func TestProviderAttemptAbandonedByHostLossKeepsRecoveryFrontier(t *testing.T) {
 	if err != nil || frontier == nil || frontier.IntentID != intentID || frontier.FailureClass != "" || frontier.RetrySuppressed != ProviderRetrySuppressionHostLoss || frontier.Retryable || frontier.Ready {
 		t.Fatalf("unresolved host-loss frontier=%+v err=%v", frontier, err)
 	}
+	// Budget exhaustion reports the last attempt's reason; a host-loss attempt must carry one.
+	if frontier.FailureReason == "" {
+		t.Fatal("host-loss attempt recorded no failure reason")
+	}
 	var result []byte
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent WHERE id=$1`, intentID).Scan(&result); err != nil {
 		t.Fatal(err)
