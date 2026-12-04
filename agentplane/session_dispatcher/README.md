@@ -11,6 +11,10 @@ The listener verifies workload certificates locally and resolves registrations t
 using the Sessions service SVID, scoped to the Sandbox namespace. The Dispatcher uses its Kubernetes
 client for Sandbox inventory, wake and execution-account checks.
 
+To roll back to a Dispatcher release that still selects its workload reader, restore
+`resolve_workloads_via_policy_service: true` in the deployed settings before rolling that image.
+The current Go decoder accepts the old key during the settings rollout.
+
 Native delivery calls HarnessHost through the [Environments](../environments/README.md) Service
 at `environments:8082`, presenting `spiffe://agentplane/sessions` and verifying the Sandbox
 Controller SVID. Central delivery calls the sampler. Both paths use the same HarnessHost client

@@ -215,13 +215,14 @@ settings default to empty.
 Receivers that still support the migration selector choose their reader at startup. Without
 `resolve_workloads_via_policy_service`, those receivers use the direct Kubernetes reader. With the
 setting enabled, a failed lookup denies the request even when the receiver still has Kubernetes read
-permissions. Actions and Notifications always resolve workload credentials through PolicyService.
-Actions retains the old selector in its decoder while staging settings still emit it; the selector no
-longer changes the reader. Remove it from generated Actions settings after the new image is deployed,
-then remove the decoder field and conditional direct-reader RBAC after that manifest is live.
-Notifications follows the same staged settings cleanup. Embedded inference uses the egress process's
-PolicyService client when both listeners run together. Standalone inference uses the inference
-service client. Authorize the actual calling service in `workload_reader_namespaces`.
+permissions. Actions, Notifications and Session Dispatcher always resolve workload credentials
+through PolicyService. Staging still emits the old selector in the Actions settings. Remove it
+from generated Actions settings after the new image is deployed, then remove the decoder field
+and conditional direct-reader RBAC after that manifest is live. Notifications and Session
+Dispatcher deployment settings omit the selector. Their Go decoders still accept it for older
+settings files. Embedded inference uses the egress process's PolicyService client
+when both listeners run together. Standalone inference uses the inference service client.
+Authorize the actual calling service in `workload_reader_namespaces`.
 The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
 
 | Receiver                 | PolicyService client                                                       |

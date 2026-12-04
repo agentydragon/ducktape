@@ -283,7 +283,6 @@ data:
     identity_claims: enabled
     identity_claim_sync_interval_seconds: 60
     identity_claim_timeout_seconds: 5
-    resolve_workloads_via_policy_service: true
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
