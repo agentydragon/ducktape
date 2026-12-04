@@ -1051,10 +1051,12 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         env,
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
+        # The standalone ingress uses this reader even while testing a legacy false selector.
         workload_reader_namespaces={
             ACTIONS_URI: {NAMESPACE},
             EGRESS_PROXY_URI: {NAMESPACE},
             GATEWAY_SESSIONS_URI: {NAMESPACE},
+            LLM_INGRESS_URI: {NAMESPACE},
             NOTIFICATIONS_URI: {NAMESPACE},
             SANDBOX_CONTROLLER_URI: {NAMESPACE},
         },
