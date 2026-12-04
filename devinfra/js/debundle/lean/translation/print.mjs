@@ -1,6 +1,6 @@
 import { EXPRESSIONS_PRECEDENCE, GENERATOR, NEEDS_PARENTHESES, generate } from "astring";
 import { acorn, eslintScope } from "./parser.mjs";
-import { parseModule, resolveIdentifiers } from "./scope_metadata.mjs";
+import { needsPrintRange, parseModule, resolveIdentifiers } from "./scope_metadata.mjs";
 
 function writeNode(node, state) {
   state.generator[node.type](node, state);
@@ -29,29 +29,44 @@ const expressionsPrecedence = {
 };
 
 // Each import() specifier a move rewrote keeps its original source range and its new spelling.
-function rewrittenSpecifiers(node, source, out = []) {
+// `scanned` holds the specifiers of each callable already scanned against the same source, so a
+// callable nested in another is walked once rather than once per enclosing callable.
+function rewrittenSpecifiers(node, source, scanned, out = []) {
   if (Array.isArray(node)) {
-    for (const child of node) rewrittenSpecifiers(child, source, out);
+    for (const child of node) rewrittenSpecifiers(child, source, scanned, out);
   } else if (node && typeof node === "object") {
-    if (
-      node.type === "Literal" &&
-      Number.isInteger(node.start) &&
-      typeof node.raw === "string" &&
-      source.slice(node.start, node.end) !== node.raw
-    )
-      out.push(node);
-    for (const [key, child] of Object.entries(node)) if (key !== "type") rewrittenSpecifiers(child, source, out);
+    if (!needsPrintRange(node)) {
+      if (
+        node.type === "Literal" &&
+        Number.isInteger(node.start) &&
+        typeof node.raw === "string" &&
+        source.slice(node.start, node.end) !== node.raw
+      )
+        out.push(node);
+      for (const [key, child] of Object.entries(node))
+        if (key !== "type") rewrittenSpecifiers(child, source, scanned, out);
+      return out;
+    }
+    let own = scanned.get(node);
+    if (own === undefined) {
+      own = [];
+      for (const [key, child] of Object.entries(node))
+        if (key !== "type") rewrittenSpecifiers(child, source, scanned, own);
+      scanned.set(node, own);
+    }
+    out.push(...own);
   }
   return out;
 }
 
 /** The source text of a callable with a source range, with its rewritten import() specifiers
- * and its renamed identifiers (`renamedIdentifiers`). */
-export function callableText(node, source, identifiers = []) {
+ * and its renamed identifiers (`renamedIdentifiers`). Callers that print several callables of one
+ * tree against the same `source` share one `scanned` map. */
+export function callableText(node, source, identifiers, scanned) {
   const inside = identifiers.filter(({ start, end }) => start >= node.start && end <= node.end);
   let text = "";
   let at = node.start;
-  for (const edit of [...rewrittenSpecifiers(node, source), ...inside].toSorted((a, b) => a.start - b.start)) {
+  for (const edit of [...rewrittenSpecifiers(node, source, scanned), ...inside].toSorted((a, b) => a.start - b.start)) {
     if (edit.start < at || edit.end > node.end) throw new Error("expected a rewrite inside the callable");
     text += source.slice(at, edit.start) + edit.raw;
     at = edit.end;
@@ -77,11 +92,12 @@ export function printProgram(program, source, identifiers = []) {
   // ECMAScript exposes a callable's exact source, including comments and whitespace,
   // through Function.prototype.toString. The splitter moves these nodes intact, except
   // for import() specifiers it rewrote to request the same module from a new location.
+  const scanned = new WeakMap();
   function writeCallable(node, state) {
     const { start, end } = node;
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > source.length)
       throw new Error(`expected a source range for ${node.type}`);
-    state.write(callableText(node, source, identifiers));
+    state.write(callableText(node, source, identifiers, scanned));
   }
 
   const generator = {
