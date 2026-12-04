@@ -1,7 +1,6 @@
-"""Spike S3 identities and credentials kept through bucket finalization."""
+"""Spike S3 identities kept until their credentials are revoked."""
 
 from cdk8s import App, Chart
-from seaweed_s3credentials_crds.com.seaweedfs.seaweed import S3CredentialsSpecReclaimPolicy
 from seaweed_s3identity_crds.com.seaweedfs.seaweed import S3IdentitySpecReclaimPolicy
 
 from cluster.cdk8s.gitlab_spike import app
@@ -33,13 +32,4 @@ def _identity(chart: Chart, name: str, description: str) -> None:
         namespace=app.NAMESPACE,
         description=description,
         reclaim_policy=S3IdentitySpecReclaimPolicy.DELETE,
-    )
-    s3.credentials(
-        chart,
-        f"{name}-credentials",
-        identity=name,
-        namespace=app.NAMESPACE,
-        secret=f"{name}-s3-credentials",
-        key_fields=s3.AWS_ENV_KEY_FIELDS,
-        reclaim_policy=S3CredentialsSpecReclaimPolicy.DELETE,
     )
