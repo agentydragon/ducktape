@@ -1,6 +1,8 @@
 import asyncio
 import json
+import socket
 import time
+import traceback
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -363,6 +365,26 @@ async def test_network_recovery_wakes_backoff_and_cancels_stuck_stream_without_o
             with pytest.raises(asyncio.CancelledError):
                 await task
         await daemon.http.aclose()
+
+
+async def test_invalid_event_stream_authorization_header_is_redacted(tmp_path: Path) -> None:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        config = Config(
+            remote_api=RemoteAPISettings(
+                url=f"http://127.0.0.1:{listener.getsockname()[1]}",
+                bearer_token=SecretStr("synthetic-token\\segment\n"),
+            )
+        )
+        async with httpx.AsyncClient(trust_env=False) as http:
+            daemon = QuotaDaemon(config, cache=QuotaCache(tmp_path / "quotas.json"), http=http)
+            with pytest.raises(httpx.LocalProtocolError, match="Check the remote API URL and bearer token") as error:
+                await daemon.connect_once()
+
+    assert error.value.__cause__ is None
+    assert error.value.__context__ is None
+    assert "synthetic-token" not in "".join(traceback.format_exception(error.value))
 
 
 def test_error_text_redacts_token_before_applying_bound() -> None:
