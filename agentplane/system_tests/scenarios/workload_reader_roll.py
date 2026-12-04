@@ -72,6 +72,7 @@ async def _roll_settings(
     filename: str,
     updates: dict[str, object],
     *,
+    remove: set[str] | None = None,
     watch_overlap: bool = False,
 ) -> AsyncIterator[None]:
     resource = f"deployment/{deployment}"
@@ -79,11 +80,15 @@ async def _roll_settings(
     settings = yaml.safe_load(original["data"][filename])
     overlapping = settings.keys() & updates.keys()
     assert overlapping <= {"workload_reader_namespaces"}, "only workload-reader scopes may extend fixture defaults"
+    removed = remove or set()
+    assert not (removed & updates.keys()), "a setting cannot be updated and removed in the same rollout"
     replacement_settings = settings | updates
     if "workload_reader_namespaces" in updates:
         replacement_settings["workload_reader_namespaces"] = (
             settings.get("workload_reader_namespaces", {}) | updates["workload_reader_namespaces"]
         )
+    for key in removed:
+        replacement_settings.pop(key, None)
     volumes = json.loads(await cluster.kubectl("get", resource, "-o", "json"))["spec"]["template"]["spec"]["volumes"]
     (slot,) = [i for i, volume in enumerate(volumes) if volume.get("configMap", {}).get("name") == config_map]
     # Each replacement must start with these settings. An in-place ConfigMap edit could leave the
@@ -505,8 +510,33 @@ async def live_session_continues_after_the_reader_roll(
                 "after-egress-settings-restore", "Read the marker after restoring the Egress Pod template."
             )
             await _wait_for_service_account_get(cluster, "egress", GROUP, "workloadcredentials", expected=False)
-            async with _roll_settings(cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", choose_policy):
+            # Exercise an old selector-bearing settings file, then the generated selector-free
+            # file on a replacement ingress Pod. The actual Session call verifies workload
+            # authentication still resolves through the scoped PolicyService grant.
+            async with _roll_settings(
+                cluster,
+                "llm-ingress",
+                "llm-ingress-settings",
+                "settings.yaml",
+                {"resolve_workloads_via_policy_service": True},
+            ):
+                await _assert_direct_registration_read_absent(cluster, "role/llm-ingress-sandbox-reader")
                 assert await credential_id() == original_credential_id
-                await check_next_turn("after-reader-roll", "Read the marker after the inference reader rollout.")
-                async with _without_direct_registration_read(cluster, "role/llm-ingress-sandbox-reader"):
-                    await check_next_turn("after-inference-rbac", "Read the marker after inference RBAC cleanup.")
+                await check_next_turn("after-inference-legacy-settings", "Read the marker with the legacy setting.")
+                async with _roll_settings(
+                    cluster,
+                    "llm-ingress",
+                    "llm-ingress-settings",
+                    "settings.yaml",
+                    {},
+                    remove={"resolve_workloads_via_policy_service"},
+                ):
+                    await _assert_direct_registration_read_absent(cluster, "role/llm-ingress-sandbox-reader")
+                    assert await credential_id() == original_credential_id
+                    await check_next_turn(
+                        "after-inference-selector-removal", "Read the marker with selector-free settings."
+                    )
+                assert await credential_id() == original_credential_id
+                await check_next_turn(
+                    "after-inference-settings-rollback", "Read the marker after restoring legacy settings."
+                )

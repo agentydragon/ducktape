@@ -1813,7 +1813,6 @@ data:
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/llm-ingress
-    resolve_workloads_via_policy_service: true
     central_sampler_services:
       - spiffe://agentplane/central-sampler
     central_sampler_identity_callers: true
