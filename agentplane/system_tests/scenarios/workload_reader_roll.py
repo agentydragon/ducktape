@@ -395,7 +395,8 @@ async def live_session_continues_after_the_reader_roll(
         check_subscription = await _subscription_probe(cluster, running)
         await check_subscription()
         # Roll PolicyService with the Session already running. Keep the baseline Dispatcher grant
-        # and stage grants for the receivers that still need a reader switch.
+        # and stage grants for the receivers that still need a reader switch. Actions already uses
+        # PolicyService in this image.
         previous_policy_pods = await _policy_pods(cluster)
         assert len(previous_policy_pods) == 2
         choose_policy: dict[str, object] = {"resolve_workloads_via_policy_service": True}
@@ -406,7 +407,7 @@ async def live_session_continues_after_the_reader_roll(
             "config.yaml",
             {
                 "workload_reader_namespaces": {
-                    # This grant is staged without rolling or switching the Actions client.
+                    # Actions needs this grant from its first PolicyService workload lookup.
                     ACTIONS_URI: [cluster.namespace],
                     EGRESS_PROXY_URI: [cluster.namespace],
                     HISTORY_SERVICE_URI: [cluster.namespace],
@@ -457,7 +458,9 @@ async def live_session_continues_after_the_reader_roll(
                 "after-environment-reader-rollback", "Read the marker after restoring the EnvironmentService reader."
             )
 
-            # Restore the standalone caller-read grant before rolling the direct reader back.
+            # Exercise the legacy selector on a new Actions Pod, then remove its former direct-read
+            # grant. The current image always uses PolicyService; the selector remains accepted so
+            # the deployed settings can be cleaned up after this image rolls out.
             async with (
                 _roll_settings(cluster, "actions", "actions-settings", "settings.yaml", choose_policy),
                 _without_direct_registration_read(cluster, "role/actions"),
@@ -472,7 +475,7 @@ async def live_session_continues_after_the_reader_roll(
                 await check_next_turn("after-actions-rbac", "Read the marker after Actions RBAC cleanup.")
             assert await credential_id() == original_credential_id
             await check_next_turn(
-                "after-actions-reader-rollback", "Read the marker after restoring the Actions reader."
+                "after-actions-settings-rollback", "Read the marker after restoring the Actions settings."
             )
             # The binding is restored before the reader rolls back.
             async with (

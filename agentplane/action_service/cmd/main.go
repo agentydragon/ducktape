@@ -54,7 +54,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient"
+	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
@@ -78,8 +78,8 @@ const (
 	idleConnections = 4
 )
 
-// deps supplies the API server for live workload credentials, policy watches and sandbox groups,
-// and the transport for browser push services.
+// deps supplies the API server for policy watches and Kubernetes-backed executors, and the transport
+// for browser push services.
 type deps struct {
 	Kube          *rest.Config
 	PushTransport http.RoundTripper
@@ -98,19 +98,15 @@ func runtimeDeps(c config, loadKubernetes func() (*rest.Config, error)) (deps, e
 	if err != nil {
 		return deps{}, err
 	}
-	// Live credential checks retain server-side API Priority and Fairness throttling.
+	// Kubernetes-backed execution retains server-side API Priority and Fairness throttling.
 	kubeConfig.QPS = -1
 	d.Kube = kubeConfig
 	return d, nil
 }
 
-// needsKubernetes is whether this installation runs a Kubernetes-backed executor or resolves
-// workload SVIDs through the direct WorkloadCredential reader. A PolicyService-backed resolver
-// and service-only listeners are independent of Action Service Kubernetes reads.
+// needsKubernetes reports whether a configured executor needs a Kubernetes client. Workload SVIDs
+// are always resolved through PolicyService, and service-only listeners need no Kubernetes reads.
 func (c config) needsKubernetes() bool {
-	if c.RPC.HasSPIFFE() && len(c.CallerServiceAccountNamespaces) > 0 && !c.ResolveWorkloadsViaPolicyService {
-		return true
-	}
 	if c.ActionGroups == nil {
 		return false
 	}
@@ -396,7 +392,7 @@ func gate(c config, d deps, callers grpcgate.Callers, policyClient policypb.Poli
 		}
 	}
 	if c.RPC.HasSPIFFE() && len(c.CallerServiceAccountNamespaces) > 0 {
-		options.SVID, err = workloadclient.SVIDResolver(c.ResolveWorkloadsViaPolicyService, policyClient, d.Kube, c.CallerServiceAccountNamespaces, identities)
+		options.SVID, err = policyworkload.SVIDResolver(policyClient, c.CallerServiceAccountNamespaces)
 		if err != nil {
 			return nil, err
 		}

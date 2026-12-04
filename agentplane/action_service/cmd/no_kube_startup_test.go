@@ -42,6 +42,17 @@ func TestMain(m *testing.M) {
 }
 
 func TestRunServesPolicyServiceWorkloadSVIDWithoutKubernetes(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		enabled bool
+	}{{name: "legacy selector disabled", enabled: false}, {name: "legacy selector enabled", enabled: true}} {
+		t.Run(test.name, func(t *testing.T) {
+			runServesPolicyServiceWorkloadSVIDWithoutKubernetes(t, test.enabled)
+		})
+	}
+}
+
+func runServesPolicyServiceWorkloadSVIDWithoutKubernetes(t *testing.T, legacySelector bool) {
 	setKubernetesUnavailable(t)
 
 	ca := peertesting.NewCA(t)
@@ -79,7 +90,7 @@ func TestRunServesPolicyServiceWorkloadSVIDWithoutKubernetes(t *testing.T) {
 	c.DatabaseURL = noKubeActionsDatabase.Clone(t)
 	c.PolicyNamespace = noKubePolicyNamespace
 	c.PolicyService = policy.PeerFor(peertls.ActionsURI)
-	c.ResolveWorkloadsViaPolicyService = true
+	c.ResolveWorkloadsViaPolicyService = legacySelector
 	c.CallerServiceAccountNamespaces = []string{noKubeWorkloadNamespace}
 	c.RPC = listener.Config{
 		ListenAddress: freeTCPAddress(t),
@@ -177,22 +188,6 @@ func TestRunServesPolicyServiceWorkloadSVIDWithoutKubernetes(t *testing.T) {
 
 	if err := stop(); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Actions stopped with %v, want context cancellation", err)
-	}
-}
-
-func TestRunDirectWorkloadReaderStillRequiresKubernetes(t *testing.T) {
-	setKubernetesUnavailable(t)
-	c := defaultConfig()
-	c.DatabaseURL = noKubeActionsDatabase.Clone(t)
-	c.CallerServiceAccountNamespaces = []string{noKubeWorkloadNamespace}
-	c.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: filepath.Join(t.TempDir(), "unused-ca.pem")}}
-
-	_, want := inClusterDeps(c)
-	if want == nil {
-		t.Fatal("inClusterDeps succeeded without Kubernetes configuration")
-	}
-	if got := run(t.Context(), c); got == nil || got.Error() != want.Error() {
-		t.Fatalf("direct-reader startup error = %v, want Kubernetes configuration error %v", got, want)
 	}
 }
 

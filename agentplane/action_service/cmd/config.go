@@ -37,15 +37,17 @@ type config struct {
 	SessionDelegationService    string          `mapstructure:"session_delegation_service"`
 	DatabaseURL                 string          `mapstructure:"-"`
 	RPC                         listener.Config `mapstructure:"rpc"`
-	// CallerServiceAccountNamespaces scopes live WorkloadCredential reads.
+	// CallerServiceAccountNamespaces scopes workload SVIDs resolved through PolicyService.
 	CallerServiceAccountNamespaces []string `mapstructure:"caller_service_account_namespaces"`
 	// OperatorOIDC is on when any of its settings differs from its default; off, no operator is admitted.
 	OperatorOIDC operator.Settings `mapstructure:"operator_oidc"`
 	// PolicyNamespace holds the PolicySets and PolicyBindings the service watches for Action admission.
 	PolicyNamespace string `mapstructure:"policy_namespace"`
 	// PolicyService is the one source of every Identity this service reads, and orchestration_v1 writes.
-	PolicyService                    identitycache.Peer `mapstructure:"policy_service"`
-	ResolveWorkloadsViaPolicyService bool               `mapstructure:"resolve_workloads_via_policy_service"`
+	PolicyService identitycache.Peer `mapstructure:"policy_service"`
+	// ResolveWorkloadsViaPolicyService remains decoded while deployed settings contain the legacy selector.
+	// Actions always resolves workload SVIDs through PolicyService.
+	ResolveWorkloadsViaPolicyService bool `mapstructure:"resolve_workloads_via_policy_service"`
 	// WebPush is on when any of its settings is set; off, no push is sent and no subscription is accepted.
 	WebPush push.Settings `mapstructure:"web_push"`
 	// ActionGroups is read from the file alone; see settingsFile.
