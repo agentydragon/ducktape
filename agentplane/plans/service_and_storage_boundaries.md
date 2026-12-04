@@ -20,7 +20,7 @@ in this document. The following parts still need a data or process decision.
 | Area                      | Already in place                                                                                                                                             | Next work                                                                                                                                                                                                                                    |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Workload authentication   | All seven staging receivers use PolicyService.                                                                                                               | Finish removing obsolete Kubernetes clients, settings and access from History and standalone inference. [Reader inventory](#staging-readers)                                                                                                 |
-| Registration writers      | Staging Sandboxes write through the API. The Actions grant is deployed and the Crossplane standing-workload adapter exists.                                  | Verify fresh Sandbox binding and revocation in staging. Prove Action-box rollback before its writer switch. Transfer the four standing registrations. [Writer gates](#writers-before-the-database-handoff)                                   |
+| Registration writers      | Staging Sandboxes use the API. Actions has its grant and passed rollback in disposable k3s. The Crossplane standing-workload adapter exists.                 | Verify fresh Sandbox binding and revocation in staging. Roll out exact Action-box disposal and switch the staging writer. Transfer the four standing registrations. [Writer gates](#writers-before-the-database-handoff)                     |
 | Registration storage      | Kubernetes still owns live registrations. Import, renewal and issuer failover passed in disposable k3s.                                                      | Replace launcher admission's native proof, fence old writers and issuers, and verify the PostgreSQL handoff in staging before removing native CRs, the CRD and obsolete access. [Handoff and retirement](#postgresql-handoff-and-retirement) |
 | Durable Environments      | Sessions address an Environment by UID. The Sandbox CR holds the durable record today.                                                                       | Agree on the records and their owner before migrating the durable record to an Agentplane database. [Environment model](#what-is-an-environment-across-backends)                                                                             |
 | Inference                 | The combined binary is on `devel`. Staging serves standalone inference.                                                                                      | Land the opt-in endpoint, verify the hosted and sampler paths through staging cutover and rollback, then retire the standalone deployment. [Inference cutover](#should-llm-ingress-run-in-the-central-egress-proxy)                          |
@@ -918,13 +918,19 @@ moves behind the PolicyService API.
   revocation and writer rollback passed in disposable k3s. Before retiring direct writer RBAC,
   exercise a fresh managed Sandbox in staging. Verify that `GetEnvironmentIdentityRecord` returns
   the bound Identity and clears it after revocation. [Writer switch and lifecycle test](https://github.com/agentydragon/ducktape/pull/21922)
-- **Action boxes.** Both serving Actions replicas have the compatible binary, and both PolicyService
-  replicas have the writer grant. Staging still uses the direct writer. The PostgreSQL-backed test
-  revoked a live box's credential and verified that Egress rejected it while its requester could
-  still authenticate. Before switching staging, verify disposal after rolling back to the native
-  writer when a box created through the API carries only its registration UID annotation. Keep
-  Kubernetes Pod management and exact-incarnation disposal through the switch.
-  [Lifecycle implementation](https://github.com/agentydragon/ducktape/pull/21966) · [Live revocation test](https://github.com/agentydragon/ducktape/pull/21989) · [Staging grant](https://github.com/agentydragon/ducktape/pull/21983)
+- **Action boxes.** Staging grants Actions access to the PolicyService writer but still uses
+  the direct writer. In disposable k3s, a box created through PolicyService was revoked and
+  disposed of after rollback to the native writer using the registration UID on its Pod.
+  The requester continued to authenticate. A separate PostgreSQL-backed test verified that
+  Egress rejected the revoked box credential.
+  [Writer rollback](https://github.com/agentydragon/ducktape/pull/22019) · [Live revocation test](https://github.com/agentydragon/ducktape/pull/21989) · [Staging grant](https://github.com/agentydragon/ducktape/pull/21983)
+
+  Before switching the staging writer, roll out exact-incarnation disposal. Every serving
+  Policy Controller replica must support `RevokeActionBoxWorkloadRegistration` before Actions
+  uses it. After all Actions replicas use the new client, retire their grant to the old
+  UID-only RPC while preserving Sandbox Controller access. Actions still manages the box Pods.
+  [Disposal and rollout order](https://github.com/agentydragon/ducktape/pull/21917)
+
 - **Standing workloads.** The Crossplane `StandingWorkloadRegistration` adapter and scoped API
   writer exist. Staging still renders four native registrations. Grant the adapter its scope and
   transfer those registrations with their current IDs and name-following Identity semantics.
