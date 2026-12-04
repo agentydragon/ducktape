@@ -283,6 +283,8 @@ spec:
           env:
             - name: HOME_ASSISTANT_COMPONENT_INSTALLER_CONFIG_FILE
               value: /etc/provisioner/settings.yaml
+            - name: SSL_CERT_FILE
+              value: /var/run/public-web-pki/ca-certificates.crt
           image: git.allegedly.works/ducktape-ci/homeassistant-component-installer:unset
           imagePullPolicy: Always
           name: provision-components
@@ -297,6 +299,9 @@ spec:
               name: config
             - mountPath: /etc/provisioner
               name: installer-settings
+              readOnly: true
+            - mountPath: /var/run/public-web-pki
+              name: public-web-pki
               readOnly: true
       nodeSelector:
         kubernetes.io/hostname: optiplex
@@ -316,6 +321,9 @@ spec:
         - configMap:
             name: caddy
           name: caddy-config
+        - configMap:
+            name: public-web-pki
+          name: public-web-pki
 ---
 apiVersion: v1
 kind: Service

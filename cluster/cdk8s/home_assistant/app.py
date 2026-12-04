@@ -32,7 +32,7 @@ from volsync_replicationsource_crds.backube.volsync import (
     ReplicationSourceSpecTrigger,
 )
 
-from cluster.cdk8s import node_scheduling, piraeus_storage
+from cluster.cdk8s import node_scheduling, piraeus_storage, public_web_pki
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
@@ -212,10 +212,11 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
                             resources=container_resources(cpu="50m", memory="128Mi", memory_limit="512Mi"),
                             image_pull_policy="Always",
                             command=["/homeassistant/provisioner/components/install_bin"],
-                            env=[_settings_env(components.Settings)],
+                            env=[_settings_env(components.Settings), public_web_pki.SSL_CERT_FILE],
                             volume_mounts=[
                                 k8s.VolumeMount(name="config", mount_path=_CONFIG_DIR),
                                 _settings_mount("installer-settings"),
+                                public_web_pki.VOLUME_MOUNT,
                             ],
                         )
                     ],
@@ -280,6 +281,7 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
                         _config_map_volume("configuration", configuration.name),
                         _config_map_volume("installer-settings", installer_settings.name),
                         _config_map_volume("caddy-config", caddy_config.name),
+                        public_web_pki.VOLUME,
                     ],
                 ),
             ),
