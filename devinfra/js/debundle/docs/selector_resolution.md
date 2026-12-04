@@ -240,6 +240,14 @@ the largest downstream spec chained 9,055 targets into one group and the solver
 ran out of memory (2026-09-24). An entity whose rows all disagree with a
 reference is `conflict` with the entities referenced.
 
+A template with `AST_CONTAINS_BINDING(Anchor)` is matched only after this
+fixpoint gives each anchor a binding (a name pin, a frozen member, or a settled
+projected entity). Its rows then join the fixpoint, which may settle anchors of
+other such templates. An anchor still open is `invalid`. Matching it against
+every possible anchor binding instead would multiply rows by the references in
+each candidate and leave nearly every function declaration as a candidate,
+far past `MAX_CANDIDATES_PER_SELECTOR`.
+
 After the solve, an entity that had several rows before its references narrowed
 them resolves `resolved_by: own_references` when exactly one row agrees with
 the solved bindings of the entities it references; otherwise elimination below

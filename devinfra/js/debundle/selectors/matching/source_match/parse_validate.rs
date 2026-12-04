@@ -152,6 +152,7 @@ pub fn parse_selector_module(
         }
     })?;
     validate_anything_holes(&parsed.body)?;
+    super::contains_binding::validate_contains_binding(&parsed.body)?;
     Ok(parsed)
 }
 

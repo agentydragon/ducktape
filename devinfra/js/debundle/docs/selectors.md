@@ -701,6 +701,37 @@ that decoded value, at any depth. It does not match a substring of a longer
 literal or search JavaScript source text. As with other selectors, require a
 unique resolved binding before relying on it.
 
+For an entity whose only identity is what it uses — a shapeless delegator, a
+wrapper around another pinned entity — use `AST_CONTAINS_BINDING(Anchor)`,
+where `Anchor` is another spec entity's readable name:
+
+```yaml
+source_matches:
+  - match: |
+      function isTranscriptionProvider(ANYTHING) {
+        AST_CONTAINS_BINDING(transcriptionRegistry);
+      }
+    bindings: [isTranscriptionProvider]
+```
+
+- In expression position it matches an expression whose AST references the
+  anchor's chunk binding at any depth.
+- As a statement of a block or `case` body it absorbs a run of statements like
+  `STMT_LIST;`, and the whole statement list must reference the binding.
+  Elsewhere, a statement form matches one statement.
+- A reference is an identifier read or written with the binding's spelling,
+  the identity a template reference uses (§ Naming other entities).
+  Declarations, function and class names, and property names do not count.
+- The anchor binds like a free reference to that entity, so it must agree with
+  the template's other uses of the same name.
+
+The anchor must have a binding before the joint solve: a name pin, or a
+`source_match` entity whose rows already agree on one binding (possibly through
+another `AST_CONTAINS_BINDING` entity whose own anchors settle). The resolver
+matches the template only then. An anchor that never settles makes the
+selector `invalid`. `match-selector` cannot resolve an anchor on its own and
+reports the template as unsupported.
+
 Variable-length **list holes** absorb a contiguous run rather than a single
 node. Their optional suffixes are labels for readability; they do not bind the
 absorbed sequence for cross-occurrence equality.
