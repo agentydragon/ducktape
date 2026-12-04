@@ -25,7 +25,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient"
+	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -67,7 +67,7 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 	if err != nil {
 		return nil, err
 	}
-	svids, err := workloadclient.SVIDResolver(c.ResolveWorkloadsViaPolicyService, policy, apiConfig, []string{namespace}, identities)
+	svids, err := policyworkload.SVIDResolver(policy, []string{namespace})
 	if err != nil {
 		return nil, err
 	}

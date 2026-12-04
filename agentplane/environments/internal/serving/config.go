@@ -14,17 +14,21 @@ import (
 
 // Config is opt-in until the accepting Controller image is pinned before deployment settings.
 type Config struct {
-	RPC                              listener.Config               `mapstructure:"rpc"`
-	PolicyNamespace                  string                        `mapstructure:"policy_namespace"`
-	ResolveWorkloadsViaPolicyService bool                          `mapstructure:"resolve_workloads_via_policy_service"`
-	ServiceReaders                   []string                      `mapstructure:"service_readers"`
-	ServiceManagers                  []string                      `mapstructure:"service_managers"`
-	ServiceLaunchers                 []string                      `mapstructure:"service_launchers"`
-	ServiceOperators                 []string                      `mapstructure:"service_operators"`
-	WakeServiceCallers               []string                      `mapstructure:"wake_service_callers"`
-	ServiceDelegation                *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
-	RuntimeProxy                     *RuntimeProxyConfig           `mapstructure:"runtime_proxy"`
-	RuntimeCatalog                   runtimeconfig.Catalog         `mapstructure:"runtime_catalog"`
+	RPC                listener.Config               `mapstructure:"rpc"`
+	PolicyNamespace    string                        `mapstructure:"policy_namespace"`
+	ServiceReaders     []string                      `mapstructure:"service_readers"`
+	ServiceManagers    []string                      `mapstructure:"service_managers"`
+	ServiceLaunchers   []string                      `mapstructure:"service_launchers"`
+	ServiceOperators   []string                      `mapstructure:"service_operators"`
+	WakeServiceCallers []string                      `mapstructure:"wake_service_callers"`
+	ServiceDelegation  *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
+	RuntimeProxy       *RuntimeProxyConfig           `mapstructure:"runtime_proxy"`
+	RuntimeCatalog     runtimeconfig.Catalog         `mapstructure:"runtime_catalog"`
+
+	// LegacyResolveWorkloadsViaPolicyService is decoded for compatibility with staged
+	// settings. Workload authentication always uses PolicyService. Remove this field
+	// only after the setting is gone from the deployed ConfigMap.
+	LegacyResolveWorkloadsViaPolicyService bool `mapstructure:"resolve_workloads_via_policy_service"`
 }
 
 func (c Config) Validate() error {

@@ -17,7 +17,6 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     NOTIFICATIONS_URI,
-    SANDBOX_CONTROLLER_URI,
 )
 from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.driver.action_cli import CLI, submission
@@ -368,7 +367,6 @@ async def live_session_continues_after_the_reader_roll(
     cluster: Cluster, platform: NativePlatformClients, create: Sandboxes, scripted: ScriptedUpstream
 ) -> None:
     async with (
-        _overlapping_policy_replicas(cluster) as restore_policy_replicas,
         live_workload_session(
             cluster,
             platform,
@@ -380,6 +378,7 @@ async def live_session_continues_after_the_reader_roll(
             reconnect_dispatcher=True,
             probe_environment=True,
         ) as running,
+        _overlapping_policy_replicas(cluster) as restore_policy_replicas,
     ):
         check_next_turn = running.check_next_turn
 
@@ -394,9 +393,8 @@ async def live_session_continues_after_the_reader_roll(
         await _wait_for_service_account_get(cluster, "sessions", "", "serviceaccounts", expected=True)
         check_subscription = await _subscription_probe(cluster, running)
         await check_subscription()
-        # Roll PolicyService with the Session already running. Keep the baseline Dispatcher grant
-        # and stage grants for the receivers that still need a reader switch. Actions already uses
-        # PolicyService in this image.
+        # Roll PolicyService while the Session is running. Preserve the existing grants
+        # for Actions, Dispatcher, EnvironmentService and Notifications as new readers are staged.
         previous_policy_pods = await _policy_pods(cluster)
         assert len(previous_policy_pods) == 2
         choose_policy: dict[str, object] = {"resolve_workloads_via_policy_service": True}
@@ -413,7 +411,6 @@ async def live_session_continues_after_the_reader_roll(
                     HISTORY_SERVICE_URI: [cluster.namespace],
                     LLM_INGRESS_URI: [cluster.namespace],
                     NOTIFICATIONS_URI: [cluster.namespace],
-                    SANDBOX_CONTROLLER_URI: [cluster.namespace],
                 }
             },
         ):
@@ -438,6 +435,7 @@ async def live_session_continues_after_the_reader_roll(
                 "after-dispatcher-rollback", "Read the marker after restoring the Dispatcher Pod template."
             )
 
+            # The mandatory reader must work both with staging's legacy key and without it.
             async with _roll_settings(
                 cluster,
                 "environments",
@@ -451,11 +449,13 @@ async def live_session_continues_after_the_reader_roll(
                     cluster, "environments", GROUP, "workloadcredentials", expected=True
                 )
                 await check_next_turn(
-                    "after-environment-reader-roll", "Read the marker after the EnvironmentService reader rolls."
+                    "after-environment-legacy-settings-roll",
+                    "Read the marker after Environments rolls with the legacy key.",
                 )
             assert await credential_id() == original_credential_id
             await check_next_turn(
-                "after-environment-reader-rollback", "Read the marker after restoring the EnvironmentService reader."
+                "after-environment-settings-restore",
+                "Read the marker after Environments restores settings without the key.",
             )
 
             # Exercise the legacy selector on a new Actions Pod, then remove its former direct-read

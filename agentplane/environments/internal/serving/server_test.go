@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -453,10 +454,22 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 
 type delayedIdentitySnapshotPolicy struct {
 	policypb.PolicyServiceClient
-	held         chan struct{}
-	release      chan struct{}
-	releaseOnce  sync.Once
-	heldSnapshot sync.Once
+	held                      chan struct{}
+	release                   chan struct{}
+	releaseOnce               sync.Once
+	heldSnapshot              sync.Once
+	workloadLookupUnavailable atomic.Bool
+}
+
+func (p *delayedIdentitySnapshotPolicy) ResolveWorkloadCredential(
+	ctx context.Context,
+	request *policypb.ResolveWorkloadCredentialRequest,
+	opts ...grpc.CallOption,
+) (*policypb.ResolveWorkloadCredentialResponse, error) {
+	if p.workloadLookupUnavailable.Load() {
+		return nil, status.Error(codes.Unavailable, "fixture workload lookup unavailable")
+	}
+	return p.PolicyServiceClient.ResolveWorkloadCredential(ctx, request, opts...)
 }
 
 func (p *delayedIdentitySnapshotPolicy) WatchIdentities(
@@ -509,8 +522,14 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policyFixture := policyservice.New(t, objects, servingTestNamespace, peertls.SandboxControllerURI)
+	policyFixture, _ := policyservice.NewWithWorkloadReader(
+		t, objects, servingTestNamespace, peertls.SandboxControllerURI, peertls.SandboxControllerURI, []string{servingTestNamespace},
+	)
 	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
+	workload.Sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: workload.Identity.Name}
+	if err := objects.Update(t.Context(), workload.Sandbox); err != nil {
+		t.Fatal(err)
+	}
 
 	delayedPolicy := &delayedIdentitySnapshotPolicy{
 		PolicyServiceClient: policyFixture.Policy(),
@@ -549,7 +568,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 			Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 		},
 		PolicyNamespace: servingTestNamespace,
-	}, servingTestNamespace, kube.Config, scheme, policyFixture.Policy(), identities, sandboxclaims.Disabled(), nil)
+	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, sandboxclaims.Disabled(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -621,10 +640,17 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	connection := clientConnection(t, ca, server, workload.URI)
 	t.Cleanup(func() { _ = connection.Close() })
 	client := environmentpb.NewEnvironmentServiceClient(connection)
+	target := &identitypb.EnvironmentTarget{
+		Namespace: servingTestNamespace, Name: workload.Sandbox.Name, Uid: string(workload.Sandbox.UID),
+	}
 	call := func() error {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		_, err := client.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: 10})
+		descriptor, err := client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: target})
+		if err == nil && (descriptor.GetTarget().GetUid() != target.GetUid() ||
+			descriptor.GetKubernetesDiagnostics().GetPod().GetUid() != workload.Principal.PodUID) {
+			t.Fatalf("workload lookup returned a different Sandbox or Pod: %v", descriptor)
+		}
 		return err
 	}
 	if err := call(); status.Code(err) != codes.Unavailable {
@@ -641,6 +667,17 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	}
 	if code, err := probe("/healthz"); err != nil || code != http.StatusOK {
 		t.Fatalf("liveness probe after the Identity snapshot = %d, %v; want 200", code, err)
+	}
+
+	// A valid native record is still present for provisioning. A lookup outage must never use it
+	// as a fallback to authenticate this caller.
+	delayedPolicy.workloadLookupUnavailable.Store(true)
+	if err := call(); status.Code(err) != codes.Unavailable {
+		t.Fatalf("workload call during the PolicyService lookup outage = %v, want Unavailable", err)
+	}
+	delayedPolicy.workloadLookupUnavailable.Store(false)
+	if err := call(); err != nil {
+		t.Fatalf("workload call after the PolicyService lookup recovered: %v", err)
 	}
 
 	// A later watch outage remains available through the configured Identity grace, then closes readiness.
