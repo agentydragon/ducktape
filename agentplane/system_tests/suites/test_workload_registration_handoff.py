@@ -45,6 +45,8 @@ _OWNER_MARK = "agentplane.allegedly.works/registration-owner"
 _POD_CREDENTIAL = "agentplane.allegedly.works/environment-runtime-credential"
 _REGISTRATION_UID = "agentplane.allegedly.works/workload-credential-uid"
 _ACTION_BOX_REGISTRATION_UID = "sandbox-actions.agentplane.allegedly.works/workload-credential-uid"
+_BOX_DELETE_FENCE = "systest-hold-action-box-delete"
+_BOX_DELETE_MESSAGE = "The fixture is holding deletion of this Action box."
 _ISSUANCE_GATE = "systest-hold-workload-tls-secret"
 _ISSUANCE_MESSAGE = "The fixture is holding publication of this workload TLS Secret."
 _CERTIFICATE_CREDENTIAL = "agentplane.allegedly.works/workload-credential-id"
@@ -709,6 +711,92 @@ async def _registration_rows(cluster: Cluster, sandbox_name: str) -> list[dict[s
     ]
 
 
+@asynccontextmanager
+async def _hold_box_delete(cluster: Cluster, pod_name: str, pod_uid: str) -> AsyncIterator[None]:
+    """Refuse deletion of this Pod at admission so kubelet never starts terminating it."""
+
+    async def wait_for_fence(*, active: bool) -> None:
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(30),
+            wait=wait_fixed(0.25),
+            retry=retry_if_exception_type(AssertionError),
+            reraise=True,
+        ):
+            with attempt:
+                try:
+                    await cluster.kubectl("delete", "pod", pod_name, "--dry-run=server", "--wait=false")
+                except RuntimeError as error:
+                    if _BOX_DELETE_MESSAGE not in str(error):
+                        raise
+                    assert active, "the Pod deletion fence is still active"
+                else:
+                    assert not active, "the Pod deletion fence is not active yet"
+
+    async def remove() -> None:
+        await cluster.kubectl(
+            "delete",
+            f"validatingadmissionpolicybinding/{_BOX_DELETE_FENCE}",
+            f"validatingadmissionpolicy/{_BOX_DELETE_FENCE}",
+            "--ignore-not-found",
+        )
+        await wait_for_fence(active=False)
+
+    try:
+        await cluster.kubectl(
+            "create",
+            "-f",
+            "-",
+            body={
+                "apiVersion": "v1",
+                "kind": "List",
+                "items": [
+                    {
+                        "apiVersion": "admissionregistration.k8s.io/v1",
+                        "kind": "ValidatingAdmissionPolicy",
+                        "metadata": {"name": _BOX_DELETE_FENCE},
+                        "spec": {
+                            "failurePolicy": "Fail",
+                            "matchConstraints": {
+                                "resourceRules": [
+                                    {
+                                        "apiGroups": [""],
+                                        "apiVersions": ["v1"],
+                                        "operations": ["DELETE"],
+                                        "resources": ["pods"],
+                                        "scope": "Namespaced",
+                                    }
+                                ]
+                            },
+                            "matchConditions": [
+                                {
+                                    "name": "exact-box",
+                                    "expression": (
+                                        f"request.namespace == {json.dumps(cluster.namespace)} && "
+                                        f"oldObject.metadata.uid == {json.dumps(pod_uid)}"
+                                    ),
+                                }
+                            ],
+                            "validations": [{"expression": "false", "message": _BOX_DELETE_MESSAGE}],
+                        },
+                    },
+                    {
+                        "apiVersion": "admissionregistration.k8s.io/v1",
+                        "kind": "ValidatingAdmissionPolicyBinding",
+                        "metadata": {"name": _BOX_DELETE_FENCE},
+                        "spec": {"policyName": _BOX_DELETE_FENCE, "validationActions": ["Deny"]},
+                    },
+                ],
+            },
+        )
+        await wait_for_fence(active=True)
+        yield
+    except BaseException as error:
+        await cleanup_without_masking(error, remove)
+        raise
+    else:
+        await remove()
+
+
 async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSession) -> None:
     """Create, authenticate with, and dispose an Actions box through the PostgreSQL writer."""
     actions_config = json.loads(await cluster.kubectl("get", "configmap", "actions-settings", "-o", "json"))
@@ -759,18 +847,61 @@ async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSessi
     suffix = requester_uid.replace("-", "")[:8]
     policy_set = f"{running.sandbox_name}-box-writer-{suffix}"
     binding = f"{running.sandbox_name}-box-writer-grant-{suffix}"
-    finalizer = "systest.agentplane.allegedly.works/action-box-disposal"
 
     async def cli(*args: str) -> str:
         return await cluster.exec(running.pod_name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER)
 
-    async def submit(action: str, arguments: dict[str, Any]) -> action_service_pb2.ActionRequest:
-        output = await cli(*submission("sandbox", action, arguments, title=f"Exercise sandbox {action}", wait=True))
+    async def submit(
+        action: str, arguments: dict[str, Any], *, blocked_dispose: bool = False
+    ) -> action_service_pb2.ActionRequest:
+        args = submission("sandbox", action, arguments, title=f"Exercise sandbox {action}", wait=True)
+        if blocked_dispose:
+            # Preserve the terminal receipt on stdout. Exit 12 is the CLI's failed-execution status.
+            output = await cluster.exec(
+                running.pod_name,
+                "/bin/bash",
+                "-c",
+                '"$@"; test "$?" -eq 12',
+                "action-submit",
+                CLI,
+                "--json",
+                *args,
+                container=ENVIRONMENT_RUNTIME_CONTAINER,
+            )
+            expected = action_service_pb2.ACTION_STATE_FAILED
+        else:
+            output = await cli(*args)
+            expected = action_service_pb2.ACTION_STATE_SUCCEEDED
         receipt = Parse(output, action_service_pb2.ActionRequest())
-        assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, output
+        assert receipt.state == expected, output
         return receipt
 
-    finalizer_installed = False
+    async def assert_egress_refusal(reason: str) -> None:
+        # The proxy answers this HTTP request even though the destination is unlisted.
+        response = await cluster.exec(
+            box_pod,
+            "curl",
+            "--silent",
+            "--show-error",
+            "--max-time",
+            "15",
+            "--noproxy",
+            "",
+            "--proxy",
+            "http://127.0.0.1:3128",
+            "--output",
+            "/dev/null",
+            "--dump-header",
+            "-",
+            "--write-out",
+            "%{http_code}",
+            "http://unlisted.test/",
+            container="sandbox",
+        )
+        headers, _, status = response.rpartition("\n")
+        assert status == "403", response
+        assert f"x-agentplane-egress: denied; reason={reason}" in headers.lower().splitlines(), response
+
     disposed = False
     error: BaseException | None = None
     async with PolicyObjects(cluster) as policies:
@@ -813,16 +944,15 @@ async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSessi
             assert record["metadata"]["name"] == box_pod
             assert record_spec["binding"] == binding_spec
             assert record["status"]["acceptedBinding"] == binding_spec
+            assert record["status"]["uri"] in registration["issued_uris"]
             assert pod["metadata"]["annotations"][_ACTION_BOX_REGISTRATION_UID] == registration["uid"]
             # This PolicyService record has no native object for Kubernetes garbage collection to follow.
             assert not pod["metadata"].get("ownerReferences")
 
             # The SVID is available to the egress sidecar only. The box uses it for an authenticated
-            # Egress rules read and an ordinary proxy decision without printing credentials.
+            # Egress rules read without printing credentials.
             script = (
                 f"{CLI} egress rules --json >/dev/null && "
-                "status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 15 "
-                'http://unlisted.test/) && test "$status" = 403 && '
                 "test ! -e /run/agentplane/workload-svid && "
                 "test ! -e /run/agentplane/environment-runtime-tls/tls.key && printf 'authenticated\\n'"
             )
@@ -834,29 +964,25 @@ async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSessi
             assert exit_status.fields["kind"].string_value == "exited"
             assert exit_status.fields["exit_code"].number_value == 0
             assert result.fields["stdout"].string_value == "authenticated\n"
+            await assert_egress_refusal("no-rule")
 
-            await cluster.kubectl(
-                "patch", "pod", box_pod, "--type=merge", "-p", json.dumps({"metadata": {"finalizers": [finalizer]}})
-            )
-            finalizer_installed = True
+            async with _hold_box_delete(cluster, box_pod, pod_uid):
+                await submit("dispose", {"name": box}, blocked_dispose=True)
+                live = json.loads(await cluster.kubectl("get", "pod", box_pod, "-o", "json"))
+                assert live["metadata"]["uid"] == pod_uid
+                assert "deletionTimestamp" not in live["metadata"]
+                assert live["metadata"]["annotations"][_ACTION_BOX_REGISTRATION_UID] == registration["uid"]
+                assert live["status"]["phase"] == "Running"
+                (revoked,) = await _registration_rows(cluster, box_pod)
+                assert revoked["uid"] == registration["uid"]
+                assert revoked["revoked"]
+                assert revoked["issued_uris"] == registration["issued_uris"]
+                # This is the same live box and credential. A sidecar or transport failure has no central denial header.
+                await assert_egress_refusal("token-rejected")
+
             disposed_receipt = await submit("dispose", {"name": box})
             assert disposed_receipt.execution.result.struct_value.fields["existed"].bool_value
             disposed = True
-
-            deleting = json.loads(await cluster.kubectl("get", "pod", box_pod, "-o", "json"))
-            assert deleting["metadata"].get("deletionTimestamp")
-            (revoked,) = await _registration_rows(cluster, box_pod)
-            assert revoked["uid"] == registration["uid"]
-            assert revoked["revoked"]
-            # The same box is still running behind the disposal finalizer, but its revoked SVID no
-            # longer authenticates to Egress. This never reads or copies the credential Secret.
-            await cluster.exec(
-                box_pod, "/bin/bash", "-c", f"! {CLI} egress rules --json >/dev/null 2>&1", container="sandbox"
-            )
-            await cluster.kubectl(
-                "patch", "pod", box_pod, "--type=merge", "-p", json.dumps({"metadata": {"finalizers": []}})
-            )
-            finalizer_installed = False
             await cluster.kubectl("wait", "--for=delete", f"pod/{box_pod}", "--timeout=60s")
 
             # The requester remains valid after disposing its box and can still use the Action API.
@@ -870,10 +996,6 @@ async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSessi
             async def cleanup() -> None:
                 if not disposed:
                     await submit("dispose", {"name": box})
-                if finalizer_installed:
-                    await cluster.kubectl(
-                        "patch", "pod", box_pod, "--type=merge", "-p", json.dumps({"metadata": {"finalizers": []}})
-                    )
 
             await cleanup_without_masking(error, cleanup)
 
