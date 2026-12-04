@@ -8118,7 +8118,6 @@ data:
     connection_delegation_service: spiffe://agentplane/mcp-edge
     session_delegation_service: spiffe://agentplane/central-sampler
     policy_namespace: agentplane-staging
-    resolve_workloads_via_policy_service: true
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:

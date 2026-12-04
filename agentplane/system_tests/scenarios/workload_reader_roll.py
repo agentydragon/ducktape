@@ -458,11 +458,10 @@ async def live_session_continues_after_the_reader_roll(
                 "after-environment-reader-rollback", "Read the marker after restoring the EnvironmentService reader."
             )
 
-            # Exercise the legacy selector on a new Actions Pod, then remove its former direct-read
-            # grant. The current image always uses PolicyService; the selector remains accepted so
-            # the deployed settings can be cleaned up after this image rolls out.
+            # Roll Actions with its normal settings and verify fresh admissions through PolicyService
+            # while its former direct registration grant is absent.
             async with (
-                _roll_settings(cluster, "actions", "actions-settings", "settings.yaml", choose_policy),
+                _roll_settings(cluster, "actions", "actions-settings", "settings.yaml", {}),
                 _without_direct_registration_read(cluster, "role/actions"),
             ):
                 assert await credential_id() == original_credential_id

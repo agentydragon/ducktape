@@ -68,7 +68,6 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
                 "binding_sweep_interval_seconds": 2,
             },
         ),
-        ("actions-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
         ("egress-go-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
         ("environments-settings", "config.yaml", {"policy_service_workload_writer": True}),
         ("history-service-config", "config.yaml", {"resolve_workloads_via_policy_service": True}),

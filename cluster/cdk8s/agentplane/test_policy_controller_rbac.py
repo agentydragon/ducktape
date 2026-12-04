@@ -161,7 +161,7 @@ def test_actions_uses_the_scoped_policy_service_reader(
     settings: Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
     actions = config_map_yaml(staging_manifests, "actions-settings", "settings.yaml")
-    assert actions["resolve_workloads_via_policy_service"] is True
+    assert "resolve_workloads_via_policy_service" not in actions
     assert actions["policy_service"]["tls"]["client_uri"] == ACTIONS_URI
     assert actions["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     caller_namespaces = set(actions["caller_service_account_namespaces"])
