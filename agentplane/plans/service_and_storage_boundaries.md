@@ -751,6 +751,33 @@ PolicyService. It resolves values from their sources, including Kubernetes Secre
 access to the policy database. The credential watch is restricted to the proxy service identity.
 [PolicyService RPCs](../policy/v1/policy_service.proto) · [Proxy informer](../egress/internal/informer/informer.go)
 
+### Should Agentplane provision egress access the way it provisions access to Kubernetes?
+
+**Open question.** Today the egress proxy enforces Agentplane policy in the request path. It
+watches grants, matches the caller to the destination and credential, and rechecks open traffic
+when a grant changes or expires. Kubernetes access combines two mechanisms. A controller
+reconciles desired accounts and grants into ServiceAccounts and RoleBindings in the target
+cluster. On the proxied path, egress also checks whether the caller may use that account;
+the Kubernetes API server authorizes the requested operation as the impersonated account.
+[Kubernetes account provisioning](#who-owns-requests-for-kubernetes-accounts-and-access) ·
+[Account impersonation and live revocation](../egress/SPEC.md)
+
+One alternative is to treat egress as another system into which Agentplane provisions access.
+Agentplane would record the desired grant. A controller would reconcile it into an egress-owned
+Identity reference and rules describing which APIs that Identity can reach and which credentials
+it may use. The proxy could store those records in its own database and enforce them locally.
+This could let an independently deployed proxy operate without watching the Agentplane catalog
+and give Agentplane one provisioning pattern for several targets. It would also introduce two
+states that can disagree. The target's write contract, including whether the controller calls a
+proxy API or writes tables directly, is part of the question.
+
+For example, revoke an Identity's access to a credential while an authorized connection is open
+and the controller cannot reach the proxy. What can the operator see before the proxy applies
+the change? How long may the connection stay open? Can the proxy enforce a known expiry
+locally and reject a delayed grant for a replaced Identity UID? Compare those answers, and the
+cost of another store and reconciliation loop, with the current watch. The implementation and
+database allocation remain open. [Shared revocation policy](#how-should-capability-revocation-work-across-services)
+
 ### What does binding readiness tell an operator?
 
 [#21217](https://github.com/agentydragon/ducktape/pull/21217) removed the stored
