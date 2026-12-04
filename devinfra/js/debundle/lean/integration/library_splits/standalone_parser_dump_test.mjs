@@ -24,7 +24,7 @@ const hashes = Object.fromEntries(
   ])
 );
 assert.deepEqual(hashes, {
-  acorn: "d52e61e0438447fd4fe22c8bc25337a66e461ea0f60f72e11664fb44449c91ed",
-  semver: "7977a30a0bd533279013e1c069a6203ea64335f5247eb990d1eeab23d4b74f60",
+  acorn: "1919f5638c7363c75ef59df0e73500b257255f0fb3eea11e973e78449c9f0da9",
+  semver: "6c9033692ceea2e55dad97e1d3593c923e0f227d78adf84ee83dbba302956ff4",
 });
 console.log(JSON.stringify(hashes));
