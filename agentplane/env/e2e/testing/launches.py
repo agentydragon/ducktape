@@ -37,6 +37,12 @@ EXECUTION_BINARY = (
     "ducktape/agentplane/env/runtime/execution/cmd/agentplane-execution-service_/agentplane-execution-service"
 )
 TOKEN = "test-key"
+# A failed model request must fail the turn promptly; these match `agentplane/native/codex/scenarios.py`.
+CODEX_RETRY_CONFIG = {
+    "model_providers.agentplane.request_max_retries": 0,
+    "model_providers.agentplane.stream_max_retries": 2,
+}
+
 PLATFORM_INSTRUCTIONS = "Test platform guidance."
 
 
@@ -77,8 +83,8 @@ def config(
     sandbox: SandboxIdentity,
     state_dir: Path,
     home: Path,
-    codex_executor_url: str | None = None,
-    codex_executor_socket: Path | None = None,
+    executor_url: str | None = None,
+    executor_socket: Path | None = None,
 ) -> RunnerTestConfig:
     return RunnerTestConfig(
         state_dir=state_dir,
@@ -86,8 +92,8 @@ def config(
         harness_environment=environment(home),
         claude=claude_launch(endpoint) if harness == session_pb2.HARNESS_CLAUDE else None,
         codex=codex_launch(endpoint) if harness == session_pb2.HARNESS_CODEX else None,
-        codex_executor_url=codex_executor_url,
-        codex_executor_socket=codex_executor_socket,
+        executor_url=executor_url,
+        executor_socket=executor_socket,
     )
 
 
@@ -145,7 +151,12 @@ def runner_command(
         claude=Harness(binary=str(claude.binary), base_url=claude.base_url, token_env="ANTHROPIC_AUTH_TOKEN")
         if claude
         else None,
-        codex=Codex(binary=str(codex_binary or codex.binary), base_url=codex.base_url, token_env="OPENAI_API_KEY")
+        codex=Codex(
+            binary=str(codex_binary or codex.binary),
+            base_url=codex.base_url,
+            token_env="OPENAI_API_KEY",
+            config=CODEX_RETRY_CONFIG,
+        )
         if codex
         else None,
         debug_checkpoint=DebugCheckpoint(name=test_debug_checkpoint[0], command_id=test_debug_checkpoint[1])
@@ -191,19 +202,24 @@ def command(
         )
         if config.claude
         else None,
-        codex=Codex(binary=str(config.codex.binary), base_url=config.codex.base_url, token_env="OPENAI_API_KEY")
+        codex=Codex(
+            binary=str(config.codex.binary),
+            base_url=config.codex.base_url,
+            token_env="OPENAI_API_KEY",
+            config=CODEX_RETRY_CONFIG,
+        )
         if config.codex
         else None,
         environment=PID1Environment(
             supervision="pid1",
             executor=Executor(
-                url=config.codex_executor_url,
-                owner=CompanionExecutorOwner(socket=str(config.codex_executor_socket)),
+                url=config.executor_url,
+                owner=CompanionExecutorOwner(socket=str(config.executor_socket)),
                 implementation=config.executor_implementation,
                 placement="direct",
                 limits=config.executor_limits,
             )
-            if config.codex_executor_url is not None
+            if config.executor_url is not None
             else None,
         ),
         debug_checkpoint=DebugCheckpoint(name=config.debug_checkpoint[0], command_id=config.debug_checkpoint[1])

@@ -20,7 +20,7 @@ func rulesText(rules *egressrulespb.GetRulesResponse) (string, error) {
 	case rules.GetSubject() != nil:
 		caller = fmt.Sprintf("subject %s/%s", rules.GetSubject().GetNamespace(), rules.GetSubject().GetName())
 	case rules.GetIdentity() != nil:
-		caller = "identity " + rules.GetIdentity().GetName()
+		caller = invocation.Fields("identity", rules.GetIdentity().GetName(), rules.GetIdentity().GetUid())
 	default:
 		return "", invocation.InvalidResponse("rules name no caller")
 	}

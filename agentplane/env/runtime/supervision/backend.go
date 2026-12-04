@@ -21,6 +21,9 @@ type ProcessConfig struct {
 	// FenceTimeout bounds a managed process's cleanup worker. Zero keeps the
 	// default allowance after StopGrace; it does not change systemd escalation.
 	FenceTimeout time.Duration
+	// ExtraFiles are inherited as descriptors 3, 4, ... in order. Only the PID 1 supervisor passes
+	// them; the caller keeps ownership and may close its copies once Start returns.
+	ExtraFiles []*os.File
 }
 
 // processHandle owns one started execution domain. Done closes after backend
@@ -47,6 +50,15 @@ type processBackend interface {
 }
 
 type backendFactory func(ProcessConfig) processBackend
+
+var errExtraFilesUnsupported = errors.New("this process supervisor does not pass inherited descriptors")
+
+// rejectedBackend refuses a launch the supervisor cannot honor.
+type rejectedBackend struct{ err error }
+
+func (b rejectedBackend) validate() error { return b.err }
+
+func (b rejectedBackend) start(context.Context) (processHandle, error) { return nil, b.err }
 
 // Supervisor is an immutable factory for native processes.
 type Supervisor struct {

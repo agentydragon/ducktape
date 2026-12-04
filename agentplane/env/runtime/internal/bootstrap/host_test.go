@@ -29,7 +29,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/safe"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -86,17 +85,18 @@ type selectionPublicationFailureState struct {
 type failedBackingStore struct{ err error }
 
 func (failedBackingStore) Load(context.Context, inmem.LoadHandler) error { return nil }
-func (s failedBackingStore) Put(context.Context, resource.Type, resource.Resource) error {
+func (s failedBackingStore) Put(context.Context, resource.Namespace, resource.Type, resource.Resource) error {
 	return s.err
 }
 
-func (failedBackingStore) Destroy(context.Context, resource.Type, resource.Pointer) error { return nil }
+func (failedBackingStore) Destroy(context.Context, resource.Namespace, resource.Type, resource.Pointer) error {
+	return nil
+}
 
 func TestFailedDurablePutDoesNotExposeSelection(t *testing.T) {
 	failure := errors.New("backing store write failed")
 	backing := failedBackingStore{err: failure}
-	build := inmem.NewStateWithOptions(inmem.WithBackingStore(backing))
-	store := state.WrapCore(namespaced.NewState(func(ns resource.Namespace) state.CoreState { return build(ns) }))
+	store := state.WrapCore(inmem.NewStateWithOptions(inmem.WithBackingStore(backing)))
 	if err := publishSelection(t.Context(), store, "printf effect"); !errors.Is(err, failure) {
 		t.Fatalf("selection write = %v, want backing store error", err)
 	}
@@ -107,8 +107,7 @@ func TestFailedDurablePutDoesNotExposeSelection(t *testing.T) {
 
 func TestFailedDurablePutDoesNotExposeSession(t *testing.T) {
 	failure := errors.New("backing store write failed")
-	build := inmem.NewStateWithOptions(inmem.WithBackingStore(failedBackingStore{err: failure}))
-	resources := state.WrapCore(namespaced.NewState(func(ns resource.Namespace) state.CoreState { return build(ns) }))
+	resources := state.WrapCore(inmem.NewStateWithOptions(inmem.WithBackingStore(failedBackingStore{err: failure})))
 	sessions, err := retained.NewStore(t.TempDir(), resources)
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +178,7 @@ func TestControllerInitialOperationPublicationFailureBecomesTerminal(t *testing.
 	publicationErr := errors.New("initial operation state write failed")
 	workers := &sync.WaitGroup{}
 	reported := make(chan error, 4)
-	underlying := state.WrapCore(namespaced.NewState(inmem.Build))
+	underlying := state.WrapCore(inmem.NewState())
 	store := initialOperationFailureState{State: underlying, err: publicationErr}
 	var effects atomic.Int32
 	script := "exit 0"

@@ -18,6 +18,11 @@ message InspectRequest {}
 message InspectResponse {
   string generation = 1;
   bool owned = 2;
+  // The executor's WebSocket URL, with the port the companion chose when it was started on port 0.
+  string listen_url = 3;
+  // The address the HTTP health endpoint serves on, with the port the companion chose when it was
+  // started on port 0.
+  string health_address = 4;
 }
 
 message ClaimRequest {

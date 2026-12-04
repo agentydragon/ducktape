@@ -27,7 +27,10 @@ go_proto_library(
     name = "policy_types_go_proto",
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1",
     proto = ":policy_types_proto",
-    visibility = ["//agentplane:__subpackages__"],
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
     deps = [
         "@org_golang_google_protobuf//types/known/structpb",
         "@org_golang_google_protobuf//types/known/timestamppb",
@@ -91,9 +94,21 @@ controller_deepcopy(
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1",
 )
 
+# The Crossplane provider compiles these with its pinned Kubernetes dependencies.
+filegroup(
+    name = "provider_api_sources",
+    srcs = [
+        "types.go",
+        ":deepcopy",
+    ],
+    visibility = ["//cluster/providers/agentplane/apis/v1alpha1:__pkg__"],
+)
+
 controller_crds(
     name = "generated_crds",
     gopath = ":deepcopy_gopath",
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1",
-    visibility = ["//agentplane/crds:__pkg__"],
+    visibility = [
+        "//agentplane/crds:__pkg__",
+    ],
 )

@@ -106,10 +106,12 @@ rust_library(
     visibility = ["//visibility:public"],
     deps = [
         ":aw_models",
+        ":aw_transform",
         "@aw_server_crates//:chrono",
         "@aw_server_crates//:dirs",
         "@aw_server_crates//:fs4",
         "@aw_server_crates//:gethostname",
+        "@aw_server_crates//:libc",
         "@aw_server_crates//:log",
         "@aw_server_crates//:phf",
         "@aw_server_crates//:reqwest",
@@ -117,6 +119,7 @@ rust_library(
         "@aw_server_crates//:serde_json",
         "@aw_server_crates//:thiserror",
         "@aw_server_crates//:tokio",
+        "@aw_server_crates//:toml",
     ],
 )
 
@@ -156,10 +159,13 @@ rust_library(
         "@aw_server_crates//:regex",
         "@aw_server_crates//:rocket",
         "@aw_server_crates//:rocket_cors",
+        "@aw_server_crates//:rusqlite",
         "@aw_server_crates//:rust-embed",
         "@aw_server_crates//:serde",
         "@aw_server_crates//:serde_json",
+        "@aw_server_crates//:sha2",
         "@aw_server_crates//:subtle",
+        "@aw_server_crates//:tempfile",
         "@aw_server_crates//:toml",
         "@aw_server_crates//:uuid",
     ],
@@ -187,6 +193,7 @@ rust_library(
         "@aw_server_crates//:gethostname",
         "@aw_server_crates//:log",
         "@aw_server_crates//:reqwest",
+        "@aw_server_crates//:rusqlite",
         "@aw_server_crates//:serde",
         "@aw_server_crates//:serde_json",
         "@aw_server_crates//:toml",
@@ -232,6 +239,7 @@ rust_binary(
         "@aw_server_crates//:gethostname",
         "@aw_server_crates//:log",
         "@aw_server_crates//:reqwest",
+        "@aw_server_crates//:rusqlite",
         "@aw_server_crates//:serde",
         "@aw_server_crates//:serde_json",
         "@aw_server_crates//:toml",
@@ -251,5 +259,6 @@ rust_binary(
         "@aw_server_crates//:rocket",
         # Linux-only deps (select() not used here; on non-Linux these are just unused)
         "@aw_server_crates//:sd-notify",
+        "@aw_server_crates//:serde_json",
     ],
 )

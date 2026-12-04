@@ -3,7 +3,8 @@
 This package owns shared chart additions and rendering support, fresh application workloads, database and identity
 fixtures, per-action tracing, and the pytest deployment adapter. Retained node setup belongs to
 [`k3s/`](../k3s/README.md); VM runtime, storage and guest images belong to
-[`vm/`](../vm/README.md). The guide below describes how these parts compose into a running stack.
+[`vm/`](../vm/README.md). The [VM fixture options](vm_fixture_architecture.md) cover the
+isolation boundary, measurements by cache state and alternatives to the current topology.
 
 The disposable stack used by the [CI system test suites](../README.md): the Agentplane services on a
 bare k3s inside the suite's own RBE action (no Cilium), which PR CI runs like any test.
@@ -34,11 +35,12 @@ kubelet evicted a Pod on `imagefs.available`; with cleanup it stayed at 44.1%.
 During imports, using half of a group's starting filesystem headroom triggers an intermediate
 sweep. Filesystem checks avoid a CRI round trip for each unchanged or small image import.
 
-Pod, Dispatcher, MCP, VM and real-model system-test targets explicitly retain live k3s and cert-manager/trust-manager in hosted BuildBuddy RBE snapshots. VM targets
-also retain KubeVirt and Kyverno. This is the default for Pod, Dispatcher, all MCP suites,
-normal/manual/profile VM suites and real-model tests; there are no separate persistence variants.
-The existing manual/live tags still determine which suites run in CI, and real-model tests require
-`OPENAI_API_KEY`.
+Pod, Dispatcher, MCP, and real-model targets permit BuildBuddy to retain live K3s and PKI in
+managed RBE snapshots. The managed VM comparison and diagnostic targets that opt in also retain
+KubeVirt and Kyverno. The required `test_vm` uses a retained Docker runner on the self-hosted KVM
+pool with its own ext4 data mount. The manual `test_vm_kvm` starts a fresh control plane and
+can reuse the worker's image store. Manual and live tags determine target selection, and
+real-model tests require `OPENAI_API_KEY`.
 
 The required Firecracker suite retains K3s and PKI on a private ext4 disk in its Docker runner.
 It removes its per-action KVM device-plugin namespace before certifying the baseline clean.
@@ -52,19 +54,24 @@ executor permission, the stack starts fresh infrastructure and stops k3s during 
 when setup or a scenario fails. Local BuildBuddy credentials and `CI` do not enable retention.
 If an action without permission restores a previously retained snapshot, it first stops the server
 identified by the ownership marker, then starts and tears down its own fresh node.
+`AGENTPLANE_K3S_RETAIN_RUNNING=0` in the test environment opts a permitted suite out of keeping k3s
+running: teardown stops k3s and a recycled runner keeps only its image store. `test_vm` uses it because
+its running KubeVirt baseline exceeds the KVM workers' 2 GiB paused-runner cap
+([#20575](https://github.com/agentydragon/ducktape/issues/20575)).
 
-Pod/MCP/real-model suites share one tmpfs snapshot family; VM suites share a separate disk-backed
-family with the VM resource estimate. Baseline fingerprints include the layer mode, k3s, CRDs,
+Pod/MCP/real-model suites share one tmpfs snapshot family. Managed VM suites with retention
+use a separate disk-backed snapshot family. Baseline fingerprints include the layer mode, k3s, CRDs,
 `baseline.py`, its bootstrap, iptables and release helpers, `pki_infrastructure.py`,
 `certificates.py`, and PKI releases/images. VM stacks also include `vm/infrastructure.py` and VM
 releases/images/configuration. `stack.py` owns fresh workload orchestration and cleanup;
 `vm/runtime.py` owns guest configuration and evidence; its runtime composition selects retained
 KubeVirt infrastructure and optional workspace block storage. The fingerprint includes
 `certificates.py` because its cleanup determines whether retained PKI is clean.
-Every k3s entrypoint registers the same `deployment.pytest_plugin` module. Its ordinary session
-`deployment` fixture starts only when requested. The rendered runtime selects the Pod, KubeVirt or
-Firecracker lifecycle; plugin registration does not vary. All suites share the scenario tracing,
-scripted-model and batched-case reporting hooks in the parent conftest.
+The session-scoped `deployment` fixture starts only when requested. Pod suites load
+`deployment.pytest_plugin` directly. Each guest suite loads its runtime's plugin, which registers
+the shared deployment plugin and supplies the lifecycle fixture selected by the rendered manifest.
+All suites share the scenario tracing, scripted-model and batched-case reporting hooks in the
+parent conftest.
 
 A missing, unhealthy, dirty or incompatible baseline rebuilds cold. Snapshot publication follows BuildBuddy's default save policy; suites do not force a save after each action. Until a
 refreshed snapshot is saved, later actions can repeat the rebuild.
@@ -111,19 +118,15 @@ generates (`oidc.static_ed25519_keys`); the test process signs the token, so no 
 fixtures keep Dex as the app's issuer, and the stack takes the operator's token from Dex's password
 grant for the app's client ([`operator_tokens.py`](operator_tokens.py)).
 
-The `suites/` package owns Python deployment recipes beside its test entrypoints. Its
-[`suite_recipe.py`](../suites/suite_recipe.py) defines all ten suite fixtures, including each
-runtime, backend and MCP-edge choice; the MCP suites keep their test entrypoints beside them. Recipes call
-`add_*` functions directly, then use the shared finalizer to synthesize the chart, apply the
-bare-k3s fixture edits, and derive runtime metadata from the environment and constructed services.
-One multi-output rendering action runs the recipe for all ten fixtures; it does not select images,
-plugins or executor policy.
-Recipes also add the SVID command-box template through the command component's typed API,
-sharing its sidecar and credential wiring. Finalization does not clone rendered command templates.
-The VM recipe explicitly adds ordinary, OOM and supervision templates, their guest ConfigMaps, and
-typed boot firmware before synthesis.
-The native recovery recipe adds backend services, the central sampler and a bound test caller.
-The History outage recipe also adds App and MCP edge. Neither adds Dex or OAuth fixture servers.
+[`suite_recipe.py`](../suites/suite_recipe.py) selects the runtime, model backend and services for each of
+the eleven fixture manifests. [`suite_deployment.py`](suite_deployment.py) builds the scripted and
+real-model fixtures without OAuth fixture servers. Native recovery adds the central sampler and a
+bound test caller. History outage adds the central sampler, App and MCP edge. The MCP OAuth recipes
+live beside [their test entrypoints](../suites/mcp/).
+The recipes use typed component APIs for the SVID command-box template and VM templates, guest
+ConfigMaps and boot firmware. The shared finalizer synthesizes the charts, applies bare-k3s edits and
+derives runtime metadata from the environment and constructed services. One multi-output Bazel action
+renders all eleven manifests.
 
 Direct native fixture clients reuse the fixture's `app-workload-tls` certificate with the existing
 `APP_URI` service role, which the Controller, History and Gateway already authorize. These calls use mTLS
@@ -250,9 +253,8 @@ Probed 2026-10-21 with `bb execute` on the managed executor under the k3s target
 (`CONFIG_KVM` unset, only `CONFIG_KVM_GUEST`) and no BPF JIT. That managed stack ran KubeVirt with software emulation and used kube-proxy with ClusterIP Services.
 The required VM suite now uses the [hosted KVM pool](../../../devinfra/ci/README.md#where-bazel-ci-runs-tests).
 
-The earlier RBE precompile failure did not recur on 2026-10-30 with `rules_python` 2.4.3 (`MODULE.bazel` now
-pins 2.5.0-rc4): a target using `pyc_collection = "include_pyc"` passed and Python loaded the generated `.pyc`
-files. The
+The earlier RBE precompile failure did not recur on 2026-10-30 with `rules_python` 2.4.3. A
+target using `pyc_collection = "include_pyc"` passed and Python loaded the generated `.pyc` files. The
 [current experiment](../k3s/debug/pyc_precompilation.md) shows the large compile action graph and the
 observed warm-run difference, so the suites do not enable collection yet. With the chart rendered at
 build time, imports still took 10–13 s before pytest in the October 21 measurements
@@ -274,10 +276,11 @@ Exact bootstrap and seal-before-stop ordering belongs in deterministic
 
 ## VM Sandboxes
 
-VM stacks, `test_vm` and the opt-in `test_vm_manual` and `test_vm_oom`,
-([system tests README](../README.md)), run on a stack rendered with VM Sandboxes
-(`//agentplane/system_tests/suites:vm_manifests.json`), so [`sandboxes.py`](../vm/sandboxes.py)
-installs production's KubeVirt release and Kyverno's admission controller. The required `test_vm`
+The required `test_vm` creates Claude and Codex sessions through the native Environments,
+Dispatcher and History services. It shares `vm_native_manifests.json` with the manual TCG
+comparison. The manual storage and OOM suites use `vm_manifests.json` for their App calls.
+Both fixtures install production's KubeVirt release and Kyverno's admission controller through
+[`sandboxes.py`](../vm/sandboxes.py). The required suite
 uses nested KVM on the hosted workers. The manual `test_vm_tcg` comparison and managed diagnostics
 use QEMU software emulation. Kyverno adds the egress relay to each launcher Pod as in
 production. The fixture applies once KubeVirt's VirtualMachine API is served: the Sandbox Controller

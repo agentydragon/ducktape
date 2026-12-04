@@ -63,8 +63,13 @@ def _deployment(chart: Chart) -> None:
                 VPA_UPDATE_MODE_LABEL: Vpa.AUTO,
                 VPA_RESOURCE_POLICY_ANNOTATION: resource_policy_annotation(
                     # Cap the global 100Mi recommendation floor for this small proxy.
-                    ContainerPolicy.memory_requests_only(
-                        "nginx", cpu_request=_NGINX_CPU_REQUEST, memory_floor=_NGINX_MEMORY_REQUEST, memory_limit="24Mi"
+                    ContainerPolicy(
+                        container_name="nginx",
+                        controlled_values=ControlledValues.REQUESTS_ONLY,
+                        controlled_resources=("cpu", "memory"),
+                        min_allowed={"cpu": _NGINX_CPU_REQUEST, "memory": _NGINX_MEMORY_REQUEST},
+                        # Keep a stale VPA CPU target schedulable when the other proxy replica keeps its host.
+                        max_allowed={"cpu": "1", "memory": "24Mi"},
                     ),
                     ContainerPolicy(controlled_values=ControlledValues.REQUESTS_ONLY, mode="Off"),
                 ),
@@ -76,16 +81,7 @@ def _deployment(chart: Chart) -> None:
             template=k8s.PodTemplateSpec(
                 metadata=k8s.ObjectMeta(labels=_SERVICE.pods.selector),
                 spec=k8s.PodSpec(
-                    affinity=k8s.Affinity(
-                        pod_anti_affinity=k8s.PodAntiAffinity(
-                            required_during_scheduling_ignored_during_execution=[
-                                k8s.PodAffinityTerm(
-                                    label_selector=k8s.LabelSelector(match_labels=_SERVICE.pods.selector),
-                                    topology_key="kubernetes.io/hostname",
-                                )
-                            ]
-                        )
-                    ),
+                    affinity=node_scheduling.one_per_host(_SERVICE.pods.selector),
                     topology_spread_constraints=[
                         k8s.TopologySpreadConstraint(
                             topology_key=node_scheduling.ZONE_LABEL,

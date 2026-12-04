@@ -11,8 +11,7 @@
 # and rules_python lays wheels out as runfiles, not the system site-packages a bare
 # `python3 -c ...` resolves. A Bazel build would need a rules_python venv layer
 # wired so interactive python3 finds it — more fragile than this, for no real gain.
-# So, like the RBE-worker / web_env images, it stays a Dockerfile; the GHA
-# container-images.yml job builds it and pushes it to GHCR.
+# See x/loom/gym/k8s/README.md for publishing the image when reviving the cluster eval.
 FROM python:3.14-slim
 
 # bash for the agent's bash tool; curl + ca-certificates for HTTPS fetches; g++ so
@@ -25,17 +24,17 @@ RUN apt-get update \
 # scipy, statsmodels), probabilistic + ML modeling (scikit-learn, pymc, arviz,
 # arch), and fetch + HTML parsing (requests, beautifulsoup4, lxml).
 RUN pip install --no-cache-dir \
-    pandas==2.3.3 \
-    numpy==2.3.4 \
-    scipy==1.16.3 \
-    statsmodels==0.14.5 \
-    python-dateutil==2.9.0.post0 \
+    pandas==3.1.2 \
+    numpy==2.5.5 \
+    scipy==1.18.1 \
+    statsmodels==0.15.0 \
+    python-dateutil==4.0.0 \
     scikit-learn==1.9.1 \
-    pymc==6.3.2 \
+    pymc==6.4.0 \
     arviz==1.3.0 \
-    arch==8.0.0 \
+    arch==9.0.0 \
     requests==2.34.2 \
     beautifulsoup4==4.15.0 \
-    lxml==6.1.3
+    lxml==6.2.1
 
 CMD ["bash"]

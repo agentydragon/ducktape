@@ -11,13 +11,13 @@
 
 stdenv.mkDerivation {
   pname = "colibri";
-  version = "2.1.0";
+  version = "2.2.0";
 
   src = fetchFromGitHub {
     owner = "JustVugg";
     repo = "colibri";
-    rev = "v2.1.0";
-    hash = "sha256-tprKSVSem+Jt/2wl54hh1qAQ9hmWxsY+ZQiVQCT9+tI=";
+    rev = "v2.2.0";
+    hash = "sha256-zgvfAjGID+A8H+5ER0Pcy47D5hsszyio7QzTvRShFyE=";
   };
 
   nativeBuildInputs = [

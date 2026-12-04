@@ -19,6 +19,8 @@ import {
   ReadNativeFramesResponseSchema,
   ReadThreadEntitiesRequestSchema,
   ReadThreadEntitiesResponseSchema,
+  ThreadEntityKind,
+  type ThreadEntity,
   type ReadEntityEvidenceRequest,
   type ReadEntityEvidenceResponse,
   type ReadNativeFramesRequest,
@@ -29,17 +31,22 @@ import {
   ReadSessionEventsResponseSchema,
   ReadSessionObservationsResponseSchema,
   SessionSummarySchema,
-  type SessionSummary,
   type ReadSessionObservationsResponse,
   type ReadThreadEntitiesResponse,
 } from "../../../history_service/api/history/history_service_pb";
 import {
+  BatchGetDispatchesResponseSchema,
+  type BatchGetDispatchesResponse_Result,
   ChangeModelRequestSchema,
   ChangeModelResponseSchema,
   ChangeReasoningEffortRequestSchema,
   ChangeReasoningEffortResponseSchema,
   DeliveryState,
   DispatchSchema,
+  GetDispatchResponseSchema,
+  ListSessionDispatchesResponseSchema,
+  ListSessionDispatchesResponse_Coverage,
+  type ListSessionDispatchesResponse,
   InterruptTurnRequestSchema,
   InterruptTurnResponseSchema,
   SubmitInputRequestSchema,
@@ -48,11 +55,12 @@ import {
   type Session,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { facadeBody } from "./facade_body";
+import type { ThreadSummary } from "./summary_fields";
 
 /** App metadata and its History projection stay in their generated wire shapes. */
 export interface ThreadView {
   metadata: ThreadMetadata;
-  summary: SessionSummary;
+  summary: ThreadSummary;
   session?: Session;
 }
 export interface ThreadListing {
@@ -308,6 +316,87 @@ function confirmedDispatch(dispatch: Dispatch | undefined, threadId: string, com
   return { ...dispatch, state };
 }
 
+export async function listSessionDispatches(
+  sessionId: string,
+  { pageToken = "", limit = 25, signal }: { pageToken?: string; limit?: number; signal?: AbortSignal } = {}
+): Promise<ListSessionDispatchesResponse> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (pageToken) query.set("pageToken", pageToken);
+  const json = await fetchJson(
+    `/upstream/dispatcher/v1/sessions/${encodeURIComponent(sessionId)}/dispatches?${query}`,
+    {
+      signal,
+      headers: { Accept: "application/json" },
+    }
+  );
+  const page = fromJson(ListSessionDispatchesResponseSchema, json, { ignoreUnknownFields: true });
+  const ids = new Set(page.dispatches.map((row) => row.commandId));
+  if (
+    page.coverage !== ListSessionDispatchesResponse_Coverage.RETAINED_DISPATCH_ROWS ||
+    page.dispatches.length > limit ||
+    ids.size !== page.dispatches.length ||
+    page.dispatches.some((row) => row.sessionId !== sessionId || !row.commandId)
+  )
+    throw new Error("Dispatcher returned an invalid receipt page");
+  return page;
+}
+
+export const MAX_DISPATCH_BATCH = 16;
+
+/** Read complete, ordered results for selected receipts in one Session. */
+export async function batchGetDispatches(
+  sessionId: string,
+  ids: readonly string[],
+  signal: AbortSignal
+): Promise<BatchGetDispatchesResponse_Result[]> {
+  if (!ids.length || ids.length > MAX_DISPATCH_BATCH || ids.includes("") || new Set(ids).size !== ids.length)
+    throw new Error("Invalid receipt IDs");
+  const query = new URLSearchParams();
+  for (const id of ids) query.append("commandIds", id);
+  let value: JsonValue;
+  try {
+    value = await fetchJson(
+      `/upstream/dispatcher/v1/sessions/${encodeURIComponent(sessionId)}/dispatches:batchGet?${query}`,
+      { signal, cache: "no-store", headers: { Accept: "application/json" } }
+    );
+  } catch (error) {
+    // Large originals can exceed the aggregate transport limit. Split the read without changing its order.
+    if (ids.length < 2 || !(error instanceof HttpError) || error.code !== 8) throw error;
+    const middle = Math.ceil(ids.length / 2);
+    const first = await batchGetDispatches(sessionId, ids.slice(0, middle), signal);
+    return [...first, ...(await batchGetDispatches(sessionId, ids.slice(middle), signal))];
+  }
+  const { results } = fromJson(BatchGetDispatchesResponseSchema, value, { ignoreUnknownFields: true });
+  if (results.length !== ids.length) throw new Error("Incomplete Dispatcher batch");
+  for (const [index, row] of results.entries()) {
+    if (row.commandId !== ids[index]) throw new Error("Unexpected command in Dispatcher batch");
+    if (row.result.case === "notFound") continue;
+    if (row.result.case !== "dispatch" && row.result.case !== "legacyDeletionReceipt")
+      throw new Error("Missing Dispatcher result");
+    const receipt = confirmedDispatch(row.result.value, sessionId, row.commandId);
+    if ((receipt.receiptVersion ?? 0n) <= 0n) throw new Error("Dispatcher omitted a receipt revision");
+    if (row.result.case === "legacyDeletionReceipt" && (receipt.sandbox || receipt.sandboxUid || receipt.command))
+      throw new Error("Invalid legacy deletion receipt");
+    row.result.value = receipt;
+  }
+  return results;
+}
+
+/** A missing current receipt leaves any earlier submission unconfirmed. */
+export function getDispatch(threadId: string, commandId: string, signal?: AbortSignal): Promise<Dispatch | null> {
+  return fetchProto(
+    `/upstream/dispatcher/v1/dispatches/${encodeURIComponent(commandId)}`,
+    (value) =>
+      confirmedDispatch(
+        fromJson(GetDispatchResponseSchema, normalizeDispatchResponseJson(value)).dispatch,
+        threadId,
+        commandId
+      ),
+    "Dispatcher receipt",
+    signal
+  );
+}
+
 export async function submitInput(threadId: string, commandId: string, text: string): Promise<CommandSubmission> {
   const request = create(SubmitInputRequestSchema, {
     sessionId: threadId,
@@ -368,27 +457,75 @@ export async function interruptTurn(threadId: string, commandId: string, turnId:
   return { kind: "dispatch", dispatch: confirmedDispatch(response.dispatch, threadId, commandId) };
 }
 
+/** Closes or reopens the Session's admission. Closing stops its current turn and holds queued commands. */
+export async function setSessionAdmission(threadId: string, action: "close" | "reopen"): Promise<void> {
+  let response: Response;
+  try {
+    response = await sessionDispatcherClient.post(`/sessions/${encodeURIComponent(threadId)}:${action}`, "{}");
+  } catch (cause) {
+    throw new Error(`Session ${action} unconfirmed: ${displayableError(cause)}`, { cause });
+  }
+  if (!response.ok) {
+    const value = (await response.json().catch(() => null)) as JsonValue;
+    throw new Error(`Session ${action} refused: ${new HttpError(response, value).message}`);
+  }
+}
+
 /** Reads the current projection scope through History's generated HTTP facade. The Session may
  * not have been recorded yet, or its fold may not have materialized; both are resolved by the
  * caller's WatchSessionSummaries subscription. */
-export async function threadScope(threadId: string, signal?: AbortSignal): Promise<ReadThreadEntitiesResponse | null> {
+export async function threadScope(
+  threadId: string,
+  signal?: AbortSignal
+): Promise<(ReadThreadEntitiesResponse & { cacheAccount: string | null }) | null> {
   const request = create(ReadThreadEntitiesRequestSchema, {
     sessionId: threadId,
     projectionEpoch: "",
     window: { case: "range", value: { startEntityIndex: 0n, limit: 1 } },
   });
   try {
-    const value = await historyJson(`/sessions/${encodeURIComponent(threadId)}/entities`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: facadeBody(toJson(ReadThreadEntitiesRequestSchema, request), "sessionId"),
-      signal,
+    const response = await fetchWithLogin(
+      new URL(`/upstream/history/v1/sessions/${encodeURIComponent(threadId)}/entities`, window.location.href),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: facadeBody(toJson(ReadThreadEntitiesRequestSchema, request), "sessionId"),
+        signal,
+      }
+    );
+    if (!response.ok) throw await HttpError.fromResponse(response);
+    return Object.assign(fromJson(ReadThreadEntitiesResponseSchema, await response.json()), {
+      cacheAccount: response.headers.get("Agentplane-Cache-Account"),
     });
-    return fromJson(ReadThreadEntitiesResponseSchema, value);
   } catch (error) {
     if (error instanceof HttpError && error.status === 404) return null;
     throw error;
   }
+}
+
+export async function readThreadCommands(
+  threadId: string,
+  commandIds: readonly string[],
+  signal: AbortSignal
+): Promise<ThreadEntity[]> {
+  if (!commandIds.length) return [];
+  const request = create(ReadThreadEntitiesRequestSchema, {
+    sessionId: threadId,
+    window: {
+      case: "keys",
+      value: { keys: commandIds.map((entityId) => ({ entityKind: ThreadEntityKind.COMMAND, entityId })) },
+    },
+  });
+  const response = fromJson(
+    ReadThreadEntitiesResponseSchema,
+    await historyJson(`/sessions/${encodeURIComponent(threadId)}/entities`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: facadeBody(toJson(ReadThreadEntitiesRequestSchema, request), "sessionId"),
+      signal,
+    })
+  );
+  return response.entities.filter((row) => row.sessionId === threadId && row.entity.case === "command");
 }
 
 export async function getThread(threadId: string): Promise<ThreadView> {
@@ -449,7 +586,7 @@ function assertKnownEnum(
   }
 }
 
-function validateThread(metadata: ThreadMetadata, summary: SessionSummary): void {
+function validateThread(metadata: ThreadMetadata, summary: ThreadSummary): void {
   if (!metadata.createdAt) throw new Error("App returned Thread metadata without created_at");
   const attachment = summary.attached;
   const spec = attachment?.spec;
@@ -493,7 +630,7 @@ export function selectThreadWindow(
   openThreadId: string | null,
   sessions: readonly Session[],
   metadata: ReadonlyMap<string, ThreadMetadata>,
-  summaries: ReadonlyMap<string, SessionSummary>
+  summaries: ReadonlyMap<string, ThreadSummary>
 ): ThreadWindow {
   const search = listing.search?.toLowerCase() ?? null;
   const candidates = sessions

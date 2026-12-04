@@ -1,4 +1,3 @@
-# gazelle:exclude test_visual_actions.py
 # gazelle:exclude test_visual_notifications.py
 # gazelle:exclude test_visual_disclosures.py
 # gazelle:exclude test_visual_history.py
@@ -8,16 +7,14 @@
 # gazelle:exclude test_visual_policies.py
 # gazelle:exclude test_visual_navigation.py
 # gazelle:exclude test_visual_scenes.py
-# gazelle:exclude test_visual_operation_presentation.py
-load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
-load("@aspect_rules_js//js:defs.bzl", "js_library")
+
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:spa_bundle.bzl", "spa_bundle")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
+load("//devinfra/python:defs.bzl", "py_test")
 load(":visual_tests.bzl", "agentplane_visual_test")
-load(":vitest.bzl", "agentplane_vitest_test")
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
@@ -51,6 +48,7 @@ filegroup(
         "//agentplane/app/frontend/policy:typed_lint_srcs",
         "//agentplane/app/frontend/sandboxes:typed_lint_srcs",
         "//agentplane/app/frontend/sessions:typed_lint_srcs",
+        "//agentplane/app/frontend/sessions/electric:typed_lint_srcs",
         "//agentplane/app/frontend/sessions/testing:typed_lint_srcs",
         "//agentplane/app/frontend/shell:typed_lint_srcs",
         "//agentplane/app/frontend/system:typed_lint_srcs",
@@ -74,7 +72,7 @@ filegroup(
         "//:node_modules/@opentelemetry/instrumentation",
         "//:node_modules/@opentelemetry/instrumentation-fetch",
         "//:node_modules/@opentelemetry/resources",
-        "//:node_modules/@opentelemetry/sdk-trace-web",
+        "//:node_modules/@opentelemetry/sdk-trace",
         "//:node_modules/@tabler/icons-react",
         "//:node_modules/@types/node",
         "//:node_modules/date-fns",
@@ -133,6 +131,7 @@ ts_library(
         "//agentplane/app/frontend/actions/mcp:mcp_servers",
         "//agentplane/app/frontend/actions/push",
         "//agentplane/app/frontend/connections:management",
+        "//agentplane/app/frontend/sessions:thread_cache",
     ],
 )
 
@@ -173,119 +172,10 @@ vitest_config(
     setup_files = ["//util/frontend:test_setup.js"],
 )
 
-# Python visual tests mount the app against canned inventory and runner events.
-# Python calls fixture builders and mounts explicitly; JSON files contain recorded event rows only.
-js_library(
-    name = "visual_rollouts",
-    testonly = True,
-    srcs = [
-        "harness/realistic_rollout.json",
-        "harness/reported_rollout.json",
-    ],
-)
-
-ts_library(
-    name = "visual_harness_lib",
-    testonly = True,
-    srcs = [
-        "harness/action_presentations_visual.tsx",
-        "harness/disclosure_visual.tsx",
-        "harness/harness.tsx",
-        "harness/operation_presentation_visual.tsx",
-    ],
-    tsconfig = TSCONFIG,
-    deps = [
-        ":harness_network",
-        ":visual_rollouts",
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@mantine/core",
-        "//:node_modules/@tanstack/react-query",
-        "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
-        "//:node_modules/react",
-        "//:node_modules/react-dom",
-        "//:node_modules/react-router",
-        "//agentplane/action_service/api/contracts:action_service_pb",
-        "//agentplane/action_service/api/contracts:operator_action_service_pb",
-        "//agentplane/app:app_service_pb",
-        "//agentplane/app/frontend/actions:action_client",
-        "//agentplane/app/frontend/actions:history",
-        "//agentplane/app/frontend/actions:requests",
-        "//agentplane/app/frontend/actions:sidebar",
-        "//agentplane/app/frontend/actions/rendering:index",
-        "//agentplane/app/frontend/actions/testing:proto_fixtures",
-        "//agentplane/app/frontend/connections/testing:fixture",
-        "//agentplane/app/frontend/egress:decision_fixture",
-        "//agentplane/app/frontend/sandboxes:client",
-        "//agentplane/app/frontend/sandboxes:live",
-        "//agentplane/app/frontend/sessions:client",
-        "//agentplane/app/frontend/sessions:live",
-        "//agentplane/app/frontend/sessions:local_commands",
-        "//agentplane/app/frontend/sessions/testing:electric_entity",
-        "//agentplane/app/frontend/sessions/testing:model_catalog",
-        "//agentplane/app/frontend/shell:app",
-        "//agentplane/app/frontend/shell:theme",
-        "//agentplane/app/frontend/testing:runtime_diagnostics",
-        "//agentplane/app/frontend/testing:sandbox",
-        "//agentplane/app/frontend/transport:client",
-        "//agentplane/app/frontend/transport:live",
-        "//agentplane/app/frontend/transport:query",
-        "//agentplane/app/frontend/transport:stream_status",
-        "//agentplane/app/frontend/ui:shell_command_view",
-        "//agentplane/app/frontend/ui:text_block",
-        "//agentplane/egress/api/admin:egress_admin_pb",
-        "//agentplane/environments/v1:environment_service_pb",
-        "//agentplane/history_service/api/history:history_service_pb",
-        "//agentplane/mcp_edge/api/connection:connection_service_pb",
-        "//agentplane/notification_service/api/notifications:notifications_pb",
-        "//agentplane/policy/api/v1alpha1:policy_types_pb",
-        "//agentplane/policy/v1:policy_service_pb",
-        "//agentplane/proto:command_pb",
-        "//agentplane/proto:environment_lifecycle_pb",
-        "//agentplane/proto:event_log_pb",
-        "//agentplane/proto:event_pb",
-        "//agentplane/proto:identity_pb",
-        "//agentplane/proto:kubernetes_pb",
-        "//agentplane/proto:session_pb",
-        "//util/frontend:clamped_block",
-        "//util/frontend:disclosure",
-        "//util/frontend/transcript:history_sizes",
-    ],
-)
-
-# A classic script (iife) so harness/index.html loads it from file:// without module CORS.
-esbuild(
-    name = "visual_bundle",
-    testonly = True,
-    config = {"jsx": "automatic"},
-    entry_point = "harness/harness.js",
-    format = "iife",
-    minify = False,
-    output = "harness/bundle.js",
-    output_css = "harness/bundle.css",
-    platform = "browser",
-    sourcemap = "linked",
-    target = ["es2022"],
-    deps = [":visual_harness_lib"],
-)
-
-# Single-file views so $(rootpath) resolves to one path each.
-filegroup(
-    name = "visual_bundle_js",
-    testonly = True,
-    srcs = ["harness/bundle.js"],
-)
-
-filegroup(
-    name = "visual_bundle_css",
-    testonly = True,
-    srcs = ["harness/bundle.css"],
-)
-
 agentplane_visual_test(
     name = "visual_scenes",
     src = "test_visual_scenes.py",
-    shard_count = 2,
+    shard_count = 4,
     title = "Agentplane: mounted views",
 )
 
@@ -337,38 +227,23 @@ agentplane_visual_test(
 agentplane_visual_test(
     name = "visual_policies",
     src = "test_visual_policies.py",
-    shard_count = 4,
+    shard_count = 8,
     title = "Agentplane: policies",
-)
-
-agentplane_visual_test(
-    name = "visual_operation_presentation",
-    src = "test_visual_operation_presentation.py",
-    title = "Agentplane: shared Action presentation",
-)
-
-ts_library(
-    name = "harness_network",
-    testonly = True,
-    srcs = ["harness/network.ts"],
-    tsconfig = TSCONFIG,
-    deps = ["//agentplane/app/frontend/sessions/testing:electric_entity"],
-)
-
-agentplane_vitest_test(
-    name = "harness_network_test",
-    srcs = ["harness/network.test.ts"],
-    deps = [
-        ":harness_network",
-        "//:node_modules/vitest",
-    ],
 )
 
 check_vitest_specs()
 
-agentplane_visual_test(
-    name = "visual_actions",
-    src = "test_visual_actions.py",
-    shard_count = 16,
-    title = "Agentplane: action presentations",
+py_test(
+    name = "test_browser_tracing",
+    srcs = ["test_browser_tracing.py"],
+    data = [":bundle"],
+    env = {"AGENTPLANE_BUNDLE": "$(rlocationpath :bundle)"},
+    deps = [
+        "//:conftest",
+        "//util:playwright",
+        "@pypi//opentelemetry_proto",
+        "@pypi//playwright",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
 )

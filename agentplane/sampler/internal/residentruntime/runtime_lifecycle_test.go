@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	runtimepkg "runtime"
@@ -27,6 +27,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/jsonrpc"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
@@ -35,15 +36,31 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 )
 
 func startRuntimeForTest(t *testing.T, runtime *Runtime) (context.CancelFunc, <-chan error) {
 	t.Helper()
+	// Listen on the same per-test database as the runtime.
+	dsn, err := url.Parse(integrationDatabase.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var databaseName string
+	if err := runtime.store.DB().QueryRowContext(t.Context(), "SELECT current_database()").Scan(&databaseName); err != nil {
+		t.Fatal(err)
+	}
+	dsn.Path = "/" + databaseName
+	hub, err := wakeups.Listen(t.Context(), dsn.String(), sessionstore.WorkChannel, sessionstore.TurnChannel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { hub.Close() })
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- runtime.Run(ctx, nil) }()
+	go func() { done <- runtime.Run(ctx, hub) }()
 
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
@@ -89,6 +106,7 @@ func waitRuntimeDone(t *testing.T, done <-chan error) {
 			t.Fatalf("runtime returned an error: %v", err)
 		}
 	case <-time.After(5 * time.Second):
+		runtimetesting.DumpGoroutines(t, "runtime-stop-timeout")
 		t.Fatal("runtime did not stop")
 	}
 }
@@ -436,6 +454,7 @@ func (f *drainFixture) captureState(t *testing.T, snapshot *drainFailureSnapshot
 		{"processes", `SELECT to_jsonb(p) FROM sampler_process p WHERE p.conversation_id=$1 ORDER BY p.generation,p.id LIMIT 100`, []any{f.session.ConversationID}},
 		{"commands", `SELECT to_jsonb(c) FROM sampler_command c WHERE c.session_id=$1 ORDER BY c.id LIMIT 100`, []any{f.session.ID}},
 		{"events", `SELECT to_jsonb(e) FROM (SELECT * FROM sampler_event WHERE session_id=$1 ORDER BY sequence DESC LIMIT 100) e ORDER BY sequence`, []any{f.session.ID}},
+		{"event_blocks", `SELECT to_jsonb(b) FROM (SELECT * FROM sampler_event_block WHERE session_id=$1 ORDER BY first_sequence DESC LIMIT 4) b ORDER BY first_sequence`, []any{f.session.ID}},
 		{"model_requests", `SELECT to_jsonb(r) FROM sampler_model_request r WHERE r.conversation_id=$1 ORDER BY r.position DESC LIMIT 20`, []any{f.session.ConversationID}},
 		// Each fixture has an isolated database; include referenced content, not only context nodes.
 		{"contexts", `SELECT to_jsonb(c) FROM sampler_context c ORDER BY c.item_count,c.id LIMIT 100`, nil},
@@ -511,6 +530,44 @@ func (*drainExecutorServer) TerminateProcess(context.Context, *executorpb.Termin
 	return &executorpb.TerminateProcessResponse{Status: &executorpb.ExecutionStatus{Outcome: executorpb.ExecutionStatus_OUTCOME_COMPLETED}}, nil
 }
 
+func TestDrainDuringHostOpenHandsOffActiveCommand(t *testing.T) {
+	f := newDrainFixture(t, 30)
+	entered, proceed := make(chan struct{}), make(chan struct{})
+	open := f.runtime.openCodeSession
+	f.runtime.openCodeSession = func(ctx context.Context, conversationID string, owner sessionstore.Owner, exec *executor.Executor) (*residentsession.CodeMode, error) {
+		close(entered)
+		<-proceed
+		return open(ctx, conversationID, owner, exec)
+	}
+	cancel, done := startRuntimeForTest(t, f.runtime)
+	f.runtime.Wake(f.session.ID)
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("host open not reached")
+	}
+	cancel()
+	select {
+	case <-f.runtime.draining:
+	case <-time.After(5 * time.Second):
+		t.Fatal("drain not started")
+	}
+	f.runtime.codeHost.StopAccepting()
+	close(proceed)
+	waitRuntimeDone(t, done)
+	got, err := f.store.GetSession(t.Context(), f.session.ID, "fixture-account")
+	if err != nil || got.Blocked || got.ActiveCommand == nil || *got.ActiveCommand != "turn" {
+		t.Fatalf("handoff lost active command or blocked session: %+v err=%v", got, err)
+	}
+	owner, err := f.store.Claim(t.Context(), f.session.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.NextCommand(t.Context(), owner, f.session.ID); err != nil {
+		t.Fatalf("successor cannot continue: %v", err)
+	}
+}
+
 func newDrainFixture(t *testing.T, drainSeconds int) *drainFixture {
 	t.Helper()
 	store, session, seed := runtimetesting.ClaimedSession(t, integrationDatabase)
@@ -561,20 +618,12 @@ func newDrainFixture(t *testing.T, drainSeconds int) *drainFixture {
 	}))
 	t.Cleanup(server.Close)
 
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	executorServer := grpc.NewServer()
 	executorpb.RegisterExecutorServer(executorServer, &drainExecutorServer{startGate: f.startGate})
-	go func() { _ = executorServer.Serve(listener) }()
-	t.Cleanup(func() {
-		executorServer.Stop()
-		_ = listener.Close()
-	})
+	executorTarget := grpcserver.Serve(t, executorServer)
 	settings := samplersettings.Settings{
 		MaxLiveSessions: 1, RPCTimeoutSeconds: 5, LeaseSeconds: 60, ShutdownDrainSeconds: &drainSeconds,
-		DirectExecutorTarget: listener.Addr().String(), DirectExecutorInsecureLocaltest: true,
+		DirectExecutorTarget: executorTarget, DirectExecutorInsecureLocaltest: true,
 		Connections: map[string]samplersettings.ConnectionConfig{"provider": {BaseURL: server.URL, Auth: samplersettings.AuthConfig{Type: samplersettings.AuthTypeBearer, Credential: "fixture-credential"}}},
 		Models: map[string]samplersettings.ModelConfig{"fixture-model": {
 			Connection: "provider", ProviderModel: "fixture-model", API: protocol.APIStyleResponses, Responses: responses.Config{Dialect: responses.DialectStandard},
@@ -615,6 +664,7 @@ func (f *drainFixture) peer(t *testing.T) *runtimetesting.CodeModePeer {
 	deadline := time.Now().Add(3 * time.Second)
 	for len(f.peers()) == 0 {
 		if time.Now().After(deadline) {
+			runtimetesting.DumpGoroutines(t, "code-mode-host-start-timeout")
 			t.Fatal("fake Code Mode host did not start")
 		}
 		time.Sleep(time.Millisecond)
@@ -625,7 +675,7 @@ func (f *drainFixture) peer(t *testing.T) *runtimetesting.CodeModePeer {
 func sendNestedExecCommand(t *testing.T, peer *runtimetesting.CodeModePeer, codeSession string, id int64) {
 	t.Helper()
 	if err := peer.Send(codemode.Frame{
-		Type: codemode.DelegateRequest, ID: int64Pointer(id), SessionID: codeSession,
+		Type: codemode.DelegateRequest, ID: new(id), SessionID: codeSession,
 		Request: &codemode.Delegate{Type: "tool/invoke", CellID: "cell-1", Invocation: codemode.ToolInvocation{
 			CellID: "cell-1", ToolName: codemode.ToolName{Name: "exec_command"}, ToolKind: "function", Input: json.RawMessage(`{"cmd":"true","yield_time_ms":10}`),
 		}},
@@ -640,11 +690,11 @@ func yieldCell(t *testing.T, peer *runtimetesting.CodeModePeer, executeID int64)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: int64Pointer(executeID), Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
+	if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(executeID), Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
 		t.Fatal(err)
 	}
 	observation := json.RawMessage(`{"Yielded":{"cell_id":"cell-1","content_items":[]}}`)
-	if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: int64Pointer(executeID), Result: &codemode.WireResult{Status: "ok", Value: observation}}); err != nil {
+	if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: new(executeID), Result: &codemode.WireResult{Status: "ok", Value: observation}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -658,7 +708,7 @@ func completeCell(t *testing.T, peer *runtimetesting.CodeModePeer, codeSession s
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: int64Pointer(waitID), Result: &codemode.WireResult{Status: "ok", Value: completed}}); err != nil {
+	if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(waitID), Result: &codemode.WireResult{Status: "ok", Value: completed}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -680,6 +730,7 @@ func receiveDelegateResponse(t *testing.T, peer *runtimetesting.CodeModePeer, id
 				return
 			}
 		case <-deadline:
+			runtimetesting.DumpGoroutines(t, fmt.Sprintf("nested-tool-%d-timeout", id))
 			t.Fatalf("nested tool %d did not respond", id)
 		}
 	}
@@ -882,8 +933,6 @@ func TestDrainDiagnosticsRetainBindingAndDatabaseAfterDriverRelease(t *testing.T
 		t.Fatalf("conversation owner is still set after driver release: %v", conversation["owner"])
 	}
 }
-
-func int64Pointer(value int64) *int64 { return &value }
 
 func newFakeCodeModeManager(t *testing.T, acknowledge ...string) (*residentsession.CodeModeHost, func() []*runtimetesting.CodeModePeer) {
 	t.Helper()

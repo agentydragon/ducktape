@@ -19,11 +19,12 @@ the shared base class.
 """
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, override
 
 from agent_framework import BaseChatClient, FunctionInvocationConfiguration
 from agent_framework.anthropic import AnthropicClient
 from agent_framework.openai import OpenAIChatCompletionClient
+from agent_framework_anthropic._chat_client import _AnthropicRequestState
 
 
 class _StrictAnthropicClient(AnthropicClient):
@@ -35,8 +36,11 @@ class _StrictAnthropicClient(AnthropicClient):
     code_execution, etc.) are not affected.
     """
 
-    def _prepare_tools_for_anthropic(self, options: Mapping[str, Any]) -> dict[str, Any] | None:
-        result = super()._prepare_tools_for_anthropic(options)
+    @override
+    def _prepare_tools_for_anthropic(
+        self, options: Mapping[str, Any], request_state: _AnthropicRequestState | None = None
+    ) -> dict[str, Any] | None:
+        result = super()._prepare_tools_for_anthropic(options, request_state)
         if result is None:
             return None
         for tool in result.get("tools") or []:

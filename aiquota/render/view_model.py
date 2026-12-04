@@ -71,6 +71,8 @@ class BalanceView(BaseModel):
     pool_detail: str | None = None
     group: str | None = None
     stale_since: datetime | None = None
+    observed_at: datetime | None = None
+    stale_at: datetime | None = None
     error: str | None = None
 
 
@@ -89,6 +91,10 @@ class GrantView(BaseModel):
 
 class ProviderView(BaseModel):
     provider: str
+    account_id: str | None = None
+    account_label: str | None = None
+    plan_type: str | None = None
+    account_tier: str | None = None
     label: str = ""
     balances: list[BalanceView] = Field(default_factory=list)
     grants: list[GrantView] = Field(default_factory=list)
@@ -143,10 +149,17 @@ def refresh_view(
         connection_error=connection_error,
         providers=[
             _provider_view(
-                ProviderQuota(provider=pv.provider, last_output=pv.last_output, last_success=pv.last_success),
+                ProviderQuota(
+                    provider=pv.provider,
+                    account_id=pv.account_id,
+                    account_label=pv.account_label,
+                    plan_type=pv.plan_type,
+                    account_tier=pv.account_tier,
+                    last_output=pv.last_output,
+                    last_success=pv.last_success,
+                ),
                 moment,
                 selection=pv.display,
-                offline=connection_error is not None,
                 stale_after=(
                     pv.stale_at - pv.display.observed_at
                     if pv.stale_at is not None and pv.display.observed_at is not None
@@ -191,21 +204,11 @@ _BROAD_API_PRODUCTS = {"agent_sdk", "api", "batch", "console", "managed-agents",
 
 
 def _provider_view(
-    pq: ProviderQuota,
-    now: datetime,
-    *,
-    stale_after: timedelta,
-    selection: DisplaySelection | None = None,
-    offline: bool = False,
+    pq: ProviderQuota, now: datetime, *, stale_after: timedelta, selection: DisplaySelection | None = None
 ) -> ProviderView:
     selection = selection if selection is not None else _select_display(pq)
     observed_at = selection.observed_at
-    stale_since = (
-        observed_at
-        if observed_at is not None
-        and (offline or selection.source == "last_success" or now - observed_at >= stale_after)
-        else None
-    )
+    stale_since = observed_at if observed_at is not None and now - observed_at >= stale_after else None
     source = selection.result
     windows = [window for window in source.windows if window.display] if source is not None else []
     longest = max((window.window_seconds for window in windows), default=0)
@@ -264,12 +267,28 @@ def _provider_view(
         if anthropic_credits is not None
         else None
     )
-    balances, grants = _credit_rows(selection, display_openai_platform_credits, display_anthropic_credits, stale_since)
+    org_label = (
+        display_anthropic_credits.organizations[0].name
+        if pq.provider == "anthropic_platform"
+        and display_anthropic_credits is not None
+        and len(display_anthropic_credits.organizations) == 1
+        else None
+    )
+    balances, grants = _credit_rows(
+        selection,
+        display_openai_platform_credits,
+        display_anthropic_credits,
+        stale_since,
+        now=now,
+        stale_after=stale_after,
+        inline_anthropic_org=org_label is not None,
+    )
     grants.extend(_reset_grant_rows(source, now))
     reset_pending = any(window.reset_pending for window in display_windows)
     activity_current = stale_since is None and not reset_pending
-    over_plan = activity_current and currently_over_plan(pq.last_output)
-    paid_active = activity_current and _paid_credits_active(pq.last_output)
+    selected_fetch = ProviderFetch(fetched_at=observed_at, result=source) if observed_at and source else None
+    over_plan = activity_current and selected_fetch is not None and currently_over_plan(selected_fetch)
+    paid_active = activity_current and selected_fetch is not None and _paid_credits_active(selected_fetch)
     extra = source.extra_spend if source is not None else None
     monthly_extra = extra if extra is not None and extra.used_usd > 0 else None
     status = None
@@ -281,9 +300,23 @@ def _provider_view(
     error = pq.last_output.result.error if not isinstance(pq.last_output.result, FetchSuccess) else None
     return ProviderView(
         provider=pq.provider,
+        account_id=pq.account_id,
+        account_label=pq.account_label,
+        plan_type=pq.plan_type,
+        account_tier=pq.account_tier,
         error_summary=_error_summary(error),
         error_detail=error,
-        label=_PROVIDER_LABELS.get(pq.provider, pq.provider),
+        label=" · ".join(
+            filter(
+                None,
+                [
+                    _PROVIDER_LABELS.get(pq.provider, pq.provider),
+                    pq.account_label,
+                    pq.account_tier or pq.plan_type,
+                    org_label,
+                ],
+            )
+        ),
         balances=balances,
         grants=grants,
         stale_since=stale_since,
@@ -347,11 +380,7 @@ def _window_view(
         used=display_used_percent(window),
         reset="awaiting update" if reset_pending else format_duration(window.reset_seconds),
         pace=format_pace(pace),
-        forecast=None
-        if reset_pending or stale
-        else "exhausted"
-        if exhausted
-        else format_pace_forecast(pace, window.reset_seconds),
+        forecast=None if reset_pending or stale else "exhausted" if exhausted else format_pace_forecast(pace),
         tint="stale"
         if stale or reset_pending
         else "hot"
@@ -403,10 +432,17 @@ def _credit_rows(
     openai: OpenAIPlatformCredits | None,
     anthropic: AnthropicPlatformCredits | None,
     stale_since: datetime | None,
+    *,
+    now: datetime,
+    stale_after: timedelta,
+    inline_anthropic_org: bool = False,
 ) -> tuple[list[BalanceView], list[GrantView]]:
     balances: list[BalanceView] = []
     grants: list[GrantView] = []
     prepaid = selection.prepaid_balance
+    prepaid_observed_at = (
+        selection.prepaid_stale_since if selection.prepaid_stale_since != selection.observed_at else None
+    )
     if prepaid is not None:
         exact = format_prepaid_balance(prepaid) if prepaid.kind == "available" else "unavailable"
         summary = (
@@ -416,7 +452,7 @@ def _credit_rows(
         )
         balances.append(
             BalanceView(
-                label="Available balance",
+                label="Balance",
                 value=summary,
                 pool_detail="Claude prepaid credits",
                 exact_value=(
@@ -428,21 +464,28 @@ def _credit_rows(
                     )
                     else None
                 ),
-                stale_since=selection.prepaid_stale_since if selection.prepaid_stale_since != stale_since else None,
+                observed_at=prepaid_observed_at,
+                stale_at=prepaid_observed_at + stale_after if prepaid_observed_at else None,
+                stale_since=(
+                    prepaid_observed_at
+                    if prepaid_observed_at is not None
+                    and prepaid_observed_at != stale_since
+                    and now - prepaid_observed_at >= stale_after
+                    else None
+                ),
             )
         )
     result = selection.result
     if result is not None and result.paid_credits is not None:
         credits = result.paid_credits
-        balances.append(
-            BalanceView(label="Paid credits", value=format_paid_credit_balance(credits.balance, credits.unlimited))
-        )
+        value = format_paid_credit_balance(credits.balance, credits.unlimited)
+        balances.append(BalanceView(label="" if value.endswith(" credits") else "Paid credits", value=value))
     if openai is not None:
         exact = format_exact_usd(openai.total_available_usd)
         summary = format_summary_usd(openai.total_available_usd)
         balances.append(
             BalanceView(
-                label="Available balance",
+                label="Balance",
                 value=summary,
                 exact_value=exact if summary_hides_fraction(openai.total_available_usd) else None,
             )
@@ -483,7 +526,7 @@ def _credit_rows(
                 value = "lookup failed"
             balances.append(
                 BalanceView(
-                    label="Available balance",
+                    label="Balance",
                     value=value,
                     exact_value=(
                         exact
@@ -495,7 +538,7 @@ def _credit_rows(
                         )
                         else None
                     ),
-                    group=org.name,
+                    group=None if inline_anthropic_org else org.name,
                     error=org.error,
                 )
             )
@@ -544,7 +587,7 @@ def _credit_rows(
                             expires_at=tranche.expires_at,
                             scope=None if broad_scope else scope,
                             scope_detail=scope if broad_scope else None,
-                            group=org.name,
+                            group=None if inline_anthropic_org else org.name,
                         )
                     )
     return balances, grants

@@ -91,12 +91,7 @@ class GoogleMcpApp(Construct):
         # (cluster/cdk8s/agentplane/staging.py): this namespace also holds the write-scoped Google
         # token, which no store may reach.
         mint_bearer_secret(
-            self,
-            "bearer-external-secret",
-            name=BEARER.secret.name,
-            namespace=BEARER.secret.namespace,
-            key=BEARER.key,
-            creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
+            self, "bearer-external-secret", target=BEARER, creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER
         )
         forgejo_images_creds_external_secret(self, "forgejo-images-creds", namespace=NAME)
         deployment = self._add_deployment()
@@ -137,7 +132,7 @@ class GoogleMcpApp(Construct):
                 "GOOGLE_MCP_HOST": EnvValue.from_value("0.0.0.0"),
                 "GOOGLE_MCP_PORT": EnvValue.from_value(str(SERVICE.pod_port)),
             },
-            ports=[SERVICE.port.container_port()],
+            ports=[SERVICE.container_port()],
             resources=ContainerResources(
                 cpu=CpuResources(request=Cpu.millis(_CPU_REQUEST_MILLIS), limit=Cpu.millis(500)),
                 memory=MemoryResources(request=Size.mebibytes(128), limit=Size.mebibytes(_MEMORY_LIMIT_MIB)),
@@ -167,7 +162,7 @@ class GoogleMcpApp(Construct):
             "service",
             metadata=ApiObjectMetadata(name=SERVICE.name, namespace=NAME),
             selector=deployment,
-            ports=[SERVICE.port.service_port()],
+            ports=[SERVICE.service_port()],
         )
 
     def _add_network_policy(self) -> None:

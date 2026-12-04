@@ -38,12 +38,15 @@ from external_secrets_crds.io.external_secrets import (
 )
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
-from aiquota.config import CLIProxyAPISettings, Config
-from aiquota.providers.anthropic_platform import AnthropicPlatformSettings
-from aiquota.providers.claude import ClaudeSettings
-from aiquota.providers.codex import CodexSettings
-from aiquota.providers.openai_platform import OpenAIPlatformSettings
-from aiquota.providers.zai import ZaiSettings
+from aiquota.config import (
+    AnthropicPlatformSettings,
+    ClaudeSettings,
+    CLIProxyAPISettings,
+    CodexSettings,
+    Config,
+    OpenAIPlatformSettings,
+    ZaiSettings,
+)
 from aiquota.settings import Settings
 from cluster.cdk8s import pod_policy
 from cluster.cdk8s.agentplane.egress_credentials import STAGING_CREDENTIALS_NAMESPACE
@@ -181,10 +184,7 @@ class Aiquota(Construct):
                 name=_API_NAME,
                 namespace=NAMESPACE,
                 labels=SERVICE.pods.selector,
-                annotations={
-                    "description": "AI subscription quotas and OpenAI Platform credits.",
-                    "secret.reloader.stakater.com/reload": _PLATFORM_SESSIONS_READ_TOKEN,
-                },
+                annotations={"description": "AI subscription quotas and OpenAI Platform credits."},
             ),
             pod_metadata=ApiObjectMetadata(labels=SERVICE.pods.selector),
             replicas=1,
@@ -202,7 +202,7 @@ class Aiquota(Construct):
             name=_API_NAME,
             image=f"{_IMAGE_NAME}:{_PLACEHOLDER_TAG}",
             image_pull_policy=ImagePullPolicy.ALWAYS,
-            ports=[SERVICE.port.container_port()],
+            ports=[SERVICE.container_port()],
             env_variables={
                 env_name(Settings, "api_bearer_token"): _BEARER.env_value(self, "bearer-ref"),
                 env_name(Settings, "cli_proxy_api_key"): cli_proxy_api_app.MANAGEMENT_PASSWORD.env_value(
@@ -288,7 +288,7 @@ class Aiquota(Construct):
                 },
             ),
             selector=deployment,
-            ports=[SERVICE.port.service_port()],
+            ports=[SERVICE.service_port()],
         )
 
     def _add_service_monitor(self) -> None:

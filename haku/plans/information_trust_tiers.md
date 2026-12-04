@@ -107,173 +107,35 @@ and Recall implementation was retired, so these controls need owners in the chos
 runtime rather than a change to the former Console reader. Decide how cross-tier access is
 authorized before exposing shared history.
 
-## Running more than one agent at once
+## Running several agents: constraints that outlive the Matrix design
 
-**The session machinery is already there.** Concurrent sessions work today: the SPA surface and the
-Matrix surface run as ordinary separate sessions, separate rows, separate sandboxes. Nothing about
-several agents needs the turn loop, the store or the runner protocol to change.
+Operator, 2026-08-15: several agent kinds, each in its own conversation, plus rooms shared with the
+operator. The Matrix/Console machinery that made this cheap (`channel_attachment`, one sync loop
+over N rooms, on-demand sandbox allocation) was retired; what transfers to a replacement runtime:
 
-Nothing enforces "one Matrix session, one room" any more: **two rooms on one bot account — what
-the operator asked for — work today.** `channel_attachment` admits a live row per address, ingress
-resolves each inbound message's attachment from its room (adopting operator traffic in unbound
-joined rooms), and one reconciler per live attachment owns that room's cursor, outbox, revisions
-and send budget, swept under the sync leader's one `MXSY` lock — one loop on one account serves N
-rooms. `matrix_sync_watermark` is keyed by `user_id` already, so even the two-bot-accounts version
-— which distinct agent kinds eventually need, since the room-tier policy keys on membership and
-membership needs distinct MXIDs — costs a second credential and a per-account sync lock rather
-than a schema change.
-
-**The sandbox budget is answered by on-demand allocation**: a room nobody is talking to holds no
-sandbox — `SandboxAllocator` buys a claim only for durable prompt demand — so N idle rooms cost
-rows, not quota.
-
-### Talking to a particular agent: one Matrix account each
-
-Operator, 2026-08-15, and it is the right answer for a reason beyond addressing: **the room-tier
-policy keys on membership, and membership means nothing if the agents share an MXID.** So distinct
-accounts are load-bearing rather than cosmetic, and they also make "open a conversation with agent
-X" need no new interface at all — the operator starts a DM with `@haku-x`, and their client
-already shows one conversation per agent.
-
-What it costs, given what the singleton audit above found:
-
-- **Nothing schema-side for the watermark.** `matrix_sync_watermark` is already keyed by `user_id`, so
-  N accounts are N rows today.
-- **A sync loop per account, and `MXSY` stops being a constant.** The lock has to derive from the
-  account, or one loop has to serve several accounts; the former is closer to what exists.
-- **Config becomes a list.** `MatrixConfig` carries one `user_id`/`password` pair.
-- **Each account is provisioned, never hand-minted.** `cluster/provisioners/matrix_user_provisioner`
-  already registers `@haku` from a SOPS password (R10.3); each agent kind gets the same treatment,
-  under the same doctrine that governs Haku's Forgejo tokens — GitOps produces the credential, and
-  live drift is fixed by fixing the provisioner.
-- **R3.6's join rule generalizes unchanged**: each account joins only invites from the operator's
-  own MXID.
-
-**The tier of a new DM should be derived, not asked for.** A DM with agent X is a two-party room
-whose only members are the operator and X, so it can be created at **X's own tier** with no
-operator gesture — which keeps the common case free. Only a multi-party room needs its tier
-declared, and that is exactly where declaring one is worth the friction.
-
-One console consequence, small but worth catching early: the conversations surface names each
-conversation's channels, and with several agent kinds it needs to name **which agent** too, or two
-rooms' conversations become indistinguishable in the list.
-
-## Attachment and subscription: the room model a shared room forces
-
-Operator, 2026-08-15: **an agent may have its transcript connected to a Matrix room; it may also
-subscribe to other rooms and use a separate tool to send into them.** That is the right
-decomposition, and it is not an addition to the current model so much as a split of something
-that is one thing today only because there has only ever been one room.
-
-**Why the split is forced rather than chosen.** Auto-forward (R11.1) is 1:1 by construction — "what
-the agent says at the end of a turn is what the room sees" has no meaning once there are two
-candidate rooms. So exactly one room can be served implicitly, and every other room needs an
-addressed send. The two relations are genuinely different:
-
-| Relation       | How many    | Inbound                      | Outbound                      |
-| -------------- | ----------- | ---------------------------- | ----------------------------- |
-| **Attached**   | at most one | wakes a turn, as today       | auto-forward, no tool         |
-| **Subscribed** | many        | context; waking is **gated** | explicit tool, room-addressed |
-
-Six consequences, in the order they will bite:
-
-- **Subscriptions belong to the agent, not the session.** Sessions rotate on compaction and
-  failure, and a subscription is a durable property of an agent kind ("the ducktape agent watches
-  the coordination room"). Hanging them off `session_id` loses every subscription at each
-  rotation — the same data-losing shape R11.3a already flags for room bindings. An attachment is
-  owned by the conversation, and which session runs under it moves freely.
-- **`channel_attachment` is the right table, with a role.** It is
-  `(attachment_id, conversation_id, surface, address, attached_at, detached_at)` with a partial
-  unique index on the address. What this section asks of that design: add `role`, and a
-  second partial unique index enforcing **at most one attached room per agent**. One table, and
-  the invalid state — two transcript homes — is unrepresentable rather than checked.
-- **Wake on everything, and cap rather than gate** (operator, 2026-08-15). An earlier draft made
-  mention gating a requirement here, on the grounds that waking for every message in a busy room
-  is how several agents burn budget answering each other. **That conflated two jobs.** Mention
-  gating reduces noise; it does not prevent the loop, because two agents addressing each other by
-  name loop just as happily. What prevents the loop is a **per-room turn and budget cap**, and
-  that is needed whether or not messages are gated. So v0 wakes on every message in a subscribed
-  room — the same rule as the attached room, and one fewer concept — with the cap doing the
-  safety work.
-
-  Two existing mechanisms make this far more viable than it sounds, and both are already built:
-  the debounce (R2.7) coalesces a burst into one turn, and serialized turns (R2.2) hold messages
-  arriving mid-turn for the next prompt. A busy room therefore produces far fewer turns than
-  messages before any gating is considered. Mention gating stays available as a noise
-  optimization if the volume proves annoying, which is a much better reason to add it than
-  safety was.
-
-  R1.5's "never treat your own events as input" still generalizes: an agent must ignore its own
-  sends into subscribed rooms, or it answers itself in every room it can write to.
-
-- **Provenance grows a room.** R2.4 gives each batched message a sender, timestamp, event id and
-  thread root. With several rooms in one context the agent cannot address a reply without knowing
-  which room each message came from, and which room is its own — so the room joins the batch's
-  provenance and the prompt has to say which one is home.
-- **A new session must be told what it is subscribed to** (operator, 2026-08-15), and this is a
-  correctness requirement rather than a courtesy. Subscriptions outlive sessions by design — that
-  is the point of hanging them off the agent — so a replacement session inherits a set it has no
-  way to discover. Without being told it receives messages stamped with room ids it has never
-  heard of, which makes the provenance above uninterpretable and any addressed reply a guess. It
-  is also the precondition for the attention tool below: an agent cannot sensibly mute what it
-  does not know it is watching.
-
-  This belongs with the facts the system prompt already carries — identity, the room, the session
-  id (R7.3), the harness contract, the recent messages — and it is the same class of fact as those:
-  something the agent must be handed because it cannot derive it. R3.3a's re-awakening is where it
-  lands, since that is the path a rotated session takes.
-
-- **The send tool takes a room id, which R5.3 forbids — deliberately relaxed, not overlooked.**
-  R5.3's property was that reaching another room is "not expressible rather than merely denied".
-  That cannot survive a tool whose whole job is addressing another room. What replaces it is
-  nearly as strong and is the reason this stays safe: **the console validates the room against
-  that agent's subscription set**, which is server-side, small, and itself constrained by the room
-  tier policy. So an agent can name only rooms it was put in, and it was put only in rooms its
-  tier allows. Reaching up is refused by the same rule that governs membership.
-- **Both sends still go through the outbox.** Auto-forward for the attached room and the tool for
-  a subscribed one converge on the same queue, so the classifier gates them identically and there
-  is no second delivery path to secure separately.
-
-### Letting the agent manage its own subscriptions
-
-Operator, 2026-08-15, as the alternative to gating: give the agent a tool and let it say what it
-wants to watch. That is a good idea **provided one distinction holds**, because "subscription"
-covers two things that must not share a tool:
-
-|                | What it decides                                         | Who owns it                         |
-| -------------- | ------------------------------------------------------- | ----------------------------------- |
-| **Membership** | which rooms the agent is _in_ — what it can read at all | console and operator, tier-enforced |
-| **Attention**  | which of its rooms wake it and feed its context         | safe to hand to the agent           |
-
-**Attention is safe to delegate precisely because every option is already permitted.** An agent
-choosing to stop watching a room it is a member of grants itself nothing — it is an
-`unread`/`mute` decision over a set the tier policy already fixed. Membership is the opposite: a
-tool that could cause a **join** would let an agent widen what it can read, which is the one thing
-the room-tier design enforces and why R5.4 excludes join, invite and leave. Keep them apart and
-the tool is nearly free; merge them and it is the whole boundary.
-
-So the tool manages attention over the agent's existing membership, and asking for a room it is
-not in is a request the operator answers, not an action the agent takes.
-
-**One failure mode to design against, and R3.6a already names its mirror image.** That requirement
-rules out silently joining a room nothing services, because "it looks like Haku is listening when
-it is not". An agent muting itself is the same failure from the other side. So a self-mute should
-be **visible in the room** as a notice, and probably bounded — expiring rather than permanent — so
-the default drifts back to listening rather than to silence. The attached room is not mutable at
-all; that one is the transcript home.
-
-This also composes with waking on everything: the reason to skip mention gating is that the volume
-is manageable, and if a particular room proves noisy the agent can say so itself rather than the
-harness guessing a rule.
-
-**What does not change**, and is worth saying because this looks like the thing the plan ruled
-out: the console still holds every Matrix credential, the harness still owns ingress, and no agent
-polls `/sync`. matrix_chat_runtime's non-goal is "give the agent a Matrix account and let it drive
-the API", with the surviving rule "the harness owns ingress and the reply channel; agent tools are
-write-side extras and targeted reads, never the delivery path". A console-side send tool for
-subscribed rooms is precisely a write-side extra. The non-goals section already anticipates a send
-tool arriving as an in-process MCP server on the console; the one assumption it made that this
-breaks is that such a tool would need no room argument.
+- **Distinct identity per agent kind is load-bearing.** Room-tier policy keys on membership, and
+  membership means nothing if agents share an identity. Provisioning follows the Forgejo-token
+  doctrine: GitOps produces each credential, drift is fixed in the provisioner, and each identity
+  joins only invites from the operator.
+- **A DM's tier is derived, not asked for:** a two-party room of operator + agent X is created at
+  X's tier. Only multi-party rooms declare a tier. Conversation lists must name the agent too.
+- **One transcript home, many subscriptions.** Auto-forwarding the end-of-turn reply is 1:1 by
+  construction, so at most one conversation is _attached_ (wakes a turn, replies implicitly) and
+  the rest are _subscribed_ (context in, explicit room-addressed send out). Enforce it as a
+  partial unique index on a role column so two transcript homes are unrepresentable.
+- **Subscriptions belong to the agent, not the session**, which rotates on compaction/failure. A
+  replacement session must be told its subscription set and which conversation is home; without
+  that, room-stamped provenance is uninterpretable and addressed replies are guesses.
+- **Loops are stopped by a per-room turn and budget cap, not by mention gating.** Agents addressing
+  each other by name loop just as well. Wake on every message; debounce and serialized turns
+  already coalesce bursts. Each agent ignores its own sends and other agents' unless addressed.
+- **The send tool takes a room id; the console validates it against the agent's subscription set**,
+  which the tier policy already bounds. Reaching up is refused by the rule that governs
+  membership. Both sends go through the outbox, so the classifier gates them identically.
+- **Membership and attention are separate tools.** Membership (what the agent can read) is owned by
+  the console/operator and tier-enforced; an agent never gets join/invite/leave. Attention
+  (mute/unread over rooms it is already in) is safe to delegate. A self-mute shows a notice in
+  the room and expires, so the default drifts to listening; the attached room cannot be muted.
 
 ## What this inherits from doctrine, including the uncomfortable parts
 
@@ -352,17 +214,11 @@ Four properties it needs, and one of them is not obvious:
   this document argued before. The disclosure is one agent volunteering the operator's data, so
   stopping that agent stops the source; other agents in the room continuing is a feature, not a
   gap. Widen only if a failure is ever found that is not attributable to one sender.
-- **The queue is the room outbox, and it is not new.**
-  `session_outbox` turned the Matrix pacer's deque into rows for delivery reliability, and
-  <../console/plans/conversation_layers.md> § 5 wants the same rows for channel reconciliation. This makes a third consumer, and the one that changes the priority: an outbox is
-  a prerequisite for the classifier rather than a tidy-up, because a classifier needs somewhere
+- **The queue is a durable outbox.** The retired runtime had one (`session_outbox`). A new
+  runtime needs one: it is a prerequisite for the classifier rather than a tidy-up, because a classifier needs somewhere
   durable to **hold** a message while it decides.
 
-**So v0 builds the queue and no classifier — and the queue is already built.** `session_outbox`
-and `channels/matrix/outbox.py`'s `RoomOutboxDrain` landed as stage 5 (#4104), with nothing
-consuming them but delivery, which is exactly the reliability improvement that stage wanted. The
-classifier lands later as a stage in front of the drain. That is a clean seam, it means the v0/v1
-boundary costs no rework, and this half of v0 costs nothing at all now.
+The classifier lands as a stage in front of the outbox drain, so the v0/v1 boundary costs no rework.
 
 ### Where it runs: local is a preference, not a requirement
 
@@ -455,13 +311,10 @@ document proposed first, and it is worth being explicit about why so it does not
   `joined` as defense in depth; it stops being load-bearing.
 
 **What enforces membership.** Not the homeserver: Matrix membership is whoever gets invited, and
-the operator can invite from Element by hand. The console is the enforcement point, on the same
-property R5.1 already establishes for one agent and this generalizes — **the console holds every
-agent's Matrix credential**, no agent has a join tool (R5.4), so no agent can put itself in a
-room. That leaves the operator's own mistaken invite, which wants **membership reconciliation**:
-the console compares each room's members against its tier and removes one that should not be
-there. That is the same reconcile loop <../console/plans/conversation_layers.md> § 2 describes,
-over membership instead of messages.
+the operator can invite from Element by hand. The console is the enforcement point: it holds every
+agent's credential and no agent has a join tool, so no agent can put itself in a room. The
+operator's own mistaken invite needs **membership reconciliation**: the console compares each
+room's members against its tier and removes one that should not be there.
 
 **Operator presence is detection, not prevention.** By the time the operator reads a leak, the
 event has federated to every member's homeserver and its provider has already seen it. That is
@@ -471,18 +324,9 @@ only calibration signal the classifier will ever get.
 
 - **A withheld message has to be visible as withheld.** Silently dropping one leaves the operator
   unable to tell whether the agent answered, and leaves the other agents waiting on a reply that
-  is never coming. It wants its own `RoomEventKind` in the tag vocabulary
-  (<../console/channels/matrix/client.py>) so the room shows that something was said and held.
-- **Loop protection stops being optional.** matrix_chat_runtime puts mention gating, sender
-  allowlists and multi-bot loop protection out of scope explicitly **because it is a DM** (R3.5).
-  Several bots in a room reinstates all three, and R1.5's "ignore my own sender" is no longer
-  enough — each agent must ignore other agents unless addressed. The dangerous one is two agents
-  answering each other: the operator being a **member** does not mean the operator is **watching**,
-  so this needs a per-room turn and budget cap rather than a human noticing.
-
-**One bot account per agent becomes required rather than optional.** R3.6a's [later] already
-sketches it; here it is load-bearing, because the classifier's policy keys on room membership and
-membership means nothing if the agents share an MXID.
+  is never coming. It wants its own event kind so the room shows that something was said and held.
+- **Loop protection stops being optional.** Several bots in a room need the per-room turn and
+  budget cap above: the operator being a **member** does not mean the operator is **watching**.
 
 Recorded so the trade is explicit rather than forgotten: the archived dispatch plane's job/result
 shape had none of these problems, because request/response has no shared store to sit at a floor.

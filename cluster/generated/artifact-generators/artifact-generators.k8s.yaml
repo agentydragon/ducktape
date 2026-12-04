@@ -11,6 +11,11 @@ spec:
       name: agentplane-staging
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/agentplane-staging/gaffer-private-archive/**"
+          to: "@artifact/cluster/generated/agentplane-staging/gaffer-private-archive/"
+      name: gaffer-private-archive
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/agentplane-staging-delivery/**"
           to: "@artifact/cluster/generated/agentplane-staging-delivery/"
         - from: "@repo/cluster/k8s/agentplane-staging/image-pins/**"
@@ -175,6 +180,13 @@ spec:
       name: crossplane-provider-buildbuddy
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/crossplane-provider-agentplane/**"
+          to: "@artifact/cluster/generated/crossplane-provider-agentplane/"
+        - from: "@repo/cluster/k8s/crossplane-provider-agentplane-image-pins/**"
+          to: "@artifact/cluster/k8s/crossplane-provider-agentplane-image-pins/"
+      name: crossplane-provider-agentplane
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/litellm-buildbuddy-crossplane/**"
           to: "@artifact/cluster/generated/litellm-buildbuddy-crossplane/"
       name: litellm-buildbuddy-crossplane
@@ -197,9 +209,12 @@ spec:
     - copy:
         - from: "@repo/cluster/generated/tofu-controller/**"
           to: "@artifact/cluster/generated/tofu-controller/"
-        - from: "@repo/cluster/k8s/tofu-controller-image-pins/**"
-          to: "@artifact/cluster/k8s/tofu-controller-image-pins/"
       name: tofu-controller
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/tofu-controller-vpa/**"
+          to: "@artifact/cluster/generated/tofu-controller-vpa/"
+      name: tofu-controller-vpa
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/k8s/tofu-state/**"
@@ -451,11 +466,6 @@ spec:
       name: agent-shared-rbac
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/k8s/agents/shared-secrets/**"
-          to: "@artifact/cluster/k8s/agents/shared-secrets/"
-      name: agent-shared-secrets
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/k8s/aiquota/**"
           to: "@artifact/cluster/k8s/aiquota/"
       name: aiquota
@@ -464,6 +474,13 @@ spec:
         - from: "@repo/cluster/generated/grafana/**"
           to: "@artifact/cluster/generated/grafana/"
       name: clickhouse-grafana
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/attendant/**"
+          to: "@artifact/cluster/generated/attendant/"
+        - from: "@repo/cluster/k8s/attendant-image-pins/**"
+          to: "@artifact/cluster/k8s/attendant-image-pins/"
+      name: attendant
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/generated/atuin/**"
@@ -803,6 +820,8 @@ spec:
     - copy:
         - from: "@repo/cluster/generated/ollama/**"
           to: "@artifact/cluster/generated/ollama/"
+        - from: "@repo/cluster/k8s/ollama/image-pins/**"
+          to: "@artifact/cluster/k8s/ollama/image-pins/"
       name: ollama-app
       originRevision: "@repo"
     - copy:
@@ -903,11 +922,6 @@ spec:
         - from: "@repo/tf/gitops/home-switch/**"
           to: "@artifact/tf/gitops/home-switch/"
       name: tf-gitops-home-switch
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/tf/gitops/gitlab-spike/**"
-          to: "@artifact/tf/gitops/gitlab-spike/"
-      name: tf-gitops-gitlab-spike
       originRevision: "@repo"
   sources:
     - alias: repo

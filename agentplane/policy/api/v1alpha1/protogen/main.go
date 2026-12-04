@@ -17,7 +17,7 @@ import (
 
 var types = []string{
 	"RoleRef", "Rule", "SandboxTargets", "SandboxTarget", "EnvironmentSelector", "BoundIdentitySelector", "CredentialRef", "ActionPolicy", "PolicySetSpec", "MissingRole", "Status", "IdentityRef", "Subject", "PolicyBindingSpec",
-	"IdentitySpec", "KubernetesRule", "KubernetesRoleSetSpec", "ServiceAccountTarget",
+	"KubernetesRule", "KubernetesRoleSetSpec", "ServiceAccountTarget",
 	"ServiceAccountGrantSpec", "ServiceAccountGrantStatus", "ManagedServiceAccountSpec", "CreatedServiceAccount",
 	"ManagedServiceAccountStatus",
 }
@@ -59,6 +59,11 @@ message Condition {
   google.protobuf.Timestamp last_transition_time = 4;
   string reason = 5;
   string message = 6;
+}
+
+// IdentitySpec remains a PolicyService resource payload, not a Kubernetes API type.
+message IdentitySpec {
+  string description = 1 [json_name = "description"];
 }
 
 `)

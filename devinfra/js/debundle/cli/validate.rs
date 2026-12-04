@@ -21,31 +21,34 @@ use std::path::Path;
 use transform_command::TransformArgs;
 
 use crate::write_section;
-use analysis::CommutingStatementsDiagnostic;
 use anyhow::{Context, Result, bail};
 use clap::Args as ClapArgs;
 use command_output::write_report;
+use graph::CommutingStatementsDiagnostic;
 use output_layout::{COMMUTING_STATEMENTS_DIAGNOSTICS_REPORT, SELECTOR_DIAGNOSTICS_REPORT};
-use peel::OutputFormat;
-use pipeline::{RunOutput, TransformRunOptions, TransformSpecSource, run_transform};
-use selector_codemod::source_input::resolve_chunk_source_file;
+use peel::output_format::OutputFormat;
+use pipeline::{TransformRunOptions, run_transform};
 use selector_outcome::{
     Entity, InvalidSelectorError, InvalidSelectorReport, Outcome, Placement, SelectorKind,
     SelectorOutcome, SelectorOutcomeReport, SelectorValidationCounts, Severity,
 };
+use selector_resolve::Elimination;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use source_input::resolve_chunk_source_file;
 use source_match::source_match_claim_member_selectors;
-use spec::{AnonymousStatementSelector, MemberSelectorSpec};
+use spec::annotations::AnonymousStatementSelector;
+use spec::member_selectors::MemberSelectorSpec;
 use spec_modules::read_flat_transform_spec;
 use spec_resolution::{
     anonymous_statement, member_from_source_match, member_from_spec, parse_anonymous_selector,
     resolve_chunk, spec_module, validate_logical_module_claims,
 };
 use spec_tree::compile_spec_tree;
+use transform_inputs::TransformSpecSource;
 
 /// Args for `debundle spec validate`. The spec source and package-root flags
-/// mirror `debundle run` (`--spec` / `--tree-config` + roots) so the same
+/// mirror `debundle-run` (`--spec` / `--tree-config` + roots) so the same
 /// inputs validate and run.
 #[derive(Debug, ClapArgs)]
 pub struct ValidateArgs {
@@ -64,6 +67,13 @@ pub struct ValidateArgs {
     /// By default, error outcomes cause a nonzero exit after the full report.
     #[arg(long)]
     pub report_only: bool,
+
+    /// Report a selector that is unique only because other selectors took its
+    /// other candidates as an error (`ambiguous`, with its candidates) rather
+    /// than a `resolved_by: elimination` / `referenced_by` warning.
+    /// Semantics: docs/selector_resolution.md § Strict resolution.
+    #[arg(long)]
+    pub no_elimination: bool,
 
     /// Tree-shaped modules root to source-preflight without a full transform spec.
     #[arg(long = "modules")]
@@ -148,7 +158,7 @@ pub(crate) struct CapturedPass {
     capture: tempfile::TempDir,
     /// The pass's own failure. The keep-going pass writes the per-chunk
     /// reports *and then* fails the pipeline with the collected findings —
-    /// that rejection is the contract for `debundle run`; callers emit the
+    /// that rejection is the contract for `debundle-run`; callers emit the
     /// reports before deciding their exit status.
     pub error: Option<anyhow::Error>,
     pub expected_chunks: BTreeSet<String>,
@@ -157,6 +167,7 @@ pub(crate) struct CapturedPass {
 pub(crate) fn run_captured_pass(
     stderr: &mut (dyn std::io::Write + Send),
     transform: TransformArgs,
+    elimination: Elimination,
 ) -> Result<CapturedPass> {
     let keep_going = !transform.fail_fast;
     let cli = transform.context.resolve()?;
@@ -168,18 +179,11 @@ pub(crate) fn run_captured_pass(
         run_transform(
             &cli,
             TransformRunOptions {
-                ownership_subset: None,
-                ownership_subset_input: None,
-                output: RunOutput::DryRun,
-                artifacts: pipeline::RunArtifacts::Program,
-                graph_reports: lowering::GraphReportSelection::None,
                 keep_going,
                 report_dir_override: Some(capture.path().to_path_buf()),
                 list_template_identifiers: true,
-                effect_conflicts_jsonl: false,
-                effect_conflicts_chunks: Default::default(),
-                full_reports: Default::default(),
-                full_report_chunks: Default::default(),
+                elimination,
+                ..TransformRunOptions::dry_run()
             },
             diagnostics,
         )
@@ -223,7 +227,8 @@ fn run_spec_validate(
     args: ValidateArgs,
 ) -> Result<ValidateReport> {
     let keep_going = !args.transform.fail_fast;
-    let pass = run_captured_pass(stderr, args.transform)?;
+    let elimination = args.elimination();
+    let pass = run_captured_pass(stderr, args.transform, elimination)?;
     let expected_chunks = &pass.expected_chunks;
     let chunks: Vec<(String, SelectorOutcomeReport<InvalidSelectorReport>)> =
         pass.chunk_reports(SELECTOR_DIAGNOSTICS_REPORT)?;
@@ -310,6 +315,14 @@ fn expected_validation_chunks(source: &TransformSpecSource) -> Result<BTreeSet<S
 }
 
 impl ValidateArgs {
+    fn elimination(&self) -> Elimination {
+        if self.no_elimination {
+            Elimination::Forbidden
+        } else {
+            Elimination::Allowed
+        }
+    }
+
     fn source_only_requested(&self) -> bool {
         self.modules_root.is_some()
             || self.source_file.is_some()
@@ -319,10 +332,9 @@ impl ValidateArgs {
 }
 
 fn run_source_only_validate(args: &ValidateArgs) -> Result<SelectorOutcomeReport> {
-    if args.transform.context.spec.is_some()
-        || args.transform.context.tree_config.is_some()
-        || args.transform.context.tree_modules.is_some()
-        || args.transform.context.auxiliary.has_explicit_inputs()
+    if args.transform.context.source.spec.is_some()
+        || args.transform.context.source.tree_config.is_some()
+        || args.transform.context.has_explicit_auxiliary_inputs()
     {
         bail!(
             "source-only validation uses --modules plus --source-file or --source-root + --chunk; \
@@ -344,7 +356,7 @@ fn run_source_only_validate(args: &ValidateArgs) -> Result<SelectorOutcomeReport
         .unwrap_or(&source_file)
         .to_string_lossy()
         .replace('\\', "/");
-    validate_modules_against_source(modules_root, &source_file, &chunk)
+    validate_modules_against_source(modules_root, &source_file, &chunk, args.elimination())
 }
 
 /// One `Invalid` record for a spec entry that could not become an entity.
@@ -375,11 +387,9 @@ fn validate_modules_against_source(
     modules_root: &Path,
     source_file: &Path,
     chunk: &str,
+    elimination: Elimination,
 ) -> Result<SelectorOutcomeReport> {
-    let source = std::fs::read_to_string(source_file)
-        .with_context(|| format!("reading source file {}", source_file.display()))?;
-    let parsed = js_ast::parse_js_module_consuming(&source_file.display().to_string(), source)
-        .with_context(|| format!("parsing source file {}", source_file.display()))?;
+    let parsed = js_ast::parse_js_module_file(source_file)?;
 
     let mut outcomes = Vec::new();
     let mut modules = Vec::new();
@@ -444,7 +454,7 @@ fn validate_modules_against_source(
                         &module_path,
                         None,
                         SelectorKind::SourceMatches,
-                        Some(&claim.source_match().selector()),
+                        Some(&claim.selector()),
                         error.into(),
                     ));
                 }
@@ -488,7 +498,7 @@ fn validate_modules_against_source(
         modules.push(spec_module(module_path, members, anonymous_statements));
     }
     let source_chunk = selector_resolve::Chunk::analyze(chunk, &parsed.module);
-    let resolution = resolve_chunk(&source_chunk, &modules)?;
+    let resolution = resolve_chunk(&source_chunk, &modules, elimination)?;
     for resolved in resolution.outcomes {
         validation.record(matches!(
             &resolved.outcome.outcome,
@@ -531,13 +541,7 @@ fn collect_chunk_reports<T: DeserializeOwned>(
             collect_chunk_reports(root, &path, filename, reports)?;
         } else if path.file_name().and_then(|name| name.to_str()) == Some(filename) {
             let chunk = report_chunk_id(root, &path)?;
-            let text = std::fs::read_to_string(&path)
-                .with_context(|| format!("reading {}", path.display()))?;
-            reports.push((
-                chunk,
-                serde_json::from_str(&text)
-                    .with_context(|| format!("parsing {}", path.display()))?,
-            ));
+            reports.push((chunk, report_io::read_json(&path)?));
         }
     }
     Ok(())

@@ -6,18 +6,16 @@ from zoneinfo import ZoneInfo
 
 import pytest_bazel
 
-from finance.plaid.spend.account_history import AccountHistory, AccountOpening
+from finance.plaid.spend.account_history import AccountHistory, AccountOpening, CoverageGap
 from finance.plaid.spend.allowance import (
     AccountingPreparationCache,
     AllowancePolicy,
     AnalysisCategory,
-    CategoryExact,
-    Kind,
     PeriodId,
-    Rule,
     calculate,
 )
 from finance.plaid.spend.pace_history import pace_history
+from finance.plaid.spend.rules import CategoryExact, Kind, Rule
 from finance.plaid.spend.testing.transaction import make_transaction
 
 NOW = datetime(2026, 4, 1, 12, tzinfo=UTC)
@@ -68,6 +66,34 @@ def test_missing_account_history_is_a_gap_not_zero() -> None:
         policy(), rows, time_zone=ZONE, now=NOW, last_synced_at=NOW, account_history={}, history_days=30
     )
     assert all(point.observed_daily_minor_units is None for window in result.windows for point in window.points)
+
+
+def test_detached_account_shades_affected_windows_and_keeps_retained_purchases() -> None:
+    rows = [
+        row("card", date(2025, 12, 1), 0, "card history"),
+        row("bank", date(2025, 12, 1), 0, "bank history"),
+        row("bank", date(2026, 3, 29), 21, "retained"),
+        row("card", date(2026, 4, 1), 49, "fresh"),
+    ]
+    result = pace_history(
+        policy(),
+        rows,
+        time_zone=ZONE,
+        now=NOW,
+        last_synced_at=NOW,
+        account_history={},
+        history_days=7,
+        coverage_gaps={"bank": [CoverageGap(date(2026, 3, 31))]},
+    )
+    assert [day.coverage_complete for day in result.daily] == [True] * 5 + [False, False]
+    assert result.daily[-4].categories == {"unclassified": 2_100}
+    assert result.daily[-1].categories == {"unclassified": 4_900}
+    for window in result.windows:
+        assert window.points[-3].coverage_complete
+        assert all(not point.coverage_complete for point in window.points[-2:])
+        days = window.period_id.rolling_days
+        assert days is not None
+        assert window.points[-1].observed_daily_minor_units == 7_000 // days
 
 
 def test_cached_preparation_preserves_pace_history() -> None:

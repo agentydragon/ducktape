@@ -43,7 +43,7 @@ spec:
               value: 127.0.0.1:13333
             - name: LOKI_PUSH_URL
               value: http://loki-write.loki.svc.cluster.local:3100/loki/api/v1/push
-          image: docker.io/grafana/alloy:v1.21.1@sha256:4039c971193053a84e53dd9ed3e7d4561c069256b024631cd3498a353ed7ece8
+          image: docker.io/grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
           name: alloy
           readinessProbe:
             initialDelaySeconds: 5

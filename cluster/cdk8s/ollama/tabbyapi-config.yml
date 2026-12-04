@@ -10,9 +10,11 @@ model:
   model_dir: /models
   model_name: qwen38-exl3-268
   inline_model_loading: true
-  # Keep the same budgets on startup and when a request switches checkpoints.
+  constrain_tool_calls: true
+  # Apply these settings on startup and when a request switches checkpoints.
   use_as_default:
     - backend
+    - constrain_tool_calls
     - max_seq_len
     - cache_size
     - cache_mode

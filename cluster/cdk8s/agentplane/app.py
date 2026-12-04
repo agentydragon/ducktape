@@ -4,36 +4,34 @@ HTTPRoute, NetworkPolicy, and the app ServiceAccount.
 
 from __future__ import annotations
 
-from typing import cast
 from urllib.parse import urlsplit
 
 from cdk8s import ApiObjectMetadata, Duration, Size
 from cdk8s_plus_34 import (
     ApiResource,
-    ConfigMap,
     ContainerResources,
     Cpu,
     CpuResources,
     EnvValue,
-    IApiResource,
     MemoryResources,
     Role,
     RoleBinding,
     RolePolicyRule,
     ServiceAccount,
-    Volume,
 )
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
 from constructs import Construct
 
-from agentplane.app.settings import EnvironmentServicePeer, Settings
+from agentplane.app.settings import SamplerStatsPeer, Settings
 from agentplane.crd_group import GROUP
-from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, MCP_EDGE_URI, SANDBOX_CONTROLLER_URI
-from cluster.cdk8s import cilium, node_scheduling
+from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, CENTRAL_SAMPLER_URI, MCP_EDGE_URI
+from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import (
     actions,
+    central_sampler,
     database,
     egress,
+    environment_service,
     history_service,
     notifications,
     policy_controller,
@@ -42,7 +40,7 @@ from cluster.cdk8s.agentplane import (
 )
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
-from cluster.cdk8s.api_resource import custom_resource
+from cluster.cdk8s.api_resource import as_api_resource, custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.forgejo_registry.pull_credentials import forgejo_images_creds_external_secret
 from cluster.cdk8s.gateway import https_route
@@ -89,7 +87,6 @@ class App(Construct):
         *,
         electric: ServiceRef | None,
         database_url: EnvValue,
-        environment_service_endpoint: ServiceRef | None = None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
@@ -102,7 +99,6 @@ class App(Construct):
         self.props = env.app
         self.electric = electric
         self.database_url = database_url
-        self.environment_service_endpoint = environment_service_endpoint
         self.placement = placement
         self.registry_secret_name = registry_secret_name
         self.memory_request = memory_request
@@ -111,16 +107,15 @@ class App(Construct):
         self.oidc = oidc_secret(env.namespace)
 
         settings = self.props.config.model_copy()
-        if environment_service_endpoint is not None:
-            settings.environment_service = EnvironmentServicePeer(
-                target=f"{environment_service_endpoint.fqdn}:{environment_service_endpoint.port.number}",
-                request_timeout_s=settings.session_dispatcher_request_timeout_s,
-                tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
-            )
         # These operator-token facades are optional in the settings model, so the workload mounts
         # decide them here rather than in each environment's authored config.
         settings.actions_tls = workload_tls.service_client_tls(ACTIONS_URI, client_uri=APP_URI)
         settings.connection_service_tls = workload_tls.service_client_tls(MCP_EDGE_URI, client_uri=APP_URI)
+        if env.central_sampler is not None:
+            settings.sampler_stats = SamplerStatsPeer(
+                target=central_sampler.service(env.namespace).authority,
+                tls=workload_tls.service_client_tls(CENTRAL_SAMPLER_URI, client_uri=APP_URI),
+            )
         config = SettingsFile(
             self,
             "config",
@@ -147,26 +142,12 @@ class App(Construct):
                 RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch"]),
                 # The app lists names to present in the operator's create form.
                 RolePolicyRule(resources=[custom_resource(GROUP, "sandboxtemplates")], verbs=["list"]),
-                RolePolicyRule(resources=[cast(IApiResource, ApiResource.PODS)], verbs=["get", "list", "watch"]),
+                RolePolicyRule(resources=[as_api_resource(ApiResource.PODS)], verbs=["get", "list", "watch"]),
                 # The operator's console stream attaches to the Sandbox VM's serial console.
                 RolePolicyRule(
                     resources=[custom_resource("subresources.kubevirt.io", "virtualmachineinstances/console")],
                     verbs=["get"],
                 ),
-                RolePolicyRule(
-                    resources=[
-                        custom_resource(GROUP, resource)
-                        for resource in (
-                            "egresscredentials",
-                            # The create form lists the sets; the live views watch both.
-                            "policysets",
-                            "policybindings",
-                        )
-                    ],
-                    verbs=["get", "list", "watch"],
-                ),
-                # Keep until every app Pod runs the PolicyService client and its old-image rollback window has ended.
-                RolePolicyRule(resources=[custom_resource(GROUP, "policybindings")], verbs=["create", "delete"]),
             ],
         )
         RoleBinding(
@@ -176,7 +157,7 @@ class App(Construct):
     def _container_env(self) -> dict[str, EnvValue]:
         namespace = self.env.namespace
         return {
-            "SSL_CERT_FILE": EnvValue.from_value("/var/run/public-web-pki/ca-certificates.crt"),
+            "SSL_CERT_FILE": EnvValue.from_value(public_web_pki.CA_FILE),
             "AGENTPLANE_DATABASE_URL": self.database_url,
             "AGENTPLANE_OIDC_CLIENT_ID": self.oidc.key("client-id").env_value(self, "oidc-client-id-ref"),
             "AGENTPLANE_OIDC_CLIENT_SECRET": self.oidc.key("client-secret").env_value(self, "oidc-client-secret-ref"),
@@ -187,9 +168,6 @@ class App(Construct):
 
     def _add_workload(self, config: SettingsFile) -> ServiceWorkload:
         env = self._container_env()
-        oidc_secret_reload = self.oidc.name
-        if self.props.oidc_session_secret_name != self.oidc.name:
-            oidc_secret_reload += f",{self.props.oidc_session_secret_name}"
         workload = add_service_workload(
             self,
             self.env,
@@ -218,21 +196,10 @@ class App(Construct):
             placement=self.placement,
             telemetry_enabled=True,
             registry_secret_name=self.registry_secret_name,
-            annotations={
-                # A re-minted client secret otherwise leaves the pod on the old
-                # one, and every login 401s.
-                "secret.reloader.stakater.com/reload": oidc_secret_reload,
-                "configmap.reloader.stakater.com/reload": f"{config.config_map.name},public-web-pki",
-            },
         )
         config.mount_into(workload.container, env=Settings.config_file_env)
         workload_tls.service_certificate(self, self.env, container=workload.container, name=NAME, uri=APP_URI)
-        public_roots = ConfigMap.from_config_map_name(self, "public-web-pki-ref", "public-web-pki")
-        workload.container.mount(
-            "/var/run/public-web-pki",
-            Volume.from_config_map(self, "public-web-pki-volume", public_roots),
-            read_only=True,
-        )
+        public_web_pki.mount(self, workload.container)
         return workload
 
     def _add_http_route(self) -> None:
@@ -271,12 +238,9 @@ class App(Construct):
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 *self._oidc_egress_rules(),
                 runner_gateway.sessions_service(namespace).egress(),
-                *(
-                    [self.environment_service_endpoint.egress()]
-                    if self.environment_service_endpoint is not None
-                    else []
-                ),
+                environment_service.environments_service(namespace).egress(),
                 history_service.service(namespace).egress(),
+                *([central_sampler.service(namespace).egress()] if self.env.central_sampler is not None else []),
                 notifications.service(namespace).egress(),
                 policy_controller.tls_service(namespace).egress(),
                 egress.admin(namespace).egress(),
@@ -290,3 +254,12 @@ class App(Construct):
                 database.egress(namespace),
             ],
         )
+        if self.env.central_sampler is not None:
+            sampler = central_sampler.service(namespace)
+            NetworkPolicy(
+                self,
+                "app-sampler-stats",
+                metadata=ApiObjectMetadata(name="app-sampler-stats", namespace=namespace),
+                endpoint_selector=sampler.pods.selector,
+                ingress=[self.service.pods.admit(sampler.pod_port)],
+            )

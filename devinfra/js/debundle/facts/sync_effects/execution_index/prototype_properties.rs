@@ -1,7 +1,12 @@
 //! Property absence on the intrinsic Object prototype, separate from native call identity.
 
+use super::intrinsic_roots::{
+    IntrinsicRootRead, IntrinsicRoots, NativeReceiverRoot, NativeReceiverRoots,
+    intrinsic_alternative_can_be_unknown, intrinsic_roots, intrinsic_roots_read,
+};
+use super::receiver_flow::CallableReturnInputs;
 use super::*;
-use crate::reports::schema::{NativePrototypeMutation, NativePrototypeMutationKind};
+use analysis_vocabulary::report_schema::{NativePrototypeMutation, NativePrototypeMutationKind};
 use std::cell::RefCell;
 use swc_common::{DUMMY_SP, SyntaxContext};
 
@@ -36,17 +41,8 @@ fn prototype_intrinsic_roots(
         &BTreeMap::new(),
         &CallableReturnInputs::default(),
     )
-    .into_iter()
-    .filter_map(|root| match root {
-        NativeReceiverRoot::Intrinsic(root)
-        | NativeReceiverRoot::IntrinsicPrototype(root)
-        | NativeReceiverRoot::IntrinsicDescendant(root) => Some(root),
-        NativeReceiverRoot::OrdinaryDirect { .. }
-        | NativeReceiverRoot::OrdinaryDescendant { .. }
-        | NativeReceiverRoot::ArrayIteratorPrototype
-        | NativeReceiverRoot::SetIteratorPrototype
-        | NativeReceiverRoot::BundleGlobal => None,
-    })
+    .iter()
+    .filter_map(NativeReceiverRoot::intrinsic_root)
     .collect()
 }
 
@@ -156,7 +152,7 @@ fn contained_roots(
             }
         }
         ValueExpr::Alternatives(_) | ValueExpr::Conditional { .. } | ValueExpr::Sequence(_) => {
-            let options = value.result_alternatives().expect("alternative expression");
+            let options = value.branching_alternatives();
             for option in options {
                 roots.extend(contained_roots(
                     option,
@@ -760,34 +756,19 @@ impl CapabilityGraph {
         let roots_changed = state.roots[node] != roots;
         state.roots[node] = roots;
 
+        let intrinsic_roots = |index: usize| {
+            state.roots[index]
+                .iter()
+                .filter_map(NativeReceiverRoot::intrinsic_root)
+        };
         let mut contained = self.nodes[node].extra.clone();
-        contained.extend(state.roots[node].iter().filter_map(|root| match root {
-            NativeReceiverRoot::Intrinsic(root)
-            | NativeReceiverRoot::IntrinsicPrototype(root)
-            | NativeReceiverRoot::IntrinsicDescendant(root) => Some(*root),
-            NativeReceiverRoot::OrdinaryDirect { .. }
-            | NativeReceiverRoot::OrdinaryDescendant { .. }
-            | NativeReceiverRoot::ArrayIteratorPrototype
-            | NativeReceiverRoot::SetIteratorPrototype
-            | NativeReceiverRoot::BundleGlobal => None,
-        }));
+        contained.extend(intrinsic_roots(node));
         for input in &self.nodes[node].contained {
             match input {
                 ContainedInput::Nested(child) => {
                     contained.extend(state.contained[*child].iter().copied());
                 }
-                ContainedInput::Roots(child) => {
-                    contained.extend(state.roots[*child].iter().filter_map(|root| match root {
-                        NativeReceiverRoot::Intrinsic(root)
-                        | NativeReceiverRoot::IntrinsicPrototype(root)
-                        | NativeReceiverRoot::IntrinsicDescendant(root) => Some(*root),
-                        NativeReceiverRoot::OrdinaryDirect { .. }
-                        | NativeReceiverRoot::OrdinaryDescendant { .. }
-                        | NativeReceiverRoot::ArrayIteratorPrototype
-                        | NativeReceiverRoot::SetIteratorPrototype
-                        | NativeReceiverRoot::BundleGlobal => None,
-                    }));
-                }
+                ContainedInput::Roots(child) => contained.extend(intrinsic_roots(*child)),
             }
         }
         let contained_changed = state.contained[node] != contained;
@@ -1086,7 +1067,7 @@ impl ExecutionIndex {
 #[cfg(test)]
 mod capability_graph_tests {
     use super::*;
-    use crate::analysis_inputs::ValueInputRef;
+    use analysis_vocabulary::inputs::ValueInputRef;
     use std::rc::Rc;
     use swc_common::SyntaxContext;
 

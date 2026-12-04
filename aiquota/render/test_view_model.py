@@ -235,7 +235,7 @@ def test_status_keeps_only_distinct_current_extra_enablement() -> None:
     assert views["extra"].monthly_extra_spend is not None
     assert views["extra_without_spend_row"].status == "Extra usage enabled"
     assert views["paid"].status is None
-    assert any(balance.label == "Paid credits" for balance in views["paid"].balances)
+    assert any(balance.value == "500 credits" and not balance.label for balance in views["paid"].balances)
     assert views["plain"].status is None
 
 
@@ -408,9 +408,54 @@ def test_old_success_and_offline_views_suppress_forecasts_without_reselecting() 
     assert (old.display_windows[0].pace, old.display_windows[0].forecast) == (None, None)
     offline = refresh_view(original, _NOW + timedelta(minutes=1), connection_error="offline")
     assert offline.connection_error == "offline"
-    assert offline.providers[0].stale_since == _NOW
+    assert offline.providers[0].stale_since is None
     assert offline.providers[0].display == original.providers[0].display
     assert offline.providers[0].display_windows[0].reset == "1h 59m"
+
+
+def test_failed_refresh_keeps_recent_fallback_fresh_until_age_deadline() -> None:
+    window = QuotaWindow(used_percent=100, reset_seconds=7200, window_seconds=18000)
+    result = FetchSuccess(
+        windows=[window],
+        extra_spend=ExtraSpend(is_enabled=True, monthly_limit_usd=100, used_usd=25.5, utilization=25.5),
+        paid_credits=PaidCredits(balance="500"),
+    )
+    prior = SuccessfulProviderFetch(fetched_at=_NOW, result=result)
+    provider = ProviderQuota(
+        provider="claude",
+        last_output=ProviderFetch(fetched_at=_NOW + timedelta(minutes=1), result=FetchError(error="offline")),
+        last_success=prior,
+    )
+    quotas = _quotas(provider)
+    fresh = to_view(quotas, _NOW + timedelta(minutes=9)).providers[0]
+    assert fresh.display.source == "last_success"
+    assert fresh.error_summary == "Refresh failed"
+    assert fresh.stale_since is None
+    assert fresh.currently_over_plan
+    assert fresh.paid_credits_active
+    stale = to_view(quotas, _NOW + timedelta(minutes=10)).providers[0]
+    assert stale.stale_since == _NOW
+    assert not stale.currently_over_plan
+    assert not stale.paid_credits_active
+
+
+def test_prepaid_fallback_ages_independently_of_fresh_quota() -> None:
+    balance = PrepaidBalanceAvailable(amount_minor=12345, exponent=2, currency="USD")
+    prior = SuccessfulProviderFetch(
+        fetched_at=_NOW - timedelta(minutes=9), result=FetchSuccess(prepaid_balance=balance)
+    )
+    provider = ProviderQuota(
+        provider="claude",
+        last_output=ProviderFetch(fetched_at=_NOW, result=FetchSuccess(available_reset_credits=1)),
+        last_success=prior,
+    )
+    view = to_view(_quotas(provider), _NOW)
+    assert view.providers[0].stale_since is None
+    assert view.providers[0].balances[0].stale_since is None
+    assert view.providers[0].balances[0].stale_at == _NOW + timedelta(minutes=1)
+    aged = refresh_view(view, _NOW + timedelta(minutes=1)).providers[0]
+    assert aged.stale_since is None
+    assert aged.balances[0].stale_since == _NOW - timedelta(minutes=9)
 
 
 def test_normalized_credit_rows_keep_pools_organizations_and_restrictions_separate() -> None:
@@ -439,9 +484,9 @@ def test_normalized_credit_rows_keep_pools_organizations_and_restrictions_separa
     )
     view = to_view(_quotas(_provider("claude", result)), _NOW).providers[0]
     assert [(row.label, row.value, row.group) for row in view.balances] == [
-        ("Available balance", "$26", None),
-        ("Paid credits", "2,746 credits", None),
-        ("Available balance", "$123", "Main org"),
+        ("Balance", "$26", None),
+        ("", "2,746 credits", None),
+        ("Balance", "$123", "Main org"),
     ]
     assert [(row.label, row.remaining, row.scope, row.group) for row in view.grants] == [
         ("Promo grant", "$123", "restricted", "Main org")
@@ -548,7 +593,6 @@ def test_current_paid_signals_expire_without_losing_monthly_spend() -> None:
     assert fresh.paid_credits_active
     refreshed_views = (
         refresh_view(original, _NOW + timedelta(minutes=10)),
-        refresh_view(original, _NOW, connection_error="offline"),
         refresh_view(original, _NOW + timedelta(hours=2)),
     )
     for refreshed in refreshed_views:
@@ -558,7 +602,6 @@ def test_current_paid_signals_expire_without_losing_monthly_spend() -> None:
         assert provider.monthly_extra_spend == fresh.monthly_extra_spend
         assert provider.extra_status == "informational"
     assert [view.providers[0].status for view in refreshed_views] == [
-        None,
         None,
         "Reset time passed · awaiting updated usage",
     ]

@@ -51,9 +51,13 @@ An overflow exception must satisfy all of these rules:
   review any generated child pod template as part of the same change.
 
 This is a scheduling fallback, not a general invitation to place application
-workloads on control planes. The Langfuse web/worker pods,
+workloads on control planes. The Authentik server/worker, Langfuse web/worker pods,
 cli-proxy-api, Gatus, study-casino, and grocy-mcp-server are explicit exceptions
 because their manifests use no local-path, hostPath, or emptyDir storage.
+
+**Deviation: Authentik server/worker and Langfuse web/worker use control planes as
+ordinary candidates.** Their stateless pods use external storage; allowing placement
+on any eligible OVH node also relieves pressure on worker capacity.
 
 **Deviation: cli-proxy-api skips the soft non-control-plane node-affinity
 preference.** Its footprint (100m-1 CPU, 128Mi-512Mi memory, proxy-only network
@@ -244,9 +248,11 @@ barman-cloud backups and continuous WAL archiving with a 30-day retention policy
 They are stored in SeaweedFS in the same OVH failure domain; offsite backup remains
 open in <plan.md>.
 
-All in-cluster tofu-controller `Terraform` CRs also use the PG backend (one schema per CR
-in the same `tofu-state-db-ovh` cluster; reflector mirrors PG creds into `flux-system`).
-PG advisory locks auto-release on runner-pod death — no more stale-Lease problem.
+Crossplane's OpenTofu provider manages state for the migrated GitOps roots. Its
+Workspaces and the remaining tofu-controller runners use the same PostgreSQL backend.
+Reflector mirrors the credentials into `flux-system`. Each GitOps root keeps its
+schema through a controller handoff or module rename. Infra-drift plans the bootstrap
+root against its existing `main` schema.
 
 Zero `terraform_remote_state` dependencies — everything is in the same root. Persistent-auth
 resources have `lifecycle { prevent_destroy = true }`. Bootstrap uses targeted applies
@@ -265,14 +271,9 @@ sources themselves poll every 30m, only as the net for a lost delivery.
 
 ## InvenTree API Token Provisioning
 
-Via the `inventree-token-provisioner` image
-(`cluster/archive/inventree_token_provisioner/`), run as a Job plus a weekly
-renewal CronJob: admin credentials -> InvenTree REST API -> get-or-create the
-`sandbox-agent` user, issue a named API token, write the `inventree-api-token`
-Secret in the `inventree` namespace; an ESO `ClusterExternalSecret` mirrors it
-into `claude-sandbox`. Renews when fewer than 30 days remain. Decommissioned
-together with InvenTree; the provisioner source remains available if the app is
-revived, but its CI image target is archived rather than published automatically.
+The parked [provisioner](../archive/inventree_token_provisioner/provision.py) writes
+`inventree-api-token` in the `inventree` namespace. [ESO](../parked/inventree/token-provisioner/token-eso.yaml)
+mirrors it into `claude-sandbox`. [Revival checklist](../parked/inventree/TODO.md)
 
 ## CPU limits policy (VPA)
 
@@ -402,10 +403,7 @@ applications").
   its revival package remains in Git.
 - **egress-proxy-rugged**: `cluster/parked/egress-proxy-rugged/` — decommissioned;
   its configuration remains in Git.
-- **InvenTree**: `cluster/parked/inventree/` — decommissioned; its four Flux
-  Kustomizations are removed from the active bundle, and the revival package remains in Git.
-  Its `rai_plugin` image (`//inventree_utils/rai_plugin:image`) left the publish roster
-  (`devinfra/ci/image_targets.json`, restore the `inventree` entry from `c995ec223a`).
+- **InvenTree**: decommissioned. [Revival checklist](../parked/inventree/TODO.md) for images, credentials, and Flux owners.
 - **Authelia**: `cluster/parked/authelia/` — decommissioned SSO alternative
   experiment; its Flux Kustomization is removed from the active bundle and manifests
   remain for manual revival. Authentik is the active SSO provider.
@@ -414,7 +412,9 @@ applications").
   deleted.
 - **gecko**: `cluster/parked/gecko/` — same legacy-VM retirement hold as agent-box.
 - **sdr**: `cluster/parked/sdr/` — suspended pending the radio re-set-up
-  post-relocation (not unblocked by atlas/wyrm2 returning).
+  post-relocation (not unblocked by atlas/wyrm2 returning). Keep the RTL-TCP image
+  publishing job and Flux image tracking available for revival.
+  [Owner decision on SDR](https://github.com/agentydragon/ducktape/pull/18583#issuecomment-7059852738).
 - **manifold-mcp**: `cluster/parked/manifold-mcp/` — decommissioned; third-party npm
   MCP server (`bmorphism/manifold-mcp-server`). Its OCI build wrapper
   (`third_party/manifold_mcp_server/`, a nested Bazel module) was deleted; a revival
@@ -442,8 +442,8 @@ applications").
   SSH key, read grant on `ducktape` and token-mint Secret are no longer provisioned
   (`tf/gitops/forgejo-agentydragon-repos`, restore from `d36a089448`), and neither is its
   rotated Forgejo tea token (`secrets/codex-pod-forgejo-tea-token.yaml`, last rotated
-  2026-09-03). The two LiteLLM virtual keys `codex-pod` and `codex-pod-messages`
-  (`cluster/cdk8s/litellm/crossplane_keys.py`) are still provisioned.
+  2026-09-03). Its two LiteLLM virtual keys, `codex-pod` and
+  `codex-pod-messages`, are also no longer provisioned.
 - **budget (Fava)**: `cluster/parked/budget/` — decommissioned read-only Beancount
   ledger viewer. Its `budget` namespace remains active at
   `cluster/generated/forgejo/budget-namespace/` because it holds the ESO copy of the ledger's

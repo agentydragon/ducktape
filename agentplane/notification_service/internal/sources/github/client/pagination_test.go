@@ -28,7 +28,7 @@ func TestPaginatedReadsReturnTypedFailureFromLaterPage(t *testing.T) {
 			query:     "filter=latest&per_page=100",
 			firstPage: `{"total_count":1,"check_runs":[]}`,
 			read: func(ctx context.Context, c *Client) (any, error) {
-				return c.CheckRuns(ctx, "owner/repo", fixture.SHA, installationID)
+				return c.CheckRuns(ctx, testRevision(fixture.SHA), installationID)
 			},
 		},
 		"commit statuses": {
@@ -36,7 +36,7 @@ func TestPaginatedReadsReturnTypedFailureFromLaterPage(t *testing.T) {
 			query:     "per_page=100",
 			firstPage: fmt.Sprintf(`{"state":"pending","sha":%q,"total_count":1,"statuses":[]}`, fixture.SHA),
 			read: func(ctx context.Context, c *Client) (any, error) {
-				return c.CommitStatuses(ctx, "owner/repo", fixture.SHA, installationID)
+				return c.CommitStatuses(ctx, testRevision(fixture.SHA), installationID)
 			},
 		},
 		"pull request reviews": {
@@ -71,5 +71,27 @@ func TestPaginatedReadsReturnTypedFailureFromLaterPage(t *testing.T) {
 				t.Errorf("result on error = %#v, want nil", result)
 			}
 		})
+	}
+}
+
+func TestPaginatedReadRejectsRepeatedPage(t *testing.T) {
+	fake := fixture.NewFake(t)
+	const reviews = "/repos/owner/repo/pulls/7/reviews"
+	fake.Handler = func(w http.ResponseWriter, r *http.Request, path string) bool {
+		if path != reviews {
+			return false
+		}
+		if fake.Count(path) > 1 {
+			t.Error("requested the same page twice")
+			w.WriteHeader(http.StatusBadRequest)
+			return true
+		}
+		replyPage(w, r, path, "per_page=100", 1, "[]")
+		return true
+	}
+	observations, err := newTestClient(t, fake).PullRequestReviews(t.Context(), "owner/repo", 7, installationID)
+	fixture.AsError[*InvalidResponseError](t, err)
+	if observations != nil {
+		t.Errorf("observations = %v, want nil", observations)
 	}
 }

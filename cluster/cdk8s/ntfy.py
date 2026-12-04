@@ -48,7 +48,7 @@ NAME = "ntfy"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/ntfy"
 NAMESPACE = NAME
 HOSTNAME = "ntfy.allegedly.works"
-_IMAGE = "binwiederhier/ntfy:v2.28.0"
+_IMAGE = "binwiederhier/ntfy:v2.38.3"
 SERVICE = ServiceRef(
     name=NAME,
     port=Port(name="http", number=2586),
@@ -220,7 +220,7 @@ class Ntfy(Construct):
             image=_IMAGE,
             image_pull_policy=ImagePullPolicy.IF_NOT_PRESENT,
             args=["serve"],
-            ports=[SERVICE.port.container_port()],
+            ports=[SERVICE.container_port()],
             env_variables={
                 "NTFY_BASE_URL": EnvValue.from_value(f"https://{HOSTNAME}"),
                 # Run above Linux's privileged-port range with all capabilities dropped.
@@ -250,7 +250,7 @@ class Ntfy(Construct):
             "service",
             metadata=ApiObjectMetadata(name=SERVICE.name, namespace=NAMESPACE, labels=SERVICE.labels),
             selector=deployment,
-            ports=[SERVICE.port.service_port()],
+            ports=[SERVICE.service_port()],
         )
 
     def _add_service_monitor(self) -> None:

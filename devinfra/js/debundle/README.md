@@ -34,7 +34,7 @@ a new capture.
 ## Getting started
 
 ```sh
-debundle run \
+debundle-run \
   --tree-config spec/spec_config.yaml \
   --tree-modules spec/modules \
   --tree-vendor-marks spec/sources/vendor/vendor_marks.yaml \

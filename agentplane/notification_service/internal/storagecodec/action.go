@@ -13,7 +13,7 @@ import (
 )
 
 // ActionEvent is an event of an Action request as the Action Service returns it, and the payload of the
-// inbox entry it becomes.
+// mailbox entry it becomes.
 type ActionEvent struct {
 	// Sequence is the event's position in the request's own log, from 1.
 	Sequence int64

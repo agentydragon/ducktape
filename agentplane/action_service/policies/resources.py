@@ -1,7 +1,7 @@
 """Action Service constants and validation for `action_auto_approve` PolicySet rules.
 
 `parse_action_rule` validates one rule during cdk8s synthesis. The Go runtime reads the PolicySets and
-reports `ActionsReady` on bindings.
+derives missing, refused and resolved-set diagnostics from the same index used for admission.
 """
 
 from __future__ import annotations
@@ -14,8 +14,6 @@ from pydantic import JsonValue
 from agentplane.action_service.policies.kind import Spec
 from agentplane.action_service.policies.registry import Policy
 
-# On a PolicyBinding, beside the other readers' conditions.
-ACTIONS_READY_CONDITION = "ActionsReady"
 ACTION_RULE_TYPE = "action_auto_approve"
 
 

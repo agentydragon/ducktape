@@ -11,6 +11,7 @@ import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 import pytest_bazel
@@ -837,6 +838,7 @@ async def test_sigterm_stops_the_harness_cleanly_and_a_new_incarnation_resumes(
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
     driver: RunnerDriver,
+    history_service: GoHistoryService,
     tmp_path: Path,
     workspace: Path,
 ) -> None:
@@ -863,9 +865,11 @@ async def test_sigterm_stops_the_harness_cleanly_and_a_new_incarnation_resumes(
     await start_runner(home=tmp_path / "second-home")
     (stopped,) = await driver.list_sessions()
     assert stopped.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
+    # A Close without a seal cancels History delivery rather than waiting for final ACKs, so the
+    # stopped harness's exit may reach History only once this incarnation delivers its journal.
+    await history_service.settled(UUID(stopped.session_id), lambda summary: summary.committed_cursor > first.cursor)
     recovered_summary = await driver.history.read_session_events(stopped.session_id, limit=1)
     assert recovered_summary.feed_state.attached.spec == original_summary.feed_state.attached.spec
-    assert recovered_summary.last_cursor > first.cursor
     second = await driver.attach("sigterm-1", spec=spec, after_cursor=first.cursor)
     exited = await second.until(events.is_kind("harness_exited"))
     assert exited.event.harness_exited.stopped_by_runner

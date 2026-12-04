@@ -139,7 +139,7 @@ manual repair, use the read-only `GetAdminLockStatus` and verify no repair is
 active.
 
 Refresh long-lived FUSE clients while the old endpoint still exists, then check
-that requests no longer depend on it. The [retirement caveat](rolling_seaweedfs_volume_pvc.md#caveat-retiring-a-volume-server-refresh-fuse-clients-before-you-delete-it)
+that requests no longer depend on it. The [stale-mount lesson](../lessons_learned/2026_07_04_seaweedfs_stale_mount_cache_after_evacuation.md)
 describes the cached-location failure: an alive-but-empty server still proxies
 reads, so a stale client never re-resolves. A rolling restart that lands on the
 same node keeps its CSI mount staged; scale the consumer to zero and back to
@@ -248,6 +248,18 @@ then retire only the evacuated member. Use a consistent copy/restore procedure
 for state that has no replicated source. Keeper needs its own identity/log and
 membership handoff; a generic PVC deletion or empty replacement does not migrate
 it. Verify both data and Keeper health before moving another affected member.
+
+When permanently retiring a data replica, inventory the Keeper registrations in
+`system.replicas` for every replicated table, including tables outside the
+application being migrated. Confirm the surviving replicas are healthy and
+caught up, and that the exact old identity is inactive and will not be brought
+back. After the old replica is removed from the installation, use a guarded
+`SYSTEM DROP REPLICA` scoped to that identity and each affected table; do not
+drop a live replica or delete Keeper state wholesale. Verify that the remaining
+registrations match the intended replicas, their queues are healthy, and recent
+distributed DDL has no errors. Removing a pod or its PVC does not by itself
+remove these registrations: stale entries caused Langfuse migration 54 to time
+out on 2026-12-02 while waiting for retired replicas.
 
 For fresh native MergeTree storage, replay captured `CREATE` definitions after
 guarded `SYSTEM DROP REPLICA` for the exact retired, inactive replica.

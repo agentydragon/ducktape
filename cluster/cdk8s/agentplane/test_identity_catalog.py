@@ -4,18 +4,21 @@ and the Policy Controller may bind every role a role set names."""
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any
 
+import pytest
 import pytest_bazel
-import yaml
-from cdk8s import App, Testing as Cdk8sTesting  # Aliased: pytest would collect a bare `Testing`.
+from cdk8s import App
 from more_itertools import one
 
 from cluster.cdk8s import agent_access_profiles
+from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac, uncovered
 from cluster.cdk8s.agentplane import binding_delegation, egress, kubernetes_account_ref, policy_controller, staging
 from cluster.cdk8s.agentplane.actions_staging_policies import COMMON_GITHUB_READ_SET
 from cluster.cdk8s.agentplane.egress import BASIC_POLICY, KUBERNETES_HOST
+from cluster.cdk8s.api_objects import api_objects_in
 from cluster.cdk8s.public_coder import egress as public_coder_egress
+from cluster.cdk8s.testing.manifests import config_map_yaml
 
 _RBAC_GROUP = "rbac.authorization.k8s.io"
 
@@ -29,19 +32,20 @@ def _names(docs: list[dict[str, Any]], kind: str) -> set[tuple[str, str]]:
 
 
 def test_flux_bindings_and_launches_name_rendered_policy_sets(catalog_manifests: list[dict[str, Any]]) -> None:
-    policy_sets = {name for _, name in _names(catalog_manifests, "PolicySet")}
-    app_config = one(doc for doc in _of(catalog_manifests, "ConfigMap") if doc["metadata"]["name"] == "app-config")
-    config = yaml.safe_load(app_config["data"]["config.yaml"])
-    named = {
-        (f"preset {preset}", name) for preset, spec in config["sandbox_presets"].items() for name in spec["policy_sets"]
-    }
-    named |= {
-        (f"binding {binding['metadata']['name']}", name)
-        for binding in _of(catalog_manifests, "PolicyBinding")
-        for name in binding["spec"]["policySets"]
-    }
-    assert named
-    assert {(holder, name) for holder, name in named if name not in policy_sets} == set()
+    policy_sets = _names(catalog_manifests, "PolicySet")
+    bindings = _of(catalog_manifests, "PolicyBinding")
+    assert bindings
+    for binding in bindings:
+        namespace = binding["metadata"]["namespace"]
+        assert {(namespace, name) for name in binding["spec"]["forProvider"]["policySets"]} <= policy_sets, binding[
+            "metadata"
+        ]
+
+    config = config_map_yaml(catalog_manifests, "app-config", "config.yaml")
+    environments = config_map_yaml(catalog_manifests, "environments-settings", "config.yaml")
+    namespace = environments["environment_service"]["policy_namespace"]
+    for preset, spec in config["sandbox_presets"].items():
+        assert {(namespace, name) for name in spec["policy_sets"]} <= policy_sets, preset
 
 
 def test_no_policy_set_carries_a_kubernetes_rule(identity_catalog_manifests: list[dict[str, Any]]) -> None:
@@ -49,7 +53,7 @@ def test_no_policy_set_carries_a_kubernetes_rule(identity_catalog_manifests: lis
     assert [
         (doc["metadata"]["name"], rule["type"])
         for doc in _of(identity_catalog_manifests, "PolicySet")
-        for rule in doc["spec"]["rules"]
+        for rule in doc["spec"]["forProvider"]["rules"]
         if rule["type"].startswith("kubernetes_")
     ] == []
 
@@ -59,9 +63,9 @@ def test_every_identity_binding_names_a_rendered_identity(staging_manifests: lis
     one staging renders, in the binding's namespace."""
     identities = _names(staging_manifests, "Identity")
     named = [
-        (binding["metadata"]["namespace"], binding["spec"]["subject"]["identity"]["name"])
+        (binding["metadata"]["namespace"], binding["spec"]["forProvider"]["subject"]["identity"]["name"])
         for binding in _of(staging_manifests, "PolicyBinding")
-        if "identity" in binding["spec"]["subject"]
+        if "identity" in binding["spec"]["forProvider"]["subject"]
     ]
     assert named
     assert set(named) <= identities
@@ -91,16 +95,20 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
     }
     for docs in (staging_manifests, identity_catalog_manifests):
         identities = _names(docs, "Identity")
-        policy_sets = {doc["metadata"]["name"]: doc["spec"]["rules"] for doc in _of(docs, "PolicySet")}
-        role_sets = {doc["metadata"]["name"]: doc["spec"]["rules"] for doc in _of(docs, "KubernetesRoleSet")}
-        credentials = {doc["metadata"]["name"]: doc["spec"]["source"] for doc in _of(docs, "EgressCredential")}
+        policy_sets = {doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"] for doc in _of(docs, "PolicySet")}
+        role_sets = {
+            doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"] for doc in _of(docs, "KubernetesRoleSet")
+        }
+        credentials = {
+            doc["metadata"]["name"]: doc["spec"]["forProvider"]["source"] for doc in _of(docs, "EgressCredential")
+        }
         grants = _of(docs, "ServiceAccountGrant")
 
         for name, rule_sets in effective_rules.items():
             assert (staging.ENV.namespace, name) in identities
             binding = one(doc for doc in _of(docs, "PolicyBinding") if doc["metadata"]["name"] == name)
-            assert binding["spec"]["subject"] == {"identity": {"name": name}}
-            selected = binding["spec"]["policySets"]
+            assert binding["spec"]["forProvider"]["subject"] == {"identity": {"name": name}}
+            selected = binding["spec"]["forProvider"]["policySets"]
             rules = [policy_sets[policy] for policy in selected]
             assert all(not rule["type"].startswith("kubernetes_") for policy in rules for rule in policy)
             rule_sets.append(rules)
@@ -113,40 +121,43 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
             grant = one(
                 doc
                 for doc in grants
-                if doc["spec"]["serviceAccount"] == {"name": account.name, "namespace": account.namespace}
+                if doc["spec"]["forProvider"]["serviceAccount"]
+                == {"name": account.name, "namespace": account.namespace}
             )
             expected_role_sets = set(expected_role_set_rules)
             if name == "claude-ai":
                 expected_role_sets.add(agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET)
-            assert set(grant["spec"]["roleSets"]) == expected_role_sets
+            assert set(grant["spec"]["forProvider"]["roleSets"]) == expected_role_sets
             assert {name: role_sets[name] for name in expected_role_set_rules} == expected_role_set_rules
 
     assert all(rules[0] == rules[1] for rules in effective_rules.values())
 
 
 def test_openclaw_identity_and_grants_are_independent_of_the_catalog_switch(
-    staging_manifests: list[dict[str, Any]], identity_catalog_manifests: list[dict[str, Any]]
+    catalog_manifests: list[dict[str, Any]],
 ) -> None:
     """The paused OpenClaw backend keeps its reviewed Identity grants in either policy rendering."""
-    caller = public_coder_egress.OPENCLAW
-    expected_egress = [public_coder_egress.POLICY, egress.INFERENCE_EXPERIMENTS_POLICY, egress.PUBLIC_INTERNET_POLICY]
-
-    for docs in (staging_manifests, identity_catalog_manifests):
-        assert (staging.ENV.namespace, caller.identity) in _names(docs, "Identity")
-        for binding_name, expected_policy_sets in (
-            (public_coder_egress.POLICY, expected_egress),
-            ("public-coder-openclaw-actions", [COMMON_GITHUB_READ_SET]),
-        ):
-            binding = one(doc for doc in _of(docs, "PolicyBinding") if doc["metadata"]["name"] == binding_name)
-            assert binding["spec"]["subject"] == {"identity": {"name": caller.identity}}
-            assert binding["spec"]["policySets"] == expected_policy_sets
+    identity = public_coder_egress.OPENCLAW.identity
+    assert (staging.ENV.namespace, identity) in _names(catalog_manifests, "Identity")
+    assert {
+        binding["metadata"]["name"]: binding["spec"]["forProvider"]["policySets"]
+        for binding in _of(catalog_manifests, "PolicyBinding")
+        if binding["metadata"]["namespace"] == staging.ENV.namespace
+        and binding["spec"]["forProvider"]["subject"] == {"identity": {"name": identity}}
+    } == {
+        public_coder_egress.POLICY: [
+            public_coder_egress.POLICY,
+            egress.INFERENCE_EXPERIMENTS_POLICY,
+            egress.PUBLIC_INTERNET_POLICY,
+        ],
+        "public-coder-openclaw-actions": [COMMON_GITHUB_READ_SET],
+    }
 
 
 def test_every_standing_record_names_a_rendered_identity(staging_manifests: list[dict[str, Any]]) -> None:
     """Every `WorkloadCredential` staging renders is standing and acts as an Identity the policy
     namespace renders, never as a ServiceAccount."""
-    actions = one(doc for doc in _of(staging_manifests, "ConfigMap") if doc["metadata"]["name"] == "actions-settings")
-    policy_namespace = yaml.safe_load(one(actions["data"].values()))["policy_namespace"]
+    policy_namespace = config_map_yaml(staging_manifests, "actions-settings", "settings.yaml")["policy_namespace"]
     identities = _names(staging_manifests, "Identity")
     records = _of(staging_manifests, "WorkloadCredential")
     assert records
@@ -161,7 +172,7 @@ def test_every_binding_names_an_identity_that_exists(identity_catalog_manifests:
     assert bindings
     identities = _names(identity_catalog_manifests, "Identity")
     for binding in bindings:
-        subject = binding["spec"]["subject"]
+        subject = binding["spec"]["forProvider"]["subject"]
         assert set(subject) == {"identity"}, binding["metadata"]["name"]
         assert (binding["metadata"]["namespace"], subject["identity"]["name"]) in identities, binding["metadata"]
 
@@ -175,24 +186,20 @@ def test_every_grant_names_role_sets_and_an_account_that_exist(
     accounts = _names(identity_catalog_manifests, "ServiceAccount")
     for grant in grants:
         namespace = grant["metadata"]["namespace"]
-        assert {(namespace, name) for name in grant["spec"]["roleSets"]} <= role_sets, grant["metadata"]
-        account = grant["spec"]["serviceAccount"]
+        assert {(namespace, name) for name in grant["spec"]["forProvider"]["roleSets"]} <= role_sets, grant["metadata"]
+        account = grant["spec"]["forProvider"]["serviceAccount"]
         assert (account["namespace"], account["name"]) in accounts, grant["metadata"]
 
 
 def test_api_server_is_reached_only_as_rendered_accounts(identity_catalog_manifests: list[dict[str, Any]]) -> None:
     """`basic` holds no API server rule; every rule that does acts as an account the platform renders
-    in the one namespace whose ServiceAccounts the proxy may impersonate, never as a stored secret,
-    and is its account's one-rule use set. Every launch holds the shared account's use set."""
+    and is its account's one-rule use set. Every launch holds the shared account's use set.
+    test_agent_rbac checks the proxy's effective impersonation permissions."""
     docs = identity_catalog_manifests
-    policy_sets = {doc["metadata"]["name"]: doc["spec"]["rules"] for doc in _of(docs, "PolicySet")}
+    policy_sets = {doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"] for doc in _of(docs, "PolicySet")}
     assert not [rule for rule in policy_sets[BASIC_POLICY] if KUBERNETES_HOST in rule.get("hosts", [])]
-    credentials = {doc["metadata"]["name"]: doc["spec"]["source"] for doc in _of(docs, "EgressCredential")}
-    impersonation = {
-        doc["metadata"]["namespace"]
-        for doc in _of(docs, "Role")
-        for policy_rule in doc["rules"]
-        if "impersonate" in policy_rule["verbs"] and "serviceaccounts" in policy_rule["resources"]
+    credentials = {
+        doc["metadata"]["name"]: doc["spec"]["forProvider"]["source"] for doc in _of(docs, "EgressCredential")
     }
     accounts = _names(docs, "ServiceAccount")
     account_sets = set()
@@ -203,74 +210,54 @@ def test_api_server_is_reached_only_as_rendered_accounts(identity_catalog_manife
             source = credentials[rule["credentialRef"]["name"]]
             assert set(source) == {"kubernetesServiceAccount"}, name
             account = source["kubernetesServiceAccount"]
-            assert account["namespace"] in impersonation, name
             assert (account["namespace"], account["name"]) in accounts, name
             assert (name, rules) == (rule["credentialRef"]["name"], [rule])
             account_sets.add(name)
-    assert len(impersonation) == 1
-    app_config = one(doc for doc in _of(docs, "ConfigMap") if doc["metadata"]["name"] == "app-config")
-    presets = yaml.safe_load(app_config["data"]["config.yaml"])["sandbox_presets"]
+    presets = config_map_yaml(docs, "app-config", "config.yaml")["sandbox_presets"]
     # Every preset grants the shared diagnostics account's use set.
     assert all(account_sets & set(spec["policy_sets"]) for spec in presets.values()), presets
 
 
-def _bindable(docs: list[dict[str, Any]], *, namespace: str, account: str) -> set[tuple[str, str | None, str]]:
-    """(kind, namespace or None for cluster-wide, name) of every role `account` may bind."""
-    roles = {
-        (doc["kind"], doc["metadata"].get("namespace"), doc["metadata"]["name"]): doc.get("rules", [])
-        for doc in docs
-        if doc["kind"] in {"Role", "ClusterRole"}
-    }
-    bindable: set[tuple[str, str | None, str]] = set()
-    for binding in docs:
-        if binding["kind"] not in {"RoleBinding", "ClusterRoleBinding"}:
-            continue
-        if not any(
-            subject["kind"] == "ServiceAccount" and subject["name"] == account and subject.get("namespace") == namespace
-            for subject in binding.get("subjects", [])
-        ):
-            continue
-        scope = binding["metadata"]["namespace"] if binding["kind"] == "RoleBinding" else None
-        ref = binding["roleRef"]
-        for rule in roles[(ref["kind"], scope if ref["kind"] == "Role" else None, ref["name"])]:
-            if "bind" not in rule["verbs"] or _RBAC_GROUP not in rule["apiGroups"]:
-                continue
-            for resource, kind in (("roles", "Role"), ("clusterroles", "ClusterRole")):
-                if resource in rule["resources"]:
-                    bindable |= {(kind, scope, name) for name in rule["resourceNames"]}
-    return bindable
+@pytest.fixture(scope="module")
+def external_delegation(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
+    app = scratch_app_factory()
+    charts = binding_delegation.external_charts(staging.ENV, staging.ASSIGNABLE_GRANTS)
+    return [obj.to_json() for build in charts.values() for obj in api_objects_in(build(app))]
+
+
+def test_external_delegation_is_separate_from_the_app(
+    catalog_manifests: list[dict[str, Any]], external_delegation: list[dict[str, Any]]
+) -> None:
+    # An absent external namespace must not fail the app Kustomization's apply.
+    for kind in ("Role", "RoleBinding"):
+        assert _names(catalog_manifests, kind).isdisjoint(_names(external_delegation, kind))
 
 
 def test_controller_may_bind_every_role_a_role_set_names(
-    scratch_app_factory: Callable[[], App], identity_catalog_manifests: list[dict[str, Any]]
+    identity_catalog_manifests: list[dict[str, Any]], external_delegation: list[dict[str, Any]]
 ) -> None:
-    env = staging.environment(identity_catalog=True)
-    grants = staging.assignable_grants()
-    delegation = [
-        doc
-        for target in binding_delegation.external_scopes(env, grants)
-        for doc in cast(
-            list[dict[str, Any]],
-            Cdk8sTesting.synth(binding_delegation.chart(scratch_app_factory(), env, target, grants)),
-        )
-    ]
-    bindable = _bindable(
-        [*identity_catalog_manifests, *delegation], namespace=env.namespace, account=policy_controller.NAME
-    )
-    needed: set[tuple[str, str, str]] = set()
-    for role_set in _of(identity_catalog_manifests, "KubernetesRoleSet"):
-        for rule in role_set["spec"]["rules"]:
-            if rule["type"] == "cluster_role_binding":
-                needed.add(("ClusterRole", "", rule["clusterRole"]))
-            else:
-                needed |= {(rule["role"]["kind"], namespace, rule["role"]["name"]) for namespace in rule["namespaces"]}
-    assert needed
-    unbindable = {
-        (kind, namespace, name)
-        for kind, namespace, name in needed
-        if (kind, None, name) not in bindable and (kind, namespace or None, name) not in bindable
+    rbac = Rbac([*identity_catalog_manifests, *external_delegation])
+    subject = {("ServiceAccount", policy_controller.NAME, staging.ENV.namespace)}
+    direct = rbac.subjects(subject)
+    bindable = {
+        permission
+        for permission in direct
+        if permission.api_group == _RBAC_GROUP
+        and permission.verb == "bind"
+        and permission.resource in {"roles", "clusterroles"}
     }
-    assert unbindable == set()
+    assert all(permission.name is not None for permission in bindable), "bind grants must name their roles"
+    needed = {
+        Permission(role.namespace, _RBAC_GROUP, "roles" if role.kind == "Role" else "clusterroles", "bind", role.name)
+        for name in rbac.role_sets
+        for role in rbac.set_roles(name)
+    }
+    assert needed
+    assert not uncovered(needed, bindable)
+    # Other namespaces delegate exactly the named Roles assigned by the catalog.
+    assert {p for p in Rbac(external_delegation).subjects(subject) if p.verb in {"bind", "*"}} == {
+        p for p in needed if p.resource == "roles" and p.namespace != staging.ENV.namespace
+    }
 
 
 if __name__ == "__main__":

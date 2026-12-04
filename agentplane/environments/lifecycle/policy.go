@@ -5,12 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -38,9 +36,12 @@ var (
 // automatic-wake brokers; they do not authorize explicit RPC calls or override a requested stop.
 // OperatorServiceCallers are a separate explicit-resume grant. EnvironmentRules and PolicyReady
 // provide Identity explicit-resume authority; either being absent fails closed for Identity callers.
+// Identities resolves the live incarnation of Identities in Namespace: Sandbox execution principals and
+// Identity callers.
 type Options struct {
 	Namespace              string
 	Objects                client.Client
+	Identities             auth.IdentityUIDReader
 	WakeServiceCallers     []string
 	OperatorServiceCallers []string
 	EnvironmentRules       *reader.Index[access.Rule]
@@ -55,6 +56,7 @@ type Options struct {
 type Policy struct {
 	namespace        string
 	objects          client.Client
+	identities       auth.IdentityUIDReader
 	sandboxes        *sandboxreader.Reader
 	wakeServices     sets.Set[string]
 	operatorServices sets.Set[string]
@@ -64,8 +66,8 @@ type Policy struct {
 
 // NewPolicy requires an uncached Kubernetes client; policy views remain local to each consumer.
 func NewPolicy(options Options) (*Policy, error) {
-	if options.Namespace == "" || options.Objects == nil {
-		return nil, errors.New("Sandbox namespace and uncached Kubernetes client are required")
+	if options.Namespace == "" || options.Objects == nil || options.Identities == nil {
+		return nil, errors.New("Sandbox namespace, uncached Kubernetes client and Identity reader are required")
 	}
 	if err := auth.ValidateServiceCallers(options.WakeServiceCallers); err != nil {
 		return nil, fmt.Errorf("wake service callers: %w", err)
@@ -73,12 +75,12 @@ func NewPolicy(options Options) (*Policy, error) {
 	if err := auth.ValidateServiceCallers(options.OperatorServiceCallers); err != nil {
 		return nil, fmt.Errorf("operator service callers: %w", err)
 	}
-	sandboxes, err := sandboxreader.New(options.Namespace, options.Objects)
+	sandboxes, err := sandboxreader.New(options.Namespace, options.Objects, options.Identities)
 	if err != nil {
 		return nil, err
 	}
 	return &Policy{
-		namespace: options.Namespace, objects: options.Objects, sandboxes: sandboxes,
+		namespace: options.Namespace, objects: options.Objects, identities: options.Identities, sandboxes: sandboxes,
 		environmentRules: options.EnvironmentRules, policyReady: options.PolicyReady,
 		wakeServices: sets.New(options.WakeServiceCallers...), operatorServices: sets.New(options.OperatorServiceCallers...),
 	}, nil
@@ -203,7 +205,7 @@ func (s *Policy) automaticWakeAssessment(ctx context.Context, view *sandboxapi.S
 	if stopping := stoppingAssessment(view); stopping != nil {
 		return stopping, false
 	}
-	if requestedStop(view) {
+	if view.StopRequested() {
 		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP, generation), false
 	}
 	if !view.Spec.WakeOnSend {
@@ -277,7 +279,7 @@ func (s *Policy) EligibilityFor(ctx context.Context, view *sandboxapi.Sandbox, c
 		if !live {
 			return denied(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_EXECUTION_ACCOUNT_CHANGED), nil
 		}
-		if requestedStop(view) {
+		if view.StopRequested() {
 			return denied(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_OPERATOR_REQUESTED_STOP), nil
 		}
 		return denied(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_CALLER_NOT_EXECUTION_ACCOUNT), nil
@@ -311,8 +313,9 @@ func (s *Policy) identityEligibility(ctx context.Context, view *sandboxapi.Sandb
 		return nil, status.Error(codes.Unavailable, "environment policy is unavailable")
 	}
 	policyCaller := reader.Identity{Name: caller.GetName(), UID: types.UID(caller.GetUid())}
-	granted := access.Allowed(s.environmentRules, policyCaller, "resume", view)
-	if granted && selectorRequiresLiveBoundIdentity(s.environmentRules, policyCaller, view) {
+	grant := access.Evaluate(s.environmentRules, policyCaller, "resume", view)
+	granted := grant != access.Denied
+	if grant == access.GrantedViaBoundIdentity {
 		bound, found, err := s.sandboxes.ExecutionIdentity(ctx, &sandboxreader.Identity{
 			Namespace: view.Namespace, Name: view.Name, Uid: string(view.UID),
 		})
@@ -321,7 +324,7 @@ func (s *Policy) identityEligibility(ctx context.Context, view *sandboxapi.Sandb
 		}
 		granted = found && bound != nil && view.Spec.Identity != nil && bound.GetName() == view.Spec.Identity.Name
 	}
-	if requestedStop(view) {
+	if view.StopRequested() {
 		if !granted {
 			return denied(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_CALLER_NOT_EXECUTION_ACCOUNT), nil
 		}
@@ -331,50 +334,6 @@ func (s *Policy) identityEligibility(ctx context.Context, view *sandboxapi.Sandb
 		return allowed(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_ALLOWED_IDENTITY_GRANT), nil
 	}
 	return denied(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_CALLER_NOT_EXECUTION_ACCOUNT), nil
-}
-
-func selectorRequiresLiveBoundIdentity(index *reader.Index[access.Rule], caller reader.Identity, sandbox *sandboxapi.Sandbox) bool {
-	matchedBoundIdentity, matchedWithoutBoundIdentity := false, false
-	for _, grant := range index.Grants(caller) {
-		for _, set := range grant.Sets {
-			for _, numbered := range set.Rules {
-				if !slices.Contains(numbered.Rule.Operations, "resume") {
-					continue
-				}
-				for _, selector := range numbered.Rule.Environments {
-					if !selectorMatches(sandbox, caller, selector) {
-						continue
-					}
-					if selector.BoundIdentity == nil {
-						matchedWithoutBoundIdentity = true
-					} else {
-						matchedBoundIdentity = true
-					}
-				}
-			}
-		}
-	}
-	return matchedBoundIdentity && !matchedWithoutBoundIdentity
-}
-
-func selectorMatches(sandbox *sandboxapi.Sandbox, caller reader.Identity, selector policyapi.EnvironmentSelector) bool {
-	if selector.Sandbox != nil && (selector.Sandbox.Name != sandbox.Name || (selector.Sandbox.UID != "" && selector.Sandbox.UID != sandbox.UID)) {
-		return false
-	}
-	if selector.BoundIdentity == nil {
-		return true
-	}
-	if sandbox.Spec.Identity == nil {
-		return false
-	}
-	if selector.BoundIdentity.Self {
-		return sandbox.Spec.Identity.Name == caller.Name
-	}
-	return sandbox.Spec.Identity.Name == selector.BoundIdentity.Name
-}
-
-func requestedStop(view *sandboxapi.Sandbox) bool {
-	return !view.Spec.Running || (view.Status.SuspendedBy != nil && *view.Status.SuspendedBy == sandboxapi.SuspendedByRequested)
 }
 
 // isWakeBroker reports whether caller is a configured automatic-wake broker.
@@ -449,14 +408,11 @@ func (s *Policy) callerIdentityCurrent(ctx context.Context, caller *identitypb.I
 	if !validIdentity(caller) {
 		return false, nil
 	}
-	var identity policyapi.Identity
-	if err := s.objects.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: caller.GetName()}, &identity); err != nil {
-		if apierrors.IsNotFound(err) {
-			return false, nil
-		}
+	uid, found, err := s.identities.GetIdentityUID(ctx, caller.GetName())
+	if err != nil {
 		return false, err
 	}
-	return identity.UID != "" && string(identity.UID) == caller.GetUid() && identity.DeletionTimestamp == nil, nil
+	return found && uid != "" && uid == caller.GetUid(), nil
 }
 
 // ResumeDenial hides a foreign target when the denied Identity cannot read it.

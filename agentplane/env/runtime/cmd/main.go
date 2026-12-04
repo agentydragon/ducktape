@@ -112,13 +112,14 @@ func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) er
 	instance, err := newRuntime(coordinator.Config{
 		Control: settings.Control, StateDir: settings.StateDir, Launch: settings.Launch,
 		Supervision: settings.Supervision, SystemdLauncher: settings.SystemdLauncher,
-		CodexExecServer:    settings.CodexExecServer,
+		ExecutionBackend:   settings.ExecutionBackend,
 		HarnessEnvironment: settings.HarnessEnvironment, InitializationCwd: settings.InitializationCwd,
 		HistoryIngress: ingress, SessionReconcileConcurrency: settings.SessionReconcileConcurrency,
 		ModelConfigTarget: settings.ModelConfigTarget,
 		Claude:            settings.Claude, Codex: settings.Codex,
 		CodexAppServerReadiness:    settings.CodexAppServerReadiness,
 		CodexTurnDiffNotifications: settings.CodexTurnDiffNotifications,
+		CodexConfig:                settings.CodexConfig,
 		WorkspaceRoot:              settings.WorkspaceRoot, DebugCheckpoint: settings.DebugCheckpoint,
 	})
 	if err != nil {

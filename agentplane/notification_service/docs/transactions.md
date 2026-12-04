@@ -1,12 +1,13 @@
-# Source and inbox transaction contract
+# Source and subscription transaction contract
 
-This contract governs combined source and inbox writes and the matching and
-projection boundaries inside the Notification Service.
+This contract governs source writes, the matching and projection boundaries inside the Notification
+Service, and the order of a mailbox append and its checkpoint. The mailboxes belong to the Session
+Dispatcher; this service holds subscriptions, source state and source scheduling.
 
 ## Authority and participants
 
 `internal/transaction.Runner` owns begin, commit and rollback for Notification
-Service writes. Production wiring shares one runner between `internal/inbox.Store`, GitHub state
+Service writes. Production wiring shares one runner between `internal/subscriptionstore.Store`, GitHub state
 and the GitHub fanout coordinator. It delegates the SQL lifecycle to
 `postgres.Transaction`; participants do not own that lifecycle. Its callback
 receives a concrete `transaction.Tx` wrapping an unexported `*sql.Tx`, with only
@@ -22,71 +23,62 @@ transaction may use the database directly. Lease and notification helpers consum
 only the query/exec capability they need.
 
 `internal/sources/github/publication` owns the concrete GitHub wake publication
-adapter and subscription initialization participants. It does not import `internal/inbox`.
+adapter and subscription initialization participants. It does not import `internal/subscriptionstore`.
 GitHub state calls the wake adapter explicitly in its transaction.
 
-`internal/sources/github/publication/fanout.Coordinator` owns delivery matching,
+`internal/sources/github/publication/fanout.Coordinator` owns fact-based delivery matching,
 recording, ingestion, observation projection and retention. It holds the database,
-shared runner and `internal/inbox.Store`. Source-owned projectors build neutral append inputs in the
-same callback. `internal/inbox` provides generic claim fencing, scheduling and append
-participants.
+shared runner, `internal/subscriptionstore.Store` and the `internal/mailbox` appender.
+Source-owned projectors build the event to append and the checkpoint step in the same operation.
 
 Subscription creation accepts the closed `sourceadapter.Authorization` sum:
 `ActionsAuthorization` or `GitHubAuthorization`. Sourceadapter dispatches source
-locking, binding and initialization explicitly. `internal/inbox` owns inbox creation,
+locking, binding and initialization explicitly. `internal/subscriptionstore` owns
 idempotency replay, quotas and the subscription insert. Replay returns before
 source grants or snapshots are written; new GitHub subscriptions establish their
 grant before the subscription insert. Binding values use the existing relational
 columns in `model.SubscriptionBinding`.
 
-## Typed append boundary
-
-The common `model` package retains owner, destination, Actions, Message and
-provider-neutral persistence values used throughout the transaction, codecs, fanout,
-projection and `internal/inbox`. Inbox lifecycle and persistence types belong to
-`internal/inbox`; shared values stay at the common owner.
+The common `model` package retains owner, destination and provider-neutral persistence values used
+throughout the transaction, codecs, fanout and projection. Subscription lifecycle and persistence types
+belong to `internal/subscriptionstore`; shared values stay at the common owner.
 GitHub-only values and their codecs belong in
 `internal/sources/github/{model,storagecodec}`. Mixed RPC/subscription sums belong
 at an explicit typed adapter boundary that can import both domains. Neither domain
 imports that adapter. Providers remain explicitly wired.
 
-The neutral append input is `model.AppendInput{Key EntryKey, Payload EntryPayload}`;
-inbox and subscription UUIDs are separate arguments. `EntryKey` is a relational
-key, not a hash or new serialized identifier: a provider discriminator plus an
-ordered tuple of existing identity columns and typed scalar values. The column
-vocabulary is closed to the existing schema. The scalar sum is closed to UUID,
-integer, text and SQL NULL; NULL and empty text are distinct. Source-owned adapters
-construct the tuple, including all existing natural-key fields. Generic storage
-compares and persists the tuple without switching on a GitHub event or provider.
+## Mailbox append, then checkpoint
 
-`EntryPayload` carries canonical JSON bytes, typed native content columns and
-message sender identity. Source-owned codecs produce it before
-`inbox.Store.AppendTx(ctx, tx, inboxID, subscriptionID, input)`; generic storage persists
-it without interpreting GitHub payloads. Existing JSON bytes, protobuf bytes, native
-values and nanosecond timestamp residuals retain their encodings. Read adapters reconstruct
-the explicitly typed source variants from the existing columns.
+A source never writes entries to this service's database. It appends each event to the Session's
+mailbox through `internal/mailbox.Append`, then advances its checkpoint in a fenced transaction. The
+two cross databases, so the append goes first and the checkpoint second. A crash between them repeats
+the append, which is idempotent: the Dispatcher keys an entry by Session, provider and source event key,
+replays the stored entry for the same payload, and adds the subscription ID to it. A second matching
+subscription therefore adds only its subscription association.
 
-Common storage codecs scan the existing physical identity columns. GitHub codecs
-reconstruct GitHub identities and interpret GitHub summary fields; the typed
-source adapter dispatches Actions, GitHub and Message variants explicitly. GitHub
-state owns subscription status queries. Due state and status cross the inbox boundary
-as closed source-adapter sums, so generic storage does not interpret
-GitHub observations, access bindings or payloads.
-
-An entry key identifies one logical event within an inbox, independently of the
-matching subscription. A second match adds only its subscription association.
-Payload expiry clears content while preserving every identity column, so replay
-still finds the original cursor.
+The checkpoint transaction rechecks the claim, the subscription version and the access and generation
+fences. If one has moved, the appended entries stay in the mailbox, the checkpoint does not advance and
+the subscription is scheduled again. GitHub's checkpoint is a set of delivered deliveries and
+observations (`github_subscription_delivery`, `github_subscription_observation`), not a position, so a
+fact committed later can still bring in the deliveries that waited for it.
 
 ## Atomicity, ordering and wakeups
 
-Every combined GitHub fact/inbox write takes the GitHub ingress advisory lock
-first, then inbox rows in stable UUID order. GitHub network calls finish before
+Every combined GitHub fact and subscription write takes the GitHub ingress advisory lock
+first, then subscription rows in stable ID order. GitHub network calls finish before
 entering the callback. Source claims, subscription versions, access and generation
-fences, append, scheduling and wake publication share its transaction. Recheck
+fences, checkpoint, scheduling and wake publication share one transaction. Recheck
 fences after writes, before returning success; expiry rolls back the whole page,
-including facts, entries, schedule changes and transactional notifications.
+including facts, checkpoint and schedule changes and transactional notifications. Entries already
+appended to a mailbox are not rolled back.
 
 A successful refresh settles `next_attempt` to SQL NULL. Changed facts publish
 wakeups before commit. Quiet workers wait on committed notifications or a real due
 deadline; retry timers cover storage failures only.
+
+Webhook ingress verifies and digests the complete signed request before its transaction.
+The receipt identity, digest, compact fact and subject/revision links commit together; with
+zero body retention the transaction stores no request body. Body cleanup backfills legacy facts
+first and nulls only bodies whose facts exist. It leaves receipt positions, digests, links and
+the delivery and observation checkpoints intact. Receipt cleanup at fact retention remains a separate
+operation.

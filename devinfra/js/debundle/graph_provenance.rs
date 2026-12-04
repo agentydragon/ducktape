@@ -4,15 +4,16 @@
 //! the bytes returned to the parser, rather than reopening the path after analysis.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::fs;
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use anyhow::{Context, Result, bail};
 use ring::digest::{self, SHA256};
+use runfiles::{Runfiles, rlocation};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
@@ -92,7 +93,6 @@ pub struct GraphProvenance {
     /// Snapshot replay recreates these directories without copying their contents.
     #[serde(default)]
     pub present_directories: Vec<InputPath>,
-    pub absent_files: Vec<InputPath>,
     pub chunk_sources: Vec<ChunkSource>,
     pub yaml_memberships: Vec<YamlMembership>,
     pub engine_sha256: String,
@@ -140,28 +140,43 @@ fn read_json_header<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
         .with_context(|| format!("parsing header of {}", path.display()))
 }
 
-pub fn read_graph_header(path: &Path) -> Result<GraphHeader> {
-    let graph: ChunkGraphHeader = read_json_header(path)?;
-    let program: ProgramGraphHeader =
-        read_json_header(&program_graph_path(path, &graph.program_graph))?;
+/// Read the companion program graph and check it describes the chunk's selected owners.
+pub fn read_program_provenance(
+    path: &Path,
+    program_graph: &Path,
+    chunk_id: &str,
+    ownership_subset: Option<&[SelectedOwnershipModule]>,
+) -> Result<Option<GraphProvenance>> {
+    let program: ProgramGraphHeader = read_json_header(&program_graph_path(path, program_graph))?;
     if let Some(provenance) = &program.provenance {
-        let expected = provenance.selected_ownership_by_chunk.get(&graph.chunk_id);
+        let expected = provenance.selected_ownership_by_chunk.get(chunk_id);
         anyhow::ensure!(
-            graph.ownership_subset.as_ref() == expected,
+            ownership_subset == expected.map(Vec::as_slice),
             "dependency graph selected ownership for chunk {} does not match its program provenance",
-            graph.chunk_id
+            chunk_id
         );
     } else {
         anyhow::ensure!(
-            graph.ownership_subset.is_none(),
+            ownership_subset.is_none(),
             "dependency graph selected ownership has no program provenance"
         );
     }
+    Ok(program.provenance)
+}
+
+pub fn read_graph_header(path: &Path) -> Result<GraphHeader> {
+    let graph: ChunkGraphHeader = read_json_header(path)?;
+    let provenance = read_program_provenance(
+        path,
+        &graph.program_graph,
+        &graph.chunk_id,
+        graph.ownership_subset.as_deref(),
+    )?;
     Ok(GraphHeader {
         selected_ownership: graph.ownership_subset,
         chunk_id: graph.chunk_id,
         program_graph: graph.program_graph,
-        provenance: program.provenance,
+        provenance,
     })
 }
 
@@ -331,7 +346,7 @@ impl fmt::Display for GraphMismatch {
         match &self.reason {
             GraphMismatchReason::Engine { expected, actual } => write!(
                 formatter,
-                "graph compatibility mismatch: saved graph engine digest is {expected}, running engine digest is {actual}; use the matching saved engine or regenerate with the running engine using: "
+                "graph compatibility mismatch: saved graph engine digest is {expected}, current engine digest is {actual}; use the matching engine or regenerate with "
             )?,
             reason => write!(
                 formatter,
@@ -358,6 +373,15 @@ type CaptureState = Arc<Mutex<Option<GraphProvenance>>>;
 
 thread_local! {
     static ACTIVE_CAPTURE: RefCell<Option<CaptureState>> = const { RefCell::new(None) };
+}
+
+/// The shared capture state with its lock held. The state is still the
+/// caller's `Option`: a handle panics when the capture has ended, while the
+/// ambient recorders report it as an error. Poisoning means a recorder
+/// panicked mid-capture—a bug rather than a runtime condition—so every site
+/// takes the lock through here and says so with the same words.
+fn lock_capture(state: &CaptureState) -> MutexGuard<'_, Option<GraphProvenance>> {
+    state.lock().expect("capture lock")
 }
 
 fn active_capture() -> Option<CaptureState> {
@@ -416,10 +440,9 @@ impl InputCapture {
             selected_ownership_by_chunk: BTreeMap::new(),
             files: Vec::new(),
             present_directories: Vec::new(),
-            absent_files: Vec::new(),
             chunk_sources: Vec::new(),
             yaml_memberships: Vec::new(),
-            engine_sha256: engine_sha256()?,
+            engine_sha256: running_executable_sha256()?,
             generation_cwd: std::env::current_dir()?,
             generation_command,
         };
@@ -431,18 +454,6 @@ impl InputCapture {
             *slot.borrow_mut() = Some(state.clone());
             Ok(Self { state })
         })
-    }
-
-    pub fn set_source_root(&self, path: &Path) -> Result<()> {
-        let path = absolute(path)?;
-        self.state
-            .lock()
-            .expect("capture lock")
-            .as_mut()
-            .expect("capture started")
-            .roots
-            .source = path;
-        Ok(())
     }
 
     /// Record bytes already read by the caller so capture and parsing use the
@@ -458,7 +469,7 @@ impl InputCapture {
             .strip_prefix(&parent)
             .context("ownership subset input is outside its parent directory")?
             .to_path_buf();
-        let mut guard = self.state.lock().expect("capture lock");
+        let mut guard = lock_capture(&self.state);
         let provenance = guard.as_mut().expect("capture started");
         provenance.roots.ownership_subset = Some(parent);
         provenance.files.push(InputFile {
@@ -473,9 +484,8 @@ impl InputCapture {
         &self,
         selected: BTreeMap<String, Vec<SelectedOwnershipModule>>,
     ) -> Result<()> {
-        self.state
-            .lock()
-            .expect("capture lock")
+        let mut guard = lock_capture(&self.state);
+        guard
             .as_mut()
             .expect("capture started")
             .selected_ownership_by_chunk = selected;
@@ -487,7 +497,7 @@ impl InputCapture {
         config_path: &Path,
         roots: BTreeMap<String, Vec<PathBuf>>,
     ) -> Result<()> {
-        let mut guard = self.state.lock().expect("capture lock");
+        let mut guard = lock_capture(&self.state);
         let provenance = guard.as_mut().expect("capture started");
         let config = absolute(config_path)?;
         let relative = config
@@ -506,7 +516,7 @@ impl InputCapture {
 
     pub fn finish(self) -> Result<GraphProvenance> {
         let provenance = self.finish_inputs()?;
-        provenance.verify(&CurrentRoots::default())?;
+        provenance.verify_current_execution()?;
         Ok(provenance)
     }
 
@@ -514,30 +524,20 @@ impl InputCapture {
     /// analyze`: its provenance keys an analysis artifact (engine, parser
     /// inputs) and is never replayed as a `debundle run`.
     pub fn finish_inputs(self) -> Result<GraphProvenance> {
-        {
-            let mut provenance = self
-                .state
-                .lock()
-                .expect("capture lock")
-                .take()
-                .expect("capture started");
-            provenance
-                .files
-                .sort_by(|a, b| (&a.root, &a.path).cmp(&(&b.root, &b.path)));
-            provenance
-                .present_directories
-                .sort_by(|a, b| (&a.root, &a.path).cmp(&(&b.root, &b.path)));
-            provenance
-                .absent_files
-                .sort_by(|a, b| (&a.root, &a.path).cmp(&(&b.root, &b.path)));
-            provenance
-                .chunk_sources
-                .sort_by(|a, b| a.chunk_id.cmp(&b.chunk_id));
-            provenance
-                .yaml_memberships
-                .sort_by(|a, b| (&a.root, &a.directory).cmp(&(&b.root, &b.directory)));
-            Ok(provenance)
-        }
+        let mut provenance = lock_capture(&self.state).take().expect("capture started");
+        provenance
+            .files
+            .sort_by(|a, b| (&a.root, &a.path).cmp(&(&b.root, &b.path)));
+        provenance
+            .present_directories
+            .sort_by(|a, b| (&a.root, &a.path).cmp(&(&b.root, &b.path)));
+        provenance
+            .chunk_sources
+            .sort_by(|a, b| a.chunk_id.cmp(&b.chunk_id));
+        provenance
+            .yaml_memberships
+            .sort_by(|a, b| (&a.root, &a.directory).cmp(&(&b.root, &b.directory)));
+        Ok(provenance)
     }
 }
 
@@ -555,56 +555,44 @@ enum ReadRole<'a> {
 fn read_bytes_with_role(path: &Path, role: ReadRole<'_>) -> Result<Vec<u8>> {
     let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     if let Some(state) = active_capture() {
-        let mut guard = state.lock().expect("capture lock");
-        {
-            let provenance = guard
-                .as_mut()
-                .context("graph capture ended before input read")?;
-            let (root, relative) = match role {
-                ReadRole::Spec => provenance.classify_spec(path)?,
-                ReadRole::Source => provenance.classify_source(path)?,
-                ReadRole::Package(name) => provenance.classify_package(name, path)?,
-            };
-            let entry = InputFile {
-                root,
-                path: relative,
-                sha256: sha256(&bytes),
-            };
-            if let Some(previous) = provenance
-                .files
-                .iter()
-                .find(|f| f.root == entry.root && f.path == entry.path)
-            {
-                if previous.sha256 != entry.sha256 {
-                    bail!(
-                        "input {} changed during graph analysis; rerun on a stable snapshot",
-                        path.display()
-                    );
-                }
-            } else {
-                provenance.files.push(entry);
-            }
-        }
+        let mut guard = lock_capture(&state);
+        let provenance = guard
+            .as_mut()
+            .context("graph capture ended before input read")?;
+        let (root, relative) = match role {
+            ReadRole::Spec => provenance.classify_spec(path)?,
+            ReadRole::Source => provenance.classify_source(path)?,
+            ReadRole::Package(name) => provenance.classify_package(name, path)?,
+        };
+        let entry = InputFile {
+            root,
+            path: relative,
+            sha256: sha256(&bytes),
+        };
+        provenance.record_file(entry, path)?;
     }
     Ok(bytes)
 }
 
+/// Text for bytes already recorded as an input, naming the path the caller read.
+fn to_text(bytes: Vec<u8>, path: &Path) -> Result<String> {
+    String::from_utf8(bytes).with_context(|| format!("{} is not UTF-8", path.display()))
+}
+
 pub fn read_to_string(path: &Path) -> Result<String> {
-    String::from_utf8(read_bytes(path)?).with_context(|| format!("{} is not UTF-8", path.display()))
+    to_text(read_bytes(path)?, path)
 }
 
 /// Source-list and JS chunk reads carry an explicit role when spec and source
 /// roots overlap, so moving only the source root does not silently reuse them.
 pub fn read_source_to_string(path: &Path) -> Result<String> {
-    String::from_utf8(read_bytes_with_role(path, ReadRole::Source)?)
-        .with_context(|| format!("{} is not UTF-8", path.display()))
+    to_text(read_bytes_with_role(path, ReadRole::Source)?, path)
 }
 
 /// Package reads retain the resolver's semantic package name when multiple
 /// names happen to point at the same physical directory.
 pub fn read_package_to_string(name: &str, path: &Path) -> Result<String> {
-    String::from_utf8(read_bytes_with_role(path, ReadRole::Package(name))?)
-        .with_context(|| format!("{} is not UTF-8", path.display()))
+    to_text(read_bytes_with_role(path, ReadRole::Package(name))?, path)
 }
 
 /// Capture the package subpath kind and, for files, its opaque bytes even when
@@ -615,7 +603,7 @@ pub fn record_package_input(name: &str, path: &Path) -> Result<()> {
         return Ok(());
     };
     let (root, relative) = {
-        let guard = state.lock().expect("capture lock");
+        let guard = lock_capture(&state);
         guard
             .as_ref()
             .context("graph capture ended before package input check")?
@@ -624,7 +612,7 @@ pub fn record_package_input(name: &str, path: &Path) -> Result<()> {
 
     let metadata = fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
     if metadata.is_dir() {
-        let mut guard = state.lock().expect("capture lock");
+        let mut guard = lock_capture(&state);
         let provenance = guard
             .as_mut()
             .context("graph capture ended before package input check")?;
@@ -649,39 +637,11 @@ pub fn record_package_input(name: &str, path: &Path) -> Result<()> {
         path: relative,
         sha256: sha256_reader(&mut file).with_context(|| format!("hashing {}", path.display()))?,
     };
-    let mut guard = state.lock().expect("capture lock");
+    let mut guard = lock_capture(&state);
     let provenance = guard
         .as_mut()
         .context("graph capture ended before package input check")?;
-    if let Some(previous) = provenance
-        .files
-        .iter()
-        .find(|file| file.root == entry.root && file.path == entry.path)
-    {
-        if previous.sha256 != entry.sha256 {
-            bail!(
-                "input {} changed during graph analysis; rerun on a stable snapshot",
-                path.display()
-            );
-        }
-    } else {
-        provenance.files.push(entry);
-    }
-    Ok(())
-}
-
-pub fn record_absent(path: &Path) -> Result<()> {
-    if let Some(state) = active_capture() {
-        let mut guard = state.lock().expect("capture lock");
-        {
-            let provenance = guard
-                .as_mut()
-                .context("graph capture ended before absent-input check")?;
-            let (root, path) = provenance.classify_spec(path)?;
-            provenance.absent_files.push(InputPath { root, path });
-        }
-    }
-    Ok(())
+    provenance.record_file(entry, path)
 }
 
 pub fn record_chunk_source(
@@ -691,55 +651,65 @@ pub fn record_chunk_source(
     bytes: &[u8],
 ) -> Result<()> {
     if let Some(state) = active_capture() {
-        let mut guard = state.lock().expect("capture lock");
-        {
-            let provenance = guard
-                .as_mut()
-                .context("graph capture ended before source mapping")?;
-            let (root, path) = provenance.classify_source(input_file)?;
-            provenance.chunk_sources.push(ChunkSource {
-                chunk_id: chunk_id.to_string(),
-                source_path: PathBuf::from(source_path),
-                input_file: InputPath { root, path },
-                sha256: sha256(bytes),
-            });
-        }
+        let mut guard = lock_capture(&state);
+        let provenance = guard
+            .as_mut()
+            .context("graph capture ended before source mapping")?;
+        let (root, path) = provenance.classify_source(input_file)?;
+        provenance.chunk_sources.push(ChunkSource {
+            chunk_id: chunk_id.to_string(),
+            source_path: PathBuf::from(source_path),
+            input_file: InputPath { root, path },
+            sha256: sha256(bytes),
+        });
     }
     Ok(())
 }
 
-/// Record the exact list returned by the module-tree walk, including paths
-/// outside the current graph chunk. Added/deleted YAMLs invalidate the graph.
-pub fn record_yaml_membership(directory: &Path, members: &[PathBuf]) -> Result<()> {
+/// Discover every YAML input under the directory. Verification uses the same
+/// relative paths even when a caller only parses a subset as module specs.
+pub fn yaml_files(directory: &Path) -> Result<Vec<PathBuf>> {
+    let members = relative_yaml_files(directory)?;
     if let Some(state) = active_capture() {
-        let mut guard = state.lock().expect("capture lock");
-        {
-            let provenance = guard
-                .as_mut()
-                .context("graph capture ended before YAML membership check")?;
-            let (root, relative_dir) = provenance.classify_spec(directory)?;
-            let mut relative_members = members
-                .iter()
-                .map(|p| {
-                    p.strip_prefix(directory)
-                        .map(Path::to_path_buf)
-                        .with_context(|| {
-                            format!("{} is outside {}", p.display(), directory.display())
-                        })
-                })
-                .collect::<Result<Vec<_>>>()?;
-            relative_members.sort();
-            provenance.yaml_memberships.push(YamlMembership {
-                root,
-                directory: relative_dir,
-                members: relative_members,
-            });
-        }
+        let mut guard = lock_capture(&state);
+        let provenance = guard
+            .as_mut()
+            .context("graph capture ended before YAML membership check")?;
+        let (root, relative_dir) = provenance.classify_spec(directory)?;
+        provenance.yaml_memberships.push(YamlMembership {
+            root,
+            directory: relative_dir,
+            members: members.clone(),
+        });
     }
-    Ok(())
+    Ok(members
+        .into_iter()
+        .map(|path| directory.join(path))
+        .collect())
 }
 
 impl GraphProvenance {
+    /// Record one captured input file. The same root and path must keep the same
+    /// bytes for the whole run: a different hash means the tree moved while the
+    /// pipeline was reading it, and the captured graph would not replay.
+    fn record_file(&mut self, entry: InputFile, path: &Path) -> Result<()> {
+        let already_recorded = self
+            .files
+            .iter()
+            .position(|file| file.root == entry.root && file.path == entry.path);
+        match already_recorded {
+            Some(index) if self.files[index].sha256 != entry.sha256 => bail!(
+                "input {} changed during graph analysis; rerun on a stable snapshot",
+                path.display()
+            ),
+            Some(_) => Ok(()),
+            None => {
+                self.files.push(entry);
+                Ok(())
+            }
+        }
+    }
+
     /// The authored flat-spec or tree-config path recorded when the graph was
     /// captured. Flat specs do not populate `config_path`; their canonical
     /// `--spec` argument is retained in the generation command and is already
@@ -748,48 +718,48 @@ impl GraphProvenance {
         if let Some(config_path) = &self.config_path {
             return Ok(self.roots.spec.join(config_path));
         }
-        let spec_arg = self
-            .generation_command
+        let args = self.run_arguments()?;
+        let spec_arg = args
             .iter()
             .position(|argument| argument == "--spec")
-            .and_then(|index| self.generation_command.get(index + 1))
+            .and_then(|index| args.get(index + 1))
             .context("graph provenance has no recorded flat spec path for author input evidence")?;
         Ok(PathBuf::from(spec_arg))
     }
 
-    fn classify_package(&self, name: &str, path: &Path) -> Result<(InputRoot, PathBuf)> {
+    /// Where a read belongs relative to one captured root: bytes inside the
+    /// root are recorded relative to it, and anything else - a symlink leading
+    /// outside, a file that predates the capture - is recorded under its actual
+    /// absolute path, which isolated snapshots reject.
+    fn classify_under(
+        &self,
+        root: InputRoot,
+        root_dir: &Path,
+        path: &Path,
+    ) -> Result<(InputRoot, PathBuf)> {
         let absolute = absolute(path)?;
+        if let Ok(relative) = absolute.strip_prefix(root_dir) {
+            return Ok((root, relative.to_path_buf()));
+        }
+        Ok((InputRoot::Absolute, absolute))
+    }
+
+    fn classify_package(&self, name: &str, path: &Path) -> Result<(InputRoot, PathBuf)> {
         let (root_name, root) = self
             .roots
             .packages
             .get_key_value(name)
-            .or_else(|| self.roots.packages.get_key_value("__packages_root__"))
+            .or_else(|| self.roots.packages.get_key_value(SHARED_PACKAGES_ROOT))
             .with_context(|| format!("missing captured root for package {name}"))?;
-        if let Ok(relative) = absolute.strip_prefix(root) {
-            return Ok((
-                InputRoot::Package(root_name.clone()),
-                relative.to_path_buf(),
-            ));
-        }
-        // A symlink can lead outside the package directory. Record the bytes
-        // under the actual absolute path, which isolated snapshots reject.
-        Ok((InputRoot::Absolute, absolute))
+        self.classify_under(InputRoot::Package(root_name.clone()), root, path)
     }
 
     fn classify_source(&self, path: &Path) -> Result<(InputRoot, PathBuf)> {
-        let absolute = absolute(path)?;
-        if let Ok(relative) = absolute.strip_prefix(&self.roots.source) {
-            return Ok((InputRoot::Source, relative.to_path_buf()));
-        }
-        Ok((InputRoot::Absolute, absolute))
+        self.classify_under(InputRoot::Source, &self.roots.source, path)
     }
 
     fn classify_spec(&self, path: &Path) -> Result<(InputRoot, PathBuf)> {
-        let absolute = absolute(path)?;
-        if let Ok(relative) = absolute.strip_prefix(&self.roots.spec) {
-            return Ok((InputRoot::Spec, relative.to_path_buf()));
-        }
-        Ok((InputRoot::Absolute, absolute))
+        self.classify_under(InputRoot::Spec, &self.roots.spec, path)
     }
 
     pub fn resolve(
@@ -825,10 +795,34 @@ impl GraphProvenance {
         Ok(base.join(path))
     }
 
+    /// The recorded runner flags, including the effective inputs. Older
+    /// graphs included the monolithic CLI's `run` verb before these flags.
+    /// The stored executable path is descriptive and never used to select
+    /// an executable for verification or replay.
+    pub fn run_arguments(&self) -> Result<&[String]> {
+        let args = match self.generation_command.as_slice() {
+            [_, verb, args @ ..] if verb == "run" => args,
+            [_, args @ ..] => args,
+            [] => &[],
+        };
+        anyhow::ensure!(
+            args.first().is_some_and(|arg| arg.starts_with("--")),
+            "graph has no replayable debundle-run arguments"
+        );
+        Ok(args)
+    }
+
     /// Replay the recorded effective run against explicitly relocated roots.
-    /// The stored argv uses absolute paths and is the source of the effective
-    /// options; only declared path arguments are translated.
+    /// Only declared path arguments from the stored argv are translated.
     pub fn regeneration_recipe(&self, current: &CurrentRoots) -> Result<(Vec<String>, PathBuf)> {
+        self.regeneration_recipe_with_runner(current, &runner_path()?)
+    }
+
+    fn regeneration_recipe_with_runner(
+        &self,
+        current: &CurrentRoots,
+        runner: &Path,
+    ) -> Result<(Vec<String>, PathBuf)> {
         for name in current.packages.keys() {
             anyhow::ensure!(
                 self.roots.packages.contains_key(name),
@@ -841,12 +835,6 @@ impl GraphProvenance {
                     .join(", ")
             );
         }
-        anyhow::ensure!(
-            self.generation_command
-                .get(1)
-                .is_some_and(|arg| arg == "run"),
-            "graph has no replayable debundle run command"
-        );
         let relocated = current.spec.is_some()
             || current.source.is_some()
             || current.ownership_subset.is_some()
@@ -856,11 +844,14 @@ impl GraphProvenance {
         } else {
             self.generation_cwd.clone()
         };
-        let mut argv = self.generation_command.clone();
-        argv[0] = absolute(&std::env::current_exe()?)?
-            .to_string_lossy()
-            .into_owned();
-        let mut index = 2;
+        let mut argv = vec![
+            runner
+                .to_str()
+                .with_context(|| format!("non-UTF-8 runner path {}", runner.display()))?
+                .to_owned(),
+        ];
+        argv.extend_from_slice(self.run_arguments()?);
+        let mut index = 1;
         while index < argv.len() {
             let flag = argv[index].clone();
             if matches!(
@@ -872,6 +863,8 @@ impl GraphProvenance {
                     | "--tree-source-root"
                     | "--ownership-subset"
                     | "--out-root"
+                    | "--reports-only"
+                    | "--analysis"
                     | "--package-root"
                     | "--packages-root"
             ) {
@@ -915,12 +908,17 @@ impl GraphProvenance {
                     }
                     "--packages-root" => current
                         .packages
-                        .get("__packages_root__")
+                        .get(SHARED_PACKAGES_ROOT)
                         .map(PathBuf::as_path)
                         .map(absolute)
                         .transpose()?
                         .unwrap_or(absolute(Path::new(&value))?),
-                    "--out-root" => {
+                    "--analysis" => {
+                        let original = absolute(Path::new(&value))?;
+                        self.translate_rooted_path(&original, current)?
+                            .unwrap_or(original)
+                    }
+                    "--out-root" | "--reports-only" => {
                         let original = absolute(Path::new(&value))?;
                         let mapped = self.translate_rooted_path(&original, current)?;
                         let previous = match mapped {
@@ -987,7 +985,20 @@ impl GraphProvenance {
     }
 
     pub fn verify(&self, current: &CurrentRoots) -> Result<()> {
-        self.verify_with_source_context(current, None).map(|_| ())
+        self.verify_with_source_context(current, None, VerificationEngine::Runner)
+            .map(|_| ())
+    }
+
+    /// Verify a fresh input capture used by this process. Authoring probes run
+    /// in-process and capture the authoring executable's identity. Saved graph
+    /// readers use `verify` and require the paired runner's identity.
+    pub fn verify_current_execution(&self) -> Result<()> {
+        self.verify_with_source_context(
+            &CurrentRoots::default(),
+            None,
+            VerificationEngine::RunningExecutable,
+        )
+        .map(|_| ())
     }
 
     pub fn verify_chunk_source(
@@ -995,7 +1006,7 @@ impl GraphProvenance {
         current: &CurrentRoots,
         chunk_id: &str,
     ) -> Result<VerifiedGraphSourceContext> {
-        self.verify_with_source_context(current, Some(chunk_id))?
+        self.verify_with_source_context(current, Some(chunk_id), VerificationEngine::Runner)?
             .context("verified graph source context was not requested")
     }
 
@@ -1003,44 +1014,59 @@ impl GraphProvenance {
         &self,
         current: &CurrentRoots,
         chunk_id: Option<&str>,
+        engine: VerificationEngine,
     ) -> Result<Option<VerifiedGraphSourceContext>> {
-        let (regenerate_command, regenerate_cwd) = self.regeneration_recipe(current)?;
-        let engine = engine_sha256()?;
-        if engine != self.engine_sha256 {
-            return Err(GraphMismatch::new(
-                GraphMismatchReason::Engine {
-                    expected: self.engine_sha256.clone(),
-                    actual: engine,
-                },
+        let runner = runner_path()?;
+        let (regenerate_command, regenerate_cwd) =
+            self.regeneration_recipe_with_runner(current, &runner)?;
+        let mismatch = |reason| {
+            anyhow::Error::from(GraphMismatch::new(
+                reason,
                 regenerate_command.clone(),
                 Some(regenerate_cwd.clone()),
-            )
-            .into());
+            ))
+        };
+        let require_directory = |path: &Path| -> Result<()> {
+            if !path.is_dir() {
+                return Err(mismatch(GraphMismatchReason::Directory {
+                    path: path.to_owned(),
+                    expected: "directory".to_string(),
+                    actual: if path.exists() { "file" } else { "missing" }.to_string(),
+                }));
+            }
+            Ok(())
+        };
+        let engine = match engine {
+            VerificationEngine::Runner if AUTHORING_RUNNER_RUNFILE.get().is_some() => {
+                executable_sha256(&runner)?
+            }
+            VerificationEngine::Runner | VerificationEngine::RunningExecutable => {
+                running_executable_sha256()?
+            }
+        };
+        if engine != self.engine_sha256 {
+            return Err(mismatch(GraphMismatchReason::Engine {
+                expected: self.engine_sha256.clone(),
+                actual: engine,
+            }));
         }
-        let mut chunk_ids = std::collections::BTreeSet::new();
+        let mut sources_by_chunk = BTreeMap::new();
         for source in &self.chunk_sources {
             anyhow::ensure!(
-                chunk_ids.insert(source.chunk_id.as_str()),
+                sources_by_chunk
+                    .insert(source.chunk_id.as_str(), source)
+                    .is_none(),
                 "graph provenance has multiple source mappings for chunk {}",
                 source.chunk_id
             );
         }
         let source = if let Some(chunk_id) = chunk_id {
-            let mut matches = self
-                .chunk_sources
-                .iter()
-                .filter(|source| source.chunk_id == chunk_id);
-            let source = matches.next().with_context(|| {
+            let source = sources_by_chunk.get(chunk_id).copied().with_context(|| {
                 format!("graph provenance lacks source mapping for chunk {chunk_id}")
             })?;
-            anyhow::ensure!(
-                matches.next().is_none(),
-                "graph provenance has multiple source mappings for chunk {chunk_id}"
-            );
-            let matching_files = self.files.iter().filter(|file| {
+            let mut matching_files = self.files.iter().filter(|file| {
                 file.root == source.input_file.root && file.path == source.input_file.path
             });
-            let mut matching_files = matching_files;
             let input_file = matching_files.next().with_context(|| {
                 format!(
                     "captured source input {} is missing from graph fingerprints",
@@ -1060,51 +1086,24 @@ impl GraphProvenance {
         } else {
             None
         };
-        let mut verified_source_bytes = None;
+        let mut verified_source = None;
         let mut verified_tree_config = None;
         let mut verified_ownership_subset = None;
         for membership in &self.yaml_memberships {
             let dir = self.resolve(&membership.root, &membership.directory, current)?;
-            if !dir.is_dir() {
-                return Err(GraphMismatch::new(
-                    GraphMismatchReason::Directory {
-                        path: dir.clone(),
-                        expected: "directory".to_string(),
-                        actual: if dir.exists() { "file" } else { "missing" }.to_string(),
-                    },
-                    regenerate_command.clone(),
-                    Some(regenerate_cwd.clone()),
-                )
-                .into());
-            }
-            let actual = collect_yaml(&dir)?;
+            require_directory(&dir)?;
+            let actual = relative_yaml_files(&dir)?;
             if actual != membership.members {
-                return Err(GraphMismatch::new(
-                    GraphMismatchReason::YamlMembership {
-                        directory: dir,
-                        expected: membership.members.clone(),
-                        actual,
-                    },
-                    regenerate_command.clone(),
-                    Some(regenerate_cwd.clone()),
-                )
-                .into());
+                return Err(mismatch(GraphMismatchReason::YamlMembership {
+                    directory: dir,
+                    expected: membership.members.clone(),
+                    actual,
+                }));
             }
         }
         for directory in &self.present_directories {
             let path = self.resolve(&directory.root, &directory.path, current)?;
-            if !path.is_dir() {
-                return Err(GraphMismatch::new(
-                    GraphMismatchReason::Directory {
-                        path: path.clone(),
-                        expected: "directory".to_string(),
-                        actual: if path.exists() { "file" } else { "missing" }.to_string(),
-                    },
-                    regenerate_command.clone(),
-                    Some(regenerate_cwd.clone()),
-                )
-                .into());
-            }
+            require_directory(&path)?;
         }
         for file in &self.files {
             let path = self.resolve(&file.root, &file.path, current)?;
@@ -1128,54 +1127,28 @@ impl GraphProvenance {
                         Some((absolute(&path)?, Arc::from(contents.as_slice())));
                 }
             }
-            if source.is_some_and(|(source, _)| {
-                source.input_file.root == file.root && source.input_file.path == file.path
-            }) {
-                verified_source_bytes = contents;
-            }
             if actual != file.sha256 {
-                return Err(GraphMismatch::new(
-                    GraphMismatchReason::File {
-                        path,
-                        expected: file.sha256.clone(),
-                        actual,
-                    },
-                    regenerate_command.clone(),
-                    Some(regenerate_cwd.clone()),
-                )
-                .into());
+                return Err(mismatch(GraphMismatchReason::File {
+                    path,
+                    expected: file.sha256.clone(),
+                    actual,
+                }));
             }
-        }
-        for absent in &self.absent_files {
-            let path = self.resolve(&absent.root, &absent.path, current)?;
-            if path.exists() {
-                return Err(GraphMismatch::new(
-                    GraphMismatchReason::File {
-                        path,
-                        expected: "absent".to_string(),
-                        actual: "present".to_string(),
-                    },
-                    regenerate_command.clone(),
-                    Some(regenerate_cwd.clone()),
-                )
-                .into());
+            // The selected fingerprint was checked against the chunk's digest
+            // above. Retain the same bytes we just hashed and their physical path.
+            if source.is_some_and(|(_, selected)| std::ptr::eq(selected, file)) {
+                verified_source = contents.map(|bytes| (path, bytes));
             }
         }
         let Some((source, _)) = source else {
             return Ok(None);
         };
-        let bytes = verified_source_bytes.with_context(|| {
+        let (input_file, bytes) = verified_source.with_context(|| {
             format!(
                 "verified graph input did not retain source bytes for chunk {}",
                 source.chunk_id
             )
         })?;
-        anyhow::ensure!(
-            sha256(&bytes) == source.sha256,
-            "verified source bytes do not match chunk {} digest",
-            source.chunk_id
-        );
-        let input_file = self.resolve(&source.input_file.root, &source.input_file.path, current)?;
         let modules_root = self
             .modules_directory
             .as_deref()
@@ -1209,6 +1182,11 @@ impl GraphProvenance {
             ),
         }))
     }
+}
+
+enum VerificationEngine {
+    Runner,
+    RunningExecutable,
 }
 
 fn fresh_regeneration_output(previous: &Path) -> Result<PathBuf> {
@@ -1248,16 +1226,22 @@ pub fn validate_relative_path(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn collect_yaml(root: &Path) -> Result<Vec<PathBuf>> {
+fn relative_yaml_files(root: &Path) -> Result<Vec<PathBuf>> {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
         for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
             let path = entry?.path();
             if path.is_dir() {
                 walk(root, &path, out)?;
-            } else if matches!(
-                path.extension().and_then(|e| e.to_str()),
-                Some("yaml" | "yml")
-            ) {
+                continue;
+            }
+            // The module loader accepts any UTF-8 name ending in ".yaml",
+            // including the dotfile for which Path::extension() returns None.
+            if path.file_name().is_some_and(|name| name == ".yaml")
+                || matches!(
+                    path.extension().and_then(|e| e.to_str()),
+                    Some("yaml" | "yml")
+                )
+            {
                 out.push(path.strip_prefix(root)?.to_path_buf());
             }
         }
@@ -1267,6 +1251,27 @@ pub fn collect_yaml(root: &Path) -> Result<Vec<PathBuf>> {
     walk(root, root, &mut out)?;
     out.sort();
     Ok(out)
+}
+
+/// Key used for the shared package fallback in captured and relocated provenance roots.
+pub const SHARED_PACKAGES_ROOT: &str = "__packages_root__";
+
+pub fn capture_package_roots(
+    named: &HashMap<String, PathBuf>,
+    shared: Option<&Path>,
+) -> Result<BTreeMap<String, PathBuf>> {
+    anyhow::ensure!(
+        !named.contains_key(SHARED_PACKAGES_ROOT),
+        "package name {SHARED_PACKAGES_ROOT} is reserved for the shared packages root in graph provenance"
+    );
+    let mut packages = BTreeMap::new();
+    for (name, path) in named {
+        packages.insert(name.clone(), absolute(path)?);
+    }
+    if let Some(path) = shared {
+        packages.insert(SHARED_PACKAGES_ROOT.to_owned(), absolute(path)?);
+    }
+    Ok(packages)
 }
 
 pub fn absolute(path: &Path) -> Result<PathBuf> {
@@ -1316,16 +1321,60 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
-fn engine_sha256() -> Result<String> {
-    // The running engine is immutable for this process. Rehash source/package
-    // inputs on every verification, but hash the executable only once. A new
-    // process still computes its own digest before reusing saved provenance.
+static AUTHORING_RUNNER_RUNFILE: OnceLock<&'static str> = OnceLock::new();
+
+/// Register the runner declared by the authoring binary's build before it
+/// reads any graph. The runner itself uses the currently executing binary.
+pub fn set_authoring_runner_runfile(runfile: &'static str) {
+    AUTHORING_RUNNER_RUNFILE
+        .set(runfile)
+        .expect("authoring runner runfile is set once at startup");
+}
+
+/// The executable for graph verification and regeneration. Releases install
+/// the pair in one directory; Bazel can supply the runner through runfiles.
+pub fn runner_path() -> Result<PathBuf> {
+    let executable = std::env::current_exe().context("resolving current executable")?;
+    let Some(runfile) = AUTHORING_RUNNER_RUNFILE.get() else {
+        return Ok(executable);
+    };
+    // Bazel may select an explicit runner whose path differs from the
+    // default sibling in the output tree.
+    let from_runfiles = || -> Result<PathBuf> {
+        let runfiles = Runfiles::create()?;
+        rlocation!(runfiles, runfile)
+            .filter(|path| path.is_file())
+            .with_context(|| format!("missing Bazel runfile {runfile}"))
+    };
+    let path = match from_runfiles() {
+        Ok(path) => path,
+        Err(error) => {
+            let sibling = executable.with_file_name("debundle-run");
+            if !sibling.is_file() {
+                return Err(error).with_context(|| {
+                    format!("locating debundle-run beside {}", executable.display())
+                });
+            }
+            sibling
+        }
+    };
+    absolute(&path)
+}
+
+fn executable_sha256(path: &Path) -> Result<String> {
+    fs::File::open(path)
+        .and_then(sha256_reader)
+        .with_context(|| format!("hashing executable {}", path.display()))
+}
+
+fn running_executable_sha256() -> Result<String> {
+    // /proc/self/exe identifies the running inode even if an installed binary
+    // is replaced while the command runs. Only this digest is process-local.
     static ENGINE: OnceLock<String> = OnceLock::new();
     if let Some(digest) = ENGINE.get() {
         return Ok(digest.clone());
     }
-    let file = fs::File::open(std::env::current_exe()?)?;
-    let digest = sha256_reader(BufReader::new(file)).context("hashing debundle executable")?;
+    let digest = executable_sha256(Path::new("/proc/self/exe"))?;
     Ok(ENGINE.get_or_init(|| digest).clone())
 }
 
@@ -1443,6 +1492,73 @@ mod tests {
     }
 
     #[test]
+    fn stale_recipes_replay_with_current_runner_and_relocated_paths() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let original = temp.path().join("original");
+        let moved = temp.path().join("moved");
+        let runner = runner_path()?;
+        for legacy in [false, true] {
+            let mut argv = vec!["/archived/executable".to_owned()];
+            if legacy {
+                argv.push("run".to_owned());
+            }
+            argv.extend(
+                [
+                    PathBuf::from("--tree-config"),
+                    original.join("config.yaml"),
+                    PathBuf::from("--out-root"),
+                    original.join("output"),
+                    PathBuf::from("--reports-only"),
+                    original.join("output"),
+                    PathBuf::from("--analysis"),
+                    original.join("facts.analysis"),
+                ]
+                .map(|argument| argument.to_str().unwrap().to_owned()),
+            );
+            let capture = InputCapture::start(
+                ProvenanceRoots {
+                    spec: original.clone(),
+                    source: original.clone(),
+                    ownership_subset: None,
+                    packages: BTreeMap::new(),
+                },
+                None,
+                argv,
+            )?;
+            let mut provenance = capture.finish()?;
+            provenance.engine_sha256 = "stale digest".to_owned();
+            let mismatch = provenance
+                .verify(&CurrentRoots {
+                    spec: Some(moved.clone()),
+                    ..CurrentRoots::default()
+                })
+                .unwrap_err()
+                .downcast::<GraphMismatch>()?;
+            assert!(matches!(
+                mismatch.reason,
+                GraphMismatchReason::Engine { .. }
+            ));
+            assert_eq!(mismatch.regenerate_cwd.as_ref(), Some(&moved));
+            assert_eq!(
+                mismatch.regenerate_command,
+                [
+                    runner.clone(),
+                    PathBuf::from("--tree-config"),
+                    moved.join("config.yaml"),
+                    PathBuf::from("--out-root"),
+                    moved.join("output-regenerated"),
+                    PathBuf::from("--reports-only"),
+                    moved.join("output-regenerated"),
+                    PathBuf::from("--analysis"),
+                    moved.join("facts.analysis"),
+                ]
+                .map(|argument| argument.to_str().unwrap().to_owned()),
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn package_name_role_survives_equal_original_roots() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let package = temp.path().join("shared");
@@ -1520,12 +1636,10 @@ mod tests {
             ],
         )?;
         read_to_string(&yaml)?;
-        record_yaml_membership(&modules, &[yaml])?;
-        record_absent(&modules.join("b.yaml"))?;
+        assert_eq!(yaml_files(&modules)?, [yaml]);
         let provenance = capture.finish()?;
         assert_eq!(provenance.files[0].root, InputRoot::Spec);
         assert_eq!(provenance.yaml_memberships[0].root, InputRoot::Spec);
-        assert_eq!(provenance.absent_files[0].root, InputRoot::Spec);
         Ok(())
     }
 
@@ -1548,7 +1662,11 @@ mod tests {
                         packages: BTreeMap::new(),
                     },
                     None,
-                    vec!["debundle".to_string(), "run".to_string()],
+                    vec![
+                        "debundle-run".to_string(),
+                        "--spec".to_string(),
+                        root.join("spec.yaml").to_string_lossy().into_owned(),
+                    ],
                 )?;
                 barrier.wait();
                 let context = capture_context();

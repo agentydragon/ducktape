@@ -1,3 +1,4 @@
+use js_ast::item_var_decl;
 use std::collections::{BTreeMap, BTreeSet};
 
 use binding_targets::{
@@ -7,15 +8,14 @@ use binding_targets::{
 use swc_common::Spanned;
 use swc_ecma_ast::*;
 
-use super::{
-    ChunkValueFlow, StructuralStatementFacts, TopLevelItemView, collect_declared_names,
-    metadata_decorate_call, var_decl_of_item,
-};
-use crate::analysis_inputs::{KnownEffect, LocalEffectPolicy};
-use crate::purity::{ChunkCodeGraph, classify_expr_purity};
+use super::statement_facts::StructuralStatementFacts;
+use super::{ChunkValueFlow, metadata_decorate_call};
+use analysis_domain::item_views::{TopLevelItemView, collect_declared_names};
+use analysis_vocabulary::inputs::{KnownEffect, LocalEffectPolicy};
+use purity::{PurityScope, classify_expr_purity};
 
 #[derive(Debug, Default)]
-pub(crate) struct LocalEffectContext {
+pub struct LocalEffectContext {
     metadata_decorate_targets: BTreeMap<u32, Id>,
     /// Chunk-top declared binding names. Populated under both
     /// non-default policies: `VendorPrune` uses it to scope its
@@ -29,7 +29,7 @@ pub(crate) struct LocalEffectContext {
 }
 
 impl LocalEffectContext {
-    pub(crate) fn for_body(
+    pub fn for_body(
         body: &[TopLevelItemView<'_>],
         local_effect_policy: LocalEffectPolicy,
         known_effects: &BTreeMap<String, KnownEffect>,
@@ -131,21 +131,14 @@ impl LocalEffectContext {
     pub(crate) fn local_property_write_targets(
         &self,
         item: &ModuleItem,
-        shadowed: &BTreeSet<&'static str>,
-        declared_pure: &BTreeSet<String>,
-        graph: &ChunkCodeGraph,
+        scope: &PurityScope<'_>,
     ) -> BTreeSet<Id> {
         let ModuleItem::Stmt(Stmt::Expr(expr_stmt)) = item else {
             return BTreeSet::new();
         };
         let mut targets = BTreeSet::new();
-        if self.collect_local_property_writes(
-            &expr_stmt.expr,
-            shadowed,
-            declared_pure,
-            graph,
-            &mut targets,
-        ) && !targets.is_empty()
+        if self.collect_local_property_writes(&expr_stmt.expr, scope, &mut targets)
+            && !targets.is_empty()
         {
             targets
         } else {
@@ -156,15 +149,14 @@ impl LocalEffectContext {
     fn collect_local_property_writes(
         &self,
         expr: &Expr,
-        shadowed: &BTreeSet<&'static str>,
-        declared_pure: &BTreeSet<String>,
-        graph: &ChunkCodeGraph,
+        scope: &PurityScope<'_>,
         targets: &mut BTreeSet<Id>,
     ) -> bool {
         match expr.unwrap_parens() {
-            Expr::Seq(seq) => seq.exprs.iter().all(|expr| {
-                self.collect_local_property_writes(expr, shadowed, declared_pure, graph, targets)
-            }),
+            Expr::Seq(seq) => seq
+                .exprs
+                .iter()
+                .all(|expr| self.collect_local_property_writes(expr, scope, targets)),
             // Plain `=` only: a compound assignment (`+=` etc.) also
             // READS the property, and a read on a written-through (so
             // non-PlainData) object may fire a getter.
@@ -179,15 +171,7 @@ impl LocalEffectContext {
                 if !self.declared_bindings.contains(&root) {
                     return false;
                 }
-                if !classify_expr_purity(
-                    &assign.right,
-                    shadowed,
-                    &BTreeSet::new(),
-                    declared_pure,
-                    graph,
-                )
-                .is_pure()
-                {
+                if !classify_expr_purity(&assign.right, scope).is_pure() {
                     return false;
                 }
                 targets.insert(root);
@@ -222,7 +206,7 @@ fn ident_declarators_initialized_by(
     item: &ModuleItem,
     matches: impl Fn(&Expr) -> bool,
 ) -> BTreeSet<Id> {
-    let Some(var) = var_decl_of_item(item) else {
+    let Some(var) = item_var_decl(item) else {
         return BTreeSet::new();
     };
     var.decls
@@ -484,7 +468,7 @@ fn vendor_prune_local_effect_targets(
     if let ModuleItem::Stmt(Stmt::Expr(expr_stmt)) = item {
         return vendor_prune_expr_local_effect_targets(&expr_stmt.expr, local_effect_context);
     }
-    let Some(var) = var_decl_of_item(item) else {
+    let Some(var) = item_var_decl(item) else {
         return BTreeSet::new();
     };
     var.decls
@@ -577,10 +561,7 @@ fn vendor_prune_inline_namespace_iife_target(
     if !local_effect_context.declared_bindings.contains(&target) {
         return None;
     }
-    let Callee::Expr(callee) = &call.callee else {
-        return None;
-    };
-    let Expr::Fn(function) = callee.unwrap_parens() else {
+    let Some(Expr::Fn(function)) = js_ast::callee_expr(call) else {
         return None;
     };
     if function.function.params.len() == 1 {
@@ -629,10 +610,7 @@ fn vendor_prune_for_each_local_effect_target(
     if call.args.len() != 1 || call.args[0].spread.is_some() {
         return None;
     }
-    let Callee::Expr(callee) = &call.callee else {
-        return None;
-    };
-    let Expr::Member(member) = callee.unwrap_parens() else {
+    let Some(Expr::Member(member)) = js_ast::callee_expr(call) else {
         return None;
     };
     if static_member_name(&member.prop).as_deref() != Some("forEach") {
@@ -658,10 +636,7 @@ fn vendor_prune_static_object_iteration(expr: &Expr) -> bool {
     {
         return false;
     }
-    let Callee::Expr(callee) = &call.callee else {
-        return false;
-    };
-    let Expr::Member(member) = callee.unwrap_parens() else {
+    let Some(Expr::Member(member)) = js_ast::callee_expr(call) else {
         return false;
     };
     let Expr::Ident(object) = member.obj.unwrap_parens() else {
@@ -807,10 +782,7 @@ pub fn local_namespace_iife_target(call: &CallExpr) -> Option<Id> {
         return None;
     }
     let target = local_namespace_iife_arg_target(&call.args[0].expr)?;
-    let Callee::Expr(callee) = &call.callee else {
-        return None;
-    };
-    let Expr::Fn(function) = callee.unwrap_parens() else {
+    let Some(Expr::Fn(function)) = js_ast::callee_expr(call) else {
         return None;
     };
     if function.function.params.len() != 1 {
@@ -893,10 +865,7 @@ fn local_commonjs_module_iife_target(
     {
         return None;
     }
-    let Callee::Expr(callee) = &call.callee else {
-        return None;
-    };
-    let Expr::Fn(function) = callee.unwrap_parens() else {
+    let Some(Expr::Fn(function)) = js_ast::callee_expr(call) else {
         return None;
     };
     if function.function.params.len() != 1 {
@@ -1013,10 +982,7 @@ fn commonjs_nested_iife_mutates_param(call: &CallExpr, param: &str) -> Option<bo
     if !call.args.is_empty() {
         return None;
     }
-    let Callee::Expr(callee) = &call.callee else {
-        return None;
-    };
-    let Expr::Fn(function) = callee.unwrap_parens() else {
+    let Some(Expr::Fn(function)) = js_ast::callee_expr(call) else {
         return None;
     };
     if !function.function.params.is_empty() {

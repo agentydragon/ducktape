@@ -252,18 +252,9 @@ func workloadSidecarFor(t *testing.T, central *httptest.Server, proxyCredential 
 	if err != nil {
 		t.Fatal(err)
 	}
-	sidecar, err := newSidecar(config{
-		Proxy: proxyConfig{
-			Address: net.JoinHostPort(host, port),
-			Transport: tlsProxyTransportConfig{
-				CAFile: proxyCredential.CAFile,
-				Auth:   spiffeProxyAuth{CertFile: proxyCredential.CertFile, KeyFile: proxyCredential.KeyFile},
-			},
-		},
-		PlatformRoutes: &platformRoutesConfig{Routes: map[string]platformRouteConfig{}},
-		WorkloadRoutes: map[string]workloadRouteConfig{authority: route},
-		ListenAddress:  "127.0.0.1:0", ReadinessListenAddress: "127.0.0.1:0",
-	})
+	c := testSidecarConfig(net.JoinHostPort(host, port), proxyCredential)
+	c.WorkloadRoutes[authority] = route
+	sidecar, err := newSidecar(c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +353,9 @@ func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *t
 			if err != nil {
 				return nil, err
 			}
-			return httpconnect.Open(ctx, connection, target, nil)
+			return httpconnect.Open(ctx, connection, target, nil, httpconnect.Limits{
+				HandshakeTimeout: 10 * time.Second, MaxRefusalBodyBytes: 64 * 1024,
+			})
 		}), grpc.WithAuthority(target), grpc.WithBlock(), grpc.WithNoProxy())
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,94 @@
+package dispatcher
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"k8s.io/apimachinery/pkg/util/sets"
+)
+
+func createSessionIdentityFixture(t *testing.T) (*Service, *store.Store, SandboxSnapshot, *identitypb.Identity) {
+	t.Helper()
+	queueStore := testStore(t, 3)
+	runsAs := &identitypb.Identity{Name: "runs-as-identity", Uid: uuid.NewString()}
+	sandbox := SandboxSnapshot{Name: "identity-target", Namespace: caller.Namespace, UID: uuid.NewString()}
+	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: &authorityInventory{sandbox: sandbox, identity: runsAs}}
+	return service, queueStore, sandbox, runsAs
+}
+
+func TestCreateSessionRequiresTheNamedIdentity(t *testing.T) {
+	ctx := admitted(t)
+	service, queueStore, sandbox, runsAs := createSessionIdentityFixture(t)
+	for name, identity := range map[string]*identitypb.Identity{
+		"nil":        nil,
+		"empty":      {},
+		"empty name": {Uid: runsAs.GetUid()},
+		"empty UID":  {Name: runsAs.GetName()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, identity)
+			if _, err := service.CreateSession(ctx, request); status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("CreateSession naming Identity %v = %v, want InvalidArgument", identity, err)
+			}
+			if _, err := queueStore.GetSession(ctx, request.GetSessionId()); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("rejected CreateSession left a Session row: %v", err)
+			}
+		})
+	}
+}
+
+func TestCreateSessionRejectsAnIdentityTheSandboxDoesNotRunAs(t *testing.T) {
+	ctx := admitted(t)
+	service, queueStore, sandbox, runsAs := createSessionIdentityFixture(t)
+	for name, identity := range map[string]*identitypb.Identity{
+		"different name":           {Name: "another-identity", Uid: runsAs.GetUid()},
+		"same name, different UID": {Name: runsAs.GetName(), Uid: uuid.NewString()},
+		"different name and UID":   {Name: "another-identity", Uid: uuid.NewString()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, identity)
+			if _, err := service.CreateSession(ctx, request); status.Code(err) != codes.FailedPrecondition {
+				t.Fatalf("CreateSession naming Identity %v = %v, want FailedPrecondition", identity, err)
+			}
+			if _, err := queueStore.GetSession(ctx, request.GetSessionId()); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("rejected CreateSession left a Session row: %v", err)
+			}
+		})
+	}
+}
+
+func TestCreateSessionRetryMustNameTheSameIdentity(t *testing.T) {
+	ctx := admitted(t)
+	service, queueStore, sandbox, runsAs := createSessionIdentityFixture(t)
+	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, runsAs)
+	first, err := service.CreateSession(ctx, request)
+	if err != nil || !proto.Equal(first.GetSession().GetIdentity(), runsAs) {
+		t.Fatalf("CreateSession = %v, %v; want a Session executing as %v", first, err, runsAs)
+	}
+	again, err := service.CreateSession(ctx, proto.Clone(request).(*dispatcherpb.CreateSessionRequest))
+	if err != nil || !proto.Equal(first, again) {
+		t.Fatalf("retry naming the same Identity = %v, %v; want the same Session %v", again, err, first)
+	}
+	for name, identity := range map[string]*identitypb.Identity{
+		"different name":           {Name: "another-identity", Uid: runsAs.GetUid()},
+		"same name, different UID": {Name: runsAs.GetName(), Uid: uuid.NewString()},
+	} {
+		retry := proto.Clone(request).(*dispatcherpb.CreateSessionRequest)
+		retry.Identity = identity
+		if _, err := service.CreateSession(ctx, retry); status.Code(err) != codes.AlreadyExists {
+			t.Fatalf("retry naming Identity (%s) = %v, want AlreadyExists", name, err)
+		}
+	}
+	stored, err := queueStore.GetSession(ctx, request.GetSessionId())
+	if err != nil || !proto.Equal(stored.ExecutionIdentity, runsAs) {
+		t.Fatalf("stored Session after conflicting retries = %v, %v; want it unchanged", stored, err)
+	}
+}

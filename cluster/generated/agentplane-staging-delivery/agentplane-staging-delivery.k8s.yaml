@@ -28,42 +28,6 @@ rules:
       - list
       - watch
       - patch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - identities
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policysets
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings/status
-    verbs:
-      - patch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -151,7 +115,6 @@ spec:
       labels:
         agentplane.io/otel-class: service
         agentplane.io/otel-emitter: "true"
-        app.kubernetes.io/component: sessions
         app.kubernetes.io/name: sessions
         cdk8s.io/metadata.addr: agentplane-runner-gateway-sessions-deployment-c8f786e6
     spec:
@@ -317,6 +280,17 @@ data:
   settings.yaml: |
     sandbox_namespace: agentplane-staging
     policy_namespace: agentplane-staging
+    identity_claims: enabled
+    identity_claim_sync_interval_seconds: 60
+    identity_claim_timeout_seconds: 5
+    policy_service:
+      target: policy-controller.agentplane-staging.svc.cluster.local:8083
+      tls:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        server_uri: spiffe://agentplane/policy-controller
+        cert_file: /run/agentplane/sessions-client-tls/tls.crt
+        key_file: /run/agentplane/sessions-client-tls/tls.key
+        client_uri: spiffe://agentplane/sessions
     kubernetes_client_qps: -1
     rpc:
       listen_address: 0.0.0.0:8080
@@ -332,7 +306,7 @@ data:
       cert_file: /run/agentplane/sessions-client-tls/tls.crt
       key_file: /run/agentplane/sessions-client-tls/tls.key
       client_uri: spiffe://agentplane/sessions
-    runner_control_target_template: environments.{namespace}.svc:8082
+    runner_control_target_template: environments.agentplane-staging.svc.cluster.local:8082
     dispatcher_service_delegation:
       actors:
         - spiffe_id: spiffe://agentplane/actions
@@ -356,8 +330,13 @@ data:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
       - spiffe://agentplane/notifications
+      - spiffe://agentplane/sessions
     max_queued_per_session: 1000
     dispatcher_watch_lease_seconds: 300
+    mailbox_message_body_limit_bytes: 32768
+    mailbox_notice_quiet_seconds: 2
+    mailbox_notice_max_wait_seconds: 10
+    unacknowledged_mailbox_messages_per_sender: 128
     runner_request_timeout_seconds: 10
     central_sampler:
       target: central-sampler.agentplane-staging.svc.cluster.local:8083
@@ -395,6 +374,14 @@ spec:
       toPorts:
         - ports:
             - port: "5432"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: policy-controller
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8083"
               protocol: TCP
     - toEndpoints:
         - matchLabels:

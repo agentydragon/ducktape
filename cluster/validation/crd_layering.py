@@ -10,6 +10,7 @@ OPERATOR_CRDS: dict[str, set[str]] = {
         "ClusterExternalSecret",
         "SecretStore",
         "ClusterSecretStore",
+        "GithubAccessToken",
         "Password",
         "Fake",
         "VaultDynamicSecret",
@@ -22,6 +23,15 @@ OPERATOR_CRDS: dict[str, set[str]] = {
     "crossplane-provider-buildbuddy": {
         "Secret.buildbuddy.m.allegedly.works",
         "ProviderConfig.buildbuddy.m.allegedly.works",
+    },
+    "crossplane-provider-agentplane": {
+        "Identity.agentplane.m.allegedly.works",
+        "PolicySet.agentplane.m.allegedly.works",
+        "PolicyBinding.agentplane.m.allegedly.works",
+        "ManagedServiceAccount.agentplane.m.allegedly.works",
+        "ServiceAccountGrant.agentplane.m.allegedly.works",
+        "KubernetesRoleSet.agentplane.m.allegedly.works",
+        "EgressCredential.agentplane.m.allegedly.works",
     },
     "crossplane-provider-litellm": {
         "Key.litellm.m.crossplane.io",
@@ -93,13 +103,6 @@ OPERATOR_CRDS: dict[str, set[str]] = {
         "VolumeUploadSource",
     },
     "agentplane-crds": {
-        "EgressCredential",
-        "PolicySet",
-        "PolicyBinding",
-        "Identity",
-        "KubernetesRoleSet",
-        "ServiceAccountGrant",
-        "ManagedServiceAccount",
         "WorkloadCredential",
         "Sandbox.agentplane.allegedly.works",
         "SandboxTemplate.agentplane.allegedly.works",
@@ -122,9 +125,6 @@ OPERATOR_CRDS: dict[str, set[str]] = {
     "clickhouse-operator": {"ClickHouseInstallation", "ClickHouseKeeperInstallation"},
     "volsync": {"ReplicationDestination", "ReplicationSource"},
     "snapshot-controller-crds": {"VolumeSnapshotClass"},
-    # Flux bootstrap installs these CRDs; this Kustomization owns the shared
-    # ImageUpdateAutomation, and the Forgejo image resources depend on it.
-    "flux-image-automation-ghcr": {"ImageRepository", "ImagePolicy", "ImageUpdateAutomation"},
 }
 
 # Derived: CRD kind -> operator name (for error messages)

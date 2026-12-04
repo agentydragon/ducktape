@@ -32,14 +32,14 @@ from volsync_replicationsource_crds.backube.volsync import (
     ReplicationSourceSpecTrigger,
 )
 
-from cluster.cdk8s import node_scheduling
+from cluster.cdk8s import node_scheduling, piraeus_storage, public_web_pki
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
-from cluster.cdk8s.flux import ConfigMapArgs, kustomize_kustomization
+from cluster.cdk8s.flux import ConfigMapArgs, write_kustomization
 from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
 from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.generation import write_charts, write_yaml
+from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.home_assistant.db import DATABASE
 from cluster.cdk8s.home_assistant.namespace import NAMESPACE
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
@@ -80,8 +80,7 @@ CONFIG_CLAIM = "home-assistant-config-piraeus"
 _METRICS_TOKEN = SecretRef(namespace=NAMESPACE, name="home-assistant-metrics-token").key("password")
 _BACKUP = "home-assistant-config-restic"
 _BACKUP_LABELS = {"app.kubernetes.io/name": _BACKUP}
-_STORAGE_CLASS = "piraeus-ssd-local"
-IMAGE = "ghcr.io/home-assistant/home-assistant:2026.9.2"
+IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.0"
 _ONBOARDING = "home-assistant-onboarding"
 _ONBOARDING_JOB = "onboarding"
 _TOKEN_PROVISIONER = "token-provisioner"
@@ -111,9 +110,9 @@ _COMPONENTS = (
         manifest_domain="dreo",
     ),
     components.ComponentConfig(
-        version="1.1.1",
-        url="https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v1.1.1/hass-oidc-auth.zip",
-        sha256="9ce9e6153f80c781e360b93e097ff7d87d09235430fc48e7a67d97dda5fc3322",
+        version="1.4.0",
+        url="https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v1.4.0/hass-oidc-auth.zip",
+        sha256="b0d27b8128ccc9bdca9f0962fd5fa44c5c790c34fa6c01851b73a8ac4b43a0fb",
         archive_path=".",
         install_dir="auth_oidc",
         config_files=("automations.yaml", "scripts.yaml", "scenes.yaml"),
@@ -210,13 +209,18 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
                         k8s.Container(
                             name="provision-components",
                             image=_COMPONENT_INSTALLER_IMAGE,
+                            # Existing components and files created by Home Assistant are root-owned.
+                            security_context=k8s.SecurityContext(
+                                run_as_user=0, run_as_group=0, allow_privilege_escalation=False
+                            ),
                             resources=container_resources(cpu="50m", memory="128Mi", memory_limit="512Mi"),
                             image_pull_policy="Always",
                             command=["/homeassistant/provisioner/components/install_bin"],
-                            env=[_settings_env(components.Settings)],
+                            env=[_settings_env(components.Settings), public_web_pki.SSL_CERT_FILE],
                             volume_mounts=[
                                 k8s.VolumeMount(name="config", mount_path=_CONFIG_DIR),
                                 _settings_mount("installer-settings"),
+                                public_web_pki.VOLUME_MOUNT,
                             ],
                         )
                     ],
@@ -251,7 +255,7 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
                         ),
                         k8s.Container(
                             name="caddy",
-                            image="caddy:2.11.4-alpine",
+                            image="caddy:2.11.9-alpine",
                             env=[_METRICS_TOKEN.env_var("METRICS_TOKEN")],
                             ports=[SERVICE.port.k8s_container_port()],
                             readiness_probe=k8s.Probe(
@@ -281,6 +285,7 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
                         _config_map_volume("configuration", configuration.name),
                         _config_map_volume("installer-settings", installer_settings.name),
                         _config_map_volume("caddy-config", caddy_config.name),
+                        public_web_pki.VOLUME,
                     ],
                 ),
             ),
@@ -462,9 +467,7 @@ def _metrics_token(scope: Construct) -> None:
     mint_bearer_secret(
         scope,
         "metrics-token",
-        name=_METRICS_TOKEN.secret.name,
-        namespace=_METRICS_TOKEN.secret.namespace,
-        key=None,
+        target=_METRICS_TOKEN.secret,
         creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
     )
 
@@ -519,7 +522,7 @@ def _backup(scope: Construct) -> None:
         trigger=ReplicationSourceSpecTrigger(schedule="17 */6 * * *"),
         mover=direct_restic_mover(
             repository="home-assistant-config-restic-tenant",
-            cache_storage_class_name=_STORAGE_CLASS,
+            cache_storage_class_name=piraeus_storage.SSD_LOCAL,
             mover_pod_labels=_BACKUP_LABELS,
             mover_security_context=ReplicationSourceSpecResticMoverSecurityContext(
                 run_as_user=0,
@@ -553,7 +556,9 @@ def _backup(scope: Construct) -> None:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, _NAME, disable_resource_name_hashes=True)
-    volume_claim(chart, "config", name=CONFIG_CLAIM, namespace=NAMESPACE, storage_class=_STORAGE_CLASS, size="32Gi")
+    volume_claim(
+        chart, "config", name=CONFIG_CLAIM, namespace=NAMESPACE, storage_class=piraeus_storage.SSD_LOCAL, size="32Gi"
+    )
     # Retain storage class plus prune protection preserve these historical copies.
     # Pinned restore helpers bind them on OptiPlex before application startup.
     for name, capacity in (("recovered-config-608a0bc6", "32Gi"), ("recovered-cache-7e9d03f8", "1Gi")):
@@ -562,7 +567,7 @@ def chart(app: App) -> Chart:
             name,
             name=name,
             namespace=NAMESPACE,
-            storage_class=_STORAGE_CLASS,
+            storage_class=piraeus_storage.SSD_LOCAL,
             size=capacity,
             annotations={"kustomize.toolkit.fluxcd.io/prune": "disabled"},
         )
@@ -600,15 +605,13 @@ def chart(app: App) -> Chart:
 
 
 def write_manifests(root: Path) -> None:
-    write_yaml(
-        root / _OUTPUT_DIR / "kustomization.yaml",
-        kustomize_kustomization(
-            resources=[
-                write_charts(root, _OUTPUT_DIR, chart),
-                "break-glass-credentials.sops.yaml",
-                "home-location.sops.yaml",
-            ],
-            components=["./image-pins"],
-            config_map_generator=[_ONBOARDING_SETTINGS],
-        ),
+    write_kustomization(
+        root / _OUTPUT_DIR,
+        resources=[
+            write_charts(root, _OUTPUT_DIR, chart),
+            "break-glass-credentials.sops.yaml",
+            "home-location.sops.yaml",
+        ],
+        components=["./image-pins"],
+        config_map_generator=[_ONBOARDING_SETTINGS],
     )

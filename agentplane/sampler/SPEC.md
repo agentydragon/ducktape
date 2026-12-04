@@ -86,8 +86,6 @@ kubelet probes do not require TLS. There is no plaintext application RPC listene
 `FollowEvents` and `Compact`. They are not part of the Session Dispatcher delivery API. HarnessHost
 owns Session creation, control and current status, including `ListSessions` and `WatchSessions`.
 
-This V1 placement requires an exact executor environment, fixed for the Session.
-
 `spec.instructions` is the caller's briefing. Callers that expose an additive
 `additional_instructions` parameter map it to this field; it never replaces Agentplane guidance.
 At first durable creation, the Store composes the configured `platform_instructions`, the child
@@ -96,10 +94,9 @@ that effective prompt separately from the raw creation request, which remains th
 An exact duplicate create reuses the stored prompt even if the configured guide has changed; a new
 Session receives the current guide. Provider and harness base instructions remain separate.
 
-If `platform_instructions` is omitted, startup logs a warning and new Sessions retain the previous
-caller-only prompt. An explicitly configured guide must be nonempty. This allows the reader to
-deploy before managed configuration enables the guide; the omission is controlled by the operator,
-never by a Session's opening request. Enabling or changing the guide affects only new Sessions.
+If `platform_instructions` is omitted, startup logs a warning and new Sessions get the caller-only
+prompt; a configured guide must be nonempty. Only the operator controls this, never a Session's
+opening request, and changing the guide affects only new Sessions.
 
 Creating or briefing a Session does not start a provider turn. Optional setup may execute first, but
 the first model turn starts only after an explicit `SubmitInput`.
@@ -133,7 +130,7 @@ Dispatcher routes `SessionSpec.placement=central_sampler_v1` directly to a confi
 native `HarnessHostClient` continues to serve wrapped Codex/Claude selected by
 `environment_hosted.harness`. There is no central-to-native fallback. Initial open
 requires a ready incarnation; later central commands do not wake or wait for executor readiness.
-The Sandbox UID stays fixed. A verified new incarnation of that same Sandbox can be adopted at
+The executor Sandbox UID is fixed for the Session (V1 requires an exact executor environment). A verified new incarnation of that same Sandbox can be adopted at
 execution-session initialization, including after suspend and resume.
 
 The executor `OpenSession` initialization handshake has its own positive
@@ -155,8 +152,12 @@ Provider requests have independent `provider_response_header_timeout_seconds` an
 covers request transmission through response headers; each model route may override this budget with
 `response_header_timeout_seconds`. The selected budget also extends that attempt's initial lease. The
 header budget preserves the connection's configured
-transport and TLS behavior. The semantic-idle budget starts after the response head is durably
-recorded. Only a validated semantic event that is durably recorded resets it: nonempty content,
+transport and TLS behavior. The semantic-idle budget bounds provider silence: time the sampler
+waits on the stream for the next semantic event. It starts after the response head is durably
+recorded and stops while any provider evidence is being written, so a slow store never counts as a
+silent provider, cancels a healthy stream or aborts its own write; each write is bounded by the
+store's operation timeout (`rpc_timeout_seconds`) instead. Recording a validated semantic event
+starts a fresh window: nonempty content,
 function-argument, and custom-tool-input deltas; first valid item-added/item-done transitions for a
 real item identity; and valid message start or finish transitions. SSE comments, keep-alives, ping
 events, empty deltas, duplicate item transitions and unknown event types do not. Sampling and
@@ -278,6 +279,15 @@ continuation are checkpointed in PostgreSQL. Lost live cells and unresolved effe
 continuation; executor operations whose transport outcome is unknown are settled as abandoned and
 remain inspectable without blocking the JavaScript cell, model step, or Session. Model-facing `exec`
 and `wait`, yielded process handles, stdin and external interrupts use the pinned upstream protocol.
+For an ordinary step, the originating `exec` or `wait` result reports the outcome: a yield includes
+the opaque cell ID, and completion, failure or termination is reported in the paired result.
+`tools.exec_command` returns a running process's `session_id` to JavaScript for
+`tools.write_stdin`; the cell can include that ID in its own output if the model needs it.
+There is no separate inventory at startup, yield or settlement. See the recorded
+[Codex rust-v0.162.1 yield/wait requests][codex-yield-wait].
+
+[codex-yield-wait]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/tests/suite/code_mode.rs#L4812-L4964
+
 If `process/read` loses its transport after observing output, its nested tool promise rejects with a
 JSON rejection string containing the original failure, `remote_outcome: unknown`,
 `automatic_replay: false`, the last observed `after_seq` cursor, process and executor intent IDs,
@@ -301,7 +311,7 @@ The pinned code-mode host V1 passes `delegate/response` errors to JavaScript as 
 the delegate response has a `message` field but no structured error or cause field. Catching code
 must parse the JSON string for these fields; native `Error` properties require a host protocol change.
 
-Process handles inherit upstream's detached retention limit: pinned Codex 0.166.0 retains a
+Process handles inherit upstream's detached retention limit: pinned Codex 0.171.0 retains a
 disconnected native session for 30 seconds, then expires it and terminates processes still running
 in that session. This is upstream behavior, not sampler or adapter persistence. The adapter's gRPC
 `OpenSession` stream owns its local WebSocket connection to that Codex session; stream lifetime and
@@ -310,10 +320,13 @@ process-termination request.
 
 `notify(value)` follows Codex: the host's `notification/delivered` acknowledgement is sent only after
 the text is durably queued for the active turn; without one it is rejected as "no active turn", and
-blank text is a no-op. Queued outputs become extra `custom_tool_call_output` items for the emitting
-`exec` call, after the current step's own tool outputs and before the next provider request, with
-Codex's 12,000-token middle truncation. Outputs queued after the last step are appended when the
-turn completes; an interrupted or effect-uncertain turn discards them, as Codex does on abort.
+blank text is a no-op. Queued outputs follow the current step's tool outputs and precede the next
+provider request, with Codex's 12,000-token middle truncation. Responses records them as extra
+`custom_tool_call_output` items for the emitting freeform `exec` call. If compaction removed the
+answered call from the active context, the sampler adds a notice there with the call and cell IDs
+and retains the provider's normal asynchronous output in the full transcript. Outputs queued
+after the last step are appended when the turn completes. An interrupted or effect-uncertain
+turn discards them, as Codex does on abort.
 **Deviation:** a failed turn also discards them, because its unresolved intent must precede any
 later output. Boundary evidence records each output as `recorded` or `discarded`.
 
@@ -355,14 +368,26 @@ retained in provider history and answered with the matching function or custom t
 unsupported-call error; it is not dispatched, and the model may continue. Malformed call shapes,
 unsupported output items, duplicate call IDs, and configured names used with the wrong item type
 remain validation failures.
-Model changes cannot change connection, provider model, API, dialect or exec encoding within a
-Session. Matching wire formats do not establish that a different model accepts retained signed
-thinking, encrypted reasoning or compaction items; cross-model continuation is conservatively
-rejected with `FAILED_PRECONDITION`. Route aliases for the same provider model remain eligible.
-If the old route has been removed, an idle, settled Chat Completions Session can explicitly switch
-to another Chat Completions route. Its plain message and tool-call history is retained and sent to
-the chosen provider; providers can still reject that history. Responses and Anthropic Sessions
-continue to require their original route contract because retained items can be model-bound.
+
+### Model changes
+
+Model changes preserve the Session's API and current reasoning effort. Aliases for the same
+connection, provider model, dialect, exec encoding and provider continuation settings remain
+eligible.
+
+An idle and settled Session can switch between ChatGPT subscription Responses Lite models on the
+same Agentplane ingress connection and tool encoding. Retained sampling and compaction requests
+must match the endpoint, account, API and history projection. This evidence also covers removed
+routes. The switch requires settled tool calls and no pending or queued work. A message queued
+after the switch uses the selected replacement. The sampler sends the active conversation window
+unchanged, including any opaque compaction, and preserves the full transcript. The provider may
+omit incompatible reasoning, as documented in
+[OpenAI's Responses reasoning guide](https://developers.openai.com/api/docs/guides/reasoning#reasoning-item-removal-across-requests).
+
+A removed Chat Completions route can still be replaced by another Chat Completions route in an idle,
+settled Session. The sampler replays the retained messages and tool calls. Other route changes
+require the original continuation contract. The sampler declines incompatible switches with
+`FAILED_PRECONDITION`.
 Anthropic also requires the same request options to preserve signed continuation. Route contracts must remain fixed
 for retained Sessions; changing a contract requires a new route ID. Model changes require the
 target to allow the current effort; effort changes must be allowed by the current model.
@@ -375,9 +400,8 @@ requests reasoning only when an effort is selected. The standard request adapter
 function results as strings, preserving multimodal content arrays and opaque provider items.
 In standard mode or with JSON exec encoding, repeated `notify()` outputs for a completed call
 become asynchronous developer messages identifying the original call, without modifying the
-durable Codex transcript. Standard mode has no compaction
-implementation: explicit compaction is rejected at admission, and automatic compaction fails the
-turn before sending a private provider request.
+durable Codex transcript. In standard Responses mode, the sampler rejects explicit compaction at
+admission and rejects automatic compaction settings at startup.
 
 Streamed `response.output_item.done` items are authoritative for execution and
 continuation, matching Codex. `response.completed.output` is retained as evidence
@@ -388,7 +412,19 @@ Each conversation is pinned to its API and retains its native items or messages.
 call/result pairing, completion, effort controls, and compaction. They derive generic tool invocations
 with call IDs and native source-record ordinals; these execution decisions are not extra conversation
 records. The shared runtime owns effect intents, execution, leases, interruption, and recovery.
-The native API packages receive execution snapshots and a provider-neutral evidence sink. Each
+A context entry can pair a native record with a sampler source. Environment records point to an
+immutable update with the Session ID and the typed before and after values. Execution-handle
+records point to an immutable snapshot with the conversation ID and the cells and processes
+included in the notice. Submitted and steering user input reference their commands. Sampling
+output, settled tool results, and compaction handoffs reference their sampler intents.
+Records without a source have unknown origin.
+
+A retained item carries its source through compaction. Two native occurrences can reference the
+same source, such as an environment diff in the transcript and a full rendering in the active
+context. The projection on each entry identifies a diff or shortened user text. Provider requests
+use the native payload. Current `notify()` output uses its existing tool-call and cell provenance.
+
+The native API packages receive a provider-neutral evidence sink. Each
 stream event and its derived History observations commit atomically before parsing continues;
 evidence failure stops the stream without acknowledging the pending effect.
 Each provider-evidence write also requires its sampling or compaction intent to remain the current
@@ -401,32 +437,49 @@ reasoning content when supplied and pairs each tool result with its native call 
 notifications use system messages. The route uses the provider's default reasoning setting.
 Image tool results become text notices.
 
-A Chat Completions route with `chat_compaction` supports manual compaction and can set
-`auto_compact_tokens` to trigger at the last streamed usage total. The sampler keeps
-`keep_recent_turns` user turns verbatim. The summary request reuses the system message, tools and
-conversation, then appends a user message asking for a handoff summary of older turns. It sets
-`tool_choice: "none"` and an output budget of `max_tokens`. This preserves the prompt prefix for
-providers that cache it. The cut is at a user message, so retained tool calls and their results
-stay together. A complete nonempty text summary replaces the active
-prefix only if it reduces the serialized context. The full transcript remains available in History.
-The sampler commits the summary request before dispatch and reuses its exact body on retry.
-Automatic compaction waits for a settled context with an older turn available.
+A model route that supports compaction can set `auto_compact_tokens` alongside its API and provider
+model. Before a new sample, the sampler compares the threshold to the last streamed usage total.
+Newly appended input and tool results can exceed provider limits before another usage report.
 
-The route can set `chat_compaction.summary_prompt_template` and
-`chat_compaction.replacement` in the sampler settings ConfigMap. These are Go text templates.
-The prompt receives `.KeepRecentTurns`. The replacement receives `.Summary` and
-`.KeepRecentTurns`, and must include the summary verbatim. Choose `assistant` or `user`
-for the replacement role. The environment notice and retained native turns follow it.
-A replacement rendered as a user message does not count as an authored turn. With both
-settings omitted, the sampler uses its built-in handoff prompt and assistant-message wrapper.
+A Chat Completions route with `chat_compaction` supports manual compaction.
+
+The summarizer receives the full active context, including earlier handoffs, assistant messages,
+reasoning and tool exchanges. The request reuses the system message and tool definitions, appends a
+handoff instruction, disables tool choice and sets `max_tokens` for the response. A provider
+context-limit failure or incomplete response leaves the active context intact.
+
+The replacement carries recent authored user messages in chronological order, a fresh environment
+baseline and one generated handoff. Earlier assistant messages, reasoning, tool calls and tool
+results remain in History. The user budget `keep_recent_tokens` counts an estimated token per four
+UTF-8 bytes plus five tokens of framing per message. Starting with the newest user message, the
+sampler keeps whole messages while they fit. It can keep one older message with marked middle
+truncation at UTF-8 boundaries. The minimum configured budget is nine tokens, enough for a marker
+and framing. A partial message is omitted when the remaining budget cannot fit its marker. History
+retains the complete authored text.
+
+Chat environment notices and execution snapshots consume no authored-user budget. User messages
+retain their source command identity at their new record positions. The origin records shortened
+content as a truncated projection of that command. User-role records with absent or unrecognized
+origin remain eligible, even when their content matches an environment notice.
+
+The sampler compares serialized bytes for the whole candidate replacement and original active
+context before committing it. It freezes the request body before dispatch and reuses it on retry.
+Recovery rejects an in-flight summary prepared under a different retention or replacement policy.
+Automatic compaction requires a settled context with material the replacement can discard.
+A prior handoff alone does not trigger another compaction.
+
+Each model with `chat_compaction` must configure `summary_prompt_template` and `replacement`.
+Both Go text templates receive `.KeepRecentTokens`. The replacement template also receives
+`.Summary` and must include it verbatim. Choose `assistant` or `user` for `replacement.role`.
 
 ```yaml
+auto_compact_tokens: 160000
 chat_compaction:
   max_tokens: 8192
-  keep_recent_turns: 2
+  keep_recent_tokens: 16000
   summary_prompt_template: |
-    Write a handoff with goals, decisions, and open work.
-    The latest {{.KeepRecentTurns}} user turns will be kept verbatim.
+    Write a handoff with the user’s goals, decisions, and open work.
+    The continuation receives the same system instructions and tool definitions. Omit restatements of them.
   replacement:
     role: user
     template: |
@@ -435,9 +488,7 @@ chat_compaction:
       </handoff>
 ```
 
-The sampler validates templates at startup. A retry uses the original rendered request.
-Changing the replacement settings while a summary request is pending prevents applying
-that summary under the new settings.
+[Codex rust-v0.162.1 local compaction](https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/compact.rs).
 
 Anthropic preserves signed thinking, redacted thinking and compaction content without translating
 their fields.
@@ -466,9 +517,9 @@ It never inserts a control between the summary and kept turns. A result must con
 nonempty signed compaction block and shrink serialized active context. A single transaction swaps
 context and settles the command under the original-context/lease fence; original conversation and
 History survive. Summarized effort stops applying at the provider, so restoration is deferred until
-the first new user message after kept turns. Native compaction puts the summary first and does not
-prepend the Responses environment reinjection. Background compaction and dynamic definitions are
-deferred.
+the first new user message after kept turns. The signed summary comes first, followed directly
+by the retained turns. The current environment follows the retained turns without activating
+the deferred effort. Background compaction and dynamic definitions are deferred.
 
 Nested `exec_command` and `write_stdin` follow Codex 0.162.1 unified exec for one remote environment:
 upstream schemas and result objects (`chunk_id`, `wall_time_seconds`,
@@ -517,8 +568,8 @@ Responses Lite compaction sends the final `compaction_trigger` input item and th
 `x-codex-beta-features: remote_compaction_v2` header to the sampler's ordinary Responses endpoint.
 The completed stream must contain exactly one `compaction` item with nonempty opaque
 `encrypted_content`. The item must be smaller in serialized bytes than the old active context.
-The sampler preserves unknown fields, prepends current environment context and regenerates the
-execution-handle snapshot for the next sample. A rejected summary preserves the old context.
+The sampler preserves unknown fields and places current environment context before the opaque
+item. A rejected summary preserves the old context.
 The terminal event can omit `response.completed.output` when the item arrives through
 `response.output_item.done`. [Compaction validation](providers/responses/compaction.go)
 
@@ -592,21 +643,35 @@ state and other live cells/processes. JavaScript syntax errors and exceptions li
 normal `Script failed` output. Internal store, host-protocol and transport failures are not
 classified as model input errors.
 
-Provider sampling and compaction use at most three attempts per prepared step. HTTP 408, 429 and
+Provider sampling and compaction ordinarily use at most `provider_attempt_budget` attempts per prepared step (default 3, range 1–16). HTTP 408, 429 and
 5xx, upstream transport/truncated-stream failures, response-head/semantic-idle timeouts, and a
-Chat Completions stream that reports `tool_calls` without emitting any calls are transient.
+Chat Completions sample that reaches `finish_reason: length` or emits an empty or malformed
+function call are transient. No tool from the rejected sample has run.
 The sampler logs a warning for the empty tool-call response. After the joined call ends, the
 owner abandons its exact intent, retains raw evidence,
-and records retry due time using PostgreSQL. Backoff starts at one second and doubles, honoring
-`Retry-After` up to 30 seconds. A retry has a fresh intent ID, the same accepted command and step,
+and records retry due time using PostgreSQL. Backoff starts at `provider_retry_initial_backoff_seconds` (default 1) and doubles, honoring
+`Retry-After` up to `provider_retry_max_backoff_seconds` (default 30). A retry has a fresh intent ID, the same accepted command and step,
 and the frozen prepared body; steering input and notifications wait until that step settles.
+For OpenAI Responses overload, model-capacity and `server_error` stream failures, the sampler can extend the step one attempt at a time
+until `provider_capacity_retry_window_seconds` has elapsed since the first such failure (default 600, zero disables the extension).
+An eligible failure before that deadline schedules the next attempt at the usual backoff, even if it comes due just after the deadline.
+PostgreSQL retains the deadline across sampler restarts. The stored attempt number supports up to 32,767 total attempts per step.
 Changed routing or parser profiles fail the command rather than silently rerouting its request.
 Compaction also pins its kept-suffix and effort-restoration policy, so a configuration change
 cannot apply a frozen summary to a different suffix.
+
+Compaction takes a settled provider context. Yielded cells can keep using their existing host and
+finish nested tools under the lease that dispatched them. Compaction writes no cell or executor
+state. One transaction installs the replacement with the environment current at commit and the
+notifications queued during the summary request. That transaction also appends one snapshot of the
+current model-visible execution handles to the replacement context, since compaction may discard
+the tool outputs that introduced the handles. The snapshot is empty if all handles have settled;
+an opaque summary can still refer to them. Later samples use ordinary tool results for changes.
 Other provider failures are permanent. Permanent failure or exhausted attempts atomically fails
 only the original command and turn, leaving the Session usable and known live cells/processes
-intact. Unresolved native effects still prevent this settlement. No partial response dispatches
-a model tool call. Explicit interruption suppresses the remaining retry chain.
+intact. Unresolved native effects prevent this settlement, except for effects that a live cell
+can still settle independently of a failed compaction. No partial response dispatches a model
+tool call. Explicit interruption suppresses the remaining retry chain.
 Confirmed input retains its effected receipt in History; the failed turn records the later
 provider failure. A failed explicit compaction receives a command-failure observation.
 
@@ -763,7 +828,7 @@ The adapter permits at most eight open or opening `OpenSession` streams per Runn
 on live adapter connections, not Codex native sessions, sampler conversations, or the sampler's
 `max_live_sessions` setting. The sampler releases its connection when no live cells or processes
 require it; Runner drain or observer fencing closes it as well. A stream loss leaves the native Codex session detached for up
-to 30 seconds, after which pinned Codex 0.166.0 expires it and terminates remaining processes. See
+to 30 seconds, after which pinned Codex 0.171.0 expires it and terminates remaining processes. See
 the [Executor API resource and lifecycle contract](../env/runtime/execution/SPEC.md) for connection budgets
 and ownership.
 
@@ -780,13 +845,14 @@ request carries Codex's `gpt-6.1-sol` base instructions as Responses `instructio
 it does not replace the provider/harness base. Standing instructions are supported; remote
 AGENTS.md discovery, subagents, skills/MCP and approvals/hooks are deferred.
 
-The conversation carries Codex's `<environment_context>` user message: the Session cwd, the name of
+The conversation carries Codex's `<environment_context>` with the Session cwd, the name of
 the executor-reported shell that `exec_command` launches (omitted for an executor that reports none,
 although `exec_command` then falls back to `/bin/sh`) and the sampler's local date. The full context
 precedes the first input; afterwards an update is recorded before a turn's input, or before a
 sampling step after that step's queued `notify()` outputs, whenever a value changed (a date rollover
-renders only the date). Responses compaction re-injects the full context before the compaction item;
-Anthropic preserves its signed summary as the first message. Timezone and
+renders only the date). Responses and Anthropic encode the environment as user-role context.
+Chat Completions uses a system notice so environment updates do not count as authored turns.
+All three restore the full environment in the replacement. Timezone and
 Codex's network, filesystem, permission-profile and subagents sections are omitted; Agentplane owns
 those boundaries. **Deviation:** the executor connects lazily, so a shell first learned after the
 initial context renders an update; Codex resolves the shell before its first render.
@@ -896,13 +962,17 @@ sampler-private `internal/content` content reader/writer: typed IDs/kinds, stand
 content hashing and integrity checks. The content package imports neither provider nor semantic
 protocol packages and does not interpret provider payloads. The shared `protocol` package defines
 semantic contracts, not persisted records. The sampler owns PostgreSQL, transactions, context roots,
-authorization and request history. The shared table holds native item/block JSON and small
-provider-specific message/profile reference records, not a universal message schema.
+authorization and request history. The shared table holds native item/block JSON, small
+provider-specific message/profile references, and sampler context entries with sources.
 
-`sampler_context` represents an immutable ordered prefix plus one native record. Appending an item
-shares the entire prior prefix. The conversation transcript retains the full native conversation
-across compaction. Transcript and optional active roots reference these contexts; small controls
-retain Anthropic deferred effort. With no replacement context, the transcript is the active context.
+`sampler_context` represents an immutable ordered prefix plus a content reference. Each entry
+points either to bare native content or to a `sampler_context_record` containing the native
+content ID and its source reference. Identical native content can be shared by entries with
+different sources. Appending an item shares the prior prefix. The conversation retains the full
+transcript across compaction. With no replacement context, the transcript is the active context.
+Small controls retain Anthropic deferred effort and the execution snapshot baseline. A frozen
+sampling retry compares native records and controls. A frozen compaction retry also pins the
+source-bearing context because its sources can affect retention.
 `sampler_model_request` links each provider request to a frozen profile, ordered request-only
 prefix/suffix references, and a provider-ready history root. A source root and versioned API/dialect/
 encoding projection key permit projecting only newly appended native records. A changed prefix
@@ -918,6 +988,12 @@ these concrete native fields and Go's standard JSON encoder, rather than rerunni
 policy. Input/messages follows from the pinned API. Rendered bytes leave preparation only after
 commit. Separate provider calls retain distinct request IDs even when their inputs are identical.
 
+For a fresh sampling call, the owner prepares execution and environment notices together with
+the request in the intent transaction. It keeps the decoded transcript and active context until
+the call settles. Preparation and Finish can reuse those items after checking the context heads
+and control values under the owner lock. If either changed, the sampler loads the current items.
+The journal cursor, interrupts and lease checks still come from PostgreSQL at the time of use.
+
 Each sampling and compaction intent also records its provider step, 1-based attempt number, finite
 budget, predecessor, original accepted command, owner generation and PostgreSQL-clock attempt lease;
 an eligible transient abandonment stores its retry due time in that same journal row. Existing
@@ -931,19 +1007,34 @@ frontier carries a named suppression reason and cannot reuse that frozen request
 after the model-visible reset uses a fresh prepared request in the runtime recovery path. Partial
 sampling evidence remains retained, while observed response items are reconciled `ABSENT`; no
 partial tool call is committed or dispatched before Finish. Semantic progress renews the attempt
-lease only after its event evidence is durable. Initial leases cover response-head and semantic-idle
-budgets plus three bounded database operations; subsequent renewals cover semantic idle plus two.
+lease in the transaction that records the event and its projected observations. The local idle
+timer is paused during that transaction and starts a fresh window after it commits; time spent
+writing other evidence is likewise excluded. Because the idle clock excludes store time, slow
+non-semantic writes can outlast a progress lease; the next evidence append then fails its live-lease
+check rather than duplicating the attempt. Initial leases cover response-head and semantic-idle
+budgets plus three bounded database operations. On semantic progress, the sampler adds the idle
+budget and two operation budgets to the PostgreSQL time and rounds the expiry up to the next
+`provider_progress_lease_coalescing_seconds` boundary (default 30). It writes the attempt row only when that deadline changes. Every evidence
+append still checks the live lease and owner generation.
 A new owner can abandon an unfinished provider intent while old-owner writes remain fenced.
 Proven host loss prepares fresh model-visible reset context while preserving step ancestry,
 attempt count and budget. There is no elapsed turn deadline.
 
-Before sampling, the first snapshot of model-visible execution handles and subsequent changes
-append as native notices, after the
-applicable input/tool results. Unchanged snapshots do not append; disappearance emits an empty
-snapshot. Snapshot comparison uses sampler-owned context controls and deterministic handle ordering,
-not matching visible message text. Compaction requires a fresh snapshot in its replacement active
-context before the next request. This retains prior request prefixes instead of replacing an early
-execution-state message.
+Migration 25 stores only the recovery projection keyed by sampling attempt UUID: dispatch turn and
+the final dispatch-boundary sequence on `sampler_intent`, source sequences actually referenced by
+`ItemStarted`, and deduplicated started item IDs. The projection reconstructs the same sorted source
+sequences, turn ID and sorted `ABSENT` items as the journal scan. A complete projection avoids
+reading journal blocks. Existing attempts have null dispatch metadata and use the journal fallback.
+During mixed-version operation, an older writer's journal insert clears the dispatch metadata, so a
+new owner falls back rather than trusting a projection that may have missed evidence. The newer
+writer records dispatch and source-linked item facts in the same transactions as their journal
+events. Settlement deletes the attempt's projection in that settlement transaction; the journal
+continues to retain the raw evidence.
+
+Sampling appends new records without editing the sampled prefix, including historical handle
+notices and encrypted reasoning. Prepared requests still replay their original records and controls.
+Compaction writes its deterministically ordered snapshot only to the new active context. The
+snapshot record, origin and control formats stay readable by older samplers for rollback.
 
 Compaction atomically verifies the expected active context and lease before replacing it and
 settling its intent/command. It never rewrites the transcript. New responses append to both the

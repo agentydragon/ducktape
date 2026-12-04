@@ -1,0 +1,14 @@
+# Local build and experiment artifacts.
+/.lake/
+/example/output/
+/lowering/bundles/
+/lowering/example.json
+/lowering/torture.json
+# Standalone npm manifests copied from package.json.in.
+/integration/library_splits/package.json
+/debundle_cases/package.json
+/translation/package.json
+/model/package.json
+# Scratch directories used by the scripts.
+/.tmp*/
+__pycache__/

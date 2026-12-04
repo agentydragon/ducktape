@@ -139,7 +139,7 @@ spec:
                       app.kubernetes.io/name: clickhouse-keeper
                   topologyKey: kubernetes.io/hostname
           containers:
-            - image: clickhouse/clickhouse-keeper:26.8.3.105@sha256:d9aced52deafda7ca716983bc80766641bcde30c23f3f7abdf6cacc9f244bd74
+            - image: clickhouse/clickhouse-keeper:26.11.8.18@sha256:58c3998460477a59de0f6c8ff0ae50d9191ce53bdbde3704ef446bf9f22ee877
               imagePullPolicy: IfNotPresent
               name: clickhouse-keeper
               resources:
@@ -261,11 +261,12 @@ spec:
       aiquota_history_reader/quota: readonly
       aiquota_ingest/grants/query:
         - GRANT INSERT ON aiquota.raw_http_observations
-        - GRANT SELECT(event_id, observed_at, source, quota_windows, token_activity, reset_credits) ON aiquota.raw_http_observations
+        - GRANT SELECT(event_id, observed_at, source, account_id, quota_windows, token_activity, reset_credits) ON aiquota.raw_http_observations
         - GRANT SELECT, INSERT ON aiquota.aiquota_windows
         - GRANT SELECT, INSERT ON aiquota.token_activity_daily
         - GRANT SELECT, INSERT ON aiquota.reset_credits
         - GRANT CREATE, DROP TABLE, DROP VIEW ON aiquota.*
+        - GRANT ALTER VIEW MODIFY QUERY ON aiquota.*
         - GRANT ALTER ADD COLUMN ON aiquota.*
         - GRANT CLUSTER ON *.*
       aiquota_ingest/networks/ip:
@@ -432,7 +433,7 @@ spec:
                       app.kubernetes.io/name: clickhouse
                   topologyKey: kubernetes.io/hostname
           containers:
-            - image: clickhouse/clickhouse-server:26.8.3.105@sha256:d73903d1b61dfe825fc3810542f252966f33d3fd8efb3b3edcbbafb46b524b04
+            - image: clickhouse/clickhouse-server:26.11.8.18@sha256:27a31ac7f6f312d4e6c6e547e8334a815a30a5e9c18390c79052962b5b77c28f
               imagePullPolicy: IfNotPresent
               name: clickhouse
               ports:
@@ -479,7 +480,7 @@ spec:
                       app.kubernetes.io/name: clickhouse
                   topologyKey: kubernetes.io/hostname
           containers:
-            - image: clickhouse/clickhouse-server:26.8.3.105@sha256:d73903d1b61dfe825fc3810542f252966f33d3fd8efb3b3edcbbafb46b524b04
+            - image: clickhouse/clickhouse-server:26.11.8.18@sha256:27a31ac7f6f312d4e6c6e547e8334a815a30a5e9c18390c79052962b5b77c28f
               imagePullPolicy: IfNotPresent
               name: clickhouse
               ports:
@@ -527,7 +528,7 @@ spec:
                       app.kubernetes.io/name: clickhouse
                   topologyKey: kubernetes.io/hostname
           containers:
-            - image: clickhouse/clickhouse-server:26.8.3.105@sha256:d73903d1b61dfe825fc3810542f252966f33d3fd8efb3b3edcbbafb46b524b04
+            - image: clickhouse/clickhouse-server:26.11.8.18@sha256:27a31ac7f6f312d4e6c6e547e8334a815a30a5e9c18390c79052962b5b77c28f
               imagePullPolicy: IfNotPresent
               name: clickhouse
               ports:

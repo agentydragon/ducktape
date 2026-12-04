@@ -19,7 +19,7 @@ from flux_helm.io.fluxcd.toolkit.helm import (
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 
-from cluster.cdk8s import namespaces, node_scheduling
+from cluster.cdk8s import namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
@@ -28,6 +28,7 @@ from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.seaweedfs import s3
+from cluster.cdk8s.seaweedfs.endpoints import S3_HTTP_URL
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.valkey import valkey_instance
@@ -114,7 +115,7 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
     return {
         "langfuse": {
             # Keep web and worker on the same release when it leads the chart's appVersion.
-            "image": {"tag": "4.67.0"},
+            "image": {"tag": "4.91.0"},
             "features": {
                 # SSO-only: email/password login is disabled below via
                 # AUTH_DISABLE_USERNAME_PASSWORD. Signup must stay enabled so the
@@ -124,11 +125,8 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
                 "signUpDisabled": False
             },
             "nodeSelector": node_scheduling.HIL_OVH_NODE_SELECTOR,
-            # Langfuse is stateless at the pod level and uses external storage. Allow
-            # control-plane nodes as overflow capacity, while the affinity below keeps
-            # ordinary placement on workers.
+            # Langfuse is stateless at the pod level and uses external storage.
             "tolerations": [node_scheduling.CONTROL_PLANE_TOLERATION],
-            "affinity": node_scheduling.PREFER_WORKERS,
             "nextauth": {
                 "url": "https://langfuse.allegedly.works",
                 "secret": _SECRETS.key("nextauth-secret").value_from(),
@@ -241,7 +239,7 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
             "storageProvider": "s3",
             "bucket": _NAME,
             "region": "auto",
-            "endpoint": "http://seaweedfs-s3.seaweedfs.svc:8333",
+            "endpoint": S3_HTTP_URL,
             "forcePathStyle": True,
             "accessKeyId": storage.access_key.value_from(),
             "secretAccessKey": storage.secret_key.value_from(),
@@ -259,7 +257,7 @@ def _helm_release(scope: Construct, *, storage: s3.PrivateBucket) -> None:
         _NAMESPACE,
         repository=https_helm_repository(scope, _NAME, _NAMESPACE, url="https://langfuse.github.io/langfuse-k8s"),
         chart=_NAME,
-        version="2.1.6",
+        version="2.3.0",
         interval="15m",
         timeout="20m",
         install=HelmReleaseSpecInstall(
@@ -296,7 +294,7 @@ def chart(app: App) -> Chart:
         cpu_limit=Cpu.millis(500),
         memory_limit=Size.mebibytes(512),
         max_memory_percent_of_limit=80,
-        storage_class="piraeus-hdd-local",
+        storage_class=piraeus_storage.HDD_LOCAL,
         storage_size=Size.gibibytes(2),
     )
     _helm_release(chart, storage=storage)

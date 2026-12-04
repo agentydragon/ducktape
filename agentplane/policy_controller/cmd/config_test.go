@@ -1,32 +1,23 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"gopkg.in/yaml.v3"
 )
 
 func requiredSettings() map[string]any {
 	return map[string]any{
 		"policy_namespace": "policies", "subject_namespaces": []string{"agents", "tools"},
-		"accounts_namespace": "accounts",
+		"accounts_namespace": "accounts", "database_max_connections": 8, "binding_sweep_interval_seconds": 60,
 		"grpc_tls": map[string]any{
 			"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
 		},
 	}
-}
-
-func settingsFile(t *testing.T, content string) {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv(configFileEnv, path)
 }
 
 func writeSettings(t *testing.T, settings map[string]any) {
@@ -35,7 +26,8 @@ func writeSettings(t *testing.T, settings map[string]any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settingsFile(t, string(content))
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, string(content)))
+	t.Setenv(databaseURLEnv, "postgresql://test-user:test-password@db.test.invalid/policy")
 }
 
 func TestSettingsComeFromTheFile(t *testing.T) {
@@ -53,7 +45,7 @@ func TestSettingsComeFromTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.PolicyNamespace != "policies" || !slices.Equal(c.SubjectNamespaces, []string{"agents", "tools"}) || c.AccountsNamespace != "accounts" ||
+	if !c.KubernetesEnabled || c.PolicyNamespace != "policies" || !slices.Equal(c.SubjectNamespaces, []string{"agents", "tools"}) || c.AccountsNamespace != "accounts" ||
 		c.MetricsBindAddress != ":9090" || c.HealthProbeBindAddress != ":9091" || c.GRPCTLS == nil || c.GRPCTLS.Listen != ":9092" {
 		t.Fatalf("settings were not read: %+v", c)
 	}
@@ -141,6 +133,81 @@ func TestPolicyServiceServiceAllowlistRequiresExplicitClientCA(t *testing.T) {
 	}
 }
 
+func TestRetiredWorkloadReaderServicesSettingIsRejected(t *testing.T) {
+	settings := requiredSettings()
+	settings["workload_reader_services"] = []string{"spiffe://agentplane/egress-proxy"}
+	writeSettings(t, settings)
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("accepted the retired workload_reader_services setting")
+	}
+}
+
+func TestScopedWorkloadReaderSettings(t *testing.T) {
+	const scopedCaller = "spiffe://agentplane/llm-ingress"
+	for _, tc := range []struct {
+		name, caller  string
+		namespaces    []string
+		trust, accept bool
+	}{
+		{"valid scope", scopedCaller, []string{"agents"}, true, true},
+		{"missing client CA", scopedCaller, []string{"agents"}, false, false},
+		{"empty scope", scopedCaller, nil, true, false},
+		{"unknown namespace", scopedCaller, []string{"other"}, true, false},
+		{"workload URI", "spiffe://agentplane/agents/worker/test-id", []string{"agents"}, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := requiredSettings()
+			settings["workload_issuer"] = "test-issuer"
+			settings["workload_namespaces"] = []string{"agents", "tools"}
+			settings["workload_reader_namespaces"] = map[string][]string{tc.caller: tc.namespaces}
+			if tc.trust {
+				settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
+			}
+			writeSettings(t, settings)
+			c, err := loadConfig()
+			if tc.accept {
+				if err != nil || !slices.Equal(c.WorkloadReaderNamespaces[tc.caller], tc.namespaces) {
+					t.Fatalf("scoped readers = %v, %v", c.WorkloadReaderNamespaces, err)
+				}
+			} else if err == nil {
+				t.Fatal("accepted an invalid workload reader scope")
+			}
+		})
+	}
+}
+
+func TestIdentityRecordCallerSettings(t *testing.T) {
+	tls := map[string]any{
+		"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
+		"client_ca_file": "/run/client-ca/ca.crt",
+	}
+	for name, tc := range map[string]struct {
+		set func(map[string]any)
+		ok  bool
+	}{
+		"claim owners": {func(s map[string]any) {
+			s["claim_owners"] = map[string]string{"spiffe://agentplane/sessions": "session"}
+		}, true},
+		"unknown owner kind": {func(s map[string]any) {
+			s["claim_owners"] = map[string]string{"spiffe://agentplane/sessions": "pod"}
+		}, false},
+		"owners without client CA": {func(s map[string]any) {
+			s["grpc_tls"] = map[string]any{"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key"}
+			s["claim_owners"] = map[string]string{"spiffe://agentplane/sessions": "session"}
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := requiredSettings()
+			settings["grpc_tls"] = tls
+			tc.set(settings)
+			writeSettings(t, settings)
+			if _, err := loadConfig(); (err == nil) != tc.ok {
+				t.Fatalf("loadConfig error = %v, want ok=%t", err, tc.ok)
+			}
+		})
+	}
+}
+
 func TestEachRequiredSettingIsRequired(t *testing.T) {
 	for omitted := range requiredSettings() {
 		t.Run(omitted, func(t *testing.T) {
@@ -211,14 +278,98 @@ func TestMissingOrUnreadableFileIsRefused(t *testing.T) {
 func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 	for name, content := range map[string]string{
 		"empty":              "",
-		"unknown key":        "policy_namespace: policies\nsubject_namespaces: [agents]\naccounts_namespace: accounts\nunknown: value\n",
 		"multiple documents": "policy_namespace: policies\n---\naccounts_namespace: accounts\n",
 		"scalar list":        "policy_namespace: policies\nsubject_namespaces: agents,tools\naccounts_namespace: accounts\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			settingsFile(t, content)
+			t.Setenv(configFileEnv, configtest.WriteSettings(t, content))
 			if _, err := loadConfig(); err == nil {
 				t.Fatal("started with invalid settings file")
+			}
+		})
+	}
+}
+
+func TestUnknownSettingIsRefused(t *testing.T) {
+	settings := requiredSettings()
+	settings["unknown"] = "value"
+	writeSettings(t, settings)
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("started with an unknown settings key")
+	}
+}
+
+func TestRetiredIdentityStoreSettingIsRefused(t *testing.T) {
+	settings := requiredSettings()
+	settings["identity_store"] = "database"
+	writeSettings(t, settings)
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("started with the retired identity_store setting")
+	}
+}
+
+func TestDatabaseSettingsAreValidatedTogether(t *testing.T) {
+	for _, connections := range []int{0, -1, maxDatabaseConnections + 1} {
+		settings := requiredSettings()
+		settings["database_max_connections"] = connections
+		writeSettings(t, settings)
+		if _, err := loadConfig(); err == nil {
+			t.Fatalf("started with database_max_connections %d", connections)
+		}
+	}
+	writeSettings(t, requiredSettings())
+	t.Setenv(databaseURLEnv, "")
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("started without the database URL")
+	}
+	writeSettings(t, requiredSettings())
+	c, err := loadConfig()
+	if err != nil || c.DatabaseURL == "" || c.DatabaseMaxConnections != 8 {
+		t.Fatalf("database settings = %+v, error %v", c, err)
+	}
+}
+
+func TestBindingSweepIntervalIsRequiredAndBounded(t *testing.T) {
+	for _, seconds := range []int{0, -1, maxBindingSweepIntervalSeconds + 1} {
+		settings := requiredSettings()
+		settings["binding_sweep_interval_seconds"] = seconds
+		writeSettings(t, settings)
+		if _, err := loadConfig(); err == nil {
+			t.Fatalf("started with binding_sweep_interval_seconds %d", seconds)
+		}
+	}
+	settings := requiredSettings()
+	delete(settings, "binding_sweep_interval_seconds")
+	writeSettings(t, settings)
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("started without binding_sweep_interval_seconds")
+	}
+}
+
+func TestAPIOnlySettings(t *testing.T) {
+	settings := requiredSettings()
+	settings["kubernetes_enabled"] = false
+	delete(settings, "subject_namespaces")
+	delete(settings, "accounts_namespace")
+	writeSettings(t, settings)
+	if c, err := loadConfig(); err != nil || c.KubernetesEnabled {
+		t.Fatalf("API-only settings = %+v, error %v", c, err)
+	}
+	for setting, value := range map[string]any{
+		"subject_namespaces":  []string{"agents"},
+		"accounts_namespace":  "accounts",
+		"workload_issuer":     "test-issuer",
+		"workload_namespaces": []string{"agents"},
+	} {
+		t.Run(setting, func(t *testing.T) {
+			withKubernetesSetting := requiredSettings()
+			delete(withKubernetesSetting, "subject_namespaces")
+			delete(withKubernetesSetting, "accounts_namespace")
+			withKubernetesSetting["kubernetes_enabled"] = false
+			withKubernetesSetting[setting] = value
+			writeSettings(t, withKubernetesSetting)
+			if _, err := loadConfig(); err == nil {
+				t.Fatalf("accepted %s with Kubernetes disabled", setting)
 			}
 		})
 	}

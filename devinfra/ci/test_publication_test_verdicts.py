@@ -1,7 +1,6 @@
 import dataclasses
 import json
 import os
-import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,7 +13,8 @@ from python.runfiles import Runfiles
 from devinfra.buildbuddy.ci.bes import BuildBuddyError, Invocation, Output, TestSummary
 from devinfra.buildbuddy.ci.invocation_ids import invocation_id
 from devinfra.ci import publication_evidence
-from devinfra.ci.publication_test_verdicts import TestEvidence, verify
+from devinfra.ci.publication_test_verdicts import TestEvidence, TestGate, verify
+from testing.threaded_http import serve_http_in_thread
 
 RUN_ID = "4077673030700"
 ATTEMPT = "1"
@@ -110,14 +110,17 @@ def test_a_verified_successful_sweep_can_supply_a_passing_verdict(summaries: lis
 
 
 def test_custom_publication_configuration_keeps_its_test_gate() -> None:
-    candidate = publication_evidence.TestGateCandidate("optimized", "//a:test", uses_default_config=False)
-    passing = publication_evidence.PublicationEvidence(None, evidence_for(push_sweep([summary("//a:test", "PASSED")])))
-    assert passing.test_gates([candidate], action="released") == (set(), set())
-    default_config = dataclasses.replace(candidate, uses_default_config=True)
-    assert passing.test_gates([default_config], action="released") == ({"//a:test"}, set())
+    passing = evidence_for(push_sweep([summary("//a:test", "PASSED")]))
+    assert (
+        passing.publication_gate("optimized", "//a:test", action="released", uses_default_config=False) is TestGate.KEEP
+    )
+    assert passing.publication_gate("default", "//a:test", action="released") is TestGate.REUSE
 
-    failing = publication_evidence.PublicationEvidence(None, evidence_for(push_sweep([summary("//a:test", "FAILED")])))
-    assert failing.test_gates([candidate], action="released") == (set(), {"//a:test"})
+    failing = evidence_for(push_sweep([summary("//a:test", "FAILED")]))
+    assert (
+        failing.publication_gate("optimized", "//a:test", action="released", uses_default_config=False)
+        is TestGate.BLOCK
+    )
 
 
 def test_passing_tests_from_a_failed_sweep_are_not_reused() -> None:
@@ -410,17 +413,11 @@ def test_publication_reads_retry_evidence_through_the_real_go_exporter(
     monkeypatch.setenv("GITHUB_RUN_ID", RUN_ID)
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", ATTEMPT)
     monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        thread = threading.Thread(target=server.serve_forever)
-        thread.start()
-        try:
-            monkeypatch.setenv("BUILDBUDDY_URL", f"http://127.0.0.1:{server.server_port}")
-            evidence = publication_evidence.load(
-                ["build"], test_invocation_id=TEST_INVOCATION_ID, source_commit=SOURCE, rbe_container_image=RBE_IMAGE
-            ).tests
-        finally:
-            server.shutdown()
-            thread.join()
+    with serve_http_in_thread(ThreadingHTTPServer(("127.0.0.1", 0), Handler)) as server:
+        monkeypatch.setenv("BUILDBUDDY_URL", f"http://127.0.0.1:{server.server_port}")
+        evidence = publication_evidence.load(
+            ["build"], test_invocation_id=TEST_INVOCATION_ID, source_commit=SOURCE, rbe_container_image=RBE_IMAGE
+        ).tests
     assert evidence.is_covered("//a:test")[0] is retry_passed
     assert evidence.already_failed("//a:test")[0] is not retry_passed
 

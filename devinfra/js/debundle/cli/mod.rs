@@ -1,12 +1,5 @@
-pub mod binding;
-mod candidate_assessment;
-pub mod comment;
-pub mod edit_gate;
 pub mod gate;
-pub mod invocation;
-pub mod module;
 mod module_apply;
-pub mod outcome;
 pub mod scc_cluster;
 pub mod validate;
 
@@ -27,32 +20,41 @@ mod spec_lint;
 mod static_imports;
 
 use analyze_command::AnalyzeArgs;
-use anyhow::{Context, Result};
-use clap::{Args as ClapArgs, CommandFactory, FromArgMatches, Parser, Subcommand};
-use command_output::{ReportOutputError, write_report};
-use graph_provenance::{CurrentRoots, GraphMismatch, GraphMismatchReason};
-use lowering::FullReportKind;
-use peel::{AtomicGroupsArgs, GraphSummaryArgs, OutputFormat, PatchPlanArgs};
-use pipeline::{
-    GATE_REJECTED_EXIT_CODE, GateRejected, RunArtifacts, RunOutput, TransformRunOptions,
-    run_transform_with_projection,
+use anyhow::{Context, Result, bail};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use command_output::{
+    has_report_output_error, report_cli_error, report_output_broken_pipe, write_report,
 };
+use graph_provenance::{CurrentRoots, GraphMismatch};
+use invocation::InvocationArgs;
+use peel::output_format::OutputFormat;
+use peel::patch_plan::PatchPlanArgs;
+use peel::plan::{AtomicGroupsArgs, GraphSummaryArgs};
+use pipeline::{GATE_REJECTED_EXIT_CODE, GateRejected};
+use run_args::RunArgs;
 use std::io::{self, Write};
 use std::process::ExitCode;
-use transform_command::TransformArgs;
 
 use crate::bindings_commands::BindingsNs;
 use crate::gate::{GateArgs, run_gate_cli};
 use crate::inspection_commands::{DescribeArgs, InspectSourceArgs};
-use crate::invocation::ResolvedInvocation;
 use crate::modules_commands::ModulesNs;
 use crate::scc_cluster::{ClusterArgs, SccArgs, run_cluster, run_scc};
 use crate::spec_commands::SpecNs;
+use graph_compatibility::{
+    GraphCompatibilityScope, VerifiedGraphContexts, verify_graph_compatibility,
+    verify_graph_compatibility_with_scope,
+};
 
-/// Retain the checked source/configuration for every graph a command consumes.
-/// Corpus proposals must not reuse the first chunk's context for other chunks.
-pub(crate) type VerifiedGraphContexts =
-    std::collections::BTreeMap<String, graph_provenance::VerifiedGraphSourceContext>;
+/// `--limit 0` is not a smaller request but a request for every row, which
+/// these commands spell `--all`. Their Clap wiring already makes the two flags
+/// conflict, so a zero limit can only be an explicit `--limit 0`.
+pub(crate) fn ensure_explicit_limit(limit: Option<usize>, exhaustive: bool) -> Result<()> {
+    if limit == Some(0) && !exhaustive {
+        bail!("--limit must be greater than zero; use --all for exhaustive results");
+    }
+    Ok(())
+}
 
 fn single_graph_context(
     context: Option<graph_provenance::VerifiedGraphSourceContext>,
@@ -67,259 +69,21 @@ fn single_graph_context(
 /// context. This only prepares inputs; it never dispatches the recorded run.
 pub(crate) fn graph_transform_request(
     context: &graph_provenance::VerifiedGraphSourceContext,
-) -> Result<pipeline::TransformRequest> {
-    let args = DebundleArgs::try_parse_from(context.regeneration_command())
+) -> Result<transform_inputs::TransformRequest> {
+    let (_, arguments) = context
+        .regeneration_command()
+        .split_first()
+        .context("verified graph regeneration context requires an executable")?;
+    let run = RunArgs::parse_replay(arguments)
         .context("parsing the verified graph's canonical run context")?;
-    let DebundleCommand::Run(run) = args.command else {
-        anyhow::bail!("graph regeneration context is not a run command");
-    };
     run.transform.context.resolve()
-}
-
-/// Which current authoring scope a graph-backed command actually interprets.
-#[derive(Clone, Copy)]
-pub(crate) enum GraphCompatibilityScope<'a> {
-    AuthoredModuleTree {
-        tree_config: Option<&'a std::path::Path>,
-    },
-    ExactSourceUnit,
-}
-
-/// Shared pre-edit/pre-query check for any operation that joins a saved graph
-/// to current authoring files. Historical graph-only views load a `DependencyGraphInput` directly.
-pub(crate) fn verify_graph_compatibility(
-    graph_path: &std::path::Path,
-    modules_root: &std::path::Path,
-    selector_source_root: Option<&std::path::Path>,
-    roots: &CurrentRoots,
-    tree_config: Option<&std::path::Path>,
-) -> Result<graph_provenance::VerifiedGraphSourceContext> {
-    verify_graph_compatibility_with_scope(
-        graph_path,
-        Some(modules_root),
-        selector_source_root,
-        roots,
-        GraphCompatibilityScope::AuthoredModuleTree { tree_config },
-    )
-}
-
-/// `modules_root` is required by the authored-module-tree scope; the
-/// exact-source-unit scope uses it only to reject a fallback source shadow
-/// when no selector root is supplied.
-pub(crate) fn verify_graph_compatibility_with_scope(
-    graph_path: &std::path::Path,
-    modules_root: Option<&std::path::Path>,
-    selector_source_root: Option<&std::path::Path>,
-    roots: &CurrentRoots,
-    scope: GraphCompatibilityScope<'_>,
-) -> Result<graph_provenance::VerifiedGraphSourceContext> {
-    let graph = graph_provenance::read_graph_header(graph_path)?;
-    verify_graph_header_compatibility(
-        graph_path,
-        &graph,
-        modules_root,
-        selector_source_root,
-        roots,
-        scope,
-    )
-}
-
-fn verify_graph_header_compatibility(
-    graph_path: &std::path::Path,
-    graph: &graph_provenance::GraphHeader,
-    modules_root: Option<&std::path::Path>,
-    selector_source_root: Option<&std::path::Path>,
-    roots: &CurrentRoots,
-    scope: GraphCompatibilityScope<'_>,
-) -> Result<graph_provenance::VerifiedGraphSourceContext> {
-    let (require_module_scope, tree_config) = match scope {
-        GraphCompatibilityScope::AuthoredModuleTree { tree_config } => (true, tree_config),
-        GraphCompatibilityScope::ExactSourceUnit => (false, None),
-    };
-    let scoped_modules_root = match (require_module_scope, modules_root) {
-        (true, None) => anyhow::bail!("a module-scoped graph check requires --modules"),
-        (_, modules_root) => modules_root,
-    };
-    let provenance = graph.provenance.as_ref().ok_or_else(|| {
-        GraphMismatch::new(
-            GraphMismatchReason::MissingProvenance {
-                graph: graph_path.to_path_buf(),
-            },
-            vec!["debundle".to_string(), "run".to_string()],
-            None,
-        )
-    })?;
-    let (regenerate_command, regenerate_cwd) = provenance.regeneration_recipe(roots)?;
-    if let (true, None) = (require_module_scope, &provenance.modules_directory) {
-        return Err(GraphMismatch::new(
-            GraphMismatchReason::ModuleScope {
-                chunk_id: graph.chunk_id.clone(),
-                expected: Vec::new(),
-                actual: graph_provenance::absolute(
-                    scoped_modules_root.expect("checked by the scope match above"),
-                )?,
-            },
-            regenerate_command.clone(),
-            Some(regenerate_cwd.clone()),
-        )
-        .into());
-    }
-    // `inspect-source --id unit:*` resolves a saved node without interpreting
-    // current module claims, so it skips only this authored-scope check.
-    if require_module_scope {
-        let modules_root = scoped_modules_root.expect("checked by the scope match above");
-        let directory = provenance
-            .modules_directory
-            .as_ref()
-            .expect("checked above");
-        let base = roots
-            .spec
-            .as_ref()
-            .unwrap_or(&provenance.roots.spec)
-            .join(directory);
-        let modules = graph_provenance::absolute(modules_root)?;
-        let base = graph_provenance::absolute(&base)?;
-        if !modules.starts_with(&base) {
-            return Err(GraphMismatch::new(
-                GraphMismatchReason::ModulesRoot {
-                    expected: base,
-                    actual: modules,
-                },
-                regenerate_command.clone(),
-                Some(regenerate_cwd.clone()),
-            )
-            .into());
-        }
-        let relative = modules.strip_prefix(&base).expect("checked prefix");
-        let scopes = provenance
-            .module_roots_by_chunk
-            .get(&graph.chunk_id)
-            .with_context(|| {
-                format!(
-                    "graph chunk {:?} has no authored module scope",
-                    graph.chunk_id
-                )
-            })?;
-        let exact_chunk_scope = scopes.len() == 1 && relative == scopes[0];
-        let full_tree_with_config = relative.as_os_str().is_empty() && tree_config.is_some();
-        if !exact_chunk_scope && !full_tree_with_config {
-            return Err(GraphMismatch::new(
-                GraphMismatchReason::ModuleScope {
-                    chunk_id: graph.chunk_id.clone(),
-                    expected: scopes.iter().map(|scope| base.join(scope)).collect(),
-                    actual: modules,
-                },
-                regenerate_command.clone(),
-                Some(regenerate_cwd.clone()),
-            )
-            .into());
-        }
-        if let Some(config) = tree_config {
-            let expected = provenance
-                .config_path
-                .as_ref()
-                .map(|path| {
-                    roots
-                        .spec
-                        .as_ref()
-                        .unwrap_or(&provenance.roots.spec)
-                        .join(path)
-                })
-                .context("tree graph lacks config path")?;
-            let expected = graph_provenance::absolute(&expected)?;
-            let actual = graph_provenance::absolute(config)?;
-            if expected != actual {
-                return Err(GraphMismatch::new(
-                    GraphMismatchReason::ConfigPath { expected, actual },
-                    regenerate_command.clone(),
-                    Some(regenerate_cwd.clone()),
-                )
-                .into());
-            }
-        }
-    }
-    let source_context = provenance.verify_chunk_source(roots, &graph.chunk_id)?;
-    let expected_path = graph_provenance::absolute(source_context.input_file())?;
-    let source_path = source_context.source_path().to_string_lossy();
-    let selector_candidate = if let Some(root) = selector_source_root {
-        let canonical_root = graph_provenance::absolute(root)?;
-        let logical_path = source_context.source_path();
-        let candidate = if !logical_path.is_absolute()
-            && graph_provenance::validate_relative_path(logical_path).is_ok()
-        {
-            Some(canonical_root.join(logical_path))
-        } else {
-            None
-        };
-        let root_contains_input =
-            canonical_root.is_dir() && expected_path.starts_with(&canonical_root);
-        let candidate_exists = match candidate.as_ref().map(std::fs::symlink_metadata) {
-            Some(Ok(_)) => true,
-            Some(Err(error)) if error.kind() != std::io::ErrorKind::NotFound => true,
-            _ => false,
-        };
-        let canonical_candidate = if candidate_exists {
-            candidate.as_ref().map(|candidate| {
-                graph_provenance::absolute(candidate).unwrap_or_else(|_| candidate.clone())
-            })
-        } else {
-            None
-        };
-        if !root_contains_input
-            || canonical_candidate
-                .as_ref()
-                .is_some_and(|candidate| candidate != &expected_path)
-        {
-            return Err(GraphMismatch::new(
-                GraphMismatchReason::SelectorSourceRoot {
-                    chunk_id: graph.chunk_id.clone(),
-                    expected: expected_path,
-                    actual: canonical_candidate.unwrap_or_else(|| {
-                        candidate
-                            .clone()
-                            .unwrap_or_else(|| canonical_root.join(logical_path))
-                    }),
-                },
-                regenerate_command.clone(),
-                Some(regenerate_cwd.clone()),
-            )
-            .into());
-        }
-        candidate.filter(|_| candidate_exists)
-    } else {
-        modules_root.and_then(|modules_root| {
-            anonymous_resolution::find_source_file_candidate(
-                &source_path,
-                None,
-                graph_path,
-                modules_root,
-            )
-        })
-    };
-    if let Some(candidate) = selector_candidate {
-        let canonical_candidate = graph_provenance::absolute(&candidate)?;
-        if canonical_candidate != expected_path {
-            return Err(GraphMismatch::new(
-                GraphMismatchReason::SelectorSourceRoot {
-                    chunk_id: graph.chunk_id.clone(),
-                    expected: expected_path,
-                    actual: canonical_candidate,
-                },
-                regenerate_command,
-                Some(regenerate_cwd),
-            )
-            .into());
-        }
-    }
-    Ok(source_context)
 }
 
 #[derive(Debug, Parser)]
 #[command(
     name = "debundle",
     version,
-    about = "Debundle JavaScript bundles and inspect peelable module work.",
-    long_about = "Runs the debundle transform pipeline and exposes JSON peel-planning queries over generated dependency graphs and spec modules."
+    about = "Author debundle specs and inspect generated dependency graphs."
 )]
 pub struct DebundleArgs {
     /// Current authoring root for graph compatibility after relocating a spec.
@@ -343,97 +107,11 @@ pub struct DebundleArgs {
     command: DebundleCommand,
 }
 
-#[derive(Debug, Clone, ClapArgs)]
-struct InvocationArgs {
-    /// Print the resolved command as JSON and exit without running it.
-    #[arg(long, global = true)]
-    print_invocation: bool,
-
-    /// Write the resolved invocation record before running the command.
-    #[arg(long, global = true, value_name = "PATH")]
-    invocation_out: Option<std::path::PathBuf>,
-}
-
-impl InvocationArgs {
-    fn requested(&self) -> bool {
-        self.print_invocation || self.invocation_out.is_some()
-    }
-}
-
-/// Args for `debundle run`.
-#[derive(Debug, ClapArgs)]
-pub(crate) struct RunArgs {
-    #[command(flatten)]
-    pub(crate) transform: TransformArgs,
-    /// Write OpenTelemetry metrics as JSONL to this file.
-    #[arg(long, value_name = "PATH")]
-    pub(crate) metrics_file: Option<std::path::PathBuf>,
-    /// JSON {"modules":[{"chunk":"app","module":"features/view"}]}:
-    /// retain only these modules after resolving the complete spec and its
-    /// contracts. An empty list retains no named modules. Requires
-    /// inline_in_entry, per_atomic_group, or coarse_atomic_groups for every
-    /// materialized chunk.
-    /// Omitted members keep their source names in entry or generated residual
-    /// modules; normal gates and emission still run.
-    #[arg(long, value_name = "JSON")]
-    pub(crate) ownership_subset: Option<std::path::PathBuf>,
-    /// Take the cross-module summaries and per-chunk facts from this analysis
-    /// artifact (`debundle analyze`) instead of recomputing them. The run
-    /// refuses an artifact computed by another engine, from other sources,
-    /// or for another analysis projection, naming what differs.
-    #[arg(long)]
-    pub(crate) analysis: Option<std::path::PathBuf>,
-    /// Internal Bazel action input, authoritative in place of authored YAML.
-    /// Context flags identify report locations; they do not validate freshness.
-    #[arg(long, hide = true, requires = "analysis", conflicts_with = "graphs")]
-    pub(crate) apply_projection: Option<std::path::PathBuf>,
-    /// Current root of paths stored by `spec project-apply`.
-    #[arg(long, hide = true, requires = "apply_projection")]
-    pub(crate) projection_root: Option<std::path::PathBuf>,
-    /// Serialize complete dependency/program graphs for graph-backed queries.
-    #[arg(long)]
-    pub(crate) graphs: bool,
-    /// Write reports under this output root, with no JS/assets. Uses the same
-    /// canonical validators and requires a precomputed analysis artifact.
-    #[arg(
-        long,
-        requires = "analysis",
-        conflicts_with = "dry_run",
-        value_name = "OUT_ROOT"
-    )]
-    pub(crate) reports_only: Option<std::path::PathBuf>,
-    /// Stream all effect-conflict pairs and cells as per-chunk JSONL beside
-    /// reports. An accepted dry-run suppresses reports and refuses this request.
-    #[arg(long)]
-    pub(crate) effect_conflicts_jsonl: bool,
-    /// Export JSONL only for these materialized chunks (repeatable). Analysis
-    /// and bounded reports still cover the full configured input.
-    #[arg(long = "effect-conflicts-chunk", requires = "effect_conflicts_jsonl", value_parser = artifact::paths::normalize_module_path)]
-    pub(crate) effect_conflicts_chunks: Vec<String>,
-    /// Emit diagnostic evidence independently of full graphs (repeatable):
-    /// translation_validation, export_reentry, or residual_atomic_groups.
-    #[arg(long = "full-report", value_name = "KIND")]
-    pub(crate) full_reports: Vec<FullReportKind>,
-    /// Select only these full-report sinks; all summaries and checks stay exact.
-    #[arg(long = "full-report-chunk", requires = "full_reports", value_parser = artifact::paths::normalize_module_path)]
-    pub(crate) full_report_chunks: Vec<String>,
-}
-
 #[derive(Debug, Subcommand)]
 enum DebundleCommand {
-    /// Run the debundle transform pipeline from a flat or tree-shaped spec.
-    ///
-    /// Parse + facts + dependency_graph + atomic_groups + realizability gate +
-    /// lower + emit. The gate is part of the pipeline contract: an
-    /// unrealizable spec is rejected (there is no `run --no-verify` — fix
-    /// the spec), and the rejection evidence (`cycles.json` /
-    /// `atomic_group_conflicts.json`) is written under
-    /// `reports/tree/<chunk>/` next to `dependency_graph.json.gz`, where
-    /// `debundle gate list` / `gate describe` read it.
-    Run(RunArgs),
     /// Compute the analysis (cross-module summaries and every analysed
     /// chunk's facts) from a projection written by `debundle spec
-    /// project-analysis`, as an artifact `debundle run --analysis` reads.
+    /// project-analysis`, as an artifact `debundle-run --analysis` reads.
     ///
     /// The projection is the only spec input, so the artifact stays valid
     /// across every spec edit that leaves the projection unchanged.
@@ -493,7 +171,7 @@ pub fn run_debundle_cli_from_process(analysis_engine_sha256: &'static str) -> Ex
     let raw_argv = std::env::args_os().collect::<Vec<_>>();
     let command = cli_command();
     let matches = command.clone().get_matches_from(raw_argv.clone());
-    if let Err(error) = transform_command::validate_transform_arg_matches(&matches) {
+    if let Err(error) = transform_inputs::validate_transform_arg_matches(&matches) {
         command
             .clone()
             .error(clap::error::ErrorKind::ArgumentConflict, error.to_string())
@@ -506,24 +184,13 @@ pub fn run_debundle_cli_from_process(analysis_engine_sha256: &'static str) -> Ex
     let mut stdout = stdout.lock();
     let mut stderr = io::stderr();
     let result = (|| {
-        let invocation = if args.invocation.requested() {
-            Some(ResolvedInvocation::capture(
-                &command,
-                &matches,
-                &raw_argv,
-                args.invocation.print_invocation,
-                args.invocation.invocation_out.as_deref(),
-            )?)
-        } else {
-            None
-        };
-        run_debundle_cli(
-            &mut stderr,
-            args,
-            invocation,
-            analysis_engine_sha256,
-            &mut stdout,
-        )
+        if args
+            .invocation
+            .report(&command, &matches, &raw_argv, &mut stdout)?
+        {
+            return Ok(());
+        }
+        run_debundle_cli(&mut stderr, args, analysis_engine_sha256, &mut stdout)
     })();
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -542,14 +209,15 @@ pub fn run_debundle_cli_from_process(analysis_engine_sha256: &'static str) -> Ex
                 };
                 if let Err(output_error) = output_error {
                     let error = command_output::retain_operation_error(error, Err(output_error));
-                    return report_cli_error(&mut stderr, &error);
+                    return report_cli_error(&mut stderr, &error, 1);
                 }
             }
-            if error.downcast_ref::<GateRejected>().is_some() {
-                report_cli_error_with_code(&mut stderr, &error, GATE_REJECTED_EXIT_CODE)
+            let code = if error.downcast_ref::<GateRejected>().is_some() {
+                GATE_REJECTED_EXIT_CODE
             } else {
-                report_cli_error(&mut stderr, &error)
-            }
+                1
+            };
+            report_cli_error(&mut stderr, &error, code)
         }
     }
 }
@@ -557,23 +225,9 @@ pub fn run_debundle_cli_from_process(analysis_engine_sha256: &'static str) -> Ex
 fn run_debundle_cli(
     stderr: &mut (dyn std::io::Write + Send),
     args: DebundleArgs,
-    invocation: Option<ResolvedInvocation>,
     analysis_engine_sha256: &'static str,
     output: &mut dyn Write,
 ) -> Result<()> {
-    if let Some(record) = invocation {
-        if let Some(path) = &args.invocation.invocation_out {
-            let mut bytes = serde_json::to_vec_pretty(&record)?;
-            bytes.push(b'\n');
-            std::fs::write(path, bytes)
-                .with_context(|| format!("writing invocation record to {}", path.display()))?;
-        }
-        if args.invocation.print_invocation {
-            write_report(&record, OutputFormat::Json, output, |_, _| Ok(()))
-                .context("writing invocation record to stdout")?;
-            return Ok(());
-        }
-    }
     let roots = CurrentRoots {
         spec: args.spec_root,
         source: args.graph_source_root,
@@ -625,94 +279,6 @@ fn run_debundle_cli(
         );
     }
     let result = match args.command {
-        DebundleCommand::Run(RunArgs {
-            transform: mut args,
-            metrics_file,
-            ownership_subset,
-            analysis,
-            apply_projection,
-            projection_root,
-            graphs,
-            reports_only,
-            effect_conflicts_jsonl,
-            effect_conflicts_chunks,
-            full_reports,
-            full_report_chunks,
-        }) => {
-            if let Some(root) = &reports_only {
-                if let Some(out_root) = &args.context.auxiliary.out_root {
-                    anyhow::ensure!(
-                        graph_provenance::absolute(root)? == graph_provenance::absolute(out_root)?,
-                        "--reports-only and --out-root must name the same output root"
-                    );
-                }
-                args.context.auxiliary.out_root = Some(root.clone());
-            }
-            let artifacts = reports_only.map_or(RunArtifacts::Program, |out_root| {
-                RunArtifacts::ReportsOnly { out_root }
-            });
-            let run_output = args.run_output()?;
-            let keep_going = !args.fail_fast;
-            let cli = args.context.resolve()?;
-            let (ownership_subset, ownership_subset_input) = if let Some(path) = &ownership_subset {
-                let (subset, bytes) =
-                    lowering::ownership_subset::OwnershipSubset::read_with_bytes(path)?;
-                (
-                    Some(subset),
-                    Some(pipeline::OwnershipSubsetInput {
-                        path: path.clone(),
-                        bytes,
-                    }),
-                )
-            } else {
-                (None, None)
-            };
-            command_diagnostics::run_with_metrics(
-                stderr,
-                metrics_file.as_deref(),
-                |diagnostics| {
-                    run_transform_with_projection(
-                        &cli,
-                        TransformRunOptions {
-                            ownership_subset,
-                            ownership_subset_input,
-                            output: run_output,
-                            artifacts,
-                            graph_reports: if graphs {
-                                lowering::GraphReportSelection::Full
-                            } else {
-                                lowering::GraphReportSelection::None
-                            },
-                            keep_going,
-                            report_dir_override: None,
-                            list_template_identifiers: false,
-                            effect_conflicts_jsonl,
-                            effect_conflicts_chunks: effect_conflicts_chunks.into_iter().collect(),
-                            full_reports: full_reports.into_iter().collect(),
-                            full_report_chunks: full_report_chunks.into_iter().collect(),
-                        },
-                        analysis
-                            .as_deref()
-                            .map(|path| pipeline::AnalysisArtifactInput {
-                                path,
-                                analysis_engine_sha256,
-                            }),
-                        apply_projection.as_deref(),
-                        projection_root
-                            .as_deref()
-                            .unwrap_or_else(|| std::path::Path::new(".")),
-                        diagnostics,
-                    )
-                },
-            )?;
-            if run_output == RunOutput::DryRun {
-                command_output::write_line(
-                    output,
-                    format_args!("dry-run: transform pipeline checks passed; no outputs written"),
-                )?;
-            }
-            Ok(())
-        }
         DebundleCommand::Analyze(args) => args.run(stderr, analysis_engine_sha256),
         DebundleCommand::Bindings(args) => {
             bindings_commands::run(stderr, args, source_context, analysis_engine_sha256, output)
@@ -772,37 +338,6 @@ fn run_debundle_cli(
         );
     }
     result
-}
-
-fn has_report_output_error(error: &anyhow::Error) -> bool {
-    first_report_output_error(error).is_some()
-}
-
-fn report_output_broken_pipe(error: &anyhow::Error) -> bool {
-    error
-        .downcast_ref::<command_diagnostics::DiagnosticOutputError>()
-        .is_none()
-        && error
-            .downcast_ref::<command_output::FailedOperationOutput>()
-            .is_none()
-        && first_report_output_error(error).is_some_and(ReportOutputError::is_broken_pipe)
-}
-
-fn first_report_output_error(error: &anyhow::Error) -> Option<&ReportOutputError> {
-    error
-        .chain()
-        .find_map(|cause| cause.downcast_ref::<ReportOutputError>())
-}
-
-fn report_cli_error(stderr: &mut dyn Write, error: &anyhow::Error) -> ExitCode {
-    report_cli_error_with_code(stderr, error, 1)
-}
-
-fn report_cli_error_with_code(stderr: &mut dyn Write, error: &anyhow::Error, code: u8) -> ExitCode {
-    match command_diagnostics::write_diagnostic(stderr, format_args!("{error:#}")) {
-        Ok(()) => ExitCode::from(code),
-        Err(_) => ExitCode::from(1),
-    }
 }
 
 fn command_output_format(command: &DebundleCommand) -> OutputFormat {
@@ -897,7 +432,7 @@ fn emit_query_failure(
         QueryFailureReason::Io
     } else if error.chain().any(|cause| {
         cause
-            .downcast_ref::<peel::plan::SourceUnitNotFound>()
+            .downcast_ref::<peel::selection::SourceUnitNotFound>()
             .is_some()
     }) {
         QueryFailureReason::SourceUnitNotFound
@@ -1019,13 +554,12 @@ fn write_section<T: serde::Serialize>(
 #[cfg(test)]
 mod tests {
     use anyhow::Error;
-    use std::io;
-    use std::path::PathBuf;
-
     use clap::Parser;
-    use transform_command::TransformArgs;
+    use std::io;
 
-    use super::{DebundleArgs, DebundleCommand, ReportOutputError, report_output_broken_pipe};
+    use command_output::ReportOutputError;
+
+    use super::{DebundleArgs, DebundleCommand, report_output_broken_pipe};
 
     #[test]
     fn only_stdout_write_and_flush_broken_pipe_is_suppressed() {
@@ -1044,46 +578,32 @@ mod tests {
         assert!(!report_output_broken_pipe(&callback_error));
     }
 
-    fn parsed_run_args(argv: &[&str]) -> TransformArgs {
-        let parsed = DebundleArgs::try_parse_from(argv).expect("parse cli");
-        match parsed.command {
-            DebundleCommand::Run(args) => args.transform,
-            other => panic!("expected run command, got {other:?}"),
-        }
-    }
-
     #[test]
-    fn parse_run_args_packages_root() {
-        js_ast::with_swc_globals(|| {
-            let args = parsed_run_args(&[
+    fn modules_apply_requires_assignments_or_plan_before_dispatch() {
+        let error = super::cli_command()
+            .try_get_matches_from([
                 "debundle",
-                "run",
-                "--spec",
-                "spec.yaml",
-                "--packages-root",
-                "/tmp/packages",
-            ]);
-            let cli = args.context.resolve().expect("resolve cli");
-            assert_eq!(cli.packages_root, Some(PathBuf::from("/tmp/packages")));
-        });
+                "modules",
+                "apply",
+                "--graph",
+                "graph.json.gz",
+                "--modules",
+                "modules",
+                "--source-root",
+                "source",
+                "--readable-names",
+                "names.json",
+            ])
+            .unwrap_err();
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::MissingRequiredArgument
+        );
+        assert!(error.to_string().contains("--assignments"));
     }
 
     #[test]
-    fn metrics_file_is_scoped_to_run_analyze_and_project_analysis() {
-        let run = DebundleArgs::try_parse_from([
-            "debundle",
-            "run",
-            "--spec",
-            "spec.yaml",
-            "--metrics-file",
-            "run.jsonl",
-        ])
-        .expect("run metrics option");
-        let DebundleCommand::Run(run) = run.command else {
-            panic!("expected run")
-        };
-        assert_eq!(run.metrics_file, Some("run.jsonl".into()));
-
+    fn metrics_file_is_scoped_to_analyze_and_project_analysis() {
         let analyze = DebundleArgs::try_parse_from([
             "debundle",
             "analyze",
@@ -1131,9 +651,10 @@ mod tests {
 mod output_failure_tests {
     use super::*;
     use analysis::diagnostics::{ChunkDiagnostic, InvocationDiagnostic};
-    use analysis::reports::schema::PurityCompletionDisagreement;
+    use analysis_vocabulary::report_schema::PurityCompletionDisagreement;
     use anyhow::Error;
     use command_diagnostics::{DiagnosticOutputError, finish};
+    use command_output::ReportOutputError;
     use std::error::Error as _;
 
     struct FailingWriter {
@@ -1156,17 +677,17 @@ mod output_failure_tests {
     fn purity_disagreement_diagnostic() -> ChunkDiagnostic {
         ChunkDiagnostic::PurityCompletionDisagreement {
             ordinal: source_identity::SourceUnitOrdinal(3),
-            source_location: Some(analysis::SourceLocation {
+            source_location: Some(analysis_vocabulary::execution_evidence::SourceLocation {
                 source_path: "src/main.js".to_owned(),
                 start_line: 4,
                 end_line: 4,
                 start_column: Some(7),
             }),
             evidence: Box::new(PurityCompletionDisagreement {
-                prepared: analysis::Purity::pure(),
-                completed: analysis::Purity::NotPure {
-                    reasons: vec![analysis::PurityReason {
-                        rule: analysis::PurityRule::UnknownCall,
+                prepared: analysis_vocabulary::purity::Purity::pure(),
+                completed: analysis_vocabulary::purity::Purity::NotPure {
+                    reasons: vec![analysis_vocabulary::purity::PurityReason {
+                        rule: analysis_vocabulary::purity::PurityRule::UnknownCall,
                         source_location: None,
                         detail: Some("injected monitoring evidence".to_owned()),
                         author_guidance: None,
@@ -1315,7 +836,6 @@ mod output_failure_tests {
             let error = run_debundle_cli(
                 &mut stderr,
                 args,
-                None,
                 "test-engine",
                 &mut FailingWriter { flush },
             )

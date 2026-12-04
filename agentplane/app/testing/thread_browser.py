@@ -1,10 +1,4 @@
-"""Fixtures and helpers shared by the real-browser thread tests, registered by each of them with
-`pytest_plugins = ("agentplane.app.testing.thread_browser",)`.
-
-A conftest fixture outranks a plugin's, so each test module defines `service_history_db_url` itself,
-as `electric`'s database, for the package conftest's history fixtures to follow; and `sandbox` as the
-`ReplicationSource`'s, whose scripted runner the Runner Gateway reaches.
-"""
+"""Fixtures and helpers shared by the real-browser thread tests in `agentplane/app/browser/`."""
 
 import asyncio
 import faulthandler
@@ -47,7 +41,7 @@ from agentplane.history_service.testing.electric_service import (
 )
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.proto import event_log_pb2, event_pb2, session_pb2
+from agentplane.proto import event_log_pb2, event_pb2, identity_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -90,9 +84,9 @@ async def _before_deadline[T](operation: Awaitable[T], deadline: float) -> T:
 def _startup_diagnostics(path: Path) -> Iterator[None]:
     """Capture independently of asyncio if browser startup stops making progress.
 
-    The traceback timer is native to CPython. The watchdog uses procps outside
-    the Python event loop, so a blocked event loop cannot suppress the sample.
-    Both are stopped before the browser fixture starts teardown.
+    Separate watchdog threads sample Python stacks and procps without waiting
+    for the event loop. Leave the process-wide faulthandler timer to pytest
+    so it can still capture a hang after startup.
     """
     done = threading.Event()
     stack_path = path.with_name(path.stem + "-python-stacks.txt")
@@ -100,7 +94,18 @@ def _startup_diagnostics(path: Path) -> Iterator[None]:
     roles_path = path.with_name(path.stem + "-process-roles.txt")
     error_path = path.with_name(path.stem + "-watchdog-error.txt")
 
-    def sample() -> None:
+    def sample_stacks() -> None:
+        try:
+            if done.wait(8):
+                return
+            with stack_path.open("w") as output:
+                while not done.is_set():
+                    faulthandler.dump_traceback(file=output)
+                    done.wait(8)
+        except Exception as error:
+            _record_diagnostic_error(error_path, f"stack watchdog: {type(error).__name__}: {error}")
+
+    def sample_resources() -> None:
         try:
             if done.wait(8):
                 return
@@ -146,36 +151,39 @@ def _startup_diagnostics(path: Path) -> Iterator[None]:
         except Exception as error:
             _record_diagnostic_error(error_path, f"watchdog: {type(error).__name__}: {error}")
 
-    with stack_path.open("w") as stack_output:
-        faulthandler.dump_traceback_later(8, repeat=True, file=stack_output)
-        watchdog = threading.Thread(target=sample, name="browser-startup-diagnostics", daemon=True)
+    watchdogs = (
+        (threading.Thread(target=sample_stacks, name="browser-startup-stacks", daemon=True), (stack_path,)),
+        (
+            threading.Thread(target=sample_resources, name="browser-startup-resources", daemon=True),
+            (top_path, roles_path),
+        ),
+    )
+    for watchdog, _ in watchdogs:
         watchdog.start()
+    try:
+        yield
+    finally:
+        done.set()
+        deadline = time.monotonic() + 2
         try:
-            yield
-        finally:
-            try:
-                faulthandler.cancel_dump_traceback_later()
-            except Exception as error:
-                _record_diagnostic_error(error_path, f"faulthandler cancel: {type(error).__name__}: {error}")
-            done.set()
-            watchdog.join(timeout=2)
-            try:
+            for watchdog, artifacts in watchdogs:
+                watchdog.join(timeout=max(0, deadline - time.monotonic()))
                 if watchdog.is_alive():
                     _record_diagnostic_error(error_path, "watchdog thread did not stop within two seconds")
                     # The thread may still hold these descriptors. Unlinking keeps
                     # late writes from escaping the artifact bound.
-                    for artifact in (top_path, roles_path):
+                    for artifact in artifacts:
                         artifact.unlink(missing_ok=True)
-                for artifact in (stack_path, top_path, roles_path):
-                    if not artifact.exists():
-                        continue
-                    if artifact.stat().st_size == 0:
-                        artifact.unlink()
-                    elif artifact.stat().st_size > 256_000:
-                        with artifact.open("r+b") as output:
-                            output.truncate(256_000)
-            except OSError as error:
-                _record_diagnostic_error(error_path, f"artifact cleanup: {type(error).__name__}: {error}")
+            for artifact in (stack_path, top_path, roles_path):
+                if not artifact.exists():
+                    continue
+                if artifact.stat().st_size == 0:
+                    artifact.unlink()
+                elif artifact.stat().st_size > 256_000:
+                    with artifact.open("r+b") as output:
+                        output.truncate(256_000)
+        except OSError as error:
+            _record_diagnostic_error(error_path, f"artifact cleanup: {type(error).__name__}: {error}")
 
 
 @pytest.fixture
@@ -381,7 +389,13 @@ def thread_browser_session(
             exact_spec.CopyFrom(thread_source.attached.spec)
             await session_dispatcher.unary(
                 session_dispatcher.stub.CreateSession,
-                session_dispatcher_pb2.CreateSessionRequest(session_id=str(thread_id), spec=exact_spec),
+                session_dispatcher_pb2.CreateSessionRequest(
+                    session_id=str(thread_id),
+                    spec=exact_spec,
+                    identity=identity_pb2.Identity(
+                        name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid
+                    ),
+                ),
             )
             await accepted_session(session_dispatcher, thread_id)
             # The operator session the app's relay of the Dispatcher's watch requires.

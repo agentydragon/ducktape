@@ -11,12 +11,11 @@ import (
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/lib/pq"
 )
 
-// ContentReferences resolves the provider-owned children of a stored content row.
+// ContentReferences resolves the children of a stored content row.
 type ContentReferences func(content.ContentKind, json.RawMessage) ([]content.ContentID, error)
 
 // Store provides transaction-scoped access to content and immutable context chains.
@@ -29,7 +28,7 @@ type Store struct {
 	pending    map[content.ContentID]content.StoredContent
 }
 
-var _ providerrequest.Content = (*Store)(nil)
+var _ content.ReadWriter = (*Store)(nil)
 
 func New(ctx context.Context, tx *sql.Tx, references ContentReferences) *Store {
 	return &Store{

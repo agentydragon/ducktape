@@ -16,7 +16,6 @@ from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecUpgradeCrds,
 )
 
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.seaweedfs import namespace
@@ -36,7 +35,7 @@ def chart(app: App) -> Chart:
             chart, NAME, _REPOSITORY_NAMESPACE, url="https://seaweedfs.github.io/seaweedfs-operator/"
         ),
         chart=NAME,
-        version="0.1.42",  # operator v1.0.39 (latest stable as of 2026-09-14)
+        version="0.1.49",  # operator v1.0.46
         interval="30m",
         chart_interval="12h",
         install=HelmReleaseSpecInstall(
@@ -57,7 +56,3 @@ def chart(app: App) -> Chart:
         },
     )
     return chart
-
-
-def seaweedfs_operator(chart: Chart, directory: RenderedDirectory) -> Kustomization:
-    return flux_kustomization(chart, "seaweedfs-operator", directory, suspend=False, timeout="5m")

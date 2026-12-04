@@ -1,4 +1,4 @@
-//! `debundle run --emit-on-rejection`: a spec the realizability gate rejects
+//! `debundle-run --emit-on-rejection`: a spec the realizability gate rejects
 //! still writes its logical-module tree for reading, marked unrunnable
 //! (SPEC.md § Accepted output). Without the flag the same rejection writes
 //! diagnostics only.

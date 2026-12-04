@@ -1,6 +1,8 @@
+import { appActionRendering } from "../actions/rendering/index";
+import { ActionRenderingContext } from "../actions/rendering/dispatch";
 import type * as ThreadClientModule from "../sessions/client";
 // @vitest-environment happy-dom
-import { toJson } from "@bufbuild/protobuf";
+import { create, toJson } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   SandboxPhase,
@@ -158,8 +160,8 @@ async function render(
       {
         queued?: number;
         unacknowledged?: number;
-        notice?: string;
-        noticeWaitReason?: string;
+        /** The delivery state of the latest notice, as the Dispatcher names it. */
+        noticeState?: string;
         eligibleAt?: string;
         error?: string;
       }
@@ -178,30 +180,24 @@ async function render(
   const served = serveEventStreams(
     (stream) => {
       const { pathname } = stream.url;
-      const match = pathname.match(/^\/upstream\/notifications\/v1\/sessions\/([^/]+)\/inbox:watch$/);
+      const match = pathname.match(/^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/mailbox\/status:watch$/);
       if (match) {
         noticeUrls.push(stream.url.href);
         const session = decodeURIComponent(match[1]);
         const notice = options.notices?.[session];
-        stream.send(
-          notice
+        stream.send({
+          status: notice
             ? {
-                inbox: {
-                  id: session,
-                  sessionId: session,
-                  delivery: {
-                    unannouncedCount: notice.queued ?? 0,
-                    pendingAcknowledgementCount: (notice.queued ?? 0) + (notice.unacknowledged ?? 0),
-                    noticeDueAt: notice.eligibleAt,
-                  },
-                  latestNotice: notice.notice
-                    ? { confirmed: notice.notice === "NOTICE_PROGRESS_CONFIRMED", attempted: true }
-                    : undefined,
-                  deliveryError: notice.error,
-                },
+                mailbox: { sessionId: session, mailboxId: session },
+                unannouncedCount: String(notice.queued ?? 0),
+                unacknowledgedCount: String((notice.queued ?? 0) + (notice.unacknowledged ?? 0)),
+                noticeDueAt: notice.eligibleAt,
+                latestNotice: notice.noticeState
+                  ? { throughCursor: "1", state: notice.noticeState, reason: notice.error }
+                  : undefined,
               }
-            : { noInbox: {} }
-        );
+            : {},
+        });
         return;
       }
       if (reconnected(served, stream)) return;
@@ -218,7 +214,7 @@ async function render(
     },
     undefined,
     (path) =>
-      /^\/upstream\/notifications\/v1\/sessions\/[^/]+\/inbox:watch$/.test(path) ||
+      /^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(path) ||
       path === "/upstream/environments/v1/environments:watch"
   );
   listedThreads = threads;
@@ -248,7 +244,7 @@ async function render(
               snapshot: {
                 summaries: listedThreads
                   .filter((row) => ids.includes(row.metadata.threadId))
-                  .map((row) => toJson(SessionSummarySchema, row.summary)),
+                  .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
               },
             });
           }
@@ -286,24 +282,26 @@ async function render(
   const onClose = vi.fn();
   await act(async () =>
     root.render(
-      <MantineProvider env="test">
-        <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
-          <RoutedThreadsLiveProvider>
-            <SandboxesLiveProvider>
-              <ConnectionIndicator />
-              <Sidebar
-                settingsOpen={options.settingsOpen ?? false}
-                onOpenSettings={onOpenSettings}
-                open={options.open ?? false}
-                onClose={onClose}
-              />
-              <Routes>
-                <Route path="*" element={<LocationProbe />} />
-              </Routes>
-            </SandboxesLiveProvider>
-          </RoutedThreadsLiveProvider>
-        </MemoryRouter>
-      </MantineProvider>
+      <ActionRenderingContext.Provider value={appActionRendering}>
+        <MantineProvider env="test">
+          <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
+            <RoutedThreadsLiveProvider>
+              <SandboxesLiveProvider>
+                <ConnectionIndicator />
+                <Sidebar
+                  settingsOpen={options.settingsOpen ?? false}
+                  onOpenSettings={onOpenSettings}
+                  open={options.open ?? false}
+                  onClose={onClose}
+                />
+                <Routes>
+                  <Route path="*" element={<LocationProbe />} />
+                </Routes>
+              </SandboxesLiveProvider>
+            </RoutedThreadsLiveProvider>
+          </MemoryRouter>
+        </MantineProvider>
+      </ActionRenderingContext.Provider>
     )
   );
   return {
@@ -364,7 +362,6 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
   expect(container.querySelector(".agentplane-thread-list-state-icon[data-status='suspended']")).not.toBeNull();
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='idle']")).toHaveLength(0);
   expect(container.textContent).toContain("test-threadless");
-  expect(container.textContent).toContain("0 threads");
   expect(fetchMock).not.toHaveBeenCalled();
 
   await pushSandboxChanges(sandboxStream, [], [sandbox("test-sandbox"), sandbox("test-threadless")]);
@@ -426,7 +423,7 @@ it("keeps Dispatcher activity live while retained History rows reconnect", async
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='idle']")).toHaveLength(1);
   await act(async () => vi.advanceTimersByTime(DEGRADED_AFTER_MS));
   expect(container.querySelector('[data-connection="degraded"]')?.getAttribute("aria-label")).toMatch(
-    /^Threads: reconnecting since 5 seconds ago \(.+\) · attempt 1 · test stream dropped$/
+    /^Threads: reconnecting since 5 s ago \(.+\) · attempt 1 · test stream dropped$/
   );
   expect(container.textContent).toContain("Retained thread");
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='idle']")).toHaveLength(1);
@@ -444,7 +441,7 @@ it("keeps Dispatcher activity live while retained History rows reconnect", async
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='idle']")).toHaveLength(1);
 });
 
-it("groups threads by sandbox, showing each group's state, name and visible thread count", async () => {
+it("groups threads by sandbox, showing each group's state and name", async () => {
   await render(
     [
       sandboxThread("t-1", "List the repository files", "demo-a1b2"),
@@ -472,9 +469,7 @@ it("groups threads by sandbox, showing each group's state, name and visible thre
   );
 
   expect(container.textContent).toContain("demo-a1b2");
-  expect(container.textContent).toContain("2 threads");
   expect(container.textContent).toContain("prod-x7f2");
-  expect(container.textContent).toContain("1 thread");
   expect(container.textContent).toContain("List the repository files");
   expect(container.textContent).toContain("Investigate flaky CI");
   expect(
@@ -572,7 +567,6 @@ it("dims only the rows of threads whose harness is stopped", async () => {
 it("opens the details of a provisioning Sandbox with no Threads", async () => {
   const pending = sandbox("test-provisioning", { kubernetesDiagnostics: { pod: undefined } });
   await render([], { [pending.target!.name]: pending });
-  expect(container.textContent).toContain("0 threads");
   expect(container.querySelector(".agentplane-thread-list-state-icon[data-status='pending']")).not.toBeNull();
   const link = container.querySelector('a[href="/sandboxes/test-provisioning"]');
   if (!(link instanceof HTMLAnchorElement)) throw new Error("missing provisioning Sandbox link");
@@ -1009,21 +1003,20 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
       "00000000-0000-4000-8000-000000000001": {
         queued: 2,
         unacknowledged: 1,
-        noticeWaitReason: "NOTICE_WAIT_REASON_DEBOUNCING",
         eligibleAt: "2026-01-01T00:05:00Z",
       },
-      "00000000-0000-4000-8000-000000000002": { unacknowledged: 1, notice: "NOTICE_PROGRESS_CONFIRMED" },
+      "00000000-0000-4000-8000-000000000002": { unacknowledged: 1, noticeState: "DELIVERY_STATE_RUNNER_ADMITTED" },
       "00000000-0000-4000-8000-000000000003": {
         queued: 1,
-        notice: "NOTICE_PROGRESS_ATTEMPTED",
+        noticeState: "DELIVERY_STATE_FAILED",
         error: "runner unreachable",
       },
-      "00000000-0000-4000-8000-000000000004": { notice: "NOTICE_PROGRESS_CONFIRMED" },
+      "00000000-0000-4000-8000-000000000004": { noticeState: "DELIVERY_STATE_RUNNER_ADMITTED" },
     },
   });
   await act(async () => {});
   expect(
-    noticeUrls.map((url) => decodeURIComponent(new URL(url, "http://test").pathname.split("/").at(-2)!)).sort()
+    noticeUrls.map((url) => decodeURIComponent(new URL(url, "http://test").pathname.split("/").at(-3)!)).sort()
   ).toEqual(threads.map(({ metadata }) => metadata.threadId).sort());
   const badge = (name: string): [string | null, string | null] | undefined => {
     const element = row(name).querySelector(".agentplane-thread-list-row-notices");

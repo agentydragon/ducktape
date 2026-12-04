@@ -43,7 +43,8 @@ from props.db.config import DatabaseConfig
 from props.db.database import Database
 from props.db.sync.model_metadata import sync_model_metadata_with_session
 from props.llm_proxy.app import create_app as create_llm_proxy_app  # alias: backend.app also defines create_app
-from props.orchestration.agent_registry import AgentRegistry, ResolvedImage
+from props.orchestration.agent_registry import AgentRegistry
+from props.orchestration.agent_run import ResolvedImage
 from props.orchestration.docker_env import PROPS_NETWORK_NAME
 from props.orchestration.docker_executor import DockerExecutor
 from props.registry_proxy.app import create_app as create_registry_proxy_app
@@ -103,11 +104,6 @@ class E2EStack:
     registry: AgentRegistry
     model: str
     resolved_images: dict[str, ResolvedImage]  # repo_name → ResolvedImage
-
-    @property
-    def image_digests(self) -> dict[str, str]:
-        """repo_name → digest (sha256:...)."""
-        return {name: img.digest for name, img in self.resolved_images.items()}
 
 
 def _build_agent_base_env(db_config: DatabaseConfig) -> dict[str, str]:

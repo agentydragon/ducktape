@@ -13,10 +13,11 @@ import (
 	"testing"
 	"time"
 
+	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providerfixture"
-	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wirefixture"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providertest"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 )
 
 func testToolSurface(encoding protocol.ExecEncoding) protocol.ToolSurface {
@@ -67,16 +68,16 @@ func TestProviderKeepsOpaqueLargeJSONNumbersExact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(wirefixture.MustMarshalJSON(t, response.Output)); !strings.Contains(got, `"opaque_sequence":9007199254740993`) {
+	if got := string(wiretest.MustMarshalJSON(t, response.Output)); !strings.Contains(got, `"opaque_sequence":9007199254740993`) {
 		t.Fatalf("opaque provider number changed during decoding: %s", got)
 	}
-	if got := string(wirefixture.MustMarshalJSON(t, response.Audit())); strings.Contains(got, `"events"`) {
+	if got := string(wiretest.MustMarshalJSON(t, response.Audit())); strings.Contains(got, `"events"`) {
 		t.Fatalf("successful audit retained transient events: %s", got)
 	} else if !strings.Contains(got, `"opaque_sequence":9007199254740993`) ||
 		!strings.Contains(got, `"total_tokens":17`) || !strings.Contains(got, `"provider_usage":{"cache":3}`) {
 		t.Fatalf("terminal response metadata changed or was omitted from audit evidence: %s", got)
 	}
-	if got := string(wirefixture.MustMarshalJSON(t, response.Events)); !strings.Contains(got, `"opaque_sequence":9007199254740993`) {
+	if got := string(wiretest.MustMarshalJSON(t, response.Events)); !strings.Contains(got, `"opaque_sequence":9007199254740993`) {
 		t.Fatalf("transient per-event evidence was lost: %s", got)
 	}
 }
@@ -92,8 +93,67 @@ func TestProviderFailureDiagnosticsKeepEvents(t *testing.T) {
 	if response != nil || !errors.As(err, &known) {
 		t.Fatalf("failed provider response=%+v err=%v; want a known failure", response, err)
 	}
-	if got := string(wirefixture.MustMarshalJSON(t, known.Evidence)); !strings.Contains(got, `"events"`) || !strings.Contains(got, `"provider_error":{"code":"fixture"}`) {
+	if got := string(wiretest.MustMarshalJSON(t, known.Evidence)); !strings.Contains(got, `"events"`) || !strings.Contains(got, `"provider_error":{"code":"fixture"}`) {
 		t.Fatalf("provider failure diagnostics lost streamed events: %s", got)
+	}
+	if got := err.Error(); got != "The Responses API reported an error (fixture)." {
+		t.Fatalf("error = %q", got)
+	}
+}
+
+func TestResponsesStreamFailureMessages(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		terminal string
+		want     string
+	}{
+		{
+			name:     "context window",
+			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"code":"context_too_large","message":"Your input exceeds the context window of this model. Please adjust your input and try again."}}}`,
+			want:     "Your input exceeds the context window of this model. Please adjust your input and try again. (context_too_large)",
+		},
+		{
+			name:     "top-level error",
+			terminal: `{"type":"error","code":"invalid_request","message":"Invalid input."}`,
+			want:     "Invalid input. (invalid_request)",
+		},
+		{
+			name:     "incomplete",
+			terminal: `{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}`,
+			want:     "The Responses API returned an incomplete response (max_output_tokens).",
+		},
+		{
+			name:     "missing diagnostic",
+			terminal: `{"type":"response.failed","response":{"status":"failed"}}`,
+			want:     "The Responses API reported a failed response.",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			stream := "data: " + `{"type":"response.created","response":{"instructions":"fixture prompt"}}` + "\n\ndata: " + test.terminal + "\n\n"
+			_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
+			var known *protocol.KnownFailureError
+			if !errors.As(err, &known) || err.Error() != test.want {
+				t.Fatalf("error = %v, want known failure %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestResponsesServerAndCapacityErrorsUseExtendedRetry(t *testing.T) {
+	for _, terminal := range []string{
+		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","message":"An error occurred while processing your request. Please include the request ID req-fixture in your message."}}}`,
+		`{"type":"error","code":"server_error","message":"Internal error."}`,
+		`{"type":"error","code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}`,
+		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}}`,
+		`{"type":"error","code":"model_at_capacity","message":"Selected model is at capacity. Please try a different model."}`,
+		`{"type":"error","message":"Selected model is at capacity. Please try a different model."}`,
+	} {
+		stream := "data: " + terminal + "\n\n"
+		_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
+		var transient *protocol.ProviderTransientError
+		if !errors.As(err, &transient) || !transient.ExtendedRetry {
+			t.Fatalf("terminal %s: error = %v, want extended retry", terminal, err)
+		}
 	}
 }
 
@@ -160,7 +220,7 @@ func TestProviderAcceptsAntigravityLiteLLMTerminalOutputDifferences(t *testing.T
 		t.Fatal(err)
 	}
 	if len(response.Output) != 2 {
-		t.Fatalf("expected only streamed completed items, got %s", string(wirefixture.MustMarshalJSON(t, response.Output)))
+		t.Fatalf("expected only streamed completed items, got %s", string(wiretest.MustMarshalJSON(t, response.Output)))
 	}
 	reasoning, call := response.Output[0], response.Output[1]
 	text, err := Text(reasoning)
@@ -168,26 +228,26 @@ func TestProviderAcceptsAntigravityLiteLLMTerminalOutputDifferences(t *testing.T
 		t.Fatal(err)
 	}
 	if reasoning.Type != ItemReasoning || text != "Inspect the workspace." || reasoning.EncryptedContent != "" || len(reasoning.Content) != 0 {
-		t.Fatalf("streamed reasoning was replaced: %s", string(wirefixture.MustMarshalJSON(t, reasoning)))
+		t.Fatalf("streamed reasoning was replaced: %s", string(wiretest.MustMarshalJSON(t, reasoning)))
 	}
 	if call.Type != ItemFunctionCall || call.CallID != "call_fixture" || call.Name != "exec" || call.Arguments != `{"code":"text(1)"}` {
-		t.Fatalf("streamed tool call changed: %s", string(wirefixture.MustMarshalJSON(t, call)))
+		t.Fatalf("streamed tool call changed: %s", string(wiretest.MustMarshalJSON(t, call)))
 	}
 	var terminal struct {
 		Output []Item `json:"output"`
 	}
-	if err := json.Unmarshal([]byte(string(wirefixture.MustMarshalJSON(t, response.Terminal))), &terminal); err != nil {
+	if err := json.Unmarshal([]byte(string(wiretest.MustMarshalJSON(t, response.Terminal))), &terminal); err != nil {
 		t.Fatal(err)
 	}
 	if len(terminal.Output) != 3 || terminal.Output[0].EncryptedContent != "fixture-opaque-reasoning" {
-		t.Fatalf("terminal evidence was not retained: %s", string(wirefixture.MustMarshalJSON(t, response.Terminal)))
+		t.Fatalf("terminal evidence was not retained: %s", string(wiretest.MustMarshalJSON(t, response.Terminal)))
 	}
 }
 
 func TestProviderSemanticProgressResetsIdleBudgetForSamplingAndCompaction(t *testing.T) {
 	for _, compaction := range []bool{false, true} {
 		t.Run(map[bool]string{false: "sampling", true: "compaction"}[compaction], func(t *testing.T) {
-			server := providerfixture.SSEServer(t, func(stream providerfixture.SSEStream, r *http.Request) {
+			server := providertest.SSEServer(t, func(stream providertest.SSEStream, r *http.Request) {
 				if got := r.Header.Get("x-codex-beta-features"); (got == "remote_compaction_v2") != compaction {
 					t.Errorf("compaction header=%q, compaction=%t", got, compaction)
 				}
@@ -205,15 +265,15 @@ func TestProviderSemanticProgressResetsIdleBudgetForSamplingAndCompaction(t *tes
 				stream.Data(`{"type":"response.completed","response":{"status":"completed","output":[]}}`)
 			})
 
-			ctx, hooks, progress := providerfixture.IdleBudget(t, 70*time.Millisecond)
+			ctx, hooks, progress := providertest.IdleBudget(t, 70*time.Millisecond)
 			client := providerio.WithProviderResponseHeaderTimeout(server.Client(), 250*time.Millisecond)
-			recorder := &providerfixture.EvidenceRecorder{}
+			recorder := &providertest.EvidenceRecorder{}
 			response, err := Sample(ctx, client, server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, compaction, hooks)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if response == nil || progress.Load() < 7 {
-				t.Fatalf("response=%v, durable semantic progress=%d", response, progress.Load())
+			if response == nil || recorder.SemanticProgress != 8 || progress.Load() != 8 {
+				t.Fatalf("response=%v, semantic progress writes=%d, idle callbacks=%d", response, recorder.SemanticProgress, progress.Load())
 			}
 			if !recorder.HeadRecorded {
 				t.Fatal("response head was not persisted before streaming")
@@ -223,7 +283,7 @@ func TestProviderSemanticProgressResetsIdleBudgetForSamplingAndCompaction(t *tes
 }
 
 func TestRepeatedOutputItemTransitionsAndMissingIdentityDoNotRenewIdleBudget(t *testing.T) {
-	server := providerfixture.SSEServer(t, func(stream providerfixture.SSEStream, r *http.Request) {
+	server := providertest.SSEServer(t, func(stream providertest.SSEStream, r *http.Request) {
 		stream.Data(`{"type":"response.output_item.added","item":{"type":"message","role":"assistant","content":[]}}`)
 		const duplicate = `{"type":"response.output_item.added","item":{"id":"item_fixture","type":"message","role":"assistant","content":[]}}`
 		stream.Data(duplicate)
@@ -237,15 +297,15 @@ func TestRepeatedOutputItemTransitionsAndMissingIdentityDoNotRenewIdleBudget(t *
 		}
 	})
 
-	ctx, hooks, progress := providerfixture.IdleBudget(t, 55*time.Millisecond)
-	recorder := &providerfixture.EvidenceRecorder{}
+	ctx, hooks, progress := providertest.IdleBudget(t, 55*time.Millisecond)
+	recorder := &providertest.EvidenceRecorder{}
 	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false, hooks)
 	var timeout *protocol.ProviderPhaseTimeoutError
 	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
 		t.Fatalf("duplicate item transitions error=%v, want semantic-idle timeout", err)
 	}
-	if progress.Load() != 1 {
-		t.Fatalf("missing or duplicate item identity renewed progress %d times, want one valid transition", progress.Load())
+	if recorder.SemanticProgress != 1 || progress.Load() != 1 {
+		t.Fatalf("item transitions reported %d progress writes and %d idle callbacks, want one valid transition", recorder.SemanticProgress, progress.Load())
 	}
 	if !strings.Contains(string(recorder.Wire), `"id":"item_fixture"`) {
 		t.Fatalf("timeout lost retained item evidence: %q", recorder.Wire)
@@ -253,7 +313,7 @@ func TestRepeatedOutputItemTransitionsAndMissingIdentityDoNotRenewIdleBudget(t *
 }
 
 func TestKeepalivesAndEmptyProviderDeltasDoNotResetIdleBudget(t *testing.T) {
-	server := providerfixture.SSEServer(t, func(stream providerfixture.SSEStream, r *http.Request) {
+	server := providertest.SSEServer(t, func(stream providertest.SSEStream, r *http.Request) {
 		for index := 0; ; index++ {
 			select {
 			case <-r.Context().Done():
@@ -271,15 +331,15 @@ func TestKeepalivesAndEmptyProviderDeltasDoNotResetIdleBudget(t *testing.T) {
 		}
 	})
 
-	ctx, hooks, progress := providerfixture.IdleBudget(t, 45*time.Millisecond)
-	recorder := &providerfixture.EvidenceRecorder{}
+	ctx, hooks, progress := providertest.IdleBudget(t, 45*time.Millisecond)
+	recorder := &providertest.EvidenceRecorder{}
 	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false, hooks)
 	var timeout *protocol.ProviderPhaseTimeoutError
 	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
 		t.Fatalf("keepalive-only stream error=%v, want semantic-idle timeout", err)
 	}
-	if progress.Load() != 0 {
-		t.Fatalf("keepalive-only stream reported %d semantic progress events", progress.Load())
+	if recorder.SemanticProgress != 0 || progress.Load() != 0 {
+		t.Fatalf("keepalive-only stream reported %d progress writes and %d idle callbacks", recorder.SemanticProgress, progress.Load())
 	}
 	if !recorder.HeadRecorded || !strings.Contains(string(recorder.Wire), "keepalive") {
 		t.Fatalf("timeout lost raw response evidence: head=%t bytes=%q", recorder.HeadRecorded, recorder.Wire)
@@ -288,12 +348,12 @@ func TestKeepalivesAndEmptyProviderDeltasDoNotResetIdleBudget(t *testing.T) {
 
 func TestEvidenceFailureStopsStreamWithoutReportingProgress(t *testing.T) {
 	want := errors.New("fixture evidence write failure")
-	server := providerfixture.SSEServer(t, func(stream providerfixture.SSEStream, _ *http.Request) {
+	server := providertest.SSEServer(t, func(stream providertest.SSEStream, _ *http.Request) {
 		stream.Data(`{"type":"response.output_text.delta","item_id":"item_fixture","delta":"piece"}`)
 	})
 
-	ctx, hooks, progress := providerfixture.IdleBudget(t, 250*time.Millisecond)
-	recorder := &providerfixture.EvidenceRecorder{Fail: func(evidence protocol.ProviderEvidence) error {
+	ctx, hooks, progress := providertest.IdleBudget(t, 250*time.Millisecond)
+	recorder := &providertest.EvidenceRecorder{Fail: func(evidence protocol.ProviderEvidence) error {
 		if _, ok := evidence.(streamEvent); ok {
 			return want
 		}
@@ -301,8 +361,8 @@ func TestEvidenceFailureStopsStreamWithoutReportingProgress(t *testing.T) {
 	}}
 	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false, hooks)
 	var persistenceErr *protocol.ProviderEvidencePersistenceError
-	if !errors.As(err, &persistenceErr) || !errors.Is(err, want) || progress.Load() != 0 {
-		t.Fatalf("evidence failure=%v, progress callbacks=%d", err, progress.Load())
+	if !errors.As(err, &persistenceErr) || !errors.Is(err, want) || recorder.SemanticProgress != 0 || progress.Load() != 0 {
+		t.Fatalf("evidence failure=%v, semantic progress writes=%d, idle callbacks=%d", err, recorder.SemanticProgress, progress.Load())
 	}
 }
 
@@ -410,7 +470,7 @@ func TestResponsesRequestBuildsReasoningAndAttribution(t *testing.T) {
 	}
 }
 
-func TestValidateCompactionPrependsCurrentEnvironment(t *testing.T) {
+func TestValidateCompactionPreservesOpaqueProviderRecord(t *testing.T) {
 	original := &Context{}
 	if err := original.AppendRecords([]json.RawMessage{
 		[]byte(`{"type":"message","role":"user","content":"a sufficiently long original context"}`),
@@ -419,14 +479,14 @@ func TestValidateCompactionPrependsCurrentEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	records := []json.RawMessage{[]byte(`{"type":"compaction","encrypted_content":"opaque","provider_number":9007199254740993}`)}
-	replacement, err := ValidateCompaction(original, records, &Audit{}, nil, "Current environment")
+	replacement, err := ValidateCompaction(original, records, &Audit{}, nil, "fixture-compaction")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(replacement.items) != 2 || replacement.items[0].Type != ItemMessage || replacement.items[0].Role != "user" || replacement.items[1].Type != ItemCompaction {
+	if len(replacement.items) != 1 || replacement.items[0].Type != ItemCompaction {
 		t.Fatalf("compacted context has unexpected boundary items: %+v", replacement.items)
 	}
-	if got := string(replacement.items[1].Raw); got != string(records[0]) {
+	if got := string(replacement.items[0].Raw); got != string(records[0]) {
 		t.Fatalf("opaque compaction record changed: %s", got)
 	}
 }
@@ -438,7 +498,7 @@ func TestValidateCompactionRejectsUnusableSummary(t *testing.T) {
 		{[]byte(`{"type":"message","role":"assistant","content":"not a compaction"}`)},
 		{[]byte(`{"type":"compaction"}`)},
 	} {
-		if _, err := ValidateCompaction(original, records, nil, nil, "environment"); err == nil {
+		if _, err := ValidateCompaction(original, records, nil, nil, "fixture-compaction"); err == nil {
 			t.Fatalf("accepted unusable summary %s", records)
 		}
 	}
@@ -451,12 +511,12 @@ func TestValidateCompactionFailureKeepsTransientEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	audit := &Audit{Response: &Terminal{Raw: json.RawMessage(`{"status":"completed","provider_terminal_marker":"fixture"}`)}}
-	_, err := ValidateCompaction(original, nil, audit, []Event{event}, "environment")
+	_, err := ValidateCompaction(original, nil, audit, []Event{event}, "fixture-compaction")
 	var known *protocol.KnownFailureError
 	if !errors.As(err, &known) {
 		t.Fatalf("invalid compaction error=%v; want a known rejection", err)
 	}
-	got := string(wirefixture.MustMarshalJSON(t, known.Evidence["response"]))
+	got := string(wiretest.MustMarshalJSON(t, known.Evidence["response"]))
 	if !strings.Contains(got, `"events":[{"type":"response.output_item.done"`) ||
 		!strings.Contains(got, `"provider_event_marker":"fixture"`) || !strings.Contains(got, `"provider_terminal_marker":"fixture"`) {
 		t.Fatalf("compaction failure diagnostics lost transient events or terminal response: %s", got)
@@ -558,10 +618,10 @@ func TestStandardResponsesSerializesTextAndAsyncNotifications(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "result"}}); err != nil {
+	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "result"}}, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "later"}}); err != nil {
+	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "later"}}, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
 	items := state.items
@@ -703,10 +763,10 @@ func TestContextTracksPendingCallsAndRepeatedOutputs(t *testing.T) {
 		t.Fatalf("unknown call error=%v, want protocol.ErrMissing", err)
 	}
 	parts := []protocol.ContentPart{{Type: "input_text", Text: "first"}}
-	if err := state.AppendToolResult(call, parts); err != nil {
+	if err := state.AppendToolResult(call, parts, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "async"}}); err != nil {
+	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "async"}}, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
 	if state.items[2].Type != ItemFunctionOutput || state.items[3].Type != ItemFunctionOutput {
@@ -728,7 +788,7 @@ func TestContextUsesCustomOutputForFreeformCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "1"}}); err != nil {
+	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "1"}}, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := state.items[1].Type; got != ItemCustomToolOutput {
@@ -772,13 +832,13 @@ func TestContextRejectsDuplicateOrOrphanToolRecords(t *testing.T) {
 
 func TestContextTerminalAndAdapterOnlyState(t *testing.T) {
 	state := &Context{}
-	if err := state.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "question"}}); err != nil {
+	if err := state.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "question"}}, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
 	if state.TurnComplete() {
 		t.Fatal("user message completed a turn")
 	}
-	if err := state.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: "recovery notice"}}); err != nil {
+	if err := state.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: "recovery notice"}}, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
 	if state.items[1].Type != ItemMessage || state.items[1].Role != "developer" || state.TurnComplete() {
@@ -820,5 +880,69 @@ func TestItemRetainsImageAndAudioContent(t *testing.T) {
 		if !strings.Contains(string(encoded), expected) {
 			t.Fatalf("Responses item lost %s: %s", expected, encoded)
 		}
+	}
+}
+
+func TestToolInputStreamingUsesCallIdentity(t *testing.T) {
+	for _, kind := range []ItemType{ItemCustomToolCall, ItemFunctionCall} {
+		t.Run(string(kind), func(t *testing.T) {
+			var projector observationProjector
+			added, err := projector.observations(Event{Type: EventOutputItemAdded, Item: &Item{Type: kind, ID: "provider-item", CallID: "call-id", Name: "exec"}})
+			if err != nil || len(added) != 1 || added[0].GetItemStarted().GetItemId() != "call-id" {
+				t.Fatalf("start: %v %v", added, err)
+			}
+			deltaType := EventCustomToolCallInputDelta
+			if kind == ItemFunctionCall {
+				deltaType = EventFunctionCallArgumentsDelta
+			}
+			text := "hello\nworld"
+			delta, err := projector.observations(Event{Type: deltaType, ItemID: "provider-item", Delta: &text})
+			if err != nil || len(delta) != 1 || delta[0].GetToolArgumentsDelta().GetItemId() != "call-id" || delta[0].GetToolArgumentsDelta().GetPartialJson() != text {
+				t.Fatalf("delta: %v %v", delta, err)
+			}
+			item := &Item{Type: kind, ID: "provider-item", CallID: "call-id", Name: "exec", Input: text, Arguments: `{"x":1}`}
+			done, err := projector.observations(Event{Type: EventOutputItemDone, Item: item})
+			if err != nil || len(done) != 1 || done[0].GetToolArguments().GetItemId() != "call-id" {
+				t.Fatalf("done: %v %v", done, err)
+			}
+		})
+	}
+}
+
+type streamObservations struct{ events []*eventpb.Event }
+
+func (s *streamObservations) Record(_ context.Context, _ protocol.ProviderEvidence, _ bool, events ...*eventpb.Event) error {
+	s.events = append(s.events, events...)
+	return nil
+}
+
+func TestReadStreamPublishesToolInputBeforeCompletion(t *testing.T) {
+	stream := `data: {"type":"response.output_item.added","item":{"type":"custom_tool_call","id":"item-1","call_id":"call-1","name":"exec","input":""}}
+
+data: {"type":"response.custom_tool_call_input.delta","item_id":"item-1","delta":"first "}
+
+data: {"type":"response.custom_tool_call_input.delta","item_id":"item-1","delta":"second"}
+
+data: {"type":"response.output_item.done","item":{"type":"custom_tool_call","id":"item-1","call_id":"call-1","name":"exec","input":"first second"}}
+
+data: {"type":"response.completed","response":{"status":"completed","output":[]}}
+
+`
+	recorder := &streamObservations{}
+	_, err := readStream(context.Background(), strings.NewReader(stream), recorder, protocol.ProviderHooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recorder.events) != 4 {
+		t.Fatalf("events: %v", recorder.events)
+	}
+	for i, want := range []string{"first ", "second"} {
+		delta := recorder.events[i+1].GetToolArgumentsDelta()
+		if delta.GetItemId() != "call-1" || delta.GetPartialJson() != want {
+			t.Fatalf("delta: %v", delta)
+		}
+	}
+	if got := recorder.events[3].GetToolArguments().GetArgumentsJson(); got != `{"source":"first second"}` {
+		t.Fatalf("final arguments: %s", got)
 	}
 }

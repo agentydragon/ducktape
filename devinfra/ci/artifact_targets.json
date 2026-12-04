@@ -95,6 +95,11 @@
       "filename": "debundle",
       "release": "debundle"
     },
+    "debundle-run": {
+      "target": "//devinfra/js/debundle:debundle-run",
+      "filename": "debundle-run",
+      "release": "debundle"
+    },
     "aw-importer": {
       "target": "@@ducktape_activitywatch+//importer:aw_importer_bin",
       "filename": "aw_importer_bin",
@@ -193,7 +198,7 @@
       "nixPackage": false
     },
     "aw-importer": {
-      "tests": "@ducktape_activitywatch//importer:aw_importer_test",
+      "tests": "@ducktape_activitywatch//importer/...",
       "nixPackage": false
     },
     "gazelle": {

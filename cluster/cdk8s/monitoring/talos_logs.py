@@ -14,7 +14,7 @@ from cluster.cdk8s import namespaces, pod_policy
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
-from cluster.cdk8s.monitoring import loki
+from cluster.cdk8s.monitoring import loki_endpoints
 from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
 
 NAME = "vector-talos-logs"
@@ -28,7 +28,7 @@ _LISTEN_HOST = "127.0.0.1"
 _LISTEN_PORT = 13333
 _CONFIG_DIR = "/etc/alloy"
 _CONFIG_FILE = "talos.alloy"
-IMAGE = "docker.io/grafana/alloy:v1.21.1@sha256:4039c971193053a84e53dd9ed3e7d4561c069256b024631cd3498a353ed7ece8"
+IMAGE = "docker.io/grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189"
 CONFIG_MAP = ConfigMapArgs(
     name="vector-talos-config",
     namespace=NAMESPACE,
@@ -89,7 +89,7 @@ def chart(app: App) -> Chart:
                                     ),
                                 ),
                                 k8s.EnvVar(name="TALOS_LISTEN_ADDRESS", value=f"{_LISTEN_HOST}:{_LISTEN_PORT}"),
-                                k8s.EnvVar(name="LOKI_PUSH_URL", value=loki.PUSH_URL),
+                                k8s.EnvVar(name="LOKI_PUSH_URL", value=loki_endpoints.PUSH_URL),
                             ],
                             security_context=k8s.SecurityContext(run_as_non_root=True, run_as_user=473),
                             readiness_probe=k8s.Probe(

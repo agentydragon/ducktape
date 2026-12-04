@@ -12,6 +12,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"go.opentelemetry.io/otel/baggage"
 )
 
@@ -72,17 +74,18 @@ type config struct {
 	// CentralSamplerIdentityCallers enables the exact service actors to call for a live Identity.
 	CentralSamplerIdentityCallers   bool     `mapstructure:"central_sampler_identity_callers"`
 	AllowedServiceAccountNamespaces []string `mapstructure:"allowed_service_account_namespaces"`
-	// PolicyNamespace holds the Identities a Sandbox SVID may name.
-	PolicyNamespace       string            `mapstructure:"policy_namespace"`
-	LogLLMRequests        bool              `mapstructure:"log_llm_requests"`
-	Models                []modelConfig     `mapstructure:"models"`
-	Attribution           attributionConfig `mapstructure:"attribution"`
-	CodexModelCatalogFile string            `mapstructure:"codex_model_catalog_file"`
-	LiteLLMURL            string            `mapstructure:"litellm_url"`
-	LiteLLMKey            string            `mapstructure:"-"`
-	LogLevels             map[string]string `mapstructure:"log_levels"`
-	RPC                   listener.Config   `mapstructure:"rpc"`
-	Kubeconfig            string            `mapstructure:"kubeconfig"`
+	// PolicyService supplies Identities through PolicyService.WatchIdentities.
+	PolicyService                    identitycache.Peer `mapstructure:"policy_service"`
+	ResolveWorkloadsViaPolicyService bool               `mapstructure:"resolve_workloads_via_policy_service"`
+	LogLLMRequests                   bool               `mapstructure:"log_llm_requests"`
+	Models                           []modelConfig      `mapstructure:"models"`
+	Attribution                      attributionConfig  `mapstructure:"attribution"`
+	CodexModelCatalogFile            string             `mapstructure:"codex_model_catalog_file"`
+	LiteLLMURL                       string             `mapstructure:"litellm_url"`
+	LiteLLMKey                       string             `mapstructure:"-"`
+	LogLevels                        map[string]string  `mapstructure:"log_levels"`
+	RPC                              listener.Config    `mapstructure:"rpc"`
+	Kubeconfig                       string             `mapstructure:"kubeconfig"`
 }
 
 func defaultConfig() config {
@@ -98,7 +101,6 @@ func loadConfig() (config, error) {
 	}
 	c := defaultConfig()
 	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{
-		DecodeHook:      listener.AuthenticationDecodeHook,
 		ExactFieldNames: true,
 	}); err != nil {
 		return config{}, fmt.Errorf("decode LLM ingress settings file: %w", err)
@@ -122,8 +124,8 @@ func validateConfig(c *config) error {
 	if len(c.AllowedServiceAccountNamespaces) == 0 {
 		return errors.New("allowed_service_account_namespaces must be non-empty")
 	}
-	if c.PolicyNamespace == "" {
-		return errors.New("policy_namespace is required")
+	if err := c.PolicyService.Validate(peertls.LLMIngressURI); err != nil {
+		return err
 	}
 	for _, namespace := range c.AllowedServiceAccountNamespaces {
 		if namespace == "" {
@@ -142,7 +144,7 @@ func validateConfig(c *config) error {
 		return err
 	}
 	if !attributesIdentity(c.Attribution) {
-		return errors.New("policy_namespace requires every attribution output to carry the identity claim")
+		return errors.New("every attribution output to carry the identity claim")
 	}
 	if c.CentralSamplerIdentityCallers && len(c.CentralSamplerServices) == 0 {
 		return errors.New("central_sampler_identity_callers requires central_sampler_services")

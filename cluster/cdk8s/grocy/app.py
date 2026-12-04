@@ -34,11 +34,11 @@ from volsync_replicationsource_crds.backube.volsync import (
     ReplicationSourceSpecTrigger,
 )
 
-from cluster.cdk8s import cilium, namespaces, node_scheduling
+from cluster.cdk8s import cilium, namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.authentik import app as authentik  # `app` is the cdk8s App parameter here
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.flux import kustomize_kustomization
-from cluster.cdk8s.generation import write_charts, write_yaml
+from cluster.cdk8s.flux import write_kustomization
+from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.volsync.replication_source import ReplicationSource
@@ -241,7 +241,12 @@ def household_chart(app: App, *, household: str) -> Chart:
     namespaces.namespace(chart, "namespace", name=namespace, vpa=Vpa.AUTO)
     _server(chart, namespace)
     volume_claim(
-        chart, "config-claim", name=_CONFIG_CLAIM, namespace=namespace, storage_class="piraeus-hdd-local", size="1Gi"
+        chart,
+        "config-claim",
+        name=_CONFIG_CLAIM,
+        namespace=namespace,
+        storage_class=piraeus_storage.HDD_LOCAL,
+        size="1Gi",
     )
     k8s.KubeJob(
         chart,
@@ -292,7 +297,7 @@ def _backup(chart: Chart, namespace: str) -> None:
     name = _BACKUP
     # A direct copy of a live SQLite database can capture inconsistent writes.
     volume_claim(
-        chart, f"{name}-claim", name=name, namespace=namespace, storage_class="piraeus-ssd-2-autodiskful", size="2Gi"
+        chart, f"{name}-claim", name=name, namespace=namespace, storage_class=piraeus_storage.SSD_REPLICATED, size="2Gi"
     )
     ReplicationDestination(
         chart,
@@ -327,12 +332,10 @@ def _backup(chart: Chart, namespace: str) -> None:
 def write_manifests(root: Path, household: str, *, mcp_dir: str) -> None:
     """The household's chart, and a `kustomization.yaml` that also includes its MCP server's `mcp_dir`."""
     directory = output_dir(household)
-    write_yaml(
-        root / directory / "kustomization.yaml",
-        kustomize_kustomization(
-            resources=[
-                posixpath.relpath(mcp_dir, directory),
-                write_charts(root, directory, partial(household_chart, household=household)),
-            ]
-        ),
+    write_kustomization(
+        root / directory,
+        resources=[
+            posixpath.relpath(mcp_dir, directory),
+            write_charts(root, directory, partial(household_chart, household=household)),
+        ],
     )

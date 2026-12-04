@@ -508,7 +508,7 @@ spec:
         kind: HelmRepository
         name: authentik
         namespace: authentik
-      version: 2026.8.2
+      version: 2026.8.7
   install:
     strategy:
       name: RetryOnFailure
@@ -535,10 +535,6 @@ spec:
     blueprints:
       configMaps:
         - sso-blueprints
-    global:
-      deploymentAnnotations:
-        configmap.reloader.stakater.com/reload: sso-blueprints
-        secret.reloader.stakater.com/reload: authentik-db-app,authentik-user-password
     postgresql:
       enabled: false
     server:
@@ -597,6 +593,10 @@ spec:
       startupProbe:
         failureThreshold: 120
         periodSeconds: 10
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
     serviceAccount:
       create: true
     worker:
@@ -642,6 +642,10 @@ spec:
         requests:
           cpu: 300m
           memory: 512Mi
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
 ---
 apiVersion: v1
 kind: ConfigMap

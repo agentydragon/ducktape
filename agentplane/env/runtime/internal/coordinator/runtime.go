@@ -17,7 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/control"
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/codexexecserver"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/bootstrap"
@@ -54,13 +54,14 @@ type Config struct {
 	Launch                      configuration.SandboxLaunch
 	Supervision                 string
 	SystemdLauncher             *supervision.SystemdLauncher
-	CodexExecServer             *codexexecserver.Config
+	ExecutionBackend            *backend.Config
 	HarnessEnvironment          map[string]string
 	InitializationCwd           string
 	SessionReconcileConcurrency int
 	Claude, Codex               *harness.LaunchConfig
 	CodexAppServerReadiness     codexappserver.Readiness
 	CodexTurnDiffNotifications  bool
+	CodexConfig                 map[string]any
 	WorkspaceRoot               string
 	DebugCheckpoint             *session.DebugCheckpointConfig
 	ModelConfigTarget           *string
@@ -131,14 +132,10 @@ type Runtime struct {
 	executorProxy          executorpb.ExecutorServer
 	executionOwner         *executionLifetime
 	activeAdmissions       uint64
-	activeExecutionCalls   uint64
-	execStreamID           uint64
-	execStreams            map[uint64]context.CancelFunc
 	execCalls              map[uint64]context.CancelFunc
 	execCallID             uint64
 	executionFence         *executionFence
 	closing                bool
-	failed                 bool
 	changes                chan struct{}
 	fatal                  chan error
 	failureErr             error
@@ -194,7 +191,7 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 	if config.Supervision == "pid1" && os.Getpid() != 1 && deps.prepareSupervisor == nil {
 		return nil, errors.New("PID 1 supervision requires Environment Runtime to be PID 1")
 	}
-	if config.CodexExecServer != nil && (config.HarnessEnvironment == nil) {
+	if config.ExecutionBackend != nil && (config.HarnessEnvironment == nil) {
 		return nil, errors.New("execution service requires a resolved harness environment")
 	}
 	if err := retained.EnsureDirectory(config.StateDir); err != nil {
@@ -260,7 +257,7 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 		lifecycleState: lifecycleState, lifecycleStore: lifecycleStore, lifecycleCancel: cancelRuntime, lifecycleDone: make(chan struct{}), lifecycleContext: runtimeCtx,
 		bootID: uuid.NewString(), changes: make(chan struct{}), fatal: make(chan error, 1), bootstrapWait: deps.waitBootstrap,
 		desired: lifecycle.EnvironmentDesired{Mode: lifecycle.Inactive, Generation: 1}, closeDone: make(chan struct{}),
-		execStreams: make(map[uint64]context.CancelFunc), execCalls: make(map[uint64]context.CancelFunc),
+		execCalls: make(map[uint64]context.CancelFunc),
 	}
 	if r.deps.startExecution == nil {
 		r.deps.startExecution = r.startExecutionService
@@ -303,13 +300,13 @@ func (r *Runtime) initializeLifecycle(ctx context.Context) error {
 	} else {
 		r.harnessSupervisor = r.supervisor
 	}
-	if r.config.CodexExecServer != nil && r.config.CodexExecServer.Owner == codexexecserver.OwnerSystemd {
-		r.executionSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.CodexExecServer.Launcher, filepath.Join(r.config.StateDir, "execution"), r.config.Launch.Sandbox.UID, supervision.RuntimeOwner("execution-service"))
+	if r.config.ExecutionBackend != nil && r.config.ExecutionBackend.Owner == backend.OwnerSystemd {
+		r.executionSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.ExecutionBackend.Launcher, filepath.Join(r.config.StateDir, "execution"), r.config.Launch.Sandbox.UID, supervision.RuntimeOwner("execution-service"))
 		if err != nil {
 			return err
 		}
-		if r.config.CodexExecServer.Placement == codexexecserver.PlacementSystemd {
-			r.commandSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.CodexExecServer.WorkloadLauncher, filepath.Join(r.config.StateDir, "commands"), r.config.Launch.Sandbox.UID, supervision.RuntimeOwner("execution-commands"))
+		if r.config.ExecutionBackend.Placement == backend.PlacementSystemd {
+			r.commandSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.ExecutionBackend.WorkloadLauncher, filepath.Join(r.config.StateDir, "commands"), r.config.Launch.Sandbox.UID, supervision.RuntimeOwner("execution-commands"))
 			if err != nil {
 				return err
 			}
@@ -344,7 +341,7 @@ func (r *Runtime) initializeLifecycle(ctx context.Context) error {
 	if err := r.bootstrapHost.Initialize(ctx); err != nil {
 		return err
 	}
-	if r.config.CodexExecServer != nil {
+	if r.config.ExecutionBackend != nil {
 		r.executionLifecycle = &executionLifecycle{parent: r, ctx: ctx, state: r.lifecycleState}
 		if err := r.executionLifecycle.initialize(ctx); err != nil {
 			return err
@@ -407,141 +404,6 @@ func (r *Runtime) startLifecycleEngineLocked() {
 	})
 }
 
-// Close stops Runtime-owned work, proves its fences, and releases the state store.
-// Canceling ctx only stops this caller's wait; shutdown and worker joining continue.
-func (r *Runtime) Close(ctx context.Context) error {
-	r.mu.Lock()
-	r.closing = true
-	r.admissionOpen = false
-	if r.activeTransitionCancel != nil {
-		r.activeTransitionCancel()
-	}
-	r.changedLocked()
-	r.mu.Unlock()
-	if r.executionLifecycle != nil {
-		r.executionLifecycle.cancelStart()
-	}
-	r.closeOnce.Do(func() {
-		go func() {
-			r.lifecycleStartMu.Lock()
-			if r.lifecycleInitErr != nil {
-				r.closeErr = fmt.Errorf("Session construction left lifecycle engine unsafe to run: %w", r.lifecycleInitErr)
-				r.lifecycleStartMu.Unlock()
-			} else {
-				r.startLifecycleEngineLocked()
-				r.lifecycleStartMu.Unlock()
-				r.closeErr = r.finishClose()
-			}
-			close(r.closeDone)
-		}()
-	})
-	select {
-	case <-r.closeDone:
-		return r.closeErr
-	default:
-	}
-	select {
-	case <-r.closeDone:
-		return r.closeErr
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (r *Runtime) finishClose() error {
-	// Settle the accepted transition and any quiescence fence before publishing a
-	// successor shutdown generation. A late old fence must never fail or overwrite
-	// the generation that Close is about to own.
-	r.transitionMu.Lock()
-	r.mu.Lock()
-	priorFence := r.executionFence
-	r.mu.Unlock()
-	if priorFence != nil {
-		select {
-		case <-priorFence.done:
-		case <-r.lifecycleContext.Done():
-			r.transitionMu.Unlock()
-			return r.coordinatorFailure("Close transition settlement")
-		}
-	}
-	if r.lifecycleContext.Err() != nil {
-		r.transitionMu.Unlock()
-		return r.coordinatorFailure("Close transition settlement")
-	}
-
-	r.mu.Lock()
-	desired := r.desired
-	desired.Mode, desired.Generation = lifecycle.Closing, desired.Generation+1
-	if sealedUID, sealed, err := r.state.SealedUID(); err != nil {
-		r.mu.Unlock()
-		r.transitionMu.Unlock()
-		return err
-	} else if sealed {
-		desired.SealUID = sealedUID
-		desired.IncarnationUID = sealedUID
-	}
-	r.admissionOpen = false
-	if err := lifecycle.PublishEnvironmentDesired(context.Background(), r.lifecycleState, desired); err != nil {
-		r.mu.Unlock()
-		r.transitionMu.Unlock()
-		return fmt.Errorf("publish Runtime closing state: %w", err)
-	}
-	r.desired = desired
-	r.changedLocked()
-	r.mu.Unlock()
-	r.transitionMu.Unlock()
-
-	sessionLossErr, err := r.closeComponents(desired)
-	if r.lifecycleContext.Err() != nil {
-		return r.coordinatorFailure("Close completion")
-	}
-	if err != nil {
-		return err
-	}
-	return r.joinClose(sessionLossErr)
-}
-
-func (r *Runtime) joinClose(sessionLossErr error) error {
-	// The aggregate has stopped every component that can need the engine. Its
-	// completion means only that it is now safe to join that engine.
-	r.lifecycleCancel()
-	<-r.lifecycleDone
-	r.mu.Lock()
-	lifecycleRunErr := r.lifecycleRunErr
-	lifecycleControllerErr := r.lifecycleControllerErr
-	r.mu.Unlock()
-	if lifecycleRunErr != nil || lifecycleControllerErr != nil {
-		return errors.Join(lifecycleRunErr, lifecycleControllerErr)
-	}
-	if sessionLossErr != nil {
-		r.mu.Lock()
-		sessionLossErr = errors.Join(sessionLossErr, r.failureLocked())
-		r.mu.Unlock()
-	}
-	if r.sessions != nil {
-		<-r.sessionWorkerDone
-		// Recovery completion does not prove native cleanup. Retain Runtime's
-		// owner if the Session component cannot finish its joined work.
-		if cleanupErr := r.closeSessions(context.Background()); cleanupErr != nil {
-			return errors.Join(sessionLossErr, r.sessionWorkerErr, fmt.Errorf("Session cleanup unproved: %w", cleanupErr))
-		}
-		sessionLossErr = errors.Join(sessionLossErr, r.sessionWorkerErr)
-	}
-	r.lifecycleWorkers.Wait()
-	if r.config.Supervision == "pid1" {
-		if err := r.supervisor.FenceNamespace(context.Background()); err != nil {
-			return fmt.Errorf("fence Pod PID namespace: %w", err)
-		}
-	}
-	if r.security != nil {
-		sessionLossErr = errors.Join(sessionLossErr, r.security.Close())
-	}
-	if r.lifecycleStore != nil {
-		sessionLossErr = errors.Join(sessionLossErr, r.lifecycleStore.Close())
-	}
-	return sessionLossErr
-}
-
 func (r *Runtime) changed() {
 	r.mu.Lock()
 	r.changedLocked()
@@ -549,7 +411,7 @@ func (r *Runtime) changed() {
 }
 
 func (r *Runtime) startExecutionForUID(ctx context.Context, uid string) error {
-	if r.config.CodexExecServer == nil {
+	if r.config.ExecutionBackend == nil {
 		return nil
 	}
 	demand, err := r.executionLifecycle.request(ctx, uid)
@@ -572,7 +434,7 @@ func (r *Runtime) requestBootstrap(ctx context.Context) error {
 func (r *Runtime) stopExecution(ctx context.Context) error {
 	if r.executionLifecycle == nil {
 		r.mu.Lock()
-		unmanaged := r.executionOwner != nil || r.config.CodexExecServer != nil
+		unmanaged := r.executionOwner != nil || r.config.ExecutionBackend != nil
 		r.mu.Unlock()
 		if unmanaged {
 			return errors.New("embedded Execution owner has no lifecycle controller or fence proof")
@@ -594,9 +456,9 @@ func (r *Runtime) facts() (*environmentruntimestatepb.EnvironmentRuntimeFacts, e
 	r.mu.Lock()
 	desired, closing := r.desired, r.closing
 	activeAdmissions := r.activeAdmissions
-	activeExecution := r.activeExecutionCalls
+	activeExecution := len(r.execCalls)
 	executionRecovering := r.executionOwner.recovering()
-	ready := r.startupComplete && !r.failed
+	ready := r.startupComplete && r.failureErr == nil
 	r.mu.Unlock()
 	if facts == nil {
 		facts = &environmentruntimestatepb.EnvironmentRuntimeFacts{}
@@ -700,23 +562,12 @@ func (r *Runtime) failLocked(err error) {
 	if r.failureErr == nil {
 		r.failureErr = err
 	}
-	r.failed = true
 	r.admissionOpen = false
 	r.changedLocked()
 	select {
 	case r.fatal <- err:
 	default:
 	}
-}
-
-func (r *Runtime) failureLocked() error {
-	if r.failureErr != nil {
-		return r.failureErr
-	}
-	if r.failed {
-		return errors.New("environment Runtime failed")
-	}
-	return nil
 }
 
 var _ environmentruntimepb.EnvironmentRuntimeServer = (*Runtime)(nil)

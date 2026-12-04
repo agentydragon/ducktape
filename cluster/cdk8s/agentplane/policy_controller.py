@@ -1,23 +1,34 @@
-"""The Policy Controller workload: it deletes expired PolicyBindings and keeps the native
-RoleBindings and ClusterRoleBindings their Kubernetes rules expand to. Its RBAC is rendered by
-policy_controller_rbac.py and binding_delegation.py.
-"""
+"""The Policy Controller workload and its PolicyService endpoint."""
 
 from __future__ import annotations
 
-from collections.abc import Set
+from collections.abc import Mapping, Set
 from pathlib import Path
 
-from cdk8s import ApiObjectMetadata, Duration, Size
-from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, MemoryResources
+from cdk8s import ApiObjectMetadata, Size
+from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources
 from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
-from agentplane.net.peertls.config import APP_URI, POLICY_CONTROLLER_URI, ServerTLSListener
-from agentplane.policy_controller.settings import Settings
+from agentplane.net.peertls.config import (
+    ACTIONS_URI,
+    APP_URI,
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    EGRESS_PROXY_URI,
+    GATEWAY_SESSIONS_URI,
+    HISTORY_SERVICE_URI,
+    LLM_INGRESS_URI,
+    MCP_EDGE_URI,
+    NOTIFICATIONS_URI,
+    POLICY_CONTROLLER_URI,
+    SANDBOX_CONTROLLER_URI,
+    ServerTLSListener,
+    ServiceSPIFFEID,
+)
+from agentplane.policy_controller.settings import ClaimOwnerKind, Settings, WorkloadWriterNamespaces
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import workload_tls
+from cluster.cdk8s.agentplane import database, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.cert_manager.cluster_ca import WORKLOAD_ISSUER
@@ -33,9 +44,14 @@ _LABELS = {"app.kubernetes.io/name": NAME}
 _IMAGE = "git.allegedly.works/ducktape-ci/agentplane-policy-controller"
 _HEALTH_PORT = 8081
 _TLS_PORT = 8083
-# How long a PolicyBinding may outlive its expiresAt before it alerts: the controller deletes it
-# within seconds, so this is the controller being down or its deletes failing.
+# Per replica, and the service holds no other database connections.
+_DATABASE_CONNECTIONS = 8
+_BINDING_SWEEP_INTERVAL_SECONDS = 60
+_BINDING_EXPIRY_METRIC = "agentplane_policy_binding_expiry_overdue_seconds"
 _OVERDUE_SECONDS = 300
+_STARTUP_PERIOD_SECONDS = 5
+# migrate.Run allows two minutes to connect and two to migrate; /healthz answers only after both.
+_STARTUP_FAILURE_THRESHOLD = 60
 
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(64)
@@ -56,11 +72,6 @@ def tls_service(namespace: str) -> ServiceRef:
     )
 
 
-def tls_target(namespace: str) -> str:
-    endpoint = tls_service(namespace)
-    return f"{endpoint.fqdn}:{endpoint.port.number}"
-
-
 class PolicyController(Construct):
     """The controller's workload and service; fleet policy and monitoring are added separately."""
 
@@ -72,6 +83,11 @@ class PolicyController(Construct):
         *,
         accounts_namespace: str,
         workload_namespaces: Set[str],
+        database_url: EnvValue,
+        policy_manager_services: Set[ServiceSPIFFEID],
+        crossplane_provider_agentplane: Pods | None,
+        workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]],
+        sandbox_workload_writer: bool = False,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
@@ -82,6 +98,7 @@ class PolicyController(Construct):
         namespace = env.namespace
         endpoint = metrics(namespace)
         grpc_tls_service = tls_service(namespace)
+        provider = () if crossplane_provider_agentplane is None else (CROSSPLANE_PROVIDER_AGENTPLANE_URI,)
         settings = Settings(
             policy_namespace=namespace,
             subject_namespaces=frozenset({namespace}),
@@ -97,9 +114,40 @@ class PolicyController(Construct):
             workload_issuer=WORKLOAD_ISSUER.name,
             # policy_controller_rbac.py grants the issuer the same namespaces.
             workload_namespaces=workload_namespaces,
-            reader_services=frozenset({APP_URI}),
-            writer_services=frozenset({APP_URI}),
+            workload_reader_namespaces=workload_reader_namespaces,
+            workload_writer_namespaces=WorkloadWriterNamespaces(sandbox_controller={namespace})
+            if sandbox_workload_writer
+            else None,
+            # The Session Dispatcher reads as the gateway Sessions SVID, its only client certificate.
+            reader_services=frozenset(
+                {
+                    *provider,
+                    *policy_manager_services,
+                    ACTIONS_URI,
+                    APP_URI,
+                    EGRESS_PROXY_URI,
+                    GATEWAY_SESSIONS_URI,
+                    HISTORY_SERVICE_URI,
+                    LLM_INGRESS_URI,
+                    MCP_EDGE_URI,
+                    NOTIFICATIONS_URI,
+                    SANDBOX_CONTROLLER_URI,
+                }
+            ),
+            # Actions and the app use the ordinary grant and Identity RPCs. PolicyService
+            # authorizes policy declarations separately for the Crossplane provider's SVID.
+            writer_services=frozenset({ACTIONS_URI, APP_URI, *provider}),
+            policy_manager_services=policy_manager_services,
+            # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
+            claim_owners={
+                SANDBOX_CONTROLLER_URI: ClaimOwnerKind.SANDBOX,
+                GATEWAY_SESSIONS_URI: ClaimOwnerKind.SESSION,
+                MCP_EDGE_URI: ClaimOwnerKind.CONNECTION,
+            },
+            database_max_connections=_DATABASE_CONNECTIONS,
+            binding_sweep_interval_seconds=_BINDING_SWEEP_INTERVAL_SECONDS,
         )
+        self.crossplane_provider_agentplane = crossplane_provider_agentplane
         settings_file = SettingsFile(
             self,
             "settings",
@@ -114,13 +162,20 @@ class PolicyController(Construct):
             container="policy-controller",
             image=f"{_IMAGE}:unset",
             extra_ports=[Port(name="health", number=_HEALTH_PORT).container_port()],
+            env_variables={Settings.database_url_env: database_url},
+            startup=http_probe(
+                "/healthz",
+                port=_HEALTH_PORT,
+                initial_delay_seconds=0,
+                period_seconds=_STARTUP_PERIOD_SECONDS,
+                failure_threshold=_STARTUP_FAILURE_THRESHOLD,
+            ),
             readiness=http_probe("/readyz", port=_HEALTH_PORT, initial_delay_seconds=3),
             liveness=http_probe("/healthz", port=_HEALTH_PORT, initial_delay_seconds=10, period_seconds=30),
             resources=ContainerResources(
                 cpu=CpuResources(request=Cpu.millis(10)),
                 memory=MemoryResources(request=memory_request, limit=memory_limit),
             ),
-            termination_grace=Duration.seconds(30),
             placement=placement,
             telemetry_enabled=True,
             registry_secret_name=registry_secret_name,
@@ -130,7 +185,7 @@ class PolicyController(Construct):
         self.account = workload.account
 
     def add_platform_resources(self) -> None:
-        """Add fleet network policy, scraping and expiry alert."""
+        """Add fleet network policy, metrics scraping and expiry alerts."""
         namespace = self.env.namespace
         endpoint = metrics(namespace)
         NetworkPolicy(
@@ -141,8 +196,13 @@ class PolicyController(Construct):
             ingress=[
                 cilium.SCRAPERS.admit(endpoint.pod_port),
                 Pods(namespace=namespace, labels=()).admit(tls_service(namespace).pod_port),
+                *(
+                    []
+                    if self.crossplane_provider_agentplane is None
+                    else [self.crossplane_provider_agentplane.admit(tls_service(namespace).pod_port)]
+                ),
             ],
-            egress=[cilium.dns_egress(), EgressRule.to_entities(Entity.KUBE_APISERVER)],
+            egress=[cilium.dns_egress(), EgressRule.to_entities(Entity.KUBE_APISERVER), database.egress(namespace)],
         )
         ServiceMonitor(
             self,
@@ -150,8 +210,7 @@ class PolicyController(Construct):
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             spec=endpoint.service_monitor_spec(),
         )
-        # kube-state-metrics reports every PolicyBinding's expiresAt (monitoring/stack.py), so this
-        # fires even while the controller is down.
+        expiry = f'{_BINDING_EXPIRY_METRIC}{{namespace="{namespace}"}}'
         PrometheusRule(
             self,
             "prometheus-rule",
@@ -163,16 +222,24 @@ class PolicyController(Construct):
                         [
                             Rule.alert(
                                 "AgentplanePolicyBindingExpiryOverdue",
-                                f'time() - kube_customresource_agentplane_policybinding_expires_at{{namespace="{namespace}"}}'
-                                f" > {_OVERDUE_SECONDS}",
-                                labels={"severity": "warning"},
-                                summary="PolicyBinding {{ $labels.name }} still grants after its expiresAt",
+                                f"max({expiry}) > {_OVERDUE_SECONDS}",
+                                labels={"severity": "warning", "namespace": namespace},
+                                summary="An Agentplane PolicyBinding is overdue for deletion",
                                 description=(
-                                    "The Policy Controller deletes a PolicyBinding at its expiresAt; this one has "
-                                    "outlived it, so its grants are still live. Check the agentplane-policy-controller "
-                                    "Deployment and its logs."
+                                    "A binding remains in PostgreSQL more than five minutes after its deadline. "
+                                    "Check Policy Controller reconciliation and any derived Kubernetes grants."
                                 ),
-                            )
+                            ),
+                            Rule.alert(
+                                "AgentplanePolicyBindingExpiryUnobserved",
+                                f"absent_over_time({expiry}[5m])",
+                                labels={"severity": "warning", "namespace": namespace},
+                                summary="Agentplane PolicyBinding expiry is unobserved",
+                                description=(
+                                    "No Policy Controller replica reported binding expiry from PostgreSQL "
+                                    "in five minutes. Check the deployment, scrapes and database connectivity."
+                                ),
+                            ),
                         ],
                     )
                 ]

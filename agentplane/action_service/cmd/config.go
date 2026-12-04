@@ -1,23 +1,23 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
+	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/go-viper/mapstructure/v2"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"gopkg.in/yaml.v3"
 )
 
@@ -30,19 +30,24 @@ const (
 // config holds the required YAML settings plus the explicitly named runtime Secret inputs.
 // DatabaseURL and the Web Push private key are never read from the settings file.
 type config struct {
+	PolicyServiceWorkloadWriter bool            `mapstructure:"policy_service_workload_writer"`
 	ServiceReaders              []string        `mapstructure:"service_readers"`
 	OperatorServices            []string        `mapstructure:"operator_services"`
 	ConnectionDelegationService string          `mapstructure:"connection_delegation_service"`
 	SessionDelegationService    string          `mapstructure:"session_delegation_service"`
 	DatabaseURL                 string          `mapstructure:"-"`
 	RPC                         listener.Config `mapstructure:"rpc"`
-	// CallerServiceAccountNamespaces scopes live WorkloadCredential reads.
+	// CallerServiceAccountNamespaces scopes workload SVIDs resolved through PolicyService.
 	CallerServiceAccountNamespaces []string `mapstructure:"caller_service_account_namespaces"`
 	// OperatorOIDC is on when any of its settings differs from its default; off, no operator is admitted.
 	OperatorOIDC operator.Settings `mapstructure:"operator_oidc"`
-	// PolicyNamespace holds the PolicySets and PolicyBindings the service watches; it writes ActionsReady only on
-	// those bindings.
+	// PolicyNamespace holds the PolicySets and PolicyBindings the service watches for Action admission.
 	PolicyNamespace string `mapstructure:"policy_namespace"`
+	// PolicyService is the one source of every Identity this service reads, and orchestration_v1 writes.
+	PolicyService identitycache.Peer `mapstructure:"policy_service"`
+	// ResolveWorkloadsViaPolicyService remains decoded while deployed settings contain the legacy selector.
+	// Actions always resolves workload SVIDs through PolicyService.
+	ResolveWorkloadsViaPolicyService bool `mapstructure:"resolve_workloads_via_policy_service"`
 	// WebPush is on when any of its settings is set; off, no push is sent and no subscription is accepted.
 	WebPush push.Settings `mapstructure:"web_push"`
 	// ActionGroups is read from the file alone; see settingsFile.
@@ -53,6 +58,8 @@ type config struct {
 	MCPClientMetadata linkage.ClientMetadata `mapstructure:"mcp_client_metadata"`
 	// DirectWaitSeconds bounds orchestration_v1 Session operations.
 	DirectWaitSeconds float64 `mapstructure:"direct_wait_seconds"`
+	// ArgumentPatternBudgetSeconds bounds the regex matches of one Action argument-schema validation.
+	ArgumentPatternBudgetSeconds float64 `mapstructure:"argument_pattern_budget_seconds"`
 	// SessionDispatcher is where the orchestration_v1 groups send Session commands, and HistoryService where they read
 	// Sessions; both are set exactly when one is configured.
 	SessionDispatcher *peer `mapstructure:"session_dispatcher"`
@@ -77,6 +84,7 @@ type peer struct {
 func defaultConfig() config {
 	return config{
 		OperatorOIDC: operator.DefaultSettings(), ActionGroups: &catalog.Catalog{}, DirectWaitSeconds: 30,
+		ArgumentPatternBudgetSeconds: 1,
 	}
 }
 
@@ -90,23 +98,19 @@ func loadConfig() (config, error) {
 	if err != nil {
 		return config{}, err
 	}
-	if c.ActionGroups, err = catalog.New(file.ActionGroups); err != nil {
-		return config{}, fmt.Errorf("action_groups: %w", err)
-	}
 	// The errors name no value: a setting can be a Secret.
-	decodeHook := mapstructure.ComposeDecodeHookFunc(
-		mapstructure.TextUnmarshallerHookFunc(),
-		mapstructure.DecodeHookFuncType(listener.AuthenticationDecodeHook),
-	)
 	// Keep Viper's weak scalar conversions for compatibility with existing settings files.
-	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
-		Result: &c, TagName: "mapstructure", ErrorUnused: true, WeaklyTypedInput: true, DecodeHook: decodeHook,
-	})
-	if err != nil {
-		return config{}, fmt.Errorf("invalid Action Service settings: %w", err)
-	}
-	if err := decoder.Decode(file.Others); err != nil {
+	if err := configfile.DecodeMapstructure(file.Others, &c, configfile.MapstructureOptions{
+		WeaklyTypedInput: true,
+	}); err != nil {
 		return config{}, errors.New("invalid Action Service settings")
+	}
+	if !(c.ArgumentPatternBudgetSeconds > 0) || math.IsInf(c.ArgumentPatternBudgetSeconds, 0) {
+		return config{}, errors.New("argument_pattern_budget_seconds must be finite and positive")
+	}
+	// The catalog compiles its Action input schemas within the pattern budget the settings give.
+	if c.ActionGroups, err = catalog.New(file.ActionGroups, c.argumentPatternBudget()); err != nil {
+		return config{}, fmt.Errorf("action_groups: %w", err)
 	}
 	c.DatabaseURL = os.Getenv(databaseURLSecretEnv)
 	c.WebPush.PrivateKeyPEM = os.Getenv(webPushPrivateKeyEnv)
@@ -131,15 +135,17 @@ func loadConfig() (config, error) {
 	return c, nil
 }
 
+// argumentPatternBudget is ArgumentPatternBudgetSeconds as a duration.
+func (c *config) argumentPatternBudget() time.Duration {
+	return time.Duration(c.ArgumentPatternBudgetSeconds * float64(time.Second))
+}
+
 // operatorsEnabled is whether any operator OIDC setting differs from its default.
 func (c *config) operatorsEnabled() bool { return c.OperatorOIDC != operator.DefaultSettings() }
 
 func (c *config) validate() error {
 	if err := c.RPC.Validate(); err != nil {
 		return fmt.Errorf("rpc: %w", err)
-	}
-	if !c.RPC.Has(listener.SPIFFE) {
-		return errors.New("rpc must configure TLS and spiffe client trust")
 	}
 	for _, required := range []struct{ name, value string }{
 		{"database_url", c.DatabaseURL},
@@ -168,10 +174,9 @@ func (c *config) validate() error {
 			return err
 		}
 	}
-	if len(c.CallerServiceAccountNamespaces) == 0 {
-		return errors.New("caller_service_account_namespaces must list at least one namespace")
+	if err := c.PolicyService.Validate(peertls.ActionsURI); err != nil {
+		return err
 	}
-
 	if c.WebPush.Configured() {
 		if err := c.WebPush.Validate(); err != nil {
 			return err
@@ -291,18 +296,16 @@ type settingsFile struct {
 
 func readSettingsFile(path string) (settingsFile, error) {
 	var file settingsFile
-	document, err := os.ReadFile(path)
-	if err != nil {
-		return file, errors.New("could not read Action Service settings file")
-	}
-	decoder := yaml.NewDecoder(bytes.NewReader(document))
-	decoder.KnownFields(true)
-	if err := decoder.Decode(&file); err != nil {
-		return file, fmt.Errorf("settings file: %w", withoutValues(err))
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return file, errors.New("Action Service settings file must contain exactly one YAML document")
+	if err := configfile.DecodeKnownFieldsFile(path, &file); err != nil {
+		var readError *os.PathError
+		switch {
+		case errors.As(err, &readError):
+			return file, errors.New("could not read Action Service settings file")
+		case errors.Is(err, configfile.ErrMultipleDocuments), errors.Is(err, configfile.ErrTrailingYAML):
+			return file, errors.New("Action Service settings file must contain exactly one YAML document")
+		default:
+			return file, fmt.Errorf("settings file: %w", withoutValues(err))
+		}
 	}
 	return file, nil
 }

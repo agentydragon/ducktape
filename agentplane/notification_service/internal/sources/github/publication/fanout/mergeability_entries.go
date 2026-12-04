@@ -5,10 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	githubstoragecodec "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/storagecodec"
 
@@ -17,19 +15,20 @@ import (
 	"github.com/google/uuid"
 )
 
-// recordMergeability runs under the claimed inbox lock and current access and subject fences.
+// readMergeability runs under current access and subject fences.
 // Each subscription has its own boundary, so a new subscriber can receive an already-observed conflict
-// without replaying historical transitions or changing what existing subscribers receive.
-func (c *Coordinator) recordMergeability(ctx context.Context, tx transaction.Tx, inboxID uuid.UUID, subscriptionID uuid.UUID, subject githubstate.SubjectKey, fences []githubstate.AccessFence) (int, bool, error) {
+// without replaying historical transitions or changing what existing subscribers receive. Consuming the page
+// moves that boundary.
+func (c *Coordinator) readMergeability(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, subject githubstate.SubjectKey, fences []githubstate.AccessFence) (page, error) {
 	if subject.Kind != "pull_request" {
-		return 0, false, nil
+		return page{}, nil
 	}
 	var after int64
 	var initialized bool
 	source, err := githubSourceOf(ctx, tx, subscriptionID,
 		"github_mergeability_after_sequence, github_mergeability_initialized", &after, &initialized)
 	if err != nil {
-		return 0, false, err
+		return page{}, err
 	}
 	selected := false
 	for _, filter := range source.Filters() {
@@ -38,11 +37,11 @@ func (c *Coordinator) recordMergeability(ctx context.Context, tx transaction.Tx,
 		}
 	}
 	if !selected {
-		return 0, false, nil
+		return page{}, nil
 	}
 	number, err := strconv.ParseInt(subject.Key, 10, 64)
 	if err != nil {
-		return 0, false, err
+		return page{}, err
 	}
 	var version int64
 	var state githubmodel.PullRequestState
@@ -56,10 +55,10 @@ func (c *Coordinator) recordMergeability(ctx context.Context, tx transaction.Tx,
 		Scan(&version, &state, &snapshot.Mergeability, &snapshot.BaseRef, &snapshot.HeadSHA,
 			&snapshot.BaseSHA, &snapshot.ObservedAt, &snapshot.Repository)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, nil
+		return page{}, nil
 	}
 	if err != nil {
-		return 0, false, err
+		return page{}, err
 	}
 	var access *githubstate.AccessKey
 	for _, fence := range fences {
@@ -70,14 +69,14 @@ func (c *Coordinator) recordMergeability(ctx context.Context, tx transaction.Tx,
 		}
 	}
 	if access == nil {
-		return 0, false, errors.New("mergeability recording needs its repository access")
+		return page{}, errors.New("mergeability recording needs its repository access")
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT sequence, payload FROM github_mergeability_event
 		WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3 AND pull_request_number = $4
 			AND sequence > $5 ORDER BY sequence LIMIT $6`,
 		access.AppID, access.InstallationID, subject.RepositoryID, number, after, githubmodel.DeliveryPageSize)
 	if err != nil {
-		return 0, false, err
+		return page{}, err
 	}
 	type event struct {
 		sequence int64
@@ -88,44 +87,34 @@ func (c *Coordinator) recordMergeability(ctx context.Context, tx transaction.Tx,
 		var e event
 		if err := rows.Scan(&e.sequence, &e.payload); err != nil {
 			rows.Close()
-			return 0, false, err
+			return page{}, err
 		}
 		events = append(events, e)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return 0, false, err
+		return page{}, err
 	}
+	result := page{more: len(events) == githubmodel.DeliveryPageSize}
 	for _, e := range events {
-		identity := sourceadapter.WrapGitHubMergeabilityEvent(githubmodel.MergeabilityEvent{AppID: access.AppID, RepositoryID: access.RepositoryID, PullRequestNumber: number, Sequence: e.sequence})
-		input, err := sourceadapter.AppendInputFor(identity, e.payload)
-		if err != nil {
-			return 0, false, err
-		}
-		if err := c.inboxes.AppendTx(ctx, tx, inboxID, subscriptionID, input); err != nil {
-			return 0, false, fmt.Errorf("append mergeability event: %w", err)
-		}
+		identity := githubmodel.MergeabilityEvent{AppID: access.AppID, RepositoryID: access.RepositoryID, PullRequestNumber: number, Sequence: e.sequence}
+		result.entries = append(result.entries, entry{key: identity.SourceEventKey(), payload: e.payload})
 		after = max(after, e.sequence)
 	}
-	count := len(events)
-	if !initialized && count == 0 && state == githubmodel.PullRequestOpen && snapshot.Mergeability == githubmodel.Conflicting {
+	if !initialized && len(events) == 0 && state == githubmodel.PullRequestOpen && snapshot.Mergeability == githubmodel.Conflicting {
 		payload, err := json.Marshal(snapshot)
 		if err != nil {
-			return 0, false, err
+			return page{}, err
 		}
-		identity := sourceadapter.WrapGitHubMergeabilitySnapshotEvent(githubmodel.MergeabilitySnapshotEvent{
+		identity := githubmodel.MergeabilitySnapshotEvent{
 			AppID: access.AppID, RepositoryID: access.RepositoryID, PullRequestNumber: number, Version: version,
-		})
-		input, err := sourceadapter.AppendInputFor(identity, payload)
-		if err != nil {
-			return 0, false, err
 		}
-		if err := c.inboxes.AppendTx(ctx, tx, inboxID, subscriptionID, input); err != nil {
-			return 0, false, fmt.Errorf("append mergeability snapshot: %w", err)
-		}
-		count++
+		result.entries = append(result.entries, entry{key: identity.SourceEventKey(), payload: payload})
 	}
-	initialized = initialized || count > 0 || state != githubmodel.PullRequestOpen || snapshot.Mergeability != githubmodel.MergeabilityUnknown
-	_, err = tx.ExecContext(ctx, `UPDATE subscription SET github_mergeability_after_sequence = $2,
-		github_mergeability_initialized = $3 WHERE id = $1`, subscriptionID, after, initialized)
-	return count, len(events) == githubmodel.DeliveryPageSize, err
+	initialized = initialized || len(result.entries) > 0 || state != githubmodel.PullRequestOpen || snapshot.Mergeability != githubmodel.MergeabilityUnknown
+	result.commits = append(result.commits, func(ctx context.Context, tx transaction.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE subscription SET github_mergeability_after_sequence = $2,
+			github_mergeability_initialized = $3 WHERE id = $1`, subscriptionID, after, initialized)
+		return err
+	})
+	return result, nil
 }

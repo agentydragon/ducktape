@@ -12,13 +12,15 @@ from prometheus_operator_podmonitor_crds.com.coreos.monitoring import (
 from python.runfiles import Runfiles
 
 from cluster.cdk8s import cilium
+from cluster.cdk8s.container_resources import quantities
+from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.ollama.tabby_endpoint import MODEL_NAME, NAME, NAMESPACE, PORT, SWITCHING_SERVICE
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from model_catalog.catalog import TABBYAPI_QWEN_ABLITERATED
 
 _NODE = "wyrm2"
-_IMAGE = "ghcr.io/theroyallab/tabbyapi@sha256:6daf422856272925b8fa0db0e697b9cc7b68e5c557b2789fcf84d6e54139dfd6"
+_IMAGE = "git.allegedly.works/ducktape-ci/tabbyapi:unset"
 _ABLITERATED_MODEL = TABBYAPI_QWEN_ABLITERATED.upstream_model
 assert _ABLITERATED_MODEL is not None
 _CHECKPOINTS = (
@@ -80,13 +82,7 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
     k8s.KubeDeployment(
         scope,
         "tabbyapi-deployment",
-        metadata=k8s.ObjectMeta(
-            name=NAME,
-            namespace=NAMESPACE,
-            labels=_PODS.selector,
-            # The config and template use subPath mounts and need a pod restart.
-            annotations={"configmap.reloader.stakater.com/reload": config.name},
-        ),
+        metadata=k8s.ObjectMeta(name=NAME, namespace=NAMESPACE, labels=_PODS.selector),
         spec=k8s.DeploymentSpec(
             replicas=1,
             strategy=k8s.DeploymentStrategy(type="Recreate"),
@@ -95,6 +91,7 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
                 metadata=k8s.ObjectMeta(labels={**_PODS.selector, **_SWITCHING_LABEL}),
                 spec=k8s.PodSpec(
                     automount_service_account_token=False,
+                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
                     runtime_class_name="nvidia",
                     node_selector={_HOSTNAME_LABEL: _NODE},
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
@@ -102,20 +99,14 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
                         k8s.Container(
                             name=NAME,
                             image=_IMAGE,
-                            ports=[SERVICE.port.k8s_container_port()],
+                            ports=[SERVICE.k8s_container_port()],
                             security_context=k8s.SecurityContext(
                                 allow_privilege_escalation=False, capabilities=k8s.Capabilities(drop=["ALL"])
                             ),
                             env=[k8s.EnvVar(name="CUDA_DEVICE_ORDER", value="PCI_BUS_ID")],
                             resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("4"),
-                                    "memory": k8s.Quantity.from_string("20Gi"),
-                                },
-                                limits={
-                                    "memory": k8s.Quantity.from_string("48Gi"),
-                                    "nvidia.com/gpu": k8s.Quantity.from_string("2"),
-                                },
+                                requests=quantities({"cpu": "4", "memory": "20Gi"}),
+                                limits=quantities({"memory": "48Gi", "nvidia.com/gpu": "2"}),
                             ),
                             startup_probe=k8s.Probe(
                                 http_get=models, period_seconds=5, timeout_seconds=2, failure_threshold=72
@@ -175,6 +166,7 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
 
 
 def add_tabbyapi(scope: Construct) -> None:
+    forgejo_images_creds_external_secret(scope, "forgejo-images-creds", namespace=NAMESPACE)
     sources = Runfiles.CreateOrRaise().root() / _SOURCE_DIR
     config = ConfigMap(
         scope,

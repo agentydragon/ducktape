@@ -14,7 +14,7 @@ from cluster.cdk8s.namespaces import Vpa, VpaProfile
 NAME = "reflector"
 NAMESPACE = "reflector-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/reflector"
-_VERSION = "10.0.65"
+_VERSION = "10.0.81"
 
 
 def mirror_annotations(namespaces: Sequence[str]) -> dict[str, str]:
@@ -35,7 +35,7 @@ def chart(app: App) -> Chart:
         "namespace",
         name=NAMESPACE,
         # Allow the updater to restart Reflector's single replica when its recommendation changes.
-        vpa=VpaProfile.requests_only(Vpa.AUTO, min_replicas=1),
+        vpa=VpaProfile(Vpa.AUTO, min_replicas=1),
     )
     helm_release(
         chart,

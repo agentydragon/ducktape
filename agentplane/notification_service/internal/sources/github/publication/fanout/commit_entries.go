@@ -10,32 +10,28 @@ import (
 	"github.com/google/uuid"
 )
 
-// recordCommitObservations appends current-state snapshots then transitions after the immutable creation
-// boundary. Inbox copies and generated identities commit together, so replay after restart is durable.
-func (c *Coordinator) recordCommitObservations(ctx context.Context, tx transaction.Tx, inboxID uuid.UUID,
+// readCommitObservations reads current-state snapshots then transitions after the immutable creation boundary.
+func (c *Coordinator) readCommitObservations(ctx context.Context, tx transaction.Tx,
 	subscriptionID uuid.UUID, subject githubstate.SubjectKey, fences []githubstate.AccessFence,
-) (int, bool, error) {
+) (page, error) {
 	if subject.Kind != "pull_request" {
-		return 0, false, nil
+		return page{}, nil
 	}
 	var after int64
 	source, err := githubSourceOf(ctx, tx, subscriptionID, "github_commit_after_sequence", &after)
 	if err != nil {
-		return 0, false, err
+		return page{}, err
 	}
 	selection := source.CommitObservationSelection()
 	if !selection.CheckRuns && !selection.CommitStatuses {
-		return 0, false, nil
+		return page{}, nil
 	}
-	count, more, err := c.recordObservationSnapshots(ctx, tx, inboxID, subscriptionID, fences, "github_commit_subscription_snapshot")
+	result, err := c.readObservationSnapshots(ctx, tx, subscriptionID, fences, "github_commit_subscription_snapshot")
 	if err != nil {
-		return 0, false, err
+		return page{}, err
 	}
-	if more {
-		return count, true, nil
-	}
-	if len(fences) == 0 {
-		return count, false, nil
+	if result.more || len(fences) == 0 {
+		return result, nil
 	}
 	var args argList
 	accessible := observationAccessClause(&args, fences)
@@ -44,7 +40,7 @@ func (c *Coordinator) recordCommitObservations(ctx context.Context, tx transacti
 	kind := args.add(subject.Kind)
 	key := args.add(subject.Key)
 	sequence := args.add(after)
-	limit := args.add(githubmodel.DeliveryPageSize - count + 1)
+	limit := args.add(githubmodel.DeliveryPageSize - len(result.entries) + 1)
 	query := `SELECT e.app_id, e.installation_id, e.repository_id, e.event, e.sequence, e.payload
 		FROM github_commit_event e
 		WHERE (` + accessible + `) AND ` + selected + `
@@ -52,11 +48,16 @@ func (c *Coordinator) recordCommitObservations(ctx context.Context, tx transacti
 				WHERE r.repository_id = ` + repository + ` AND r.kind = ` + kind + ` AND r.subject_key = ` + key + `
 					AND r.head_repository_id = e.repository_id AND r.sha = e.head_sha)
 			AND e.sequence > ` + sequence + `
-			AND ` + notRecorded(&args, inboxID, subscriptionID) + `
+			AND ` + notRecorded(&args, subscriptionID) + `
 		ORDER BY e.sequence LIMIT ` + limit
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
-		return 0, false, err
+		return page{}, err
 	}
-	return c.appendObservationPage(ctx, tx, inboxID, subscriptionID, rows, count, "append GitHub commit observation")
+	events, err := readObservationPage(rows, subscriptionID, len(result.entries))
+	if err != nil {
+		return page{}, err
+	}
+	result.add(events)
+	return result, nil
 }

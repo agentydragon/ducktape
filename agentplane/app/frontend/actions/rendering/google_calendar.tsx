@@ -1,8 +1,9 @@
-import { Anchor, Badge, Code, Group, Paper, Stack, Text } from "@mantine/core";
+import { Anchor, Badge, Code, Group, Paper, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import type { JSX, ReactNode } from "react";
+import { type JSX, type ReactNode, useState } from "react";
 import { z } from "zod";
 
+import { Line } from "../../ui/line";
 import {
   GoogleCalendarEventScope,
   type GoogleCalendarEventTime,
@@ -42,6 +43,20 @@ const createArguments = z.strictObject({
   start: submittedTime,
   end: submittedTime,
 });
+const compactEventTime = z.union([
+  z.strictObject({ date: z.iso.date() }),
+  z.strictObject({
+    date_time: z.iso.datetime({ offset: true, precision: 0 }).regex(/:00(?:Z|[+-]\d\d:\d\d)$/),
+    time_zone: z.string().min(1),
+  }),
+]);
+const compactCreateArguments = z.strictObject({
+  calendar_id: z.literal("primary").optional(),
+  summary: z.string().trim().min(1).max(120),
+  start: compactEventTime,
+  end: compactEventTime,
+});
+const canReviewCreateCompactly = (args: unknown): boolean => compactCreateArguments.safeParse(args).success;
 const updateArguments = eventTarget.extend({
   ...changeFields,
   summary: z.string().nullish(),
@@ -59,6 +74,11 @@ const listArguments = z.strictObject({
   ...pageArguments,
   query: z.string().nullish(),
   expand_recurring: z.boolean().optional(),
+});
+const listDateBound = z.iso.datetime({ offset: true }).nullish();
+const compactListArguments = listArguments.extend({
+  time_min: listDateBound,
+  time_max: listDateBound,
 });
 const instanceArguments = z.strictObject({ ...pageArguments, recurring_event_id: z.string().min(1) });
 
@@ -92,20 +112,54 @@ const eventPage = z.object({
   next_page_token: z.string().nullish(),
 });
 
-function Field({ label, children }: { label?: string; children: ReactNode }): JSX.Element {
+function ExactTime({ display, exact }: { display: string; exact: string }): JSX.Element {
+  const [pinned, setPinned] = useState(false);
   return (
-    <Text component="div" size="sm" style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
-      {label && (
-        <>
-          <Text span fw={600}>
-            {label}
-          </Text>
-          {" · "}
-        </>
-      )}
-      {children}
-    </Text>
+    <Tooltip
+      label={exact}
+      events={{ hover: true, focus: true, touch: true }}
+      opened={pinned || undefined}
+      multiline
+      maw={290}
+      styles={{ tooltip: { whiteSpace: "pre-line", overflowWrap: "anywhere" } }}
+    >
+      <UnstyledButton
+        type="button"
+        data-action-pane-control
+        onClick={() => setPinned((value) => !value)}
+        onBlur={() => setPinned(false)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") setPinned(false);
+        }}
+        style={{
+          display: "inline",
+          color: "inherit",
+          font: "inherit",
+          textAlign: "inherit",
+          textDecoration: "underline dashed",
+          textUnderlineOffset: "0.18em",
+        }}
+      >
+        {display}
+      </UnstyledButton>
+    </Tooltip>
   );
+}
+
+function submittedTimeText(value: EventTime): string {
+  return [value.date ?? value.dateTime, value.timeZone].filter(Boolean).join(" · ");
+}
+
+function Schedule({ start, end }: { start?: EventTime | null; end?: EventTime | null }): JSX.Element | null {
+  const display = formatEventRange(start, end);
+  if (display === undefined) return null;
+  const exact = [
+    start && `Start · ${submittedTimeText(start)}`,
+    end && `End · ${submittedTimeText(end)}${end.date ? " (exclusive)" : ""}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return <ExactTime display={display} exact={exact} />;
 }
 
 function CalendarName({ id, name }: { id?: string; name?: string | null }): JSX.Element {
@@ -137,16 +191,40 @@ function useCalendarPreview(requestId?: string) {
   return data;
 }
 
-function CalendarTarget({ id, requestId }: { id?: string; requestId?: string }): JSX.Element {
+function CalendarTarget({
+  id,
+  requestId,
+  compact,
+  showId,
+}: {
+  id?: string;
+  requestId?: string;
+  compact?: boolean;
+  showId?: boolean;
+}): JSX.Element {
   const calendar = useCalendarPreview(id && id !== "primary" ? requestId : undefined)?.calendar;
-  return <CalendarField id={id} name={calendar?.calendarId === id ? calendar?.summary : undefined} />;
+  const name = calendar?.calendarId === id ? calendar?.summary?.trim() : undefined;
+  if (compact) {
+    return (
+      <Line label="Calendar">
+        {name || (id && id !== "primary" ? id : "Primary calendar")}
+        {showId && name && id !== name && (
+          <>
+            {" · "}
+            <Code>{id}</Code>
+          </>
+        )}
+      </Line>
+    );
+  }
+  return <CalendarField id={id} name={name} />;
 }
 
 function CalendarField({ id, name }: { id?: string; name?: string | null }): JSX.Element {
   return (
-    <Field label="Calendar">
+    <Line label="Calendar">
       <CalendarName id={id} name={name} />
-    </Field>
+    </Line>
   );
 }
 
@@ -170,14 +248,18 @@ function calendarEventUrl(link?: string | null): string | undefined {
 
 function EventName({ id, name, link }: { id: string; name?: string | null; link?: string | null }): JSX.Element {
   const href = calendarEventUrl(link);
-  const title = name?.trim() ? name : <Code>{id}</Code>;
+  const title = (
+    <>
+      <GoogleCalendarIcon />
+      {name?.trim() ? name : <Code>{id}</Code>}
+    </>
+  );
   return href ? (
     <Anchor href={href} target="_blank" rel="noreferrer" inherit>
-      <GoogleCalendarIcon />
       {title}
     </Anchor>
   ) : (
-    <>{title}</>
+    title
   );
 }
 
@@ -212,6 +294,8 @@ function Target({
   requestId,
   kind,
   showEvent = true,
+  compact = false,
+  summaryOnly = false,
 }: {
   id: string;
   calendarId?: string;
@@ -219,11 +303,14 @@ function Target({
   requestId?: string;
   kind: "read" | "change" | "series";
   showEvent?: boolean;
+  compact?: boolean;
+  summaryOnly?: boolean;
 }): JSX.Element {
   const data = useCalendarPreview(requestId);
   const preview = data?.event?.eventId === id ? data.event : undefined;
   const calendar = data?.calendar;
-  const schedule = preview && formatEventRange(previewTime(preview.start), previewTime(preview.end));
+  const start = previewTime(preview?.start);
+  const end = previewTime(preview?.end);
   const original = previewTime(preview?.originalStartTime);
   const scope =
     kind === "change" && requestId
@@ -233,18 +320,29 @@ function Target({
   return (
     <Stack gap={4}>
       {showEvent && (
-        // A linked event name carries the Calendar icon, which already says what it is.
-        <Field label={kind === "series" ? "Series" : calendarEventUrl(preview?.htmlLink) ? undefined : "Event"}>
-          <EventName id={id} name={preview?.summary} link={preview?.htmlLink} />
-        </Field>
+        <Line>
+          <EventName id={id} name={preview?.summary} link={compact ? undefined : preview?.htmlLink} />
+        </Line>
       )}
-      <CalendarField
-        id={calendarId}
-        name={recordedCalendarName ?? (calendar?.calendarId === calendarId ? calendar?.summary : undefined)}
-      />
-      {schedule && <Field label="Current time">{schedule}</Field>}
-      {original && <Field label="Original occurrence">{formatEventTime(original)}</Field>}
-      {scope && <Field label="Scope">{scope}</Field>}
+      {!summaryOnly && (start || end) && (
+        <Line>
+          <Schedule start={start} end={end} />
+        </Line>
+      )}
+      {!summaryOnly && original && (
+        <Line label="Original occurrence">
+          <ExactTime display={formatEventTime(original)} exact={submittedTimeText(original)} />
+        </Line>
+      )}
+      {compact ? (
+        <CalendarTarget id={calendarId} requestId={requestId} compact />
+      ) : (
+        <CalendarField
+          id={calendarId}
+          name={recordedCalendarName ?? (calendar?.calendarId === calendarId ? calendar?.summary : undefined)}
+        />
+      )}
+      {!summaryOnly && scope && <Line>{scope}</Line>}
     </Stack>
   );
 }
@@ -260,18 +358,21 @@ function remindersText(reminders: z.infer<typeof reminder>[]): string {
 }
 
 function Recurrence({ lines, start }: { lines: string[]; start?: EventTime | null }): JSX.Element {
-  return <Field label="Repeats">{lines.map((line) => formatRecurrence(line, start)).join("\n")}</Field>;
+  return <Line label="Repeats">{lines.map((line) => formatRecurrence(line, start)).join("\n")}</Line>;
 }
 
 const createLabel = definePreview(createArguments, ({ args }) =>
   args.recurrence ? "Schedule recurring Calendar event" : "Schedule Calendar event"
 );
-const createSummary = definePreview(createArguments, ({ args }) => (
+const createSummary = definePreview(createArguments, ({ args, requestId }) => (
   <Stack gap={2}>
     <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>
       {args.summary || "Untitled event"}
     </Text>
-    <Text size="xs">{formatEventRange(args.start, args.end)}</Text>
+    <Text size="xs">
+      <Schedule start={args.start} end={args.end} />
+    </Text>
+    <CalendarTarget id={args.calendar_id} requestId={requestId} compact />
   </Stack>
 ));
 const createDetails = definePreview(createArguments, ({ args, requestId }) => (
@@ -279,13 +380,15 @@ const createDetails = definePreview(createArguments, ({ args, requestId }) => (
     <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>
       {args.summary || "Untitled event"}
     </Text>
-    <Field label="When">{formatEventRange(args.start, args.end)}</Field>
+    <Line label="When">
+      <Schedule start={args.start} end={args.end} />
+    </Line>
     <CalendarTarget id={args.calendar_id} requestId={requestId} />
-    {args.location && <Field label="Location">{args.location}</Field>}
-    {args.attendees && args.attendees.length > 0 && <Field label="Attendees">{args.attendees.join(", ")}</Field>}
-    <Field label="Reminders">{remindersText(args.reminders ?? [])}</Field>
+    {args.location && <Line label="Location">{args.location}</Line>}
+    {args.attendees && args.attendees.length > 0 && <Line label="Attendees">{args.attendees.join(", ")}</Line>}
+    <Line label="Reminders">{remindersText(args.reminders ?? [])}</Line>
     {args.recurrence && <Recurrence lines={args.recurrence} start={args.start} />}
-    {args.description && <Field label="Description">{args.description}</Field>}
+    {args.description && <Line label="Description">{args.description}</Line>}
   </Stack>
 ));
 
@@ -296,35 +399,33 @@ function Update({
 }: PreviewProps<z.infer<typeof updateArguments>> & { showEvent?: boolean }): JSX.Element {
   const changes = [
     args.summary != null && (
-      <Field key="title" label="Title">
+      <Line key="title" label="Title">
         {args.summary || "Clear title"}
-      </Field>
+      </Line>
     ),
     (args.start || args.end) && (
-      <Field key="when" label="New time">
-        {formatEventRange(args.start, args.end)}
-      </Field>
+      <Line key="when" label="New time">
+        <Schedule start={args.start} end={args.end} />
+      </Line>
     ),
     args.location != null && (
-      <Field key="location" label="Location">
-        {args.location || "Clear location"}
-      </Field>
+      <Line key="location">{args.location ? `Change location to ${args.location}` : "Clear location"}</Line>
     ),
     args.attendees != null && (
-      <Field key="attendees" label="Attendees">
-        {args.attendees.length > 0 ? `Replace with ${args.attendees.join(", ")}` : "Remove all attendees"}
-      </Field>
+      <Line key="attendees">
+        {args.attendees.length > 0 ? `Replace attendees with ${args.attendees.join(", ")}` : "Remove all attendees"}
+      </Line>
     ),
     args.reminders != null && (
-      <Field key="reminders" label="Reminders">
+      <Line key="reminders" label="Reminders">
         {remindersText(args.reminders)}
-      </Field>
+      </Line>
     ),
     args.recurrence != null && <Recurrence key="recurrence" lines={args.recurrence} start={args.start} />,
     args.description != null && (
-      <Field key="description" label="Description">
+      <Line key="description" label="Description">
         {args.description || "Clear description"}
-      </Field>
+      </Line>
     ),
   ].filter(Boolean);
   return (
@@ -354,12 +455,20 @@ function Delete({ args, requestId }: PreviewProps<z.infer<typeof eventTarget>>):
   return <Target id={args.event_id} calendarId={args.calendar_id} requestId={requestId} kind="change" />;
 }
 
-function dateWindow(args: z.infer<typeof listArguments>): JSX.Element {
+function pageScope(args: z.infer<typeof listArguments>, showDateBounds = true): JSX.Element {
   return (
     <>
-      {args.time_min && <Field label="Ending after">{formatDateBound(args.time_min)}</Field>}
-      {args.time_max && <Field label="Starting before">{formatDateBound(args.time_max)}</Field>}
-      {args.max_results !== undefined && <Field label="Results per page">{args.max_results}</Field>}
+      {showDateBounds && args.time_min && (
+        <Line label="Ending after">
+          <ExactTime display={formatDateBound(args.time_min)} exact={args.time_min} />
+        </Line>
+      )}
+      {showDateBounds && args.time_max && (
+        <Line label="Starting before">
+          <ExactTime display={formatDateBound(args.time_max)} exact={args.time_max} />
+        </Line>
+      )}
+      {args.max_results !== undefined && <Line label="Results per page">{args.max_results}</Line>}
       {args.page_token && (
         <Text size="sm" c="dimmed">
           Continue from an earlier page
@@ -367,6 +476,10 @@ function dateWindow(args: z.infer<typeof listArguments>): JSX.Element {
       )}
     </>
   );
+}
+
+function RecurringEvents({ expand }: { expand?: boolean }): JSX.Element {
+  return <Line>{expand ? "Expand recurring events into occurrences" : "Include recurring series and exceptions"}</Line>;
 }
 
 function ListDetails({
@@ -381,11 +494,9 @@ function ListDetails({
       ) : (
         <CalendarTarget id={args.calendar_id} requestId={requestId} />
       )}
-      {args.query && <Field label="Search">{args.query}</Field>}
-      {dateWindow(args)}
-      <Field label="Recurring events">
-        {args.expand_recurring ? "Expand into occurrences" : "Include series and exceptions"}
-      </Field>
+      {args.query && <Line label="Search">{args.query}</Line>}
+      {pageScope(args)}
+      <RecurringEvents expand={args.expand_recurring} />
     </Stack>
   );
 }
@@ -404,7 +515,7 @@ function InstanceDetails({
         recordedCalendarName={recordedCalendarName}
         kind="series"
       />
-      {dateWindow(args)}
+      {pageScope(args)}
     </Stack>
   );
 }
@@ -449,7 +560,7 @@ function responseLabel(value: string): string {
 function EventCard({ value, agenda = false }: { value: z.infer<typeof event>; agenda?: boolean }): JSX.Element {
   const status = eventStatus(value.status);
   const original = value.original_start_time;
-  const time = formatEventRange(value.start, value.end);
+  const hasSchedule = value.start || value.end;
   const organiser = value.organizer && participantName(value.organizer);
   return (
     <Paper withBorder p="sm">
@@ -464,15 +575,21 @@ function EventCard({ value, agenda = false }: { value: z.infer<typeof event>; ag
             </Badge>
           )}
         </Group>
-        {time && <Text size="sm">{time}</Text>}
-        {original && (time === undefined || !agenda) && (
-          <Field label="Original occurrence">{formatEventTime(original)}</Field>
+        {hasSchedule && (
+          <Line>
+            <Schedule start={value.start} end={value.end} />
+          </Line>
         )}
-        {value.location && <Field label="Location">{value.location}</Field>}
+        {original && (!hasSchedule || !agenda) && (
+          <Line label="Original occurrence">
+            <ExactTime display={formatEventTime(original)} exact={submittedTimeText(original)} />
+          </Line>
+        )}
+        {value.location && <Line label="Location">{value.location}</Line>}
         {value.recurrence && value.recurrence.length > 0 && <Recurrence lines={value.recurrence} start={value.start} />}
         {!agenda && (
           <>
-            {organiser && <Field label="Organizer">{organiser}</Field>}
+            {organiser && <Line label="Organizer">{organiser}</Line>}
             {value.attendees && value.attendees.length > 0 && (
               <Stack gap={2}>
                 <Text size="sm" fw={600}>
@@ -488,15 +605,15 @@ function EventCard({ value, agenda = false }: { value: z.infer<typeof event>; ag
               </Stack>
             )}
             {value.reminders && (
-              <Field label="Reminders">
+              <Line label="Reminders">
                 {value.reminders.use_default
                   ? "Calendar defaults"
                   : value.reminders.overrides?.length
                     ? remindersText(value.reminders.overrides)
                     : "No reminders"}
-              </Field>
+              </Line>
             )}
-            {value.description && <Field label="Description">{value.description}</Field>}
+            {value.description && <Line label="Description">{value.description}</Line>}
           </>
         )}
       </Stack>
@@ -594,12 +711,55 @@ const listInstancesCall = defineReceiptPreview(instanceArguments, namedEventPage
 ));
 
 const updateDetails = definePreview(updateArguments, Update);
+const updateSummary = definePreview(updateArguments, ({ args, requestId }) => {
+  const fields = [
+    args.summary != null && "title",
+    (args.start || args.end) && "time",
+    args.location != null && "location",
+    args.attendees != null && "attendees",
+    args.reminders != null && "reminders",
+    args.recurrence != null && "recurrence",
+    args.description != null && "description",
+  ].filter(Boolean);
+  return (
+    <Stack gap={4}>
+      <Target
+        id={args.event_id}
+        calendarId={args.calendar_id}
+        requestId={requestId}
+        kind="change"
+        compact
+        summaryOnly
+      />
+      <Line>{fields.length ? `Changes: ${fields.join(", ")}` : "No field changes requested"}</Line>
+    </Stack>
+  );
+});
 const eventDetails = definePreview(eventTarget, EventTarget);
 const deleteDetails = definePreview(eventTarget, Delete);
 const listDetails = definePreview(listArguments, ListDetails);
 const instanceDetails = definePreview(instanceArguments, InstanceDetails);
+const deleteSummary = definePreview(eventTarget, ({ args, requestId }) => (
+  <Target id={args.event_id} calendarId={args.calendar_id} requestId={requestId} kind="change" compact />
+));
+const eventSummary = definePreview(eventTarget, ({ args, requestId }) => (
+  <Target id={args.event_id} calendarId={args.calendar_id} requestId={requestId} kind="read" compact />
+));
+const listSummary = definePreview(listArguments, ({ args, requestId }) => (
+  <Stack gap={4}>
+    <CalendarTarget id={args.calendar_id} requestId={requestId} compact showId />
+    {args.query && <Line label="Search">{args.query}</Line>}
+    <RecurringEvents expand={args.expand_recurring} />
+  </Stack>
+));
+const instanceSummary = definePreview(instanceArguments, ({ args, requestId }) => (
+  <Stack gap={4}>
+    <Target id={args.recurring_event_id} calendarId={args.calendar_id} requestId={requestId} kind="series" compact />
+    {pageScope(args)}
+  </Stack>
+));
 
-export const googleCalendarRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+const googleCalendarRenderers: ReadonlyMap<string, ActionPresentation> = new Map<string, ActionPresentation>([
   [
     "create_event",
     {
@@ -607,6 +767,8 @@ export const googleCalendarRenderers: ReadonlyMap<string, ActionPresentation> = 
       label: createLabel,
       pane: { collapsed: createSummary, opened: createDetails },
       details: { arguments: createDetails, result: eventResult, pendingPreviewOnly: true },
+      offersCardDecisionButtons: canReviewCreateCompactly,
+      compactCardExpands: (args) => !canReviewCreateCompactly(args),
     },
   ],
   [
@@ -614,7 +776,7 @@ export const googleCalendarRenderers: ReadonlyMap<string, ActionPresentation> = 
     {
       fallbackLabel: "Update Calendar event",
       call: updateEventCall,
-      pane: { opened: updateDetails },
+      pane: { collapsed: updateSummary, opened: updateDetails },
       details: { arguments: updateDetails, result: eventResult, pendingPreviewOnly: true },
     },
   ],
@@ -622,7 +784,7 @@ export const googleCalendarRenderers: ReadonlyMap<string, ActionPresentation> = 
     "delete_event",
     {
       fallbackLabel: "Delete Calendar event",
-      pane: { opened: deleteDetails },
+      pane: { collapsed: deleteSummary, opened: deleteDetails },
       details: {
         arguments: deleteDetails,
         pendingPreviewOnly: true,
@@ -635,7 +797,7 @@ export const googleCalendarRenderers: ReadonlyMap<string, ActionPresentation> = 
     {
       fallbackLabel: "Get Calendar event",
       call: getEventCall,
-      pane: { opened: eventDetails },
+      pane: { collapsed: eventSummary, opened: eventDetails },
       details: { arguments: eventDetails, result: eventResult, pendingPreviewOnly: true },
     },
   ],
@@ -644,8 +806,9 @@ export const googleCalendarRenderers: ReadonlyMap<string, ActionPresentation> = 
     {
       fallbackLabel: "List Calendar events",
       call: listEventsCall,
-      pane: { opened: listDetails },
+      pane: { collapsed: listSummary, opened: listDetails },
       details: { arguments: listDetails, result: agendaResult, pendingPreviewOnly: true },
+      offersCardDecisionButtons: (args) => compactListArguments.safeParse(args).success,
     },
   ],
   [
@@ -653,8 +816,13 @@ export const googleCalendarRenderers: ReadonlyMap<string, ActionPresentation> = 
     {
       fallbackLabel: "List Calendar series occurrences",
       call: listInstancesCall,
-      pane: { opened: instanceDetails },
+      pane: { collapsed: instanceSummary, opened: instanceDetails },
       details: { arguments: instanceDetails, result: agendaResult, pendingPreviewOnly: true },
     },
   ],
 ]);
+
+export const googleCalendarPresentationGroup: readonly [string, typeof googleCalendarRenderers] = [
+  "google_calendar",
+  googleCalendarRenderers,
+];

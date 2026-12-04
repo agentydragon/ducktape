@@ -1,5 +1,5 @@
 //! Soundness holes in the dataflow-aware S-chain
-//! (`graph.rs::emit_s_chain`, opt-in via
+//! (`graph/build/cell_order.rs::emit_s_chain`, opt-in via
 //! `chunk_analysis_options.<chunk>.dataflow_aware_s_chain`).
 //!
 //! Each test pins one hole by asserting the dependency graph carries the
@@ -21,12 +21,12 @@
 //! - **window/self**: only the literal `globalThis` was treated as
 //!   the global object, despite README claiming otherwise.
 
-use analysis::DependencyGraphReport;
 use analysis_model::DepKind;
 use debundle_e2e_graph_support::{
     FixtureGraphExt, source_unit_for_binding, source_unit_for_ordinal,
 };
 use debundle_e2e_support::*;
+use graph::report::DependencyGraphReport;
 
 /// Assert a `Sequenced` edge `later → earlier` exists (the
 /// "earlier must evaluate first" constraint).

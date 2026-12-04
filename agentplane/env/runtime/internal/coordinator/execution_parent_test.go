@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/codexexecserver"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 )
 
 // Pause after startup's final check but before Runtime publishes the owner.
@@ -125,12 +125,10 @@ func TestExecutionParentFenceDrainsCallsBeforeReleasingOwner(t *testing.T) {
 	}
 	canceled := make(chan struct{})
 	r.mu.Lock()
-	r.activeExecutionCalls = 1
 	r.execCalls[1] = func() { close(canceled) }
 	r.mu.Unlock()
 	t.Cleanup(func() {
 		r.mu.Lock()
-		r.activeExecutionCalls = 0
 		delete(r.execCalls, 1)
 		r.changedLocked()
 		r.mu.Unlock()
@@ -145,7 +143,6 @@ func TestExecutionParentFenceDrainsCallsBeforeReleasingOwner(t *testing.T) {
 	default:
 	}
 	r.mu.Lock()
-	r.activeExecutionCalls = 0
 	delete(r.execCalls, 1)
 	r.changedLocked()
 	r.mu.Unlock()
@@ -249,8 +246,8 @@ func (p *heldExecutionWorker) registerExecutionWorker() func() {
 }
 
 func TestExecutionParentCloseJoinsRegisteredWorkerBeforeStoreRelease(t *testing.T) {
-	config := lifecycleConfig(t, "", t.TempDir(), nil, "/bin/false")
-	config.CodexExecServer = &codexexecserver.Config{URL: "ws://unused"}
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config.ExecutionBackend = &backend.Config{URL: "ws://unused"}
 	config.HarnessEnvironment = map[string]string{}
 	r, err := newTestRuntime(t, config.Config, nil, runtimeDeps{
 		startExecution: func(context.Context, Config, string) (executionHandle, error) {

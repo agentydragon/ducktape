@@ -35,7 +35,7 @@ func TestCentralActivityLeaseProjectionAndFencing(t *testing.T) {
 	}{
 		{id, uid, centralActivitySpec(uid)}, {second, secondUID, centralActivitySpec(secondUID)}, {hosted, uid, &sessionpb.SessionSpec{}},
 	} {
-		if _, err := createSession(store, ctx, session.id, "executor", session.uid, session.spec, nil, nil); err != nil {
+		if _, err := createSession(store, ctx, session.id, "executor", session.uid, session.spec, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -145,7 +145,7 @@ func TestCentralActivityObserverSnapshotReconnectAndWatch(t *testing.T) {
 	store, url := testStoreWithURL(t, 5)
 	ctx := admitted(t)
 	id, uid := uuid.NewString(), uuid.NewString()
-	if _, err := createSession(store, ctx, id, "executor", uid, centralActivitySpec(uid), nil, nil); err != nil {
+	if _, err := createSession(store, ctx, id, "executor", uid, centralActivitySpec(uid), nil); err != nil {
 		t.Fatal(err)
 	}
 	hub := sessionWatchHub(t, url, "central-activity-"+uuid.NewString())
@@ -214,4 +214,22 @@ func TestCentralActivityObserverSnapshotReconnectAndWatch(t *testing.T) {
 	if err != nil || !proto.Equal(describeActivity(row).GetObserved(), idle) {
 		t.Fatalf("stale callback changed current observation: %v", err)
 	}
+}
+
+func TestCentralActivityObserverReconnectBackoffResetsAfterEpoch(t *testing.T) {
+	store := testStore(t, 5)
+	client := &activityClient{calls: make(chan *activityCall, 1)}
+	observers, cancel := context.WithCancel(t.Context())
+	var workers sync.WaitGroup
+	workers.Go(func() {
+		(&HostActivityObserver{Store: store, Sampler: samplerActivityFixture{client}}).observeSampler(observers)
+	})
+	t.Cleanup(func() { cancel(); workers.Wait() })
+	// Without a reset, the sixth reconnect waits 16 s and exceeds nextActivityCall's 10 s budget.
+	for range 6 {
+		call := nextActivityCall(t, client)
+		close(call.disconnect)
+		<-call.ended
+	}
+	nextActivityCall(t, client)
 }

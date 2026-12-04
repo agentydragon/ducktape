@@ -62,8 +62,8 @@ build --nolegacy_external_runfiles
 # Git: devinfra/ci/bazel_ci.py restores and saves it under ${XDG_CACHE_HOME:-~/.cache}/ducktape/bazel/,
 # because BuildBuddy runs `git clean -xfd` between checkouts. It is a performance cache, not a dependency
 # lock, so keep Bazel's own input validation (no revision-only key, no hand-edited repository specs). A
-# maintained 13.9 MB lockfile, mostly APT metadata, was rejected: about 16 s gained, against regeneration
-# and parallel-PR conflicts.
+# committed lockfile (19.3 MB, mostly APT metadata) saved 6-10 s of cold bazel-diff and nothing on warm
+# CI runners: devinfra/ci/debug/bazel_diff_selection_latency.md.
 common --lockfile_mode=update
 
 # Bazel cancels in-flight Skyframe computations when the heap is under pressure
@@ -97,9 +97,6 @@ build:nolint --norun_validations
 # Remote Build Execution (BuildBuddy). Kept in an importable fragment so the
 # NixOS integration fixture exercises the exact workspace policy.
 import %workspace%/devinfra/bazel/rbe.bazelrc
-
-# Formatting: use bazel run //devinfra/format (fix) or //devinfra/format.check (check)
-# Supports: prettier (JS/TS/CSS/HTML/MD), ruff (Python), shfmt (Shell), buildifier (Bazel), rustfmt (Rust)
 
 # Workspace status command populates volatile metadata (repo URL, branch, user)
 # for BuildBuddy UI. Stamping is off by default for hermeticity; release builds
@@ -156,8 +153,12 @@ common:ci --noannounce_rc
 #   builds). Once .bazelversion pins a release containing it, drop this override
 #   and return to the default retry count.
 build:ci --remote_retries=1
-# Preserve both attempts in BES when the required VM suite recovers on retry.
-test:ci --flaky_test_attempts=^//agentplane/system_tests/suites:test_vm$@2
+# One in-invocation retry for every test. A pass on retry reports FLAKY and keeps
+# both attempts in BES; the ci_reliability report counts those. Since 22 Nov 2026,
+# 65 red PR heads went green on a plain rerun (Agentplane browser, MCP and
+# scheduler tests), each costing a whole new CI run. A genuine failure now takes
+# one extra run of the failing test before the job turns red.
+test:ci --flaky_test_attempts=2
 # Live targets remain part of CI builds so their remote lint/typecheck actions
 # stay covered. Only their credentialed test processes are excluded.
 test:ci --test_tag_filters=-live_openai_api,-manual

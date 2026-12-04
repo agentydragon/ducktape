@@ -49,7 +49,7 @@ async def temp_creds(synced_db: Database, test_critic_run) -> AgentCredentials:
 def temp_engine(synced_db: Database, temp_creds) -> Engine:
     """Create SQLAlchemy engine using temporary user credentials."""
     user_config = synced_db.config.with_user(temp_creds.username, temp_creds.password)
-    return create_engine(user_config.url)
+    return create_engine(user_config.sqlalchemy_url)
 
 
 def insert_issue(conn: Connection, issue_id: str, rationale: str) -> None:

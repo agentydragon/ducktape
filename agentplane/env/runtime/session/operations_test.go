@@ -13,7 +13,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource/typed"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 )
 
 // Intercept the candidate snapshot inside COSI's retrying update, before commit.
@@ -60,7 +59,7 @@ func operationTestSession(t *testing.T, st state.State) (*Session, *Manager) {
 func TestOperationCompletionPublicationPrecedesConsumption(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		publishing, release := make(chan struct{}), make(chan struct{})
-		st := &interceptedSnapshotState{State: state.WrapCore(namespaced.NewState(inmem.Build)), beforeWrite: func(_, next ReconcileSnapshot) {
+		st := &interceptedSnapshotState{State: state.WrapCore(inmem.NewState()), beforeWrite: func(_, next ReconcileSnapshot) {
 			if next.OperationRevision == 2 {
 				close(publishing)
 				<-release
@@ -105,7 +104,7 @@ func TestOperationCompletionPublicationPrecedesConsumption(t *testing.T) {
 
 func TestOperationSignalsWakeUnchangedSnapshotWithoutExecutionDemand(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		st := state.WrapCore(namespaced.NewState(inmem.Build))
+		st := state.WrapCore(inmem.NewState())
 		s, m := operationTestSession(t, st)
 		events := make(chan state.Event, 8)
 		ctx, cancel := context.WithCancel(t.Context())
@@ -143,7 +142,7 @@ func TestOperationSignalsWakeUnchangedSnapshotWithoutExecutionDemand(t *testing.
 
 func TestConcurrentOperationCompletionsPreserveSnapshotRevision(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		st := state.WrapCore(namespaced.NewState(inmem.Build))
+		st := state.WrapCore(inmem.NewState())
 		s, m := operationTestSession(t, st)
 		release := make(chan struct{})
 		for _, slot := range []**oneoff.Operation{&s.preparation, &s.inspection, &s.dispatching} {
@@ -185,7 +184,7 @@ func TestSnapshotConflictPreservesOperationCompletion(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				publishing, release := make(chan struct{}), make(chan struct{})
 				var intercept sync.Once
-				st := &interceptedSnapshotState{State: state.WrapCore(namespaced.NewState(inmem.Build)), beforeWrite: func(old, next ReconcileSnapshot) {
+				st := &interceptedSnapshotState{State: state.WrapCore(inmem.NewState()), beforeWrite: func(old, next ReconcileSnapshot) {
 					if old.Demand != next.Demand {
 						intercept.Do(func() { close(publishing); <-release })
 					}

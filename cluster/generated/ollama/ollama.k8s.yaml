@@ -277,7 +277,7 @@ spec:
               value: "131072"
             - name: OLLAMA_LOAD_TIMEOUT
               value: 30m
-          image: ollama/ollama:0.34.4
+          image: ollama/ollama:0.40.19
           livenessProbe:
             httpGet:
               path: /
@@ -346,7 +346,7 @@ spec:
         - command:
             - /bin/sh
             - /scripts/link-ssd-models.sh
-          image: ollama/ollama:0.34.4
+          image: ollama/ollama:0.40.19
           name: link-ssd-models
           resources:
             limits:
@@ -494,6 +494,8 @@ subjects:
 apiVersion: batch/v1
 kind: Job
 metadata:
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
   name: setup-gpt-oss-v10
   namespace: ollama
 spec:
@@ -506,7 +508,7 @@ spec:
           env:
             - name: OLLAMA_HOST
               value: http://127.0.0.1:11434
-          image: curlimages/curl:8.22.0
+          image: curlimages/curl:8.23.0
           name: setup
           resources:
             limits:
@@ -522,7 +524,7 @@ spec:
         - command:
             - /bin/sh
             - /scripts/link-ssd-models.sh
-          image: ollama/ollama:0.34.4
+          image: ollama/ollama:0.40.19
           name: link-ssd-models
           resources:
             limits:
@@ -550,7 +552,7 @@ spec:
               value: "true"
             - name: OLLAMA_NO_CLOUD
               value: "true"
-          image: ollama/ollama:0.34.4
+          image: ollama/ollama:0.40.19
           name: registration-api
           resources:
             limits:
@@ -622,6 +624,25 @@ spec:
           reflector.v1.k8s.emberstack.com/reflection-auto-enabled: "true"
           reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: claude-sandbox
       type: Opaque
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: forgejo-images-creds
+  namespace: ollama
+spec:
+  dataFrom:
+    - extract:
+        key: forgejo-images-creds
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-forgejo-images-secret-store
+  target:
+    name: forgejo-images-creds
+    template:
+      mergePolicy: Merge
+      type: kubernetes.io/dockerconfigjson
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -816,9 +837,11 @@ data:
       model_dir: /models
       model_name: qwen38-exl3-268
       inline_model_loading: true
-      # Keep the same budgets on startup and when a request switches checkpoints.
+      constrain_tool_calls: true
+      # Apply these settings on startup and when a request switches checkpoints.
       use_as_default:
         - backend
+        - constrain_tool_calls
         - max_seq_len
         - cache_size
         - cache_mode
@@ -980,8 +1003,6 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  annotations:
-    configmap.reloader.stakater.com/reload: tabbyapi-config
   labels:
     app.kubernetes.io/name: tabbyapi
   name: tabbyapi
@@ -1004,7 +1025,7 @@ spec:
         - env:
             - name: CUDA_DEVICE_ORDER
               value: PCI_BUS_ID
-          image: ghcr.io/theroyallab/tabbyapi@sha256:6daf422856272925b8fa0db0e697b9cc7b68e5c557b2789fcf84d6e54139dfd6
+          image: git.allegedly.works/ducktape-ci/tabbyapi:unset
           name: tabbyapi
           ports:
             - containerPort: 5000
@@ -1059,6 +1080,8 @@ spec:
               name: tabbyapi-prefix-cache
             - mountPath: /dev/shm
               name: shm
+      imagePullSecrets:
+        - name: forgejo-images-creds
       nodeSelector:
         kubernetes.io/hostname: wyrm2
       runtimeClassName: nvidia

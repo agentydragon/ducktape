@@ -8,21 +8,23 @@
 //   fallbacks and the preparatory proofs of `roots::operands`) and
 //   `Executor::evaluate_initializer_transfer`.
 
-use super::super::allocation_transfer::{self, AllocationContext};
-use super::super::execution_index::CallKind;
 use super::super::interpreter::{Executor, from_flow, unknown};
-use super::super::runtime_heap::{NativeIterableReceipt, NativeIterableUse};
-use super::super::value_model::{
-    AbstractValue, Context, HeapAddress, InstanceOrigin, RetainedResultKind, ValueExpr, Values,
-};
-use crate::facts::abstract_domain::builtins::IntrinsicOp;
-use crate::facts::abstract_domain::value::{Kind, Value};
-use crate::facts::evaluation_effects::GlobalAccessKind;
-use crate::reports::schema::CallbackFactoryUseKind;
+use analysis::facts::evaluation_effects::GlobalAccessKind;
+use analysis_domain::builtins::IntrinsicOp;
+use analysis_vocabulary::report_schema::CallbackFactoryUseKind;
+use analysis_vocabulary::value::{Kind, Value};
+use execution_index::CallKind;
+use kernel::context::IndexReads;
 use swc_common::Span;
 use swc_ecma_ast::*;
+use value_model::{
+    AbstractValue, Context, HeapAddress, InstanceOrigin, RetainedResultKind, ValueExpr, Values,
+};
+use world::allocation_transfer::NativeIterableReceipt;
+use world::allocation_transfer::NativeIterableUse;
+use world::allocation_transfer::{self, AllocationContext};
 
-pub(in crate::facts::sync_effects) struct ApplicationAllocationContext<'a, 'source, 'rule> {
+pub(crate) struct ApplicationAllocationContext<'a, 'source, 'rule> {
     executor: &'a mut Executor<'source, 'rule>,
     environment: &'a Context,
     captures: &'a Context,
@@ -49,26 +51,22 @@ impl AllocationContext for ApplicationAllocationContext<'_, '_, '_> {
         self.executor.source_covered
     }
 
-    fn binding(
-        &mut self,
-        binding: &Id,
-    ) -> Option<super::super::allocation_transfer::AllocationValue> {
+    fn binding(&mut self, binding: &Id) -> Option<world::allocation_transfer::AllocationValue> {
         let values = self.executor.evaluate_binding(binding, self.environment);
-        let judgment =
-            if self.executor.source_covered && self.executor.initialized_local_binding(binding) {
-                super::super::allocation_transfer::AllocationJudgment::CoveredAllocationOnly(
-                    Box::default(),
-                )
-            } else {
-                super::super::allocation_transfer::AllocationJudgment::Opaque
-            };
-        Some(super::super::allocation_transfer::AllocationValue { values, judgment })
+        let judgment = if self.executor.source_covered
+            && self.executor.initialized_local_binding(binding)
+        {
+            world::allocation_transfer::AllocationJudgment::CoveredAllocationOnly(Box::default())
+        } else {
+            world::allocation_transfer::AllocationJudgment::Opaque
+        };
+        Some(world::allocation_transfer::AllocationValue { values, judgment })
     }
 
     fn child(
         &mut self,
         expression: &ValueExpr,
-    ) -> Option<super::super::allocation_transfer::AllocationValue> {
+    ) -> Option<world::allocation_transfer::AllocationValue> {
         Some(
             self.executor
                 .evaluate_allocation_child(expression, self.environment, self.captures),
@@ -79,29 +77,29 @@ impl AllocationContext for ApplicationAllocationContext<'_, '_, '_> {
         &self,
         allocation: u32,
         position: usize,
-    ) -> super::super::value_model::LiteralPropertyKind {
+    ) -> value_model::LiteralPropertyKind {
         self.executor
             .inputs
             .index
             .literal_property_kind(allocation, position)
     }
-    fn literal_layout(&self, allocation: u32) -> super::super::allocation_transfer::LiteralLayout {
+    fn literal_layout(&self, allocation: u32) -> world::allocation_transfer::LiteralLayout {
         self.executor.inputs.index.allocation_layout(allocation)
     }
 
-    fn heap(&mut self) -> super::super::allocation_transfer::LiteralHeap<'_> {
+    fn heap(&mut self) -> world::allocation_transfer::LiteralHeap<'_> {
         self.executor.literal_heap()
     }
 }
 
 impl Executor<'_, '_> {
-    pub(in crate::facts::sync_effects) fn evaluate_transfer(
+    pub(crate) fn evaluate_transfer(
         &mut self,
         expr: &ValueExpr,
         env: &Context,
         captures: &Context,
     ) -> Values {
-        if let Some(value) = super::super::allocation_transfer::transfer(
+        if let Some(value) = world::allocation_transfer::transfer(
             &mut ApplicationAllocationContext {
                 executor: self,
                 environment: env,
@@ -187,14 +185,14 @@ impl Executor<'_, '_> {
                     .iter()
                     .enumerate()
                     .map(|(position, (name, value))| {
-                        super::super::value_model::PropertyDefinition::new(
+                        value_model::PropertyDefinition::new(
                             self.inputs.index.literal_property_kind(*key, position),
                             name.clone(),
                             value,
                         )
                     })
                     .collect::<Vec<_>>();
-                super::super::allocation_transfer::record(
+                world::allocation_transfer::record(
                     &mut ApplicationAllocationContext {
                         executor: self,
                         environment: env,
@@ -202,7 +200,7 @@ impl Executor<'_, '_> {
                     },
                     *key,
                     definitions,
-                    super::super::allocation_transfer::AllocationJudgment::Opaque,
+                    world::allocation_transfer::AllocationJudgment::Opaque,
                     |context, expression| context.child(expression),
                 )
                 .expect("application child transfers always produce values")
@@ -435,7 +433,7 @@ impl Executor<'_, '_> {
                     if let Some(&(owner, call_span)) = self.inputs.call_site_owners.get(span) {
                         self.record_returned_record_use(
                             callee,
-                            crate::reports::schema::ReturnedRecordUseKind::ReturnCapability,
+                            analysis_vocabulary::report_schema::ReturnedRecordUseKind::ReturnCapability,
                             owner,
                             call_span,
                         );

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,6 +17,7 @@ from websockets.sync.server import ServerConnection, serve
 from platform_sessions.provider.cdp_browser import CdpBrowser
 from platform_sessions.provider.interactive_browser import InteractiveBrowserRuntime
 from testing.browser.launcher import CONTAINER_BASE_BROWSER_ARGS, chromium_executable
+from testing.threaded_http import serve_http_in_thread
 
 
 @pytest.fixture
@@ -51,14 +54,8 @@ def upstream() -> Iterator[tuple[str, list[str]]]:
         def log_message(self, format: str, *args: object) -> None:
             pass
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        worker = threading.Thread(target=server.serve_forever)
-        worker.start()
-        try:
-            yield f"http://127.0.0.1:{server.server_port}", hits
-        finally:
-            server.shutdown()
-            worker.join(timeout=5)
+    with serve_http_in_thread(ThreadingHTTPServer(("127.0.0.1", 0), Handler)) as server:
+        yield f"http://127.0.0.1:{server.server_port}", hits
 
 
 def guarded_browser(playwright: Playwright, profile: Path) -> CdpBrowser:
@@ -174,6 +171,59 @@ def test_existing_service_worker_storage_is_refused_before_process_start(
     (tmp_path / "Default" / "Service Worker" / "Database").mkdir(parents=True)
     with pytest.raises(ValueError, match="service-worker storage"), guarded_browser(playwright_sync, tmp_path):
         pytest.fail("profile with worker storage was launched")
+
+
+def test_desktop_reopens_profile_with_service_worker(playwright_sync: Playwright, tmp_path: Path) -> None:
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path == "/worker.js":
+                body = b"self.addEventListener('fetch', () => {});"
+                content_type = "application/javascript"
+            else:
+                body = b"<!doctype html><title>desktop</title>"
+                content_type = "text/html"
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    read_fd, write_fd = os.pipe()
+    xvfb = subprocess.Popen(["Xvfb", "-displayfd", str(write_fd), "-screen", "0", "1280x800x24"], pass_fds=(write_fd,))
+    os.close(write_fd)
+    try:
+        with (
+            os.fdopen(read_fd) as display_file,
+            serve_http_in_thread(ThreadingHTTPServer(("127.0.0.1", 0), Handler)) as server,
+        ):
+            display = ":" + display_file.readline().strip()
+            origin = f"http://127.0.0.1:{server.server_port}"
+            for run in range(2):
+                with CdpBrowser(
+                    playwright=playwright_sync,
+                    profile_dir=tmp_path,
+                    display=display,
+                    options={"executable_path": chromium_executable()},
+                    timeout_seconds=15,
+                    persistent_desktop=True,
+                ) as context:
+                    page = context.new_page()
+                    page.goto(origin)
+                    if run == 0:
+                        page.evaluate(
+                            "async () => { await navigator.serviceWorker.register('/worker.js'); await navigator.serviceWorker.ready; }"
+                        )
+                    else:
+                        assert (
+                            page.evaluate("async () => (await navigator.serviceWorker.getRegistrations()).length") == 1
+                        )
+                    assert page.title() == "desktop"
+    finally:
+        xvfb.terminate()
+        xvfb.wait(timeout=5)
 
 
 def test_viewer_websocket_connects_only_during_admission(

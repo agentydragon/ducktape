@@ -19,7 +19,7 @@ from agentplane.crd_group import GROUP, VERSION
 from agentplane.grpc.calls import dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.history_service.api.history import history_service_pb2, history_service_pb2_grpc
-from agentplane.proto import session_pb2
+from agentplane.proto import identity_pb2, session_pb2
 from agentplane.session_dispatcher import api
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.system_tests.driver.action_cli import CLI
@@ -33,12 +33,16 @@ from agentplane.system_tests.driver.identity import (
     ScenarioIdentity,
     create_scenario_identity,
     delete_scenario_identity,
+    identity_ref,
     scenario_identity,
 )
+from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
+from agentplane.system_tests.driver.policy_service import policy_client
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE
 from agentplane.system_tests.driver.sandbox_diagnostics import container_mount_sources
 from agentplane.system_tests.driver.sandbox_object import create_sandbox_object
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
+from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.testing.scripted_model import Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -63,13 +67,16 @@ async def _list_hosted_sessions(
 
 
 @asynccontextmanager
-async def _sandbox(cluster: Cluster, name: str, policies: list[str]) -> AsyncIterator[str]:
+async def _sandbox(
+    cluster: Cluster, name: str, policies: list[str]
+) -> AsyncIterator[tuple[str, identity_pb2.Identity]]:
+    """Yield the Sandbox UID and the exact Identity it runs as."""
     # A replacement Sandbox of the same name gets its own Identity.
     async with (
         scenario_identity(cluster, f"{name}-{uuid4().hex[:6]}", policies) as identity,
-        _sandbox_as(cluster, name, identity) as uid,
+        _sandbox_as(cluster, name, identity["name"]) as uid,
     ):
-        yield uid
+        yield uid, identity_ref(identity)
 
 
 @asynccontextmanager
@@ -244,7 +251,7 @@ async def deployed_session_command_cannot_cross_deletion(
 ) -> None:
     artifact = undeclared_outputs_dir() / "session-deletion"
     artifact.mkdir()
-    app, _, _ = await service_caller(cluster, "app", certificate_secret="app-workload-tls")
+    app, _, _ = await service_caller(cluster, NATIVE_CLIENT_NAME, certificate_secret=NATIVE_CLIENT_SVID_SECRET)
     gateway, _, _ = await service_caller(cluster, "sessions", certificate_secret="sessions-client-workload-tls")
     name = f"systest-deletion-{uuid4().hex[:8]}"
     session, positive, delayed, observed, probe_session = (str(uuid4()) for _ in range(5))
@@ -256,16 +263,9 @@ async def deployed_session_command_cannot_cross_deletion(
     persist()
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(scripted.case_scope())
-        uid = await stack.enter_async_context(_sandbox(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
-        spec = session_pb2.SessionSpec(
-            placement=session_pb2.SessionPlacement(
-                environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                    environment=session_pb2.ExactEnvironment(name=name, uid=uid), harness=session_pb2.HARNESS_CODEX
-                )
-            ),
-            model="chatgpt-sub/oai-responses/gpt-6-luna",
-            cwd="/state",
-            reasoning_effort="low",
+        uid, identity = await stack.enter_async_context(_sandbox(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
+        spec = environment_session_spec(
+            name, uid, harness=session_pb2.HARNESS_CODEX, model="chatgpt-sub/oai-responses/gpt-6-luna", cwd="/state"
         )
         target = await stack.enter_async_context(forward(cluster))
         channel = await stack.enter_async_context(
@@ -302,7 +302,7 @@ async def deployed_session_command_cannot_cross_deletion(
         runner: harness_host_pb2_grpc.HarnessHostStub = harness_host_pb2_grpc.HarnessHostStub(runtime_channel)
         metadata = _metadata(cluster, name, uid)
         await dispatcher.CreateSession(
-            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec), timeout=15
+            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
         )
         await session_until(
             dispatcher,
@@ -471,12 +471,14 @@ async def deployed_session_command_cannot_cross_deletion(
         )
         assert retained.session.placement.environment_hosted.environment.uid == uid
         retry = await dispatcher.CreateSession(
-            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec), timeout=15
+            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
         )
         assert retry.session == retained.session
         evidence["retained_session_after_environment_deletion"] = True
         persist()
-        replacement = await stack.enter_async_context(_sandbox(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
+        replacement, replacement_identity = await stack.enter_async_context(
+            _sandbox(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
+        )
         assert replacement != uid
         replacement_session = str(uuid4())
         replacement_spec = session_pb2.SessionSpec()
@@ -484,7 +486,9 @@ async def deployed_session_command_cannot_cross_deletion(
         replacement_spec.placement.environment_hosted.environment.uid = replacement
         # A replacement Environment can host a new Session, but cannot adopt the old one.
         await dispatcher.CreateSession(
-            session_dispatcher_pb2.CreateSessionRequest(session_id=replacement_session, spec=replacement_spec),
+            session_dispatcher_pb2.CreateSessionRequest(
+                session_id=replacement_session, spec=replacement_spec, identity=replacement_identity
+            ),
             timeout=15,
         )
         replacement_metadata = _metadata(cluster, name, replacement)
@@ -519,41 +523,12 @@ async def deployed_session_command_cannot_cross_deletion(
         persist()
 
 
-async def _wait_identity_and_binding_deleted(cluster: Cluster, identity: ScenarioIdentity) -> None:
-    async def wait_absent(kind: str, name: str) -> None:
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(120), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-        ):
-            with attempt:
-                current = await cluster.kubectl("get", kind, name, "--ignore-not-found", "-o", "json")
-                assert not current, f"{kind}/{name} still exists: {current}"
-
-    await wait_absent("identity", identity["name"])
-    await wait_absent("policybinding", f"{identity['name']}.identity")
-
-
-def _app_pod_selector(deployment: dict[str, Any]) -> str:
-    match_labels = deployment["spec"]["selector"].get("matchLabels", {})
-    assert match_labels, deployment["spec"]["selector"]
-    return ",".join(f"{key}={value}" for key, value in sorted(match_labels.items()))
-
-
-async def _wait_app_replicas(cluster: Cluster, expected: int) -> None:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(120), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-    ):
-        with attempt:
-            deployment = json.loads(await cluster.kubectl("get", "deployment", "app", "-o", "json"))
-            ready = deployment.get("status", {}).get("readyReplicas", 0)
-            pods = json.loads(await cluster.kubectl("get", "pods", "-l", _app_pod_selector(deployment), "-o", "json"))[
-                "items"
-            ]
-            assert ready == expected, (ready, expected)
-            assert len(pods) == expected, (pods, expected)
-
-
-async def _wait_app_down(cluster: Cluster) -> None:
-    await _wait_app_replicas(cluster, 0)
+async def _assert_identity_and_binding_deleted(cluster: Cluster, identity: ScenarioIdentity) -> None:
+    name = identity["name"]
+    async with policy_client(cluster) as client:
+        assert await client.get_identity(name) is None, f"Identity {name} still exists"
+        binding_name = f"{name}.identity"
+        assert await client.get_policy_binding(binding_name) is None, f"PolicyBinding {binding_name} still exists"
 
 
 async def _wait_retained_turn(history: history_service_pb2_grpc.HistoryServiceAsyncStub, session: str) -> int:
@@ -586,23 +561,20 @@ async def _create_retained_turn(
     runner: harness_host_pb2_grpc.HarnessHostStub,
     sandbox: str,
     sandbox_uid: str,
+    identity: identity_pb2.Identity,
     pod: str,
     marker: str,
 ) -> str:
     session = str(uuid4())
-    spec = session_pb2.SessionSpec(
-        placement=session_pb2.SessionPlacement(
-            environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                environment=session_pb2.ExactEnvironment(name=sandbox, uid=sandbox_uid),
-                harness=session_pb2.HARNESS_CODEX,
-            )
-        ),
+    spec = environment_session_spec(
+        sandbox,
+        sandbox_uid,
+        harness=session_pb2.HARNESS_CODEX,
         model="chatgpt-sub/oai-responses/gpt-6-luna",
         cwd="/state",
-        reasoning_effort="low",
     )
     await dispatcher.CreateSession(
-        session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec), timeout=15
+        session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
     )
     await session_until(
         dispatcher,
@@ -633,7 +605,9 @@ async def _create_retained_turn(
 async def managed_cli_reads_retained_history_with_identity_uid_scope(
     cluster: Cluster, scripted: ScriptedUpstream
 ) -> None:
-    """The mounted CLI reads its own retained Session with app down and cannot cross Identity UIDs."""
+    """The mounted CLI reads its own retained Session without the App and cannot cross Identity UIDs."""
+    app_resources = await cluster.kubectl("get", "deployment/app", "service/app", "--ignore-not-found", "-o", "name")
+    assert not app_resources, f"the native History case requires the App to be absent: {app_resources}"
     artifact = undeclared_outputs_dir() / f"managed-cli-history-{uuid4().hex[:8]}"
     artifact.mkdir()
     evidence: dict[str, object] = {"passed": False}
@@ -643,7 +617,7 @@ async def managed_cli_reads_retained_history_with_identity_uid_scope(
 
     persist()
     async with scripted.case_scope():
-        app, _, _ = await service_caller(cluster, "app", certificate_secret="app-workload-tls")
+        app, _, _ = await service_caller(cluster, NATIVE_CLIENT_NAME, certificate_secret=NATIVE_CLIENT_SVID_SECRET)
         gateway, _, _ = await service_caller(cluster, "sessions", certificate_secret="sessions-client-workload-tls")
         async with (
             forward(cluster) as dispatcher_target,
@@ -694,12 +668,13 @@ async def managed_cli_reads_retained_history_with_identity_uid_scope(
                     runner=runner,
                     sandbox=shared_name,
                     sandbox_uid=old_uid,
+                    identity=identity_ref(old_identity),
                     pod=old_pod,
                     marker=f"old-identity-{uuid4().hex}",
                 )
             old_cursor = await _wait_retained_turn(history, old_session)
             await delete_scenario_identity(cluster, old_identity)
-            await _wait_identity_and_binding_deleted(cluster, old_identity)
+            await _assert_identity_and_binding_deleted(cluster, old_identity)
             old_cursor_after_identity_delete = await _wait_retained_turn(history, old_session)
 
             other_identity = await create_scenario_identity(cluster, other_name, list(LAUNCH_DEFAULT_POLICY_SETS))
@@ -720,6 +695,7 @@ async def managed_cli_reads_retained_history_with_identity_uid_scope(
                     runner=runner,
                     sandbox=other_name,
                     sandbox_uid=other_uid,
+                    identity=identity_ref(other_identity),
                     pod=other_pod,
                     marker=other_marker,
                 )
@@ -744,6 +720,7 @@ async def managed_cli_reads_retained_history_with_identity_uid_scope(
                     runner=runner,
                     sandbox=shared_name,
                     sandbox_uid=current_uid,
+                    identity=identity_ref(current_identity),
                     pod=current_pod,
                     marker=current_marker,
                 )
@@ -762,58 +739,49 @@ async def managed_cli_reads_retained_history_with_identity_uid_scope(
                 )
                 persist()
 
-                app_deployment = json.loads(await cluster.kubectl("get", "deployment", "app", "-o", "json"))
-                original_replicas = app_deployment.get("spec", {}).get("replicas", 1)
-                try:
-                    await cluster.kubectl("scale", "deployment/app", "--replicas=0")
-                    await _wait_app_down(cluster)
-
-                    async def run_cli(*args: str) -> dict[str, Any]:
-                        output = await cluster.exec(
-                            current_pod, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER
-                        )
-                        page: dict[str, Any] = json.loads(output)
-                        return page
-
-                    summary = await run_cli("history", "get-session-summary", current_session)
-                    assert summary.get("sessionId") == current_session, summary
-                    own_page = await run_cli("history", "read-session-events", current_session, "--limit", "1000")
-                    assert current_marker in json.dumps(own_page), own_page
-                    assert own_page.get("entries"), own_page
-
-                    async def refused_history(session_id: str) -> dict[str, Any]:
-                        output = await cluster.exec(
-                            current_pod,
-                            "sh",
-                            "-c",
-                            '"$@" 2>&1 || true',
-                            "history-client",
-                            CLI,
-                            "--json",
-                            "history",
-                            "read-session-events",
-                            session_id,
-                            container=ENVIRONMENT_RUNTIME_CONTAINER,
-                        )
-                        result: dict[str, Any] = json.loads(output)
-                        return result
-
-                    other_page = await refused_history(other_session)
-                    old_page = await refused_history(old_session)
-                    for target_session, page in ((other_session, other_page), (old_session, old_page)):
-                        assert page.get("error", {}).get("code") == "NOT_FOUND", (target_session, page)
-                        assert page.get("error", {}).get("source") == "service", (target_session, page)
-                    evidence.update(
-                        {
-                            "app_ready_replicas_after_scale_down": 0,
-                            "current_identity_history_summary": summary,
-                            "current_identity_own_read": own_page,
-                            "other_identity_read_refusal": other_page,
-                            "old_identity_uid_read_refusal": old_page,
-                            "passed": True,
-                        }
+                async def run_cli(*args: str) -> dict[str, Any]:
+                    output = await cluster.exec(
+                        current_pod, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER
                     )
-                    persist()
-                finally:
-                    await cluster.kubectl("scale", "deployment/app", f"--replicas={original_replicas}")
-                    await _wait_app_replicas(cluster, original_replicas)
+                    page: dict[str, Any] = json.loads(output)
+                    return page
+
+                summary = await run_cli("history", "get-session-summary", current_session)
+                assert summary.get("sessionId") == current_session, summary
+                own_page = await run_cli("history", "read-session-events", current_session, "--limit", "1000")
+                assert current_marker in json.dumps(own_page), own_page
+                assert own_page.get("entries"), own_page
+
+                async def refused_history(session_id: str) -> dict[str, Any]:
+                    output = await cluster.exec(
+                        current_pod,
+                        "sh",
+                        "-c",
+                        '"$@" 2>&1 || true',
+                        "history-client",
+                        CLI,
+                        "--json",
+                        "history",
+                        "read-session-events",
+                        session_id,
+                        container=ENVIRONMENT_RUNTIME_CONTAINER,
+                    )
+                    result: dict[str, Any] = json.loads(output)
+                    return result
+
+                other_page = await refused_history(other_session)
+                old_page = await refused_history(old_session)
+                for target_session, page in ((other_session, other_page), (old_session, old_page)):
+                    assert page.get("error", {}).get("code") == "NOT_FOUND", (target_session, page)
+                    assert page.get("error", {}).get("source") == "service", (target_session, page)
+                evidence.update(
+                    {
+                        "app_deployment_and_service_absent": True,
+                        "current_identity_history_summary": summary,
+                        "current_identity_own_read": own_page,
+                        "other_identity_read_refusal": other_page,
+                        "old_identity_uid_read_refusal": old_page,
+                        "passed": True,
+                    }
+                )
+                persist()

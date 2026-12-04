@@ -4,9 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
@@ -16,9 +23,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -37,6 +48,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 )
 
@@ -88,6 +100,8 @@ type replica struct {
 	stopErr  error
 }
 
+func TestMain(m *testing.M) { os.Exit(policyservice.RunTests(m.Run)) }
+
 func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	kube := kubeapiserver.StartForTest(t)
 	if _, err := kube.Clientset.CoreV1().Namespaces().Create(t.Context(), &corev1.Namespace{
@@ -97,18 +111,14 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	}
 
 	scheme := testscheme.New(t)
-	objects, err := client.New(kube.Config, client.Options{Scheme: scheme})
+	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
 	}
+	policyFixture := policyservice.New(t, objects, servingTestNamespace, peertls.SandboxControllerURI)
 	identityName := "delegated-owner"
-	policyIdentity := &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: identityName},
-		Spec:       policyapi.IdentitySpec{Description: "Environment serving test Identity"},
-	}
-	if err := objects.Create(t.Context(), policyIdentity); err != nil {
-		t.Fatal(err)
-	}
+	created := policyFixture.CreateIdentityAndWait(t, identityName)
+	policyIdentity := created
 	policySet := &policyapi.PolicySet{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: "delegated-resume"},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
@@ -116,9 +126,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 			Environments: []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}},
 		}}},
 	}
-	if err := objects.Create(t.Context(), policySet); err != nil {
-		t.Fatal(err)
-	}
+	policyFixture.SeedPolicies(t, policySet)
 	policyBinding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: "delegated-resume"},
 		Spec: policyapi.PolicyBindingSpec{
@@ -126,9 +134,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 			PolicySets: []string{policySet.Name},
 		},
 	}
-	if err := objects.Create(t.Context(), policyBinding); err != nil {
-		t.Fatal(err)
-	}
+	policyFixture.SeedPolicies(t, policyBinding)
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: sandboxName},
 		Spec: sandboxapi.SandboxSpec{
@@ -158,14 +164,14 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		RPC: listener.Config{
 			ListenAddress: "127.0.0.1:0",
 			TLS:           &listener.TLS{CertFile: serverCertificate.CertFile, KeyFile: serverCertificate.KeyFile},
-			Auth: []listener.Authentication{
-				&listener.SPIFFEAuth{CAFile: ca.RootFile},
+			Auth: []*listener.SPIFFEAuth{
+				{CAFile: ca.RootFile},
 			},
 		},
 		PolicyNamespace:  servingTestNamespace,
 		ServiceReaders:   []string{peertls.CentralSamplerURI},
 		ServiceOperators: []string{peertls.ActionsURI},
-		ServiceDelegation: &ServiceDelegationConfig{
+		ServiceDelegation: &auth.ServiceDelegationConfig{
 			Actors:  []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}},
 			Methods: []string{environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName},
 		},
@@ -182,7 +188,8 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	leaseDuration, renewDeadline, retryPeriod := 6*time.Second, 4*time.Second, time.Second
 	startReplica := func() *replica {
 		t.Helper()
-		server, err := New(c, servingTestNamespace, kube.Config, scheme)
+		identities := policyFixture.View()
+		server, err := New(c, servingTestNamespace, kube.Config, scheme, policyFixture.Policy(), identities, sandboxclaims.Disabled(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -361,9 +368,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	eventually.Eventually(t, "the second replica to be ready again", func() bool { return second.server.Check(nil) == nil })
 	waitForHealthStatus(t, healthClient, grpc_health_v1.HealthCheckResponse_SERVING)
 	eventuallyResumeOutcome(t, delegatedClient, delegatedRequest, environmentpb.ResumeOutcome_RESUME_OUTCOME_ALREADY_RUNNING)
-	if err := objects.Delete(t.Context(), policyBinding); err != nil {
-		t.Fatal(err)
-	}
+	policyFixture.DeleteDatabasePolicyBinding(t, policyBinding.Name)
 	eventuallyRPCCode(t, delegatedClient, delegatedRequest, codes.PermissionDenied)
 	if err := objects.Get(t.Context(), client.ObjectKeyFromObject(sandbox), sandbox); err != nil {
 		t.Fatal(err)
@@ -444,6 +449,254 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	cancel()
 	if err != nil || resumed.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_ALREADY_RUNNING {
 		t.Fatalf("standby resume after takeover = %v, %v", resumed, err)
+	}
+}
+
+type delayedIdentitySnapshotPolicy struct {
+	policypb.PolicyServiceClient
+	held                      chan struct{}
+	release                   chan struct{}
+	releaseOnce               sync.Once
+	heldSnapshot              sync.Once
+	workloadLookupUnavailable atomic.Bool
+}
+
+func (p *delayedIdentitySnapshotPolicy) ResolveWorkloadCredential(
+	ctx context.Context,
+	request *policypb.ResolveWorkloadCredentialRequest,
+	opts ...grpc.CallOption,
+) (*policypb.ResolveWorkloadCredentialResponse, error) {
+	if p.workloadLookupUnavailable.Load() {
+		return nil, status.Error(codes.Unavailable, "fixture workload lookup unavailable")
+	}
+	return p.PolicyServiceClient.ResolveWorkloadCredential(ctx, request, opts...)
+}
+
+func (p *delayedIdentitySnapshotPolicy) WatchIdentities(
+	ctx context.Context,
+	request *policypb.WatchIdentitiesRequest,
+	opts ...grpc.CallOption,
+) (grpc.ServerStreamingClient[policypb.WatchIdentitiesResponse], error) {
+	stream, err := p.PolicyServiceClient.WatchIdentities(ctx, request, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &delayedIdentitySnapshotStream{ServerStreamingClient: stream, held: p.held, release: p.release, heldSnapshot: &p.heldSnapshot}, nil
+}
+
+func (p *delayedIdentitySnapshotPolicy) releaseFirstSnapshot() {
+	p.releaseOnce.Do(func() { close(p.release) })
+}
+
+type delayedIdentitySnapshotStream struct {
+	grpc.ServerStreamingClient[policypb.WatchIdentitiesResponse]
+	held         chan struct{}
+	release      <-chan struct{}
+	heldSnapshot *sync.Once
+}
+
+func (s *delayedIdentitySnapshotStream) Recv() (*policypb.WatchIdentitiesResponse, error) {
+	frame, err := s.ServerStreamingClient.Recv()
+	if err != nil {
+		return nil, err
+	}
+	if _, complete := frame.GetFrame().(*policypb.WatchIdentitiesResponse_SnapshotComplete); complete {
+		s.heldSnapshot.Do(func() {
+			close(s.held)
+			<-s.release
+		})
+	}
+	return frame, nil
+}
+
+func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
+	kube := kubeapiserver.StartForTest(t)
+	if _, err := kube.Clientset.CoreV1().Namespaces().Create(t.Context(), &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: servingTestNamespace},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	scheme := testscheme.New(t)
+	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policyFixture, _ := policyservice.NewWithWorkloadReader(
+		t, objects, servingTestNamespace, peertls.SandboxControllerURI, peertls.SandboxControllerURI, []string{servingTestNamespace},
+	)
+	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
+	workload.Sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: workload.Identity.Name}
+	if err := objects.Update(t.Context(), workload.Sandbox); err != nil {
+		t.Fatal(err)
+	}
+
+	delayedPolicy := &delayedIdentitySnapshotPolicy{
+		PolicyServiceClient: policyFixture.Policy(),
+		held:                make(chan struct{}),
+		release:             make(chan struct{}),
+	}
+	identities, err := identitycache.New(delayedPolicy, 300*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identityCtx, stopIdentityWatch := context.WithCancel(t.Context())
+	identityDone := make(chan error, 1)
+	go func() { identityDone <- identities.Run(identityCtx) }()
+	var stopIdentityOnce sync.Once
+	stopIdentity := func() {
+		stopIdentityOnce.Do(func() {
+			stopIdentityWatch()
+			select {
+			case <-identityDone:
+			case <-time.After(10 * time.Second):
+				t.Error("Identity watch did not stop within 10 seconds")
+			}
+		})
+	}
+	t.Cleanup(func() {
+		delayedPolicy.releaseFirstSnapshot()
+		stopIdentity()
+	})
+
+	ca := peertlstesting.NewCA(t)
+	serverCertificate := ca.Issue(t, peertls.SandboxControllerURI)
+	server, err := New(Config{
+		RPC: listener.Config{
+			ListenAddress: "127.0.0.1:0",
+			TLS:           &listener.TLS{CertFile: serverCertificate.CertFile, KeyFile: serverCertificate.KeyFile},
+			Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
+		},
+		PolicyNamespace: servingTestNamespace,
+	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, sandboxclaims.Disabled(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	probeListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeAddress := probeListener.Addr().String()
+	if err := probeListener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := ctrl.NewManager(kube.Config, ctrl.Options{
+		Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"}, HealthProbeBindAddress: probeAddress,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Add(server); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.AddHealthzCheck("ping", healthz.Ping); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.AddReadyzCheck("serving", server.Check); err != nil {
+		t.Fatal(err)
+	}
+	managerCtx, stopManager := context.WithCancel(t.Context())
+	managerDone := make(chan error, 1)
+	go func() { managerDone <- manager.Start(managerCtx) }()
+	t.Cleanup(func() {
+		stopManager()
+		select {
+		case err := <-managerDone:
+			if err != nil {
+				t.Errorf("stop serving manager: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("serving manager did not stop within 10 seconds")
+		}
+	})
+
+	probe := func(path string) (int, error) {
+		response, err := (&http.Client{Timeout: time.Second}).Get("http://" + probeAddress + path)
+		if err != nil {
+			return 0, err
+		}
+		defer response.Body.Close()
+		_, _ = io.Copy(io.Discard, response.Body)
+		return response.StatusCode, nil
+	}
+	eventually.Eventually(t, "the first Identity snapshot to be held", func() bool {
+		select {
+		case <-delayedPolicy.held:
+			return true
+		default:
+			return false
+		}
+	})
+	eventually.Eventually(t, "the real readiness probe to reject the replica", func() bool {
+		code, err := probe("/readyz")
+		return err == nil && code != http.StatusOK
+	})
+	if code, err := probe("/healthz"); err != nil || code != http.StatusOK {
+		t.Fatalf("liveness probe while Identity snapshot is withheld = %d, %v; want 200", code, err)
+	}
+
+	eventually.Eventually(t, "the EnvironmentService listener to start", func() bool { return server.Address() != "" })
+	connection := clientConnection(t, ca, server, workload.URI)
+	t.Cleanup(func() { _ = connection.Close() })
+	client := environmentpb.NewEnvironmentServiceClient(connection)
+	target := &identitypb.EnvironmentTarget{
+		Namespace: servingTestNamespace, Name: workload.Sandbox.Name, Uid: string(workload.Sandbox.UID),
+	}
+	call := func() error {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		descriptor, err := client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: target})
+		if err == nil && (descriptor.GetTarget().GetUid() != target.GetUid() ||
+			descriptor.GetKubernetesDiagnostics().GetPod().GetUid() != workload.Principal.PodUID) {
+			t.Fatalf("workload lookup returned a different Sandbox or Pod: %v", descriptor)
+		}
+		return err
+	}
+	if err := call(); status.Code(err) != codes.Unavailable {
+		t.Fatalf("first Identity-authenticated EnvironmentService call before the snapshot = %v, want Unavailable", err)
+	}
+
+	delayedPolicy.releaseFirstSnapshot()
+	eventually.Eventually(t, "the real readiness probe to admit the replica after the snapshot", func() bool {
+		code, err := probe("/readyz")
+		return err == nil && code == http.StatusOK
+	})
+	if err := call(); err != nil {
+		t.Fatalf("Identity-authenticated EnvironmentService call after the snapshot: %v", err)
+	}
+	if code, err := probe("/healthz"); err != nil || code != http.StatusOK {
+		t.Fatalf("liveness probe after the Identity snapshot = %d, %v; want 200", code, err)
+	}
+
+	// A valid native record is still present for provisioning. A lookup outage must never use it
+	// as a fallback to authenticate this caller.
+	delayedPolicy.workloadLookupUnavailable.Store(true)
+	if err := call(); status.Code(err) != codes.Unavailable {
+		t.Fatalf("workload call during the PolicyService lookup outage = %v, want Unavailable", err)
+	}
+	delayedPolicy.workloadLookupUnavailable.Store(false)
+	if err := call(); err != nil {
+		t.Fatalf("workload call after the PolicyService lookup recovered: %v", err)
+	}
+
+	// A later watch outage remains available through the configured Identity grace, then closes readiness.
+	stopIdentity()
+	if code, err := probe("/readyz"); err != nil || code != http.StatusOK {
+		t.Fatalf("readiness during post-start Identity grace = %d, %v; want 200", code, err)
+	}
+	if err := call(); err != nil {
+		t.Fatalf("Identity-authenticated call during post-start Identity grace: %v", err)
+	}
+	eventually.Eventually(t, "readiness to close after the post-start Identity grace", func() bool {
+		code, err := probe("/readyz")
+		return err == nil && code != http.StatusOK
+	})
+	if code, err := probe("/healthz"); err != nil || code != http.StatusOK {
+		t.Fatalf("liveness after the post-start Identity grace = %d, %v; want 200", code, err)
+	}
+	if err := call(); status.Code(err) != codes.Unavailable {
+		t.Fatalf("Identity-authenticated call after post-start Identity grace = %v, want Unavailable", err)
 	}
 }
 
@@ -572,7 +825,7 @@ func delegatedEnvironmentClient(
 	t *testing.T,
 	ca *peertlstesting.CA,
 	server *Server,
-	identity *policyapi.Identity,
+	identity auth.Identity,
 ) (environmentpb.EnvironmentServiceClient, *grpc.ClientConn) {
 	t.Helper()
 	actorCertificate := ca.Issue(t, peertls.ActionsURI)

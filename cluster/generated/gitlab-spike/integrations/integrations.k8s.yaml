@@ -107,7 +107,7 @@ spec:
             - 9236a389bd48b984df91adc1bc924620.r2.cloudflarestorage.com
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: gitlab-spike-job
+      io.cilium.k8s.policy.serviceaccount: gitlab-spike-job
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: HelmRepository
@@ -131,7 +131,7 @@ spec:
         kind: HelmRepository
         name: gitlab-spike-runner
         namespace: gitlab-spike-ci
-      version: 0.94.1
+      version: 0.95.1
   interval: 15m
   timeout: 10m
   values:
@@ -174,8 +174,6 @@ spec:
             poll_timeout = 180
             [runners.kubernetes.node_selector]
               "topology.kubernetes.io/zone" = "hil-ovh"
-            [runners.kubernetes.pod_labels]
-              "app.kubernetes.io/name" = "gitlab-spike-job"
             [runners.kubernetes.pod_security_context]
               run_as_non_root = true
               run_as_user = 1000
@@ -629,7 +627,7 @@ spec:
                     secretKeyRef:
                       key: token
                       name: gitlab-spike-benchmark-token
-              image: nicolaka/netshoot:v0.13@sha256:a20c2531bf35436ed3766cd6cfe89d352b050ccc4d7005ce6400adf97503da1b
+              image: nicolaka/netshoot:v0.17@sha256:7c6d613e96cbd29bc74f2d1d35035eeb2ec5e7b1cfbbc3277bd697bc3db7b40a
               imagePullPolicy: IfNotPresent
               name: benchmark
               resources:
@@ -710,7 +708,7 @@ spec:
                     secretKeyRef:
                       key: password
                       name: forgejo-spike-benchmark
-              image: nicolaka/netshoot:v0.13@sha256:a20c2531bf35436ed3766cd6cfe89d352b050ccc4d7005ce6400adf97503da1b
+              image: nicolaka/netshoot:v0.17@sha256:7c6d613e96cbd29bc74f2d1d35035eeb2ec5e7b1cfbbc3277bd697bc3db7b40a
               imagePullPolicy: IfNotPresent
               name: benchmark
               resources:

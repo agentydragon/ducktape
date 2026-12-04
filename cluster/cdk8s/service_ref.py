@@ -100,6 +100,11 @@ class _Service:
         return f"{self.host}.cluster.local"
 
     @property
+    def authority(self) -> str:
+        """Fully qualified host and Service port for clients and proxy route matching."""
+        return f"{self.fqdn}:{self.port.number}"
+
+    @property
     def url(self) -> str:
         return f"http://{self.host}:{self.port.number}"
 
@@ -117,6 +122,9 @@ class ServiceRef(_Service):
 
     def container_port(self) -> ContainerPort:
         return Port(name=self.port.name, number=self.pod_port).container_port()
+
+    def k8s_container_port(self) -> k8s.ContainerPort:
+        return Port(name=self.port.name, number=self.pod_port).k8s_container_port()
 
     def service_port(self) -> ServicePort:
         """This port on the Service, targeting the Pods' port."""

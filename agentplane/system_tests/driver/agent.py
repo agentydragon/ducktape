@@ -25,12 +25,14 @@ from agentplane.app.testing.client import REQUEST_SECONDS, Client
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.app.testing.models import ThreadView
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.proto import command_pb2, event_log_pb2, event_pb2, session_pb2
+from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
+from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.driver.turn import TURN_SECONDS, Turn, TurnCollector
-from agentplane.testing.scripted_model import ModelRequest, ScriptedModel, ShellCall, Text
+from agentplane.testing.scripted_model import ModelRequest, ScriptedModel
 
 # The runner's writable volume; the image's workspace is not writable by the runner's user.
 WORKING_DIRECTORY = "/state/work"
@@ -88,6 +90,7 @@ class Agent:
         *,
         sandbox: str,
         sandbox_uid: str,
+        identity_name: str,
         harness: session_pb2.Harness,
         model: str,
         instructions: str = "",
@@ -105,16 +108,8 @@ class Agent:
             "system_test.session.create",
             attributes={"sandbox.name": sandbox, "harness": session_pb2.Harness.Name(harness)},
         ):
-            spec = session_pb2.SessionSpec(
-                placement=session_pb2.SessionPlacement(
-                    environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                        environment=session_pb2.ExactEnvironment(name=sandbox, uid=sandbox_uid), harness=harness
-                    )
-                ),
-                cwd=cwd,
-                model=model,
-                reasoning_effort="low",
-                instructions=instructions,
+            spec = environment_session_spec(
+                sandbox, sandbox_uid, harness=harness, model=model, cwd=cwd, instructions=instructions
             )
             # Retry the same desired Session even if an earlier create reached the runner.
             session_id = uuid4()
@@ -125,6 +120,7 @@ class Agent:
                         session_id,
                         dispatcher=dispatcher,
                         sandbox_uid=sandbox_uid,
+                        identity_name=identity_name,
                         overrides=MessageToDict(spec),
                     )
                     thread = await client.wait_for_thread_projection(session_id, timeout_s=RUNNER_ANSWERS_SECONDS)
@@ -147,14 +143,6 @@ class Agent:
             self._target = await self._dispatcher.session_target(str(self._thread_id))
         sandbox, sandbox_uid = self._target
         return await self._dispatcher.submit_input(str(self._thread_id), command_id, sandbox, sandbox_uid, text)
-
-    async def run_shell(self, model: ScriptedModel[Any], command: str) -> Turn:
-        """A turn in which the scripted `model` runs `command` in the Sandbox's shell, then answers."""
-        async with asyncio.TaskGroup() as turns:
-            turn = turns.create_task(self.run(f"Run: {command}"))
-            await model.reply(await model.request(), ShellCall(call_id=f"call-{uuid4().hex[:8]}", command=command))
-            await model.reply(await model.request(), Text("Done."))
-        return turn.result()
 
     async def next_turn(self, *, awaiting_command_id: str | None = None) -> Turn:
         """Collect the next turn after the last one collected, whatever started it: an inbox notice
@@ -193,28 +181,16 @@ async def scripted_turn_with_admission_and_history(
     shell_call_id: str | None = None,
     response: str = "Done.",
 ) -> tuple[Turn, list[event_log_pb2.EventEntry], ModelRequest[Any]]:
-    async with asyncio.TaskGroup() as turns:
-        collecting = turns.create_task(agent.next_turn(awaiting_command_id=command_id))
-        admission = await agent.submit_input(command_id, prompt)
-        assert admission.command_id == command_id
-        assert admission.operation == command_pb2.OPERATION_SUBMIT_INPUT
-
-        request = await model.request()
-        assert prompt in request.user_texts
-        if shell_command is None:
-            await model.reply(request, Text(response))
-        else:
-            call_id = shell_call_id or f"call-{uuid4().hex[:8]}"
-            await model.reply(request, ShellCall(call_id=call_id, command=shell_command))
-            tool_result = await model.request()
-            try:
-                assert any(output.call_id == call_id for output in tool_result.tool_outputs), tool_result.tool_outputs
-            finally:
-                # Complete the scripted turn even when the tool result is unexpected.
-                await model.reply(tool_result, Text(response))
-    turn = collecting.result()
-    assert turn.status == event_pb2.TURN_STATUS_COMPLETED
-    entries = await _history(client, agent.thread_id, completed_turns=history_turns)
+    turn, request = await drive_scripted_turn(
+        agent,
+        command_id=command_id,
+        prompt=prompt,
+        model=model,
+        shell_command=shell_command,
+        shell_call_id=shell_call_id,
+        response=response,
+    )
+    entries = await history_through_turn(client, agent.thread_id, completed_turns=history_turns)
     assert any(
         entry.event.HasField("command_admitted") and entry.event.command_admitted.command.command_id == command_id
         for entry in entries
@@ -235,20 +211,17 @@ async def scripted_turn_with_admission_and_history(
     return turn, entries, request
 
 
-async def _history(client: Client, thread_id: UUID, *, completed_turns: int) -> list[event_log_pb2.EventEntry]:
-    reader = SessionEventReader(client, thread_id, after_cursor=0)
+async def history_through_turn(
+    client: Client, thread_id: UUID, *, completed_turns: int
+) -> list[event_log_pb2.EventEntry]:
+    """Read the corrected history prefix ending at the requested turn's terminal event."""
+    reader = SessionEventReader(client, thread_id)
     observed_turns = 0
-    terminal_cursor: int | None = None
     async with asyncio.timeout(TURN_SECONDS):
-        while terminal_cursor is None:
-            entries = await reader.read_page()
-            for entry in entries:
+        while True:
+            for entry in await reader.read_page():
                 if entry.event.HasField("turn_completed"):
                     observed_turns += 1
                     if observed_turns == completed_turns:
-                        terminal_cursor = entry.cursor
-                        break
-            if terminal_cursor is None:
-                await reader.wait_for_next_page()
-    assert observed_turns == completed_turns, f"History ended after {observed_turns} completed turns"
-    return [entry for entry in reader.entries if entry.cursor <= terminal_cursor]
+                        return [row for row in reader.entries if row.cursor <= entry.cursor]
+            await reader.wait_for_next_page()

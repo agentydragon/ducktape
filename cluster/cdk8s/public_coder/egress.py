@@ -6,25 +6,28 @@ isolated namespace; the app receives canonical placeholders under its existing e
 
 from pathlib import Path
 
-from agentplane_egresscredential_crds.works.allegedly.agentplane import (
-    EgressCredential,
-    EgressCredentialSpec,
-    EgressCredentialSpecTargets,
-    EgressCredentialSpecTargetsMethod,
+from agentplane_m_egresscredential_crds.works.allegedly.m.agentplane import (
+    EgressCredentialSpecForProvider,
+    EgressCredentialSpecForProviderTargets,
+    EgressCredentialSpecForProviderTargetsMethod,
 )
-from agentplane_policybinding_crds.works.allegedly.agentplane import PolicyBinding, PolicyBindingSpec
-from agentplane_policyset_crds.works.allegedly.agentplane import (
+from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
+    PolicyBinding,
+    PolicyBindingSpec,
+    PolicyBindingSpecForProvider,
+)
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySet,
     PolicySetSpec,
-    PolicySetSpecRulesCredentialRef,
-    PolicySetSpecRulesMethods,
+    PolicySetSpecForProvider,
+    PolicySetSpecForProviderRulesCredentialRef,
+    PolicySetSpecForProviderRulesMethods,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount, k8s
 from constructs import Construct
 
 from agentplane.egress import sidecar_config
-from agentplane.egress.platform_routes import PlatformRoute, PlatformRoutes
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium
 from cluster.cdk8s.agentplane import actions, egress, platform_routes
@@ -34,7 +37,7 @@ from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
-from cluster.cdk8s.providers.agentplane.egress_credential import Source
+from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import Rule
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.settings_file import PodWiring, SettingsFile
@@ -46,7 +49,6 @@ OPENCLAW = StandingCaller(
     ServiceAccountRef(namespace=NAMESPACE, name=SERVICE_ACCOUNT), identity="public-coder-openclaw"
 )
 GATEWAY = egress.proxy("agentplane-staging")
-RULES_ROUTE = platform_routes.egress_rules("agentplane-staging")
 CA_BUNDLE_NAME = "agentplane-egress-ca"
 POLICY = "public-coder-openclaw"
 GITHUB_CREDENTIAL = "github-pat"
@@ -71,29 +73,24 @@ _SETTINGS_PATH = "/etc/agentplane-egress-sidecar/settings.yaml"
 def add_relay_settings(scope: Construct) -> PodWiring:
     """The relay's settings ConfigMap, and what the Pod needs to mount it."""
     settings = sidecar_config.Settings(
+        idle_timeout_seconds=egress.IDLE_TIMEOUT_SECONDS,
+        read_header_timeout_seconds=egress.READ_HEADER_TIMEOUT_SECONDS,
         proxy=sidecar_config.Proxy(
-            address=f"{GATEWAY.fqdn}:{GATEWAY.pod_port}",
+            connect_handshake_timeout_seconds=egress.CONNECT_HANDSHAKE_TIMEOUT_SECONDS,
+            max_connect_refusal_body_bytes=egress.MAX_CONNECT_REFUSAL_BODY_BYTES,
+            address=GATEWAY.authority,
             transport=sidecar_config.TLSProxyTransport(
                 ca_file=_TRUST_DIR / egress.CA_BUNDLE_KEY,
                 auth=sidecar_config.SpiffeProxyAuth(cert_file=_SVID_DIR / "tls.crt", key_file=_SVID_DIR / "tls.key"),
             ),
         ),
-        platform_routes=PlatformRoutes(
-            listen_address=RULES_ROUTE.local_target,
-            routes={
-                RULES_ROUTE.name: PlatformRoute(
-                    service_prefixes=RULES_ROUTE.service_prefixes,
-                    upstream=f"{RULES_ROUTE.service.fqdn}:{RULES_ROUTE.service.pod_port}",
-                    transport=RULES_ROUTE.transport,
-                )
-            },
-        ),
+        platform_routes=platform_routes.listener(platform_routes.egress_rules(GATEWAY.pods.namespace)),
     )
     return SettingsFile(
         scope,
         "egress-sidecar-settings",
         metadata=ApiObjectMetadata(name=_SETTINGS_CONFIG_MAP, namespace=NAMESPACE),
-        content=yaml_config(settings.model_dump(mode="json", exclude_none=True)),
+        content=yaml_config(settings, exclude_none=True),
         path=_SETTINGS_PATH,
     ).pod_wiring(volume_name=_SETTINGS_VOLUME, env=sidecar_config.Settings.config_file_env)
 
@@ -148,8 +145,8 @@ def add_gateway_resources(
         secret=client.PUBLIC_CODER_CREDENTIALS,
         key=client.PASSWORD_KEY,
         description=f"The existing read-only ClickHouse {client.PUBLIC_CODER_USER} password. Present as the Basic password with that username.",
-        target=EgressCredentialSpecTargets(
-            header="Authorization", method=EgressCredentialSpecTargetsMethod.BASIC_PASSWORD
+        target=EgressCredentialSpecForProviderTargets(
+            header="Authorization", method=EgressCredentialSpecForProviderTargetsMethod.BASIC_PASSWORD
         ),
     )
     _copied_credential(
@@ -162,7 +159,9 @@ def add_gateway_resources(
         secret="public-coder-agent-matrix-bot-password",
         key="password",
         description="The existing public-coder Matrix bot login password, only in the exact login password field. Login responses can contain session tokens; this does not hide those from the client.",
-        target=EgressCredentialSpecTargets(method=EgressCredentialSpecTargetsMethod.JSON_FIELD, field="password"),
+        target=EgressCredentialSpecForProviderTargets(
+            method=EgressCredentialSpecForProviderTargetsMethod.JSON_FIELD, field="password"
+        ),
     )
     credential_external_secret(
         scope,
@@ -176,12 +175,12 @@ def add_gateway_resources(
         scope,
         f"credential-{BRAVE_CREDENTIAL}",
         metadata=ApiObjectMetadata(name=BRAVE_CREDENTIAL, namespace=namespace),
-        spec=EgressCredentialSpec(
+        definition=EgressCredentialSpecForProvider(
             description="The shared Brave Search API key, substituted only at Brave's API in X-Subscription-Token.",
             source=Source.secret_ref(name=BRAVE_CREDENTIAL, key="api-key"),
             targets=[
-                EgressCredentialSpecTargets(
-                    header="X-Subscription-Token", method=EgressCredentialSpecTargetsMethod.WHOLE_VALUE
+                EgressCredentialSpecForProviderTargets(
+                    header="X-Subscription-Token", method=EgressCredentialSpecForProviderTargetsMethod.WHOLE_VALUE
                 )
             ],
         ),
@@ -191,48 +190,50 @@ def add_gateway_resources(
         "policy",
         metadata=ApiObjectMetadata(name=POLICY, namespace=namespace),
         spec=PolicySetSpec(
-            rules=[
-                Rule.egress(
-                    hosts=["github.com", "api.github.com", "codeload.github.com"],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name=GITHUB_CREDENTIAL),
-                ),
-                Rule.egress(
-                    hosts=[client.HTTP.fqdn],
-                    cluster_internal=True,
-                    credential_ref=PolicySetSpecRulesCredentialRef(name=CLICKHOUSE_CREDENTIAL),
-                ),
-                Rule.egress(
-                    hosts=["aiquota.allegedly.works"],
-                    methods=[PolicySetSpecRulesMethods.GET],
-                    paths=["/v1/quotas", "/v1/providers/*/raw"],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name=AIQUOTA_CREDENTIAL),
-                ),
-                Rule.egress(
-                    hosts=["api.search.brave.com"],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name=BRAVE_CREDENTIAL),
-                ),
-                Rule.egress(
-                    hosts=["matrix.allegedly.works"],
-                    methods=[PolicySetSpecRulesMethods.POST],
-                    paths=["/_matrix/client/v3/login"],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name=MATRIX_CREDENTIAL),
-                ),
-                Rule.egress(
-                    hosts=[actions.service("agentplane-staging").fqdn],
-                    cluster_internal=True,
-                    methods=[PolicySetSpecRulesMethods.GET, PolicySetSpecRulesMethods.POST],
-                    paths=[
-                        "/mcp",
-                        "/openapi.json",
-                        "/v1/action-groups",
-                        "/v1/action-groups/**",
-                        "/v1/action-policy",
-                        "/v1/action-requests",
-                        "/v1/action-requests/**",
-                    ],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name="agentplane-workload"),
-                ),
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    Rule.egress(
+                        hosts=["github.com", "api.github.com", "codeload.github.com"],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=GITHUB_CREDENTIAL),
+                    ),
+                    Rule.egress(
+                        hosts=[client.HTTP.fqdn],
+                        cluster_internal=True,
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=CLICKHOUSE_CREDENTIAL),
+                    ),
+                    Rule.egress(
+                        hosts=["aiquota.allegedly.works"],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/v1/quotas", "/v1/providers/*/raw"],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=AIQUOTA_CREDENTIAL),
+                    ),
+                    Rule.egress(
+                        hosts=["api.search.brave.com"],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=BRAVE_CREDENTIAL),
+                    ),
+                    Rule.egress(
+                        hosts=["matrix.allegedly.works"],
+                        methods=[PolicySetSpecForProviderRulesMethods.POST],
+                        paths=["/_matrix/client/v3/login"],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=MATRIX_CREDENTIAL),
+                    ),
+                    Rule.egress(
+                        hosts=[actions.service("agentplane-staging").fqdn],
+                        cluster_internal=True,
+                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.POST],
+                        paths=[
+                            "/mcp",
+                            "/openapi.json",
+                            "/v1/action-groups",
+                            "/v1/action-groups/**",
+                            "/v1/action-policy",
+                            "/v1/action-requests",
+                            "/v1/action-requests/**",
+                        ],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="agentplane-workload"),
+                    ),
+                ]
+            )
         ),
     )
     PolicyBinding(
@@ -240,8 +241,10 @@ def add_gateway_resources(
         "binding",
         metadata=ApiObjectMetadata(name=POLICY, namespace=namespace),
         spec=PolicyBindingSpec(
-            subject=OPENCLAW.identity_subject(),
-            policy_sets=[POLICY, egress.INFERENCE_EXPERIMENTS_POLICY, egress.PUBLIC_INTERNET_POLICY],
+            for_provider=PolicyBindingSpecForProvider(
+                subject=OPENCLAW.identity_subject(),
+                policy_sets=[POLICY, egress.INFERENCE_EXPERIMENTS_POLICY, egress.PUBLIC_INTERNET_POLICY],
+            )
         ),
     )
     NetworkPolicy(
@@ -283,15 +286,10 @@ def _copied_credential(
     secret: str,
     key: str,
     description: str,
-    target: EgressCredentialSpecTargets,
+    target: EgressCredentialSpecForProviderTargets,
 ) -> None:
     store = single_secret_store(
-        scope,
-        f"agentplane-{credential}",
-        reader=reader,
-        source_namespace=source_namespace,
-        source_secret=secret,
-        consumer_namespace=credentials_namespace,
+        scope, f"agentplane-{credential}", reader=reader, source_namespace=source_namespace, source_secret=secret
     )
     credential_external_secret(
         scope, namespace=credentials_namespace, target=credential, source=secret, key=key, store=store
@@ -300,7 +298,7 @@ def _copied_credential(
         scope,
         f"credential-{credential}",
         metadata=ApiObjectMetadata(name=credential, namespace=namespace),
-        spec=EgressCredentialSpec(
+        definition=EgressCredentialSpecForProvider(
             description=description, source=Source.secret_ref(name=credential, key=key), targets=[target]
         ),
     )

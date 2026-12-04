@@ -3,20 +3,21 @@
 import asyncio
 import time
 from collections.abc import AsyncIterator
-from typing import Any
 from uuid import UUID, uuid4
 
 import grpc
+from tenacity import AsyncRetrying, retry_if_result, stop_after_delay, wait_fixed
 
 from agentplane.grpc.calls import ServiceError
+from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.session_events import SessionEventPages
-from agentplane.proto import session_pb2
+from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session
+from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.driver.turn import TURN_SECONDS, Turn, TurnCollector
-from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
 
 
 class Session:
@@ -42,6 +43,11 @@ class Session:
         self._cursor = cursor
         self._history_attached = False
 
+    @property
+    def cursor(self) -> int:
+        """Last consumed History event, including the terminal event of a completed turn."""
+        return self._cursor
+
     @classmethod
     async def create(
         cls,
@@ -49,15 +55,17 @@ class Session:
         history: HistoryServiceClient,
         *,
         spec: session_pb2.SessionSpec,
+        identity: identity_pb2.Identity,
         session_id: UUID,
         setup_script: str | None = None,
     ) -> Session:
+        """Create the Session; `identity` is the exact Identity incarnation its Sandbox runs as."""
         if spec.placement.WhichOneof("kind") != "environment_hosted":
             raise ValueError("platform Session requires environment-hosted placement")
         environment = spec.placement.environment_hosted.environment
         if not environment.name or not environment.uid:
             raise ValueError("Session requires an exact Environment name and UID")
-        request = session_dispatcher_pb2.CreateSessionRequest(session_id=str(session_id), spec=spec)
+        request = session_dispatcher_pb2.CreateSessionRequest(session_id=str(session_id), spec=spec, identity=identity)
         if setup_script is not None:
             request.setup_script = setup_script
         with tracer.start_as_current_span(
@@ -90,13 +98,6 @@ class Session:
         await self.submit_input(command_id, prompt)
         return await self.next_turn(awaiting_command_id=command_id)
 
-    async def run_shell(self, model: ScriptedModel[Any], command: str) -> Turn:
-        async with asyncio.TaskGroup() as turns:
-            turn = turns.create_task(self.run(f"Run: {command}"))
-            await model.reply(await model.request(), ShellCall(call_id=f"call-{uuid4().hex[:8]}", command=command))
-            await model.reply(await model.request(), Text("Done."))
-        return turn.result()
-
     async def next_turn(self, *, awaiting_command_id: str | None = None) -> Turn:
         collector = TurnCollector(
             after_cursor=self._cursor, awaiting_command_id=awaiting_command_id, accepted=time.monotonic()
@@ -111,6 +112,16 @@ class Session:
             finally:
                 self._cursor = collector.cursor
         raise AssertionError("History pagination ended before the turn completed")
+
+    async def assert_completed_summary(self) -> None:
+        """Wait until History has folded the turn just consumed by this driver."""
+        summary: history_service_pb2.SessionSummary = await AsyncRetrying(
+            stop=stop_after_delay(30),
+            wait=wait_fixed(0.1),
+            retry=retry_if_result(lambda row: row.folded_through < self.cursor),
+        )(self._history.get_session_summary, str(self.session_id))
+        assert summary.committed_cursor >= self.cursor
+        assert summary.last_turn_status == event_pb2.TURN_STATUS_COMPLETED
 
     async def setup_output(self) -> tuple[str, str]:
         """Require successful setup and return its retained stdout/stderr, without App projection."""
@@ -176,3 +187,28 @@ class Session:
 
 
 # gazelle:include_dep @pypi//protobuf
+
+
+async def run_session_setup_script(
+    dispatcher: SessionDispatcherClient,
+    history: HistoryServiceClient,
+    *,
+    sandbox_name: str,
+    sandbox_uid: str,
+    identity: identity_pb2.Identity,
+    session_id: UUID,
+    harness: session_pb2.Harness,
+    model: str,
+    cwd: str,
+    setup_script: str,
+) -> tuple[str, str]:
+    """Create a Session on an existing Sandbox and return its successful setup script output."""
+    session = await Session.create(
+        dispatcher,
+        history,
+        session_id=session_id,
+        setup_script=setup_script,
+        identity=identity,
+        spec=environment_session_spec(sandbox_name, sandbox_uid, harness=harness, model=model, cwd=cwd),
+    )
+    return await session.setup_output()

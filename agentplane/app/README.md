@@ -16,7 +16,8 @@ selected rows and content to the browser through authenticated Electric endpoint
 Actions, operator decisions and Connection consent. The staging instance lives in
 `cluster/k8s/agentplane-staging/`.
 
-Diagnostics use the `environment_service` target and pin `spiffe://agentplane/sandbox-controller`.
+EnvironmentService calls, diagnostics included, use the required `environment_service` peer and pin
+`spiffe://agentplane/sandbox-controller`.
 The separate `session_dispatcher_tls` pin remains `spiffe://agentplane/session-dispatcher`.
 
 The published API image runs Go. Python remains only for the settings schema consumed by cdk8s,
@@ -71,7 +72,8 @@ The app is a client of each service for its distinct operation. The browser's pu
 use the generated ProtoJSON HTTP surface under `/upstream/history/v1/`; the app forwards them to
 History over gRPC using its App service SVID. History grants that exact SVID its configured read
 scope, while browser-session authorization stays at the App boundary. These reads do not require an
-app Thread row. The app's Thread metadata and Electric routes have their own checks.
+app Thread row. The app's Thread metadata and Electric routes have their own checks. History watches and
+Electric live shapes end when the app drains and, for a browser session, when it logs out.
 Notifications depends on that backend and Actions, not this app. The app's own state is browser
 sessions and its `thread` table: each Thread, keyed by its Session's ID, with the name and archive
 state an operator sets; like any state the app holds, these are candidates to move into a dedicated
@@ -91,8 +93,9 @@ bbr test //agentplane/app/...
 Session membership and App metadata stay available. History summaries, Thread views, and retained-event
 reads report the History Service error.
 The generated Dispatcher command facade remains available: it validates the Session and current Sandbox
-UID independently of History. The browser retains submitted commands until History can reconcile
-their admission. Running marks and the archive guard read Dispatcher activity independently of History. Sandbox lifecycle and Action review
+UID independently of History. A selected Thread with a live Dispatcher workset can verify retained
+originals and release their browser copies while History is unavailable. Running marks and the
+archive guard read Dispatcher activity independently of History. Sandbox lifecycle and Action review
 keep working. Browser History watches reconnect and refresh summaries when the service recovers.
 
 ## Implementation and testing
@@ -124,10 +127,27 @@ The browser sends `SubmitInput`, `ChangeModel`, `ChangeReasoningEffort`, and `In
 the generated `/upstream/dispatcher/v1/sessions/{id}:<verb>` HTTP facade. Each request carries a
 stable command ID and addresses its Session. The Dispatcher checks Session authority and resolves its
 placement. Each command returns its stored `Dispatch`, including an exact-turn interrupt. If a
-response is lost, the browser keeps the Session command for exact-ID retry and History reconciliation.
-Older saved commands remain visible for History reconciliation and updates to known Dispatches.
-Their original Sandbox UID, when recorded, fences Dispatch updates. Only Session-addressed commands
-are eligible for delivery.
+response is lost, the browser keeps the authored command and reads its Dispatch by the original ID on
+reload, reconnect, or Retry. A matching stored command confirms the receipt. A missing live receipt
+permits a Session-addressed retry with the same command ID and payload under Dispatcher's immutable
+Session placement and deleted-Sandbox fence. An unreadable or conflicting receipt leaves the original
+saved. Older commands with uncertain or Sandbox-addressed destinations support read-only status checks.
+
+The App stores operator acknowledgement separately from delivery. An acknowledgement identifies the
+verified OIDC issuer and subject, Session, command ID and exact positive Dispatcher receipt version
+the operator saw. The same operator sees it across browser logins and App replicas. Other operators
+maintain independent attention and history, including for the same receipt. Username changes leave
+preferences intact. Acknowledgements are idempotent and retained across App upgrades. A later revision can request
+attention again, including a changed UNKNOWN outcome. The App records the time of acknowledgement
+and keeps the referenced command and revision discoverable in newest-first pages. Dispatcher and
+History retain authority over the outcome and effects. If the original receipt expires or changes,
+its acknowledgement remains a reference without that original evidence.
+
+The operator-only `/upstream/app/v1/threads/{thread_id}/notice-acknowledgements` collection accepts
+an acknowledgement by POST and lists history by GET (default 25, maximum 100). The collection's
+`:batchGet` method checks up to 100 exact pairs at once. All three operations verify the retained
+Session before reading or writing operator preferences. During rollout, clients receiving a failure
+from an older App replica must keep the notice visible.
 
 The browser follows the Dispatcher's later state of the commands it still holds as queued or delivering
 with `GET /upstream/dispatcher/v1/dispatches:watch?filter.sessionId=…&filter.commandIds=…`. The app's
@@ -139,9 +159,14 @@ Only the first `CaughtUp` of a fresh snapshot reconciles missing commands; incre
 unchanged commands alone. Deletion receipts may have no Sandbox address. If retention coverage expired
 (`OUT_OF_RANGE`), the browser clears its cursor and takes a fresh snapshot, retaining a visible warning
 that some delivery updates may be missing. A fresh snapshot cannot recover pruned deletion receipts.
-Queued and delivering are distinct from runner admission; a Dispatcher admission proves only that the Runner journaled the command, not an effect.
-History remains the authority for command outcomes. The browser retains the command locally until History
-projects its admission or command row; the app adds no command queue.
+A runner admission proves the command reached the runner journal. History supplies evidence of its effect.
+
+While the selected Thread has a live Session workset, the browser checks attempted commands with
+`BatchGetDispatches`. A current receipt can release the persisted browser copy when the Session,
+command ID, operation and payload match and the receipt agrees with any saved Sandbox name and UID.
+A missing or legacy deletion receipt, an unreadable response, or a workset disconnect during the
+lookup leaves the copy in place. This check only reads receipts. After reload, the conversation
+shows a bounded set of outstanding commands. Delivery history pages through older retained originals.
 
 The `/upstream/dispatcher/…` BFF routes expose generated Dispatcher HTTP reads and writes to a browser
 operator session. Agents and Agentplane services call the Dispatcher over native gRPC, not through the app.
@@ -285,7 +310,7 @@ live inventory snapshot; suspended/deleted Sandboxes disable runner controls. Un
 retained items are labelled incomplete rather than actively streaming. Environments
 owns Runtime attachment; loading a thread never rebuilds its history.
 
-`test_thread_browser.py` loads the built SPA in hermetic Chromium against real application
+`browser/test_thread_browser.py` loads the built SPA in hermetic Chromium against real application
 processes, PostgreSQL and Electric through a real HTTP/2 ingress. Only the runner source,
 Kubernetes and authentication boundaries are controlled. Its cases are split across Bazel
 shards. Traces and screenshots are test artifacts; inspect the images as well as results.
@@ -315,10 +340,11 @@ Pod does not remove a Session. Archived Threads stay hidden unless the operator 
 The archived count uses the same Dispatcher membership and Sandbox UID filter.
 
 The Egress log watches `/upstream/egress/v1/decisions:watch` through the generated Egress facade.
-The browser follows the exact Environment target and selects its execution ServiceAccount, clearing
-the displayed window when either observation becomes stale. An initial Egress snapshot and subsequent
-additions and removals maintain the recent window for that account, which can include older Sandbox
-incarnations. The app's Egress system-status
+The browser follows the exact Environment target and filters by its Identity, clearing the displayed
+window when either observation becomes stale. A Sandbox without an Identity has no egress log. An
+initial Egress snapshot and subsequent additions and removals maintain the recent window for that
+Identity. The window is the Identity's, not the Sandbox's: it includes every Sandbox using that
+Identity and its earlier incarnations; the tab says so. The app's Egress system-status
 probe uses gRPC health on the same admin endpoint. Runner availability affects operations that need a live Session and
 whether the page can open a new one; it does not determine whether a retained Dispatcher Session appears
 in the table. Session creation displays progress and prevents duplicate clicks while the request
@@ -442,6 +468,14 @@ During startup, including message-triggered wake, the hint identifies the Sandbo
 the countdown waits for readiness. Stale inventory shows timing as unavailable. These facts use the
 existing heartbeat, Lease and Sandbox watches; browser countdown ticks send no requests.
 
+## Server timeouts
+
+The mounted App YAML accepts `system_status_timeout_s` (default 5) for status probes and
+`http_read_header_timeout_s` (default 10) for reading an incoming request's headers.
+Both accept whole seconds from 1 through 60. The header deadline does not limit the length
+of a streaming response. Deploy an App image that accepts the keys before adding them to
+a ConfigMap; old images reject unknown settings.
+
 ## Shutdown
 
 SIGTERM or SIGINT begins the Go server's drain. `/readyz` answers 503 while `/healthz` remains a
@@ -506,8 +540,8 @@ Service; no client or browser-provided URL is accepted. Deny grants nothing and 
 terminal page. Completing consent alone does not activate a grant: the MCP edge's OAuth server still
 verifies the same upstream operator and completes issuance. Operator credentials never
 reach the external client. An external-client Action is auto-approved only by a
-PolicyBinding naming its ServiceAccount, otherwise by the operator; clients sharing a
-ServiceAccount share receipts while submitted Actions preserve exact connection provenance.
+PolicyBinding naming its Identity, otherwise by the operator; clients sharing an
+Identity share receipts while submitted Actions preserve exact connection provenance.
 
 ## Action review
 
@@ -656,15 +690,14 @@ up.
 ## Policy bindings
 
 The Sandbox page's Policies tab, carried in the live snapshot frame, lists every `PolicyBinding` naming
-the ServiceAccount the Sandbox runs as, from the generated PolicyService watch.
+the Identity the Sandbox acts as, from the generated PolicyService watch.
 A row is the binding's provenance (git; the Sandbox's own, which its controller keeps equal to the
-Sandbox's policy sets; or an operator's grant), its expiry, and the sets it names, a missing or refused
-one in red. Its icon sums up the verdicts each reader wrote to the binding's status (`KubernetesReady`,
-`ActionsReady`, `EgressReady`): ready when every reader that has judged it accepts its current
-generation, pending while none has or one is behind, refused when one says false or a named set is
-missing or refused. The reasons are the icon's hover text. Expanding a row shows each set's rules of
-every type in the set's order: an egress rule as its hosts, methods, paths and credential, any other as
-the set states it. A binding is the grant, so nothing here depends on the Action Service being asked.
+Sandbox's policy sets; or an operator's grant), its expiry, and the sets it names. Its icon summarizes
+catalog issues and current PolicyBinding conditions, such as `KubernetesReady` and `EnvironmentReady`.
+Expand **Rules** for missing sets, invalid egress rules and their errors, and the specific
+egress rules that still resolve. A binding can have issues and still grant access through its valid
+sets. These catalog diagnostics do not check credentials or propagation to a proxy; verify actual
+access through the proxy you are using.
 
 Revoke requests deletion of an operator's grant; the Policy Controller refuses bindings from git or
 the Sandbox's own, since each would be applied again. **Grant policy sets** requests a binding naming

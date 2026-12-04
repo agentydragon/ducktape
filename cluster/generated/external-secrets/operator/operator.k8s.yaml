@@ -38,7 +38,7 @@ spec:
         kind: HelmRepository
         name: external-secrets
         namespace: external-secrets-system
-      version: 2.10.0
+      version: 2.15.0
   install:
     remediation:
       retries: 3
@@ -48,6 +48,7 @@ spec:
       create: false
     concurrent: 8
     deploymentAnnotations:
+      goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "external-secrets", "controlledValues": "RequestsOnly", "minAllowed": {"cpu": "100m", "memory": "256Mi"}, "maxAllowed": {"cpu": "500m", "memory": "384Mi"}, "controlledResources": ["cpu", "memory"]}, {"containerName": "*", "controlledValues": "RequestsOnly", "mode": "Off"}]}'
       goldilocks.fairwinds.com/vpa-update-mode: auto
     installCRDs: false
     leaderElect: true

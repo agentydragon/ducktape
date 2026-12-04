@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
@@ -16,11 +18,14 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -46,7 +51,11 @@ type Server struct {
 
 // New validates local credentials before the manager starts. All API reads used by RPCs bypass
 // the manager's leader-scoped caches, including watch streams and authorization conflict retries.
-func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme) (*Server, error) {
+// Every Identity reader resolves Identities from the PolicyService view identities, which the caller runs.
+func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *sandboxclaims.Owner, inspector requester.Inspector) (*Server, error) {
+	if identities == nil {
+		return nil, errors.New("EnvironmentService needs a PolicyService Identity view")
+	}
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
@@ -58,18 +67,20 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 	if err != nil {
 		return nil, err
 	}
-	svids, err := auth.NewKubernetesSVIDResolver(apiConfig, []string{namespace}, &resolver.Identities{PolicyNamespace: c.PolicyNamespace})
+	svids, err := policyworkload.SVIDResolver(policy, []string{namespace})
 	if err != nil {
 		return nil, err
 	}
 	policyHealth := watchhealth.New()
-	watches := reader.NewWatches(apiConfig, policyHealth)
-	rules := access.NewIndex()
-	if err := reader.WatchRules(watches, rules, c.PolicyNamespace, access.Ready); err != nil {
+	watches := reader.NewWatches(policyHealth)
+	policyWatches, err := reader.WatchPolicy(watches, policy, c.PolicyNamespace, identities)
+	if err != nil {
 		return nil, err
 	}
+	rules := access.NewIndex()
+	reader.WatchRulesAndReport(policyWatches, rules, access.Ready)
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: namespace, Objects: objects, EnvironmentRules: rules,
+		Namespace: namespace, Objects: objects, Identities: identities, EnvironmentRules: rules,
 		PolicyReady: func() error {
 			if !policyHealth.Available() {
 				return errors.New("environment policy state is unavailable")
@@ -84,27 +95,24 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 	}
 	var proxy *runtimeProxy
 	if c.RuntimeProxy != nil {
-		proxy, err = newRuntimeProxy(*c.RuntimeProxy, namespace, apiConfig, scheme)
+		proxy, err = newRuntimeProxy(*c.RuntimeProxy, namespace, apiConfig, scheme, identities)
 		if err != nil {
 			return nil, fmt.Errorf("Runtime proxy: %w", err)
 		}
 	}
 	serviceOptions := environmentservice.Options{
+		Claims: claims, WorkloadInspector: inspector,
 		ServiceReaders: sets.New(c.ServiceReaders...), ServiceManagers: sets.New(c.ServiceManagers...),
 		ServiceLaunchers: sets.New(c.ServiceLaunchers...),
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server
 	}
-	service, err := environmentservice.New(namespace, objects, c.RuntimeCatalog, manager, serviceOptions)
+	service, err := environmentservice.New(namespace, objects, identities, c.RuntimeCatalog, manager, serviceOptions)
 	if err != nil {
 		return nil, err
 	}
 	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(svids), c.ServiceReaders, c.ServiceManagers, c.ServiceLaunchers, c.ServiceOperators)
-	if err != nil {
-		return nil, err
-	}
-	identities, err := auth.KubernetesIdentityUIDs(objects, c.PolicyNamespace)
 	if err != nil {
 		return nil, err
 	}

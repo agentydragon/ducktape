@@ -32,7 +32,7 @@ cluster/k8s/ssh-mcp/kustomization.yaml
 agentplane/history_service/internal/threadfold/golden.json
 
 # The retired Python Notification Service generated these golden vectors; the Go inbox tests hold the store to them.
-agentplane/notification_service/internal/inbox/golden.json
+agentplane/notification_service/internal/subscriptionstore/golden.json
 
 # The Python Action Service generates these golden vectors; test_golden checks exact output.
 agentplane/action_service/internal/store/golden.json
@@ -53,8 +53,6 @@ agentplane/action_service/sandbox/golden.json
 agentplane/crds/manifests/crd-sandboxes.yaml
 agentplane/crds/manifests/crd-sandboxtemplates.yaml
 agentplane/crds/manifests/crd-egresscredentials.yaml
-agentplane/crds/manifests/crd-policysets.yaml
-agentplane/crds/manifests/crd-policybindings.yaml
 agentplane/crds/manifests/crd-identities.yaml
 agentplane/crds/manifests/crd-kubernetesrolesets.yaml
 agentplane/crds/manifests/crd-serviceaccountgrants.yaml
@@ -79,16 +77,7 @@ props/specimens/*/*/code/**
 **/pnpm-lock.yaml
 **/package-lock.json
 
-# SOPS-encrypted files - prettier reformats the long encrypted blob, and the
-# attic-jwt-rotation CronJob writes these directly from inside the cluster
-# without running prettier (the rotator container is debian-distroless + sops,
-# no Node.js). When the rotator pushes a re-encrypted file with sops's default
-# 4-space indentation, pre-commit on the next CI run flags it.
-# TODO: have the rotator format with prettier (or stop using prettier on yaml
-# entirely, which would also unblock cluster/k8s/flux/flux-system, kustomization,
-# etc.) and drop these excludes.
-# Glob covers every rotated JWT (claude-web-k8s, haku-k8s, haku-grocy, …) so a new
-# rotation target doesn't break CI until someone adds it here by hand.
+# Keep repository-wide formatting from rewriting existing encrypted files.
 secrets/*-jwt.yaml
 **/*.sops.yaml
 secrets/claude-web-attic.yaml

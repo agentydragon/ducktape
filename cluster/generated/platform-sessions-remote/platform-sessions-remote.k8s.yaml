@@ -341,7 +341,7 @@ spec:
             - sh
             - -c
             - umask 077; exec mitmdump -q --listen-host 127.0.0.1 --listen-port 18080 --set confdir=/config -w '+/captures/%Y-%m-%d.mitm'
-          image: mitmproxy/mitmproxy:12.2.3
+          image: mitmproxy/mitmproxy:12.3.1
           name: upstream-recorder
           readinessProbe:
             exec:
@@ -758,7 +758,7 @@ spec:
             - sh
             - -c
             - umask 077; exec mitmdump -q --listen-host 127.0.0.1 --listen-port 18080 --set confdir=/config -w '+/captures/%Y-%m-%d.mitm'
-          image: mitmproxy/mitmproxy:12.2.3
+          image: mitmproxy/mitmproxy:12.3.1
           name: upstream-recorder
           readinessProbe:
             exec:
@@ -1175,7 +1175,7 @@ spec:
             - sh
             - -c
             - umask 077; exec mitmdump -q --listen-host 127.0.0.1 --listen-port 18080 --set confdir=/config -w '+/captures/%Y-%m-%d.mitm'
-          image: mitmproxy/mitmproxy:12.2.3
+          image: mitmproxy/mitmproxy:12.3.1
           name: upstream-recorder
           readinessProbe:
             exec:
@@ -1590,7 +1590,7 @@ spec:
             - sh
             - -c
             - umask 077; exec mitmdump -q --listen-host 127.0.0.1 --listen-port 18080 --set confdir=/config -w '+/captures/%Y-%m-%d.mitm'
-          image: mitmproxy/mitmproxy:12.2.3
+          image: mitmproxy/mitmproxy:12.3.1
           name: upstream-recorder
           readinessProbe:
             exec:
@@ -2007,7 +2007,7 @@ spec:
             - sh
             - -c
             - umask 077; exec mitmdump -q --listen-host 127.0.0.1 --listen-port 18080 --set confdir=/config -w '+/captures/%Y-%m-%d.mitm'
-          image: mitmproxy/mitmproxy:12.2.3
+          image: mitmproxy/mitmproxy:12.3.1
           name: upstream-recorder
           readinessProbe:
             exec:
@@ -2609,6 +2609,9 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "provider", "controlledValues": "RequestsOnly", "minAllowed": {"cpu": "175m", "memory": "1Gi"}, "controlledResources": ["cpu", "memory"]}, {"containerName": "*", "controlledValues": "RequestsOnly", "mode": "Off"}]}'
+    goldilocks.fairwinds.com/vpa-update-mode: initial
   name: myquest-canary
   namespace: platform-sessions
 spec:
@@ -3077,7 +3080,7 @@ spec:
             - sh
             - -c
             - umask 077; exec mitmdump -q --listen-host 127.0.0.1 --listen-port 18080 --set confdir=/config -w '+/captures/%Y-%m-%d.mitm'
-          image: mitmproxy/mitmproxy:12.2.3
+          image: mitmproxy/mitmproxy:12.3.1
           name: upstream-recorder
           readinessProbe:
             exec:

@@ -15,11 +15,15 @@ type runtimeSlot struct {
 
 func (r *Runtime) newDriver(task *residentSession) *session.Driver {
 	return session.New(session.Dependencies{
-		Store: r.store, Settings: r.settings,
+		Store: r.store, Settings: r.settings, ProviderClients: r.providerClients,
 		ClaimLease: r.claimLease, ReleaseLease: r.releaseLease,
 		NewExecutor: r.newExecutor, OpenCodeSession: r.openCodeSession,
 		CodeHost: r.codeHost,
 	}, &runtimeSlot{runtime: r, task: task})
+}
+
+func (s *runtimeSlot) SubscribeTurn(conversationID string) (<-chan struct{}, func(), error) {
+	return s.runtime.turnWakeups.SubscribeKey(sessionstore.TurnChannel, conversationID)
 }
 
 func (s *runtimeSlot) Wake() <-chan struct{}  { return s.task.wake }

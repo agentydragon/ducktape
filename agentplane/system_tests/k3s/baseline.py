@@ -340,6 +340,13 @@ class K3s:
             with self.binary.open("rb") as binary:
                 self._image_store_binary_digest = hashlib.file_digest(binary, "sha256").hexdigest()
             self._write_image_store_state("dirty")
+        env = None
+        if detached:
+            # Containerd and its shims survive this Bazel action. Their exec
+            # helpers need a directory that remains available to later actions.
+            runtime_tmp = self.work / "tmp"
+            runtime_tmp.mkdir(mode=0o700, exist_ok=True)
+            env = os.environ | {"TMPDIR": str(runtime_tmp), "XDG_RUNTIME_DIR": str(runtime_tmp)}
         process = subprocess.Popen(
             [
                 str(self.binary),
@@ -368,7 +375,13 @@ class K3s:
                 f"api-audiences=https://kubernetes.default.svc.cluster.local,k3s,{KUBERNETES_AUDIENCE}",
                 "--kubelet-arg",
                 "feature-gates=ImageVolume=true",
+                # Kubelet refreshes mounted Secret volumes on its sync loop (1 min default). Renewal scenarios
+                # wait for the new certificate to appear in the running Pod; a short period keeps that wait
+                # on the real projection path without idling for most of a minute.
+                "--kubelet-arg",
+                "sync-frequency=5s",
             ],
+            env=env,
             stdout=log,
             stderr=subprocess.STDOUT,
             start_new_session=detached,
@@ -526,6 +539,8 @@ class K3s:
         def sample() -> None:
             with (output / "working-sets.jsonl").open("a") as log:
                 while not stop.wait(WORKING_SET_SAMPLE_SECONDS):
+                    # CPU counters are read without the API server, so a starved node still records why.
+                    cpu = _cpu_counters()
                     try:
                         raw = self.kubectl(
                             "get",
@@ -537,6 +552,8 @@ class K3s:
                         )
                     except RuntimeError, subprocess.TimeoutExpired:
                         logger.warning("kubelet stats summary unavailable", exc_info=True)
+                        log.write(json.dumps({"time": time.time(), "cpu": cpu}) + "\n")
+                        log.flush()
                         continue
                     summary = json.loads(raw)
                     pods = {
@@ -556,7 +573,19 @@ class K3s:
                                 key = f"{namespace}/{name}"
                                 peaks[key] = max(peaks.get(key, 0), working_set)
                     node = summary["node"].get("memory", {})
-                    log.write(json.dumps({"time": time.time(), "node": node, "pods": pods}) + "\n")
+                    node_cpu = summary["node"].get("cpu", {}).get("usageNanoCores")
+                    log.write(
+                        json.dumps(
+                            {
+                                "time": time.time(),
+                                "node": node,
+                                "node_cpu_nanocores": node_cpu,
+                                "cpu": cpu,
+                                "pods": pods,
+                            }
+                        )
+                        + "\n"
+                    )
                     log.flush()
 
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="working-sets") as sampling:
@@ -1010,6 +1039,18 @@ class K3s:
         return "\n".join(parts)
 
 
+def _cpu_counters() -> dict[str, str]:
+    """Return `/proc/loadavg` and the aggregate CPU, `procs_running` and `procs_blocked` lines of `/proc/stat`.
+
+    The aggregate line's steal column separates host contention from starvation inside the guest. The RBE
+    kernel has no `/proc/pressure`."""
+    stat = Path("/proc/stat").read_text().splitlines()
+    return {
+        "loadavg": Path("/proc/loadavg").read_text().strip(),
+        **{line.split()[0]: line for line in stat if line.startswith(("cpu ", "procs_running", "procs_blocked"))},
+    }
+
+
 _BASELINE_ROOT = Path("/var/lib/k3s-persistence-v7")
 _BASELINE_MARKER = _BASELINE_ROOT / "server.json"
 _RETAINED_LOG_LIMIT = 8 * 1024 * 1024
@@ -1170,6 +1211,21 @@ def stop_owned(k3s: K3s, previous: dict[str, Any]) -> None:
     k3s.log_path = _BASELINE_ROOT / "k3s.log"
     k3s.cleanup_stopped()
     _record_baseline_transition("stop_owned_end", k3s.data_dir)
+
+
+def retain_running_baseline() -> bool:
+    """Whether teardown leaves k3s running for the next action on a recycled runner.
+
+    Retention needs BuildBuddy's executor persistence permission. A suite whose running baseline exceeds the
+    executor's paused-runner memory cap sets `AGENTPLANE_K3S_RETAIN_RUNNING=0`: teardown stops k3s, and the
+    recycled runner keeps only the digest-addressed image store on its data disk. The variable can only
+    disable retention, so it may come from the test's ordinary environment."""
+    if os.environ.get("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE") != "1":
+        return False
+    retain = os.environ.get("AGENTPLANE_K3S_RETAIN_RUNNING")
+    if retain not in {None, "0", "1"}:
+        raise ValueError(f"AGENTPLANE_K3S_RETAIN_RUNNING must be 0 or 1: {retain=}")
+    return retain != "0"
 
 
 def stop_previous() -> None:

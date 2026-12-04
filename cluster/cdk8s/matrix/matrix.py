@@ -31,7 +31,7 @@ from gateway_api_crds.io.k8s.networking.gateway import (
     HttpRouteSpecRulesBackendRefs,
 )
 
-from cluster.cdk8s import namespaces, node_scheduling
+from cluster.cdk8s import namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
@@ -128,7 +128,7 @@ def _database(scope: Construct) -> None:
 
 def _media_claim(scope: Construct) -> None:
     volume_claim(
-        scope, "media", name=_MEDIA_CLAIM, namespace=NAMESPACE, storage_class="piraeus-ssd-2-autodiskful", size="5Gi"
+        scope, "media", name=_MEDIA_CLAIM, namespace=NAMESPACE, storage_class=piraeus_storage.SSD_REPLICATED, size="5Gi"
     )
 
 
@@ -139,7 +139,7 @@ def _synapse(scope: Construct) -> None:
         NAMESPACE,
         repository=https_helm_repository(scope, _HELM_REPOSITORY, NAMESPACE, url="https://ananace.gitlab.io/charts"),
         chart="matrix-synapse",
-        version="3.12.37",
+        version="3.12.43",
         interval="15m",
         install=HelmReleaseSpecInstall(
             strategy=HelmReleaseSpecInstallStrategy(name=HelmReleaseSpecInstallStrategyName.RETRY_ON_FAILURE)
@@ -168,7 +168,7 @@ def _synapse(scope: Construct) -> None:
             ),
         ],
         values={
-            "image": {"repository": "matrixdotorg/synapse", "tag": "v1.160.0", "pullPolicy": "IfNotPresent"},
+            "image": {"repository": "matrixdotorg/synapse", "tag": "v1.166.0", "pullPolicy": "IfNotPresent"},
             # Server name - this is the domain used in Matrix user IDs (@user:allegedly.works)
             "serverName": "allegedly.works",
             # Public server name - the hostname where Synapse is publicly accessible.
@@ -294,8 +294,8 @@ def _element(scope: Construct) -> None:
                     containers=[
                         k8s.Container(
                             name=_ELEMENT,
-                            image="vectorim/element-web:v1.12.27",
-                            ports=[_ELEMENT_HTTP.port.k8s_container_port()],
+                            image="vectorim/element-web:v1.12.36",
+                            ports=[_ELEMENT_HTTP.k8s_container_port()],
                             volume_mounts=[
                                 k8s.VolumeMount(
                                     name="config", mount_path="/app/config.json", sub_path="config.json", read_only=True

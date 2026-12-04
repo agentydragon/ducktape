@@ -40,6 +40,10 @@ spec:
     liveness:
       isolationCheck:
         enabled: false
+  resources:
+    requests:
+      cpu: 250m
+      memory: 160Mi
   storage:
     resizeInUseVolumes: false
     size: 2Gi
@@ -119,6 +123,11 @@ spec:
         name: atuin-db-backups-s3-credentials
     wal:
       compression: gzip
+  instanceSidecarConfiguration:
+    resources:
+      requests:
+        cpu: 75m
+        memory: 192Mi
   retentionPolicy: 30d
 ---
 apiVersion: postgresql.cnpg.io/v1
@@ -170,7 +179,7 @@ spec:
                   name: atuin-db-app
             - name: RUST_LOG
               value: info
-          image: ghcr.io/atuinsh/atuin:18.22.0
+          image: ghcr.io/atuinsh/atuin:18.25.1
           livenessProbe:
             httpGet:
               path: /
