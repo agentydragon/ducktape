@@ -38,8 +38,7 @@ use assignment::{
     finalize_selected_assignment,
 };
 use chunk_analysis::build_chunk_graph;
-use frontend_elaboration::chunk_ast::ChunkAstAnalysis;
-use frontend_elaboration::{FrontendChunk, MemberClaimProjection};
+use frontend_elaboration::FrontendChunk;
 use gate::ChunkGateRejection;
 use gate_reports::{
     GateOutcome, build_directory_dependency_facts, build_final_module_report,
@@ -55,6 +54,8 @@ use output_layout::{COMMUTING_STATEMENTS_DIAGNOSTICS_REPORT, GATE_REJECTED_MARKE
 use ownership_subset::OwnershipSubset;
 use plan_builder::{ChunkPlanBuilder, ExplicitRequestContext};
 use progress::{Phase, State};
+use selector_ownership::MemberClaimProjection;
+use selector_ownership::chunk_ast::ChunkAstAnalysis;
 use source_identity::ChunkId;
 use spec::{ChunkRenames, UnassignedMode};
 use spec_resolution::LogicalRequest;

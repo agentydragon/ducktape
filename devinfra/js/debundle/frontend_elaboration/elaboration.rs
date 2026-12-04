@@ -4,36 +4,32 @@
 //! exact joint selector result that both analysis projection and materializing
 //! callers consume.
 
-use crate::chunk_ast::ChunkAstAnalysis;
 use analysis::facts::statement_facts::StructuralChunkSourceFacts;
 use analysis_projection::{self, AnalysisProjection, AnalysisSpec, ChunkGraphInputs};
+use analysis_vocabulary::execution_evidence::SourceLocator;
 use analysis_vocabulary::inputs::{AnalysisAssumptions, SourceDeclaration};
 use anyhow::{Context, Result, ensure};
 use artifact::{
     ChunkBundle, JsFile, ensure_commuting_statements_materialize, export_policies,
     normalized_chunk_ids, prune_artifact_to_chunk_ids,
 };
-use chunk_preparation::{finish_frontend_chunk, solve_selectors};
+use binding_contracts::collect_binding_contracts;
 use graph_provenance::GraphProvenance;
-use source_identity::{ChunkId, StatementId};
+use selector_ownership::chunk_ast::ChunkAstAnalysis;
+use selector_ownership::{
+    FrontendChunkInput, MemberClaimProjection, PreparedChunk, solve_selectors,
+};
+use source_identity::ChunkId;
 use source_sites::resolve_analysis_source_sites;
 use spec::{
     ChunkExportPurity, ChunkRenames, DependencyGraphOptions, HostBehavior, IntrinsicsNeverWritten,
     LogicalModule, UnassignedMode,
 };
-use spec_resolution::LogicalRequest;
+use spec_resolution::{LogicalRequest, ResolvedChunk};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod binding_contracts;
-pub(crate) mod chunk_preparation;
-pub(crate) mod member_claims;
 pub(crate) mod source_sites;
-
-pub struct FrontendChunkInput<'a> {
-    pub artifact: &'a ChunkBundle,
-    pub chunk_id: &'a str,
-    pub file: Option<&'a str>,
-}
 
 pub struct FrontendChunk<'a> {
     pub chunk_id: String,
@@ -59,16 +55,6 @@ pub struct ResolvedMemberSite {
     pub module: String,
     pub name: String,
     pub declaration: Option<SourceDeclaration>,
-}
-
-/// Canonical binding ownership after the joint selector solve. Lowering applies
-/// these same decisions when it mutates output plans; analysis projection uses
-/// them to resolve layout-relative member premises.
-#[derive(Debug, Default)]
-pub struct MemberClaimProjection {
-    pub owned_bindings: BTreeSet<String>,
-    pub claimed_members: BTreeMap<(usize, usize), String>,
-    pub claimed_anonymous_statements: BTreeMap<(usize, usize), StatementId>,
 }
 
 impl FrontendChunk<'_> {
@@ -271,5 +257,56 @@ pub fn complete_analysis_spec(
     )
 }
 
-#[path = "resolved_ownership.rs"]
-pub(crate) mod resolved_ownership;
+fn finish_frontend_chunk<'a>(
+    prepared: PreparedChunk<'a>,
+    resolved: ResolvedChunk,
+    chunk_renames: &BTreeMap<String, ChunkRenames>,
+    fail_fast: bool,
+    diagnostics: &analysis::diagnostics::Diagnostics,
+) -> Result<FrontendChunk<'a>> {
+    let ResolvedChunk {
+        resolution,
+        resolved_members,
+        census: _,
+        placement_anchors,
+    } = resolved;
+    let line_index = prepared.runtime_ast.line_index();
+    let structural_analysis = analysis::facts::analyze::collect_chunk_source_facts(
+        &prepared.runtime_ast.module,
+        Some(SourceLocator {
+            source_path: &prepared.runtime_file.metadata.source_path,
+            lines: &line_index,
+        }),
+    );
+    let mut warnings = Vec::new();
+    let member_claims = prepared.claims(&resolution, &resolved_members, fail_fast, &mut warnings);
+    diagnostics.record_selector_warnings(warnings);
+    let member_claims = member_claims?;
+    diagnostics.metrics().frontend_chunk();
+    let (declared_assumptions, source_only_initializer_bindings, external_initializer_contracts) =
+        collect_binding_contracts(
+            &prepared.explicit_requests,
+            &member_claims,
+            chunk_renames.get(&prepared.chunk_id),
+            &prepared.runtime_ast.module,
+            fail_fast,
+            diagnostics.metrics(),
+        )?;
+    Ok(FrontendChunk {
+        chunk_id: prepared.chunk_id,
+        chunk_id_interned: prepared.chunk_id_interned,
+        runtime_file: prepared.runtime_file,
+        runtime_ast: prepared.runtime_ast,
+        ast_analysis: prepared.ast_analysis,
+        requests: prepared.requests,
+        explicit_requests: prepared.explicit_requests,
+        structural_analysis,
+        resolution,
+        placement_anchors,
+        resolved_members,
+        member_claims,
+        declared_assumptions,
+        source_only_initializer_bindings,
+        external_initializer_contracts,
+    })
+}

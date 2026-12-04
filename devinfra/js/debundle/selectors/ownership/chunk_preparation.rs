@@ -1,12 +1,9 @@
-//! Per-chunk preparation: selector solving, eligible members and the finished
-//! frontend chunk.
+//! Per-chunk preparation: selector solving and eligible members.
 
-use super::binding_contracts::collect_binding_contracts;
 use super::member_claims::{MemberClaimInput, project_member_claims};
-use super::{FrontendChunk, FrontendChunkInput, MemberClaimProjection};
+use super::{FrontendChunkInput, MemberClaimProjection};
 use crate::chunk_ast::{ChunkAstAnalysis, analyze_chunk_ast, binding_declaration};
 use crate::source_ast::RuntimeImportKind;
-use analysis_vocabulary::execution_evidence::SourceLocator;
 use anyhow::{Result, bail};
 use artifact::{JsFile, chunk_runtime_entry, chunk_unassigned_mode};
 use rayon::prelude::*;
@@ -15,7 +12,7 @@ use selector_resolve::Chunk as SelectorChunk;
 use selector_resolve::MemberSelector;
 use source_identity::ChunkId;
 use spec::member_selectors::MemberSelectorSpec;
-use spec::{ChunkRenames, LogicalModule, UnassignedMode};
+use spec::{LogicalModule, UnassignedMode};
 use spec_resolution::{
     LogicalRequest, ProjectedChunk, ResolvedChunk, logical_requests_for_chunk, project_chunk,
 };
@@ -23,18 +20,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use swc_common::GLOBALS;
 use swc_ecma_ast::ModuleItem;
 
-pub(super) struct PreparedChunk<'a> {
-    pub(super) chunk_id: String,
-    pub(super) chunk_id_interned: ChunkId,
-    pub(super) runtime_file: &'a JsFile,
-    pub(super) runtime_ast: &'a js_ast::ParsedJsModule,
-    pub(super) ast_analysis: ChunkAstAnalysis,
-    pub(super) requests: Vec<LogicalRequest>,
-    pub(super) explicit_requests: Vec<LogicalRequest>,
-    pub(super) projected: Option<ProjectedChunk<'a>>,
+pub struct PreparedChunk<'a> {
+    pub chunk_id: String,
+    pub chunk_id_interned: ChunkId,
+    pub runtime_file: &'a JsFile,
+    pub runtime_ast: &'a js_ast::ParsedJsModule,
+    pub ast_analysis: ChunkAstAnalysis,
+    pub requests: Vec<LogicalRequest>,
+    pub explicit_requests: Vec<LogicalRequest>,
+    pub projected: Option<ProjectedChunk<'a>>,
 }
 
-pub(super) fn solve_selectors<'a>(
+pub fn solve_selectors<'a>(
     inputs: Vec<FrontendChunkInput<'a>>,
     logical_modules: &BTreeMap<String, BTreeMap<String, LogicalModule>>,
     unassigned_mode: &BTreeMap<String, UnassignedMode>,
@@ -228,7 +225,7 @@ fn validate_named_import_member(
 }
 
 impl PreparedChunk<'_> {
-    pub(super) fn claims(
+    pub fn claims(
         &self,
         resolution: &selector_resolve::Resolution,
         resolved_members: &[Vec<usize>],
@@ -247,58 +244,4 @@ impl PreparedChunk<'_> {
             warnings,
         })
     }
-}
-
-pub(super) fn finish_frontend_chunk<'a>(
-    prepared: PreparedChunk<'a>,
-    resolved: ResolvedChunk,
-    chunk_renames: &BTreeMap<String, ChunkRenames>,
-    fail_fast: bool,
-    diagnostics: &analysis::diagnostics::Diagnostics,
-) -> Result<FrontendChunk<'a>> {
-    let ResolvedChunk {
-        resolution,
-        resolved_members,
-        census: _,
-        placement_anchors,
-    } = resolved;
-    let line_index = prepared.runtime_ast.line_index();
-    let structural_analysis = analysis::facts::analyze::collect_chunk_source_facts(
-        &prepared.runtime_ast.module,
-        Some(SourceLocator {
-            source_path: &prepared.runtime_file.metadata.source_path,
-            lines: &line_index,
-        }),
-    );
-    let mut warnings = Vec::new();
-    let member_claims = prepared.claims(&resolution, &resolved_members, fail_fast, &mut warnings);
-    diagnostics.record_selector_warnings(warnings);
-    let member_claims = member_claims?;
-    diagnostics.metrics().frontend_chunk();
-    let (declared_assumptions, source_only_initializer_bindings, external_initializer_contracts) =
-        collect_binding_contracts(
-            &prepared.explicit_requests,
-            &member_claims,
-            chunk_renames.get(&prepared.chunk_id),
-            &prepared.runtime_ast.module,
-            fail_fast,
-            diagnostics.metrics(),
-        )?;
-    Ok(FrontendChunk {
-        chunk_id: prepared.chunk_id,
-        chunk_id_interned: prepared.chunk_id_interned,
-        runtime_file: prepared.runtime_file,
-        runtime_ast: prepared.runtime_ast,
-        ast_analysis: prepared.ast_analysis,
-        requests: prepared.requests,
-        explicit_requests: prepared.explicit_requests,
-        structural_analysis,
-        resolution,
-        placement_anchors,
-        resolved_members,
-        member_claims,
-        declared_assumptions,
-        source_only_initializer_bindings,
-        external_initializer_contracts,
-    })
 }

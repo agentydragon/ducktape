@@ -39,8 +39,6 @@ use analysis::ModuleId;
 use anyhow::Result;
 use artifact::reports::SelectedModuleLowering;
 use artifact::{ArtifactIndexes, ChunkBundle, FileMetadata, FileRole, JsFile, JsFileBody};
-use frontend_elaboration::chunk_ast::{TopLevelDecl, top_level_declaration_ids};
-use frontend_elaboration::source_ast::RuntimeImportFacts;
 use gate::AssignmentAnalysis;
 use js_ast::top_level_id;
 use js_ast::{ParsedJsModule, synthesized_module};
@@ -49,6 +47,8 @@ use rename_ledger::{
     RenameIntent, RenameLedger, RenameOrigin, RenameScope, ScopeOccupancy, SealValidation,
     SealedRenames,
 };
+use selector_ownership::chunk_ast::{TopLevelDecl, top_level_declaration_ids};
+use selector_ownership::source_ast::RuntimeImportFacts;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use swc_common::SyntaxContext;
 use swc_ecma_ast::*;
