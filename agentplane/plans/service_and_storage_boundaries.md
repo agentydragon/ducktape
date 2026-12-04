@@ -885,8 +885,13 @@ Dispatcher presents `spiffe://agentplane/sessions` and EnvironmentService presen
 After both new Dispatcher replicas were Ready and serving, a Sandbox listed its existing
 Sessions and submitted one marked input. History recorded one admission, the expected reply
 and the matching completed turn. The Session retained its Identity, Sandbox, incarnation and
-first event. [Dispatcher and Environments grants](https://github.com/agentydragon/ducktape/pull/21896) ·
-[Staging Dispatcher switch and rollback test](https://github.com/agentydragon/ducktape/pull/21899)
+first event. Kubernetes now denies the Dispatcher ServiceAccount direct registration reads
+and still allows Sandbox patch and ServiceAccount get. An existing Session completed another
+marked turn after Flux applied the Role change, with the same serving Dispatcher Pods.
+Restore the registration GET before rolling back to a direct reader.
+[Dispatcher and Environments grants](https://github.com/agentydragon/ducktape/pull/21896) ·
+[Staging Dispatcher switch](https://github.com/agentydragon/ducktape/pull/21899) ·
+[Dispatcher Role cleanup and rollback test](https://github.com/agentydragon/ducktape/pull/21901)
 
 History presents `spiffe://agentplane/history-ingress` and Notifications
 presents `spiffe://agentplane/notifications`. Each can resolve registrations only in
