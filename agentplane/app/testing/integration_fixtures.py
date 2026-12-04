@@ -21,13 +21,13 @@ from agentplane.app.testing.thread_test_support import ThreadHTTP
 from agentplane.history_service.testing.fixtures import (
     history_certificate_crd,
     history_on,
+    history_policy_controllers as policy_controllers,
     history_service,
     service_database_template,
     service_history_db_url,
 )
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.policy_controller.testing.fixtures import policy_controllers
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
 from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
