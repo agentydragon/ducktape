@@ -49,3 +49,9 @@ different parts of the problem.
   unique work, and surface ambiguous cases for review.
 - Alternatively, consider setting `TMPDIR` to a dated directory in agent wrappers. Determine how
   this interacts with existing session lifetimes and scratch paths before choosing that design.
+- Extend the review of Claude per-session Bazel output bases in `~/.claude/session-env` to cover
+  abandoned sessions whose workspace still exists. `workspace-gc` already handles bases with a
+  missing or temporary workspace, but retains bases pointing at a live main checkout. On wyrm2,
+  the session environments occupied about 27 GiB after the workspace cleanup. Determine session
+  ownership and liveness before reclaiming a base; an absent Bazel server alone does not prove an
+  idle session will not use it again.
