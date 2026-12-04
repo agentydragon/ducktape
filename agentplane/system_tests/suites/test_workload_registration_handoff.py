@@ -126,7 +126,7 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
             )
         if "workload_writer_namespaces" in patch:
             patch["workload_writer_namespaces"] = (
-                settings["workload_writer_namespaces"] | patch["workload_writer_namespaces"]
+                settings.get("workload_writer_namespaces", {}) | patch["workload_writer_namespaces"]
             )
         config["data"][filename] = yaml.safe_dump(settings | patch)
     return inputs
@@ -720,10 +720,22 @@ async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSessi
     # The workload credential read and the Action Service's Pod provisioning and exec rights remain.
     action_actor = f"system:serviceaccount:{cluster.namespace}:actions"
     registration_resource = f"workloadcredentials.{GROUP}"
+
+    async def can_i(verb: str, resource: str) -> str:
+        process = await asyncio.create_subprocess_exec(
+            *cluster.command("auth", "can-i", verb, resource, f"--as={action_actor}"),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await process.communicate()
+        answer = stdout.decode().strip()
+        assert (process.returncode, answer) in {(0, "yes"), (1, "no")}, stderr.decode()
+        return answer
+
     for verb in ("create", "update", "delete"):
-        assert await cluster.kubectl("auth", "can-i", verb, registration_resource, f"--as={action_actor}") == "no"
+        assert await can_i(verb, registration_resource) == "no"
     for verb in ("get",):
-        assert await cluster.kubectl("auth", "can-i", verb, registration_resource, f"--as={action_actor}") == "yes"
+        assert await can_i(verb, registration_resource) == "yes"
     for verb, resource in (
         ("create", "pods"),
         ("get", "pods"),
@@ -735,7 +747,7 @@ async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSessi
         ("get", "serviceaccounts"),
         ("list", f"sandboxes.{GROUP}"),
     ):
-        assert await cluster.kubectl("auth", "can-i", verb, resource, f"--as={action_actor}") == "yes"
+        assert await can_i(verb, resource) == "yes"
 
     (requester_record,) = await _registration_rows(cluster, running.sandbox_name)
     requester_identity = requester_record["object"]["spec"]["subject"]["identity"]
@@ -777,7 +789,18 @@ async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSessi
             assert policy.identity.uid == requester_uid
 
             await submit("create", {"name": box, "template": svid_box.TEMPLATE})
-            await cluster.kubectl("wait", "--for=condition=Ready", f"pod/{box_pod}", "--timeout=120s")
+            try:
+                await cluster.kubectl("wait", "--for=condition=Ready", f"pod/{box_pod}", "--timeout=120s")
+            except RuntimeError as wait_error:
+                pod_json = await cluster.kubectl("get", "pod", box_pod, "-o", "json", "--ignore-not-found")
+                events = json.loads(await cluster.kubectl("get", "events", "-o", "json"))["items"]
+                diagnostics = {
+                    "pod_status": json.loads(pod_json).get("status") if pod_json else None,
+                    "events": [event for event in events if box_pod in event.get("involvedObject", {}).get("name", "")],
+                }
+                path = undeclared_outputs_dir() / "action-box-readiness.json"
+                path.write_text(json.dumps(diagnostics, indent=2) + "\n")
+                raise RuntimeError(f"{wait_error}; readiness details: {path}") from wait_error
             pod = json.loads(await cluster.kubectl("get", "pod", box_pod, "-o", "json"))
             pod_uid = pod["metadata"]["uid"]
             (registration,) = await _registration_rows(cluster, box_pod)
