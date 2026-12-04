@@ -151,7 +151,7 @@ func (s *Store) CurrentProviderAttempt(ctx context.Context, owner Owner, session
 		if err != nil {
 			return err
 		}
-		if conversation.Pending == nil || (conversation.Pending.Kind != PendingIntentSampling && conversation.Pending.Kind != PendingIntentCompaction) {
+		if conversation.Pending == nil || !conversation.Pending.Kind.providerContinuation() {
 			return nil
 		}
 		_, session, err := lockSession(ctx, tx, sessionID)
@@ -235,7 +235,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 			return err
 		}
 		if conversation.Pending == nil || conversation.Pending.ID != intentID ||
-			(conversation.Pending.Kind != PendingIntentSampling && conversation.Pending.Kind != PendingIntentCompaction) {
+			!conversation.Pending.Kind.providerContinuation() {
 			return protocol.ErrPrecondition
 		}
 		intent, err := intentFor(ctx, tx, intentID)
@@ -331,6 +331,28 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 	})
 }
 
+// providerContinuation reports the pending kinds a provider attempt may be created for. A nested
+// effect such as a tool call or an interrupt is never itself a provider continuation.
+func (kind PendingIntentKind) providerContinuation() bool {
+	return kind == PendingIntentSampling || kind == PendingIntentCompaction
+}
+
+// requireAcceptedActiveCommand gates a provider continuation on the command its Session is running:
+// the Session must be unblocked with an active command, and that command must still be accepted.
+func requireAcceptedActiveCommand(ctx context.Context, tx *sql.Tx, session *Session) error {
+	if session.ActiveCommand == nil || session.Blocked {
+		return protocol.ErrPrecondition
+	}
+	command, err := commandFor(ctx, tx, session.ID, *session.ActiveCommand)
+	if err != nil {
+		return err
+	}
+	if command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
+		return protocol.ErrPrecondition
+	}
+	return nil
+}
+
 func lockProviderResumption(ctx context.Context, tx *sql.Tx, owner Owner, kind PendingIntentKind, original protocol.Context) (*Conversation, error) {
 	conversation, err := lockOwner(ctx, tx, owner)
 	if err != nil {
@@ -351,7 +373,7 @@ func lockProviderResumption(ctx context.Context, tx *sql.Tx, owner Owner, kind P
 func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousIntentID string, original protocol.Context, kind PendingIntentKind,
 	policy ProviderAttemptPolicy,
 ) (string, []byte, error) {
-	if policy.validate() != nil || (kind != PendingIntentSampling && kind != PendingIntentCompaction) {
+	if policy.validate() != nil || !kind.providerContinuation() {
 		return "", nil, protocol.ErrInvalid
 	}
 	id := uuid.NewString()
@@ -365,15 +387,8 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 		if err != nil {
 			return err
 		}
-		if session.ActiveCommand == nil || session.Blocked {
-			return protocol.ErrPrecondition
-		}
-		command, err := commandFor(ctx, tx, session.ID, *session.ActiveCommand)
-		if err != nil {
+		if err := requireAcceptedActiveCommand(ctx, tx, session); err != nil {
 			return err
-		}
-		if command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
-			return protocol.ErrPrecondition
 		}
 		var predecessor *ProviderAttempt
 		predecessor, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
