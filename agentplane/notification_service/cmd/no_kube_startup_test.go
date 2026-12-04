@@ -4,21 +4,19 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
-	"strconv"
+	"syscall"
 	"testing"
 	"time"
 
-	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health/grpc_health_v1"
@@ -35,15 +33,6 @@ func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &noKubeTestDatabase))
 }
 
-type (
-	noKubeActionService struct {
-		actionpb.UnimplementedActionServiceServer
-	}
-	noKubeSessionDispatcher struct {
-		dispatcherpb.UnimplementedSessionDispatcherServer
-	}
-)
-
 func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 	setKubernetesUnavailable(t)
 
@@ -57,6 +46,13 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	grpcListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = grpcListener.Close() })
+	grpcAddress := grpcListener.Addr().String()
+	grpcFD := duplicateListenerFD(t, grpcListener)
 	tokens := t.TempDir()
 	tokenFile := func(name string) string {
 		path := filepath.Join(tokens, name)
@@ -65,34 +61,18 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 		}
 		return path
 	}
-	actionsAddress := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
-		actionpb.RegisterActionServiceServer(server, noKubeActionService{})
-	})
-	dispatcherAddress := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, noKubeSessionDispatcher{})
-	})
-
-	grpcAddress := reserveAddress(t)
-	httpAddress := reserveAddress(t)
-	httpHost, httpPortText, err := net.SplitHostPort(httpAddress)
-	if err != nil {
-		t.Fatal(err)
-	}
-	httpPort, err := strconv.Atoi(httpPortText)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// These clients connect lazily and no work is queued, so the startup test does not need backend servers.
 	c := defaultConfig()
 	c.DatabaseURL = noKubeTestDatabase.URL
 	c.Namespace = noKubeTestNamespace
-	c.Host, c.HTTPPort = httpHost, httpPort
+	c.Host, c.HTTPPort = "127.0.0.1", 0
 	c.RPC = listener.Config{
-		ListenAddress: grpcAddress,
+		ListenAddress: fmt.Sprintf("fd:%d", grpcFD),
 		TLS:           &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile},
 		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 	}
-	c.Actions = actionPeer{URL: "http://" + actionsAddress, TokenFile: tokenFile("actions"), RequestTimeoutSeconds: 5}
-	c.SessionDispatcher = peer{Target: dispatcherAddress, TokenFile: tokenFile("dispatcher"), RequestTimeoutSeconds: 5}
+	c.Actions = actionPeer{URL: "http://127.0.0.1:1", TokenFile: tokenFile("actions"), RequestTimeoutSeconds: 5}
+	c.SessionDispatcher = peer{Target: "127.0.0.1:1", TokenFile: tokenFile("dispatcher"), RequestTimeoutSeconds: 5}
 	c.PolicyService = policy.Peer()
 	c.ResolveWorkloadsViaPolicyService = true
 	c.OperatorReaderServices = []string{peertls.AppURI}
@@ -187,15 +167,24 @@ func setKubernetesUnavailable(t *testing.T) {
 	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing-kubeconfig"))
 }
 
-func reserveAddress(t *testing.T) string {
+func duplicateListenerFD(t *testing.T, listener net.Listener) int {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	tcpListener, ok := listener.(*net.TCPListener)
+	if !ok {
+		t.Fatalf("listener %T is not a TCP listener", listener)
+	}
+	file, err := tcpListener.File()
 	if err != nil {
 		t.Fatal(err)
 	}
-	address := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
+	fd, dupErr := syscall.Dup(int(file.Fd()))
+	closeErr := file.Close()
+	if dupErr != nil {
+		t.Fatal(dupErr)
 	}
-	return address
+	if closeErr != nil {
+		syscall.Close(fd)
+		t.Fatal(closeErr)
+	}
+	return fd
 }
