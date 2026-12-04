@@ -91,6 +91,7 @@ def _vpa_annotations(*policies: ContainerPolicy, mode: Vpa = Vpa.INITIAL) -> dic
 
 
 def _values() -> dict[str, object]:
+    rollout_strategy = {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}
     app_config = {
         feature: {
             "enabled": True,
@@ -160,17 +161,19 @@ def _values() -> dict[str, object]:
         "prometheus": {"install": False},
         "gitlab-runner": {"install": False},
         "registry": {
+            "hpa": {"minReplicas": 1, "maxReplicas": 1},
             "storage": {"secret": f"{REGISTRY_BUCKET}-connection", "key": "config"},
-            # Spread each ReplicaSet across eligible hosts while allowing the HPA to scale beyond the host count.
+            # Spread pods of the same ReplicaSet across eligible hosts.
             "topologySpreadConstraints": [node_scheduling.hostname_spread(REGISTRY.pods.selector, min_domains=None)],
             "deployment": {
+                "strategy": rollout_strategy,
                 "annotations": _vpa_annotations(
                     # Registry's HPA uses CPU utilization, which depends on the request.
                     ContainerPolicy.memory_requests_only(
                         "registry", cpu_request="50m", memory_floor="96Mi", memory_limit="128Mi"
                     ),
                     mode=Vpa.AUTO,
-                )
+                ),
             },
         },
         "gitlab": {
@@ -180,14 +183,17 @@ def _values() -> dict[str, object]:
                 }
             },
             "gitlab-shell": {
+                "minReplicas": 1,
+                "maxReplicas": 1,
                 # Keep the current CPU share in the template while the HPA owns CPU.
                 # The init containers already reserve 50m, so the Pod request stays at 50m.
                 "resources": {"requests": {"cpu": _SHELL_CPU_REQUEST}},
                 "deployment": {
+                    "strategy": rollout_strategy,
                     "annotations": _vpa_annotations(
                         ContainerPolicy.memory_requests_only("gitlab-shell", cpu_request=_SHELL_CPU_REQUEST),
                         mode=Vpa.AUTO,
-                    )
+                    ),
                 },
             },
             "gitaly": {
@@ -209,17 +215,18 @@ def _values() -> dict[str, object]:
                 "affinity": {"podAntiAffinity": {"topologyKey": "kubernetes.io/hostname"}},
             },
             "webservice": {
-                "minReplicas": 2,
-                "maxReplicas": 2,
+                "minReplicas": 1,
+                "maxReplicas": 1,
                 "workerProcesses": 1,
                 "deployment": {
+                    "strategy": rollout_strategy,
                     "startupProbe": {
                         "httpGet": {"path": "/-/liveness", "port": 8080},
                         "periodSeconds": 5,
                         "timeoutSeconds": 5,
                         # Cold Rails startup was still loading when the 5-minute probe killed it.
                         "failureThreshold": 180,
-                    }
+                    },
                 },
             },
             "sidekiq": {
@@ -229,7 +236,7 @@ def _values() -> dict[str, object]:
                 # Cold Rails startup exceeded the five-minute liveness delay on HDD workers.
                 "livenessProbe": {"initialDelaySeconds": 900},
                 "deployment": {
-                    "strategy": {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}},
+                    "strategy": rollout_strategy,
                     "annotations": _vpa_annotations(
                         ContainerPolicy.cpu_and_memory_requests_only(
                             "sidekiq", cpu_floor="25m", memory_floor="3Gi", memory_ceiling="4Gi"

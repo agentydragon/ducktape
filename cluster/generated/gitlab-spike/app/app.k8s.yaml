@@ -76,6 +76,13 @@ spec:
           annotations:
             goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies":[{"containerName":"gitlab-shell","controlledValues":"RequestsOnly","minAllowed":{"cpu":"23m"},"maxAllowed":{"cpu":"23m"},"controlledResources":["memory"]},{"containerName":"*","controlledValues":"RequestsOnly","mode":"Off"}]}'
             goldilocks.fairwinds.com/vpa-update-mode: auto
+          strategy:
+            rollingUpdate:
+              maxSurge: 1
+              maxUnavailable: 0
+            type: RollingUpdate
+        maxReplicas: 1
+        minReplicas: 1
         resources:
           requests:
             cpu: 23m
@@ -130,8 +137,13 @@ spec:
               port: 8080
             periodSeconds: 5
             timeoutSeconds: 5
-        maxReplicas: 2
-        minReplicas: 2
+          strategy:
+            rollingUpdate:
+              maxSurge: 1
+              maxUnavailable: 0
+            type: RollingUpdate
+        maxReplicas: 1
+        minReplicas: 1
         workerProcesses: 1
     gitlab-runner:
       install: false
@@ -240,6 +252,14 @@ spec:
         annotations:
           goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies":[{"containerName":"registry","controlledValues":"RequestsOnly","minAllowed":{"cpu":"50m","memory":"96Mi"},"maxAllowed":{"cpu":"50m","memory":"128Mi"},"controlledResources":["memory"]},{"containerName":"*","controlledValues":"RequestsOnly","mode":"Off"}]}'
           goldilocks.fairwinds.com/vpa-update-mode: auto
+        strategy:
+          rollingUpdate:
+            maxSurge: 1
+            maxUnavailable: 0
+          type: RollingUpdate
+      hpa:
+        maxReplicas: 1
+        minReplicas: 1
       storage:
         key: config
         secret: gitlab-spike-registry-connection
