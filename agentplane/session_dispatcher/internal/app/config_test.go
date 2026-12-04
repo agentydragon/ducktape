@@ -44,10 +44,11 @@ func required(t *testing.T, extra ...string) []string {
 	}, extra...)
 }
 
-func TestAcceptsDeployedWorkloadReaderSetting(t *testing.T) {
+func TestRejectsRetiredWorkloadReaderSetting(t *testing.T) {
 	path := configtest.WriteSettings(t, requiredFile+"resolve_workloads_via_policy_service: true\n")
-	if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err != nil {
-		t.Fatal(err)
+	_, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
+	if err == nil || err.Error() != "invalid Runner Gateway settings" {
+		t.Fatalf("load retired workload reader setting: got %v, want a strict settings decode error", err)
 	}
 }
 

@@ -219,9 +219,9 @@ permissions. Actions, Notifications and Session Dispatcher always resolve worklo
 through PolicyService. Staging still emits the old selector in the Actions settings. Remove it
 from generated Actions settings after the new image is deployed, then remove the decoder field
 and conditional direct-reader RBAC after that manifest is live. Notifications and Session
-Dispatcher deployment settings omit the selector. Their Go decoders still accept it for older
-settings files. Embedded inference uses the egress process's PolicyService client
-when both listeners run together. Standalone inference uses the inference service client.
+Dispatcher deployment settings omit the selector. Notifications still accepts it in older
+settings files. The Dispatcher rejects it as an unknown key. Embedded inference uses the egress
+process's PolicyService client when both listeners run together. Standalone inference uses the inference service client.
 Authorize the actual calling service in `workload_reader_namespaces`.
 The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
 
