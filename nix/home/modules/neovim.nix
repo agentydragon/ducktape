@@ -4,29 +4,6 @@
   ...
 }:
 let
-  # Nixpkgs 26.11 no longer ships tmux; preserve the 26.05 parser and queries.
-  tmuxGrammar = pkgs.tree-sitter.buildGrammar {
-    language = "tmux";
-    version = "0.0.0+rev=75d1b99";
-    src = pkgs.fetchFromGitHub {
-      owner = "Freed-Wu";
-      repo = "tree-sitter-tmux";
-      rev = "75d1b995b0c23400ac8e49db757a2e0386f9fa8f";
-      hash = "sha256-LdXPdijcsfPYIrbTMDIy46wqOaJfxwVBVpOVVfXrJIg=";
-    };
-  };
-  tmuxQueriesSource = pkgs.fetchFromGitHub {
-    owner = "nvim-treesitter";
-    repo = "nvim-treesitter";
-    rev = "4916d6592ede8c07973490d9322f187e07dfefac";
-    hash = "sha256-PQR6tFt4lCrAZNQG7BLMD1IiCKja9wDS1S4laGJf/HE=";
-  };
-  tmuxQueries = pkgs.vimUtils.toVimPlugin (
-    pkgs.runCommand "nvim-tmux-queries" { } ''
-      mkdir -p "$out/queries"
-      cp -r ${tmuxQueriesSource}/runtime/queries/tmux "$out/queries/tmux"
-    ''
-  );
   gnomeNvim = pkgs.vimUtils.buildVimPlugin {
     pname = "gnome.nvim";
     version = "2024-11-26";
@@ -138,7 +115,6 @@ in
           ssh-config
           starlark
           textproto
-          tmuxGrammar
           toml
           typescript
           vim
@@ -146,7 +122,6 @@ in
           xml
         ]
       ))
-      tmuxQueries
       {
         plugin = nvim-lspconfig;
         type = "lua";

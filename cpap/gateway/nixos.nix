@@ -37,9 +37,6 @@ in
   boot.kernelParams = [ "console=ttyS0,115200" ];
   services.journald.settings.Journal = {
     ForwardToConsole = true;
-    RateLimitBurst = 10000;
-    RateLimitIntervalSec = "30s";
-    Storage = "persistent";
     TTYPath = "/dev/ttyS0";
   };
 

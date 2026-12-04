@@ -224,9 +224,6 @@ in
   # the VMI serial log and `virtctl console` read, without a guest exec.
   services.journald.settings.Journal = {
     ForwardToConsole = true;
-    RateLimitBurst = 10000;
-    RateLimitIntervalSec = "30s";
-    Storage = "persistent";
     TTYPath = "/dev/ttyS0";
   };
 

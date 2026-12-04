@@ -45,9 +45,6 @@ in
   services.openssh.enable = lib.mkForce false;
   services.journald.settings.Journal = {
     ForwardToConsole = true;
-    RateLimitBurst = 10000;
-    RateLimitIntervalSec = "30s";
-    Storage = "persistent";
     TTYPath = "/dev/ttyS0";
   };
   services.qemuGuest.enable = true;
