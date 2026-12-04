@@ -1,6 +1,6 @@
 # gazelle:ignore
 
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 py_library(
     name = "health",
@@ -91,5 +91,41 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "restore_drill",
+    srcs = ["restore_drill.py"],
+    deps = [
+        ":cluster",
+        "//cluster/cdk8s:piraeus_storage",
+        "//cluster/cdk8s/providers/cnpg:cluster",
+        "@pypi//cdk8s",
+        "@pypi//constructs",
+        "@pypi//pyyaml",
+    ],
+)
+
+py_binary(
+    name = "restore_drill_bin",
+    data = ["@nodejs_linux_amd64//:bin/node"],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    main_module = "cluster.cdk8s.cnpg.restore_drill",
+    deps = [":restore_drill"],
+)
+
+py_test(
+    name = "test_restore_drill",
+    srcs = ["test_restore_drill.py"],
+    data = ["@nodejs_linux_amd64//:bin/node"],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    deps = [
+        ":cluster",
+        ":restore_drill",
+        "//:conftest",
+        "//cluster/cdk8s:conftest",
+        "@pypi//cdk8s",
+        "@pypi//pytest_bazel",
     ],
 )
