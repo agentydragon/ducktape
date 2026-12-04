@@ -41,11 +41,15 @@ ts_library(
 
 ts_library(
     name = "inventory",
-    srcs = ["inventory.tsx"],
+    srcs = [
+        "inventory.tsx",
+        "tabler_icons.d.ts",
+    ],
     tsconfig = ":tsconfig",
     deps = [
         ":schema",
         "//:node_modules/@mantine/core",
+        "//:node_modules/@tabler/icons-react",
         "//:node_modules/@types/react",
         "//:node_modules/react",
     ],

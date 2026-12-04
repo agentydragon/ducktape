@@ -43,13 +43,14 @@ types are generated from this service's OpenAPI schema.
 - Transactions history depth for new Items; recorded or observed history window for active ones.
   Plaid fixes `transactions.days_requested` when Transactions is first added, so existing Items
   cannot be widened; inherited links whose request was not logged show the observed range.
-- Active Items with requested/authorized/billed products, sync time, Secret name; update mode to
-  repair/renew, manage shared accounts, or add products; manual sync. The add-products button names
-  the unauthorized products the institution offers.
-- **Manage shared accounts** opens [Plaid Account Select](https://plaid.com/docs/link/update-mode/#using-update-mode-to-request-new-accounts)
-  for an existing Item. Select every account you want to share, including accounts already shared.
-  Completing the flow syncs the Item and refreshes the account inventory.
-- Account inventory by Item from the persisted mirror.
+- Each Item shows its accounts, requested/authorized/billed products, transaction history,
+  latest sync and account listing. Item and account IDs and the token Secret name are shortened
+  on screen and can be copied in full.
+- **Update link** opens [Plaid update mode with Account Select](https://plaid.com/docs/link/update-mode/#using-update-mode-to-request-new-accounts)
+  to renew consent or change sharing on the existing Item. Select every account you want to keep
+  sharing. Completing the flow syncs the Item and refreshes its accounts.
+- **Add products** requests consent to the unauthorized products supported by the institution and
+  synced by this app. **Sync data** refreshes the existing link.
 - Detached accounts can have their account row, mirrored transaction/history rows, and
   balance/holding/liability snapshots deleted without removing the Item or its access-token Secret.
   The preview identifies the exact account and shows record counts and history dates; deletion is
