@@ -1,6 +1,6 @@
 # Egress policy composition
 
-How `PolicySet`s, `PolicyBinding`s and the ServiceAccounts workloads run as compose into one egress
+How `PolicySet`s, `PolicyBinding`s and the Identities workloads act as compose into one egress
 decision: the arity between them, what that makes reusable, and what follows from a rule language
 with no way to express exclusion. The proxy that enforces the result is <../egress/SPEC.md>.
 PolicyService owns the [policy sets and bindings](../policy/v1/policy_service.proto).
@@ -14,18 +14,21 @@ PolicyService owns the [policy sets and bindings](../policy/v1/policy_service.pr
   many rules across many sets and has no such N:1 relation to any of them. Naming it is also
   what makes its placeholder unique: the placeholder is `agentplane-credential-<name>`, derived and
   never authored, and detection is namespace-global.
-- **`PolicyBinding.spec.policySets`** is an array of set names, in precedence order. A binding may
-  name many sets and a set may be named by many bindings: n:m.
-- **`PolicyBinding.spec.subject`** names one ServiceAccount by namespace and name; an account may
-  be named by many bindings, and a multi-subject grant is one binding per subject. Every Pod
-  running as an account is that subject, so the app gives each sandbox an account of its own.
+- **`PolicyBinding.spec.forProvider.policySets`** is an array of set names, in precedence order. A
+  binding may name many sets and a set may be named by many bindings: n:m.
+- **`PolicyBinding.spec.forProvider.subject`** names one `Identity`, or one ServiceAccount by
+  namespace and name; a subject may be named by many bindings, and a multi-subject grant is one
+  binding per subject. The proxy decides by Identity, so a Sandbox's grants name the Identity it
+  acts as and not the ServiceAccount its Pod runs as. Kubernetes rules are the exception: they
+  need a ServiceAccount subject, and an Identity subject selecting them reports
+  `SubjectNotServiceAccount` ([the Identity cutover](sandbox_identity_cutover_2026_11_12/README.md)).
 
 A set on its own grants nothing; a binding grants by existing. The Policy Controller deletes a
 binding at its `expiresAt`, so the proxy never handles expiry itself.
 
 ### The app writes only 1×N
 
-The app writes each runtime grant as a `PolicyBinding` naming the account the Sandbox runs as, for
+The app writes each runtime grant as a `PolicyBinding` naming the Identity the Sandbox acts as, for
 the operator who asked and for PolicySets of any rule type, with an `ownerReference` on the Sandbox
 so deleting the sandbox garbage-collects the grant.
 
@@ -42,21 +45,23 @@ Each gets one binding:
 ```text
 docs-writer-h2n4q   subject: docs-writer   policySets: [pypi-readonly]
 pr-bot-8fj3d        subject: pr-bot        policySets: [github-agentydragon-agent]
-researcher-4m9tz    subject: researcher    policySets: [github-agentydragon-agent, open-internet]
+researcher-4m9tz    subject: researcher    policySets: [github-agentydragon-agent, public-internet]
 ```
 
 "Extra on top" is a longer set list, not a second mechanism:
 
 ```yaml
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
 metadata:
   generateName: researcher-
+  namespace: agentplane-staging
 spec:
-  subject:
-    namespace: sandboxes
-    name: researcher
-  policySets: [github-agentydragon-agent, open-internet]
+  forProvider:
+    subject:
+      identity:
+        name: researcher
+    policySets: [github-agentydragon-agent, public-internet]
 ```
 
 The specific, credentialed set is listed first. Why that order matters, and why it should not
@@ -83,14 +88,15 @@ all defaults, presets and standing bindings. An operator must grant it explicitl
 `PolicyBinding`; merely creating the set grants nothing. No client is opted in automatically.
 
 ```yaml
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: public-internet
 spec:
-  rules:
-    - type: egress
-      hosts: ["*"]
+  forProvider:
+    rules:
+      - type: egress
+        hosts: ["*"]
 ```
 
 This is blanket **HTTP(S)** access, not raw TCP/UDP access. It deliberately permits public data
@@ -114,11 +120,11 @@ those routes are needed; blanket access alone never authorizes a private address
 Where the first matching rule decides, adding a broad set to a subject that already has a
 credentialed one can stop the credentialed traffic instead of widening it.
 
-Take `researcher` above with the list reversed, so a credential-less `open-internet` rule
+Take `researcher` above with the list reversed, so a credential-less `public-internet` rule
 (`hosts: ["*"]`) precedes `github-agentydragon-agent`. A request to `api.github.com` carrying
 `Authorization: Bearer agentplane-credential-github-pat`:
 
-1. `open-internet`'s rule matches first. It names no credential, so nothing is substituted.
+1. `public-internet`'s rule matches first. It names no credential, so nothing is substituted.
 2. The scan for presented credentials walks every `EgressCredential` in the namespace and finds
    `github-pat` presented at its `schemeToken` target, which no matching rule names.
 3. The request is refused `403` with `x-agentplane-egress: denied; reason=placeholder-unresolved`.

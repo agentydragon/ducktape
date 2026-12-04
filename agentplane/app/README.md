@@ -540,8 +540,8 @@ Service; no client or browser-provided URL is accepted. Deny grants nothing and 
 terminal page. Completing consent alone does not activate a grant: the MCP edge's OAuth server still
 verifies the same upstream operator and completes issuance. Operator credentials never
 reach the external client. An external-client Action is auto-approved only by a
-PolicyBinding naming its ServiceAccount, otherwise by the operator; clients sharing a
-ServiceAccount share receipts while submitted Actions preserve exact connection provenance.
+PolicyBinding naming its Identity, otherwise by the operator; clients sharing an
+Identity share receipts while submitted Actions preserve exact connection provenance.
 
 ## Action review
 
@@ -690,7 +690,7 @@ up.
 ## Policy bindings
 
 The Sandbox page's Policies tab, carried in the live snapshot frame, lists every `PolicyBinding` naming
-the ServiceAccount the Sandbox runs as, from the generated PolicyService watch.
+the Identity the Sandbox acts as, from the generated PolicyService watch.
 A row is the binding's provenance (git; the Sandbox's own, which its controller keeps equal to the
 Sandbox's policy sets; or an operator's grant), its expiry, and the sets it names. Its icon summarizes
 catalog issues and current PolicyBinding conditions, such as `KubernetesReady` and `EnvironmentReady`.
