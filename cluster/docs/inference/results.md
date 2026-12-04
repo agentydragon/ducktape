@@ -17,6 +17,18 @@ Rules: don't edit an accepted run's numbers in place — add a new run directory
 and repoint the row. Keep configurations that failed or underperformed in the
 table; a known dead end is a result.
 
+## December cluster TabbyAPI quant comparison
+
+At 261K input tokens with zero cached tokens, 3.18 bpw generated 512 tokens
+at **136.6 tok/s**. November’s 2.68 bpw cluster runs generated 1,024 tokens
+each at **128.0 and 144.8 tok/s** on different prompts at the same depth.
+All three use native decode timing (`local~`).
+[November measurements](runs/2026-11-18_dual_5090_exl3/README.md#live-256k-check-after-rebalancing-the-gpus).
+
+December’s matched-prompt 2.68 samples were unusually slow (35–96 tok/s at
+261K). The cause remains open, which limits what the comparison tells us
+about the effect of changing quants. [December samples and method](runs/2026-12-04_tabby_318/README.md).
+
 ## November cluster Ollama refresh
 
 The 256K alias decoded at 29.59 tok/s on the first short request and 40.47

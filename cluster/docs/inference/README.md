@@ -65,13 +65,15 @@ one deployment go here; reusable service scripts live with the workload
 ## Current state
 
 TabbyAPI serves Qwen3.8 Flash-Next EXL3 on both RTX 5090s on `wyrm2`.
-The stock TabbyAPI route selects the 2.68 bpw checkpoint. The
-abliterated 2.50 bpw route switches the same server to a second checkpoint.
+The stock route selects the 2.68 bpw checkpoint. The 3.18 bpw and
+abliterated 2.50 bpw routes switch the same server to their respective checkpoints.
 The server runs one generation at a time with a 262,144-token window and
 8 GiB RAM and 16 GiB NVMe prefix caches. Ollama is scaled to zero and its
 volumes are retained for rollback. Checkpoint pins, routes, and rollback
 steps are in the [workload README](../../cdk8s/ollama/README.md).
 
+- The [December decode comparison](runs/2026-12-04_tabby_318/README.md) measures
+  2.68 and 3.18 bpw on matched requests through 261K input tokens.
 - The [matched SSD run](runs/2026-11-18_dual_5090_exl3/README.md) compares
   IQ4_XS and EXL3, records the near-limit live 256K check, and describes
   the Agentplane staging tool and compaction probes.

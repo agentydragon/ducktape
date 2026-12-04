@@ -1,6 +1,6 @@
 # Architecture overview: where Agentplane's objects and data live
 
-Status: **no direction chosen, 2026-10-19.** Written at the operator's request for one overview
+Status: **no whole-system direction chosen.** Written at the operator's request for one overview
 before the design lanes go further (01:12 UTC: "some kind of unified idea/overview/plan"), about
 "where do what objects live" (01:37), including "should we run on k8s, should our cp be the same as
 the outer cluster's cp, or should we have some database for our objects that just reconciles via
@@ -8,9 +8,9 @@ e.g. tofu or something" (01:58). The operator is "uncomfortable with making defi
 this cluster of questions and wants "to go towards some point where i'll be comfortable picking a
 direction" (02:14). So this file asks for no pick. It lays out whole directions, walks the
 operator's workflows through each, prices building and backing out, and lists the moves that are
-right under every direction and the experiments that would narrow the choice. Each plan and
-[task DAG](task_dag.md) node stays authoritative until a direction is chosen; the chosen parts then
-land in their owning docs and DAG nodes, and this file is deleted.
+right under every direction and the experiments that would narrow the choice. Per-kind decisions
+that have landed are summarized in [the map today](#the-map-today) and their owning docs; this file
+keeps the wider alternatives open.
 
 ## Why the questions are one cluster
 
@@ -370,20 +370,28 @@ Held until one is chosen:
 
 ## The map today
 
-### Kubernetes records
+### Kubernetes declarations and live records
 
-- **Sandbox.** A `Sandbox` CR. EnvironmentService owns the app-facing management operations, the
-  Sandbox Controller writes status, and the shared lifecycle manager handles authorized wake/resume. Operator: deletes a Sandbox when done and wants its
-  history kept (2026-10-18 23:29), floated suspending instead of deleting, offered deleting the
-  history with the Sandbox (2026-10-19 02:04), and wants the workspace disposable on its own while
-  the state PVC and metadata stay with the history (09:42).
-- **Sandbox children** (Pod or VM, state and workspace PVCs, ServiceAccount, the Sandbox's own
-  `PolicyBinding`). Owned by the Sandbox and removed with it; both PVCs
-  survive suspension.
-- **Grants and catalog** (`PolicySet`, static `PolicyBinding`s, `SandboxTemplate`,
-  `EgressCredential`). Authored in git and applied by Flux; the Sandbox Controller reconciles the
-  Sandbox-owned PolicyBinding from the Sandbox's selected PolicySets. Operator: wants the Flux-managed shared permission sets kept gitops-driven,
-  and floated a second control plane "if it came to it" (2026-10-18 22:54, 23:02).
+- **Crossplane declarations.** GitOps declares `Identity`, `PolicySet`, `PolicyBinding`, Kubernetes
+  account and grant intent, and `EgressCredential` through the Agentplane provider in
+  `agentplane.m.allegedly.works`. The provider uses PolicyService; these declarations are not the
+  authoritative records.
+- **Sandbox.** A native `Sandbox` CR. EnvironmentService owns the app-facing management operations,
+  the Sandbox Controller writes status, and the shared lifecycle manager handles authorized
+  wake/resume. The Sandbox's policy binding is a PolicyService record, not a Kubernetes child.
+  Operator: wants its history kept (2026-10-18 23:29), floated suspending instead of deleting,
+  offered deleting the history with the Sandbox (2026-10-19 02:04), and wants the workspace
+  disposable on its own while the state PVC and metadata stay with the history (09:42).
+- **Sandbox children** (Pod or VM, state and workspace PVCs, ServiceAccount). Owned by the Sandbox
+  and removed with it; both PVCs survive suspension.
+- **Workload credentials.** `WorkloadCredential` remains a native CR for registration and issuer
+  status. Sandbox registrations may bind an accepted Pod or VMI; standing declarations can remain
+  unbound. PolicyService serves the staging admission resolvers, and the Sandbox Controller's staging
+  writer uses its API, while Kubernetes remains the registration authority pending the database
+  cutover.
+- **Kubernetes effects.** PolicyService stores policy and account/grant intent; its leader realizes
+  native ServiceAccounts and bindings. The Sandbox Controller reconciles native children from the
+  Sandbox record.
 - **Leases.** Runtime lifecycle facts come from direct Controller observation and stay in memory.
   Dispatcher delivery holds a PostgreSQL lease per Session, not a Kubernetes Lease
   ([contract](../session_dispatcher/dispatcher/SPEC.md#session-delivery-lease)).
@@ -394,6 +402,11 @@ Held until one is chosen:
   `sandbox_service`, which outlives the Sandbox; four fold tables replicate through Electric to the
   browser. Operator: agent traces and big objects should not go into the control-plane etcd
   (2026-10-18 22:39).
+- **Policy Controller store.** PostgreSQL holds Identity, policy, Kubernetes account/grant intent,
+  and egress credential definition records. The Crossplane declarations reconcile through
+  PolicyService. Egress source values remain in Kubernetes Secrets; the database stores references
+  and presentation rules, not secret material. `WorkloadCredential` registrations and `Sandbox`
+  records remain Kubernetes-backed today.
 - **Which Sandbox wrote a Session.** History records the namespace, name, and controller-owned Sandbox UID
   from the Sandbox's own ServiceAccount, which its runner authenticates as; it checks that UID on every
   push and keeps the globally unique Session ID
