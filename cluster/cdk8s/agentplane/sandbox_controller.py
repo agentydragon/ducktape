@@ -251,6 +251,7 @@ class SandboxController(Construct):
         )
         environments_settings = Settings(
             environment_service=serving,
+            policy_service_workload_writer=env.sandbox_policy_service_workload_writer,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),

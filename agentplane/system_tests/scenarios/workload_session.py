@@ -18,6 +18,7 @@ from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import (
     NativePlatformClients,
     native_dispatcher_client,
+    native_environment_client,
     native_history_client,
 )
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
@@ -51,6 +52,7 @@ async def live_workload_session(
     sandbox_prefix: str,
     reconnect_egress: bool = False,
     reconnect_history: bool = False,
+    reconnect_environment: bool = False,
     reconnect_dispatcher: bool = False,
     probe_environment: bool = False,
 ) -> AsyncIterator[LiveWorkloadSession]:
@@ -122,7 +124,12 @@ async def live_workload_session(
             assert current["identity_name"] == subject.name
             assert current["kubernetes_diagnostics"]["pod"]["uid"] == pod.uid
         else:
-            descriptor = await platform.environment.get_environment(view.target)
+            async with (
+                native_environment_client(cluster)
+                if after_roll and reconnect_environment
+                else nullcontext(platform.environment)
+            ) as environment:
+                descriptor = await environment.get_environment(view.target)
             assert descriptor.kubernetes_diagnostics.pod.uid == pod.uid
         assert await credential_id() == id_before
 

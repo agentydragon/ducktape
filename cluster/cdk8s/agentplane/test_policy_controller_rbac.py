@@ -138,14 +138,14 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert notifications_settings["namespace"] == STAGING_NAMESPACE
 
 
-def test_staging_prepares_only_the_sandbox_registration_writer(
+def test_staging_switches_only_the_granted_sandbox_registration_writer(
     settings: Settings, staging_manifests: list[dict[str, Any]], controller_permissions: set[Permission]
 ) -> None:
     assert settings.workload_writer_namespaces is not None
     assert settings.workload_writer_namespaces.model_dump() == {"sandbox_controller": [STAGING_NAMESPACE]}
     config = config_map_yaml(staging_manifests, "environments-settings", "config.yaml")
     assert config["policy_service"]["tls"]["client_uri"] == SANDBOX_CONTROLLER_URI
-    assert not config.get("policy_service_workload_writer", False)
+    assert config["policy_service_workload_writer"] is True
     for verb in ("create", "update", "delete"):
         assert _allowed(controller_permissions, GROUP, "workloadcredentials", verb) == {STAGING_NAMESPACE}
     assert not _allowed(controller_permissions, GROUP, "workloadcredentials", "patch", "deletecollection")
