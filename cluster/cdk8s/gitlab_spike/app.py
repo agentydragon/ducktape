@@ -223,13 +223,13 @@ def _values() -> dict[str, object]:
                 },
             },
             "sidekiq": {
-                "maxReplicas": 2,
+                "minReplicas": 1,
+                "maxReplicas": 1,
                 "concurrency": 10,
                 # Cold Rails startup exceeded the five-minute liveness delay on HDD workers.
                 "livenessProbe": {"initialDelaySeconds": 900},
                 "deployment": {
-                    # Two replicas cannot surge when worker memory requests fill the nodes.
-                    "strategy": {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}},
+                    "strategy": {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}},
                     "annotations": _vpa_annotations(
                         ContainerPolicy.cpu_and_memory_requests_only(
                             "sidekiq", cpu_floor="25m", memory_floor="3Gi", memory_ceiling="4Gi"
