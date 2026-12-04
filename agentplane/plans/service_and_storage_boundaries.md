@@ -924,9 +924,10 @@ read its Rules as the original Identity, made a credentialed GitHub request and 
 to Kubernetes as its granted ServiceAccount. The Dispatcher admitted one new command to an
 existing hosted Session. After all three replicas rolled to settings without the reader selector,
 a fresh Rules call returned the same Identity and an existing Session completed a turn with its
-earlier History intact. The Go decoder now rejects the old key in source. Verification of that
-image in staging and removal of Egress's direct registration GET grants are pending. Egress
-still watches Kubernetes Secrets for credential substitution.
+earlier History intact. All three serving replicas now run the decoder that rejects the old
+key. A fresh Rules call and another completed turn on the same Session verified the image
+rollout. Removal of Egress's direct registration GET grants is pending. Egress still watches
+Kubernetes Secrets for credential substitution.
 [Egress reader removal](https://github.com/agentydragon/ducktape/pull/21929) ·
 [Settings rollout](https://github.com/agentydragon/ducktape/pull/21949) ·
 [Decoder cleanup](https://github.com/agentydragon/ducktape/pull/21958) ·
@@ -975,9 +976,10 @@ held the controller lease. An existing Sandbox again listed its Environment and 
 by its original UID. The response reported the same Identity and a connected, Ready Environment.
 An existing hosted Session then started and completed a turn. History retained its earlier
 events, Sandbox UID and execution Identity UID.
-Both staging replicas subsequently served with the reader selector absent. A hosted Session
-completed another turn and retained its pre-roll History. The decoder now rejects the old key in
-source. The independent Sandbox writer setting controls registration writes. EnvironmentService
+Both staging replicas now serve with the reader selector absent and the decoder that rejects
+the old key. One holds the Sandbox controller lease. Authenticated List and Get returned the
+original Environment and Pod, and a hosted Session completed a turn with its earlier History
+intact. The independent Sandbox writer setting controls registration writes. EnvironmentService
 still uses Kubernetes to provision Sandboxes.
 [Staging EnvironmentService switch and rollback test](https://github.com/agentydragon/ducktape/pull/21903) ·
 [Reader setting removal](https://github.com/agentydragon/ducktape/pull/21946) ·
@@ -1058,6 +1060,14 @@ revocation while the owner still existed, and rollback. The equivalent lifecycle
 managed Sandbox in staging** still needs verification before removing the controller's direct
 write permissions. Action boxes and standing workloads have separate writers.
 [Sandbox writer grant](https://github.com/agentydragon/ducktape/pull/21913) · [Writer switch and lifecycle test](https://github.com/agentydragon/ducktape/pull/21922)
+
+**Action-box writer.** In disposable k3s, Actions bound a box Pod to its PostgreSQL
+registration, the box authenticated to Egress, and disposal revoked the same registration.
+The Pod carries the registration UID in an annotation because Kubernetes garbage-collects
+Pods whose owner reference names a missing registration CR. Staging still uses the native
+writer. The switch requires the new Actions image on every serving replica and a PolicyService
+writer grant for the Action-box namespace.
+[Action-box registration and lifecycle test](https://github.com/agentydragon/ducktape/pull/21966)
 
 **Migration sequence**
 
