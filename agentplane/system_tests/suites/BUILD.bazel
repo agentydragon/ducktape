@@ -781,11 +781,13 @@ py_test(
     deps = [
         "//:conftest",
         "//agentplane:crd_group",
+        "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/deployment:pytest_plugin",
         "//agentplane/system_tests/deployment:stack",
         "//agentplane/system_tests/driver:cleanup_diagnostics",
         "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:identity",
         "//agentplane/system_tests/driver:native_platform",
         "//agentplane/system_tests/driver:native_sandbox",
         "//agentplane/system_tests/driver:sandbox",

@@ -12583,6 +12583,9 @@ data:
         - agentplane-staging
       spiffe://agentplane/sessions:
         - agentplane-staging
+    workload_writer_namespaces:
+      sandbox_controller:
+        - agentplane-staging
     workload_issuer: agentplane-workload
     workload_namespaces:
       - agentplane-staging
@@ -13068,6 +13071,20 @@ rules:
       - get
       - list
       - delete
+  - apiGroups:
+      - agentplane.allegedly.works
+    resources:
+      - workloadcredentials
+    verbs:
+      - create
+      - update
+      - delete
+  - apiGroups:
+      - agentplane.allegedly.works
+    resources:
+      - sandboxes/finalizers
+    verbs:
+      - update
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
