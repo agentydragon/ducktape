@@ -242,6 +242,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":clock",
+        ":policies",
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/policy/v1:policy_service_pb",
     ],
