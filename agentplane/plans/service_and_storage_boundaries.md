@@ -975,8 +975,13 @@ same Lease. The new leader issued a credential for a fresh Sandbox. The original
 authenticated with its existing credential, completed another turn and retained its History.
 The fixture also replaced the leader after cert-manager signed a request and before it
 published the TLS Secret. Issuance completed for the original registration and credential ID.
-Staging still issues from Kubernetes. Fencing old replicas during cutover and production
-ownership transfer and cleanup still need verification.
+The handoff test now starts with the normal Policy Controller image and its Kubernetes issuer.
+Import waits until its Pods have exited and a Ready replacement holds the same leader Lease.
+The existing Session completed another turn with its original certificate on both sides of
+import. Before the staging cutover, the Kubernetes API must also refuse Certificate and Secret
+writes from an old issuer that returns after a partition or rollback. Production ownership
+transfer and cleanup still need verification.
+[Old issuer drain before import](https://github.com/agentydragon/ducktape/pull/21905) ·
 [Interrupted issuance test](https://github.com/agentydragon/ducktape/pull/21897) ·
 [Leader failover PR](https://github.com/agentydragon/ducktape/pull/21878) · [Handoff and Pod test suites](https://app.buildbuddy.io/invocation/c64c1165-2309-470f-b802-9b3fd5ee2e6e)
 
