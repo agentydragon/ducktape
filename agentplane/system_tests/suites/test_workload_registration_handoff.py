@@ -1,5 +1,6 @@
 """A running Session across an isolated PolicyService registration database handoff."""
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -21,7 +22,7 @@ from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_m
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.native_platform import native_platform_clients
 from agentplane.system_tests.driver.native_sandbox import native_sandbox_scope
-from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER
+from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios.workload_session import live_workload_session
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -35,6 +36,9 @@ _FENCE_MESSAGE = "Native workload registrations are frozen for the authority han
 _FENCE_PROBE_ROLE = "registration-handoff-fence-probe"
 _OWNER_MARK = "agentplane.allegedly.works/registration-owner"
 _POD_CREDENTIAL = "agentplane.allegedly.works/environment-runtime-credential"
+_REGISTRATION_UID = "agentplane.allegedly.works/workload-credential-uid"
+_ISSUANCE_GATE = "systest-hold-workload-tls-secret"
+_ISSUANCE_MESSAGE = "The fixture is holding publication of this workload TLS Secret."
 _CERTIFICATE_CREDENTIAL = "agentplane.allegedly.works/workload-credential-id"
 _POLICY_CONTROLLER = "deployment/policy-controller"
 _POLICY_LEASE = "lease/agentplane-policy-controller"
@@ -393,6 +397,239 @@ async def _assert_new_issuance(cluster: Cluster, sandbox_name: str, pod_name: st
     )
 
 
+@asynccontextmanager
+async def _hold_tls_secret(cluster: Cluster, sandbox_name: str) -> AsyncIterator[None]:
+    """Hold cert-manager's final Secret create, with real request processing still running."""
+    api_version = "admissionregistration.k8s.io/v1"
+    prefix = f"svid-{sandbox_name}-"
+    # cert-manager uses an additional random suffix on its temporary private-key Secret.
+    target_name = f"^{prefix}[0-9a-f]{{32}}$"
+
+    async def remove() -> None:
+        await cluster.kubectl(
+            "delete",
+            f"validatingadmissionpolicybinding/{_ISSUANCE_GATE}",
+            f"validatingadmissionpolicy/{_ISSUANCE_GATE}",
+            "--ignore-not-found",
+        )
+
+    try:
+        await cluster.kubectl(
+            "create",
+            "-f",
+            "-",
+            body={
+                "apiVersion": "v1",
+                "kind": "List",
+                "items": [
+                    {
+                        "apiVersion": api_version,
+                        "kind": "ValidatingAdmissionPolicy",
+                        "metadata": {"name": _ISSUANCE_GATE},
+                        "spec": {
+                            "failurePolicy": "Fail",
+                            "matchConstraints": {
+                                "resourceRules": [
+                                    {
+                                        "apiGroups": [""],
+                                        "apiVersions": ["v1"],
+                                        "operations": ["CREATE"],
+                                        "resources": ["secrets"],
+                                        "scope": "Namespaced",
+                                    }
+                                ]
+                            },
+                            "matchConditions": [
+                                {
+                                    "name": "test-issued-secret",
+                                    "expression": (
+                                        f"request.namespace == {json.dumps(cluster.namespace)} && "
+                                        f"object.metadata.name.matches({json.dumps(target_name)})"
+                                    ),
+                                }
+                            ],
+                            "validations": [{"expression": "false", "message": _ISSUANCE_MESSAGE}],
+                        },
+                    },
+                    {
+                        "apiVersion": api_version,
+                        "kind": "ValidatingAdmissionPolicyBinding",
+                        "metadata": {"name": _ISSUANCE_GATE},
+                        "spec": {"policyName": _ISSUANCE_GATE, "validationActions": ["Deny"]},
+                    },
+                ],
+            },
+        )
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(30), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError), reraise=True
+        ):
+            with attempt:
+                try:
+                    await cluster.kubectl(
+                        "create",
+                        "secret",
+                        "generic",
+                        f"{prefix}{'0' * 32}",
+                        "--dry-run=server",
+                        "--from-literal=probe=yes",
+                    )
+                except RuntimeError as error:
+                    if _ISSUANCE_MESSAGE not in str(error):
+                        raise
+                else:
+                    raise AssertionError("the workload Secret gate is not active")
+        yield
+    except BaseException as error:
+        await cleanup_without_masking(error, remove)
+        raise
+    else:
+        await remove()
+
+
+def _ready(status: dict[str, Any]) -> bool:
+    return any(c["type"] == "Ready" and c["status"] == "True" for c in status.get("conditions", []))
+
+
+async def _registration_rows(cluster: Cluster, sandbox_name: str) -> list[dict[str, Any]]:
+    # Read the disposable database directly: the writer RPC intentionally does not expose a
+    # pending credential ID or the URI ledger. Include revoked rows to catch a replacement.
+    rows = await cluster.exec(
+        "deployment/postgres",
+        "psql",
+        "--host=/tmp",
+        "--username=fixture_admin",
+        "--dbname=policy",
+        "--no-psqlrc",
+        "--tuples-only",
+        "--no-align",
+        "--set=ON_ERROR_STOP=1",
+        "--command",
+        """SELECT coalesce(jsonb_agg(jsonb_build_object(
+             'uid', uid, 'object', object, 'revoked', revoked,
+             'issued_uris', ARRAY(SELECT uri FROM workload_registration_issued_uri
+                                  WHERE registration_uid = workload_registration.uid ORDER BY uri))), '[]')
+           FROM workload_registration""",
+    )
+    return [
+        row
+        for row in json.loads(rows)
+        if row["object"]["metadata"]["name"] == sandbox_name
+        and row["object"]["metadata"]["namespace"] == cluster.namespace
+    ]
+
+
+async def _issued_artifacts(cluster: Cluster, registration_uid: str, kind: str) -> list[dict[str, Any]]:
+    # Return metadata only for Secrets; never surface fixture key data.
+    output = await cluster.kubectl(
+        "get", kind, "-l", f"{_REGISTRATION_UID}={registration_uid}", "-o", "jsonpath-as-json={.items[*].metadata}"
+    )
+    metadata = json.loads(output) if output else []
+    assert isinstance(metadata, list)
+    return metadata
+
+
+async def _certificate_requests(cluster: Cluster, certificate_uid: str) -> list[dict[str, Any]]:
+    requests = json.loads(await cluster.kubectl("get", "certificaterequests.cert-manager.io", "-o", "json"))["items"]
+    return [
+        request
+        for request in requests
+        if any(owner["uid"] == certificate_uid for owner in request["metadata"].get("ownerReferences", []))
+    ]
+
+
+async def _interrupt_issuance(cluster: Cluster, create: Sandboxes, sandbox_name: str) -> None:
+    async with asyncio.TaskGroup() as tasks, _hold_tls_secret(cluster, sandbox_name):
+        creating = tasks.create_task(create(sandbox_name))
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(100), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError), reraise=True
+        ):
+            with attempt:
+                rows = await _registration_rows(cluster, sandbox_name)
+                assert len(rows) == 1, "waiting for the PostgreSQL registration"
+                (pending,) = rows
+                status = pending["object"].get("status", {})
+                assert status.get("credentialID"), "waiting for the leader to commit the credential ID"
+                uid = pending["uid"]
+                secret_name = status["secretName"]
+                uri = f"spiffe://agentplane/{cluster.namespace}/{sandbox_name}/{status['credentialID']}"
+                assert pending["issued_uris"] == [uri]
+                assert status["uri"] == uri
+                objects = await _issued_artifacts(cluster, uid, "certificates.cert-manager.io")
+                assert len(objects) == 1, "waiting for the Certificate"
+                (certificate,) = objects
+                requests = await _certificate_requests(cluster, certificate["uid"])
+                assert len(requests) == 1, "waiting for the CertificateRequest"
+                assert _ready(requests[0].get("status", {})), "waiting for the request to be signed"
+                request_uid = requests[0]["metadata"]["uid"]
+
+        # The old leader has committed its write and cert-manager has signed it. Nothing
+        # can publish the workload's TLS Secret while the gate is active.
+        async def assert_pending() -> None:
+            (current,) = await _registration_rows(cluster, sandbox_name)
+            assert current["uid"] == uid
+            assert not current["revoked"]
+            assert current["issued_uris"] == [uri]
+            status = current["object"]["status"]
+            assert status["uri"] == uri
+            assert status["secretName"] == secret_name
+            assert not _ready(status)
+            assert not status.get("acceptedBinding")
+            assert not await _issued_artifacts(cluster, uid, "secrets")
+            assert await cluster.kubectl("get", "secret", secret_name, "--ignore-not-found") == ""
+            (same_certificate,) = await _issued_artifacts(cluster, uid, "certificates.cert-manager.io")
+            assert same_certificate["uid"] == certificate["uid"]
+            (request,) = await _certificate_requests(cluster, certificate["uid"])
+            assert request["metadata"]["uid"] == request_uid
+            assert _ready(request["status"])
+            assert not creating.done()
+
+        await assert_pending()
+        await _roll_policy_leader(cluster)
+        await assert_pending()
+
+    # The gate has been removed and only the successor can observe issuance and accept the Pod.
+    view = creating.result()
+    pod = view.kubernetes_diagnostics.pod
+    (issued,) = await _registration_rows(cluster, sandbox_name)
+    assert issued["uid"] == uid
+    assert not issued["revoked"]
+    assert issued["issued_uris"] == [uri]
+    record = issued["object"]
+    assert record["status"]["uri"] == uri
+    assert record["status"]["secretName"] == secret_name
+    assert _ready(record["status"])
+    assert record["status"]["acceptedBinding"] == record["spec"]["binding"] == {"podUID": pod.uid}
+    assert record["spec"]["pod"] == {"name": pod.name, "uid": pod.uid}
+    assert [owner["uid"] for owner in record["metadata"]["ownerReferences"]] == [view.target.uid]
+    (completed,) = await _issued_artifacts(cluster, uid, "certificates.cert-manager.io")
+    assert completed["uid"] == certificate["uid"]
+    assert completed["name"] == secret_name
+    assert not completed.get("ownerReferences")
+    assert completed["annotations"][_OWNER_MARK] == uid
+    (request,) = await _certificate_requests(cluster, certificate["uid"])
+    assert request["metadata"]["uid"] == request_uid
+    assert _ready(request["status"])
+    (secret,) = await _issued_artifacts(cluster, uid, "secrets")
+    assert secret["name"] == secret_name
+    assert secret["annotations"]["cert-manager.io/certificate-name"] == secret_name
+    assert secret["labels"][_CERTIFICATE_CREDENTIAL] == record["status"]["credentialID"] == status["credentialID"]
+    await _assert_new_issuance(cluster, sandbox_name, pod.name)
+    (undeclared_outputs_dir() / "interrupted-workload-issuance.json").write_text(
+        json.dumps(
+            {
+                "registration_uid": uid,
+                "credential_uri": uri,
+                "certificate_uid": certificate["uid"],
+                "certificate_request_uid": request_uid,
+                "secret_uid": secret["uid"],
+                "pod_uid": pod.uid,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+
+
 async def _secret_certificate(cluster: Cluster, secret_name: str) -> tuple[str, bytes]:
     output = await cluster.kubectl(
         "get", "secret", secret_name, "-o", r'jsonpath={.metadata.uid}{"\n"}{.data.tls\.crt}'
@@ -553,7 +790,7 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         new_sandbox = await create(f"{sandbox_name}-new")
         await _assert_new_issuance(cluster, new_sandbox.target.name, new_sandbox.kubernetes_diagnostics.pod.name)
         try:
-            await _roll_policy_leader(cluster)
+            await _interrupt_issuance(cluster, create, f"{sandbox_name}-during-roll")
             replacement_probe = await create(f"{sandbox_name}-after-roll")
             await _assert_new_issuance(
                 cluster, replacement_probe.target.name, replacement_probe.kubernetes_diagnostics.pod.name
