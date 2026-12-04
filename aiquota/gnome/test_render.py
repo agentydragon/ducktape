@@ -716,29 +716,42 @@ def test_view_connection_error_is_visible(session: GnomeSession, fixture_json_di
 
 
 def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
-    session.close_menu()
-    session.reload("/fixtures/hot.json")
-    session.call("SetStreamStatus", "disconnected", "Connection to quota API was lost")
-    session.call("SetSyncState", "958", "1019", "1000")
-    session.wait_for_paint()
-    stream_status = string_reply(session.call("GetStreamStatus")).lower()
-    assert "\n" not in stream_status
-    assert "last attempt 42s ago" in stream_status
-    assert "retry in 19s" in stream_status
-    assert "connection to quota api was lost" not in stream_status
-    assert "connection to quota api was lost" in string_reply(session.call("GetConnectionDetails")).lower()
-    session.call("SetSyncState", "958", "1019", "1001")
-    stream_status = string_reply(session.call("GetStreamStatus")).lower()
-    assert "\n" not in stream_status
-    assert "last attempt 43s ago" in stream_status
-    assert "retry in 18s" in stream_status
-    session.call("SetSyncState", "958", "1019", "1000")
-    session.wait_for_paint()
-    geometry = session.open_menu()
-    try:
-        capture_menu.capture(geometry, label="stream disconnected")
-    finally:
-        session.close_menu()
+    _reload_fixture(session, "hot")
+    last_view = string_reply(session.call("GetCurrentView"))
+    error = "ReadError: Connection to quota API was lost"
+    with fake_daemon(session, destination=_FAKE_DBUS_DEST, object_path=_FAKE_DBUS_PATH) as daemon:
+        daemon.call("SetViewSilently", last_view)
+        session.call("ConnectDaemon")
+        wait_until(lambda: daemon.counters()[0] == 1, "extension did not request initial view")
+        daemon.call("ReleaseGetView")
+        daemon.call("EmitStreamStatus", "disconnected", error)
+        wait_until(
+            lambda: string_reply(session.call("GetConnectionDetails")) == f"Desktop sync error: {error}",
+            "daemon Error property did not reach the visible popup row",
+        )
+        assert string_reply(session.call("GetCurrentView")) == last_view
+
+        session.call("SetSyncState", "958", "1019", "1000")
+        stream_status = string_reply(session.call("GetStreamStatus"))
+        assert stream_status == "Disconnected · last attempt 42s ago · retry in 19s"
+        session.call("SetSyncState", "958", "1019", "1001")
+        assert string_reply(session.call("GetStreamStatus")) == "Disconnected · last attempt 43s ago · retry in 18s"
+        session.call("SetSyncState", "958", "1019", "1000")
+        geometry = session.open_menu()
+        try:
+            capture_menu.capture(geometry, label="stream disconnected")
+        finally:
+            session.close_menu()
+
+        daemon.call("EmitStreamStatus", "connected", "")
+        wait_until(
+            lambda: (
+                string_reply(session.call("GetConnectionDetails")) == ""
+                and string_reply(session.call("GetStreamStatus")) == "Connected"
+            ),
+            "popup did not clear the error on reconnect",
+        )
+    wait_until(lambda: string_reply(session.call("GetDaemonOwner")) == "", "extension did not observe daemon shutdown")
 
 
 def test_render_disconnected_without_snapshot(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:

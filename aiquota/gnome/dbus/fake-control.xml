@@ -7,6 +7,10 @@
     <method name="SetViewSilently">
       <arg name="view" type="s" direction="in"/>
     </method>
+    <method name="EmitStreamStatus">
+      <arg name="status" type="s" direction="in"/>
+      <arg name="error" type="s" direction="in"/>
+    </method>
     <method name="ReleaseGetView"/>
     <method name="ReleaseName"/>
     <method name="AcquireName"/>

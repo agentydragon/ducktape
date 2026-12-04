@@ -290,10 +290,12 @@ class QuotaDaemon:
 
 
 def _bounded_error(exc: Exception, token: str | None) -> str:
-    message = " ".join(str(exc).splitlines())
+    message = str(exc)
     if token:
         message = message.replace(token, "[redacted]")
-    return (message or type(exc).__name__)[:400]
+    message = " ".join(message.splitlines()).strip()
+    name = type(exc).__name__
+    return (f"{name}: {message}" if message else name)[:400]
 
 
 def _load_config(path: Path = DEFAULT_CONFIG_PATH) -> tuple[Config, str | None]:
