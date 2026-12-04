@@ -66,7 +66,11 @@ WEB = ServiceRef(
     port=Port(name="http-workhorse", number=8181),
     pods=Pods(namespace=NAMESPACE, labels=(("app", "webservice"), ("release", NAME))),
 )
-_REGISTRY_PODS = Pods(namespace=NAMESPACE, labels=(("app", "registry"), ("release", NAME)))
+REGISTRY = ServiceRef(
+    name=f"{NAME}-registry",
+    port=Port(name="http-registry", number=5000),
+    pods=Pods(namespace=NAMESPACE, labels=(("app", "registry"), ("release", NAME))),
+)
 
 
 def _vpa_annotations(*policies: ContainerPolicy, mode: Vpa = Vpa.INITIAL) -> dict[str, str]:
@@ -152,7 +156,7 @@ def _values() -> dict[str, object]:
             "hpa": {"minReplicas": 1, "maxReplicas": 1},
             "storage": {"secret": f"{REGISTRY_BUCKET}-connection", "key": "config"},
             # Spread pods of the same ReplicaSet across eligible hosts.
-            "topologySpreadConstraints": [node_scheduling.hostname_spread(_REGISTRY_PODS.selector, min_domains=None)],
+            "topologySpreadConstraints": [node_scheduling.hostname_spread(REGISTRY.pods.selector, min_domains=None)],
             "deployment": {
                 "strategy": rollout_strategy,
                 "annotations": _vpa_annotations(
