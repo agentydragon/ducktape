@@ -179,13 +179,7 @@ class RunnerGateway(Construct):
             metadata=ApiObjectMetadata(name=endpoint.name, namespace=namespace),
             automount_token=True,
         )
-        add_rbac(
-            prerequisites,
-            account,
-            namespace,
-            role_name=endpoint.name,
-            direct_workload_reads=not env.sessions_resolve_workloads_via_policy_service,
-        )
+        add_rbac(prerequisites, account, namespace, role_name=endpoint.name)
         workload_tls.certificate(
             prerequisites,
             "serving",
@@ -254,7 +248,7 @@ class RunnerGateway(Construct):
             identity_claims=IdentityClaims.ENABLED,
             identity_claim_sync_interval_seconds=60,
             identity_claim_timeout_seconds=5,
-            resolve_workloads_via_policy_service=env.sessions_resolve_workloads_via_policy_service,
+            resolve_workloads_via_policy_service=True,  # Keep the previous serving binary on PolicyService on rollback.
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
@@ -322,16 +316,12 @@ class RunnerGateway(Construct):
             )
 
 
-def add_rbac(
-    scope: Construct, service_account: ServiceAccount, namespace: str, *, role_name: str, direct_workload_reads: bool
-) -> None:
+def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, *, role_name: str) -> None:
     rules = [
         # Session admission rechecks the live Sandbox execution account.
         RolePolicyRule(resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]),
         RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch", "patch"]),
     ]
-    if direct_workload_reads:
-        rules.append(RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]))
     role = Role(scope, "role", metadata=ApiObjectMetadata(name=role_name, namespace=namespace), rules=rules)
     RoleBinding(
         scope, "rolebinding", metadata=ApiObjectMetadata(name=role_name, namespace=namespace), role=role

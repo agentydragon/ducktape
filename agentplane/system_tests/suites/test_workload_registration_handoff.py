@@ -62,7 +62,6 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
                     "spiffe://agentplane/egress-proxy": [inputs.fixture.namespace],
                     "spiffe://agentplane/history-ingress": [inputs.fixture.namespace],
                     "spiffe://agentplane/llm-ingress": [inputs.fixture.namespace],
-                    "spiffe://agentplane/sessions": [inputs.fixture.namespace],
                 },
                 "workload_writer_namespaces": {"sandbox_controller": [inputs.fixture.namespace]},
                 "binding_sweep_interval_seconds": 2,
@@ -73,7 +72,6 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
         ("environments-settings", "config.yaml", {"policy_service_workload_writer": True}),
         ("history-service-config", "config.yaml", {"resolve_workloads_via_policy_service": True}),
         ("llm-ingress-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
-        ("sessions-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
     ]
     # The fixture's writer requests the native registration before the handoff. After
     # import the fence still refuses its native writes and the writer uses PostgreSQL.
@@ -103,6 +101,10 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
             and item["metadata"]["name"] == name
         )
         settings = yaml.safe_load(config["data"][filename])
+        if "workload_reader_namespaces" in patch:
+            patch["workload_reader_namespaces"] = (
+                settings["workload_reader_namespaces"] | patch["workload_reader_namespaces"]
+            )
         config["data"][filename] = yaml.safe_dump(settings | patch)
     return inputs
 

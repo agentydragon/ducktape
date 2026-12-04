@@ -78,9 +78,11 @@ class Settings(BaseModel):
     resolve_workloads_via_policy_service: bool = Field(
         default=False,
         exclude_if=lambda enabled: not enabled,
-        description="Use the live PolicyService WorkloadCredential lookup for this listener.",
+        description="Keep enabled for image rollback to releases that still select a workload reader.",
     )
-    policy_service: PolicyServicePeer = Field(description="PolicyService serving every Identity read.")
+    policy_service: PolicyServicePeer = Field(
+        description="PolicyService serving Identity reads and workload authentication."
+    )
     runner_token_file: Path | None = Field(
         default=None, description="Projected caller token; omit when gateway_tls uses the Sessions role SVID."
     )
