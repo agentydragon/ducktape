@@ -3,9 +3,12 @@ package rpc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -14,15 +17,39 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// ConfigureWorkloadResolution installs the resolver and its separate service allowlist before serving.
+// ValidateWorkloadReaders rejects invalid service callers and scopes outside the issuer's inventory.
+func ValidateWorkloadReaders(scoped map[string][]string, issuerNamespaces []string) error {
+	if err := auth.ValidateServiceCallers(slices.Sorted(maps.Keys(scoped))); err != nil {
+		return fmt.Errorf("invalid PolicyService workload reader grants: %w", err)
+	}
+	for caller, namespaces := range scoped {
+		if len(namespaces) == 0 {
+			return fmt.Errorf("workload reader %q requires at least one namespace", caller)
+		}
+		for _, namespace := range namespaces {
+			if !slices.Contains(issuerNamespaces, namespace) {
+				return fmt.Errorf("workload reader namespace must also be an issuer namespace: %q", namespace)
+			}
+		}
+	}
+	return nil
+}
+
+// ConfigureWorkloadResolution installs the resolver and its separate per-service namespace grants before serving.
 // The Kubernetes client reads the authoritative registration directly, never from the manager cache.
-func (s *Service) ConfigureWorkloadResolution(readers []string) error {
-	s.workloadReaderServices = slices.Clone(readers)
-	if len(readers) == 0 || s.objects == nil || len(s.workloadNamespaces) == 0 {
+func (s *Service) ConfigureWorkloadResolution(scoped map[string][]string) error {
+	if err := ValidateWorkloadReaders(scoped, s.workloadNamespaces); err != nil {
+		return err
+	}
+	s.workloadReaderNamespaces = make(map[string][]string, len(scoped))
+	for caller, namespaces := range scoped {
+		s.workloadReaderNamespaces[caller] = slices.Clone(namespaces)
+	}
+	if len(s.workloadReaderNamespaces) == 0 || s.objects == nil || len(s.workloadNamespaces) == 0 {
 		return nil
 	}
 	var err error
-	s.workloadResolver, err = resolver.New(s.objects, s.workloadNamespaces, s.identities)
+	s.workloadResolver, err = resolver.New(workloadRecordReader{service: s}, s.workloadNamespaces, s.identities)
 	return err
 }
 
@@ -31,8 +58,26 @@ func (s *Service) ResolveWorkloadCredential(ctx context.Context, request *policy
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "canonical workload SPIFFE URI is required")
 	}
+	admission, err := auth.Admitted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	service, ok := admission.(auth.ServiceAdmission)
+	if !ok {
+		return nil, status.Error(codes.PermissionDenied, "workload reader service required")
+	}
+	namespaces, granted := s.workloadReaderNamespaces[service.Caller.SPIFFEID]
+	if !granted {
+		return nil, status.Error(codes.PermissionDenied, "workload reader service required")
+	}
 	if s.workloadResolver == nil {
 		return nil, status.Error(codes.Unavailable, "workload credential lookup is not configured")
+	}
+	if !slices.Contains(s.workloadNamespaces, id.Namespace) {
+		return nil, status.Error(codes.NotFound, "current workload credential not found")
+	}
+	if !slices.Contains(namespaces, id.Namespace) {
+		return nil, status.Error(codes.PermissionDenied, "service cannot resolve workload credentials in that namespace")
 	}
 	resolved, err := s.workloadResolver.ResolveID(ctx, id)
 	switch {

@@ -95,13 +95,14 @@ async def test_retained_classification_with_incomplete_coverage(
     async def incomplete_coverage(route: Route) -> None:
         response = await route.fetch()
         payload = await response.json()
-        payload["coverage_issues"] = [{"account_label": "Example Checking", "reason": "detached"}]
-        payload["allowance"]["status"] = "unavailable"
-        payload["allowance"]["available_minor_units"] = None
-        payload["allowance"]["note"] = "Example Checking is missing from the latest Plaid account list."
+        payload["spending"] = {
+            "status": "partial",
+            "account_issues": [{"account_label": "Example Checking", "reason": "detached"}],
+            "recent": payload["spending"]["recent"],
+        }
         await route.fulfill(response=response, json=payload)
 
-    await page.route("**/api/v1/transactions*", incomplete_coverage)
+    await page.route("**/api/v2/transactions*", incomplete_coverage)
     await page.goto(dashboard_url, wait_until="domcontentloaded")
     await select_spend_page(page, "Transactions")
     await expect(page.get_by_text("Incomplete spending account coverage", exact=True)).to_be_visible()
@@ -253,7 +254,7 @@ async def test_empty_policy_excluded_flows_render(page: Page, view: VisualPage, 
         payload["summary"]["excluded_flows"] = []
         await route.fulfill(response=response, json=payload)
 
-    await page.route("**/api/v1/transactions*", remove_excluded_flows)
+    await page.route("**/api/v2/transactions*", remove_excluded_flows)
     await page.goto(dashboard_url, wait_until="domcontentloaded")
     await select_spend_page(page, "Transactions")
     await page.get_by_text("No policy-excluded flows in this period.", exact=True).wait_for()

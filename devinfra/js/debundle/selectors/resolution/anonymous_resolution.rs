@@ -231,9 +231,7 @@ fn resolve_claim_sets(
         // Every source is a chunk every module is scoped to.
         let chunks = parsed_by_source
             .iter()
-            .map(|(source_path, parsed)| {
-                selector_resolve::Chunk::analyze(source_path, &parsed.module)
-            })
+            .map(|(source_path, parsed)| selector_resolve::Chunk::new(source_path, &parsed.module))
             .collect::<Vec<_>>();
         record_direct_binding_checks(claim_sets, &mut resolved, |binding| {
             parsed_by_source
@@ -267,6 +265,7 @@ fn resolve_claim_sets(
                 .iter()
                 .map(|chunk| (chunk, modules.as_slice()))
                 .collect::<Vec<_>>(),
+            selector_resolve::Elimination::Allowed,
         )?;
         // Per entity, its outcome in every source.
         let mut per_source = BTreeMap::<(usize, EntityIndex), Vec<SourceOutcome>>::new();

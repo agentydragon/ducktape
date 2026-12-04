@@ -11,7 +11,7 @@ require (
 // Direct dependencies for skills/.../genkit (20q eval)
 require (
 	github.com/docker/docker v28.5.2+incompatible
-	github.com/firebase/genkit/go v1.13.1
+	github.com/firebase/genkit/go v1.14.0
 )
 
 // Direct dependencies for Agentplane Kubernetes authentication.
@@ -35,7 +35,7 @@ require github.com/go-logr/logr v1.4.4
 
 // Direct dependencies for agentplane/env runtime lifecycle orchestration
 require (
-	github.com/cosi-project/runtime v1.16.2
+	github.com/cosi-project/runtime v1.17.1
 	github.com/siderolabs/gen v0.8.8
 	go.uber.org/zap v1.28.0
 )
@@ -55,7 +55,7 @@ require (
 )
 
 // Direct dependencies for the generated HTTP facades of agentplane services
-require github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0
+require github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0
 
 // Direct dependency for agentplane/history_service field sets over SessionSummary
 require github.com/mennanov/fmutils v0.4.1
@@ -103,10 +103,10 @@ require (
 
 // Direct dependencies for agentplane/mcp_edge/internal/authserver (the OAuth authorization server external MCP clients use)
 // Gotcha: op.Server and op.RegisterServer "may change until v4", in a v3 minor release too.
-require github.com/zitadel/oidc/v3 v3.51.16
+require github.com/zitadel/oidc/v3 v3.53.2
 
 // Direct dependencies for agentplane/net/peertls (shared SPIFFE peer TLS across Agentplane services)
-require github.com/spiffe/go-spiffe/v2 v2.8.2
+require github.com/spiffe/go-spiffe/v2 v2.10.0
 
 // Native AF_VSOCK listener used by the Firecracker guest management service.
 require github.com/mdlayher/vsock v1.4.0
@@ -173,14 +173,15 @@ require (
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
-	github.com/ProtonMail/go-crypto v1.4.1 // indirect
+	github.com/ProtonMail/go-crypto v1.5.2 // indirect
+	github.com/ProtonMail/gopenpgp/v3 v3.5.2 // indirect
 	github.com/TcM1911/r2g2 v0.3.2 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/blacktop/go-dwarf v1.0.14 // indirect
 	github.com/blacktop/go-macho v1.1.271 // indirect
 	github.com/bluekeyes/go-gitdiff v0.8.1 // indirect
 	github.com/cheynewallace/tabby v1.1.1 // indirect
-	github.com/cloudflare/circl v1.6.3 // indirect
+	github.com/cloudflare/circl v1.6.4 // indirect
 	github.com/cyphar/filepath-securejoin v0.6.1 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/elliotchance/orderedmap v1.4.0 // indirect
@@ -244,7 +245,7 @@ require (
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/common v0.74.0
 	github.com/prometheus/procfs v0.23.0
-	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.70.0
+	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0
@@ -254,7 +255,7 @@ require (
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/sdk/metric v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
-	go.opentelemetry.io/proto/otlp v1.11.0
+	go.opentelemetry.io/proto/otlp v1.11.1
 	golang.org/x/sync v0.25.0
 	golang.org/x/text v0.44.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20261201194521-28d205f37f71
@@ -296,13 +297,13 @@ require (
 	github.com/openshift/custom-resource-status v1.1.2 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect
 	github.com/pressly/goose/v3 v3.30.2
-	github.com/sethvargo/go-retry v0.4.0
+	github.com/sethvargo/go-retry v0.7.0
 	github.com/siderolabs/go-pointer v1.0.1 // indirect
 	github.com/siderolabs/protoenc v0.2.4 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/term v0.48.0 // indirect
-	golang.org/x/time v0.15.0 // indirect
+	golang.org/x/time v0.16.0 // indirect
 	gomodules.xyz/jsonpatch/v2 v2.4.0 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
 	k8s.io/apiextensions-apiserver v0.37.3 // indirect
@@ -321,6 +322,7 @@ require (
 	github.com/magiconair/properties v1.18.12 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
+	github.com/planetscale/vtprotobuf v0.6.1-0.20260702190614-8ae5a48058df // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/sagikazarmark/locafero v0.11.0 // indirect
@@ -340,10 +342,10 @@ require (
 )
 
 require (
-	github.com/bmatcuk/doublestar/v4 v4.10.3 // indirect
+	github.com/bmatcuk/doublestar/v4 v4.10.7 // indirect
 	github.com/cilium/ebpf v0.16.0 // indirect
 	github.com/coreos/go-systemd/v22 v22.8.0
-	github.com/go-chi/chi/v5 v5.3.2 // indirect
+	github.com/go-chi/chi/v5 v5.5.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/gorilla/securecookie v1.1.2
@@ -354,7 +356,7 @@ require (
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/zitadel/schema v1.3.2 // indirect
-	golang.org/x/exp v0.0.0-20260824195058-e88cd73687aa // indirect
+	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 // indirect
 )
 
 // Indirect dependencies of client-go's tools/remotecommand, which the Action Service's sandbox Actions exec into a box

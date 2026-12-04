@@ -133,17 +133,46 @@ func TestPolicyServiceServiceAllowlistRequiresExplicitClientCA(t *testing.T) {
 	}
 }
 
-func TestWorkloadReaderServicesRequireClientTrust(t *testing.T) {
+func TestRetiredWorkloadReaderServicesSettingIsRejected(t *testing.T) {
 	settings := requiredSettings()
 	settings["workload_reader_services"] = []string{"spiffe://agentplane/egress-proxy"}
 	writeSettings(t, settings)
 	if _, err := loadConfig(); err == nil {
-		t.Fatal("accepted a workload lookup reader without grpc_tls.client_ca_file")
+		t.Fatal("accepted the retired workload_reader_services setting")
 	}
-	settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
-	writeSettings(t, settings)
-	if c, err := loadConfig(); err != nil || !slices.Equal(c.WorkloadReaderServices, []string{"spiffe://agentplane/egress-proxy"}) {
-		t.Fatalf("workload reader services = %v, %v", c.WorkloadReaderServices, err)
+}
+
+func TestScopedWorkloadReaderSettings(t *testing.T) {
+	const scopedCaller = "spiffe://agentplane/llm-ingress"
+	for _, tc := range []struct {
+		name, caller  string
+		namespaces    []string
+		trust, accept bool
+	}{
+		{"valid scope", scopedCaller, []string{"agents"}, true, true},
+		{"missing client CA", scopedCaller, []string{"agents"}, false, false},
+		{"empty scope", scopedCaller, nil, true, false},
+		{"unknown namespace", scopedCaller, []string{"other"}, true, false},
+		{"workload URI", "spiffe://agentplane/agents/worker/test-id", []string{"agents"}, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := requiredSettings()
+			settings["workload_issuer"] = "test-issuer"
+			settings["workload_namespaces"] = []string{"agents", "tools"}
+			settings["workload_reader_namespaces"] = map[string][]string{tc.caller: tc.namespaces}
+			if tc.trust {
+				settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
+			}
+			writeSettings(t, settings)
+			c, err := loadConfig()
+			if tc.accept {
+				if err != nil || !slices.Equal(c.WorkloadReaderNamespaces[tc.caller], tc.namespaces) {
+					t.Fatalf("scoped readers = %v, %v", c.WorkloadReaderNamespaces, err)
+				}
+			} else if err == nil {
+				t.Fatal("accepted an invalid workload reader scope")
+			}
+		})
 	}
 }
 
@@ -270,33 +299,12 @@ func TestUnknownSettingIsRefused(t *testing.T) {
 	}
 }
 
-func TestIdentityStoreCanBeOmitted(t *testing.T) {
-	settings := requiredSettings()
-	writeSettings(t, settings)
-	c, err := loadConfig()
-	if err != nil || c.IdentityStore != nil {
-		t.Fatalf("omitted identity_store: %+v, %v", c, err)
-	}
-}
-
-func TestUnknownIdentityStoreValuesAreRefused(t *testing.T) {
-	for _, value := range []string{"", "kubernetes", "etcd"} {
-		settings := requiredSettings()
-		settings["identity_store"] = value
-		writeSettings(t, settings)
-		if _, err := loadConfig(); err == nil {
-			t.Fatalf("started with identity_store %q", value)
-		}
-	}
-}
-
-func TestDatabaseIdentityStoreIsAccepted(t *testing.T) {
+func TestRetiredIdentityStoreSettingIsRefused(t *testing.T) {
 	settings := requiredSettings()
 	settings["identity_store"] = "database"
 	writeSettings(t, settings)
-	c, err := loadConfig()
-	if err != nil || c.IdentityStore == nil || *c.IdentityStore != identityStoreDatabase {
-		t.Fatalf("identity_store database: %+v, %v", c, err)
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("started with the retired identity_store setting")
 	}
 }
 

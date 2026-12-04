@@ -17,9 +17,6 @@ The operator listed these directions without ranking them. There is also a curre
   deletion fix can proceed now. [Archive semantics](#session_archive_contract--what-archiving-a-session-means)
   are a later design decision.
 
-- [Sessions and Environments cutover leftovers](#sessions-and-environments-cutover-leftovers).
-  Verify the Sessions image rollout. Retiring the transitional Sessions Pod label requires a
-  separate check of the live Service endpoints.
 - [Firecracker on the cluster](#firecracker_integration_design--choose-firecracker-integration-and-privilege-boundary).
   Evaluate an existing Firecracker integration before choosing how to provision privileged
   infrastructure. Keeping the Agentplane launcher in a dedicated namespace remains an option.
@@ -1290,6 +1287,7 @@ flowchart LR
     CENTRAL_SAMPLER_COMPACTION_TIMELINE[Unscheduled: surface sampler compaction in the timeline]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
+    AGENT_JSON_PERSISTENCE[Open bug: preserve agent-controlled JSON]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
     SESSION_SETUP_FAILURE_CAUSE[Unscheduled: show why a Session's setup failed]
@@ -1527,6 +1525,56 @@ Interrupt polling and export checkpointing held conversation locks while stream 
 Compare narrower locks, fewer round trips and bounded batching. Exit when an identical
 buffered-stream replay and a bounded staging check show reduced wire-to-projection and terminal lag
 without regressing first-delta latency, ordered replay or rejection of a stale writer.
+
+### `AGENT_JSON_PERSISTENCE` — preserve agent-controlled JSON
+
+**Open staging bug, 2026-12-04; no prerequisites.** PostgreSQL `jsonb` rejects valid JSON strings
+containing `\u0000`; serialization alone does not make agent or tool data safe to store there. In
+[this Session](https://agentplane-staging.allegedly.works/#/threads/7c0ab87e-c982-4a49-8923-7c8c71bf4b91),
+the agent printed the ELF `gazelle` executable; NUL in its output caused `sampler.finish_nested` to
+fail with `22P05` when writing `sampler_intent.result`. The turn failed with unresolved cell and tool
+intents; the next owner abandoned them without replay and unblocked the Session. The command was
+read-only, but its exit status was not durably recorded.
+
+**Source-traced boundaries, 2026-12-04:** The result failure above is observed in staging; the
+other paths below are code findings, not end-to-end reproductions. Prioritize:
+
+- Sampler `sampler_intent.request`: nested tool inputs are decoded as JSON and journaled before
+  dispatch, so agent-generated strings can reach `jsonb`. `sampler_interrupt.result` can include
+  output read while cleaning up processes. Both share the risk seen in `sampler_intent.result`.
+  See [tool dispatch](../sampler/internal/residentruntime/session/codemode_host.go) and
+  [interrupt cleanup](../sampler/internal/executor/processes.go).
+- Action Service `action_request.arguments` accepts a caller's JSON object and
+  `action_execution.result` accepts an executor's JSON result; an MCP result can carry arbitrary
+  server content after an external effect. Action schema/admission may constrain a particular input.
+  `action_execution.error` also stores a message, although the worker messages examined are fixed;
+  audit its other producers. See [validation](../action_service/internal/store/models.go),
+  [execution writes](../action_service/internal/store/executions.go) and
+  [MCP result retention](../action_service/internal/mcpexec/tools.go).
+- History `thread_entity.state` contains event metadata and lifecycle events, while
+  `thread_history_summary.attached` contains a Session spec including caller-supplied strings. Check
+  earlier validation and reproduce reachability. Message bodies, tool arguments and outputs already
+  use separate `json` chunks that explicitly preserve NUL; retain that property. Audit
+  `thread_history_summary.end` and its producers too. See [entity types](../history_service/api/history/history_service.proto)
+  and [payload storage](../history_service/internal/projection/payloads.go).
+- Policy `policy_object.object` can include caller-supplied argument schemas; MCP edge
+  `oauth_registered_client.metadata` contains dynamically registered client metadata. Action OAuth
+  `mcp_linkage_flow.scopes`, `mcp_oauth_token_state.scope` and `mcp_server_linkage.scopes` can use
+  configuration or remote discovery. Check their validation and actual NUL reachability.
+
+Also check sampler `environment_context` (Session cwd and executor shell). The sampler's pending and
+context-control fields, MCP connection caller/identity fields, Dispatcher service attribution,
+workload registration and browser-session payload appear structural or generated; verify their
+producer constraints before excluding them. GitHub notification payloads are lower priority: the
+operator considers GitHub a reasonably trusted source. PostgreSQL text fields also reject NUL.
+UTF-8 lossy conversion does not remove it: NUL is valid UTF-8.
+
+Audit Agentplane persistence of agent-, tool- and provider-controlled JSON, including other `jsonb`
+and text boundaries, and choose representations that preserve supported values rather than silently
+dropping or replacing bytes. Preserve any required querying and recovery semantics. **Exit:** affected
+paths round-trip valid JSON containing NUL without failing a turn or losing evidence; automated
+coverage exercises the failed nested-tool-result path and other identified boundaries, including
+continuation and no replay of uncertain effects. See the [sampler TODO](../sampler/TODO.md#fix-jsonb-persistence-of-agent-controlled-json).
 
 ### `CENTRAL_SAMPLER_DRAIN_BUDGET` — consider a longer sampling drain
 
@@ -2456,14 +2504,16 @@ resolved environment UID or placement-generation fence is part of `DELIVERY_DEST
 
 ### `RESUME_CREDENTIALS_VALID` — grants and tokens still valid after a long suspension
 
-**Decision; the [credential audit](../debug/resume_credentials_valid.md) is published in merged #10573.** Are app-created runtime
-`PolicyBinding`s optional additive capabilities, or prerequisites for useful resume? The current
-app adds independent expiring grants; Sandbox resume does not renew them. Recommend preserving
-that additive model: expiry and revocation remain authoritative, with no automatic re-grant.
-If required grants are desired, first define their durable identity, missing/expired status and
-explicit operator re-grant flow. The audit distinguishes controller-driven expiry from exact
-post-deadline denial, and projected-token renewal from grant renewal. Add implementation work only
-for a reviewed contract that the code does not already satisfy; do not add an implicit Ready gate.
+**Operator decision.** Should missing runtime grants block resume? The current recommendation is
+to keep grants optional. Resume neither renews expired bindings nor re-creates revoked ones.
+If a grant must be a prerequisite, define how to identify it durably, report it missing and let
+the operator re-grant it.
+
+The [live Pod resume](../docs/sandbox_identity_cutover_2026_11_12/README.md#live-checks)
+preserved the Sandbox and Identity UIDs, issued a new workload credential and completed another
+tool turn. Secret-backed upstream credentials still depend on their writer for rotation.
+The [policy reader enforces binding expiry](../policy_controller/SPEC.md#expiry) on its clock.
+[Native Kubernetes RBAC](../policy_controller/SPEC.md#revocation-timing) changes on reconciliation.
 
 ## 8. Ownership and naming cleanup
 
@@ -3724,11 +3774,9 @@ flowchart LR
     ACTION_POLICY_IDENTITY_SUBJECT[Unscheduled decision: read an Identity's Action policy]
     POLICY_SUBJECTS_IDENTITY_ONLY -. ServiceAccount subject shape .-> ACTION_POLICY_IDENTITY_SUBJECT
     ACTION_POLICY_IDENTITY_SUBJECT -. Policies tab Action section .-> SANDBOX_IDENTITY_SURFACES
-    IDENTITY_VIEW_READINESS[Unscheduled: check first Identity snapshot readiness in Actions, Environments and egress]
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
     IDENTITY_CROSSPLANE_PROVIDER[Exercise the Identity provider against PolicyService in k3s]
     IDENTITY_DB_CUTOVER[Verify Identity consumers on staging]
-    IDENTITY_DB_CLEANUP[Remove obsolete Identity types and settings]
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
     SANDBOX_RECORD_DB[Design the database records that replace the durable Sandbox record]
     SANDBOX_RECORD_DB -. if registration and Identity share a database .-> IDENTITY_CLAIMS_RETIRE
@@ -3793,19 +3841,6 @@ Ready and Synced. Use existing evidence where available for the remaining consum
 
 The k3s provider test owns UID stability on reapply and refusal and release under a claim.
 For the five staging Identity declarations, confirm each reported UID matches the PolicyService record.
-
-### `IDENTITY_DB_CLEANUP` — remove obsolete Identity types and settings
-
-The native CRD and alternate test backend are retired. Remove the remaining native
-`Identity` and `IdentityList` types and scheme registrations in `policy/api/v1alpha1`, the
-single-valued `identity_store` configuration in the controller, chart and fixtures, and stale
-instructions that describe a selectable Kubernetes backend. Preserve the Crossplane declaration
-types and PostgreSQL record UIDs. Stage the selector retirement: first roll out a parser that accepts either the
-existing `database` setting or omission and rejects any other value. Only then omit it from rendered configuration
-and fixtures. Remove the parser field after omission has reached every controller replica and every old config has
-been replaced. No stage changes PostgreSQL records or UIDs.
-[Native CRD retirement](https://github.com/agentydragon/ducktape/pull/21211) ·
-[Fixture migration](https://github.com/agentydragon/ducktape/pull/21213)
 
 ### `IDENTITY_CLAIMS_RETIRE` — retire the Identity claims mechanism
 
@@ -4029,28 +4064,6 @@ form leaves after the Identity form lands. **Exit:** decision recorded; the Acti
 [SPEC](../action_service/SPEC.md) accept an Identity subject, and the Policies tab shows an Identity
 Sandbox's effective Action policy.
 
-### `IDENTITY_VIEW_READINESS` — services report ready only once their Identity view is current
-
-**Unscheduled check, found 2026-11-27.** History (#20558) and the Dispatcher (#20597) reported gRPC health
-SERVING as soon as their listener was up, before their `identitycache` view had a first snapshot. A caller
-authenticated in that window was refused as `UNAVAILABLE: workload SVID authentication unavailable`
-(`identity view is not current`), which also hits the first calls of a pod that a rolling deploy has just made
-Ready. Both now call `identitycache.GateHealth(ctx, status, view.WaitCurrent)` (`policy/identitycache/health.go`,
-added in #20597).
-
-Notification waits for the first Identity snapshot before startup completes. MCP edge includes the
-view in its readiness check. Standalone LLM ingress now gates readiness on the first snapshot. Its
-serving test withholds the snapshot, publishes it, then verifies an Identity-authenticated ModelConfig
-call succeeds. [LLM ingress readiness](https://github.com/agentydragon/ducktape/pull/21779)
-
-Check the remaining consumers in Actions, Environments and egress for the same startup window.
-Only the first snapshot gates readiness; a later PolicyService outage is still ridden out by the
-view's grace. Gating makes a new pod wait for the Policy Controller, so a rollout stalls rather than serving
-UNAVAILABLE; check that no service the Policy Controller itself depends on is gated on it.
-
-**Exit:** each remaining service is gated, or recorded as not needing it (no readiness
-probe, or it cannot receive an Identity-authenticated call before the view is current).
-
 ### `SESSION_SUBAGENT_DELEGATION` — a Session creates and messages a sub-Session
 
 Identity `CreateSession` is admitted only for an `environment_hosted` Session under a current
@@ -4172,16 +4185,6 @@ flowchart LR
 ### Unblocked
 
 Dispatchable now. "Unscheduled" is the operator's priority statement, not a gate.
-
-#### Sessions and Environments cutover leftovers
-
-- **Sessions image rollout.** Once the image containing the [renamed Sessions executable](https://github.com/agentydragon/ducktape/pull/19313)
-  reaches `agentplane-staging-delivery`, confirm the Deployment is Ready and a Dispatcher RPC succeeds.
-- **Transitional Sessions Pod label.** After the [Service selector change](https://github.com/agentydragon/ducktape/pull/19319)
-  reaches `agentplane-staging`, verify that the live Service selects `app.kubernetes.io/name=sessions`
-  and its Ready EndpointSlice Pod UIDs match the ready name-selected Pods. Then remove
-  `app.kubernetes.io/component=sessions` from the separately owned `agentplane-staging-delivery`
-  Pod template, regenerate its manifest and recheck endpoints after the Pods roll.
 
 #### `ACTION_BOX_RENAME` — Action boxes stop being called sandboxes
 

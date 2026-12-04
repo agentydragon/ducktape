@@ -23,8 +23,8 @@ import (
 )
 
 type policyFixture struct {
-	operator, provider, actions, proxy policypb.PolicyServiceClient
-	store                              *identitystore.Store
+	operator, provider, actions, proxy, sandboxController policypb.PolicyServiceClient
+	store                                                 *identitystore.Store
 }
 
 func openPolicyFixture(t *testing.T, kube client.WithWatch) policyFixture {
@@ -37,8 +37,12 @@ func openPolicyFixture(t *testing.T, kube client.WithWatch) policyFixture {
 	if err := store.Listen(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	services := []string{peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI, peertls.EgressProxyURI}
-	service, err := New(policyNS, nil, kube, services, services, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store)
+	readers := []string{
+		peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI, peertls.EgressProxyURI,
+		peertls.SandboxControllerURI,
+	}
+	writers := []string{peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI, peertls.EgressProxyURI}
+	service, err := New(policyNS, nil, kube, readers, writers, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,13 +53,14 @@ func openPolicyFixture(t *testing.T, kube client.WithWatch) policyFixture {
 	}
 	connection := grpcmethods.ServeTLSWithTimeout(t, 5*time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
-	}, services...)
+	}, readers...)
 	newClient := func(id string) policypb.PolicyServiceClient {
 		return policypb.NewPolicyServiceClient(grpcmethods.AsCaller(connection, id))
 	}
 	return policyFixture{
 		operator: newClient(peertls.AppURI), provider: newClient(peertls.CrossplaneProviderAgentplaneURI),
-		actions: newClient(peertls.ActionsURI), proxy: newClient(peertls.EgressProxyURI), store: store,
+		actions: newClient(peertls.ActionsURI), proxy: newClient(peertls.EgressProxyURI),
+		sandboxController: newClient(peertls.SandboxControllerURI), store: store,
 	}
 }
 
@@ -164,10 +169,13 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	_, err = f.proxy.ReportPolicyBindingCondition(ctx, report)
 	wantCode(t, "proxy can no longer report conditions", err, codes.PermissionDenied)
 	report.Condition.Type = "ActionsReady"
-	if _, err = f.actions.ReportPolicyBindingCondition(ctx, report); err != nil {
+	_, err = f.actions.ReportPolicyBindingCondition(ctx, report)
+	wantCode(t, "Action Service no longer reports PolicyBinding conditions", err, codes.PermissionDenied)
+	report.Condition.Type = "EnvironmentReady"
+	if _, err = f.sandboxController.ReportPolicyBindingCondition(ctx, report); err != nil {
 		t.Fatal(err)
 	}
-	if frame, err := stream.Recv(); err != nil || len(frame.GetUpsert().GetStatus().GetConditions()) != 1 {
+	if frame, err := stream.Recv(); err != nil || len(frame.GetUpsert().GetStatus().GetConditions()) != 1 || frame.GetUpsert().GetStatus().GetConditions()[0].GetType() != "EnvironmentReady" {
 		t.Fatalf("reader status event = %v, %v", frame, err)
 	}
 	request.Spec.PolicySets = []string{"other"}
@@ -177,7 +185,7 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	if err != nil || changed.GetBinding().GetIdentity().GetUid() != uid || changed.GetBinding().GetGeneration() != 2 {
 		t.Fatalf("binding update = %v, %v", changed, err)
 	}
-	_, err = f.actions.ReportPolicyBindingCondition(ctx, report)
+	_, err = f.sandboxController.ReportPolicyBindingCondition(ctx, report)
 	wantCode(t, "stale reader generation", err, codes.Aborted)
 	if _, err := f.provider.DeletePolicyBinding(ctx, &policypb.DeletePolicyBindingRequest{Name: request.Name, RecordUid: uid}); err != nil {
 		t.Fatal(err)

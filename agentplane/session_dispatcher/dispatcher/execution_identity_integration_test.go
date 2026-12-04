@@ -326,3 +326,58 @@ func TestAnIdentityRunSandboxNeedsNoManagedServiceAccount(t *testing.T) {
 		t.Fatalf("input under a replaced Identity: %#v %v, want failed execution_identity_changed", stranded, err)
 	}
 }
+
+func TestExistingSessionAdmitsItsNextInputAfterWorkloadRegistrationImport(t *testing.T) {
+	api := kubeapiserver.StartForTest(t)
+	const policyNamespace = "test-registration-cutover"
+	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "registration-cutover-owner")
+	revoked := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "registration-cutover-revoked")
+	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
+	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
+	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
+	queueStore, dial := serveIdentitySVIDs(t, policy.MigratingWorkloads(owner.Objects), policy, inventory)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	sessionID := uuid.NewString()
+	actor := store.IdentityCaller{Identity: ownerIdentity, Proof: store.IdentitySVID{}}
+	if _, err := createSessionForCaller(queueStore, ctx, sessionID, ownerSandbox.Name, ownerSandbox.UID,
+		&sessionpb.SessionSpec{}, nil, ownerIdentity, actor); err != nil {
+		t.Fatal(err)
+	}
+	client := dial(owner.URI)
+	submit := func(id, text string) *dispatcherpb.SubmitInputResponse {
+		t.Helper()
+		response, err := client.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
+			CommandId: id, SessionId: sessionID, ExpectedSandboxUid: ownerSandbox.UID, Text: text,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response
+	}
+	before, after := uuid.NewString(), uuid.NewString()
+	submit(before, "before migration")
+	policy.ImportWorkloads(t, owner.Record, revoked.Record)
+	policy.RevokeMigratedWorkload(t, revoked.Record.Namespace, revoked.Record.Name)
+	if response, err := client.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: sessionID}); err != nil ||
+		response.GetSession().GetSessionId() != sessionID {
+		t.Fatalf("existing Session was not accessible with its original certificate: %v, %v", response, err)
+	}
+	first := submit(after, "next turn")
+	if retry := submit(after, "next turn"); !proto.Equal(first.GetDispatch(), retry.GetDispatch()) {
+		t.Fatalf("retry did not recover the same accepted receipt: %v, %v", first, retry)
+	}
+	queued, err := queueStore.GetDispatch(ctx, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attribution, ok := queued.Attribution.(*store.IdentityAttribution)
+	if !ok || !proto.Equal(attribution.Identity, ownerIdentity) || attribution.Pod == nil ||
+		attribution.Pod.UID != owner.Principal.PodUID {
+		t.Fatalf("next input lost its existing Identity or Pod proof: %+v", queued.Attribution)
+	}
+	if _, err := dial(revoked.URI).GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: sessionID}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("revoked certificate fell back to the native record: %v", err)
+	}
+}

@@ -1,16 +1,16 @@
 //! Compile spec claims into request types and resolve those requests against source chunks.
 
-use analysis::facts::statement_facts::StructuralChunkSourceFacts;
 use analysis_vocabulary::inputs::KnownEffect;
 use anyhow::{Result, bail};
 use selector_outcome::{
     BindingClaimant, ClaimOperation, ClaimValidationError, DuplicateBinding, SelectorKind,
 };
 use selector_resolve::{
-    AnonymousStatement, Chunk, FrozenImportAnchor, Member, MemberSelector, PlacementAnchors,
-    Projection, Resolution, SpecModule,
+    AnonymousStatement, Chunk, Elimination, FrozenImportAnchor, Member, MemberSelector,
+    PlacementAnchors, Projection, Resolution, SpecModule,
 };
 use source_match::ParsedSourceMatchSelector;
+use source_unit_census::SourceUnit;
 use spec::annotations::BindingAnnotation;
 use spec::{LogicalModule, MemberEffect, UnassignedMode};
 use std::collections::{BTreeMap, BTreeSet};
@@ -335,12 +335,12 @@ pub struct ProjectedChunk<'a> {
     placement_import_anchors: Option<Vec<FrozenImportAnchor>>,
 }
 
-/// The selector result, source structure, and request indices lowering needs
+/// The selector result, source-unit census, and request indices lowering needs
 /// to apply the resolved ownership claims.
-pub struct ResolvedChunk<'a> {
+pub struct ResolvedChunk {
     pub resolution: Resolution,
     pub resolved_members: Vec<Vec<usize>>,
-    pub structural_analysis: StructuralChunkSourceFacts<'a>,
+    pub census: Vec<SourceUnit>,
     pub placement_anchors: Option<PlacementAnchors>,
 }
 
@@ -435,7 +435,8 @@ pub fn project_chunk<'a>(
 /// the same order as the input.
 pub fn solve_projected_chunks<'a>(
     chunks: Vec<ProjectedChunk<'a>>,
-) -> Result<Vec<ResolvedChunk<'a>>> {
+    elimination: Elimination,
+) -> Result<Vec<ResolvedChunk>> {
     let mut source_chunks = Vec::with_capacity(chunks.len());
     let mut modules = Vec::with_capacity(chunks.len());
     let mut projections = Vec::with_capacity(chunks.len());
@@ -462,6 +463,7 @@ pub fn solve_projected_chunks<'a>(
             .zip(projections)
             .map(|((chunk, modules), projection)| (chunk, modules.as_slice(), projection))
             .collect(),
+        elimination,
     )?;
     resolutions
         .into_iter()
@@ -481,7 +483,7 @@ pub fn solve_projected_chunks<'a>(
                 Ok(ResolvedChunk {
                     resolution,
                     resolved_members,
-                    structural_analysis: chunk.into_structural(),
+                    census: chunk.into_census(),
                     placement_anchors,
                 })
             },
@@ -490,14 +492,21 @@ pub fn solve_projected_chunks<'a>(
 }
 
 /// Resolve a single set of compiled modules through the shared exact solver.
-pub fn resolve_chunk(chunk: &Chunk<'_>, modules: &[SpecModule]) -> Result<Resolution> {
-    let mut resolutions = resolve_chunks(&[(chunk, modules)])?;
+pub fn resolve_chunk(
+    chunk: &Chunk<'_>,
+    modules: &[SpecModule],
+    elimination: Elimination,
+) -> Result<Resolution> {
+    let mut resolutions = resolve_chunks(&[(chunk, modules)], elimination)?;
     Ok(resolutions.remove(0))
 }
 
 /// Resolve the same compiled modules against multiple source chunks together.
-pub fn resolve_chunks(chunks: &[(&Chunk<'_>, &[SpecModule])]) -> Result<Vec<Resolution>> {
-    selector_resolve::resolve(chunks)
+pub fn resolve_chunks(
+    chunks: &[(&Chunk<'_>, &[SpecModule])],
+    elimination: Elimination,
+) -> Result<Vec<Resolution>> {
+    selector_resolve::resolve(chunks, elimination)
 }
 
 /// Validate request construction and duplicate claims for one authored module.

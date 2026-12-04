@@ -23,7 +23,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
@@ -40,6 +39,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
@@ -48,8 +49,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
-
-	"k8s.io/client-go/rest"
 )
 
 const (
@@ -65,27 +64,10 @@ const (
 	databaseConnections = 16
 )
 
-// kubeDeps is what the service reads from Kubernetes: live workload credentials. Identities come from PolicyService.
-type kubeDeps struct {
-	Policies *rest.Config
-}
-
-func inClusterDeps() (kubeDeps, error) {
-	kubeConfig, err := kubeclient.Config("")
-	if err != nil {
-		return kubeDeps{}, err
-	}
-	return kubeDeps{Policies: kubeConfig}, nil
-}
-
 // run serves on the configured address, authenticating workload and service SVIDs.
 func run(ctx context.Context, c config) error {
 	if err := migrate.Run(ctx, c.DatabaseURL, migrations.Up); err != nil {
 		return fmt.Errorf("migrate Notification Service database: %w", err)
-	}
-	deps, err := inClusterDeps()
-	if err != nil {
-		return err
 	}
 	grpcListener, err := netlistener.Open(c.RPC.ListenAddress)
 	if err != nil {
@@ -97,7 +79,7 @@ func run(ctx context.Context, c config) error {
 		return fmt.Errorf("HTTP listener: %w", err)
 	}
 	defer httpListener.Close()
-	return serve(ctx, c, deps, grpcListener, httpListener)
+	return serve(ctx, c, grpcListener, httpListener)
 }
 
 func openDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
@@ -118,13 +100,14 @@ func newRoutes(webhookHandler http.Handler) http.Handler {
 }
 
 // serve answers until ctx ends or a worker or a listener fails: the gRPC servicers and signed webhook.
-func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListener net.Listener) error {
-	identities, stopIdentities, err := startIdentities(ctx, c)
+func serve(ctx context.Context, c config, grpcListener, httpListener net.Listener) error {
+	policyConnection, err := c.PolicyService.Dial()
 	if err != nil {
-		return err
+		return fmt.Errorf("connect to PolicyService: %w", err)
 	}
-	defer stopIdentities()
-	callers, err := auth.NewKubernetesSVIDResolver(deps.Policies, []string{c.Namespace}, identities)
+	defer policyConnection.Close()
+	// Notifications always resolves workload credentials through PolicyService.
+	callers, err := policyworkload.SVIDResolver(policypb.NewPolicyServiceClient(policyConnection), []string{c.Namespace})
 	if err != nil {
 		return err
 	}

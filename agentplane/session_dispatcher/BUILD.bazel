@@ -108,9 +108,12 @@ py_test(
     srcs = ["test_grpc_native.py"],
     data = [
         "@agentplane_codex_cli_linux_x64//:files",  # keep: both pinned native harnesses
+        "@cert_manager_certificate_crd//file",
         "@claude_code_cli_linux_x64//:claude",  # keep: both pinned native harnesses
     ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
+    env = NATIVE_RUNNER_DOCKER_ENV | {
+        "CERT_MANAGER_CERTIFICATE_CRD": "$(rlocationpath @cert_manager_certificate_crd//file)",
+    },
     exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
     requires_docker = True,
     target_compatible_with = [
@@ -131,6 +134,9 @@ py_test(
         "//agentplane/grpc:calls",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/history_service/testing:go_service",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:fixtures",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:command_pb2",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:identity_pb2",
@@ -140,13 +146,18 @@ py_test(
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
         "//agentplane/session_dispatcher/testing:gateway_process",
+        "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:scripted_model",
+        "//testing:postgres",
         "@pypi//grpcio",
         "@pypi//more_itertools",
         "@pypi//protobuf",
         "@pypi//pytest",
+        "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
         "@pypi//tenacity",
+        "@rules_python//python/runfiles",
     ],
 )
 

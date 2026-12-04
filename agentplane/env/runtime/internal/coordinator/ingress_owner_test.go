@@ -19,7 +19,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 )
 
 type pausedRecoveryState struct {
@@ -98,7 +97,7 @@ func ingressTestContext(t *testing.T) context.Context {
 
 func TestRuntimeHistoryStartsAfterSessionRecovery(t *testing.T) {
 	store := &pausedRecoveryState{
-		State: state.WrapCore(namespaced.NewState(inmem.Build)), entered: make(chan struct{}), release: make(chan struct{}),
+		State: state.WrapCore(inmem.NewState()), entered: make(chan struct{}), release: make(chan struct{}),
 	}
 	started := make(chan struct{})
 	r := ingressTestRuntime(t, store, runtimeDeps{runIngress: func(ctx context.Context, _ configuration.Endpoint) error {
@@ -146,7 +145,7 @@ func TestRuntimeHistoryStartsAfterSessionRecovery(t *testing.T) {
 func TestRuntimeRecoveryFailureNeverStartsHistoryDelivery(t *testing.T) {
 	recoveryErr := errors.New("injected Session recovery failure")
 	store := &pausedRecoveryState{
-		State: state.WrapCore(namespaced.NewState(inmem.Build)), entered: make(chan struct{}), release: make(chan struct{}), err: recoveryErr,
+		State: state.WrapCore(inmem.NewState()), entered: make(chan struct{}), release: make(chan struct{}), err: recoveryErr,
 	}
 	started := make(chan struct{})
 	stopping := make(chan struct{})
@@ -530,7 +529,7 @@ func TestRuntimeRetainsOwnerWhenHistoryFailsBeforeSealedAcknowledgement(t *testi
 func TestRuntimeRetainsOwnerWhenSessionDeliveryCannotPersistSealedAcknowledgement(t *testing.T) {
 	storageErr := errors.New("injected sealed History acknowledgement storage failure")
 	store := &failingSealedAcknowledgementState{
-		State: state.WrapCore(namespaced.NewState(inmem.Build)), err: storageErr, failed: make(chan struct{}),
+		State: state.WrapCore(inmem.NewState()), err: storageErr, failed: make(chan struct{}),
 	}
 	var r *Runtime
 	t.Cleanup(func() {

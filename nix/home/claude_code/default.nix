@@ -200,8 +200,8 @@ in
   # 26.05's built-in `programs.claude-code.plugins` (a different, HM-native plugin
   # system). Ducktape installs these from `pluginSources` into
   # ~/.claude/plugins/cache/ and leaves installed_plugins.json to Claude; HM's
-  # `plugins`/`marketplaces` options are left unused. (wyrm2 is on 26.05, where
-  # the collision breaks eval.)
+  # `plugins`/`marketplaces` options are left unused. On 26.05, the collision
+  # breaks evaluation.
   #
   # TODO(claude-code-plugins): properly adopt home-manager's upstream
   #   `programs.claude-code.plugins` + `.marketplaces` system and delete this

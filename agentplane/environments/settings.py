@@ -96,6 +96,12 @@ class Settings(BaseModel):
         description="Where the reconciler and EnvironmentService follow Identities through PolicyService."
     )
 
+    policy_service_workload_writer: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Manage Sandbox registrations through PolicyService using the Sandbox Controller SVID.",
+    )
+
     identity_claims: IdentityClaimsDisabled | IdentityClaimsEnabled = Field(
         discriminator="mode",
         description="Whether Sandboxes claim the Identities they name, so PolicyService refuses to delete them. "

@@ -2,10 +2,11 @@
 
 use crate::exports::PublicExportSurface;
 use crate::plans::ModulePlan;
-use analysis::{BindingCatalogue, BindingKind, ModuleId, ModuleRole, top_level_id};
+use analysis::{BindingCatalogue, BindingKind, ModuleId, ModuleRole};
 use anyhow::{Result, ensure};
 use frontend_elaboration::chunk_ast::SourceExportIdentity;
 use gate::SccRejection;
+use js_ast::top_level_id;
 use source_identity::StatementId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use swc_common::Mark;

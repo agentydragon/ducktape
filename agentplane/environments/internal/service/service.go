@@ -16,6 +16,7 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -27,6 +28,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -52,6 +54,7 @@ type Service struct {
 	serviceLaunchers       sets.Set[string]
 	collectionAuthInterval time.Duration
 	runtimeDiagnostics     RuntimeDiagnostics
+	workloadInspector      requester.Inspector
 }
 
 // New serves namespace's Sandboxes; identities resolves the live incarnation of Identities in namespace.
@@ -74,6 +77,7 @@ func New(
 		namespace: namespace, objects: objects, identities: identities, claims: options.Claims, sandboxes: sandboxes, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
+		workloadInspector:      options.WorkloadInspector,
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
 		serviceLaunchers:       options.ServiceLaunchers,
@@ -86,6 +90,7 @@ type Options struct {
 	// Claims holds the Identity claims of the Sandboxes the service binds; required.
 	Claims             *sandboxclaims.Owner
 	RuntimeDiagnostics RuntimeDiagnostics
+	WorkloadInspector  requester.Inspector
 	ServiceReaders     sets.Set[string]
 	ServiceManagers    sets.Set[string]
 	ServiceLaunchers   sets.Set[string]
@@ -355,6 +360,20 @@ func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *env
 		return nil, err
 	}
 	target := request.GetTarget()
+	owner := requester.Owner{Namespace: target.GetNamespace(), Name: target.GetName(), Holder: requester.Controller{
+		Reference: metav1.OwnerReference{
+			APIVersion: api.GroupVersion.String(), Kind: api.SandboxKind,
+			Name: target.GetName(), UID: types.UID(target.GetUid()), Controller: new(true),
+		},
+	}}
+	if s.workloadInspector != nil {
+		record, err := s.workloadInspector.Inspect(ctx, owner)
+		if err != nil {
+			slog.ErrorContext(ctx, "Environment registration read failed", "error", err)
+			return nil, status.Error(codes.Unavailable, "Environment credential is unavailable")
+		}
+		return environmentIdentityRecord(record), nil
+	}
 	record := &workloadapi.WorkloadCredential{}
 	err := s.objects.Get(ctx, types.NamespacedName{Namespace: target.GetNamespace(), Name: target.GetName()}, record)
 	if apierrors.IsNotFound(err) {
@@ -364,15 +383,14 @@ func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *env
 		slog.ErrorContext(ctx, "Environment credential read failed", "error", err)
 		return nil, status.Error(codes.Unavailable, "Environment credential is unavailable")
 	}
-	for _, owner := range record.OwnerReferences {
-		if owner.APIVersion == api.GroupVersion.String() && owner.Kind == api.SandboxKind && owner.Name == target.GetName() && string(owner.UID) == target.GetUid() && owner.Controller != nil && *owner.Controller {
-			if acting := record.Spec.Subject.Identity; acting != nil {
-				return &environmentpb.EnvironmentIdentityRecord{Identity: &identitypb.Identity{Name: acting.Name, Uid: string(acting.UID)}}, nil
-			}
-			break
-		}
+	return environmentIdentityRecord(requester.InspectRecord(record, owner)), nil
+}
+
+func environmentIdentityRecord(record *requester.Snapshot) *environmentpb.EnvironmentIdentityRecord {
+	if record != nil && record.Subject.Name != "" {
+		return &environmentpb.EnvironmentIdentityRecord{Identity: &identitypb.Identity{Name: record.Subject.Name, Uid: string(record.Subject.UID)}}
 	}
-	return &environmentpb.EnvironmentIdentityRecord{}, nil
+	return &environmentpb.EnvironmentIdentityRecord{}
 }
 
 // getEnvironment returns both the full caller-authorized snapshot and the currently reported Pod

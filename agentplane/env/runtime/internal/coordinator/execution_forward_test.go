@@ -23,7 +23,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -328,7 +327,7 @@ func TestDirectUnaryExecutionAdmissionFailureLeavesNoCall(t *testing.T) {
 		return &executionServiceHandle{executor: executor, fence: func(context.Context) error { return nil }}, nil
 	}
 	store := &failingAdmissionCountState{
-		State:   state.WrapCore(namespaced.NewState(inmem.Build)),
+		State:   state.WrapCore(inmem.NewState()),
 		failure: status.Error(codes.Internal, "injected admission count write failure"),
 	}
 	r := newLifecycleRuntimeWithState(t, config, store)

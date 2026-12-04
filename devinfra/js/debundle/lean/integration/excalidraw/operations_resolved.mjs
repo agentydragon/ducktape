@@ -1,0 +1,84 @@
+// Excalidraw pilot for `operations --placements --keep-going`: feed the
+// authored spec's resolved ownership to the operations CLI in one run, then
+// rename the moved members. A refused owner or rename is a finding; the owner's
+// units stay in their chunk. Test arguments (`--test_arg`) are passed to the CLI
+// as leading flags, for example `--host-profile browser-page`. Writes
+// `report.json` to the undeclared outputs.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+// The resolver reads chunks staged under stable IDs (`gen_inputs.py`); the
+// esbuild output keeps the hashed names its imports use, so it is the graph.
+const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
+assert(bundle, "missing esbuild output directory");
+const jsList = process.env.EXCALIDRAW_INPUTS.split(" ").find((file) => file.endsWith("/js-files.txt"));
+const original = new Map(
+  readFileSync(jsList, "utf8")
+    .trimEnd()
+    .split("\n")
+    .map((line) => line.split("\t"))
+    .map(([staged, built = staged]) => [staged.replace(/\.js$/, ""), built])
+);
+// A resolver rule may also emit its canonical (unselected) view; pass only the selected one.
+const placements = process.env.PLACEMENTS.split(" ").filter((file) => !path.basename(file).startsWith("canonical_"));
+assert.equal(placements.length, 1, process.env.PLACEMENTS);
+const args = [
+  "--keep-going",
+  ...process.argv.slice(2),
+  "--placements",
+  placements[0],
+  ...["main", "editor"].flatMap((chunk) => ["--chunk", `${chunk}=${original.get(chunk)}`]),
+  path.join(bundle, "main.js"),
+  path.join(process.env.TEST_TMPDIR, "split"),
+];
+const start = performance.now();
+const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8", maxBuffer: 1 << 30 });
+const elapsedMs = Math.round(performance.now() - start);
+assert.ifError(result.error);
+assert.equal(result.signal, null, result.stderr);
+const verdict = JSON.parse(result.stdout);
+const owner = ({ chunk, owner, units }) => ({ chunk, owner, units: units.length });
+const isRename = ({ request }) => request.op === "rename";
+const renameRefusals = verdict.refused.filter(isRename);
+const refusedRenames = {};
+for (const { category } of renameRefusals) refusedRenames[category] = (refusedRenames[category] ?? 0) + 1;
+const report = {
+  status: verdict.status,
+  hostProfile: verdict.hostProfile?.name,
+  exitCode: result.status,
+  elapsedMs,
+  reason: verdict.reason,
+  accepted: (verdict.moves ?? []).map(owner),
+  refused: verdict.refused
+    .filter((refusal) => !isRename(refusal))
+    .map(({ operation, request, reason }) => ({ operation, ...owner(request), reason })),
+  renames: verdict.renames ?? [],
+  refusedRenames: renameRefusals.map(({ operation, request, reason, category }) => ({
+    operation,
+    ...request,
+    category,
+    reason,
+  })),
+};
+for (const refusal of report.refused) {
+  console.log(`refused ${refusal.chunk}::${refusal.owner} (${refusal.units} units): ${refusal.reason}`);
+}
+console.log(
+  JSON.stringify({
+    status: report.status,
+    hostProfile: report.hostProfile,
+    elapsedMs,
+    accepted: report.accepted.length,
+    acceptedUnits: report.accepted.reduce((sum, move) => sum + move.units, 0),
+    refused: report.refused.length,
+    renamed: report.renames.length,
+    refusedRenames,
+  })
+);
+writeFileSync(
+  path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "report.json"),
+  JSON.stringify(report, null, 2) + "\n"
+);
+assert.notEqual(result.status, 1, verdict.reason);

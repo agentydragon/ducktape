@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -15,10 +14,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
-	"k8s.io/client-go/rest"
 )
 
 // EmbeddedService is the existing ingress handler and ModelConfig API configured for another
@@ -50,30 +49,27 @@ func (s *EmbeddedService) PolicyService() identitycache.Peer { return s.config.P
 // ListenAddress is the existing ingress listener address from its settings file.
 func (s *EmbeddedService) ListenAddress() string { return s.config.RPC.ListenAddress }
 
-// Kubeconfig is the path the standalone ingress uses for workload credential lookups.
-func (s *EmbeddedService) Kubeconfig() string { return s.config.Kubeconfig }
-
 // NewHTTPServer builds the same mTLS HTTP/2 and gRPC surface used by the standalone process, with
 // the caller's live Identity view. It leaves readiness behavior to the caller, so standalone and
 // embedded listeners can share the server while choosing whether to wait for the first snapshot.
 // The returned cleanup closes only the provider transport's idle connections; Server.Shutdown owns
 // active requests.
 func (s *EmbeddedService) NewHTTPServer(
-	base *rest.Config,
+	policy policyservice.Lookup,
 	identities *identitycache.Cache,
-	logger *slog.Logger,
 ) (*http.Server, *grpc.Server, func(), error) {
 	if s == nil {
 		return nil, nil, nil, errors.New("LLM ingress is not configured")
 	}
-	if logger == nil {
-		logger = loggerFor(s.config.LogLevels)
-	}
-	callers, err := auth.NewKubernetesSVIDResolver(base, s.config.AllowedServiceAccountNamespaces, identities)
+	callers, err := policyservice.SVIDResolver(policy, s.config.AllowedServiceAccountNamespaces)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	handler, err := newIngressHandler(s.config, callers, identities, logger)
+	return s.newHTTPServer(callers, identities)
+}
+
+func (s *EmbeddedService) newHTTPServer(callers *auth.SVIDResolver, identities *identitycache.Cache) (*http.Server, *grpc.Server, func(), error) {
+	handler, err := newIngressHandler(s.config, callers, identities, loggerFor(s.config.LogLevels))
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -113,7 +109,21 @@ func (s *EmbeddedService) NewHTTPServer(
 // standalone ingress and embedding process use this gate.
 func (s *EmbeddedService) Serve(
 	ctx context.Context,
-	base *rest.Config,
+	policy policyservice.Lookup,
+	identities *identitycache.Cache,
+	waitForIdentity func(context.Context) error,
+	shutdownTimeout time.Duration,
+) error {
+	callers, err := policyservice.SVIDResolver(policy, s.config.AllowedServiceAccountNamespaces)
+	if err != nil {
+		return err
+	}
+	return s.serve(ctx, callers, identities, waitForIdentity, shutdownTimeout)
+}
+
+func (s *EmbeddedService) serve(
+	ctx context.Context,
+	callers *auth.SVIDResolver,
 	identities *identitycache.Cache,
 	waitForIdentity func(context.Context) error,
 	shutdownTimeout time.Duration,
@@ -123,7 +133,7 @@ func (s *EmbeddedService) Serve(
 		return err
 	}
 	defer listener.Close()
-	server, grpcServer, closeIdle, err := s.NewHTTPServer(base, identities, nil)
+	server, grpcServer, closeIdle, err := s.newHTTPServer(callers, identities)
 	if err != nil {
 		return err
 	}

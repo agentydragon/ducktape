@@ -1,0 +1,519 @@
+import EsmSplit.CoreJS.HiddenRegion
+import EsmSplit.CoreJS.LinkedPivotInit
+import EsmSplit.CoreJS.ReadyCompletion
+import EsmSplit.CoreJS.ThrowEquivalent
+
+/-! A checked pivot preserves uncaught exceptions as well as normal outcomes,
+given that it completes from every state its frame allows between units: the
+rows of its region as linked, and its read bindings initialized. -/
+
+namespace CoreJS.LinkedBehavior
+
+variable {W : World}
+
+/-- An isolated unit keeps the rows of region `q`. -/
+theorem isolated_rows {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit} (safe : IsolatedUnit q u)
+    {s t : State W} {f : Flow} (access : Access [] (Outside q) s)
+    (run : runUnit n u.env u.id u.stmt s = .ok f t) :
+    t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]? := by
+  obtain ⟨_, frame⟩ := isolatedFrame (w := W) hq n safe
+  obtain ⟨v, hv, rfl⟩ := runUnit_ok run
+  have keeps := frame.preserves { s with region := u.id + 1 } (CoreJS.LinkedBehavior.Access.withRegion access _) safe.1
+  rw [hv] at keeps
+  exact ⟨keeps.heap, keeps.cells⟩
+
+theorem runUnit_region {n id : Nat} {env : Env} {st : Stmt} {s t : State W} {f : Flow}
+    (run : runUnit n env id st s = .ok f t) : t.region = 0 := by
+  obtain ⟨v, _, rfl⟩ := runUnit_ok run
+  rfl
+
+/-- Between units: the region is reset, the pivot's rows are as linked, and
+its read bindings are initialized. -/
+def PivotReady (ready : State W) (pivot : LinkedUnit) (reads : List Addr) (s : State W) : Prop :=
+  s.region = 0 ∧ s.heap[pivot.id + 1]? = ready.heap[pivot.id + 1]? ∧
+    s.cells[pivot.id + 1]? = ready.cells[pivot.id + 1]? ∧ ∀ a ∈ reads, CellInit s a
+
+/-- Units isolated from region `r` keep its rows and reset the region. -/
+private theorem prefix_rows {r n : Nat} (hr : r ≠ 0) :
+    ∀ (us : List LinkedUnit), (∀ u ∈ us, IsolatedUnit r u) → ∀ (s t : State W),
+      Access [] (Outside r) s → runUnits n us s = .ok () t →
+        t.heap[r]? = s.heap[r]? ∧ t.cells[r]? = s.cells[r]? ∧ (s.region = 0 → t.region = 0)
+  | [], _, s, t, _, run => by cases run; exact ⟨rfl, rfl, id⟩
+  | u :: us, iso, s, t, access, run => by
+    obtain ⟨flow, mid, step, tail⟩ := bind_ok run
+    have isolated := iso u List.mem_cons_self
+    obtain ⟨heap, cells⟩ := isolated_rows hr isolated access step
+    obtain ⟨heap', cells', region'⟩ := prefix_rows hr us
+      (fun v hv => iso v (List.mem_cons_of_mem _ hv)) mid t
+      (isolated_access hr isolated access step) tail
+    exact ⟨heap'.trans heap, cells'.trans cells, fun _ => region' (runUnit_region step)⟩
+
+private theorem put_region {s : State W} (h : s.region = 0) (r : Nat) (H : Array Obj)
+    (C : Array Binding) :
+    ({ ({ s with region := r } : State W).put r H C with region := 0 } : State W) = s.put r H C := by
+  cases s
+  simp only at h
+  subst h
+  rfl
+
+theorem CommuteOn.mono {α β : Type} {P Q : State W → Prop} {A : M W α} {B : M W β}
+    (h : CommuteOn P A B) (imp : ∀ s, Q s → P s) : CommuteOn Q A B :=
+  fun s hs => h s (imp s hs)
+
+/-- An isolated unit that throws keeps the envelope outside `q`, and throws a value inside it. -/
+theorem isolated_throw {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit} (safe : IsolatedUnit q u)
+    {s t : State W} {v : Val} (access : Access [] (Outside q) s)
+    (run : unitStep n u s = .throw v t) : Access [] (Outside q) t ∧ SafeVal (Outside q) v := by
+  obtain ⟨_, frame⟩ := isolatedFrame (w := W) hq n safe
+  have hp := frame.accessible _ (Access.withRegion access (u.id + 1)) safe.1
+  unfold unitStep runUnit at run
+  rw [inRegion_result] at run
+  cases h : execStmt n u.env u.stmt { s with region := u.id + 1 } with
+  | throw v' t' =>
+    rw [h] at run hp
+    cases run
+    exact ⟨hp.2, hp.1⟩
+  | ok _ _ => rw [h] at run; cases run
+  | unknown _ _ => rw [h] at run; cases run
+  | fuel => rw [h] at run; cases run
+
+/-- Units isolated from `q` that throw keep the envelope outside `q`, and throw a
+value inside it. -/
+theorem runUnits_throw_isolated {q n : Nat} (hq : q ≠ 0) :
+    ∀ (us : List LinkedUnit), (∀ u ∈ us, IsolatedUnit q u) → ∀ (s t : State W) (v : Val),
+      Access [] (Outside q) s → runUnits n us s = .throw v t →
+        Access [] (Outside q) t ∧ SafeVal (Outside q) v
+  | [], _, _, _, _, _, run => by cases run
+  | u :: us, iso, s, t, v, access, run => by
+    rw [runUnits_cons_apply] at run
+    cases h : unitStep n u s with
+    | ok f t1 =>
+      rw [h] at run
+      exact runUnits_throw_isolated hq us (fun x hx => iso x (List.mem_cons_of_mem _ hx)) t1 t v
+        (isolated_access hq (iso u List.mem_cons_self) access h) run
+    | throw v' t' =>
+      rw [h] at run
+      cases run
+      exact isolated_throw hq (iso u List.mem_cons_self) access h
+    | unknown _ _ => rw [h] at run; cases run
+    | fuel => rw [h] at run; cases run
+
+/-- Replacing region `q` after isolated units throw leaves the view unchanged. -/
+theorem view_put_isolated {q n : Nat} (hq : q ≠ 0) {us : List LinkedUnit}
+    (iso : ∀ u ∈ us, IsolatedUnit q u) {s t : State W} {v : Val} (access : Access [] (Outside q) s)
+    (run : runUnits n us s = .throw v t) (H : Array Obj) (C : Array Binding) :
+    View (t.put q H C) v = View t v := by
+  obtain ⟨access', safe⟩ := runUnits_throw_isolated hq us iso s t v access run
+  exact view_put access' safe (unprotected_away q _).region H C
+
+/-- A checked reading pivot that completes ends with the same uncaught
+exceptions in both orders. With no reads this is the plain pivot. -/
+theorem checkedReads_throw {ready : State W} {pre crossed suffix : List LinkedUnit}
+    {pivot : LinkedUnit} {reads : List Addr} (n : Nat)
+    (localStep : Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M W Flow))
+    (checks : CheckedReads ready pre crossed pivot reads) (region0 : ready.region = 0)
+    (hinit : ∀ t, runUnits n pre ready = .ok () t → ∀ a ∈ reads, CellInit t a)
+    (completes : ∀ t : State W, PivotReady ready pivot reads t →
+      ∃ f u, execStmt n pivot.env pivot.stmt { t with region := pivot.id + 1 } = .ok f u)
+    (v : Val) (out : Array String) (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) :
+    ThrowsAt n (pre ++ crossed ++ [pivot] ++ suffix) ready v out world view ↔
+      ThrowsAt n (pre ++ [pivot] ++ crossed ++ suffix) ready v out world view := by
+  have hr : pivot.id + 1 ≠ 0 := by omega
+  let P : State W → Prop := fun s => ReadsAccess pivot reads s ∧ PivotReady ready pivot reads s
+  have hprefix : ∀ t, runUnits n pre ready = .ok () t → P t := by
+    intro t run
+    obtain ⟨heap, cells, region⟩ := prefix_rows hr pre
+      (fun u hu => checks.pivot.scope u (List.mem_append_left _ hu)) ready t checks.pivot.access run
+    exact ⟨checks.prefix n t run, region region0, heap, cells, hinit t run⟩
+  have hkeep : ∀ u ∈ crossed, ∀ t t' f, P t → unitStep n u t = .ok f t' → P t' := by
+    intro u hu t t' f ht run
+    have own := checks.pivot.scope u (List.mem_append_right _ hu)
+    obtain ⟨heap, cells⟩ := isolated_rows hr own ht.1.1 run
+    obtain ⟨_, heap0, cells0, init⟩ := ht.2
+    refine ⟨checks.keep n u hu t t' f ht.1 run, runUnit_region run, heap.trans heap0,
+      cells.trans cells0, fun a ha => ?_⟩
+    have region := checks.regions a ha
+    obtain ⟨b, x, hb, hx⟩ := init a ha
+    exact ⟨b, x, (isolated_cellAt region.nonzero (region.crossed u hu) (ht.1.2 a ha) run rfl).trans hb,
+      hx⟩
+  have hcomm :
+      ∀ u ∈ crossed,
+        CommuteOn P (unitStep n pivot) (unitStep n u) ∧
+          CommuteOn P (unitStep n u) (unitStep n pivot) :=
+    fun u hu => ⟨CommuteOn.mono (local_frame_units_commuteOn localStep (checks.frame n hu))
+        fun _ h => h.1,
+      CommuteOn.mono (frame_local_units_commuteOn localStep (checks.frame n hu)) fun _ h => h.1⟩
+  have completes' : ∀ t, P t → ∃ f H C, unitStep n pivot t = .ok f (t.put (pivot.id + 1) H C) := by
+    intro t ht
+    obtain ⟨f, u, hu⟩ := completes t ht.2
+    obtain ⟨H, C, rfl, _⟩ := localStep _ _ f u (Sees.refl rfl) hu
+    refine ⟨f, H, C, ?_⟩
+    rw [← put_region ht.2.1]
+    exact runUnit_of hu
+  have replace : ∀ u ∈ crossed, ∀ t, P t → ∀ H C,
+      unitStep n u (t.put (pivot.id + 1) H C) = (unitStep n u t).put (pivot.id + 1) H C :=
+    fun u hu t ht H C => FramesAt.runUnit_replace (checks.frame n hu t ht.1) H C
+  have hidden : ∀ t, P t → ∀ v t', runUnits n crossed t = .throw v t' → ∀ H C,
+      View (t'.put (pivot.id + 1) H C) v = View t' v :=
+    fun t ht _ _ run H C => view_put_isolated hr
+      (fun u hu => checks.pivot.scope u (List.mem_append_right _ hu)) ht.1.1 run H C
+  exact runUnits_pivot_throw n (pivot.id + 1) pre crossed suffix pivot P ready hprefix hkeep hcomm
+    completes' replace hidden v out world view
+
+/-- The binding at `a` is initialized and mutable in `s`. -/
+def writableAt {w : World} (s : State w) (a : Addr) : Bool :=
+  (s.cellAt a).any fun b => b.value.isSome && b.mutable
+
+def initializedAt {w : World} (s : State w) (a : Addr) : Bool :=
+  (s.cellAt a).any (·.value.isSome)
+
+theorem writable_of_writableAt {w : World} {s : State w} {a : Addr} (h : writableAt s a = true) :
+    Writable s a := by
+  unfold writableAt at h
+  cases hc : s.cellAt a with
+  | none => simp [hc] at h
+  | some b =>
+    obtain ⟨value, mutable⟩ := b
+    simp only [hc, Option.any_some, Bool.and_eq_true] at h
+    obtain ⟨⟨old, rfl⟩, rfl⟩ := And.intro (Option.isSome_iff_exists.mp h.1) h.2
+    exact ⟨old, hc⟩
+
+theorem cellAt_of_rows {w w' : World} {s : State w} {t : State w'} {a : Addr}
+    (rows : t.cells[a.region]? = s.cells[a.region]?) : t.cellAt a = s.cellAt a := by
+  unfold State.cellAt
+  rw [rows]
+
+/-- A declaration resolves its binding; a `var` binding is in the pivot's
+region, initialized and mutable at link. -/
+def declChecked {w : World} (ready : State w) (pivot : LinkedUnit) (kind : DeclKind) (x : Name) :
+    Bool :=
+  (pivot.env.vars.lookup x).any fun a =>
+    kind != .var || (a.region == pivot.id + 1 && writableAt ready a)
+
+theorem declChecked_ready {w w' : World} {ready : State w} {pivot : LinkedUnit} {kind : DeclKind}
+    {x : Name} (h : declChecked ready pivot kind x = true) {t : State w'}
+    (rows : t.cells[pivot.id + 1]? = ready.cells[pivot.id + 1]?) :
+    DeclReady pivot.env kind x t := by
+  unfold declChecked at h
+  cases hl : pivot.env.vars.lookup x with
+  | none => simp [hl] at h
+  | some a =>
+    simp only [hl, Option.any_some, Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.and_eq_true,
+      beq_iff_eq] at h
+    refine ⟨a, hl, fun isVar => ?_⟩
+    rcases h with notVar | ⟨own, writable⟩
+    · exact (notVar isVar).elim
+    · obtain ⟨old, hc⟩ := writable_of_writableAt writable
+      exact ⟨old, (cellAt_of_rows (own ▸ rows)).trans hc⟩
+
+/-- Every binding the initializer reads is a checked foreign read or a
+binding of the pivot's own region initialized at link. -/
+def readsChecked {w : World} (ready : State w) (pivot : LinkedUnit) (reads : List Addr)
+    (e : Expr) : Bool :=
+  e.readsNow.all fun z => (pivot.env.vars.lookup z).any fun c =>
+    reads.contains c || (c.region == pivot.id + 1 && initializedAt ready c)
+
+/-- A moved unit that completes at every fuel above a bound, from every state
+its frame allows between units. -/
+def completionChecked (intrinsics : List StableIntrinsic) (ready : State World.probe)
+    (reads : List Addr) (pivot : LinkedUnit) : Bool :=
+  (ready.heap[pivot.id + 1]?).isSome && (ready.cells[pivot.id + 1]?).isSome &&
+    match pivot.stmt with
+    | .decl kind x e =>
+      declChecked ready pivot kind x &&
+        ((e.total && e.allocOnly && readsChecked ready pivot reads e) ||
+          (pureInitializer? intrinsics e).isSome)
+    | .opaque _ decls _ _ (.closures fns) =>
+      decls.length == fns.length && decls.all fun (x, kind) => declChecked ready pivot kind x
+    | .funDecl _ | .varDecl _ => true
+    | _ => false
+
+theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : State World.probe}
+    {reads : List Addr} {pivot : LinkedUnit}
+    (h : completionChecked intrinsics ready reads pivot = true) :
+    ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n, bound ≤ n →
+      ∀ t : State w, PivotReady (linkState w ready) pivot reads t →
+        ∃ f u, execStmt n pivot.env pivot.stmt { t with region := pivot.id + 1 } = .ok f u := by
+  unfold completionChecked at h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨⟨heapRow, cellRow⟩, h⟩ := h
+  have sized : ∀ {w} (t : State w), PivotReady (linkState w ready) pivot reads t →
+      Sized { t with region := pivot.id + 1 } := by
+    intro w t ht
+    obtain ⟨_, heap, cells, _⟩ := ht
+    exact ⟨by simpa [heap, linkState] using heapRow, by simpa [cells, linkState] using cellRow⟩
+  split at h
+  · rename_i kind x e hs
+    simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+    obtain ⟨decl, total | found⟩ := h
+    · obtain ⟨⟨hr, ha⟩, readsOk⟩ := total
+      refine ⟨e.need + 1, fun w hw n hn t ht => ?_⟩
+      have initialized : Initialized { t with region := pivot.id + 1 } pivot.env e.readsNow := by
+        intro z hz
+        have found := List.all_eq_true.mp readsOk z hz
+        cases hl : pivot.env.vars.lookup z with
+        | none => simp [hl] at found
+        | some c =>
+          simp only [hl, Option.any_some, Bool.or_eq_true, List.contains_iff_mem,
+            Bool.and_eq_true, beq_iff_eq] at found
+          rcases found with foreign | ⟨own, init⟩
+          · obtain ⟨b, v, hb, hv⟩ := ht.2.2.2 c foreign
+            exact ⟨c, b, v, rfl, hb, hv⟩
+          · unfold initializedAt at init
+            cases hc : ready.cellAt c with
+            | none => simp [hc] at init
+            | some b =>
+              simp only [hc, Option.any_some] at init
+              obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp init
+              refine ⟨c, b, v, rfl, ?_, hv⟩
+              have rows : t.cells[c.region]? = (linkState w ready).cells[c.region]? := by
+                rw [own]; exact ht.2.2.1
+              exact (cellAt_of_rows (s := linkState w ready) rows).trans hc
+      obtain ⟨f, u, run, _⟩ := decl_completes (kind := kind) (x := x) hr ha hn pivot.env _
+        (sized t ht) initialized
+        (declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1)
+      rw [hs]
+      exact ⟨f, u, run⟩
+    · obtain ⟨⟨evaluate⟩⟩ := Option.isSome_iff_exists.mp found
+      obtain ⟨bound, eventually⟩ := evaluate.2
+      refine ⟨bound + 1, fun w hw n hn t ht => ?_⟩
+      obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+      obtain ⟨a, hl, writable⟩ :=
+        declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1
+      obtain ⟨v, hv⟩ := eventually w hw n pivot.env (by omega)
+      rw [hs]
+      cases kind
+      case var =>
+        -- The initializer leaves the state as it was, so the binding is still writable.
+        obtain ⟨u, run, _⟩ := writeVar_ok v hl (writable rfl) (sized t ht)
+        refine ⟨.normal, u, ?_⟩
+        rw [show execStmt (n + 1) pivot.env (.decl .var x e) { t with region := pivot.id + 1 } =
+          (evalExpr n pivot.env e >>= fun v => writeVar pivot.env x v >>= fun _ => pure Flow.normal)
+            { t with region := pivot.id + 1 } from rfl, hv, M.pure_bind, M.bind_apply, run]
+        rfl
+      all_goals
+        obtain ⟨_, u, hu, _, _⟩ := total_initVar (W := w) (env := pivot.env) (x := x)
+          (by simp [hl]) v { t with region := pivot.id + 1 } (sized t ht)
+        refine ⟨.normal, u, ?_⟩
+        rw [show execStmt (n + 1) pivot.env (.decl _ x e) { t with region := pivot.id + 1 } =
+          (evalExpr n pivot.env e >>= fun v => initVar pivot.env x v >>= fun _ => pure Flow.normal)
+            { t with region := pivot.id + 1 } from rfl, hv, M.pure_bind, M.bind_apply, hu]
+        rfl
+  · rename_i code decls funs free fns hs
+    simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+    obtain ⟨lengths, declsOk⟩ := h
+    refine ⟨1, fun w hw n hn t ht => ?_⟩
+    obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+    obtain ⟨u, run, _⟩ := initClosures_completes code (opaqueCells pivot.env decls funs free)
+      pivot.env decls fns (funs.length + 1) { t with region := pivot.id + 1 } lengths (sized t ht)
+      fun x kind hx => declChecked_ready (declsOk (x, kind) hx)
+        (t := { t with region := pivot.id + 1 }) ht.2.2.1
+    refine ⟨.normal, u, ?_⟩
+    rw [hs, show execStmt (n + 1) pivot.env (.opaque code decls funs free (.closures fns))
+      { t with region := pivot.id + 1 } =
+      (initClosures code (opaqueCells pivot.env decls funs free) pivot.env decls fns
+        (funs.length + 1) >>= fun _ => pure Flow.normal) { t with region := pivot.id + 1 } from rfl,
+      M.bind_apply, run]
+    rfl
+  · rename_i hs
+    refine ⟨1, fun w hw n hn t ht => ?_⟩
+    obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+    rw [hs]
+    exact ⟨.normal, _, rfl⟩
+  · rename_i hs
+    refine ⟨1, fun w hw n hn t ht => ?_⟩
+    obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+    rw [hs]
+    exact ⟨.normal, _, rfl⟩
+  · contradiction
+
+/-- After the prefix, a checked reading pivot's foreign reads are initialized. -/
+theorem CheckedInit.initialized {w : World} {ready : State w} {pre crossed : List LinkedUnit}
+    {pivot : LinkedUnit} (reads : CheckedReads ready pre crossed pivot (foreignReads pivot))
+    (init : CheckedInit ready pre pivot) (n : Nat) :
+    ∀ t, runUnits n pre ready = .ok () t → ∀ c ∈ foreignReads pivot, CellInit t c := by
+  intro t run c hc
+  have region := reads.regions c hc
+  obtain ⟨present, initial, owners⟩ := cellReady_spec (init.cells c hc)
+  exact prefix_init region.nonzero rfl pre region.pre owners pre (fun _ h => h) ready t
+    region.access present run initial
+
+/-- Agreeing on normal ends and on throws of a block extends to any suffix. -/
+theorem throwsAt_append_congr {n : Nat} {a a' suffix : List LinkedUnit} {s : State W}
+    (ok : ∀ t, runUnits n a s = .ok () t ↔ runUnits n a' s = .ok () t)
+    (thrown : ∀ v out world view,
+      ThrowsAt n a s v out world view ↔ ThrowsAt n a' s v out world view)
+    (v : Val) (out : Array String) (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) :
+    ThrowsAt n (a ++ suffix) s v out world view ↔ ThrowsAt n (a' ++ suffix) s v out world view := by
+  rw [throwsAt_append, throwsAt_append]
+  exact or_congr (thrown v out world view) (exists_congr fun t => and_congr_left fun _ => ok t)
+
+/-- A unit that leaves every reset state as it is can be dropped from a run. -/
+theorem runUnits_idle {n : Nat} {pivot : LinkedUnit}
+    (idle : ∀ t : State W, t.region = 0 → ∃ f, unitStep n pivot t = .ok f t) :
+    ∀ (a b : List LinkedUnit) (s : State W), s.region = 0 →
+      runUnits n (a ++ [pivot] ++ b) s = runUnits n (a ++ b) s
+  | [], b, s, hs => by
+    obtain ⟨f, hf⟩ := idle s hs
+    simp only [List.nil_append, List.singleton_append]
+    rw [runUnits_cons_apply, hf]
+  | u :: a, b, s, hs => by
+    simp only [List.cons_append, List.append_assoc] at *
+    rw [runUnits_cons_apply, runUnits_cons_apply]
+    cases h : unitStep n u s with
+    | ok f t =>
+      have := runUnits_idle idle a b t (runUnit_region h)
+      simp only [List.append_assoc] at this
+      exact this
+    | throw | unknown | fuel => rfl
+
+theorem Local.of_false {r : Nat} {R : Addr → Prop} {α : Type} {m : M W α}
+    (h : Local r (fun _ => False) m) : Local r R m :=
+  fun s t a s' hst hm => h s t a s' ⟨hst.region, hst.region', hst.heap, hst.cells, fun _ f => f.elim⟩ hm
+
+/-- Units isolated from region `q` carry a replacement of it through every outcome. -/
+theorem runUnits_put_isolated {q n : Nat} (hq : q ≠ 0) :
+    ∀ (us : List LinkedUnit), (∀ u ∈ us, IsolatedUnit q u) → ∀ (s : State W),
+      Access [] (Outside q) s → ∀ H C, runUnits n us (s.put q H C) = (runUnits n us s).put q H C
+  | [], _, s, _, H, C => rfl
+  | u :: us, iso, s, access, H, C => by
+    obtain ⟨same, keep⟩ := unit_restore (n := n) hq (iso u List.mem_cons_self) access H C
+    rw [runUnits_cons_apply, runUnits_cons_apply]
+    unfold unitStep
+    rw [same]
+    cases h : runUnit n u.env u.id u.stmt s with
+    | ok f t =>
+      exact runUnits_put_isolated hq us (fun v hv => iso v (List.mem_cons_of_mem _ hv)) t
+        (keep f t h) H C
+    | throw | unknown | fuel => rfl
+
+theorem throwsAt_put_isolated {q n : Nat} (hq : q ≠ 0) {us : List LinkedUnit}
+    (iso : ∀ u ∈ us, IsolatedUnit q u) {s : State W} (access : Access [] (Outside q) s) (H C)
+    (v : Val) (out : Array String) (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) :
+    ThrowsAt n us (s.put q H C) v out world view ↔ ThrowsAt n us s v out world view := by
+  simp only [ThrowsAt, runUnits_put_isolated hq us iso s access H C]
+  constructor
+  · rintro ⟨t, run, hout, hworld, hview⟩
+    cases h : runUnits n us s with
+    | throw v' t' =>
+      rw [h] at run
+      simp only [Res.put, Res.throw.injEq] at run
+      obtain ⟨rfl, rfl⟩ := run
+      exact ⟨t', rfl, hout, hworld, (view_put_isolated hq iso access h H C).symm.trans hview⟩
+    | ok _ _ | unknown _ _ | fuel => rw [h] at run; simp [Res.put] at run
+  · rintro ⟨t, run, hout, hworld, hview⟩
+    exact ⟨t.put q H C, by rw [run]; rfl, hout, hworld,
+      (view_put_isolated hq iso access run H C).trans hview⟩
+
+/-- Two linked unit lists end normally in the same states at every bound, and
+above some bound with the same uncaught exceptions. -/
+def RunsAgree (intrinsics : List StableIntrinsic) (ready : State World.probe)
+    (a b : List LinkedUnit) : Prop :=
+  (∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n (final : State w),
+    runUnits n a (linkState w ready) = .ok () final ↔ runUnits n b (linkState w ready) = .ok () final) ∧
+  ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n, bound ≤ n →
+    ∀ v out (world : Host w) view,
+    ThrowsAt n a (linkState w ready) v out world view ↔
+      ThrowsAt n b (linkState w ready) v out world view
+
+theorem RunsAgree.refl (intrinsics : List StableIntrinsic) (ready : State World.probe)
+    (a : List LinkedUnit) : RunsAgree intrinsics ready a a :=
+  ⟨fun _ _ _ _ => Iff.rfl, 0, fun _ _ _ _ _ _ _ _ => Iff.rfl⟩
+
+theorem RunsAgree.trans {intrinsics : List StableIntrinsic} {ready : State World.probe}
+    {a b c : List LinkedUnit} (ab : RunsAgree intrinsics ready a b)
+    (bc : RunsAgree intrinsics ready b c) : RunsAgree intrinsics ready a c := by
+  obtain ⟨okAB, boundAB, throwAB⟩ := ab
+  obtain ⟨okBC, boundBC, throwBC⟩ := bc
+  refine ⟨fun w hw n final => (okAB w hw n final).trans (okBC w hw n final), max boundAB boundBC,
+    fun w hw n hn v out world view => ?_⟩
+  exact (throwAB w hw n (by omega) v out world view).trans
+    (throwBC w hw n (by omega) v out world view)
+
+theorem RunsAgree.symm {intrinsics : List StableIntrinsic} {ready : State World.probe}
+    {a b : List LinkedUnit} (ab : RunsAgree intrinsics ready a b) : RunsAgree intrinsics ready b a := by
+  obtain ⟨ok, bound, thrown⟩ := ab
+  exact ⟨fun w hw n final => (ok w hw n final).symm,
+    bound, fun w hw n hn v out world view => (thrown w hw n hn v out world view).symm⟩
+
+/-- Equal runs at every bound agree on every outcome. -/
+theorem RunsAgree.of_runs {intrinsics : List StableIntrinsic} {ready : State World.probe}
+    {a b : List LinkedUnit}
+    (runs : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n,
+      runUnits n a (linkState w ready) = runUnits n b (linkState w ready)) :
+    RunsAgree intrinsics ready a b :=
+  ⟨fun w hw n final => by rw [runs w hw n], 0, fun w hw n _ v out world view => by
+    simp only [ThrowsAt, runs w hw n]⟩
+
+/-- A run of units that never throw ends without an exception. -/
+theorem runUnits_noThrow {n : Nat} :
+    ∀ (us : List LinkedUnit), (∀ u ∈ us, ∀ s : State W, (unitStep n u s).NoThrow) →
+      ∀ s : State W, (runUnits n us s).NoThrow
+  | [], _, _ => trivial
+  | u :: us, quiet, s => by
+    rw [runUnits_cons_apply]
+    have hu := quiet u List.mem_cons_self s
+    cases h : unitStep n u s with
+    | ok f t => exact runUnits_noThrow us (fun v hv => quiet v (List.mem_cons_of_mem _ hv)) t
+    | throw => rw [h] at hu; exact hu.elim
+    | unknown | fuel => trivial
+
+/-- Exchanging two blocks of units that never throw, and that end normally in
+the same states, keeps the uncaught exceptions of any surrounding run. -/
+theorem throwsAt_quiet_segment {n : Nat} {pre a b suffix : List LinkedUnit}
+    (quiet : ∀ u ∈ a ++ b, ∀ s : State W, (unitStep n u s).NoThrow)
+    (ok : ∀ (s t : State W), runUnits n a s = .ok () t ↔ runUnits n b s = .ok () t)
+    (s : State W) (v : Val) (out : Array String) (world : Host W)
+    (view : HeapNode → Option (Obj ⊕ Binding)) :
+    ThrowsAt n (pre ++ a ++ suffix) s v out world view ↔
+      ThrowsAt n (pre ++ b ++ suffix) s v out world view := by
+  have quietA := runUnits_noThrow a (fun u hu => quiet u (List.mem_append_left _ hu))
+  have quietB := runUnits_noThrow b (fun u hu => quiet u (List.mem_append_right _ hu))
+  have dropA : ∀ t, ¬ ThrowsAt n a t v out world view := fun t ⟨u, run, _⟩ => by
+    have := quietA t; rw [run] at this; exact this
+  have dropB : ∀ t, ¬ ThrowsAt n b t v out world view := fun t ⟨u, run, _⟩ => by
+    have := quietB t; rw [run] at this; exact this
+  rw [List.append_assoc, List.append_assoc, throwsAt_append, throwsAt_append]
+  refine or_congr Iff.rfl (exists_congr fun t => and_congr_right fun _ => ?_)
+  rw [throwsAt_append, throwsAt_append]
+  simp only [dropA, dropB, false_or]
+  exact exists_congr fun u => and_congr_left fun _ => ok t u
+
+theorem region_reset {s : State W} (h : s.region = 0) (r : Nat) :
+    ({ ({ s with region := r } : State W) with region := 0 } : State W) = s := by
+  cases s
+  simp only at h
+  subst h
+  rfl
+
+/-- An inert unit leaves every reset state as it is. -/
+theorem inert_idle {n : Nat} {u : LinkedUnit} (h : u.stmt.inert = true) (hn : 1 ≤ n) (t : State W)
+    (ht : t.region = 0) : ∃ f, unitStep n u t = .ok f t := by
+  obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+  obtain ⟨id, st, env⟩ := u
+  refine ⟨.normal, ?_⟩
+  simp only [unitStep, runUnit, inRegion_result]
+  cases st <;> simp only [LinkedUnit.stmt, Stmt.inert, Bool.false_eq_true] at h
+  case funDecl f =>
+    rw [show execStmt (m + 1) env (.funDecl f) { t with region := id + 1 } =
+      .ok .normal { t with region := id + 1 } from rfl]
+    exact congrArg (Res.ok _) (region_reset ht _)
+  case varDecl x =>
+    rw [show execStmt (m + 1) env (.varDecl x) { t with region := id + 1 } =
+      .ok .normal { t with region := id + 1 } from rfl]
+    exact congrArg (Res.ok _) (region_reset ht _)
+  case «opaque» code decls funs free action =>
+    cases decls with
+    | cons _ _ => simp [Stmt.inert] at h
+    | nil =>
+      cases action with
+      | world => simp [Stmt.inert] at h
+      | closures fns =>
+        cases fns with
+        | cons _ _ => simp [Stmt.inert] at h
+        | nil =>
+          rw [show execStmt (m + 1) env (.opaque code [] funs free (.closures []))
+            { t with region := id + 1 } = .ok .normal { t with region := id + 1 } from rfl]
+          exact congrArg (Res.ok _) (region_reset ht _)
+
+end CoreJS.LinkedBehavior

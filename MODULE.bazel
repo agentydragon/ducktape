@@ -10,7 +10,7 @@ archive_override(
     integrity = "sha256-ROo3RoOjPsxZibjYGWNqAnWEQGilPNzEU91F7CLvslA=",
     patch_strip = 1,
     # TODO: Drop these hunks as upstream supports our compiler flags and named axiom checks.
-    # Removal criteria: devinfra/js/debundle/x/split_proof/TODO.md#lean-build-and-runtime-wiring
+    # Removal criteria: devinfra/js/debundle/lean/TODO.md#lean-build-and-runtime-wiring
     patches = [
         "//patches:martianoff_rules_lean_proof_gates.patch",
         "//patches:martianoff_rules_lean_module_system.patch",
@@ -22,7 +22,7 @@ archive_override(
 
 lean = use_extension("@rules_lean//lean:extensions.bzl", "lean")
 
-# TODO: Read split_proof/lean-toolchain here when the upstream extension accepts a version file.
+# TODO: Read devinfra/js/debundle/lean/lean-toolchain here when the upstream extension accepts a version file.
 lean.toolchain(version = "4.36.0")
 use_repo(lean, "lean_toolchains")
 
@@ -209,7 +209,7 @@ tf.download(
         "external": "hashicorp/external:2.4.2",
         "forgejo": "svalabs/forgejo:1.6.0",
         "github": "integrations/github:6.13.0",
-        "gitlab": "gitlabhq/gitlab:19.4.0",
+        "gitlab": "gitlabhq/gitlab:19.6.0",
         "helm": "hashicorp/helm:3.3.0",
         "http": "hashicorp/http:3.6.3",
         "kubernetes": "hashicorp/kubernetes:3.6.0",
@@ -227,7 +227,7 @@ tf.download(
         "random": "hashicorp/random:3.9.1",
         # Receives the ducktape-ci password (tf/gitops/forgejo-images), which Forgejo's own
         # provider has no resource to use for a user-level webhook.
-        "restapi": "mastercard/restapi:2.0.1",
+        "restapi": "mastercard/restapi:3.0.0",
         "routeros": "terraform-routeros/routeros:1.99.1",
         "sops": "carlpett/sops:1.4.1",
         "talos": "siderolabs/talos:0.12.0",
@@ -325,7 +325,7 @@ use_repo(npm, "npm_ducktape")
 split_proof_npm = use_extension("@aspect_rules_js//npm:extensions.bzl", "npm", isolate = True)
 split_proof_npm.npm_translate_lock(
     name = "npm_split_proof",
-    pnpm_lock = "//devinfra/js/debundle/x/split_proof:pnpm-lock.yaml",
+    pnpm_lock = "//devinfra/js/debundle/lean:pnpm-lock.yaml",
 )
 use_repo(split_proof_npm, "npm_split_proof")
 

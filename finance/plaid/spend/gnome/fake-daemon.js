@@ -11,6 +11,7 @@ const daemon = new FakeViewDaemon({
   controlPath,
   initialView: JSON.stringify({
     generated_at: "2026-10-15T12:00:00Z",
+    spending: { status: "unconfigured" },
     cards: [{ spend_minor_units: 1000, currency: "USD" }],
   }),
 });
@@ -37,7 +38,7 @@ daemon.run(
       pending.invocation.return_value(new GLib.Variant("(s)", [pending.history]));
     },
     SetTiming(lastAttemptAt, nextRetryAt) {
-      daemon.setTiming("works.allegedly.PlaidSpend1", lastAttemptAt, nextRetryAt);
+      daemon.setTiming("works.allegedly.PlaidSpend2", lastAttemptAt, nextRetryAt);
     },
   }
 );

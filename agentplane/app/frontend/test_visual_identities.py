@@ -30,6 +30,7 @@ async def test_sandbox_heading_identity_labels(view: VisualPage, app: Agentplane
 
 @DESKTOP_AND_MOBILE
 async def test_two_sandboxes_using_one_identity(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.bind_sandbox_identity("ready-sandbox", "referenced-identity")
     await app.bind_sandbox_identity("suspended-sandbox", "referenced-identity")
     await _open_identity(view, app, "referenced-identity")
     section = view.page.get_by_role("region", name="Sandboxes using this identity")
@@ -81,6 +82,7 @@ async def test_delete_dialog_shows_the_dry_run_refusal(
 
 @DESKTOP_AND_MOBILE
 async def test_session_form_shows_the_selected_environment_identity(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.bind_sandbox_identity("ready-sandbox", "referenced-identity")
     await app.mount_app("/sandboxes/ready-sandbox")
     await view.page.get_by_role("button", name="New thread", exact=True).click()
     form = view.page.get_by_role("group", name="New thread")

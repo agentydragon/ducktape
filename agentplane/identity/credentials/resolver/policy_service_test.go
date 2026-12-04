@@ -179,7 +179,7 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 	refuse(standing)
 }
 
-func TestPolicyServiceWorkloadLookupFailsClosedWithoutBackend(t *testing.T) {
+func TestPolicyServiceWorkloadLookupFailsClosedWhenKubernetesIsUnavailable(t *testing.T) {
 	req := &policypb.ResolveWorkloadCredentialRequest{Uri: "spiffe://agentplane/test-workloads/current/0123456789abcdef0123456789abcdef"}
 	unavailable := interceptor.NewClient(objects, interceptor.Funcs{
 		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
@@ -189,20 +189,9 @@ func TestPolicyServiceWorkloadLookupFailsClosedWithoutBackend(t *testing.T) {
 			return c.Get(ctx, key, obj, opts...)
 		},
 	})
-	for _, tc := range []struct {
-		name       string
-		objects    client.WithWatch
-		namespaces []string
-	}{
-		{"no lookup configured", objects, nil},
-		{"Kubernetes unavailable", unavailable, []string{servedNamespace}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, reader := serveLookup(t, tc.objects, tc.namespaces...)
-			got, err := reader.ResolveWorkloadCredential(t.Context(), req)
-			if got != nil || status.Code(err) != codes.Unavailable {
-				t.Fatalf("lookup = %v, %v; want Unavailable", got, err)
-			}
-		})
+	_, reader := serveLookup(t, unavailable, servedNamespace)
+	got, err := reader.ResolveWorkloadCredential(t.Context(), req)
+	if got != nil || status.Code(err) != codes.Unavailable {
+		t.Fatalf("lookup = %v, %v; want Unavailable", got, err)
 	}
 }

@@ -127,6 +127,18 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 	}
 }
 
+func TestRejectsRetiredWorkloadReaderSetting(t *testing.T) {
+	const key = "resolve_workloads_via_policy_service"
+	for _, value := range []string{"true", "false"} {
+		t.Run(value, func(t *testing.T) {
+			_, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+key+": "+value+"\n"))
+			if err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("expected the retired key to be refused, got %v", err)
+			}
+		})
+	}
+}
+
 func TestRuntimeSettingsSelectTheConfiguredListeners(t *testing.T) {
 	for _, test := range []struct {
 		name              string

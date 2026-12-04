@@ -29,7 +29,6 @@ from finance.plaid.spend.models import (
     SpendTransactionsView,
     SpendView,
     StatementReason,
-    TransactionCoverageIssue,
     TransactionPeriodSummary,
 )
 from finance.plaid.spend.rules import Kind
@@ -45,13 +44,14 @@ def project_transactions(
     card_transactions: Sequence[Transaction],
     statement_decisions: Mapping[tuple[str, str], tuple[StatementReason, int]],
     transaction_details: Mapping[tuple[str, str], PlaidTransactionDetails],
-    coverage_issues: Sequence[TransactionCoverageIssue] = (),
 ) -> SpendTransactionsView:
     """Build the transaction response from an already loaded view and ledger facts."""
     today = view.generated_at.astimezone(configuration.time_zone).date()
+    spending = view.spending
+    allowance = spending.allowance if spending.status == "complete" else None
     cycle_report = (
-        next((report for report in view.allowance.spend_periods if report.period.id == PeriodId.CREDIT_CYCLE), None)
-        if view.allowance is not None
+        next((report for report in allowance.spend_periods if report.period.id == PeriodId.CREDIT_CYCLE), None)
+        if allowance is not None and allowance.status == "active"
         else None
     )
     actual_period_id = PeriodId.ROLLING_30D if period == PeriodId.CREDIT_CYCLE and cycle_report is None else period
@@ -171,8 +171,7 @@ def project_transactions(
             unmatched_charge_minor_units=sum(row.allowance.amount_minor_units for row in unmatched_rows),
             excluded_flows=summarize_excluded_flows(rows),
         ),
-        allowance=view.allowance,
-        coverage_issues=list(coverage_issues),
+        spending=spending,
         rows=rows,
     )
 

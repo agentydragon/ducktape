@@ -98,7 +98,7 @@ func lookupByKey(ctx context.Context, client action_servicepb.ActionServiceClien
 // await retries the initial read only while the command has a deadline.
 func (t target) await(ctx context.Context, client action_servicepb.ActionServiceClient, until waitUntil) (*action_servicepb.ActionRequest, error) {
 	_, bounded := ctx.Deadline()
-	backoff := newBackoff()
+	var failures uint64
 	for {
 		last, err := t.read(ctx, client)
 		if err == nil {
@@ -108,7 +108,8 @@ func (t target) await(ctx context.Context, client action_servicepb.ActionService
 		if !errors.As(err, &failed) || failed.Exit != invocation.ExitTransient || !bounded || ctx.Err() != nil {
 			return nil, err
 		}
-		pause(ctx, backoff, failed)
+		pause(ctx, failures, failed)
+		failures++
 	}
 }
 
@@ -118,7 +119,7 @@ func watchReceipt(ctx context.Context, client action_servicepb.ActionServiceClie
 	if until.holds(last.GetState()) || !bounded {
 		return last, nil
 	}
-	backoff := newBackoff()
+	var failures uint64
 	var lastFailure error
 	for {
 		if ctx.Err() == context.Canceled {
@@ -145,7 +146,7 @@ func watchReceipt(ctx context.Context, client action_servicepb.ActionServiceClie
 			if err != nil {
 				return nil, err
 			}
-			lastFailure, backoff = nil, newBackoff()
+			lastFailure, failures = nil, 0
 			if until.holds(last.GetState()) {
 				return last, nil
 			}
@@ -167,17 +168,16 @@ func watchReceipt(ctx context.Context, client action_servicepb.ActionServiceClie
 			return last, rpcErr
 		}
 		lastFailure = rpcErr
-		pause(ctx, backoff, failed)
+		pause(ctx, failures, failed)
+		failures++
 	}
 }
 
-func newBackoff() retry.Backoff {
-	return retry.WithCappedDuration(4*time.Second, retry.NewExponential(250*time.Millisecond))
-}
+var waitBackoff = retry.WithCappedDuration(4*time.Second, retry.NewExponential(250*time.Millisecond))
 
 // pause sleeps before the next attempt, for as long as the service asked if it did.
-func pause(ctx context.Context, backoff retry.Backoff, after *invocation.Failure) {
-	delay, _ := backoff.Next()
+func pause(ctx context.Context, attempt uint64, after *invocation.Failure) {
+	delay, _ := waitBackoff(attempt)
 	if after.RetryAfterSeconds != nil {
 		delay = max(delay, time.Duration(*after.RetryAfterSeconds)*time.Second)
 	}

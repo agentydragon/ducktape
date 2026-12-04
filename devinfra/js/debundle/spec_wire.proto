@@ -302,8 +302,7 @@ message RawMemberSelector {
   optional BindingSelector binding = 1;
   optional CrossRefSelector cross_ref = 2;
   optional ReadsMemberSelector reads_member = 3;
-  optional MemberOfModuleSelector member_of_module = 4;
-  optional PassedToCallSelector passed_to_call = 5;
+  reserved 4, 5;
   optional MakesDecorateCallSelector makes_decorate_call = 6;
   optional IntrinsicAliasSelector intrinsic_alias = 7;
 }
@@ -334,19 +333,6 @@ message ReadsMemberSelector {
   optional string member = 1;
   optional string object = 2;
   optional BindingSourceKind kind = 3;
-}
-
-message MemberOfModuleSelector {
-  optional string module = 1;
-  optional string member = 2;
-  optional BindingSourceKind kind = 3;
-}
-
-message PassedToCallSelector {
-  optional string callee_member = 1;
-  optional string object = 2;
-  optional uint64 arg_index = 3;
-  optional BindingSourceKind kind = 4;
 }
 
 message MakesDecorateCallSelector {

@@ -316,18 +316,12 @@ class RunnerGateway(Construct):
 
 
 def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, *, role_name: str) -> None:
-    role = Role(
-        scope,
-        "role",
-        metadata=ApiObjectMetadata(name=role_name, namespace=namespace),
-        rules=[
-            # Session admission rechecks the live Sandbox execution account.
-            RolePolicyRule(resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]),
-            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch", "patch"]),
-            # A dispatcher caller's SVID names its WorkloadCredential, read live on every request.
-            RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
-        ],
-    )
+    rules = [
+        # Session admission rechecks the live Sandbox execution account.
+        RolePolicyRule(resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]),
+        RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch", "patch"]),
+    ]
+    role = Role(scope, "role", metadata=ApiObjectMetadata(name=role_name, namespace=namespace), rules=rules)
     RoleBinding(
         scope, "rolebinding", metadata=ApiObjectMetadata(name=role_name, namespace=namespace), role=role
     ).add_subjects(service_account)

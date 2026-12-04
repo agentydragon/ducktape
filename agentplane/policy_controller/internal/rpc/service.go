@@ -33,10 +33,12 @@ type Service struct {
 	namespace string
 	// workloadNamespaces are where the workload-identity issuer serves WorkloadCredentials; none
 	// when it is off, since no record is issued then.
-	workloadNamespaces     []string
-	objects                client.WithWatch
-	workloadResolver       *resolver.Resolver
-	workloadReaderServices []string
+	workloadNamespaces       []string
+	objects                  client.WithWatch
+	workloadResolver         *resolver.Resolver
+	workloadReaderNamespaces map[string][]string
+	selectWorkloadAuthority  bool
+	workloadWriters          WorkloadWriterNamespaces
 	// identities serves the Policy Controller database.
 	identities            identityBackend
 	policies              *identitystore.Store
@@ -216,7 +218,6 @@ var policyMutationMethods = []string{
 var allBindingReaders = sets.New(peertls.ActionsURI, peertls.EgressProxyURI, peertls.SandboxControllerURI, peertls.SessionsURI)
 
 var conditionTypes = map[string][]string{
-	peertls.ActionsURI:           {"ActionsReady"},
 	peertls.SandboxControllerURI: {"EnvironmentReady"},
 	peertls.SessionsURI:          {"EnvironmentReady", "SessionMailboxAccessReady"},
 }
@@ -234,11 +235,31 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
-	workloadReader, err := auth.Services(s.workloadReaderServices)
+	workloadReader, err := auth.Services(slices.Sorted(maps.Keys(s.workloadReaderNamespaces)))
 	if err != nil {
 		return nil, err
 	}
-	methods := auth.Methods{policypb.PolicyService_ResolveWorkloadCredential_FullMethodName: workloadReader}
+	workloadWriter, err := s.workloadWriterRule()
+	if err != nil {
+		return nil, err
+	}
+	var standingWriterIDs []string
+	if len(s.workloadWriters.Standing) != 0 {
+		standingWriterIDs = []string{peertls.CrossplaneProviderAgentplaneURI}
+	}
+	standingWriter, err := auth.Services(standingWriterIDs)
+	if err != nil {
+		return nil, err
+	}
+	methods := auth.Methods{
+		policypb.PolicyService_ResolveWorkloadCredential_FullMethodName:          workloadReader,
+		policypb.PolicyService_GetStandingWorkloadRegistration_FullMethodName:    standingWriter,
+		policypb.PolicyService_EnsureStandingWorkloadRegistration_FullMethodName: standingWriter,
+		policypb.PolicyService_RevokeStandingWorkloadRegistration_FullMethodName: standingWriter,
+		policypb.PolicyService_InspectWorkloadRegistration_FullMethodName:        workloadWriter,
+		policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName:         workloadWriter,
+		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName:         workloadWriter,
+	}
 	for _, method := range readerServiceMethods {
 		methods[method] = reader
 	}

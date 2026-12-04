@@ -20,7 +20,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
@@ -35,9 +34,9 @@ import (
 )
 
 func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
-	policy := policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI)
-	owner := workloadauthtesting.NewIdentityWorkload(t, kube, policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI), policyNamespace, "svid-"+uuid.NewString()).Workload
-	other := workloadauthtesting.NewIdentityWorkload(t, kube, policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI), policyNamespace, "svid-"+uuid.NewString()).Workload
+	policy := actionsPolicyForTest(t)
+	owner := workloadauthtesting.NewIdentityWorkload(t, kube, policy, policyNamespace, "svid-"+uuid.NewString()).Workload
+	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, policyNamespace, "svid-"+uuid.NewString()).Workload
 	set := "test-identity-set-" + uuid.NewString()
 	policy.SeedPolicies(t, &policyapi.PolicySet{
 		ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set},
@@ -166,10 +165,11 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 // An Identity-subject SVID caller is admitted while a PolicyBinding names its Identity, is decided by those bindings,
 // and owns what it submits as that Identity.
 func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
-	bound := workloadauthtesting.NewIdentityWorkload(t, kube, policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI), policyNamespace, "identity-"+uuid.NewString())
-	unbound := workloadauthtesting.NewIdentityWorkload(t, kube, policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI), policyNamespace, "identity-"+uuid.NewString())
+	policyFixture := actionsPolicyForTest(t)
+	bound := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, policyNamespace, "identity-"+uuid.NewString())
+	unbound := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, policyNamespace, "identity-"+uuid.NewString())
 	set := "test-identity-set-" + uuid.NewString()
-	policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI).SeedPolicies(
+	policyFixture.SeedPolicies(
 		t,
 		&policyapi.PolicySet{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set},
@@ -188,6 +188,7 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
 	service := startConfigured(t, kube.Config, groups, func(c *config, _ *deps) {
+		c.PolicyService = policyFixture.Peer()
 		c.ConnectionDelegationService = peertls.MCPEdgeURI
 		c.SessionDelegationService = peertls.CentralSamplerURI
 		c.RPC = listener.Config{
@@ -412,6 +413,10 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 			}
 		})
 	}
+	bound.Revoke(t)
+	if _, err := caller.ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("revoked workload still read Actions with a live Identity and policy binding: %v", err)
+	}
 }
 
 func TestServiceReaderAdmissionIsReadOnlyAndNotAnOperator(t *testing.T) {
@@ -458,9 +463,9 @@ func TestServiceReaderAdmissionIsReadOnlyAndNotAnOperator(t *testing.T) {
 // service starts: the service follows Identities through PolicyService and a test cannot wait on that view.
 func newWorkloadCaller(t *testing.T) workloadauthtesting.IdentityWorkload {
 	t.Helper()
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI), policyNamespace, "caller-"+uuid.NewString())
+	workload := workloadauthtesting.NewIdentityWorkload(t, kube, actionsPolicyForTest(t), policyNamespace, "caller-"+uuid.NewString())
 	set := "caller-set-" + uuid.NewString()
-	policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI).SeedPolicies(
+	actionsPolicyForTest(t).SeedPolicies(
 		t,
 		&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{Type: string(store.PolicyExactActions), Actions: map[string]policyapi.ActionNames{"fixture-unused": {"none"}}}}}}},
 		&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "caller-binding-" + uuid.NewString()}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: workload.Identity.Name}}, PolicySets: []string{set}}},

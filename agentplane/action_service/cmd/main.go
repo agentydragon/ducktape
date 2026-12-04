@@ -54,13 +54,13 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
-	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -77,8 +77,8 @@ const (
 	idleConnections = 4
 )
 
-// deps supplies the API server for live workload credentials, policy watches and sandbox groups,
-// and the transport for browser push services.
+// deps supplies the API server for policy watches and Kubernetes-backed executors, and the transport
+// for browser push services.
 type deps struct {
 	Kube          *rest.Config
 	PushTransport http.RoundTripper
@@ -97,19 +97,15 @@ func runtimeDeps(c config, loadKubernetes func() (*rest.Config, error)) (deps, e
 	if err != nil {
 		return deps{}, err
 	}
-	// Live credential checks retain server-side API Priority and Fairness throttling.
+	// Kubernetes-backed execution retains server-side API Priority and Fairness throttling.
 	kubeConfig.QPS = -1
 	d.Kube = kubeConfig
 	return d, nil
 }
 
-// needsKubernetes is whether this installation runs a Kubernetes-backed executor or resolves
-// workload SVIDs to live WorkloadCredentials. Service SVIDs and Connection delegation are
-// independent of those cluster reads.
+// needsKubernetes reports whether a configured executor needs a Kubernetes client. Workload SVIDs
+// are always resolved through PolicyService, and service-only listeners need no Kubernetes reads.
 func (c config) needsKubernetes() bool {
-	if len(c.CallerServiceAccountNamespaces) > 0 {
-		return true
-	}
 	if c.ActionGroups == nil {
 		return false
 	}
@@ -170,35 +166,17 @@ func (e executors) Route(action store.ActionIdentity) (worker.Executor, bool) {
 	return executor, true
 }
 
-// readiness is the health service of probes, whose readiness also needs the policy index available: a replica whose
-// watches are failing would auto-decide from a copy it cannot vouch for, so it leaves the Service instead.
-type readiness struct {
-	*probes.Probes
-	policy *watchhealth.Health
-}
-
-func (r readiness) Check(ctx context.Context, request *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
-	if request.GetService() == "" {
-		if status := r.policy.Status(); !status.Available {
-			slog.WarnContext(ctx, "policy index unavailable", "synced", status.Synced, "draining", status.Draining, "failing", status.Failing)
-			return &healthpb.HealthCheckResponse{Status: healthpb.HealthCheckResponse_NOT_SERVING}, nil
-		}
-	}
-	return r.Probes.Check(ctx, request)
-}
-
 // sandboxExecutors builds the Executor of each sandbox group, and gives the group the Actions it offers: they are
 // declared, not discovered, so a direct tool the roster lacks is a typo found now. Each group requests its boxes'
 // WorkloadCredentials. The offered templates are read once, here, so that a missing or unsafe one stops the service
 // rather than failing each create.
 func sandboxExecutors(
-	ctx context.Context, groups *catalog.Catalog, kube *rest.Config, patternBudget time.Duration,
+	ctx context.Context, groups *catalog.Catalog, kube *rest.Config, patternBudget time.Duration, credentials requester.Requester,
 ) (map[string]worker.Executor, error) {
 	byGroup := map[string]worker.Executor{}
 	var exec sandbox.Exec
 	var kubeClient kubernetes.Interface
-	var records client.Client
-	var credentials requester.Requester
+	var records client.Reader
 	for key, group := range groups.Groups() {
 		binding, isSandbox := group.Executor.(catalog.PodBinding)
 		if !isSandbox {
@@ -213,16 +191,20 @@ func sandboxExecutors(
 				return nil, err
 			}
 			exec = sandbox.KubernetesExec(kube, kubeClient)
-			scheme := runtime.NewScheme()
-			if err := workloadapi.AddToScheme(scheme); err != nil {
-				return nil, err
-			}
-			// Uncached: a box's credential is read back as the API server holds it.
-			if records, err = client.New(kube, client.Options{Scheme: scheme}); err != nil {
-				return nil, err
-			}
-			if credentials, err = requester.New(records, records); err != nil {
-				return nil, err
+			if credentials == nil {
+				scheme := runtime.NewScheme()
+				if err := workloadapi.AddToScheme(scheme); err != nil {
+					return nil, err
+				}
+				// A native credential is read from the API server, without a cache.
+				native, err := client.New(kube, client.Options{Scheme: scheme})
+				if err != nil {
+					return nil, err
+				}
+				records = native
+				if credentials, err = requester.New(native, native); err != nil {
+					return nil, err
+				}
 			}
 		}
 		inventory := sandbox.NewInventory(binding, kubeClient, exec, credentials, records)
@@ -376,7 +358,7 @@ func webPush(c config, d deps, db *sql.DB, requests *store.Store) (*push.Identit
 }
 
 // gate admits workload Identities and exact service SVIDs, with separately verified operator OIDC.
-func gate(c config, d deps, callers grpcgate.Callers, identities auth.IdentityUIDReader) (*grpcgate.Gate, error) {
+func gate(c config, d deps, callers grpcgate.Callers, policyClient policypb.PolicyServiceClient, identities auth.IdentityUIDReader) (*grpcgate.Gate, error) {
 	var err error
 	options := grpcgate.Options{ErrorMapper: rpc.Failure, Callers: callers, ServiceReaders: c.ServiceReaders, OperatorServices: c.OperatorServices}
 	if c.ConnectionDelegationService != "" {
@@ -392,10 +374,7 @@ func gate(c config, d deps, callers grpcgate.Callers, identities auth.IdentityUI
 		}
 	}
 	if c.RPC.HasSPIFFE() && len(c.CallerServiceAccountNamespaces) > 0 {
-		if d.Kube == nil {
-			return nil, errors.New("workload SVID verification requires Kubernetes")
-		}
-		options.SVID, err = auth.NewKubernetesSVIDResolver(d.Kube, c.CallerServiceAccountNamespaces, identities)
+		options.SVID, err = policyworkload.SVIDResolver(policyClient, c.CallerServiceAccountNamespaces)
 		if err != nil {
 			return nil, err
 		}
@@ -472,7 +451,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}
 	defer stopIdentities()
 	policy := informer.NewIndex(c.argumentPatternBudget())
-	admission, err := gate(c, d, policy, identities)
+	admission, err := gate(c, d, policy, policyClient, identities)
 	if err != nil {
 		return err
 	}
@@ -506,7 +485,14 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err := linkages.RemoveUnconfigured(ctx); err != nil {
 		return fmt.Errorf("removing the linkages of unconfigured MCP servers: %w", err)
 	}
-	byGroup, err := sandboxExecutors(ctx, c.ActionGroups, d.Kube, c.argumentPatternBudget())
+	var workloadWriter requester.Requester
+	if c.PolicyServiceWorkloadWriter {
+		workloadWriter, err = requester.NewPolicyService(policyClient)
+		if err != nil {
+			return err
+		}
+	}
+	byGroup, err := sandboxExecutors(ctx, c.ActionGroups, d.Kube, c.argumentPatternBudget(), workloadWriter)
 	if err != nil {
 		return err
 	}
@@ -633,7 +619,16 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		<-watching
 	}()
 
-	health := probes.New(db, hub)
+	// A replica whose watches are failing would auto-decide from a copy it cannot vouch for, so it leaves
+	// the Service instead.
+	health := probes.New(db, hub, probes.Dependency{
+		Name:  "policy index",
+		Ready: policy.Health.Available,
+		Facts: func() []any {
+			facts := policy.Health.Status()
+			return []any{"synced", facts.Synced, "draining", facts.Draining, "failing", facts.Failing}
+		},
+	})
 	grpcOptions := []grpc.ServerOption{
 		observability.GRPCServerOption(),
 		grpc.ChainUnaryInterceptor(admission.UnaryInterceptor), grpc.ChainStreamInterceptor(admission.StreamInterceptor),
@@ -646,7 +641,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		grpcOptions = append(grpcOptions, grpc.Creds(transport))
 	}
 	grpcServer := grpc.NewServer(grpcOptions...)
-	healthpb.RegisterHealthServer(grpcServer, readiness{Probes: health, policy: policy.Health})
+	healthpb.RegisterHealthServer(grpcServer, health)
 	actionAPI := rpc.NewService(requests, hub, c.ActionGroups, admission, policy, rpc.Submissions{
 		Executors: actions, Provider: policies.NewProvider(visibility),
 	})

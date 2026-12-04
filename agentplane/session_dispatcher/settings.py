@@ -75,7 +75,9 @@ class Settings(BaseModel):
         description="Bound on each claim release, compensation and sync run; required exactly when claims are "
         "enabled and at most the sync interval.",
     )
-    policy_service: PolicyServicePeer = Field(description="PolicyService serving every Identity read.")
+    policy_service: PolicyServicePeer = Field(
+        description="PolicyService serving Identity reads and workload authentication."
+    )
     runner_token_file: Path | None = Field(
         default=None, description="Projected caller token; omit when gateway_tls uses the Sessions role SVID."
     )

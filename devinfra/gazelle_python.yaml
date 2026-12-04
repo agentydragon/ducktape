@@ -75,7 +75,6 @@ manifest:
     dbus_fast: dbus_fast
     debugpy: debugpy
     defusedxml: defusedxml
-    distro: distro
     django: django
     dns: dnspython
     docker: docker
@@ -204,13 +203,9 @@ manifest:
     inventree: inventree
     invoke: invoke
     itsdangerous: itsdangerous
-    jaraco.classes: jaraco.classes
-    jaraco.context: jaraco_context
-    jaraco.functools: jaraco_functools
     jax: jax
     jaxlib: jaxlib
     jaxtyping: jaxtyping
-    jeepney: jeepney
     jinja2: jinja2
     jiter: jiter
     jmespath: jmespath
@@ -229,7 +224,6 @@ manifest:
     jwt: pyjwt
     kaitaistruct: kaitaistruct
     key_value: py_key_value_aio
-    keyring: keyring
     keysymdef: keysymdef
     kiwisolver: kiwisolver
     kubernetes: kubernetes
@@ -336,7 +330,6 @@ manifest:
     pydantic_core: pydantic_core
     pydantic_graph: pydantic_graph
     pydantic_settings: pydantic_settings
-    pyee: pyee
     pygit2: pygit2
     pygments: pygments
     pygohcl: pygohcl
@@ -371,7 +364,6 @@ manifest:
     s3fs: s3fs
     s3transfer: s3transfer
     scipy: scipy
-    secretstorage: secretstorage
     semver: semver
     service_identity: service_identity
     setuptools: setuptools

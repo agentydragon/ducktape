@@ -1805,3 +1805,34 @@ py_library(
         "@pypi//cdk8s",
     ],
 )
+
+py_library(
+    name = "workload_registration_fence",
+    srcs = ["workload_registration_fence.py"],
+    deps = [
+        "//agentplane:crd_group",
+        "@pypi//cdk8s_plus_34",
+        "@pypi//constructs",
+    ],
+)
+
+py_test(
+    name = "test_workload_registration_fence",
+    size = "medium",
+    srcs = ["test_workload_registration_fence.py"],
+    data = ["@nodejs_linux_amd64//:bin/node"],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    deps = [
+        ":conftest",
+        ":workload_registration_fence",
+        "//:conftest",
+        "//agentplane:crd_group",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//cluster/cdk8s:conftest",
+        "@pypi//cdk8s",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//more_itertools",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

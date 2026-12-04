@@ -36,11 +36,15 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
+    HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
+    NOTIFICATIONS_URI,
+    SANDBOX_CONTROLLER_URI,
     TLS,
 )
-from agentplane.policy_controller.settings import IdentityStore
+from agentplane.policy_controller.settings import WorkloadWriterNamespaces
 from agentplane.sampler.settings import (
     ActionsConfig,
     AnthropicBlockBindingConfig,
@@ -155,7 +159,7 @@ from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSec
 from cluster.cdk8s.public_coder import egress as public_coder_egress
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.ssh_mcp import config as ssh_mcp
-from model_catalog.catalog import TABBYAPI_QWEN_ABLITERATED, TABBYAPI_QWEN_STOCK, Provider, Route, TokenLimits
+from model_catalog.catalog import TABBYAPI_QWEN_STOCK, Provider, Route, TokenLimits
 
 _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
@@ -567,9 +571,7 @@ def environment(*, identity_catalog: bool) -> Environment:
                 chat_completions_id(route, STAGING_APP_MODELS.central_sampler): ModelConfig(
                     connection="llm-ingress",
                     provider_model=route.id,
-                    response_header_timeout_seconds=360
-                    if route in (TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_ABLITERATED)
-                    else None,
+                    response_header_timeout_seconds=360 if route.upstream.provider == Provider.TABBYAPI else None,
                     api="chat_completions",
                     exec_encoding="json",
                     reasoning_efforts={"", *route.reasoning_efforts},
@@ -621,12 +623,15 @@ def environment(*, identity_catalog: bool) -> Environment:
         ),
         settle_deltas=True,
         history_event_block_writes=True,
+        history_resolve_workloads_via_policy_service=True,
+        sandbox_policy_service_workload_writer=True,
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),
         llm_ingress=LlmIngressProps(
             litellm_key_secret_name=_LITELLM_KEY_SECRET,
             models=model_configs(STAGING_APP_MODELS),
             codex_routes=STAGING_APP_MODELS.codex,
+            resolve_workloads_via_policy_service=True,
             attribution=AttributionConfig(
                 json_headers=[
                     AttributionJsonHeader(
@@ -910,6 +915,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         )
     # The issuer serves Sandboxes' own namespace and every namespace holding standing records.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
+    workload_writers = WorkloadWriterNamespaces(sandbox_controller={env.namespace}, actions={env.namespace})
     controller = policy_controller.PolicyController(
         chart,
         "policy-controller",
@@ -917,9 +923,19 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
-        identity_store=IdentityStore.DATABASE,
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
+        workload_writer_namespaces=workload_writers,
+        # Match each receiver's existing WorkloadCredential read access before enabling its client.
+        workload_reader_namespaces={
+            ACTIONS_URI: env.actions.caller_service_account_namespaces,
+            EGRESS_PROXY_URI: workload_namespaces,
+            GATEWAY_SESSIONS_URI: {env.namespace},
+            HISTORY_SERVICE_URI: {env.namespace},
+            LLM_INGRESS_URI: {env.namespace},
+            NOTIFICATIONS_URI: {env.namespace},
+            SANDBOX_CONTROLLER_URI: {env.namespace},
+        },
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     )
@@ -932,6 +948,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         assignable_grants=ASSIGNABLE_GRANTS,
         accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
+        sandbox_workload_writer=env.namespace in workload_writers.sandbox_controller,
     )
     reader = ServiceAccount(
         chart,

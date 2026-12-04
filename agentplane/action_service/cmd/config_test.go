@@ -65,6 +65,12 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	}
 }
 
+func TestRetiredWorkloadResolutionSelectorIsRejected(t *testing.T) {
+	if _, err := loadTestConfig(t, requiredFile+"resolve_workloads_via_policy_service: true\n"); err == nil {
+		t.Fatal("accepted retired workload resolution selector")
+	}
+}
+
 func TestSessionDelegationServiceIsOptionalAndNamesOnlyTheCentralSampler(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
 	if err != nil {

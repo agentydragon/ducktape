@@ -4200,7 +4200,10 @@ spec:
                   requests:
                     cpu: 400m
                     memory: 576Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4272,7 +4275,10 @@ spec:
                   requests:
                     cpu: 150m
                     memory: 576Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4344,7 +4350,10 @@ spec:
                   requests:
                     cpu: 100m
                     memory: 576Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4416,7 +4425,10 @@ spec:
                   requests:
                     cpu: 75m
                     memory: 512Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4488,7 +4500,10 @@ spec:
                   requests:
                     cpu: 125m
                     memory: 640Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4563,7 +4578,10 @@ spec:
                   requests:
                     cpu: 100m
                     memory: 512Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4638,7 +4656,10 @@ spec:
                   requests:
                     cpu: 100m
                     memory: 576Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4713,7 +4734,10 @@ spec:
                   requests:
                     cpu: 75m
                     memory: 640Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m
@@ -4784,7 +4808,10 @@ spec:
                   requests:
                     cpu: 125m
                     memory: 384Mi
-              - name: drbd-reactor
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
                 resources:
                   requests:
                     cpu: 30m

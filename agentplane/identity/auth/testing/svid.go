@@ -9,6 +9,7 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -31,6 +32,23 @@ type Workload struct {
 	Principal auth.Principal
 	Subject   auth.IdentityPrincipal
 	URI       string
+}
+
+// PolicyWithWorkloadReader serves PolicyService over the live API server, with workload lookup
+// granted to workloadReaderURI and the usual fixture permissions granted to clientURI.
+func PolicyWithWorkloadReader(t *testing.T, api *kubeapiserver.Server, policyNamespace, clientURI, workloadReaderURI string, workloadNamespaces []string) (*policyservice.Fixture, identitycache.Peer) {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{policyapi.AddToScheme, workloadapi.AddToScheme} {
+		if err := add(scheme); err != nil {
+			t.Fatal(err)
+		}
+	}
+	objects, err := client.NewWithWatch(api.Config, client.Options{Scheme: scheme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return policyservice.NewWithWorkloadReader(t, objects, policyNamespace, clientURI, workloadReaderURI, workloadNamespaces)
 }
 
 // NewWorkload records a Sandbox, its Pod and Identity credential, with the Identity created through PolicyService.

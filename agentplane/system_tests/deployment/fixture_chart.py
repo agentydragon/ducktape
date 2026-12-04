@@ -80,6 +80,7 @@ from agentplane.env.config import CodexReadiness, Executor, SystemdExecutorOwner
 from agentplane.env.runtime.harness import Harness
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.net.peertls.config import (
+    ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
@@ -95,7 +96,6 @@ from agentplane.net.peertls.config import (
 )
 
 # gazelle:include_dep @pypi//protobuf
-from agentplane.policy_controller.settings import IdentityStore
 from agentplane.proto import session_pb2
 from agentplane.sampler.settings import ActionsConfig, AuthConfig, ConnectionConfig, ModelConfig, ResponsesConfig
 from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
@@ -1051,8 +1051,16 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         env,
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
+        # The standalone ingress uses this reader even while testing a legacy false selector.
+        workload_reader_namespaces={
+            ACTIONS_URI: {NAMESPACE},
+            EGRESS_PROXY_URI: {NAMESPACE},
+            GATEWAY_SESSIONS_URI: {NAMESPACE},
+            LLM_INGRESS_URI: {NAMESPACE},
+            NOTIFICATIONS_URI: {NAMESPACE},
+            SANDBOX_CONTROLLER_URI: {NAMESPACE},
+        },
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
-        identity_store=IdentityStore.DATABASE,
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=None,
         placement=None,

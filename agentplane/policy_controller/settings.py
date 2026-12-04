@@ -11,14 +11,27 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_valid
 from agentplane.net.peertls.config import ServerTLSListener, ServiceSPIFFEID
 
 
-class IdentityStore(StrEnum):
-    DATABASE = "database"
-
-
 class ClaimOwnerKind(StrEnum):
     SANDBOX = "sandbox"
     SESSION = "session"
     CONNECTION = "connection"
+
+
+class WorkloadWriterNamespaces(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sandbox_controller: Set[str] = Field(
+        min_length=1, description="Namespaces the Sandbox Controller may manage workload registrations in."
+    )
+    actions: Set[str] = Field(
+        default_factory=frozenset,
+        exclude_if=lambda value: not value,
+        description="Namespaces in which Actions may manage Action-box registrations.",
+    )
+
+    @field_serializer("sandbox_controller", "actions")
+    def sorted_names(self, names: Set[str]) -> list[str]:
+        return sorted(names)
 
 
 class Settings(BaseModel):
@@ -77,10 +90,13 @@ class Settings(BaseModel):
             "a claim's owner kind is derived from the caller's entry, never from a request; requires grpc_tls.client_ca_file."
         ),
     )
-    workload_reader_services: Set[ServiceSPIFFEID] = Field(
+    workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] = Field(
         exclude_if=lambda value: not value,
-        default_factory=frozenset,
-        description="Exact service SPIFFE IDs allowed to resolve workload credentials; confers no other authority.",
+        default_factory=dict,
+        description="Issuer namespaces in which each exact service SPIFFE ID may resolve workload credentials.",
+    )
+    workload_writer_namespaces: WorkloadWriterNamespaces | None = Field(
+        default=None, exclude_if=lambda value: value is None
     )
     workload_issuer: str | None = Field(
         default=None,
@@ -92,7 +108,6 @@ class Settings(BaseModel):
         description="Namespaces whose WorkloadCredentials this controller issues; empty issues none.",
     )
 
-    identity_store: IdentityStore = Field(description="Retained required setting; database is the only accepted value.")
     database_max_connections: int = Field(
         ge=1, le=100, description="Upper bound of the Policy Controller's database connection pool."
     )
@@ -101,15 +116,14 @@ class Settings(BaseModel):
     )
 
     @field_serializer(
-        "subject_namespaces",
-        "reader_services",
-        "writer_services",
-        "policy_manager_services",
-        "workload_reader_services",
-        "workload_namespaces",
+        "subject_namespaces", "reader_services", "writer_services", "policy_manager_services", "workload_namespaces"
     )
     def sorted_names(self, names: Set[str]) -> list[str]:
         return sorted(names)
+
+    @field_serializer("workload_reader_namespaces")
+    def sorted_workload_reader_namespaces(self, scopes: Mapping[str, Set[str]]) -> dict[str, list[str]]:
+        return {caller: sorted(scopes[caller]) for caller in sorted(scopes)}
 
     @model_validator(mode="after")
     def service_client_trust(self) -> Self:
@@ -118,7 +132,8 @@ class Settings(BaseModel):
             or self.writer_services
             or self.policy_manager_services
             or self.claim_owners
-            or self.workload_reader_services
+            or self.workload_reader_namespaces
+            or self.workload_writer_namespaces
         ) and self.grpc_tls.client_ca_file is None:
             raise ValueError("PolicyService service allowlists require grpc_tls.client_ca_file")
         return self
@@ -132,4 +147,10 @@ class Settings(BaseModel):
             raise ValueError("Kubernetes settings require kubernetes_enabled")
         if (self.workload_issuer is None) != (not self.workload_namespaces):
             raise ValueError("workload_issuer and workload_namespaces are set together")
+        for namespaces in self.workload_reader_namespaces.values():
+            if not namespaces or not namespaces <= self.workload_namespaces:
+                raise ValueError("each workload reader scope requires at least one issuer namespace")
+        writers = self.workload_writer_namespaces
+        if writers and not (writers.sandbox_controller | writers.actions) <= self.workload_namespaces:
+            raise ValueError("workload writer scopes require issuer namespaces")
         return self

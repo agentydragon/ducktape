@@ -24,7 +24,6 @@ flowchart LR
     App --> History[History Service]
     App --> Notifications[Notification service]
     App --> Actions[Action Service]
-    Notifications --> Kubernetes
     Notifications --> Gateway
     Notifications --> History
     Notifications --> Actions

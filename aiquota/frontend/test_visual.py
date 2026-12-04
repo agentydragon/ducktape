@@ -165,11 +165,13 @@ async def test_stale_fallback(view: VisualPage) -> None:
 @pytest.mark.parametrize(("color_scheme", "viewport"), _DESKTOP_THEME_VIEWPORTS)
 async def test_monthly_spend_is_history(view: VisualPage, scene: str) -> None:
     card = view.page.locator('.aiquota-card[aria-label="Claude quota"]')
-    await expect(card.get_by_text("Extra spend this month: $26 of $100 limit", exact=True)).to_be_visible()
-    await expect(card.get_by_text("extra usage enabled", exact=False)).to_have_count(0)
+    await expect(card.get_by_text("Extra spend this month: $26 of $100 limit", exact=False)).to_be_visible()
     if scene == "extra_spend_fallback":
-        await expect(card.locator(".aiquota-badge-stale")).to_be_visible()
+        await expect(card.get_by_text("extra usage enabled", exact=False)).to_be_visible()
+        await expect(card.locator(".aiquota-badge-stale")).to_have_count(0)
         await expect(card.locator(".aiquota-badge-error")).to_be_visible()
+    else:
+        await expect(card.get_by_text("extra usage enabled", exact=False)).to_have_count(0)
 
 
 @pytest.mark.parametrize("scene", ["hot"])

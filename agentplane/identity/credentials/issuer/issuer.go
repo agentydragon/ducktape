@@ -42,6 +42,12 @@ type Reconciler struct {
 	// Registrations defaults to the Kubernetes WorkloadCredential store. A non-native source
 	// needs its own event driver; SetupWithManager installs only the native watches.
 	Registrations Registrations
+	// AllowDetachedCertificates recognizes Certificates explicitly transferred from the native
+	// registration. Only enable it with a controller that also sweeps detached artifacts.
+	AllowDetachedCertificates bool
+	// NativeAuthority can fence the whole native reconcile during a registration handoff.
+	// It runs the operation only while native registration is authoritative.
+	NativeAuthority func(context.Context, func() error) error
 	// Client reads Certificates from the cache and writes through the API server. It is also
 	// the default native registration client.
 	Client client.Client
@@ -73,6 +79,19 @@ type outcome struct {
 }
 
 func (r *Reconciler) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.Result, error) {
+	if r.NativeAuthority == nil {
+		return r.reconcile(ctx, request)
+	}
+	var result ctrl.Result
+	err := r.NativeAuthority(ctx, func() error {
+		var err error
+		result, err = r.reconcile(ctx, request)
+		return err
+	})
+	return result, err
+}
+
+func (r *Reconciler) reconcile(ctx context.Context, request ctrl.Request) (ctrl.Result, error) {
 	record, err := r.registrations().Get(ctx, request.NamespacedName)
 	if apierrors.IsNotFound(err) {
 		return r.sweep(ctx, request.Namespace)
@@ -176,6 +195,10 @@ func (r *Reconciler) ensureCertificate(ctx context.Context, record *workloadapi.
 	current := NewCertificate()
 	err := r.Client.Get(ctx, types.NamespacedName{Namespace: record.Namespace, Name: name}, current)
 	if apierrors.IsNotFound(err) {
+		if r.AllowDetachedCertificates {
+			desired.SetOwnerReferences(nil)
+			desired.SetAnnotations(map[string]string{RegistrationOwnerAnnotation: string(record.UID)})
+		}
 		if err := r.Client.Create(ctx, desired); err != nil && !apierrors.IsAlreadyExists(err) {
 			return outcome{}, fmt.Errorf("create Certificate %s/%s: %w", record.Namespace, name, err)
 		}
@@ -187,7 +210,7 @@ func (r *Reconciler) ensureCertificate(ctx context.Context, record *workloadapi.
 	if !current.GetDeletionTimestamp().IsZero() {
 		return outcome{reason: "CertificatePending", message: fmt.Sprintf("Certificate %s is being deleted", name)}, nil
 	}
-	if !metav1.IsControlledBy(current, record) {
+	if !r.ownsCertificate(current, record) {
 		if controller := metav1.GetControllerOfNoCopy(current); controller != nil && controller.Kind == workloadapi.Kind &&
 			controller.APIVersion == workloadapi.SchemeGroupVersion.String() && controller.Name == record.Name {
 			// An earlier record of this name is gone, and the garbage collector has yet to remove
@@ -242,7 +265,7 @@ func (r *Reconciler) deleteSuperseded(ctx context.Context, record *workloadapi.W
 	remaining := map[string]bool{}
 	for i := range certificates.Items {
 		certificate := &certificates.Items[i]
-		if certificate.GetName() == keep || !metav1.IsControlledBy(certificate, record) {
+		if certificate.GetName() == keep || !r.ownsCertificate(certificate, record) {
 			continue
 		}
 		remaining[certificate.GetName()] = true
@@ -298,7 +321,7 @@ func (r *Reconciler) sweep(ctx context.Context, namespace string) (ctrl.Result, 
 		}
 		certificate := NewCertificate()
 		err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(secret), certificate)
-		if err == nil && certificate.GetDeletionTimestamp().IsZero() {
+		if err == nil && (r.AllowDetachedCertificates || certificate.GetDeletionTimestamp().IsZero()) {
 			// Its Certificate would reissue it: wait for the garbage collector.
 			pending = true
 			continue

@@ -23,56 +23,6 @@ pub enum ExportReentryPolicy {
     ReentryThrough(BTreeSet<String>),
 }
 
-/// Finds an `await` outside lazy scopes: function, arrow, method and
-/// accessor bodies and class instance-field initializers may contain
-/// `await` without making the module a top-level-await module.
-#[derive(Default)]
-struct TopLevelAwaitFinder {
-    found: bool,
-}
-
-pub fn module_has_top_level_await(module: &Module) -> bool {
-    module.body.iter().any(|item| {
-        let mut finder = TopLevelAwaitFinder::default();
-        item.visit_with(&mut finder);
-        finder.found
-    })
-}
-
-impl Visit for TopLevelAwaitFinder {
-    fn visit_await_expr(&mut self, _node: &AwaitExpr) {
-        self.found = true;
-    }
-
-    fn visit_for_of_stmt(&mut self, node: &ForOfStmt) {
-        self.found |= node.is_await;
-        node.visit_children_with(self);
-    }
-
-    fn visit_using_decl(&mut self, node: &UsingDecl) {
-        self.found |= node.is_await;
-        node.visit_children_with(self);
-    }
-
-    // Lazy boundaries — `await` inside any of these is the body's
-    // own concern (and only legal if the body is itself `async`).
-    fn visit_function(&mut self, _node: &Function) {}
-    fn visit_arrow_expr(&mut self, _node: &ArrowExpr) {}
-    fn visit_method_prop(&mut self, node: &MethodProp) {
-        node.key.visit_with(self);
-    }
-    fn visit_getter_prop(&mut self, node: &GetterProp) {
-        node.key.visit_with(self);
-    }
-    fn visit_setter_prop(&mut self, node: &SetterProp) {
-        node.key.visit_with(self);
-    }
-
-    fn visit_class_member(&mut self, member: &ClassMember) {
-        visit_eager_member_parts(self, member);
-    }
-}
-
 /// Compute the policy-independent layer of the chunk analysis: item
 /// views, shadowed globals, per-statement static facts, and the
 /// top-level-await scan. None of these depend on `AnalysisInputs`
@@ -123,12 +73,8 @@ pub fn collect_chunk_source_facts_from_items<'a>(
             if let ModuleItem::ModuleDecl(ModuleDecl::Import(import)) = item {
                 imported_bindings.extend(import.specifiers.iter().map(|s| s.local().to_id()));
             }
-            if top_level_await.is_none() {
-                let mut finder = TopLevelAwaitFinder::default();
-                item.visit_with(&mut finder);
-                if finder.found {
-                    top_level_await = Some(SourceUnitOrdinal(ordinal));
-                }
+            if top_level_await.is_none() && item_has_top_level_await(item) {
+                top_level_await = Some(SourceUnitOrdinal(ordinal));
             }
             let kind = classify_item(item);
             let declared = collect_declared_names(item);

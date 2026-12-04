@@ -31,9 +31,7 @@ survives only as a **declaration** (a Crossplane-style managed resource in `agen
 reconciled by `crossplane-provider-agentplane`): applying it causes an Agentplane Identity record to be
 reconciled to it, and its status reports the record's UID as a copy. Nothing reads the declaration as
 truth. Objects that name an Identity (`Sandbox.spec.identity`, `WorkloadCredential` and `PolicyBinding`
-subjects, the `identity-uid` label) are references to the PostgreSQL record, not storage of it. The database cutover was one way. The
-[remaining cleanup](task_dag.md#identity_db_cleanup--remove-obsolete-identity-types-and-settings)
-covers obsolete native types and configuration.
+subjects, the `identity-uid` label) refer to the PostgreSQL record.
 
 ## Why now
 

@@ -222,7 +222,10 @@ in
   boot.loader.timeout = 0;
   # The runner's journal (a start failure's traceback included) reaches the serial console, which
   # the VMI serial log and `virtctl console` read, without a guest exec.
-  services.journald.console = "/dev/ttyS0";
+  services.journald.settings.Journal = {
+    ForwardToConsole = true;
+    TTYPath = "/dev/ttyS0";
+  };
 
   # Serial console login, selected per environment by the Runtime config's `environment.console_autologin`: the
   # ordinary login prompt where unset, a root shell without a prompt where set. The guest has no

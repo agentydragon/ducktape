@@ -11,7 +11,6 @@ import pytest_bazel
 
 from agentplane.net.peertls.config import ACTIONS_URI, EGRESS_PROXY_URI
 from agentplane.policy.v1 import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
-from agentplane.policy_controller.settings import IdentityStore
 from agentplane.policy_controller.testing.policy_controller_process import (
     POLICY_MANAGER_URI,
     WRITER_URI,
@@ -40,9 +39,7 @@ async def catalog(
             directory=tmp_path / "policy-service",
             client_uris={WRITER_URI, EGRESS_PROXY_URI},
             writer_uris=frozenset({WRITER_URI, ACTIONS_URI}),
-            workload_reader_uris=frozenset({EGRESS_PROXY_URI}),
             database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
-            identity_store=IdentityStore.DATABASE,
         ) as controller:
             yield controller
 
@@ -162,15 +159,15 @@ async def test_sandbox_grants_require_live_cluster_evidence(catalog: PolicyContr
         assert unavailable.value.code() == grpc.StatusCode.UNAVAILABLE
 
 
-async def test_workload_lookup_requires_kubernetes(catalog: PolicyController) -> None:
+async def test_workload_lookup_requires_an_explicit_reader_scope(catalog: PolicyController) -> None:
     async with catalog.channel(EGRESS_PROXY_URI) as channel:
         reader = rpc.PolicyServiceStub(channel)
-        with pytest.raises(grpc.aio.AioRpcError) as unavailable:
+        with pytest.raises(grpc.aio.AioRpcError) as denied:
             await reader.ResolveWorkloadCredential(
                 pb.ResolveWorkloadCredentialRequest(uri="spiffe://agentplane/catalog/test-agent/test-id"),
                 timeout=_TIMEOUT,
             )
-        assert unavailable.value.code() == grpc.StatusCode.UNAVAILABLE
+        assert denied.value.code() == grpc.StatusCode.PERMISSION_DENIED
 
 
 if __name__ == "__main__":

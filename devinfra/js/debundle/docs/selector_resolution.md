@@ -256,7 +256,7 @@ had several rows and one survives, its outcome is `resolved` with
 still resolved, a template that references it picked the place:
 `resolved_by: referenced_by` naming those referrers. Either selector silently
 moves when a claimer or referrer is edited, so it should be anchored on its
-own.
+own. § Strict resolution makes both an error.
 
 ## Nearest unclaimed
 
@@ -266,6 +266,36 @@ closest to (`add_nearest_unclaimed`, scored by `source_match_diagnostics::fact_n
 bounded by `NEAREST_UNCLAIMED_MIN_SCORE` and `NEAREST_UNCLAIMED_LIMIT`). It
 runs after the solve because "unclaimed" needs every entity's result; only a
 one-statement template that is not all holes is scored.
+
+## Strict resolution
+
+`--no-elimination` (`spec validate`, `spec resolve-placement(s)`,
+`debundle_resolve_placement`, and the Bazel rules' `no_elimination`) passes
+`Elimination::Forbidden` (<../selectors/resolution/selector_resolve/elimination.rs>):
+every entity must be unique on its own candidates, so a spec stays correct or
+fails loudly when a later bundle moves code. Default off.
+
+- **Solve.** The program is solved without `all_different`, so no claim narrows
+  another entity's candidates and groups only form through atoms and reference
+  columns. A relational selector that only `all_different` made unique is
+  therefore `ambiguous`; the default mode reports it as `own_selector`, since
+  § Resolved by elimination only classifies template rows.
+- **Demote.** A resolved `source_match` or anonymous-statement target is
+  `ambiguous`, listing its places, unless its rows that agree with the resolved
+  bindings of the entities its own template names hold one place for it. This
+  rejects `resolved_by: elimination`, `referenced_by`, and an anchor that only a
+  relational selector's constraint placed. It repeats to a fixpoint, so a
+  reference to a demoted entity no longer narrows its referrer.
+- **Collide.** Targets that `all_different` would keep apart but that resolve
+  to one source unit are `unsatisfiable`, the witness naming them and the unit.
+
+Still allowed: the entity's own template, its use-site pins (<selectors.md>
+§ Pinning by use site), the entities its template names
+(`resolved_by: own_references`, § Naming other entities), and a relational
+selector's own atoms over its named anchors. `nearest_unclaimed` and
+differentiators annotate failures and never resolve an entity, so they are
+unchanged. Placement-only resolution (§ Placement-only resolution) excludes
+occupied units by design and does not take the flag.
 
 ## Differentiators
 
@@ -404,15 +434,6 @@ both need chunk `q`. On the largest downstream spec that turned 16 resolved grou
 into `no_match` (2026-09-24). Free names bind in their frame like any other
 reference; the matcher only records what each bound to, and reports a name that
 bound two different identifiers as unbound.
-
-### Rejected: replacing registration selectors with templates
-
-[PR #16600](https://github.com/agentydragon/ducktape/pull/16600) tried replacing
-`passed_to_call` with structural templates. Call-only templates mixed class and
-function registrations. Class-only templates matched identical unregistered
-classes. Free receiver names alpha-renamed, so they could not enforce the
-explicit `object` anchor. Preserve callee, receiver, argument-position and
-source-unit kind constraints in any replacement.
 
 ## Interactive budget
 

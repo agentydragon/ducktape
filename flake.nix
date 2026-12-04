@@ -2,8 +2,15 @@
   description = "agentydragon's NixOS, home-manager, and development configurations";
 
   inputs = {
-    # NixOS 26.05 stable release
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # NixOS 26.11 stable release
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+
+    # The newer Checkov pulls in python-ecdsa (CVE-2024-23342).
+    # Keep the existing scanner until its dependency can be removed upstream.
+    checkov-nixpkgs = {
+      url = "github:NixOS/nixpkgs/9aa1957a97793db1ac0df0b9f6a9d1da286a24f9";
+      flake = false;
+    };
 
     fenix = {
       url = "github:nix-community/fenix";
@@ -30,9 +37,9 @@
     # nixpkgs master.
     nixpkgs-master.url = "github:NixOS/nixpkgs/master";
 
-    # Home Manager tracking 26.05 release
+    # Home Manager tracking 26.11 release
     home-manager = {
-      url = "github:nix-community/home-manager/release-26.05";
+      url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -413,6 +420,7 @@
           ducktapePkgs
           ruffLatest
           ;
+        inherit (import inputs.checkov-nixpkgs { inherit system; }) checkov;
         rustToolchain = fenix.packages.${system}.stable;
       };
       inherit (devTools)

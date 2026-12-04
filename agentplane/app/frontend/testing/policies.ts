@@ -118,7 +118,7 @@ export const BINDINGS: PolicyBinding[] = [
           ]
         : [],
     spec: {
-      subject: { namespace: "agentplane-visual", name: "ready-sandbox" },
+      subject: { identity: { name: "sandbox-policy-identity" } },
       policySets: sets,
       ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
     },
@@ -140,7 +140,15 @@ export const BINDINGS: PolicyBinding[] = [
     },
     status: {
       conditions: state
-        ? [{ type: "ActionsReady", status: state, reason: "Valid", message: "spec accepted", observedGeneration: 1n }]
+        ? [
+            {
+              type: "KubernetesReady",
+              status: state,
+              reason: "Valid",
+              message: "spec accepted",
+              observedGeneration: 1n,
+            },
+          ]
         : [],
     },
   })

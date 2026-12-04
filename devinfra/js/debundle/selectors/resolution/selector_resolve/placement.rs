@@ -169,7 +169,7 @@ impl<'m> Chunk<'m> {
                 import.export_name
             );
             ensure!(
-                imported_bindings.contains_key(&import.imported_binding),
+                imported_bindings.contains(&import.imported_binding),
                 "frozen import anchor {}::{} names non-import binding {:?}",
                 import.logical_module,
                 import.export_name,
@@ -239,8 +239,7 @@ impl<'m> Chunk<'m> {
             }
         }
         let known_source_ordinals = self
-            .structural
-            .per_statement
+            .census
             .iter()
             .map(|statement| statement.ordinal)
             .collect::<BTreeSet<_>>();
@@ -299,9 +298,12 @@ impl<'m> Chunk<'m> {
             occupied_source_units,
         )
         .project()?;
-        let [mut resolution] = solve(vec![(self, modules.as_slice(), projection)])?
-            .try_into()
-            .unwrap_or_else(|_| unreachable!("one placement query resolves to one result"));
+        let [mut resolution] = solve(
+            vec![(self, modules.as_slice(), projection)],
+            crate::Elimination::Allowed,
+        )?
+        .try_into()
+        .unwrap_or_else(|_| unreachable!("one placement query resolves to one result"));
         for outcome in &mut resolution.outcomes {
             debug_assert!(outcome.module >= frozen_module_count);
             outcome.module -= frozen_module_count;

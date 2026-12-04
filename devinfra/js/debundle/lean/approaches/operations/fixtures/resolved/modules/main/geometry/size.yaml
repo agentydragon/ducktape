@@ -1,0 +1,8 @@
+members:
+  - name: boardWidth
+    selector:
+      binding: { name: width, kind: variable_declarator }
+  # Collides with the source binding `label`: the rename is refused.
+  - name: label
+    selector:
+      binding: { name: height, kind: variable_declarator }

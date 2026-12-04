@@ -368,6 +368,11 @@ spec:
       name: study-casino
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
+      filter: req.package.name == 'tabbyapi'
+      kind: ImageRepository
+      name: tabbyapi
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'tana-firebase-resigner'
       kind: ImageRepository
       name: tana-firebase-resigner

@@ -16,7 +16,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -63,7 +62,7 @@ func TestLifecycleBarrierInterleavings(t *testing.T) {
 func runLifecycleBarrierTrace(t *testing.T, operation string, trace []string) {
 	t.Helper()
 	store := &incarnationWaitState{
-		State: state.WrapCore(namespaced.NewState(inmem.Build)), waiting: make(chan struct{}),
+		State: state.WrapCore(inmem.NewState()), waiting: make(chan struct{}),
 	}
 	r, s, finishSetup := lifecycleTestBlockedSetupWithState(t, store)
 	ctx, cancel := context.WithTimeout(context.Background(), lifecycleTestTimeout)

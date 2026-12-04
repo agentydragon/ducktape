@@ -35,7 +35,7 @@ from agentplane.net.peertls.config import (
     ServiceSPIFFEID,
 )
 from agentplane.policy.v1 import policy_service_pb2
-from agentplane.policy_controller.settings import IdentityStore, Settings
+from agentplane.policy_controller.settings import Settings
 from agentplane.policy_controller.testing.policy_client import PolicyClient
 from agentplane.testing.go_process import HttpReadiness, go_process
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
@@ -123,13 +123,13 @@ class PolicyControllers:
         stack: AsyncExitStack,
         *,
         database_url: str,
-        identity_store: IdentityStore,
+        workload_readers: frozenset[ServiceSPIFFEID] = frozenset(),
     ) -> None:
         self._kubeconfig = kubeconfig
-        self._identity_store = identity_store
         self._database_url = database_url
         self._directory = directory
         self._stack = stack
+        self._workload_readers = workload_readers
         self._serving: dict[str, PolicyController] = {}
 
     async def serving(self, namespace: str) -> PolicyController:
@@ -142,7 +142,9 @@ class PolicyControllers:
                     directory=self._directory / f"policy-controller-{namespace}",
                     client_uris=LAUNCHED_SERVICE_URIS,
                     database_url=self._database_url,
-                    identity_store=self._identity_store,
+                    workload_issuer="test-workload-issuer" if self._workload_readers else None,
+                    workload_namespaces={namespace} if self._workload_readers else frozenset(),
+                    workload_reader_namespaces={uri: {namespace} for uri in self._workload_readers},
                 )
             )
         return self._serving[namespace]
@@ -156,9 +158,10 @@ async def policy_controller(
     directory: Path,
     client_uris: Set[ServiceSPIFFEID],
     database_url: str,
-    identity_store: IdentityStore,
     writer_uris: frozenset[ServiceSPIFFEID] = frozenset({WRITER_URI}),
-    workload_reader_uris: frozenset[ServiceSPIFFEID] = frozenset(),
+    workload_issuer: str | None = None,
+    workload_namespaces: Set[str] = frozenset(),
+    workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
 ) -> AsyncIterator[PolicyController]:
     """The Policy Controller's mutual-TLS PolicyService, for the context's life.
 
@@ -172,10 +175,11 @@ async def policy_controller(
     ca = make_ca("policy controller test services")
     await asyncio.to_thread(directory.mkdir, parents=True)
     server_cert, server_key = issue_workload_leaf(ca, POLICY_CONTROLLER_URI, directory, dns_name="localhost")
+    scoped_readers = workload_reader_namespaces or {}
     client_files = await asyncio.to_thread(
         _issue_clients,
         ca,
-        client_uris | writer_uris | workload_reader_uris | {POLICY_MANAGER_URI},
+        client_uris | writer_uris | frozenset(scoped_readers) | {POLICY_MANAGER_URI},
         directory / "client",
     )
     ca_file, _ = write_ca(ca, directory, "ca")
@@ -196,9 +200,10 @@ async def policy_controller(
             ),
             reader_services=frozenset(client_uris | {POLICY_MANAGER_URI}),
             writer_services=writer_uris,
-            workload_reader_services=workload_reader_uris,
+            workload_issuer=workload_issuer,
+            workload_namespaces=workload_namespaces,
+            workload_reader_namespaces=scoped_readers,
             policy_manager_services=frozenset({POLICY_MANAGER_URI}),
-            identity_store=identity_store,
             database_max_connections=4,
             binding_sweep_interval_seconds=60,
         )

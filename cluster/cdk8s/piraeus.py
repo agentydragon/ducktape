@@ -158,7 +158,12 @@ def _satellite_configuration(
                             "name": "linstor-satellite",
                             "resources": {"requests": {"cpu": satellite_cpu, "memory": satellite_memory}},
                         },
-                        {"name": "drbd-reactor", "resources": {"requests": {"cpu": "30m", "memory": "64Mi"}}},
+                        {
+                            "name": "drbd-reactor",
+                            # Reactor listens on host loopback; kubelet otherwise probes the node IP.
+                            "livenessProbe": {"httpGet": {"host": "127.0.0.1"}},
+                            "resources": {"requests": {"cpu": "30m", "memory": "64Mi"}},
+                        },
                     ],
                 },
             },

@@ -9,8 +9,7 @@ export interface BindingState {
 
 /** Conditions belong to policy readers, and only apply to the binding generation they observed. */
 export function bindingState(binding: PolicyBinding, sets: ReadonlyMap<string, PolicySet>): BindingState {
-  // A pre-cutover PolicyService can still send this replica's old observation.
-  const conditions = (binding.status?.conditions ?? []).filter((condition) => condition.type !== "EgressReady");
+  const conditions = binding.status?.conditions ?? [];
   const diagnostics = binding.egressDiagnostics;
   const egressNotes = diagnostics
     ? diagnostics.resolvedSets

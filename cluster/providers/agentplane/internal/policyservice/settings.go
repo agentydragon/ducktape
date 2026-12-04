@@ -19,7 +19,8 @@ const ConfigFileEnv = "CROSSPLANE_PROVIDER_AGENTPLANE_CONFIG_FILE"
 // Settings is the provider's complete deployment contract: the required YAML file, authored by
 // `cluster/providers/agentplane/settings.py`. It has no environment overrides.
 type Settings struct {
-	PolicyService Peer `yaml:"policy_service"`
+	StandingWorkloadRegistrations bool `yaml:"standing_workload_registrations"`
+	PolicyService                 Peer `yaml:"policy_service"`
 }
 
 // Peer mirrors `identitycache.Peer`, which this binary cannot import: it would link the

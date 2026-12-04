@@ -1,6 +1,6 @@
 // Package reader reads PolicySets for a Go service that enforces one rule type: an Index of that
-// type's rules and the bindings that grant them, kept current by PolicyService watches, with the
-// service's condition on each binding reported through PolicyService.
+// type's rules and the bindings that grant them, kept current by PolicyService watches. A service
+// that owns a binding condition can report it with WatchRulesAndReport.
 //
 // A lookup names its Subject: a ServiceAccount, or an Identity by name and UID. A binding of a
 // ServiceAccount subject answers only a ServiceAccount lookup, and a binding of an Identity subject

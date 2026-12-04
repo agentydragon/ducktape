@@ -49,6 +49,28 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 	if remoteMCP.needsKubernetes() {
 		t.Fatal("remote MCP-only configuration needs Kubernetes")
 	}
+	serviceOnly := remoteMCP
+	serviceOnly.CallerServiceAccountNamespaces = []string{"test-agentplane"}
+	if serviceOnly.RPC.HasSPIFFE() || serviceOnly.needsKubernetes() {
+		t.Fatal("a service-only listener needs Kubernetes for unused workload namespaces")
+	}
+
+	t.Run("workload SVIDs without Kubernetes", func(t *testing.T) {
+		c := remoteMCP
+		c.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: "/test/client-ca"}}
+		c.CallerServiceAccountNamespaces = []string{"test-agentplane"}
+		loadCalls = 0
+		d, err := runtimeDeps(c, func() (*rest.Config, error) {
+			loadCalls++
+			return nil, errors.New("workload SVID resolution must not load Kubernetes")
+		})
+		if err != nil || loadCalls != 0 || d.Kube != nil {
+			t.Fatalf("workload resolver dependencies = %+v, %v; kube loads = %d", d, err, loadCalls)
+		}
+		if c.needsKubernetes() {
+			t.Fatal("workload SVID resolution needs Kubernetes")
+		}
+	})
 
 	for name, source := range map[string]string{
 		"Pod executor": `test-pod:
@@ -86,14 +108,10 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 		})
 	}
 
-	verified := remoteMCP
-	verified.CallerServiceAccountNamespaces = []string{"test-agentplane"}
-	if !verified.needsKubernetes() {
-		t.Fatal("workload SVID verification did not require Kubernetes")
-	}
-	verified.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: "/test/client-ca"}}
-	if _, err := gate(verified, deps{}, nil, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
-		t.Fatalf("workload SVID gate without Kubernetes = %v; want fail closed", err)
+	serviceOnly = remoteMCP
+	serviceOnly.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: "/test/client-ca"}}
+	if _, err := gate(serviceOnly, deps{}, nil, nil, nil); err != nil {
+		t.Fatalf("service-only SVID gate without Kubernetes: %v", err)
 	}
 }
 
@@ -107,7 +125,7 @@ func TestKubernetesBackedExecutorsFailClosedWithoutKubernetes(t *testing.T) {
       namespace: test-agentplane
       templates: {test-template: test-template}
 `)
-	if _, err := sandboxExecutors(t.Context(), pod, nil, time.Second); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
+	if _, err := sandboxExecutors(t.Context(), pod, nil, time.Second, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
 		t.Fatalf("sandboxExecutors without Kubernetes = %v; want fail closed", err)
 	}
 

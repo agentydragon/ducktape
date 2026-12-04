@@ -117,6 +117,14 @@ func run(c config) error {
 		return fmt.Errorf("PolicyService Identity view: %w", err)
 	}
 	defer stopIdentities()
+	var inspector requester.Inspector
+	if c.PolicyServiceWorkloadWriter {
+		lifecycle, err := requester.NewPolicyService(policyClient)
+		if err != nil {
+			return err
+		}
+		credentials, inspector = lifecycle, lifecycle
+	}
 	claims, err := c.IdentityClaims.owner(func() (identityclaims.Claims, error) {
 		return identityclaims.NewClient(policyClient), nil
 	})
@@ -137,7 +145,7 @@ func run(c config) error {
 	}
 	ready := healthz.Ping
 	if c.EnvironmentService != nil {
-		server, err := serving.New(*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims)
+		server, err := serving.New(*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, inspector)
 		if err != nil {
 			return err
 		}

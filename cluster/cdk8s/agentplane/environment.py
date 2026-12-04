@@ -47,6 +47,7 @@ class LlmIngressProps:
     codex_routes: Sequence[Route]
     attribution: AttributionConfig = field(default_factory=default_attribution)
     log_llm_requests: bool = False
+    resolve_workloads_via_policy_service: bool = False
 
 
 @dataclass(frozen=True)
@@ -224,6 +225,8 @@ class Environment:
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool
     history_event_block_writes: bool = False
+    history_resolve_workloads_via_policy_service: bool = False
+    sandbox_policy_service_workload_writer: bool = False
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: Catalog | None = None
     # Static services that should retain replicas across hosts.

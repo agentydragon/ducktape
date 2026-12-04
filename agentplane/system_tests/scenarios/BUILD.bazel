@@ -635,3 +635,45 @@ py_test(
         "@pypi//pytest_bazel",
     ],
 )
+
+py_library(
+    name = "workload_reader_roll",
+    srcs = ["workload_reader_roll.py"],
+    deps = [
+        ":workload_session",
+        "//agentplane:crd_group",
+        "//agentplane/action_service/api/contracts:action_service_pb2",
+        "//agentplane/net/peertls:config",
+        "//agentplane/system_tests/deployment:svid_box",
+        "//agentplane/system_tests/driver:action_cli",
+        "//agentplane/system_tests/driver:cleanup_diagnostics",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:native_platform",
+        "//agentplane/system_tests/driver:policy_objects",
+        "//agentplane/system_tests/driver:sandbox",
+        "//agentplane/system_tests/driver:scripted_upstream",
+        "@pypi//protobuf",
+        "@pypi//pyyaml",
+        "@pypi//tenacity",
+    ],
+)
+
+py_library(
+    name = "workload_session",
+    srcs = ["workload_session.py"],
+    deps = [
+        "//agentplane/proto:session_pb2",
+        "//agentplane/system_tests/deployment:local_models",
+        "//agentplane/system_tests/driver:action_cli",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:identity",
+        "//agentplane/system_tests/driver:native_platform",
+        "//agentplane/system_tests/driver:sandbox",
+        "//agentplane/system_tests/driver:scripted_turn",
+        "//agentplane/system_tests/driver:scripted_upstream",
+        "//agentplane/system_tests/driver:session",
+        "//agentplane/system_tests/driver:session_spec",
+        "@pypi//protobuf",
+        "@pypi//tenacity",
+    ],
+)

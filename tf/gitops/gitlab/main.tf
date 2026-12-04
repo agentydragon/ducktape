@@ -1,0 +1,233 @@
+data "kubernetes_secret_v1" "bootstrap_token" {
+  metadata {
+    name      = "gitlab-bootstrap-token"
+    namespace = "gitlab"
+  }
+}
+
+data "kubernetes_secret_v1" "oidc" {
+  metadata {
+    name      = "gitlab-oidc"
+    namespace = "gitlab"
+  }
+}
+
+provider "gitlab" {
+  base_url = "http://gitlab-webservice-default.gitlab.svc:8181/api/v4/"
+  token    = data.kubernetes_secret_v1.bootstrap_token.data["token"]
+}
+
+resource "random_password" "agentydragon" {
+  length  = 48
+  special = false
+}
+
+resource "gitlab_group" "platform" {
+  name             = "Platform"
+  path             = "platform"
+  description      = "GitLab platform projects"
+  visibility_level = "private"
+}
+
+resource "gitlab_user" "agentydragon" {
+  name              = data.kubernetes_secret_v1.oidc.data["name"]
+  username          = data.kubernetes_secret_v1.oidc.data["username"]
+  email             = data.kubernetes_secret_v1.oidc.data["email"]
+  password          = random_password.agentydragon.result
+  is_admin          = false
+  can_create_group  = false
+  skip_confirmation = true
+  projects_limit    = 0
+}
+
+resource "gitlab_user_identity" "agentydragon" {
+  user_id           = tonumber(gitlab_user.agentydragon.id)
+  external_provider = "openid_connect"
+  external_uid      = data.kubernetes_secret_v1.oidc.data["subject"]
+}
+
+resource "gitlab_group_membership" "agentydragon" {
+  group_id     = tonumber(gitlab_group.platform.id)
+  user_id      = tonumber(gitlab_user.agentydragon.id)
+  access_level = "owner"
+}
+
+resource "gitlab_user_sshkey" "agentydragon" {
+  for_each = var.human_ssh_keys
+
+  user_id    = tonumber(gitlab_user.agentydragon.id)
+  title      = each.key
+  key        = each.value.key
+  expires_at = each.value.expires_at
+}
+
+resource "gitlab_project" "acceptance" {
+  # checkov:skip=CKV_GLB_1:Required MR approvals are Premium; evaluate Free without enforcing two reviewers.
+  # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium; this repo contains only disposable acceptance fixtures.
+  # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium; the delivery acceptance fixture includes unsigned synthetic commits.
+  name                            = "Acceptance"
+  path                            = "acceptance"
+  description                     = "Private GitLab delivery acceptance project"
+  namespace_id                    = tonumber(gitlab_group.platform.id)
+  visibility_level                = "private"
+  default_branch                  = "main"
+  initialize_with_readme          = true
+  repository_access_level         = "private"
+  builds_access_level             = "private"
+  merge_requests_access_level     = "private"
+  container_registry_access_level = "private"
+}
+
+resource "gitlab_branch_protection" "acceptance_main" {
+  project          = gitlab_project.acceptance.id
+  branch           = "main"
+  allowed_to_push  = [{ access_level = "maintainer" }]
+  allowed_to_merge = [{ access_level = "maintainer" }]
+  allow_force_push = false
+}
+
+resource "gitlab_deploy_key" "acceptance" {
+  for_each = var.project_deploy_keys
+
+  project    = gitlab_project.acceptance.id
+  title      = each.key
+  key        = each.value.key
+  can_push   = each.value.can_push
+  expires_at = each.value.expires_at
+}
+
+resource "gitlab_project_access_token" "flux" {
+  project      = gitlab_project.acceptance.id
+  name         = "gitlab-flux"
+  description  = "Read the Git source and push Flux image updates for the acceptance project"
+  access_level = "maintainer"
+  scopes       = ["read_repository", "write_repository"]
+
+  rotation_configuration = {
+    expiration_days    = 90
+    rotate_before_days = 14
+  }
+}
+
+resource "gitlab_project_access_token" "proof" {
+  project      = gitlab_project.acceptance.id
+  name         = "gitlab-proof"
+  description  = "Push unprotected proof branches and read acceptance project metadata"
+  access_level = "developer"
+  scopes       = ["read_api", "write_repository"]
+
+  rotation_configuration = {
+    expiration_days    = 90
+    rotate_before_days = 14
+  }
+}
+
+data "gitlab_user" "flux" {
+  user_id = gitlab_project_access_token.flux.user_id
+}
+
+resource "gitlab_project_deploy_token" "registry" {
+  project  = gitlab_project.acceptance.id
+  name     = "gitlab-registry-pull"
+  username = "gitlab-registry-reader"
+  scopes   = ["read_registry"]
+}
+
+resource "gitlab_user_runner" "acceptance" {
+  runner_type = "project_type"
+  project_id  = tonumber(gitlab_project.acceptance.id)
+  description = "gitlab project runner"
+  untagged    = true
+  tag_list    = []
+}
+
+resource "random_password" "flux_webhook" {
+  length  = 40
+  special = false
+}
+
+locals {
+  flux_receiver_url = "https://flux-webhook.allegedly.works/hook/${sha256(join("", [random_password.flux_webhook.result, "gitlab", "flux-system"]))}"
+}
+
+resource "gitlab_project_hook" "flux_receiver" {
+  project                 = gitlab_project.acceptance.id
+  url                     = local.flux_receiver_url
+  name                    = "Flux GitOps receiver"
+  description             = "Notify Flux when Git source or pipeline status changes"
+  token                   = random_password.flux_webhook.result
+  push_events             = true
+  pipeline_events         = true
+  tag_push_events         = false
+  enable_ssl_verification = true
+}
+
+resource "kubernetes_secret_v1" "flux_git" {
+  metadata {
+    name      = "gitlab-git"
+    namespace = "flux-system"
+  }
+
+  data = {
+    username = data.gitlab_user.flux.username
+    password = gitlab_project_access_token.flux.token
+  }
+}
+
+resource "kubernetes_secret_v1" "proof_token" {
+  metadata {
+    name      = "gitlab-proof"
+    namespace = "gitlab"
+  }
+
+  data = {
+    username = "oauth2"
+    token    = gitlab_project_access_token.proof.token
+  }
+}
+
+resource "kubernetes_secret_v1" "registry_pull" {
+  for_each = toset(["flux-system", "gitlab-demo"])
+
+  metadata {
+    name      = "gitlab-registry"
+    namespace = each.value
+  }
+
+  type = "kubernetes.io/dockerconfigjson"
+
+  data = {
+    ".dockerconfigjson" = jsonencode({
+      auths = {
+        "registry-gitlab.allegedly.works" = {
+          username = gitlab_project_deploy_token.registry.username
+          password = gitlab_project_deploy_token.registry.token
+          auth     = base64encode("${gitlab_project_deploy_token.registry.username}:${gitlab_project_deploy_token.registry.token}")
+        }
+      }
+    })
+  }
+}
+
+resource "kubernetes_secret_v1" "flux_webhook" {
+  metadata {
+    name      = "gitlab-webhook"
+    namespace = "flux-system"
+  }
+
+  data = {
+    token = random_password.flux_webhook.result
+  }
+}
+
+resource "kubernetes_secret_v1" "runner" {
+  metadata {
+    name      = "gitlab-runner"
+    namespace = "gitlab-ci"
+  }
+
+  data = {
+    "runner-token"              = gitlab_user_runner.acceptance.token
+    "runner-registration-token" = ""
+  }
+}

@@ -19,7 +19,9 @@ pub struct MemberClaimInput<'a> {
     pub top_level_mark: swc_common::Mark,
     pub body: &'a [ModuleItem],
     pub fail_fast: bool,
-    pub diagnostics: &'a analysis::diagnostics::Diagnostics<'a>,
+    /// Receives warning-severity outcomes as they are met, so the caller can
+    /// still report the ones preceding a failure.
+    pub warnings: &'a mut Vec<SelectorOutcome>,
 }
 
 pub fn project_member_claims(input: MemberClaimInput<'_>) -> Result<MemberClaimProjection> {
@@ -32,7 +34,7 @@ pub fn project_member_claims(input: MemberClaimInput<'_>) -> Result<MemberClaimP
         top_level_mark,
         body,
         fail_fast,
-        diagnostics,
+        warnings,
     } = input;
     struct ExistingClaim {
         request_index: usize,
@@ -63,7 +65,7 @@ pub fn project_member_claims(input: MemberClaimInput<'_>) -> Result<MemberClaimP
         }
     }
     for outcome in &resolution.outcomes {
-        record_frontend_outcome(&outcome.outcome, fail_fast, diagnostics)?;
+        record_frontend_outcome(&outcome.outcome, fail_fast, warnings)?;
         let request = requests.get(outcome.module).with_context(|| {
             format!(
                 "selector outcome names missing logical module {}",
@@ -124,7 +126,7 @@ pub fn project_member_claims(input: MemberClaimInput<'_>) -> Result<MemberClaimP
                 request.id, member.export_name
             )
         })?;
-        let binding_id = analysis::top_level_id(binding, top_level_mark);
+        let binding_id = js_ast::top_level_id(binding, top_level_mark);
         if !ast.declaration_by_name.contains_key(&binding_id) {
             continue;
         }
@@ -186,16 +188,13 @@ pub fn project_member_claims(input: MemberClaimInput<'_>) -> Result<MemberClaimP
 fn record_frontend_outcome(
     outcome: &SelectorOutcome,
     fail_fast: bool,
-    diagnostics: &analysis::diagnostics::Diagnostics,
+    warnings: &mut Vec<SelectorOutcome>,
 ) -> Result<()> {
     match outcome.severity() {
         Severity::Error if fail_fast => bail!(selector_outcome::SelectorFailure::Single(Box::new(
             outcome.clone()
         ))),
-        Severity::Warning => diagnostics.record_chunk(
-            &outcome.chunk,
-            analysis::diagnostics::ChunkDiagnostic::Selector(Box::new(outcome.clone())),
-        ),
+        Severity::Warning => warnings.push(outcome.clone()),
         Severity::Error => {}
         Severity::Ok => {}
     }

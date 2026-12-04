@@ -34,6 +34,16 @@ Read the release notes or commit range for each proposed bump. Review changes
 against the features, configuration and deployment this repo actually uses.
 Record the release link and relevant fixes, deprecations or changed behavior.
 
+When upstream changes observable behavior, use Ducktape's
+[consumer scope](https://github.com/agentydragon/ducktape/blob/devel/AGENTS.md#changes)
+to check callers, documented contracts and operator workflows before adding compatibility code.
+Adopt a clearer upstream default when it serves those needs. Update tests to
+assert the outcome callers need. For example, if a delete tool stops wrapping
+a successful empty result in JSON, test that it deletes the requested item
+and reports success. If a caller reads the old payload, migrate it or preserve
+its contract. If the tradeoff is unclear, show the maintainer the old and new
+behavior, who is affected, and which option you recommend.
+
 Start with the largest plausible batch of routine upgrades, potentially the
 entire eligible inventory. For example, update compatible Rust crates and Go
 modules together, regenerate each affected lockfile once, and open one PR for

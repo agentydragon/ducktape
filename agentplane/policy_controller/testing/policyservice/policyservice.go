@@ -137,16 +137,30 @@ type workloadResolution struct {
 func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI string, lookup workloadResolution) (identitycache.Peer, identitycache.Peer, identitycache.Peer) {
 	t.Helper()
 	readers := []string{clientURI}
-	managers := []string{peertls.CrossplaneProviderAgentplaneURI}
-	if !slices.Contains(readers, managers[0]) {
-		readers = append(readers, managers[0])
+	if !slices.Contains(readers, peertls.CrossplaneProviderAgentplaneURI) {
+		readers = append(readers, peertls.CrossplaneProviderAgentplaneURI)
 	}
-	service, err := policyrpc.New(namespace, lookup.namespaces, objects, readers, []string{clientURI}, managers, claimOwners, records)
+	managers := []string{peertls.CrossplaneProviderAgentplaneURI}
+	peers := serveConfigured(t, objects, namespace, records, readers, []string{clientURI}, managers, claimOwners, peertesting.NewCA(t), lookup)
+	var lookupPeer identitycache.Peer
+	if lookup.reader != "" {
+		lookupPeer = peers[lookup.reader]
+	}
+	return peers[clientURI], peers[peertls.CrossplaneProviderAgentplaneURI], lookupPeer
+}
+
+func serveConfigured(
+	t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store,
+	readers, writers, managers []string, claimOwners map[string]policyrpc.ClaimOwnerKind, ca *peertesting.CA,
+	lookup workloadResolution,
+) map[string]identitycache.Peer {
+	t.Helper()
+	service, err := policyrpc.New(namespace, lookup.namespaces, objects, readers, writers, managers, claimOwners, records)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if lookup.reader != "" {
-		if err := service.ConfigureWorkloadResolution([]string{lookup.reader}); err != nil {
+		if err := service.ConfigureWorkloadResolution(map[string][]string{lookup.reader: lookup.namespaces}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -160,7 +174,6 @@ func serve(t *testing.T, objects client.WithWatch, namespace string, records *id
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca := peertesting.NewCA(t)
 	serverSVID := ca.Issue(t, peertls.PolicyControllerURI)
 	credentials, err := (peertls.ServerTLSListener{
 		Listen: ":0", CertFile: serverSVID.CertFile, KeyFile: serverSVID.KeyFile, ClientCAFile: ca.RootFile,
@@ -181,9 +194,19 @@ func serve(t *testing.T, objects client.WithWatch, namespace string, records *id
 			},
 		}
 	}
-	var lookupPeer identitycache.Peer
+	serviceURIs := append(slices.Clone(readers), writers...)
+	serviceURIs = append(serviceURIs, managers...)
 	if lookup.reader != "" {
-		lookupPeer = peer(lookup.reader)
+		serviceURIs = append(serviceURIs, lookup.reader)
 	}
-	return peer(clientURI), peer(peertls.CrossplaneProviderAgentplaneURI), lookupPeer
+	for uri := range claimOwners {
+		serviceURIs = append(serviceURIs, uri)
+	}
+	slices.Sort(serviceURIs)
+	serviceURIs = slices.Compact(serviceURIs)
+	peers := make(map[string]identitycache.Peer, len(serviceURIs))
+	for _, uri := range serviceURIs {
+		peers[uri] = peer(uri)
+	}
+	return peers
 }

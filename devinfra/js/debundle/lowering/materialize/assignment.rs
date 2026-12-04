@@ -9,7 +9,7 @@ use crate::chunk_renames::collect_chunk_renames;
 use crate::imports::ArtifactSourceImportResolutionCache;
 use crate::naturalize::collect_plan_export_rename_intents;
 use crate::plans::ModulePlan;
-use analysis::{BindingCatalogue, top_level_id};
+use analysis::BindingCatalogue;
 use analysis_projection::{AnalysisProjection, ChunkGraphInputs};
 use anyhow::{Context, Result, ensure};
 use artifact::JsFile;
@@ -20,12 +20,12 @@ use graph::assignment_assembly::assemble_assignment;
 use graph::placement_projection::SourceUnitLayout;
 use graph_provenance::GraphProvenance;
 use js_ast::ParsedJsModule;
+use js_ast::top_level_id;
 use ownership_subset::SelectedModule;
 use rename_ledger::{RenameLedger, SealValidation};
 use source_identity::{ChunkId, StatementId};
 use spec::{ChunkRenames, UnassignedMode};
 use spec_resolution::LogicalRequest;
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use swc_common::Mark;
 use swc_ecma_ast::*;
@@ -171,6 +171,7 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
         let modules =
             spec_resolution::selector_modules_for_requests(&placement_requests, &member_indices)?;
         let resolution = source.resolve_placement(&modules, anchors, &occupied)?;
+        let mut warnings = Vec::new();
         let claims =
             frontend_elaboration::project_member_claims(frontend_elaboration::MemberClaimInput {
                 chunk_id,
@@ -181,8 +182,10 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
                 top_level_mark: chunk_top_level_mark,
                 body: &runtime_ast.module.body,
                 fail_fast: !context.keep_going,
-                diagnostics,
-            })?;
+                warnings: &mut warnings,
+            });
+        diagnostics.record_selector_warnings(warnings);
+        let claims = claims?;
         let explicit_context = ExplicitRequestContext {
             body: &runtime_ast.module.body,
             declaration_by_name,
@@ -485,10 +488,8 @@ pub(crate) fn finalize_claimed_selected_assignment<'a, 'p, 's>(
         .into_iter()
         .map(|(path, module)| (path.to_string(), module))
         .collect::<BTreeMap<_, _>>();
-    let placement_source = (!placement_modules.is_empty()).then(|| {
-        let census = Cow::Borrowed(&structural_analysis);
-        selector_resolve::Chunk::new(chunk_id, &runtime_ast.module, census)
-    });
+    let placement_source = (!placement_modules.is_empty())
+        .then(|| selector_resolve::Chunk::new(chunk_id, &runtime_ast.module));
     let graph = graph.with_source_declarations(&structural_analysis.per_statement)?;
     let dependency_graph = graph.graph().clone();
     let precomputed = graph::atomic_groups::DependencyGraphAndAtomicGroups {

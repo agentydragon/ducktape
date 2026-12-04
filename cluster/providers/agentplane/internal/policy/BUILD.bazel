@@ -6,6 +6,7 @@ go_library(
         "kubernetes_intents.go",
         "policy.go",
         "service.go",
+        "standing_workloads.go",
     ],
     importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/policy",
     visibility = ["//cluster/providers/agentplane:__subpackages__"],

@@ -7,10 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 const runtimeCredentialRetry = 5 * time.Second
@@ -50,7 +48,7 @@ const (
 type Requests struct {
 	Requester requester.Requester
 	Identity  IdentityLookup
-	Record    *workloadapi.WorkloadCredential
+	Record    *requester.Snapshot
 }
 
 // Owner is the Sandbox as its WorkloadCredential's owner: the record takes the Sandbox's
@@ -134,9 +132,9 @@ func Identity(sandbox *sandboxapi.Sandbox, lookup IdentityLookup) (requester.Ide
 func (r Requests) credentialSubject(sandbox *sandboxapi.Sandbox, incarnation bool) (subject requester.Identity, changed bool, blocked *Gate) {
 	desired, gate := Identity(sandbox, r.Identity)
 	var recorded requester.Identity
-	recordExists := r.Record != nil && metav1.IsControlledBy(r.Record, sandbox)
+	recordExists := r.Record != nil
 	if recordExists {
-		recorded = recordedSubject(r.Record.Spec.Subject)
+		recorded = r.Record.Subject
 	}
 	_, unknown := r.Identity.(UnknownIdentity)
 	unknown = unknown && sandbox.Spec.Identity != nil
@@ -160,14 +158,6 @@ func (r Requests) credentialSubject(sandbox *sandboxapi.Sandbox, incarnation boo
 	default:
 		return desired, recordExists && (recorded.Name == "" || recorded != desired), nil
 	}
-}
-
-// recordedSubject recognizes the Identity subjects supported for Sandbox credentials.
-func recordedSubject(subject workloadapi.Subject) requester.Identity {
-	if subject.Identity != nil {
-		return requester.Identity{Name: subject.Identity.Name, UID: subject.Identity.UID}
-	}
-	return requester.Identity{}
 }
 
 func credentialPending(reason, message string) *Gate {

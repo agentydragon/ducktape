@@ -1360,8 +1360,9 @@ corpus_files(
     name = "corpus_files",
     srcs = glob(["cases/**"]),
     visibility = [
-        "//devinfra/js/debundle/x/split_proof/debundle_cases:__pkg__",
-        "//devinfra/js/debundle/x/split_proof/integration/excalidraw:__pkg__",
+        "//devinfra/js/debundle:__pkg__",
+        "//devinfra/js/debundle/lean/debundle_cases:__pkg__",
+        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
     ],
 )
 
@@ -1433,7 +1434,7 @@ exports_files(
         "cases/emission/catchall_exports/main.js",
         "cases/emission/catchall_exports/read.probe.mjs",
     ],
-    visibility = ["//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__"],
+    visibility = ["//devinfra/js/debundle/lean/approaches/ordered_plan/linked:__pkg__"],
 )
 
 exports_files(
@@ -1443,7 +1444,13 @@ exports_files(
         "cases/emission/return_object_provider_import/main.js",
         "cases/emission/return_object_provider_import/provider_module.js",
     ],
-    visibility = ["//devinfra/js/debundle/x/split_proof/debundle_cases:__pkg__"],
+    visibility = ["//devinfra/js/debundle/lean/debundle_cases:__pkg__"],
+)
+
+debundle_e2e_test(
+    name = "no_elimination_test",
+    size = "small",
+    deps = ["@crates//:serde_json"],
 )
 
 debundle_e2e_test(
@@ -1462,5 +1469,5 @@ exports_files(
         "cases/emission/syntactic_holes/memoized_sequence_tail/static/app.js",
         "cases/realizability/await_in_instance_class_field_is_allowed/static/app.js",
     ],
-    visibility = ["//devinfra/js/debundle/x/split_proof/model:__pkg__"],
+    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
 )

@@ -95,9 +95,9 @@ def test_tls_hop_and_rules_add_only_bound_sandbox_readers_and_tls_ports(
     role = find_resource(staging_manifests, "Role", "egress")
     sandbox_rules = [rule for rule in role["rules"] if "sandboxes" in rule["resources"]]
     assert sandbox_rules == [{"apiGroups": [GROUP], "resources": ["sandboxes"], "verbs": ["get", "list", "watch"]}]
-    # An SVID names a WorkloadCredential, and the record names the subject the proxy reads live; the
-    # proxy reads no runner Pod.
-    assert {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["get"]} in role["rules"]
+    # The proxy resolves workload SVIDs through PolicyService; it retains only the Kubernetes reads
+    # needed for Sandbox declarations and ServiceAccount-backed credentials.
+    assert not any("workloadcredentials" in rule["resources"] for rule in role["rules"])
     assert {"apiGroups": [""], "resources": ["serviceaccounts"], "verbs": ["get"]} in role["rules"]
     all_resources = [resource for rule in role["rules"] for resource in rule["resources"]]
     assert "pods" not in all_resources
@@ -214,7 +214,6 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
     assert role["rules"] == [
         {"apiGroups": [GROUP], "resources": ["sandboxes"], "verbs": ["get", "list"]},
         {"apiGroups": [""], "resources": ["serviceaccounts"], "verbs": ["get"]},
-        {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["get"]},
     ]
 
     basic_policy = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)

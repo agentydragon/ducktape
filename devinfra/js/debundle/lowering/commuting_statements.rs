@@ -3,9 +3,8 @@
 //! construction consumes them, so they are resolved per chunk right before it,
 //! never in the cross-module pass: an edit to them must not reach analysis.
 
-use std::{borrow::Cow, collections::BTreeMap};
+use std::collections::BTreeMap;
 
-use analysis::facts::statement_facts::StructuralChunkSourceFacts;
 use analysis_vocabulary::inputs::{
     CommutingEndpoint, CommutingStatementsRef, ResolvedCommutingStatements,
 };
@@ -29,7 +28,6 @@ use frontend_elaboration::{ResolvedMemberSite, select_one_declared_binding};
 pub(super) fn resolve_chunk_commuting_statements(
     chunk_name: &str,
     module: &Module,
-    source_facts: &StructuralChunkSourceFacts<'_>,
     contracts: &[CommutingStatementsContract],
     graph_provenance: Option<&GraphProvenance>,
     resolved_member_sites: &BTreeMap<(String, String), Vec<ResolvedMemberSite>>,
@@ -42,7 +40,7 @@ pub(super) fn resolve_chunk_commuting_statements(
         .context("commuting statements require graph provenance")?
         .author_spec_path()?;
     let body = &module.body;
-    let selector_chunk = SelectorChunk::new(chunk_name, module, Cow::Borrowed(source_facts));
+    let selector_chunk = SelectorChunk::new(chunk_name, module);
     let mut seen_pairs = BTreeMap::<(SourceUnitOrdinal, SourceUnitOrdinal), usize>::new();
     let mut chunk_pairs = Vec::with_capacity(contracts.len());
     for (input_index, contract) in contracts.iter().enumerate() {

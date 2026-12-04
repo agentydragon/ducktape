@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Set
+from collections.abc import Mapping, Set
 from pathlib import Path
 
 from cdk8s import ApiObjectMetadata, Size
@@ -26,7 +26,7 @@ from agentplane.net.peertls.config import (
     ServerTLSListener,
     ServiceSPIFFEID,
 )
-from agentplane.policy_controller.settings import ClaimOwnerKind, IdentityStore, Settings
+from agentplane.policy_controller.settings import ClaimOwnerKind, Settings, WorkloadWriterNamespaces
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
@@ -84,9 +84,10 @@ class PolicyController(Construct):
         accounts_namespace: str,
         workload_namespaces: Set[str],
         database_url: EnvValue,
-        identity_store: IdentityStore,
         policy_manager_services: Set[ServiceSPIFFEID],
         crossplane_provider_agentplane: Pods | None,
+        workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]],
+        workload_writer_namespaces: WorkloadWriterNamespaces | None = None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
@@ -113,6 +114,8 @@ class PolicyController(Construct):
             workload_issuer=WORKLOAD_ISSUER.name,
             # policy_controller_rbac.py grants the issuer the same namespaces.
             workload_namespaces=workload_namespaces,
+            workload_reader_namespaces=workload_reader_namespaces,
+            workload_writer_namespaces=workload_writer_namespaces,
             # The Session Dispatcher reads as the gateway Sessions SVID, its only client certificate.
             reader_services=frozenset(
                 {
@@ -139,7 +142,6 @@ class PolicyController(Construct):
                 GATEWAY_SESSIONS_URI: ClaimOwnerKind.SESSION,
                 MCP_EDGE_URI: ClaimOwnerKind.CONNECTION,
             },
-            identity_store=identity_store,
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval_seconds=_BINDING_SWEEP_INTERVAL_SECONDS,
         )

@@ -73,10 +73,11 @@ for the policy read methods. Neither role implies the other, and both require th
 verify clients with `grpc_tls.client_ca_file`. Bearers, workload SVIDs and delegation envelopes
 are refused. A service certificate proves only its listed service
 identity. Grant requires the exact live Sandbox UID, its live acting Identity and existing unique
-PolicySet names. It stores the Sandbox UID as the grant's owner reference and verifies the Identity
-UID in the transaction that creates the binding. Revoke requires the Sandbox UID and the binding's
-observed UID. The binding must belong to that Sandbox incarnation and name its acting Identity.
-The delete checks the record UID and revision.
+PolicySet names. The binding names that Identity as its subject and the Sandbox UID as its sole,
+non-controller owner. Other workloads acting as that Identity share the grant. Grant verifies the
+Identity UID in the transaction that creates the binding. Revoke requires the Sandbox UID and the
+binding's observed UID. The binding must belong to that Sandbox incarnation and name its acting
+Identity. Revoke refuses Flux-managed bindings. The delete checks the record UID and revision.
 
 `PolicyService.CreateIdentity`, behind the same writer allowlist, creates an Identity of the
 requested name and description in the policy namespace, with no owner: its creator deletes it.
@@ -107,11 +108,11 @@ create after a lost response. Update and Delete take the named record's UID. A s
 a same-named successor. Policy mutations require the separate `policy_manager_services` role.
 
 **Identity record store.** Identities live in the Policy Controller's PostgreSQL database for policy writes and
-transactional deletion. The `identity_store` setting no longer selects between backends. During staged retirement,
-the controller accepts the setting omitted or set to `database`, and rejects every other value; the chart and test
-fixtures continue to emit `database` until this compatible controller has rolled out to every replica. Then remove
-the setting from rendered config, fixtures and authoring code. Remove the parser field only after the old config has
-been replaced everywhere. An Identity's
+transactional deletion. The single-valued `identity_store` setting never selected a backend and has been removed from
+the authoring model, rendered configuration and parser. During the rollout, the compatible parser first accepted
+either the existing `database` setting or omission and rejected other values. The chart, staging config, fixtures and
+authoring model then stopped emitting it; the parser field was removed only after that config reached every replica
+and all old config had been replaced. Strict known-field decoding now rejects a stale `identity_store` key. An Identity's
 UID is a UUID assigned at creation. The record set has one `revision`, a counter bumped inside every
 transaction that changes it (so it follows commit order and survives a restart); each Identity carries the
 revision of its last change as `Identity.revision`, `CreateIdentityResponse`
@@ -163,12 +164,10 @@ That refusal is `FAILED_PRECONDITION` with a `PreconditionFailure` violation per
 `namespace/name`). The check is advisory; a reference created between the read and the delete is
 not fenced.
 
-Kubernetes does not transact a Sandbox read with a PolicyBinding create. Grant checks the exact
-Sandbox and ServiceAccount before and after creation, and attempts UID/resourceVersion-guarded
-cleanup if either identity changed. A replacement between those checks can still see a transient
-name-based ServiceAccount grant before cleanup or owner-reference garbage collection; the owner UID
-prevents that binding from belonging to a later Sandbox incarnation. Revoke's resourceVersion
-precondition prevents deleting a binding edited or replaced after its read.
+The Sandbox read is a Kubernetes operation separate from the database write. Grant rereads the
+Sandbox after the write and attempts UID-guarded cleanup if the Sandbox was replaced, rebound or
+its Identity changed. This detects a race after the write; it is not an atomic fence. The Sandbox
+owner reference governs cleanup; the binding names the Identity and keeps the UID verified at insert.
 
 ## Kubernetes account intent
 
@@ -263,13 +262,8 @@ to the supplied set UID and generation; compare these before annotating rules fr
 set watch. Diagnostics are catalog data; they do not check subject liveness, binding expiry,
 credentials, or propagation to a proxy.
 
-For the egress condition cutover, update consumers to read diagnostics or probe their own proxy
-for propagation. Roll out the proxy that no longer reports `EgressReady` before deploying the
-PolicyService migration, to avoid retry noise from old proxies. Migration 6 removes only that
-condition, and the database rejects attempts from overlapping old PolicyService replicas to
-reintroduce it. New PolicyService replicas deny the proxy's condition reports but still allow its
-all-binding watch. The app tolerates missing diagnostics during the rollout and ignores legacy
-egress conditions. Rolling back the database constraint does not restore the removed observations.
+The database rejects persisted `EgressReady` and `ActionsReady` conditions. The proxy
+can watch all bindings. Consumers can probe a proxy to check which grants it has applied.
 
 The Kubernetes Go resource types and their validation markers remain authoritative. Explicit `proto`
 field numbers on those types generate the resource protobuf messages at build time. Do not renumber

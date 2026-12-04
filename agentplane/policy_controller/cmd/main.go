@@ -48,7 +48,15 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctrl.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	log := ctrl.Log.WithName("policy-controller")
-	handled, err := migrateOnly()
+	handled, err := runHandoffFixtureCommand(os.Args[1:])
+	if err != nil {
+		log.Error(err, "fixture handoff failed")
+		os.Exit(1)
+	}
+	if handled {
+		return
+	}
+	handled, err = migrateOnly()
 	if err != nil {
 		log.Error(err, "migration failed")
 		os.Exit(1)
@@ -108,7 +116,11 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
-	if err := api.ConfigureWorkloadResolution(c.WorkloadReaderServices); err != nil {
+	enableHandoffFixture(api)
+	if err := api.ConfigureWorkloadWriters(c.WorkloadWriterNamespaces); err != nil {
+		return err
+	}
+	if err := api.ConfigureWorkloadResolution(c.WorkloadReaderNamespaces); err != nil {
 		return err
 	}
 	methods, err := api.Methods()
@@ -244,6 +256,9 @@ func setupKubernetes(c config, store *identitystore.Store) (manager.Manager, cli
 	}
 	if issuesWorkloadCredentials {
 		workloadCredentials := &issuer.Reconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Issuer: c.WorkloadIssuer}
+		if err := configureHandoffFixtureIssuer(c, mgr, workloadCredentials, store, sweepInterval); err != nil {
+			return nil, nil, err
+		}
 		if err := workloadCredentials.SetupWithManager(mgr); err != nil {
 			return nil, nil, err
 		}

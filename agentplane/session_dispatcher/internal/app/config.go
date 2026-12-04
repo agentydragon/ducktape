@@ -31,7 +31,7 @@ type config struct {
 	Namespace string `mapstructure:"sandbox_namespace"`
 	// PolicyNamespace is the namespace of the PolicyService records this Dispatcher enforces.
 	PolicyNamespace string `mapstructure:"policy_namespace"`
-	// PolicyService serves every Identity read.
+	// PolicyService serves Identity reads and workload authentication.
 	PolicyService               *identitycache.Peer           `mapstructure:"policy_service"`
 	DispatcherDatabaseURL       string                        `mapstructure:"-"`
 	RunnerTokenFile             string                        `mapstructure:"runner_token_file"`

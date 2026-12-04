@@ -28,6 +28,7 @@ from model_catalog.catalog import (
     RUGGED_LOCAL_CANDIDATE_ROUTES,
     RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
     RUGGED_LOCAL_OPENAI,
+    TABBYAPI_QWEN_318,
     TABBYAPI_QWEN_ABLITERATED,
     TABBYAPI_QWEN_STOCK,
     TANA_ROUTES,
@@ -69,7 +70,7 @@ def test_rugged_routes_register_and_inject_the_bearer_key(deployment_env: dict[s
     assert RUGGED_LOCAL_LLM_KEY_ENV in deployment_env
 
 
-@pytest.mark.parametrize("route", [TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_ABLITERATED])
+@pytest.mark.parametrize("route", [TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED])
 def test_tabbyapi_routes_pass_reasoning_effort_to_their_own_checkpoint(route: Route) -> None:
     entries = {entry["model_name"]: entry for entry in main_proxy_config()["model_list"]}
     params = entries[route.id]["litellm_params"]

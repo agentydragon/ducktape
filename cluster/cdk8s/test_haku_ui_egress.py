@@ -10,6 +10,7 @@ import pytest_bazel
 from cdk8s import App
 
 from agentplane.crd_group import GROUP
+from agentplane.net.peertls.config import EGRESS_PROXY_URI
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac, uncovered
 from cluster.cdk8s.agentplane import staging
 from cluster.cdk8s.agentplane.actions_staging_policies import ANKIWEB_SYNC_POLICY, HAKU_NOTEBOOK_FETCH_POLICY
@@ -132,21 +133,30 @@ def test_the_issuer_serves_every_standing_records_namespace(resources: list[dict
 
 
 def test_the_proxy_resolves_every_standing_records_svid(resources: list[dict[str, Any]]) -> None:
-    """The proxy reads the record live on each request, and resolves its Identity in the policy
-    namespace through PolicyService; a missing grant or Identity fails closed."""
+    """The proxy delegates standing SVID lookup to the scoped PolicyService reader; a missing grant
+    or Identity fails closed."""
     settings = config_map_yaml(resources, "egress-go-settings", "settings.yaml")
     allowed = set(settings["allowed_service_account_namespaces"])
     policy_namespace = settings["rules_namespace"]
     identities = {(d["metadata"]["namespace"], d["metadata"]["name"]) for d in resources if d["kind"] == "Identity"}
+    policy_settings = config_map_yaml(resources, "policy-controller-settings", "config.yaml")
     assert NAMESPACE in allowed
     assert settings["policy_service"]["target"]
+    assert settings["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
+    assert NAMESPACE in set(policy_settings["workload_reader_namespaces"][EGRESS_PROXY_URI])
     permissions = Rbac(resources).identity("ServiceAccount", "egress", staging.ENV.namespace)
-    for record in _standing_records(resources):
+    assert Permission(staging.ENV.namespace, "", "serviceaccounts", "get") in permissions
+    credentials_namespace = settings["credentials_namespace"]
+    assert {Permission(credentials_namespace, "", "secrets", verb) for verb in ("get", "list", "watch")} <= permissions
+    records = _standing_records(resources)
+    assert records
+    direct_reads = {
+        Permission(NAMESPACE, GROUP, "workloadcredentials", "get", record["metadata"]["name"]) for record in records
+    }
+    assert uncovered(direct_reads, permissions) == direct_reads
+    for record in records:
         identity = record["spec"]["subject"]["identity"]["name"]
         assert (policy_namespace, identity) in identities
-        assert not uncovered(
-            [Permission(NAMESPACE, GROUP, "workloadcredentials", "get", record["metadata"]["name"])], permissions
-        )
 
 
 if __name__ == "__main__":

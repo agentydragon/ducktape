@@ -15,7 +15,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/exec"
@@ -901,27 +900,6 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	caller := identityWorkload(t)
-	target, _, err := rest.DefaultServerUrlFor(api.Config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	transport, err := rest.TransportFor(api.Config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A spy in front of the API server, so the binary's kubeconfig needs no credentials and the
-	// test can count the reviews it sends.
-	var reviews atomic.Int32
-	apiServer := httptest.NewServer(&httputil.ReverseProxy{
-		Rewrite: func(proxied *httputil.ProxyRequest) {
-			if proxied.In.Method == http.MethodPost && proxied.In.URL.Path == "/apis/authentication.k8s.io/v1/tokenreviews" {
-				reviews.Add(1)
-			}
-			proxied.SetURL(target)
-		},
-		Transport: transport,
-	})
-	defer apiServer.Close()
 
 	var backendRequests int
 	var backendMu sync.Mutex
@@ -937,14 +915,6 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 	defer backendServer.Close()
 
 	directory := t.TempDir()
-	kubeconfig := filepath.Join(directory, "kubeconfig.yaml")
-	kubeconfigYAML := "apiVersion: v1\nkind: Config\n" +
-		"clusters:\n- name: test\n  cluster:\n    server: " + apiServer.URL + "\n" +
-		"contexts:\n- name: test\n  context:\n    cluster: test\n    user: test\n" +
-		"current-context: test\nusers:\n- name: test\n  user: {}\n"
-	if err := os.WriteFile(kubeconfig, []byte(kubeconfigYAML), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	settings := filepath.Join(directory, "settings.yaml")
 	ca := transporttesting.NewCA(t)
 	serverFiles := ca.Issue(t, peertls.LLMIngressURI)
@@ -954,17 +924,21 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 	}
 	policyServer := grpc.NewServer(grpc.Creds(policyCredentials))
 	releaseIdentitySnapshot := make(chan struct{})
-	policypb.RegisterPolicyServiceServer(policyServer, &fakePolicy{
+	policy := &fakePolicy{
 		namespace:               testPolicyNamespace,
 		identity:                caller.Identity,
 		releaseIdentitySnapshot: releaseIdentitySnapshot,
-	})
+		workloadURI:             caller.URI,
+		workloadPodName:         caller.Subject.PodName,
+		workloadPodUID:          caller.Subject.PodUID,
+	}
+	policypb.RegisterPolicyServiceServer(policyServer, policy)
 	policyAddress := grpcserver.Serve(t, policyServer)
 	settingsYAML := "allowed_service_account_namespaces: [" + testNamespace + "]\n" +
 		fmt.Sprintf("policy_service: {target: %q, tls: {ca_file: %q, server_uri: %s, cert_file: %q, key_file: %q, client_uri: %s}}\n",
 			policyAddress, ca.RootFile, peertls.PolicyControllerURI, serverFiles.CertFile, serverFiles.KeyFile, peertls.LLMIngressURI) +
+		"resolve_workloads_via_policy_service: false\n" +
 		"litellm_url: " + backendServer.URL + "\n" +
-		"kubeconfig: " + kubeconfig + "\n" +
 		"models:\n  - model: configured/model\n    total_context_budget_tokens: 8192\n" +
 		"log_levels:\n  root: INFO\n"
 	if err := os.WriteFile(settings, []byte(settingsYAML), 0o600); err != nil {
@@ -1104,8 +1078,8 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 			t.Fatalf("binary proxy response: status=%d body=%s", messageResponse.StatusCode, messageBody)
 		}
 	}
-	if got := reviews.Load(); got != 0 {
-		t.Fatalf("TokenReview calls = %d, want none", got)
+	if got := policy.workloadLookups.Load(); got != 3 {
+		t.Fatalf("PolicyService workload lookups = %d, want one for ModelConfig and two inference requests", got)
 	}
 	backendMu.Lock()
 	gotBackendRequests := backendRequests
@@ -1277,12 +1251,28 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	}
 }
 
-// fakePolicy serves one Identity through PolicyService.WatchIdentities, standing in for the Policy Controller.
+// fakePolicy serves one Identity and its workload proof through PolicyService, standing in for the Policy Controller.
 type fakePolicy struct {
 	policypb.UnimplementedPolicyServiceServer
 	namespace               string
 	identity                auth.Identity
 	releaseIdentitySnapshot <-chan struct{}
+	workloadURI             string
+	workloadPodName         string
+	workloadPodUID          string
+	workloadLookups         atomic.Int32
+}
+
+func (f *fakePolicy) ResolveWorkloadCredential(_ context.Context, request *policypb.ResolveWorkloadCredentialRequest) (*policypb.ResolveWorkloadCredentialResponse, error) {
+	f.workloadLookups.Add(1)
+	if request.GetUri() != f.workloadURI {
+		return nil, status.Error(codes.NotFound, "current workload credential not found")
+	}
+	return &policypb.ResolveWorkloadCredentialResponse{
+		Identity:        &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: f.identity.Name, Uid: f.identity.UID},
+		AcceptedBinding: &policypb.ResolveWorkloadCredentialResponse_PodUid{PodUid: f.workloadPodUID},
+		Pod:             &policypb.ResolvedWorkloadPod{Name: f.workloadPodName, Uid: f.workloadPodUID},
+	}, nil
 }
 
 func (f *fakePolicy) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream grpc.ServerStreamingServer[policypb.WatchIdentitiesResponse]) error {

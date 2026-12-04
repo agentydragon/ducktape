@@ -17,7 +17,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
@@ -358,7 +357,7 @@ func (s *failedRuntimeWatchState) WatchKindAggregated(context.Context, resource.
 func TestRuntimeRetainsOwnerAfterLifecycleEngineFailure(t *testing.T) {
 	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	failure := errors.New("injected shared lifecycle watch failure")
-	store := &failedRuntimeWatchState{State: state.WrapCore(namespaced.NewState(inmem.Build)), err: failure}
+	store := &failedRuntimeWatchState{State: state.WrapCore(inmem.NewState()), err: failure}
 	r, err := newTestRuntime(t, config.Config, store, runtimeDeps{})
 	if err != nil {
 		t.Fatal(err)

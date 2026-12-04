@@ -1,0 +1,7 @@
+[
+  { "source": "entry.mjs", "target": "values.mjs", "units": [0] },
+  { "op": "rename", "module": "values.mjs", "binding": "a", "to": "values" },
+  { "op": "rename", "module": "entry.mjs", "binding": "b", "to": "count" },
+  { "op": "rename", "module": "entry.mjs", "binding": "c", "to": "settings" },
+  { "source": "entry.mjs", "target": "counter.mjs", "units": [1, 2], "importOrder": ["values.mjs"] }
+]

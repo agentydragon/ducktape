@@ -29,13 +29,13 @@ import {
 
 import { serveEventStreams } from "../testing/watch";
 
-vi.mock("../policy/watch", () => ({ useIdentities: () => ({ identities: [], error: null }) }));
-
-const liveSandboxData = vi.hoisted(() => ({ snapshot: null as { environments: EnvironmentDescriptor[] } | null }));
+const liveSandboxData: { snapshot: { environments: EnvironmentDescriptor[] } | null } = {
+  snapshot: { environments: [] },
+};
 
 afterEach(async () => {
   await cleanupMounted();
-  liveSandboxData.snapshot = null;
+  liveSandboxData.snapshot = { environments: [] };
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -52,10 +52,13 @@ CREATED_INVENTORY.observedState!.phase = SandboxPhase.CREATING;
 // What the app serves when its configuration leaves the new-Sandbox defaults unset.
 const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
 
-async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS) {
+async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, identityNames: string[] = []) {
   serveEventStreams(
     (stream) => {
-      if (liveSandboxData.snapshot !== null) {
+      if (stream.url.pathname === "/upstream/policy/v1/identities:watch") {
+        stream.send({ snapshot: { identities: identityNames.map((name) => ({ identity: { name, uid: name } })) } });
+        stream.send({ snapshotComplete: {} });
+      } else if (liveSandboxData.snapshot !== null) {
         stream.send({
           snapshot: {
             environments: liveSandboxData.snapshot.environments.map((sandbox) =>
@@ -67,7 +70,7 @@ async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS) {
       }
     },
     undefined,
-    new Set(["/upstream/environments/v1/environments:watch"])
+    new Set(["/upstream/environments/v1/environments:watch", "/upstream/policy/v1/identities:watch"])
   );
   const onOpen = vi.fn();
   const preset = create(SandboxPresetSchema, {
@@ -230,6 +233,40 @@ it("creates under the preset-derived placeholder when the name is left empty", a
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
   expect(post).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-1" }), expect.anything());
+});
+
+it("skips retained identities and occupied Sandbox names when launching with preset grants", async () => {
+  liveSandboxData.snapshot = { environments: [testSandbox("test-preset-2", CREATED.uid)] };
+  const { container } = await render(UNSET_DEFAULTS, ["test-preset-1"]);
+  expect(input(container, "Name").placeholder).toBe("test-preset-3");
+  expect(input(container, "Identity name").value).toBe("test-preset-3");
+  expect(input(container, "Policy sets")).toBeTruthy();
+  const launch = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
+  await act(async () => button.click());
+  expect(launch).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-3", identity: "test-preset-3" }), [
+    "test-basic",
+  ]);
+});
+
+it("allows explicitly choosing a retained identity with its current grants", async () => {
+  const { container } = await render(UNSET_DEFAULTS, ["test-preset-1"]);
+  await type(input(container, "Name"), "test-preset-1");
+  expect(input(container, "Identity name").value).toBe("test-preset-1-1");
+  expect(input(container, "Policy sets")).toBeTruthy();
+  await type(input(container, "Identity name"), "test-preset-1");
+  expect(container.textContent).toContain("Uses this existing identity and its current grants.");
+  const create = vi.spyOn(sandboxClient, "createEnvironment").mockResolvedValue(CREATED as never);
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
+  await act(async () => button.click());
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-1", identity: "test-preset-1" }));
+});
+
+it("waits for the Sandbox inventory before launching with a suggested name", async () => {
+  liveSandboxData.snapshot = null;
+  const { container } = await render();
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
+  expect(button.disabled).toBe(true);
 });
 
 it("lets an operator opt a new Sandbox into wake on message", async () => {

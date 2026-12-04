@@ -23,7 +23,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -704,7 +703,7 @@ func TestCloseWaitsForAdmission(t *testing.T) {
 }
 
 func TestAdmissionDoesNotObserveAggregateStatusFailure(t *testing.T) {
-	store := &harnessHostAdmissionProbeState{State: state.WrapCore(namespaced.NewState(inmem.Build))}
+	store := &harnessHostAdmissionProbeState{State: state.WrapCore(inmem.NewState())}
 	r, s, _ := lifecycleTestBlockedSetupWithState(t, store)
 	statusReadErr := errors.New("injected aggregate-status read failure")
 	store.failNextStatusRead(r.lifecycleContext, statusReadErr)
@@ -739,7 +738,7 @@ func TestAdmissionDoesNotObserveAggregateStatusFailure(t *testing.T) {
 
 func TestClosePublicationFailureKeepsAdmissionClosed(t *testing.T) {
 	store := &harnessHostAdmissionProbeState{
-		State:                 state.WrapCore(namespaced.NewState(inmem.Build)),
+		State:                 state.WrapCore(inmem.NewState()),
 		desiredPublicationErr: errors.New("injected desired-state publication failure"),
 	}
 	workspace := t.TempDir()
@@ -781,7 +780,7 @@ func TestMissingAdmissionStateRejectsDurableWork(t *testing.T) {
 	workspace := t.TempDir()
 	config := lifecycleConfig(t, workspace, nil, "/bin/false")
 	config.expectCloseError = true
-	store := &harnessHostAdmissionProbeState{State: state.WrapCore(namespaced.NewState(inmem.Build))}
+	store := &harnessHostAdmissionProbeState{State: state.WrapCore(inmem.NewState())}
 	r := newSessionTestRuntimeWithState(t, config, store)
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
 		t.Fatal(err)

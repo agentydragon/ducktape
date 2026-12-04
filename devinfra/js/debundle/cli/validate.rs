@@ -32,6 +32,7 @@ use selector_outcome::{
     Entity, InvalidSelectorError, InvalidSelectorReport, Outcome, Placement, SelectorKind,
     SelectorOutcome, SelectorOutcomeReport, SelectorValidationCounts, Severity,
 };
+use selector_resolve::Elimination;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use source_input::resolve_chunk_source_file;
@@ -66,6 +67,13 @@ pub struct ValidateArgs {
     /// By default, error outcomes cause a nonzero exit after the full report.
     #[arg(long)]
     pub report_only: bool,
+
+    /// Report a selector that is unique only because other selectors took its
+    /// other candidates as an error (`ambiguous`, with its candidates) rather
+    /// than a `resolved_by: elimination` / `referenced_by` warning.
+    /// Semantics: docs/selector_resolution.md § Strict resolution.
+    #[arg(long)]
+    pub no_elimination: bool,
 
     /// Tree-shaped modules root to source-preflight without a full transform spec.
     #[arg(long = "modules")]
@@ -159,6 +167,7 @@ pub(crate) struct CapturedPass {
 pub(crate) fn run_captured_pass(
     stderr: &mut (dyn std::io::Write + Send),
     transform: TransformArgs,
+    elimination: Elimination,
 ) -> Result<CapturedPass> {
     let keep_going = !transform.fail_fast;
     let cli = transform.context.resolve()?;
@@ -173,6 +182,7 @@ pub(crate) fn run_captured_pass(
                 keep_going,
                 report_dir_override: Some(capture.path().to_path_buf()),
                 list_template_identifiers: true,
+                elimination,
                 ..TransformRunOptions::dry_run()
             },
             diagnostics,
@@ -217,7 +227,8 @@ fn run_spec_validate(
     args: ValidateArgs,
 ) -> Result<ValidateReport> {
     let keep_going = !args.transform.fail_fast;
-    let pass = run_captured_pass(stderr, args.transform)?;
+    let elimination = args.elimination();
+    let pass = run_captured_pass(stderr, args.transform, elimination)?;
     let expected_chunks = &pass.expected_chunks;
     let chunks: Vec<(String, SelectorOutcomeReport<InvalidSelectorReport>)> =
         pass.chunk_reports(SELECTOR_DIAGNOSTICS_REPORT)?;
@@ -304,6 +315,14 @@ fn expected_validation_chunks(source: &TransformSpecSource) -> Result<BTreeSet<S
 }
 
 impl ValidateArgs {
+    fn elimination(&self) -> Elimination {
+        if self.no_elimination {
+            Elimination::Forbidden
+        } else {
+            Elimination::Allowed
+        }
+    }
+
     fn source_only_requested(&self) -> bool {
         self.modules_root.is_some()
             || self.source_file.is_some()
@@ -337,7 +356,7 @@ fn run_source_only_validate(args: &ValidateArgs) -> Result<SelectorOutcomeReport
         .unwrap_or(&source_file)
         .to_string_lossy()
         .replace('\\', "/");
-    validate_modules_against_source(modules_root, &source_file, &chunk)
+    validate_modules_against_source(modules_root, &source_file, &chunk, args.elimination())
 }
 
 /// One `Invalid` record for a spec entry that could not become an entity.
@@ -368,6 +387,7 @@ fn validate_modules_against_source(
     modules_root: &Path,
     source_file: &Path,
     chunk: &str,
+    elimination: Elimination,
 ) -> Result<SelectorOutcomeReport> {
     let parsed = js_ast::parse_js_module_file(source_file)?;
 
@@ -477,8 +497,8 @@ fn validate_modules_against_source(
         }
         modules.push(spec_module(module_path, members, anonymous_statements));
     }
-    let source_chunk = selector_resolve::Chunk::analyze(chunk, &parsed.module);
-    let resolution = resolve_chunk(&source_chunk, &modules)?;
+    let source_chunk = selector_resolve::Chunk::new(chunk, &parsed.module);
+    let resolution = resolve_chunk(&source_chunk, &modules, elimination)?;
     for resolved in resolution.outcomes {
         validation.record(matches!(
             &resolved.outcome.outcome,

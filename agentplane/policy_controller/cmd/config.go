@@ -18,8 +18,6 @@ const (
 	// databaseURLEnv is the runtime Secret input holding the Policy Controller database's URL.
 	databaseURLEnv = "AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL"
 
-	identityStoreDatabase = "database"
-
 	maxDatabaseConnections = 100
 
 	minBindingSweepIntervalSeconds = 1
@@ -29,22 +27,21 @@ const (
 // config is the Policy Controller's complete non-secret deployment contract. The required YAML
 // file is authored through settings.py; service settings have no environment overrides.
 type config struct {
-	KubernetesEnabled      bool                                `yaml:"kubernetes_enabled"`
-	PolicyNamespace        string                              `yaml:"policy_namespace"`
-	SubjectNamespaces      []string                            `yaml:"subject_namespaces"`
-	AccountsNamespace      string                              `yaml:"accounts_namespace"`
-	MetricsBindAddress     string                              `yaml:"metrics_bind_address"`
-	HealthProbeBindAddress string                              `yaml:"health_probe_bind_address"`
-	GRPCTLS                *peertls.ServerTLSListener          `yaml:"grpc_tls"`
-	ReaderServices         []string                            `yaml:"reader_services"`
-	WriterServices         []string                            `yaml:"writer_services"`
-	PolicyManagerServices  []string                            `yaml:"policy_manager_services"`
-	ClaimOwners            map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
-	WorkloadReaderServices []string                            `yaml:"workload_reader_services"`
-	WorkloadIssuer         string                              `yaml:"workload_issuer"`
-	WorkloadNamespaces     []string                            `yaml:"workload_namespaces"`
-	// IdentityStore accepts the old setting during its staged retirement; nil means omitted.
-	IdentityStore *string `yaml:"identity_store"`
+	KubernetesEnabled        bool                                `yaml:"kubernetes_enabled"`
+	PolicyNamespace          string                              `yaml:"policy_namespace"`
+	SubjectNamespaces        []string                            `yaml:"subject_namespaces"`
+	AccountsNamespace        string                              `yaml:"accounts_namespace"`
+	MetricsBindAddress       string                              `yaml:"metrics_bind_address"`
+	HealthProbeBindAddress   string                              `yaml:"health_probe_bind_address"`
+	GRPCTLS                  *peertls.ServerTLSListener          `yaml:"grpc_tls"`
+	ReaderServices           []string                            `yaml:"reader_services"`
+	WriterServices           []string                            `yaml:"writer_services"`
+	PolicyManagerServices    []string                            `yaml:"policy_manager_services"`
+	ClaimOwners              map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
+	WorkloadReaderNamespaces map[string][]string                 `yaml:"workload_reader_namespaces"`
+	WorkloadWriterNamespaces policyrpc.WorkloadWriterNamespaces  `yaml:"workload_writer_namespaces"`
+	WorkloadIssuer           string                              `yaml:"workload_issuer"`
+	WorkloadNamespaces       []string                            `yaml:"workload_namespaces"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
 	DatabaseMaxConnections int `yaml:"database_max_connections"`
 	// BindingSweepIntervalSeconds bounds the retry interval for expiry and (in Kubernetes mode) owner checks. Required.
@@ -79,9 +76,6 @@ func loadConfig() (config, error) {
 }
 
 func (c config) validate() error {
-	if c.IdentityStore != nil && *c.IdentityStore != identityStoreDatabase {
-		return errors.New("identity_store must be database when set")
-	}
 	if c.DatabaseURL == "" {
 		return fmt.Errorf("%s is required", databaseURLEnv)
 	}
@@ -132,7 +126,7 @@ func (c config) validate() error {
 			return errors.New("workload_namespaces holds an invalid namespace name")
 		}
 	}
-	for _, callers := range [][]string{c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.WorkloadReaderServices} {
+	for _, callers := range [][]string{c.ReaderServices, c.WriterServices, c.PolicyManagerServices} {
 		if err := auth.ValidateServiceCallers(callers); err != nil {
 			return fmt.Errorf("invalid PolicyService service allowlist")
 		}
@@ -140,7 +134,10 @@ func (c config) validate() error {
 	if err := policyrpc.ValidateClaimOwners(c.ClaimOwners); err != nil {
 		return err
 	}
-	if (len(c.ReaderServices) > 0 || len(c.WriterServices) > 0 || len(c.PolicyManagerServices) > 0 || len(c.ClaimOwners) > 0 || len(c.WorkloadReaderServices) > 0) && c.GRPCTLS.ClientCAFile == "" {
+	if err := policyrpc.ValidateWorkloadReaders(c.WorkloadReaderNamespaces, c.WorkloadNamespaces); err != nil {
+		return err
+	}
+	if (len(c.ReaderServices) > 0 || len(c.WriterServices) > 0 || len(c.PolicyManagerServices) > 0 || len(c.ClaimOwners) > 0 || len(c.WorkloadReaderNamespaces) > 0) && c.GRPCTLS.ClientCAFile == "" {
 		return errors.New("PolicyService service allowlists require grpc_tls.client_ca_file")
 	}
 	return nil
