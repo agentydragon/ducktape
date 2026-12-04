@@ -1332,7 +1332,12 @@ async def test_relinked_account_uses_one_transaction_source_and_the_current_bala
     await connection.executemany(
         """INSERT INTO public.balance_snapshots (account_id, item_id, captured_at, current, iso_currency_code)
            VALUES ($1, $2, $3, $4, 'USD')""",
-        [("plaid-before", "original-link", now, Decimal(900)), ("plaid-after", "replacement-link", now, Decimal(120))],
+        [
+            # The old ID supplied live balances beyond its transaction backfill cutoff.
+            ("plaid-before", "original-link", now - timedelta(days=1), Decimal(100)),
+            ("plaid-after", "replacement-link", now, Decimal(120)),
+            ("plaid-before", "original-link", now, Decimal(900)),
+        ],
     )
     old = partial(add_transaction, connection, "plaid-before", "original-link")
     new = partial(add_transaction, connection, "plaid-after", "replacement-link")
@@ -1377,8 +1382,13 @@ async def test_relinked_account_uses_one_transaction_source_and_the_current_bala
     assert portfolio.status == "ready"
     expected_net = 12_000 if account_type == "depository" else -12_000
     assert portfolio.net_minor_units == expected_net
-    assert net_worth.days[-1].totals is not None
-    assert net_worth.days[-1].totals.net_minor_units == expected_net
+    assert len(net_worth.account_labels) == 1
+    assert [day.date for day in net_worth.days] == [today - timedelta(days=1), today]
+    before, after = (day.totals for day in net_worth.days)
+    assert before is not None
+    assert before.net_minor_units == (10_000 if account_type == "depository" else -10_000)
+    assert after is not None
+    assert after.net_minor_units == expected_net
 
 
 @pytest.mark.parametrize("activation_lookback", [2, 6])

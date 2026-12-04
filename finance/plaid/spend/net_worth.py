@@ -8,7 +8,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finance.plaid.db.models import AccountRow, BalanceSnapshotRow, LinkRow
@@ -127,51 +127,71 @@ async def read_net_worth(
 ) -> NetWorthHistory:
     """Value currently attached USD accounts from aligned balances and dated opening evidence."""
     current_ids = {mapping.current_plaid_account_id: account_id for account_id, mapping in account_mappings.items()}
-    prior_ids = [
-        source.plaid_account_id for mapping in account_mappings.values() for source in mapping.prior_transaction_sources
-    ]
-    rows = await session.execute(
-        select(
-            AccountRow.account_id,
-            AccountRow.type,
-            AccountRow.name,
-            LinkRow.institution_name,
-            BalanceSnapshotRow.captured_at,
-            BalanceSnapshotRow.current,
+    prior_ids = {
+        source.plaid_account_id: account_id
+        for account_id, mapping in account_mappings.items()
+        for source in mapping.prior_transaction_sources
+    }
+    rows = (
+        await session.execute(
+            select(
+                AccountRow.account_id,
+                AccountRow.type,
+                AccountRow.name,
+                LinkRow.institution_name,
+                BalanceSnapshotRow.captured_at,
+                BalanceSnapshotRow.current,
+            )
+            .join(LinkRow, LinkRow.item_id == AccountRow.item_id)
+            .outerjoin(
+                BalanceSnapshotRow,
+                and_(
+                    BalanceSnapshotRow.account_id == AccountRow.account_id,
+                    BalanceSnapshotRow.item_id == AccountRow.item_id,
+                    BalanceSnapshotRow.iso_currency_code == "USD",
+                    BalanceSnapshotRow.current.is_not(None),
+                    BalanceSnapshotRow.captured_at <= now,
+                ),
+            )
+            .where(
+                LinkRow.status != "revoked",
+                or_(AccountRow.detached_at.is_(None), AccountRow.account_id.in_(prior_ids)),
+                AccountRow.iso_currency_code == "USD",
+                AccountRow.type.in_(_ACCOUNT_TYPES),
+            )
+            .order_by(BalanceSnapshotRow.captured_at, BalanceSnapshotRow.id)
         )
-        .join(LinkRow, LinkRow.item_id == AccountRow.item_id)
-        .outerjoin(
-            BalanceSnapshotRow,
-            and_(
-                BalanceSnapshotRow.account_id == AccountRow.account_id,
-                BalanceSnapshotRow.item_id == AccountRow.item_id,
-                BalanceSnapshotRow.iso_currency_code == "USD",
-                BalanceSnapshotRow.current.is_not(None),
-                BalanceSnapshotRow.captured_at <= now,
-            ),
-        )
-        .where(
-            LinkRow.status != "revoked",
-            AccountRow.detached_at.is_(None),
-            AccountRow.account_id.not_in(prior_ids),
-            AccountRow.iso_currency_code == "USD",
-            AccountRow.type.in_(_ACCOUNT_TYPES),
-        )
-        .order_by(BalanceSnapshotRow.captured_at, BalanceSnapshotRow.id)
-    )
+    ).all()
+
     account_types: dict[str, str] = {}
     account_names: dict[str, str] = {}
-    first_activity: dict[str, date] = {}
-    by_day: dict[date, list[_Balance]] = defaultdict(list)
-    for plaid_account_id, account_type, name, institution, captured_at, amount in rows:
+    first_current_capture: dict[str, datetime] = {}
+    for plaid_account_id, account_type, name, institution, captured_at, _ in rows:
+        if plaid_account_id in prior_ids:
+            continue
         account_id = current_ids.get(plaid_account_id, plaid_account_id)
         account_types[account_id] = account_type
         account_names[account_id] = f"{institution} · {name}" if institution and institution != name else name
-        if captured_at is not None and amount is not None:
-            day = captured_at.astimezone(time_zone).date()
-            by_day[day].append(_Balance(account_id, account_type in _DEBT_TYPES, captured_at, amount))
-            if account_id in account_history and amount:
-                first_activity.setdefault(account_id, day)
+        if captured_at is not None:
+            first_current_capture.setdefault(account_id, captured_at)
+
+    first_activity: dict[str, date] = {}
+    by_day: dict[date, list[_Balance]] = defaultdict(list)
+    for plaid_account_id, account_type, _, _, captured_at, amount in rows:
+        if captured_at is None or amount is None:
+            continue
+        account_id = prior_ids.get(plaid_account_id) or current_ids.get(plaid_account_id, plaid_account_id)
+        if account_types.get(account_id) != account_type:
+            continue
+        # A replacement can backfill transactions long before its first observed balance.
+        # The balance history switches at the replacement's first usable capture.
+        replacement_capture = first_current_capture.get(account_id)
+        if plaid_account_id in prior_ids and replacement_capture is not None and captured_at >= replacement_capture:
+            continue
+        day = captured_at.astimezone(time_zone).date()
+        by_day[day].append(_Balance(account_id, account_type in _DEBT_TYPES, captured_at, amount))
+        if account_id in account_history and amount:
+            first_activity.setdefault(account_id, day)
 
     dated_accounts = sorted(
         account

@@ -104,6 +104,8 @@ corrections, using [`finance.yaml_decimal`](../../yaml_decimal.py).
 - `GET /api/v1/net-worth` returns daily assets, debt and net worth using the mirror's existing balance snapshots
   for currently linked USD depository, investment, credit and loan accounts. Dated account history covers days
   before opening and supports zero before the first credit activity when history is complete from opening.
+  A mapped account retains prior-source balance snapshots before its current Plaid ID's first usable
+  balance capture. The transaction history cutoff still governs which source supplies postings.
   The series begins at the first complete day. Later days with missing observations or capture times more than
   one hour apart have null totals. Capture timestamps record when the mirror observed provider balances.
 - `GET /api/v1/configuration` returns the loaded policy for the read-only Configuration tab without Plaid account IDs.
