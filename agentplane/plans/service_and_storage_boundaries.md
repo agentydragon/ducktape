@@ -820,12 +820,16 @@ Both staging PolicyService replicas use scoped grants for egress, standalone inf
 History presents `spiffe://agentplane/history-ingress` and can resolve registrations only in
 `agentplane-staging`. [History reader grant](https://github.com/agentydragon/ducktape/pull/21858)
 
-The standalone inference Role now grants only Sandbox and ServiceAccount reads. To roll inference
-back to direct registration lookup, restore its Kubernetes `get` permission on
-`WorkloadCredential` and verify it before switching the reader. The isolated rollout test
-removed that permission and completed another turn in the same Session with its original credential.
+The staging Roles for standalone inference and History now grant only Sandbox and ServiceAccount
+reads. To roll either service back to direct registration lookup, first restore its Kubernetes
+`get` permission on `WorkloadCredential` and verify the grant. The isolated rollout test
+completed fresh turns under the same credential after removing each grant. It also restored
+History's grant, switched History back to direct reads and retrieved another completed turn.
+In staging, the same hosted Session completed a fresh turn after Flux removed History's grant.
+History returned the reply and completion without a pod restart.
 [Staging reader grants](https://github.com/agentydragon/ducktape/pull/21849) ·
 [Inference Role and rollout test](https://github.com/agentydragon/ducktape/pull/21851) ·
+[History Role and rollback test](https://github.com/agentydragon/ducktape/pull/21864) ·
 [Flat reader grant retirement](https://github.com/agentydragon/ducktape/pull/21854)
 
 Here, namespace means the location of a Kubernetes `WorkloadCredential`. It is part of the
