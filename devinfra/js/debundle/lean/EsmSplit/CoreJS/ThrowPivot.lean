@@ -445,36 +445,22 @@ theorem RunsAgree.of_runs {intrinsics : List StableIntrinsic} {ready : State Wor
   ⟨fun w hw n final => by rw [runs w hw n], 0, fun w hw n _ v out world view => by
     simp only [ThrowsAt, runs w hw n]⟩
 
-/-- A run of units that never throw ends without an exception. -/
-theorem runUnits_noThrow {n : Nat} :
-    ∀ (us : List LinkedUnit), (∀ u ∈ us, ∀ s : State W, (unitStep n u s).NoThrow) →
-      ∀ s : State W, (runUnits n us s).NoThrow
-  | [], _, _ => trivial
-  | u :: us, quiet, s => by
-    rw [runUnits_cons_apply]
-    have hu := quiet u List.mem_cons_self s
-    cases h : unitStep n u s with
-    | ok f t => exact runUnits_noThrow us (fun v hv => quiet v (List.mem_cons_of_mem _ hv)) t
-    | throw => rw [h] at hu; exact hu.elim
-    | unknown | fuel => trivial
-
-/-- Exchanging two blocks of units that never throw, and that end normally in
-the same states, keeps the uncaught exceptions of any surrounding run. -/
-theorem throwsAt_quiet_segment {n : Nat} {pre a b suffix : List LinkedUnit}
-    (quiet : ∀ u ∈ a ++ b, ∀ s : State W, (unitStep n u s).NoThrow)
-    (ok : ∀ (s t : State W), runUnits n a s = .ok () t ↔ runUnits n b s = .ok () t)
-    (s : State W) (v : Val) (out : Array String) (world : Host W)
+/-- Two segments with the same normal completions, neither of which throws
+after `pre`, end the same runs with the same uncaught exceptions. -/
+theorem throwsAt_quiet_segment {n : Nat} {pre a b suffix : List LinkedUnit} (s : State W)
+    (quietA : ∀ t, runUnits n pre s = .ok () t → (runUnits n a t).NoThrow)
+    (quietB : ∀ t, runUnits n pre s = .ok () t → (runUnits n b t).NoThrow)
+    (ok : ∀ (t u : State W), runUnits n a t = .ok () u ↔ runUnits n b t = .ok () u)
+    (v : Val) (out : Array String) (world : Host W)
     (view : HeapNode → Option (Obj ⊕ Binding)) :
     ThrowsAt n (pre ++ a ++ suffix) s v out world view ↔
       ThrowsAt n (pre ++ b ++ suffix) s v out world view := by
-  have quietA := runUnits_noThrow a (fun u hu => quiet u (List.mem_append_left _ hu))
-  have quietB := runUnits_noThrow b (fun u hu => quiet u (List.mem_append_right _ hu))
-  have dropA : ∀ t, ¬ ThrowsAt n a t v out world view := fun t ⟨u, run, _⟩ => by
-    have := quietA t; rw [run] at this; exact this
-  have dropB : ∀ t, ¬ ThrowsAt n b t v out world view := fun t ⟨u, run, _⟩ => by
-    have := quietB t; rw [run] at this; exact this
   rw [List.append_assoc, List.append_assoc, throwsAt_append, throwsAt_append]
-  refine or_congr Iff.rfl (exists_congr fun t => and_congr_right fun _ => ?_)
+  refine or_congr Iff.rfl (exists_congr fun t => and_congr_right fun ht => ?_)
+  have dropA : ¬ ThrowsAt n a t v out world view := fun ⟨u, run, _⟩ => by
+    have := quietA t ht; rw [run] at this; exact this
+  have dropB : ¬ ThrowsAt n b t v out world view := fun ⟨u, run, _⟩ => by
+    have := quietB t ht; rw [run] at this; exact this
   rw [throwsAt_append, throwsAt_append]
   simp only [dropA, dropB, false_or]
   exact exists_congr fun u => and_congr_left fun _ => ok t u

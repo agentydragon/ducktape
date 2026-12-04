@@ -257,33 +257,146 @@ private theorem rotateLocal (n : Nat) (s final : State w) (pre group suffix : Li
     ⟨fun t _ => local_units_commute diff hb localA nofun nofun t, fun t _ =>
       local_units_commute diff.symm localA hb nofun nofun t⟩
 
-/-- Local units that cannot throw from any state rotate on every outcome. -/
+/-- The binding rows of `u`'s own region are as in `ready`. -/
+private abbrev OwnCells {w : World} (ready : State World.probe) (u : LinkedUnit) (s : State w) :
+    Prop :=
+  ∀ c, c.region = u.id + 1 → s.cellAt c = (linkState w ready).cellAt c
+
+/-- A unit that cannot throw from a state keeping its own binding rows: a quiet
+statement, or a checked `var` declaration, whose binding is writable as linked. -/
+private def rowQuiet (ready : State World.probe) (u : LinkedUnit) : Bool :=
+  u.stmt.quietAhead || varPivot ready u
+
+private theorem rowQuiet_noThrow {ready : State World.probe} {u : LinkedUnit}
+    (h : rowQuiet ready u = true) {w : World} (n : Nat) {s : State w}
+    (own : u.stmt.quietAhead = false → OwnCells ready u s) : (unitStep n u s).NoThrow := by
+  cases hq : u.stmt.quietAhead
+  · simp only [rowQuiet, hq, Bool.false_or] at h
+    exact varPivot_noThrow (ready := linkState w ready) h n (own hq)
+  · exact runUnit_noThrow (quietAhead_noThrow hq n u.env _)
+
+/-- Local units in distinct regions keep each other's binding rows, so a run of
+row-quiet units that starts with those rows as linked does not throw. -/
+private theorem runUnits_noThrow_own {ready : State World.probe} {w : World} {n : Nat} :
+    ∀ (us : List LinkedUnit), (us.map (·.id)).Nodup → (∀ u ∈ us, PivotLocal w n u) →
+      (∀ u ∈ us, rowQuiet ready u = true) → ∀ s : State w,
+      (∀ u ∈ us, u.stmt.quietAhead = false → OwnCells ready u s) → (runUnits n us s).NoThrow
+  | [], _, _, _, _, _ => trivial
+  | u :: us, nodup, locals, quiet, s, own => by
+    rw [runUnits_cons_apply]
+    have hu := rowQuiet_noThrow (quiet u List.mem_cons_self) n (own u List.mem_cons_self)
+    cases h : unitStep n u s with
+    | ok f t =>
+      simp only [List.map_cons, List.nodup_cons] at nodup
+      refine runUnits_noThrow_own us nodup.2 (fun v hv => locals v (List.mem_cons_of_mem _ hv))
+        (fun v hv => quiet v (List.mem_cons_of_mem _ hv)) t (fun v hv nq c hc => ?_)
+      have diff : v.id ≠ u.id := fun eq => nodup.1 (eq ▸ List.mem_map_of_mem hv)
+      obtain ⟨x, hx, rfl⟩ := runUnit_ok h
+      obtain ⟨H, C, rfl, _⟩ := locals u List.mem_cons_self _ _ f x (Sees.refl rfl) hx
+      have other : c.region ≠ u.id + 1 := by omega
+      rw [← own v (List.mem_cons_of_mem _ hv) nq c hc]
+      change ({ s with region := u.id + 1 }.put (u.id + 1) H C).cellAt c = s.cellAt c
+      rw [State.cellAt_put, if_neg other]
+      rfl
+    | throw => rw [h] at hu; exact hu.elim
+    | unknown | fuel => trivial
+
+/-- Local units rotate on every outcome when each is row-quiet and the run
+before them keeps the binding rows of the `var` declarations among them. -/
 private theorem rotateAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
     (pre group suffix : List LinkedUnit) (b : LinkedUnit) (hb : PivotLocalFor intrinsics b)
     (locals : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n,
       ∀ a ∈ group, b.id ≠ a.id ∧ PivotLocal w n a)
-    (quiet : ∀ u ∈ [b] ++ group, u.stmt.quietAhead = true) :
+    (nodup : ((b :: group).map (·.id)).Nodup) (quiet : ∀ u ∈ b :: group, rowQuiet ready u = true)
+    (rows : ∀ u ∈ b :: group, u.stmt.quietAhead = false → ∀ w n t,
+      runUnits n pre (linkState w ready) = .ok () t → OwnCells ready u t) :
     RunsAgree intrinsics ready (pre ++ [b] ++ group ++ suffix) (pre ++ group ++ [b] ++ suffix) := by
   refine ⟨fun w hw n final => rotateLocal n _ final pre group suffix b (hb w hw n)
     (locals w hw n), 0, fun w hw n _ v out world view => ?_⟩
-  have noThrow : ∀ u ∈ ([b] ++ group) ++ (group ++ [b]), ∀ s : State w, (unitStep n u s).NoThrow := by
-    intro u hu s
-    have hq : u.stmt.quietAhead = true := by
-      apply quiet
-      simp only [List.mem_append, List.mem_singleton] at hu ⊢
-      rcases hu with (h | h) | (h | h)
-      · exact Or.inl h
-      · exact Or.inr h
-      · exact Or.inr h
-      · exact Or.inl h
-    exact runUnit_noThrow (quietAhead_noThrow hq n u.env _)
+  have perm : ∀ u, u ∈ group ++ [b] ↔ u ∈ b :: group := fun u => by simp [or_comm]
+  have allLocal : ∀ u ∈ b :: group, PivotLocal w n u := by
+    intro u hu
+    rcases List.mem_cons.mp hu with rfl | hu
+    · exact hb w hw n
+    · exact (locals w hw n u hu).2
+  have nodup' : ((group ++ [b]).map (·.id)).Nodup :=
+    ((List.perm_append_singleton b group).map (·.id)).nodup_iff.mpr nodup
   have ok : ∀ (s t : State w), runUnits n ([b] ++ group) s = .ok () t ↔
       runUnits n (group ++ [b]) s = .ok () t := by
     intro s t
     simpa using rotateLocal n s t [] group [] b (hb w hw n) (locals w hw n)
   simpa only [List.append_assoc] using
-    throwsAt_quiet_segment (pre := pre) (suffix := suffix) noThrow ok (linkState w ready) v out world
-      view
+    throwsAt_quiet_segment (pre := pre) (a := [b] ++ group) (suffix := suffix) (linkState w ready)
+      (fun t ht => runUnits_noThrow_own (b :: group) nodup allLocal quiet t
+        fun u hu nq => rows u hu nq w n t ht)
+      (fun t ht => runUnits_noThrow_own _ nodup' (fun u hu => allLocal u ((perm u).1 hu))
+        (fun u hu => quiet u ((perm u).1 hu)) t
+        fun u hu nq => rows u ((perm u).1 hu) nq w n t ht)
+      ok v out world view
+
+/-- Every prefix of `before` keeps the binding rows of `u`'s region, once the
+observer rows `qs` are masked in order. Each masked row is restored after the
+prefix; the prefix is isolated from it, so it reads nothing there. -/
+private def checkOwnRows? (u : LinkedUnit) (before : List PreparedUnit) :
+    (s : State World.probe) → List Nat →
+      Option (PLift (∀ pre, pre <+: original before → ∀ w n t,
+        runUnits n pre (linkState w s) = .ok () t → OwnCells s u t))
+  | s, [] => do
+    let ⟨hz, access, scope⟩ ← checkIsolated? s (u.id + 1) before
+    return ⟨fun pre hpre w n t run c hc =>
+      prefix_cells hz pre (fun x hx => scope x (hpre.subset hx)) _ t (Access.linkState access) run
+        c hc⟩
+  | s, o :: rest => do
+    let masked := s.put o #[] #[]
+    let ⟨other⟩ ← if h : o ≠ u.id + 1 then some (PLift.up h) else none
+    let ⟨ho, access, scope⟩ ← checkIsolated? masked o before
+    let ⟨inner⟩ ← checkOwnRows? u before masked rest
+    return ⟨by
+      intro pre hpre w n t run c hc
+      let H := s.heap[o]?.getD #[]
+      let C := s.cells[o]?.getD #[]
+      have restore : (linkState w masked).put o H C = linkState w s := by
+        change linkState w ((s.put o #[] #[]).put o H C) = _
+        rw [State.put_put]
+        simp only [State.put, H, C, set!_same rfl]
+      have away : c.region ≠ o := fun eq => other (eq ▸ hc)
+      rw [← restore] at run
+      have split := (runUnits_restore ho n pre [] (fun x hx => scope x (hpre.subset hx))
+        (linkState w masked) t (Access.linkState access) H C).mp (by simpa using run)
+      obtain ⟨t', run', last⟩ := split
+      cases last
+      rw [State.cellAt_put, if_neg away, inner pre hpre w n t' run' c hc]
+      change (s.put o #[] #[]).cellAt c = s.cellAt c
+      rw [State.cellAt_put, if_neg away]⟩
+
+/-- The units before a rotation, and every prefix of them, keep the binding
+rows of each rotated `var` declaration. Observer rows into such a region are
+masked as for a move. -/
+private def checkRows? (ready : State World.probe) (before : List PreparedUnit) :
+    (us : List PreparedUnit) →
+      Option (PLift (∀ u ∈ us.map (·.unit), u.stmt.quietAhead = false →
+        ∀ pre, pre <+: original before → ∀ w n t,
+          runUnits n pre (linkState w ready) = .ok () t → OwnCells ready u t))
+  | [] => some ⟨by simp⟩
+  | u :: us => do
+    let ⟨tail⟩ ← checkRows? ready before us
+    if hq : u.unit.stmt.quietAhead = true then
+      return ⟨by
+        intro v hv nq
+        rcases List.mem_cons.mp hv with rfl | hv
+        · rw [hq] at nq; contradiction
+        · exact tail v hv nq⟩
+    else
+      let q := u.unit.id + 1
+      let ⟨own⟩ ←
+        checkOwnRows? u.unit before ready [] <|>
+          checkOwnRows? u.unit before ready (observerRegions ready q) <|>
+          (do checkOwnRows? u.unit before ready (← observerClosure? ready q))
+      return ⟨by
+        intro v hv nq
+        rcases List.mem_cons.mp hv with rfl | hv
+        · exact own
+        · exact tail v hv nq⟩
 
 /-- For crossed code X, a local group G and its later initializer b, prove
 X G b ≃ X b G ≃ b X G ≃ b G X ≃ G b X. Only the two rotations use
@@ -295,36 +408,48 @@ private def checkGroup? (intrinsics : List StableIntrinsic) (ready : State World
         (RunsAgree intrinsics ready (original (pre ++ crossed ++ group ++ [b] ++ suffix))
           (original (pre ++ group ++ [b] ++ crossed ++ suffix)))) :=
   do
-  let ⟨hb⟩ ← checkedLocal? intrinsics b.unit
-  -- Each rotation exchanges units that cannot throw from any state.
-  if quiet : b.unit.stmt.quietAhead && group.all (·.unit.stmt.quietAhead) then
-    if checked :
-        group.all (fun a => b.unit.id != a.unit.id && (checkedLocal? intrinsics a.unit).isSome) then
-      let ⟨moveB⟩ ← (checkMove intrinsics ready pre crossed (group ++ suffix) b).toOption
-      let ⟨moveGroup⟩ ← checkRun? intrinsics ready (pre ++ [b]) crossed suffix group
-      have locals : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n,
-          ∀ a ∈ original group, b.unit.id ≠ a.id ∧ PivotLocal w n a := by
-        intro w hw n a ha
-        obtain ⟨u, hu, rfl⟩ := List.mem_map.mp ha
-        have ok := List.all_eq_true.mp checked u hu
-        simp only [Bool.and_eq_true] at ok
-        exact ⟨bne_iff_ne.mp ok.1, ((checkedLocal? intrinsics u.unit).get ok.2).down w hw n⟩
-      have quietUnits : ∀ u ∈ [b.unit] ++ original group, u.stmt.quietAhead = true := by
-        simp only [Bool.and_eq_true, List.all_eq_true] at quiet
-        intro u hu
-        simp only [List.mem_append, List.mem_singleton] at hu
-        rcases hu with rfl | hu
-        · exact quiet.1
-        · obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
-          exact quiet.2 v hv
-      return ⟨by
-          have before := rotateAgree (ready := ready) (original pre ++ original crossed)
-            (original group) (original suffix) b.unit hb locals quietUnits
-          have after := rotateAgree (ready := ready) (original pre) (original group)
-            (original crossed ++ original suffix) b.unit hb locals quietUnits
-          simp only [original, List.map_append, List.map_cons, List.map_nil, List.append_assoc,
-            List.cons_append, List.nil_append] at before moveB moveGroup after ⊢
-          exact before.symm.trans (moveB.trans (moveGroup.trans after))⟩
+  let ⟨hb⟩ ← dbgTrace s!"DBG group b={b.unit.id} g={group.map (·.unit.id)} local={(checkedLocal? intrinsics b.unit).isSome} quiet={(b :: group).map (rowQuiet ready ·.unit)} glocal={group.map (fun a => (checkedLocal? intrinsics a.unit).isSome)} rows={(checkRows? ready (pre ++ crossed) (b :: group)).isSome} moveB={match checkMove intrinsics ready pre crossed (group ++ suffix) b with | .ok _ => "ok" | .error e => toString (repr e)}" fun _ => checkedLocal? intrinsics b.unit
+  -- Each rotation exchanges units that cannot throw from the states between them.
+  if quiet : (b :: group).all (rowQuiet ready ·.unit) then
+    if nodup : ((b :: group).map (·.unit.id)).Nodup then
+      if checked : group.all (fun a => (checkedLocal? intrinsics a.unit).isSome) then
+        let ⟨rows⟩ ← checkRows? ready (pre ++ crossed) (b :: group)
+        let ⟨moveB⟩ ← (checkMove intrinsics ready pre crossed (group ++ suffix) b).toOption
+        let ⟨moveGroup⟩ ← checkRun? intrinsics ready (pre ++ [b]) crossed suffix group
+        have ids : ((b.unit :: original group).map (·.id)).Nodup := by
+          simpa only [original, List.map_cons, List.map_map, Function.comp_def] using nodup
+        have locals : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n,
+            ∀ a ∈ original group, b.unit.id ≠ a.id ∧ PivotLocal w n a := by
+          intro w hw n a ha
+          obtain ⟨u, hu, rfl⟩ := List.mem_map.mp ha
+          have ok := List.all_eq_true.mp checked u hu
+          refine ⟨fun eq => ?_, ((checkedLocal? intrinsics u.unit).get ok).down w hw n⟩
+          simp only [List.map_cons, List.nodup_cons] at ids
+          exact ids.1 (eq ▸ List.mem_map_of_mem ha)
+        have quietUnits : ∀ u ∈ b.unit :: original group, rowQuiet ready u = true := by
+          intro u hu
+          have all := List.all_eq_true.mp quiet
+          rcases List.mem_cons.mp hu with rfl | hu
+          · exact all b List.mem_cons_self
+          · obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+            exact all v (List.mem_cons_of_mem _ hv)
+        have rowsAt : ∀ pre', pre' <+: original (pre ++ crossed) →
+            ∀ u ∈ b.unit :: original group, u.stmt.quietAhead = false → ∀ w n t,
+              runUnits n pre' (linkState w ready) = .ok () t → OwnCells ready u t :=
+          fun pre' hpre u hu nq => rows u (by simpa only [original, List.map_cons] using hu) nq
+            pre' hpre
+        return ⟨by
+            have before := rotateAgree (ready := ready) (original pre ++ original crossed)
+              (original group) (original suffix) b.unit hb locals ids quietUnits
+              (rowsAt _ (by simp [original]))
+            have after := rotateAgree (ready := ready) (original pre) (original group)
+              (original crossed ++ original suffix) b.unit hb locals ids quietUnits
+              (rowsAt _ (by simp only [original, List.map_append]; exact List.prefix_append _ _))
+            simp only [original, List.map_append, List.map_cons, List.append_assoc,
+              List.cons_append, List.nil_append] at before moveB moveGroup after ⊢
+            exact before.symm.trans (moveB.trans (moveGroup.trans after))⟩
+      else
+        none
     else
       none
   else
@@ -374,7 +499,7 @@ private def checkSchedule (intrinsics : List StableIntrinsic) (ready : State Wor
         exact joined.symm
       let regions := (pivot.nodes.get.map (·.addr.region)).filter (· != pivot.unit.id + 1)
       if !regions.isEmpty then
-        if let some k := forwardGap? regions suffix rest then
+        if let some k := dbgTrace s!"DBG pivot={pivot.unit.id} regions={regions} gap={forwardGap? regions suffix rest} suffix={(suffix.take 6).map (·.unit.id)} rest={rest.take 6}" fun _ => forwardGap? regions suffix rest then
           let middle := suffix.take k
           let group := pivot :: middle
           match hs : suffix.drop k with
