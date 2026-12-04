@@ -16,3 +16,14 @@ Evaluate the active earmarks on each balance date. Show linked net worth, the am
 earmarked on that date, and the amount available for spending. Account for any corresponding
 recorded liability once when calculating available funds. Add tests for the start, release,
 and partial-release dates, including payment of a liability that has already been recorded.
+
+## Reconstruct missing Net Worth balances
+
+For a deposit or credit account with complete posted transaction coverage, replay the
+ledger from a compatible observed or statement balance. Use mapped account sources across
+a relink and reconcile the result against the next available balance. Check balance
+semantics and transaction timing, including pending authorizations, payments, and transfers.
+
+Label reconstructed points and their provenance in Net Worth. Preserve observed points
+and leave gaps where the ledger and anchors fail to reconcile. Historical investment
+values require dated prices or provider valuations in addition to transaction history.
