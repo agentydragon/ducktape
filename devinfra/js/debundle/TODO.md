@@ -678,6 +678,17 @@ reuse before removing raw YAML from graph export inputs.
 
 ## Deferred architecture decisions
 
+- **Strict selector resolution: only mode or revert.** `--no-elimination`
+  (<docs/selector_resolution.md> § Strict resolution) is opt-in. Decide whether
+  it becomes the resolver's only mode (dropping `resolved_by: elimination` and
+  `referenced_by`) or the flag is reverted. Decided by the count of
+  entities that fail under the flag in the Excalidraw and Tana web specs after
+  rewriting them with their own context or use-site anchors: zero, or a few with
+  a documented reason, makes strict the only mode. Baseline (2026-12-04, PR
+  adding the flag): Excalidraw 2 of 474 (`isBindingElementType` by
+  elimination, `vectorMagnitudeSq` by `referenced_by`); Tana web 78d928dca7
+  main chunk 1 of 9,701 (`isAudioCaptureErrorKind`, a `cross_ref` selector the
+  default mode reports as `own_selector`).
 - **Serialization for generated spec types.** Check whether protobuf-aware
   serialization can replace `spec_wire_serde_enums` in `BUILD.bazel` while keeping
   authored YAML and JSON field presence, unknown-field rejection and snake_case

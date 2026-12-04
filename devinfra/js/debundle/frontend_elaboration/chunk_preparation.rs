@@ -41,6 +41,7 @@ pub(super) fn solve_selectors<'a>(
     unassigned_mode: &BTreeMap<String, UnassignedMode>,
     placement_chunks: &BTreeSet<String>,
     fail_fast: bool,
+    elimination: selector_resolve::Elimination,
 ) -> Result<Vec<(PreparedChunk<'a>, ResolvedChunk<'a>)>> {
     let mut prepared = GLOBALS
         .with(|globals| {
@@ -70,7 +71,7 @@ pub(super) fn solve_selectors<'a>(
                 .expect("prepared projection is present")
         })
         .collect();
-    let resolutions = spec_resolution::solve_projected_chunks(projected)?;
+    let resolutions = spec_resolution::solve_projected_chunks(projected, elimination)?;
     Ok(prepared.into_iter().zip(resolutions).collect())
 }
 
