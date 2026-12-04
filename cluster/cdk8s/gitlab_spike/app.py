@@ -223,17 +223,19 @@ def _values() -> dict[str, object]:
                 },
             },
             "sidekiq": {
-                "maxReplicas": 2,
+                "minReplicas": 1,
+                "maxReplicas": 1,
                 "concurrency": 10,
                 # Cold Rails startup exceeded the five-minute liveness delay on HDD workers.
                 "livenessProbe": {"initialDelaySeconds": 900},
                 "deployment": {
+                    "strategy": {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}},
                     "annotations": _vpa_annotations(
                         ContainerPolicy.cpu_and_memory_requests_only(
                             "sidekiq", cpu_floor="25m", memory_floor="3Gi", memory_ceiling="4Gi"
                         ),
                         mode=Vpa.AUTO,
-                    )
+                    ),
                 },
             },
             "toolbox": {
