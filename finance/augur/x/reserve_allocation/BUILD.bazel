@@ -36,7 +36,6 @@ py_test(
         ":run",
         "//:conftest",
         "//finance/augur:conftest",
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
