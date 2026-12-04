@@ -51,8 +51,9 @@ test("one batched move per owner in import order, with derived dependency order"
       },
     ]
   );
-  // Rename data reaches the verdict for the future rename operation.
   assert.deepEqual(verdict.moves[2].members, { 4: { label: "areaLabel" }, 5: { describe: "describeArea" } });
+  // A strict run renames only with --renames=on.
+  assert.equal(verdict.renames, undefined);
 
   const original = path.join(tmp, "original");
   mkdirSync(original);
@@ -77,6 +78,79 @@ test("an excluded owner's units stay in the chunk and later moves import it", ()
   );
 });
 
+const renamed = (verdict) => verdict.renames.map(({ module, binding, to }) => [module, binding, to]);
+const refusedRenames = (verdict) =>
+  verdict.refused
+    .filter(({ request }) => request.op === "rename")
+    .map(({ operation, request, category }) => [operation, request.binding, request.to, category]);
+
+test("--keep-going renames moved members after the moves and refuses the rest per rename", async () => {
+  const { out, status, verdict } = split("renamed", undefined, [], ["--keep-going"]);
+  assert.equal(status, 2, JSON.stringify(verdict));
+  assert.equal(verdict.status, "partial");
+  assert.deepEqual(
+    verdict.moves.map(({ owner }) => owner),
+    ["geometry/size", "geometry/area", "text/describe"]
+  );
+  // Renames follow the three moves, in move order.
+  assert.deepEqual(verdict.accepted, [1, 2, 3, 4, 7]);
+  assert.deepEqual(renamed(verdict), [
+    ["main/geometry/size.mjs", "width", "boardWidth"],
+    ["main/text/describe.mjs", "label", "areaLabel"],
+  ]);
+  assert.deepEqual(refusedRenames(verdict), [
+    [5, "height", "label", "collision"],
+    [6, "area", "scaledArea", "function-or-class-name"],
+    [8, "describe", "describeArea", "function-or-class-name"],
+  ]);
+
+  const files = tree(out);
+  assert.match(files["main/geometry/size.mjs"], /\bboardWidth\b/);
+  assert.doesNotMatch(files["main/geometry/size.mjs"], /\bwidth = /);
+  assert.match(files["main/text/describe.mjs"], /\bareaLabel\b/);
+  assert.match(files["main/geometry/area.mjs"], /\barea = /);
+  // The original module's public names are unchanged.
+  assert.match(files["main.js"], /\bwidth\b/);
+
+  const original = path.join(tmp, "renamed-original");
+  mkdirSync(original);
+  copyFileSync(source, path.join(original, "main.js"));
+  const before = await load(original, "main.js");
+  const after = await load(out, "main.js");
+  assert.deepEqual(Object.keys(after).sort(), Object.keys(before).sort());
+  assert.equal(after.describe(), before.describe());
+  assert.equal(after.width, before.width);
+});
+
+test("two members claiming one readable name are both refused", () => {
+  const { status, verdict } = split(
+    "duplicate",
+    (p) => {
+      p.units[0].members = { width: "areaLabel" };
+      return p;
+    },
+    [],
+    ["--keep-going"]
+  );
+  assert.equal(status, 2, JSON.stringify(verdict));
+  assert.equal(verdict.renames, undefined);
+  assert.deepEqual(
+    refusedRenames(verdict).filter(([, , to]) => to === "areaLabel"),
+    [
+      [4, "width", "areaLabel", "duplicate-name"],
+      [7, "label", "areaLabel", "duplicate-name"],
+    ]
+  );
+});
+
+test("a strict run with --renames=on refuses on the first refused rename", () => {
+  const { out, status, verdict } = split("strict-renames", undefined, [], ["--renames=on"]);
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, /^operation 5: `label` already names/);
+  assert.equal(existsSync(out), false);
+});
+
 function tree(dir) {
   return Object.fromEntries(
     readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -90,7 +164,7 @@ function tree(dir) {
 test("--keep-going leaves a refused owner in its chunk, as --exclude does", () => {
   // With `area` excluded, `describe` needs a back edge into the chunk and is refused.
   const excluded = ["--exclude", "main::geometry/area"];
-  const kept = split("keep-going", undefined, excluded, ["--keep-going"]);
+  const kept = split("keep-going", undefined, excluded, ["--keep-going", "--renames=off"]);
   assert.equal(kept.status, 2, JSON.stringify(kept.verdict));
   assert.equal(kept.verdict.status, "partial");
   assert.deepEqual(kept.verdict.accepted, [1]);

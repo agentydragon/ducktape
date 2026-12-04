@@ -650,15 +650,48 @@ reads the graph as usual, then converts each chunk before any move runs:
 
 The verdict carries the converted `moves` (chunk, owner, target, units,
 `importOrder` and `members`), so a refusal's `operation N` names an owner.
-`members` is not applied yet: once the CLI has a `rename` operation, each
-entry becomes a rename after its move.
+
+### Renaming moved members
+
+With renames on, each accepted move's `members` entry becomes a
+[rename](#renaming-bindings) of the source binding in the move's target to its
+readable name. A member already spelled that way needs none. Renames are
+numbered after the last move, in move order. Renames commute with moves, so
+this equals renaming after each owner's move. A refused move's members are not
+renamed. Accepted renames appear in the verdict's `renames`.
+
+`--renames=on|off` defaults to `on` with `--keep-going` and `off` without.
+The rename check refuses function and class names, which resolver members
+routinely include. A strict run would then refuse the whole placement. With
+`--keep-going`, each refused rename is reported and the rest are published.
+`--renames=on` without `--keep-going` refuses the run on the first refused
+rename. `--renames` is accepted only with `--placements`.
+
+Each rename refusal in `refused` adds `category`, so reports can count them
+by kind:
+
+| `category`                            | The rename check refused because                                  |
+| ------------------------------------- | ----------------------------------------------------------------- |
+| `function-or-class-name`              | the binding names a function or class                             |
+| `collision`                           | the readable name already names a binding or global of the module |
+| `duplicate-name`                      | another member of the same chunk claims the readable name         |
+| `inline-export`                       | an inline export publishes the binding                            |
+| `shorthand-property`                  | the binding appears in a shorthand property or pattern            |
+| `unknown-syntax`                      | syntax the frontend does not model mentions either name           |
+| `invalid-name`                        | the readable name is not a valid binding name                     |
+| `not-declared`, `module`, `unchanged` | the request does not match the current state                      |
+
+A `duplicate-name` refuses every claim, never the second only, so the outcome
+does not depend on order. A chunk is one original module, with one display
+table. Move refusals and request-file refusals carry no `category`.
 
 The conversion is outside what the guarantee depends on. Every converted move is
 checked exactly like a hand-written one, so a wrong conversion can only yield a
 refused or unwanted move, never an unsound split; it therefore carries no proof.
 The [resolved placement test](resolved_placement_test.mjs) resolves a
 [fixture spec](fixtures/resolved/) with the real resolver and checks the moves,
-the split's behavior in Node, and the three refusals.
+the split's behavior in Node, the three refusals, and member renames: accepted,
+refused as a function name, as a collision and as a duplicate.
 
 ## Sequential placement
 

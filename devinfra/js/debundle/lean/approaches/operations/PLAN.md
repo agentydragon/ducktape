@@ -309,14 +309,14 @@ something of that kind, not necessarily that code or syntax.
       the Rust resolver as a separate front end; `operations --placements`
       converts its ownership export into one batched move per owner
       ([README](README.md#moves-from-resolved-selector-ownership)). It checks
-      the source digest and unit census, and keeps `members` for renames.
+      the source digest and unit census, and renames moved `members`
+      ([README](README.md#renaming-moved-members)).
       Remaining:
   - A strict mode that requires exactly one match per selector and reports
     which selectors stop matching on a new snapshot. The resolver solves all
     selectors jointly today.
   - Cut the resolver's dependency on `:analysis`, so resolution does not pay
     for the Rust dependency analysis.
-  - Emit renames from `members` once the `rename` operation lands.
   - Owner-level moves only: no finer intent (several moves per owner, moves
     between workers) reaches the log from a spec.
 - [ ] **Unit identity across parsers.** The resolver (SWC) and the CLI (Acorn)

@@ -71,7 +71,7 @@ private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : 
   | .rename op => do
     let some current := state.1.program.find op.module |
       throw s!"the rename module `{op.module}` does not name a current module"
-    let identity ← op.check facts state.2 fun unit => current.body.any (·.1 == unit)
+    let identity ← (op.check facts state.2 fun unit => current.body.any (·.1 == unit)).mapError (·.reason)
     return (state.1, state.2.set identity op.to)
 
 private def checked (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
@@ -218,6 +218,11 @@ private def runSource (path out work : System.FilePath) (requests : List Operati
 private def refusal (number : Nat) (request : Json) (reason : String) : Json :=
   Json.mkObj [("operation", Lean.toJson number), ("request", request), ("reason", .str reason)]
 
+/-- A refused rename from `--placements`, with its category (`RenameRefusal.Category`). -/
+private def renameRefusal (number : Nat) (rename : Resolved.Rename) (why : RenameRefusal) : Json :=
+  Json.mkObj [("operation", Lean.toJson number), ("request", rename.toJson), ("reason", .str why.reason),
+    ("category", .str why.category.toString)]
+
 /-- What a `--keep-going` run reports before it publishes. -/
 private structure KeepGoingReport where
   /-- Numbers (from 1) of the accepted operations. -/
@@ -226,13 +231,16 @@ private structure KeepGoingReport where
 
 /-- Moves from resolver exports (`Resolved.moves`); `chunks` pairs each export
 with its chunk's module path relative to the entry. Without `keepGoing`,
-`moves` receives the converted moves before they are checked. With it, each
-move is converted after the previous one is checked (`Resolved.convert`), so a
-refused owner's units stay in its chunk exactly as with `--exclude`; `moves`
-receives the accepted moves and `report` the operation numbers and refusals. -/
+`moves` receives the converted moves and `renamed` the renames before they are
+checked. With it, each move is converted after the previous one is checked
+(`Resolved.convert`), so a refused owner's units stay in its chunk exactly as
+with `--exclude`; `moves` and `renamed` receive the accepted operations and
+`report` the operation numbers and refusals. With `renameMembers`, the members of
+the accepted moves are renamed after the last move (`Resolved.renames`). -/
 private def runResolved (path out work : System.FilePath) (chunks : List (String × Json))
-    (excluded : List (String × String)) (standIns keepGoing : Bool) (moves : IO.Ref (List Resolved.Move))
-    (report : IO.Ref KeepGoingReport) : IO CoreJS.Program := do
+    (excluded : List (String × String)) (standIns keepGoing renameMembers : Bool)
+    (moves : IO.Ref (List Resolved.Move))
+    (renamed : IO.Ref (List Resolved.Rename)) (report : IO.Ref KeepGoingReport) : IO CoreJS.Program := do
   let chunks ← IO.ofExcept (chunks.mapM fun (file, placement) => do
     return (← placement.getObjValAs? String "chunk_id", file, placement))
   let digests ← IO.ofExcept (chunks.mapM fun (_, file, placement) => do
@@ -249,9 +257,27 @@ private def runResolved (path out work : System.FilePath) (chunks : List (String
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init name files)
+  -- Every rename names a chunk's binding, so scan each chunk once.
+  let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
+    fun (file, _, _) => if chunks.any (·.2.1 == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
+      else none
+  let facts (file : GraphModule) : RenameFacts :=
+    match chunkFacts[file.name]? with
+    | some facts => facts
+    | none => RenameFacts.ofNodes file.nodes
+  let renamesOf (accepted : List Resolved.Move) := if renameMembers then Resolved.renames accepted else []
+  let rename (renames : List Resolved.Rename) (state : GraphState) (rename : Resolved.Rename) :
+      Except RenameRefusal GraphState := do
+    Resolved.distinct renames rename
+    state.rename facts rename.operation
   unless keepGoing do
     moves.set resolved
+    let renames := renamesOf resolved
+    renamed.set renames
     let state ← IO.ofExcept (applyAll (·.apply · existing) init (resolved.map (.move ·.operation)))
+    let state ← IO.ofExcept (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
+      (rename renames state next).mapError fun (why : RenameRefusal) =>
+        s!"operation {resolved.length + i + 1}: {why.reason}")
     return ← publishGraph state.checked out work
   let step (move : Resolved.Move) :
       StateT (GraphState × Array Resolved.Move × KeepGoingReport) (Except String) Bool := do
@@ -266,10 +292,24 @@ private def runResolved (path out work : System.FilePath) (chunks : List (String
       return false
   let ((), (state, accepted, checked)) ←
     IO.ofExcept ((Resolved.convert files chunks excluded step).run (init, #[], {}))
-  moves.set accepted.toList
-  report.set checked
   if checked.accepted.isEmpty && !checked.refused.isEmpty then
+    report.set checked
     throw (IO.userError "every operation was refused")
+  let renames := renamesOf accepted.toList
+  let mut state := state
+  let mut checked := checked
+  let mut kept := #[]
+  for request in renames do
+    let number := checked.accepted.length + checked.refused.length + 1
+    match rename renames state request with
+    | .ok next =>
+      state := next
+      kept := kept.push request
+      checked := { checked with accepted := checked.accepted ++ [number] }
+    | .error why => checked := { checked with refused := checked.refused ++ [renameRefusal number request why] }
+  moves.set accepted.toList
+  renamed.set kept.toList
+  report.set checked
   publishGraph state.checked out work
 
 /-- Resolved-mode options: resolver outputs, `ID=MODULE` bindings of each chunk ID
@@ -291,27 +331,47 @@ private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except S
 
 private def usage : String :=
   "usage: operations [--lower-all] [--keep-going] SOURCE.js OPERATION.json OUT, " ++
-    "operations AST.json OPERATION.json, or operations [--lower-all] [--keep-going] " ++
+    "operations AST.json OPERATION.json, or operations [--lower-all] [--keep-going] [--renames=on|off] " ++
     "(--placements RESOLVED.json)+ (--chunk ID=MODULE)+ (--exclude ID::OWNER)* ENTRY.js OUT"
 
-/-- Leading `--lower-all` and `--keep-going`, in either order. -/
-private partial def flags (standIns keepGoing : Bool) : List String → Bool × Bool × List String
-  | "--lower-all" :: rest => flags false keepGoing rest
-  | "--keep-going" :: rest => flags standIns true rest
-  | rest => (standIns, keepGoing, rest)
+/-- Leading flags. -/
+private structure Flags where
+  standIns : Bool := true
+  keepGoing : Bool := false
+  /-- `--renames=on|off`, for `--placements` only. -/
+  renames : Option Bool := none
+
+/-- Leading `--lower-all`, `--keep-going` and `--renames=on|off`, in any order. -/
+private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
+  | "--lower-all" :: rest => flags { acc with standIns := false } rest
+  | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
+  | "--renames=on" :: rest => flags { acc with renames := some true } rest
+  | "--renames=off" :: rest => flags { acc with renames := some false } rest
+  | arg :: rest =>
+    if arg.startsWith "--renames" then throw s!"expected --renames=on or --renames=off, got {arg}"
+    else pure (acc, arg :: rest)
+  | [] => pure (acc, [])
 
 /-- Exit codes: 0 when every operation is accepted, 2 when `--keep-going`
 published the accepted operations and refused others, 1 when nothing was
 published (a refused input, operation log or output, or every operation refused). -/
 def main (args : List String) : IO UInt32 := do
   let moves ← IO.mkRef ([] : List Resolved.Move)
+  let renamed ← IO.mkRef ([] : List Resolved.Rename)
   let kept ← IO.mkRef ({} : KeepGoingReport)
   -- Graph dependencies that no operation names as a source are read as
   -- opaque stand-ins (`CoreJS.StandIn`); `--lower-all` lowers them instead.
-  let (standIns, keepGoing, args) := flags true false args
+  let (flagged, args) ← match flags {} args with
+    | .ok parsed => pure parsed
+    | .error why =>
+      IO.println (verdict "rejected" [("reason", .str why)]).compress
+      return 1
+  let { standIns, keepGoing, .. } := flagged
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let converted ← moves.get
     let fields := if converted.isEmpty then fields else fields ++ [("moves", .arr (converted.map (·.toJson)).toArray)]
+    let renames ← renamed.get
+    let fields := if renames.isEmpty then fields else fields ++ [("renames", .arr (renames.map (·.toJson)).toArray)]
     let checked ← kept.get
     return if keepGoing then
         fields ++ [("accepted", Lean.toJson checked.accepted), ("refused", .arr checked.refused.toArray)]
@@ -339,9 +399,14 @@ def main (args : List String) : IO UInt32 := do
       unless bound.size == chunks.size do
         throw (IO.userError "a --chunk binding names no resolved chunk")
       let outDir ← IO.ofExcept (outputDirectory out)
+      -- Strict runs rename only on request: `RenameOperation.check` refuses
+      -- function and class names, which resolver members routinely include.
+      let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work =>
-        runResolved entry outDir work chunks.toList options.excluded.toList standIns keepGoing moves kept
+        runResolved entry outDir work chunks.toList options.excluded.toList standIns keepGoing renameMembers
+          moves renamed kept
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
+    if flagged.renames.isSome then throw (IO.userError "--renames applies only to --placements")
     let (sourcePath, operationPath, output) ←
       match args with
       | [ast, op] => pure (ast, op, none)
