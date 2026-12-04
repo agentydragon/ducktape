@@ -2,8 +2,8 @@ package server
 
 import (
 	"context"
+	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -76,10 +76,16 @@ func TestEmbeddedInferenceUsesTheEgressReaderAndServedNamespaces(t *testing.T) {
 	}
 	t.Cleanup(closeIdle)
 	t.Cleanup(grpcServer.Stop)
-	testServer := httptest.NewUnstartedServer(server.Handler)
-	testServer.Config, testServer.TLS = server, server.TLSConfig
-	testServer.StartTLS()
-	t.Cleanup(testServer.Close)
+	address, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		if err := server.ServeTLS(address, "", ""); err != nil && err != http.ErrServerClosed {
+			t.Errorf("serve embedded inference: %v", err)
+		}
+	}()
+	t.Cleanup(func() { _ = server.Close() })
 
 	probe := func(uri string, want int) {
 		t.Helper()
@@ -89,7 +95,7 @@ func TestEmbeddedInferenceUsesTheEgressReaderAndServedNamespaces(t *testing.T) {
 		}
 		client := &http.Client{Transport: &http.Transport{TLSClientConfig: clientTLS}}
 		defer client.CloseIdleConnections()
-		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, testServer.URL+"/v1/responses", strings.NewReader(`{"model":"test"}`))
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://"+address.Addr().String()+"/v1/responses", strings.NewReader(`{"model":"test"}`))
 		if err != nil {
 			t.Fatal(err)
 		}
