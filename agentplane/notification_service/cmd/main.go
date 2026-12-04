@@ -86,6 +86,7 @@ func run(ctx context.Context, c config) error {
 	}
 	var deps kubeDeps
 	if !c.ResolveWorkloadsViaPolicyService {
+		var err error
 		deps, err = inClusterDeps()
 		if err != nil {
 			return err
