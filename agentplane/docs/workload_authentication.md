@@ -215,11 +215,10 @@ settings default to empty.
 Receivers that still support the migration selector choose their reader at startup. Without
 `resolve_workloads_via_policy_service`, those receivers use the direct Kubernetes reader. With the
 setting enabled, a failed lookup denies the request even when the receiver still has Kubernetes read
-permissions. Actions, Notifications, Session Dispatcher and EnvironmentService always resolve
-caller workload credentials through PolicyService. Staging still emits the old selector for
-EnvironmentService; its generated setting can be removed after the required-reader image has rolled,
-then decoder support can be removed after the settings rollout. Actions, Notifications and Session
-Dispatcher omit the selector from generated settings. Actions and Dispatcher reject the retired
+permissions. Actions, Notifications, Session Dispatcher, EnvironmentService and Egress always
+resolve caller workload credentials through PolicyService. Egress still renders the legacy selector.
+EnvironmentService no longer renders it, but the decoder accepts it until the selector-free settings
+have rolled. Actions, Notifications and Session Dispatcher omit the selector from generated settings. Actions and Dispatcher reject the retired
 selector; Notifications' selector and decoder, direct-reader Role, and Kubernetes API-server egress
 path have been removed. Actions no longer has a direct WorkloadCredential read grant. Its
 `ACTIONS_URI` entry in `workload_reader_namespaces` remains required for PolicyService lookup.
@@ -252,6 +251,10 @@ An Actions rollback to a pre-cutover image must use that image's matching legacy
 `resolve_workloads_via_policy_service: true` and keep the `ACTIONS_URI` PolicyService namespace grant.
 The current Actions image rejects the retired key, and the current Role has no direct
 WorkloadCredential read grant.
+
+Before rolling EnvironmentService back to an older image that selects its reader, restore
+`environment_service.resolve_workloads_via_policy_service: true` and keep its PolicyService
+namespace grant.
 
 ### Receiver proof and WorkloadCredential access
 
