@@ -937,7 +937,6 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 	settingsYAML := "allowed_service_account_namespaces: [" + testNamespace + "]\n" +
 		fmt.Sprintf("policy_service: {target: %q, tls: {ca_file: %q, server_uri: %s, cert_file: %q, key_file: %q, client_uri: %s}}\n",
 			policyAddress, ca.RootFile, peertls.PolicyControllerURI, serverFiles.CertFile, serverFiles.KeyFile, peertls.LLMIngressURI) +
-		"resolve_workloads_via_policy_service: false\n" +
 		"litellm_url: " + backendServer.URL + "\n" +
 		"models:\n  - model: configured/model\n    total_context_budget_tokens: 8192\n" +
 		"log_levels:\n  root: INFO\n"

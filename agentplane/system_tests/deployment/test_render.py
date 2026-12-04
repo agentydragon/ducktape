@@ -872,6 +872,8 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert AnyHttpUrl(llm_config["litellm_url"]) == AnyHttpUrl(_TEST_LOCAL_MODEL.url)
     assert llm_config["log_levels"] == {}
     assert "litellm_key" not in llm_config
+    assert "kubeconfig" not in llm_config
+    assert "resolve_workloads_via_policy_service" not in llm_config
     gateway_config = yaml.safe_load(_resource(docs, "ConfigMap", "sessions-settings")["data"]["settings.yaml"])
     sampler_target = gateway_config["central_sampler"]
     assert sampler_target["target"] == central_sampler.service(NAMESPACE).authority

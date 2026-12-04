@@ -214,10 +214,11 @@ settings default to empty.
 
 All seven staging receivers resolve caller workload credentials through PolicyService. A failed
 lookup denies the request. Egress, EnvironmentService, Actions, Notifications and Session Dispatcher
-have removed their authentication reader selector. Standalone inference also uses only PolicyService,
-but its decoder still accepts the legacy selector. Notifications has removed its direct-reader Role
-and API-server egress. Actions uses its `ACTIONS_URI` namespace grant for authentication. Box
-lifecycle operations still require native registration access in `agentplane-staging`.
+have removed their authentication reader selector. Standalone inference also uses only PolicyService
+and rejects the retired `resolve_workloads_via_policy_service` and `kubeconfig` settings. Notifications
+has removed its direct-reader Role and API-server egress. Actions uses its `ACTIONS_URI` namespace grant
+for authentication. Box lifecycle operations still require native registration access in
+`agentplane-staging`.
 
 History authenticates workload callers through PolicyService. Its deployment omits the Kubernetes
 API token, direct-reader RBAC and API-server egress. History rejects the retired `kubeconfig` and
@@ -237,6 +238,12 @@ and roll to the previous PolicyService-only image. To roll back further to an im
 reader, first roll every Egress replica to an image that accepts both forms. Then restore the key to
 `true` in `egress-go-settings` and verify the updated file is available to all Pods before rolling to
 the older image. Keep the scoped Egress grant throughout.
+
+Standalone inference rejects the retired `resolve_workloads_via_policy_service` and `kubeconfig` keys.
+For a rollback, first deploy the previous PolicyService-only image with the current settings and wait
+until every replica runs it. Only then restore legacy settings for a further rollback to a direct-reader
+image. Restore that image's required ServiceAccount token, reader RBAC and API-server egress before
+deploying it, and keep the PolicyService reader grant while any replica still uses PolicyService.
 
 The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
 

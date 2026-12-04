@@ -1051,7 +1051,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         env,
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
-        # The standalone ingress uses this reader even while testing a legacy false selector.
+        # The standalone ingress resolves workload credentials through this scoped PolicyService reader.
         workload_reader_namespaces={
             ACTIONS_URI: {NAMESPACE},
             EGRESS_PROXY_URI: {NAMESPACE},

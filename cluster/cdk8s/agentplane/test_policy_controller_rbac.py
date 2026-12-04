@@ -106,6 +106,7 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert egress_settings["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
     inference_settings = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")
     assert "resolve_workloads_via_policy_service" not in inference_settings
+    assert "kubeconfig" not in inference_settings
     assert inference_settings["policy_service"]["tls"]["client_uri"] == LLM_INGRESS_URI
     assert inference_settings["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     assert settings.workload_reader_namespaces == {
