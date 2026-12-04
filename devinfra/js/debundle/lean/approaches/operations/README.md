@@ -578,6 +578,45 @@ initializer across two others. The same operation works on the provider alone
 and on its importing entry. Lean checks each crossing in the full linked
 schedule, including the modules that execute before the provider.
 
+## Moves from resolved selector ownership
+
+Instead of a request file, the CLI can take the Rust selector resolver's
+ownership export ([format](../../../docs/selector_resolution.md#exporting-resolved-ownership)):
+
+```sh
+operations --placements resolved.json --chunk main=main.js --chunk editor=editor.js \
+  [--exclude editor::packages/math/line] main.js OUT
+```
+
+`--placements` takes a single-chunk export or a batch (`{"placements": [...]}`)
+and may repeat. Each `--chunk ID=MODULE` binds a chunk ID to its module path
+relative to the entry. [`Resolved.lean`](../../EsmSplit/Approaches/Operations/Resolved.lean)
+reads the graph as usual, then converts each chunk before any move runs:
+
+- **Fingerprint.** The frontend refuses a chunk whose bytes differ from
+  `source_sha256`.
+- **Census.** The export must have one row per unit of the CLI's own numbering
+  (`ESTreeUnits.nodes`), with ordinals `0…n−1`, and each source binding in a
+  row's `members` must be declared by that unit. Any mismatch refuses the run;
+  nothing is remapped.
+- **Moves.** One batched move per owner, in `import_order`, from the chunk to
+  `<chunk dir>/<chunk ID>/<owner>.mjs`. Its `importOrder` lists the providers
+  of the chunk's imports that the units use, then earlier targets holding units
+  they mention (in creation order), then the chunk itself for a back edge.
+  `--exclude CHUNK::OWNER` leaves an owner's units in the chunk.
+
+The verdict carries the converted `moves` (chunk, owner, target, units,
+`importOrder` and `members`), so a refusal's `operation N` names an owner.
+`members` is not applied yet: once the CLI has a `rename` operation, each
+entry becomes a rename after its move.
+
+The conversion is outside what the guarantee depends on. Every converted move is
+checked exactly like a hand-written one, so a wrong conversion can only yield a
+refused or unwanted move, never an unsound split; it therefore carries no proof.
+The [resolved placement test](resolved_placement_test.mjs) resolves a
+[fixture spec](fixtures/resolved/) with the real resolver and checks the moves,
+the split's behavior in Node, and the three refusals.
+
 ## Sequential placement
 
 At each step Lean derives the cumulative placement from the current graph,

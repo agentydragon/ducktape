@@ -210,14 +210,16 @@ try {
   } else if (mode === "--check-output") {
     checkOutput(...args);
   } else if (mode === "--read-modules" || mode === "--summarize-modules") {
-    const [directory, names, output] = args;
+    // An optional map from module name to the SHA-256 its bytes must have.
+    const [directory, names, output, digestsFile] = args;
     const root = fs.realpathSync(directory);
     const read = mode === "--read-modules" ? linkedProgram : summarize;
+    const digests = new Map(digestsFile === undefined ? [] : Object.entries(readMap(digestsFile, "digest")));
     const modules = readJson(names).map((name) => {
       const file = outputPath(root, name);
       if (fs.realpathSync(file) !== file) throw new Error(`unsupported module alias: ${name}`);
       if (!fs.statSync(file).isFile()) throw new Error(`expected a regular module file: ${name}`);
-      return [name, readProgram(file, read)];
+      return [name, readProgram(file, read, digests.get(name))];
     });
     writeJson(output, Object.fromEntries(modules));
   } else throw new Error(`unknown mode: ${mode}`);

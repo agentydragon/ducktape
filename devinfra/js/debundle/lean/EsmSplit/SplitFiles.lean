@@ -102,12 +102,16 @@ structure ModuleRead where
   output : System.FilePath
 
 /-- Start parsing `requests` under `root`. The work files are reused by the next
-read, so finish one read before starting another. -/
-def startReadModules (root work : System.FilePath) (requests : Array String) : IO ModuleRead := do
+read, so finish one read before starting another. The frontend refuses a module
+whose bytes differ from its SHA-256 in `digests`. -/
+def startReadModules (root work : System.FilePath) (requests : Array String)
+    (digests : List (String × String)) : IO ModuleRead := do
   let names := work / "requests.json"
   let output := work / "providers.json"
+  let expected := work / "digests.json"
   IO.FS.writeFile names (toJson requests).compress
-  return { run := ← startJavascript #["--read-modules"] #[root, names, output], output }
+  IO.FS.writeFile expected (Json.mkObj (digests.map fun (name, digest) => (name, .str digest))).compress
+  return { run := ← startJavascript #["--read-modules"] #[root, names, output, expected], output }
 
 /-- Start summarizing `requests` under `root` for opaque stand-ins
 (`module_io.mjs --summarize-modules`). It uses its own work files, so it can
@@ -128,7 +132,7 @@ def ModuleRead.finish (read : ModuleRead) : IO ESTree.Files := do
   IO.ofExcept (ESTree.Decode.files (← readJson read.output))
 
 def readModules (root work : System.FilePath) (requests : Array String) : IO ESTree.Files := do
-  (← startReadModules root work requests).finish
+  (← startReadModules root work requests []).finish
 
 /-- Preserve module headers and use the same ordered declaration units as the linker. -/
 private def unitProgram (program : ESTree.Program) : Except String ESTree.Program := do

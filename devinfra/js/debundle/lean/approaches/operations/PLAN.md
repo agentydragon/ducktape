@@ -277,19 +277,24 @@ problem with a forward-compatible selector language
 [resolution](../../../docs/selector_resolution.md)); this approach needs
 something of that kind, not necessarily that code or syntax.
 
-- [ ] **Forward-compatible selectors in operation logs.** An operation names
-      its units by structural selectors (shape, contained strings and
-      properties, relations to other selected units), not by ordinals or
-      minified names, so the same log applies to the next snapshot. Learn
-      from which Rust anchors proved robust. Open: resolve in the operations
-      CLI or in a separate front end. Either way resolution stays outside
-      what soundness depends on: a wrong match yields a refused or unwanted
-      move, never an unsound one. Require exactly one match per selector and
-      report which selectors stop matching on a new snapshot; every operation
-      is rechecked against the new input.
-- [ ] **Unit identity across parsers.** If a front end resolves selectors
-      with a different parser, address units by source span and have the CLI
-      check that each span is exactly one of its units.
+- [ ] **Forward-compatible selectors in operation logs.** Resolution stays in
+      the Rust resolver as a separate front end; `operations --placements`
+      converts its ownership export into one batched move per owner
+      ([README](README.md#moves-from-resolved-selector-ownership)). It checks
+      the source digest and unit census, and keeps `members` for renames.
+      Remaining:
+  - A strict mode that requires exactly one match per selector and reports
+    which selectors stop matching on a new snapshot. The resolver solves all
+    selectors jointly today.
+  - Cut the resolver's dependency on `:analysis`, so resolution does not pay
+    for the Rust dependency analysis.
+  - Emit renames from `members` once the `rename` operation lands.
+  - Owner-level moves only: no finer intent (several moves per owner, moves
+    between workers) reaches the log from a spec.
+- [ ] **Unit identity across parsers.** The resolver (SWC) and the CLI (Acorn)
+      agree on unit counts and on the bindings named in `members`; anonymous
+      units are matched by ordinal only. Sketch: export each unit's source span
+      and have the CLI check that each span is exactly one of its units.
 - [ ] **More operation kinds.** Readable output needs more than moves:
       rename a binding (alpha-equivalence plus public export names), rename
       or merge modules. The existing Rust spec for the probed app carries

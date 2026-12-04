@@ -1,5 +1,6 @@
 import EsmSplit.Approaches.Operations.Graph
 import EsmSplit.Approaches.Operations.Move
+import EsmSplit.Approaches.Operations.Resolved
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.ESTreeEmit
@@ -72,9 +73,10 @@ private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.Origin
 from the parsed modules. A shared dependency or cycle never causes a reread.
 The frontend parses the next layer while this one decodes; a decoding refusal
 stops it. With `standIns`, a dependency that no operation names as its source
-is summarized and becomes an opaque stand-in instead. -/
+is summarized and becomes an opaque stand-in instead. The frontend refuses a
+module whose bytes differ from its SHA-256 in `digests`. -/
 private def discover (entry : GraphModule) (deps : List String) (root work : System.FilePath)
-    (standIns : Bool) (sources : List String) : IO GraphInput := do
+    (standIns : Bool) (sources : List String) (digests : List (String × String)) : IO GraphInput := do
   let mut result : GraphInput := {}
   let mut seen := ({} : Std.HashSet String).insert entry.name
   let mut layer := #[entry]
@@ -87,7 +89,7 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
         seen := seen.insert name
         if standIns && !sources.contains name then summarized := summarized.push name
         else names := names.push name
-    let reading ← if names.isEmpty then pure none else some <$> startReadModules root work names
+    let reading ← if names.isEmpty then pure none else some <$> startReadModules root work names digests
     let summarizing ← if summarized.isEmpty then pure none
       else some <$> startSummarizeModules root work summarized
     let cancel := do
@@ -125,6 +127,26 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
         layer := layer.push file
   return result
 
+/-- Check `requests` against the graph read from entry `name` and publish the result to `out`. -/
+private def publishGraph (name : String) (files : GraphInput) (requests : List MoveOperation)
+    (existing : List String) (out work : System.FilePath) : IO CoreJS.Program := do
+  let graph ← IO.ofExcept (checkedGraph name files requests existing)
+  let mut parts := #[]
+  for (part, i) in graph.parts.zipIdx do
+    let file := part.file
+    let verbatim := part.modules.length == 1
+    let input := work / s!"original-{i}.mjs"
+    let programs ← if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast)
+      else do
+        IO.FS.writeFile input file.source
+        IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source (some file.name))
+    parts := parts.push
+      ({ programs, source := file.source, input, work, verbatim, standIn := part.standIn } : OutputPart)
+  let paths := graph.parts.toArray.flatMap fun part => part.file.nodes.map fun _ => part.file.name
+  publish parts.toList { nodes := graph.nodes, paths } out work graph.program (graph.parts.map (·.file.name))
+    (graph.parts.filterMap fun part => if part.standIn then some part.original else none)
+  return graph.program
+
 private def runSource (path out work : System.FilePath) (requests : List MoveOperation) (standIns : Bool) :
     IO CoreJS.Program := do
   let source ← IO.FS.readFile path
@@ -144,37 +166,93 @@ private def runSource (path out work : System.FilePath) (requests : List MoveOpe
       publish [{ programs, source, input, work }] (.single name entry.nodes) out work program [name]
       return program
   IO.ofExcept (validateModulePaths [name])
-  let files ← discover entry deps root work standIns (requests.map (·.source))
-  let graph ← IO.ofExcept (checkedGraph name files requests existing)
-  let mut parts := #[]
-  for (part, i) in graph.parts.zipIdx do
-    let file := part.file
-    let verbatim := part.modules.length == 1
-    let input := work / s!"original-{i}.mjs"
-    let programs ← if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast)
-      else do
-        IO.FS.writeFile input file.source
-        IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source (some file.name))
-    parts := parts.push
-      ({ programs, source := file.source, input, work, verbatim, standIn := part.standIn } : OutputPart)
-  let paths := graph.parts.toArray.flatMap fun part => part.file.nodes.map fun _ => part.file.name
-  publish parts.toList { nodes := graph.nodes, paths } out work graph.program (graph.parts.map (·.file.name))
-    (graph.parts.filterMap fun part => if part.standIn then some part.original else none)
-  return graph.program
+  let files ← discover entry deps root work standIns (requests.map (·.source)) []
+  publishGraph name files requests existing out work
+
+/-- Moves from resolver exports (`Resolved.moves`); `chunks` pairs each export
+with its chunk's module path relative to the entry. `moves` receives the
+converted moves before they are checked. -/
+private def runResolved (path out work : System.FilePath) (chunks : List (String × Json))
+    (excluded : List (String × String)) (standIns : Bool) (moves : IO.Ref (List Resolved.Move)) :
+    IO CoreJS.Program := do
+  let chunks ← IO.ofExcept (chunks.mapM fun (file, placement) => do
+    return (← placement.getObjValAs? String "chunk_id", file, placement))
+  let digests ← IO.ofExcept (chunks.mapM fun (_, file, placement) => do
+    return (file, ← placement.getObjValAs? String "source_sha256"))
+  let some name := path.fileName | throw (IO.userError "expected an input filename")
+  let input := work / "input.mjs"
+  IO.FS.writeFile input (← IO.FS.readFile path)
+  let entry ← IO.ofExcept (GraphModule.fromAST name (← loadProgram input work true (digests.lookup name)))
+  let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
+  IO.ofExcept (validateModulePaths [name])
+  let root := path.parent.getD "."
+  let files ← discover entry deps root work standIns (chunks.map (·.2.1)) digests
+  let resolved ← IO.ofExcept (Resolved.moves files chunks excluded)
+  moves.set resolved
+  let requests := resolved.map (·.operation)
+  let existing ← requests.filterM fun request => (root / request.target).pathExists
+  publishGraph name files requests (existing.map (·.target)) out work
+
+/-- Resolved-mode options: resolver outputs, `ID=MODULE` bindings of each chunk ID
+to its module path relative to the entry, and `(chunk ID, owner)` pairs to leave
+unmoved. -/
+private structure ResolvedArgs where
+  placements : Array String := #[]
+  chunks : Array String := #[]
+  excluded : Array (String × String) := #[]
+
+private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except String (ResolvedArgs × List String)
+  | "--placements" :: file :: rest => resolvedArgs { acc with placements := acc.placements.push file } rest
+  | "--chunk" :: id :: rest => resolvedArgs { acc with chunks := acc.chunks.push id } rest
+  | "--exclude" :: pair :: rest =>
+    match pair.splitOn "::" with
+    | [chunk, owner] => resolvedArgs { acc with excluded := acc.excluded.push (chunk, owner) } rest
+    | _ => throw s!"expected --exclude CHUNK::OWNER, got {pair}"
+  | rest => pure (acc, rest)
+
+private def usage : String :=
+  "usage: operations [--lower-all] SOURCE.js OPERATION.json OUT, operations AST.json OPERATION.json, or " ++
+    "operations [--lower-all] (--placements RESOLVED.json)+ (--chunk ID=MODULE)+ (--exclude ID::OWNER)* ENTRY.js OUT"
 
 def main (args : List String) : IO UInt32 := do
+  let moves ← IO.mkRef ([] : List Resolved.Move)
+  let report (fields : List (String × Json)) : IO (List (String × Json)) := do
+    let converted ← moves.get
+    return if converted.isEmpty then fields else fields ++ [("moves", .arr (converted.map (·.toJson)).toArray)]
   try
     -- Graph dependencies that no operation names as a source are read as
     -- opaque stand-ins (`CoreJS.StandIn`); `--lower-all` lowers them instead.
     let (standIns, args) := match args with
       | "--lower-all" :: rest => (false, rest)
       | _ => (true, args)
+    if args.head? == some "--placements" then
+      let (options, rest) ← IO.ofExcept (resolvedArgs {} args)
+      let [entry, out] := rest | throw (IO.userError usage)
+      let mut bound : Std.HashMap String String := {}
+      for pair in options.chunks do
+        let [id, file] := pair.splitOn "=" | throw (IO.userError s!"expected --chunk ID=MODULE, got {pair}")
+        if bound.contains id then throw (IO.userError s!"chunk {id} is bound twice")
+        bound := bound.insert id file
+      let mut chunks := #[]
+      for file in options.placements do
+        for placement in (← IO.ofExcept (Resolved.exports (← readJson file))) do
+          let id ← IO.ofExcept (placement.getObjValAs? String "chunk_id")
+          let some module := bound[id]? | throw (IO.userError s!"{file}: chunk {id} has no --chunk binding")
+          if chunks.any (·.1 == module) then throw (IO.userError s!"chunk {id} is resolved twice")
+          chunks := chunks.push (module, placement)
+      unless bound.size == chunks.size do
+        throw (IO.userError "a --chunk binding names no resolved chunk")
+      let outDir ← IO.ofExcept (outputDirectory out)
+      let program ← IO.FS.withTempDir fun work =>
+        runResolved entry outDir work chunks.toList options.excluded.toList standIns moves
+      IO.println (verdict "accepted"
+        (← report [("modules", Lean.toJson (program.modules.map (·.name)))])).compress
+      return 0
     let (sourcePath, operationPath, output) ←
       match args with
       | [ast, op] => pure (ast, op, none)
       | [js, op, out] => pure (js, op, some out)
-      | _ => throw (IO.userError
-          "usage: operations [--lower-all] SOURCE.js OPERATION.json OUT or operations AST.json OPERATION.json")
+      | _ => throw (IO.userError usage)
     let requests ← IO.ofExcept (operations (← readJson operationPath))
     let program ← IO.FS.withTempDir fun work => do
       match output with
@@ -198,7 +276,7 @@ def main (args : List String) : IO UInt32 := do
     IO.println (verdict "accepted" (single ++ [("modules", Lean.toJson (program.modules.map (·.name)))])).compress
     pure 0
   catch e =>
-    IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
+    IO.println (verdict "rejected" (← report [("reason", .str e.toString)])).compress
     pure 1
 
 end EsmSplit.Approaches.Operations
