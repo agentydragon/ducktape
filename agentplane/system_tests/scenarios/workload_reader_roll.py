@@ -177,35 +177,12 @@ async def _wait_for_ready_overlap(cluster: Cluster, deployment: str, original: s
             assert {original, replacement} <= mounted, "old and new settings did not overlap on Ready Pods"
 
 
-@asynccontextmanager
-async def _without_direct_registration_read(cluster: Cluster, role: str) -> AsyncIterator[None]:
-    original_rules = json.loads(await cluster.kubectl("get", role, "-o", "json"))["rules"]
-    registration_rule = {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["get"]}
-    assert original_rules.count(registration_rule) == 1
-    remaining_rules = [rule for rule in original_rules if rule != registration_rule]
-
-    async def apply(rules: list[dict[str, object]]) -> None:
-        await cluster.kubectl("patch", role, "--type=merge", "-p", json.dumps({"rules": rules}))
-
-    async def restore() -> None:
-        await apply(original_rules)
-
-    try:
-        await apply(remaining_rules)
-        yield
-    except BaseException as error:
-        await cleanup_without_masking(error, restore)
-        raise
-    else:
-        await restore()
-
-
-@asynccontextmanager
-async def _without_notifications_direct_reads(cluster: Cluster) -> AsyncIterator[None]:
-    binding = json.loads(await cluster.kubectl("get", "rolebinding/notifications", "-o", "json"))
+async def _wait_for_service_account_get(
+    cluster: Cluster, account: str, group: str, resource: str, *, expected: bool
+) -> None:
     namespace = cluster.namespace
 
-    async def allowed(group: str, resource: str) -> bool:
+    async def allowed() -> bool:
         response = json.loads(
             await cluster.kubectl(
                 "create",
@@ -217,7 +194,7 @@ async def _without_notifications_direct_reads(cluster: Cluster) -> AsyncIterator
                     "apiVersion": "authorization.k8s.io/v1",
                     "kind": "SubjectAccessReview",
                     "spec": {
-                        "user": f"system:serviceaccount:{namespace}:notifications",
+                        "user": f"system:serviceaccount:{namespace}:{account}",
                         "groups": [
                             "system:authenticated",
                             "system:serviceaccounts",
@@ -236,13 +213,52 @@ async def _without_notifications_direct_reads(cluster: Cluster) -> AsyncIterator
         assert not response["status"].get("evaluationError"), response["status"]
         return bool(response["status"]["allowed"])
 
+    await AsyncRetrying(
+        retry=retry_if_result(lambda result: result != expected), stop=stop_after_delay(10), wait=wait_fixed(0.25)
+    )(allowed)
+
+
+@asynccontextmanager
+async def _without_direct_registration_read(
+    cluster: Cluster, role: str, *, check_service_account: str | None = None
+) -> AsyncIterator[None]:
+    original_rules = json.loads(await cluster.kubectl("get", role, "-o", "json"))["rules"]
+    registration_rule = {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["get"]}
+    assert original_rules.count(registration_rule) == 1
+    remaining_rules = [rule for rule in original_rules if rule != registration_rule]
+
+    async def apply(rules: list[dict[str, object]]) -> None:
+        await cluster.kubectl("patch", role, "--type=merge", "-p", json.dumps({"rules": rules}))
+
+    async def restore() -> None:
+        await apply(original_rules)
+        if check_service_account is not None:
+            await _wait_for_service_account_get(
+                cluster, check_service_account, GROUP, "workloadcredentials", expected=True
+            )
+
+    try:
+        await apply(remaining_rules)
+        if check_service_account is not None:
+            await _wait_for_service_account_get(
+                cluster, check_service_account, GROUP, "workloadcredentials", expected=False
+            )
+        yield
+    except BaseException as error:
+        await cleanup_without_masking(error, restore)
+        raise
+    else:
+        await restore()
+
+
+@asynccontextmanager
+async def _without_notifications_direct_reads(cluster: Cluster) -> AsyncIterator[None]:
+    binding = json.loads(await cluster.kubectl("get", "rolebinding/notifications", "-o", "json"))
+    namespace = cluster.namespace
+
     async def check_access(expected: bool) -> None:
         for group, resource in ((GROUP, "workloadcredentials"), ("", "serviceaccounts")):
-            await AsyncRetrying(
-                retry=retry_if_result(lambda result: result != expected),
-                stop=stop_after_delay(10),
-                wait=wait_fixed(0.25),
-            )(allowed, group, resource)
+            await _wait_for_service_account_get(cluster, "notifications", group, resource, expected=expected)
 
     async def restore() -> None:
         await cluster.kubectl(
@@ -423,11 +439,10 @@ async def live_session_continues_after_the_reader_roll(
                 _roll_settings(
                     cluster, "sessions", "sessions-settings", "settings.yaml", choose_policy, watch_overlap=True
                 ),
+                _without_direct_registration_read(cluster, "role/sessions", check_service_account="sessions"),
             ):
                 assert await credential_id() == original_credential_id
-                await check_next_turn(
-                    "after-dispatcher-reader-roll", "Read the marker after the Dispatcher reader rolls."
-                )
+                await check_next_turn("after-dispatcher-rbac", "Read the marker after Dispatcher RBAC cleanup.")
             assert await credential_id() == original_credential_id
             await check_next_turn("after-dispatcher-rollback", "Read the marker after restoring the Dispatcher reader.")
 

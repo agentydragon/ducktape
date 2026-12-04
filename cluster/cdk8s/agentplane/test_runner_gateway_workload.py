@@ -118,16 +118,14 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert (egress.NAME, str(runner_gateway.sessions_service(staging.ENV.namespace).pod_port)) in ingress
     assert (sandbox_controller.NAME, "8080") not in ingress
     role = find_resource(docs, "Role", runner_gateway.NAME)
-    resources = {resource for rule in role["rules"] for resource in rule["resources"]}
-    assert resources >= {"serviceaccounts", "sandboxes", "workloadcredentials"}
-    assert resources.isdisjoint({"policysets", "policybindings", "policybindings/status"})
-    assert "leases" not in resources
-    assert not {"pods", "virtualmachines", "virtualmachineinstances"} & resources
+    assert {resource: set(rule["verbs"]) for rule in role["rules"] for resource in rule["resources"]} == {
+        "serviceaccounts": {"get", "list", "watch"},
+        "sandboxes": {"get", "list", "watch", "patch"},
+    }
     assert not any(
         doc["kind"] in {"ClusterRole", "ClusterRoleBinding"} and "token-reviewer" in doc["metadata"]["name"]
         for doc in docs
     )
-    assert "endpointslices" not in resources
 
 
 def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manifests: list[dict[str, Any]]) -> None:
