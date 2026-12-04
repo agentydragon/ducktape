@@ -2318,9 +2318,8 @@ routes.unshift(
       const sandbox = SANDBOXES.find((item) => item.target?.name === decodeURIComponent(match[1]));
       if (!sandbox || sandbox.target?.uid !== query.get("target.uid"))
         return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
-      return sandbox.target.name === "ready-sandbox"
-        ? { identity: { name: "referenced-identity", uid: "identity-referenced-identity" } }
-        : {};
+      const identity = identities.find((item) => item.identity?.name === sandbox.identityName)?.identity;
+      return identity ? { identity: { name: identity.name, uid: identity.uid } } : {};
     },
   ],
   [

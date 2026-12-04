@@ -118,7 +118,7 @@ export const BINDINGS: PolicyBinding[] = [
           ]
         : [],
     spec: {
-      subject: { namespace: "agentplane-visual", name: "ready-sandbox" },
+      subject: { identity: { name: "sandbox-policy-identity" } },
       policySets: sets,
       ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
     },

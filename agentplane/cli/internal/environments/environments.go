@@ -194,8 +194,11 @@ func environmentText(environment *environmentpb.EnvironmentDescriptor) string {
 	state := environment.GetObservedState()
 	actions := environment.GetActions()
 	fmt.Fprintf(&output, "%s/%s uid=%s readiness=%s", target.GetNamespace(), target.GetName(), target.GetUid(), state.GetReadiness().GetState())
-	account := environment.GetExecutionAccount()
-	fmt.Fprintf(&output, " account=%s/%s uid=%s", account.GetAccount().GetNamespace(), account.GetAccount().GetName(), account.GetUid())
+	if environment.GetIdentityName() != "" {
+		fmt.Fprintf(&output, " identity=%s", environment.GetIdentityName())
+	} else if account := environment.GetExecutionAccount(); account != nil && account.GetAccount() != nil {
+		fmt.Fprintf(&output, " account=%s/%s uid=%s", account.GetAccount().GetNamespace(), account.GetAccount().GetName(), account.GetUid())
+	}
 	fmt.Fprintf(&output, " mode=%s automatic_wake=%s wake_on_send=%t", state.GetOperatingMode(), actions.GetAutomaticWake(), configuration.GetWakeOnSend())
 	eligibility := actions.GetResumeEligibility()
 	fmt.Fprintf(&output, " explicit_resume=%s reason=%s wake_generation=%d", eligibility.GetState(), eligibility.GetReason(), actions.GetWakeGeneration())

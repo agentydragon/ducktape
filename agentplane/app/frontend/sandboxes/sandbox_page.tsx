@@ -32,7 +32,7 @@ import { EnvironmentIdentity } from "./identity";
 import { useEnvironmentWatch, sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, SuspendResume } from "./lifecycle";
-import { usePolicyResources } from "../policy/watch";
+import { useIdentities, usePolicyResources } from "../policy/watch";
 import { PolicyBindingsSection } from "./policy_bindings";
 import { SandboxConsole } from "./sandbox_console";
 import { StatusView } from "./sandbox_status_view";
@@ -162,7 +162,27 @@ export function SandboxPage({
       ? observation.environment
       : null;
   const account = sandbox?.executionAccount?.account;
-  const policy = usePolicyResources(account ? { case: "subject", value: account } : undefined, target?.uid);
+  const identityName = sandbox?.identityName ?? "";
+  const identities = useIdentities();
+  const identity = identityName
+    ? (identities.identities?.find((item) => item.identity?.name === identityName) ?? null)
+    : null;
+  // Identity-backed Sandboxes have no execution ServiceAccount. Resolve the selected Identity first,
+  // as the delete preflight does, and fence the watch by both resource incarnations. Older
+  // ServiceAccount-backed Sandboxes keep their existing selector.
+  const policySelector = identityName
+    ? identity?.identity
+      ? { case: "identity" as const, value: identityName }
+      : undefined
+    : account
+      ? { case: "subject" as const, value: account }
+      : undefined;
+  const policyFence = target?.uid
+    ? identity?.identity?.uid
+      ? `${target.uid}\0${identity.identity.uid}`
+      : target.uid
+    : undefined;
+  const policy = usePolicyResources(policySelector, policyFence);
   const deleted = sandboxInventoryFresh(inventory) && !candidate;
   const vmConsoleAvailable = hasVmConsole(sandbox);
   const tab: Tab =
@@ -521,20 +541,43 @@ export function SandboxPage({
         </Tabs.Panel>
         <Tabs.Panel value="policy" pt="sm">
           <Stack gap="md">
-            {target && (
+            {target && policySelector && (
               <PolicyBindingsSection
                 key={`${target.namespace}/${target.name}/${target.uid}`}
                 target={target}
                 resources={policy.resources}
+                subjectKind={identityName ? "identity" : "ServiceAccount"}
               />
+            )}
+            {target && identityName && !identity && identities.error && (
+              <Alert color="red" role="alert">
+                Identity details unavailable: {identities.error}. Policy bindings are not shown.
+              </Alert>
+            )}
+            {target && identityName && !identity && !identities.error && identities.identities === null && (
+              <Text role="status">Waiting for Identity details…</Text>
+            )}
+            {target && identityName && !identity && !identities.error && identities.identities !== null && (
+              <Text role="status">Identity {identityName} is unavailable; policy bindings are not shown.</Text>
+            )}
+            {target && sandbox && !identityName && !account && (
+              <Text role="status">This Sandbox has no Identity or execution ServiceAccount for policy bindings.</Text>
             )}
             {policy.error && (
               <Alert color="red" role="alert">
                 Policy resources unavailable: {policy.error}
               </Alert>
             )}
-            {target && !policy.resources && !policy.error && <Text role="status">Waiting for policy resources…</Text>}
-            <ActionPolicyWatch subject={sandbox?.executionAccount?.account} fence={target?.uid} />
+            {target && policySelector && !policy.resources && !policy.error && (
+              <Text role="status">Waiting for policy resources…</Text>
+            )}
+            {identityName ? (
+              <Text size="sm" c="dimmed" role="status">
+                Action policy details are unavailable for Identity-backed Sandboxes.
+              </Text>
+            ) : (
+              <ActionPolicyWatch subject={account} fence={target?.uid} />
+            )}
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="status" pt="sm">

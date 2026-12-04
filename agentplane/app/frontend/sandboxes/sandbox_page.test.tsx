@@ -18,6 +18,7 @@ import {
   type TraceSearchSettings,
 } from "../../app_service_pb";
 import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
+import { IdentitySchema } from "../../../policy/v1/policy_service_pb";
 
 import { readySandbox as makeReadySandbox } from "../testing/sandbox";
 import { MantineProvider } from "@mantine/core";
@@ -35,7 +36,11 @@ import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterAll, afterEach, expect, it, vi, type Mock } from "vitest";
 
 import * as sandboxClient from "./client";
-import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
+import {
+  EnvironmentTargetSchema,
+  ServiceAccountIdentitySchema,
+  type EnvironmentTarget,
+} from "../../../proto/identity_pb";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
 import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "../testing/runtime_diagnostics";
 import type { Live } from "../transport/live";
@@ -59,6 +64,13 @@ const fetchMock = vi.hoisted(() => {
   vi.stubGlobal("fetch", fetch);
   return fetch;
 });
+
+const policyWatch = vi.hoisted(() => ({
+  selector: undefined as unknown,
+  fence: undefined as string | undefined,
+  identities: [] as unknown[] | null,
+  identityError: null as string | null,
+}));
 
 const live = vi.hoisted(
   () =>
@@ -90,8 +102,12 @@ const live = vi.hoisted(
     }>
 );
 vi.mock("../policy/watch", () => ({
-  usePolicyResources: () => ({ resources: { bindings: [], sets: [] }, error: null }),
-  useIdentities: () => ({ identities: [], error: null }),
+  usePolicyResources: (selector: unknown, fence?: string) => {
+    policyWatch.selector = selector;
+    policyWatch.fence = fence;
+    return { resources: { bindings: [], sets: [] }, error: null };
+  },
+  useIdentities: () => ({ identities: policyWatch.identities, error: policyWatch.identityError }),
 }));
 
 vi.mock("../sessions/live", () => ({
@@ -114,8 +130,13 @@ vi.mock("../sessions/live", () => ({
 }));
 
 const readySandbox = makeReadySandbox("startup-test", "00000000-0000-4000-8000-000000000001");
+readySandbox.executionAccount = undefined;
 readySandbox.configuration!.preset = "test-preset";
 readySandbox.identityName = "test-identity";
+const policyIdentity = create(IdentitySchema, {
+  identity: { namespace: "policies", name: "test-identity", uid: "test-identity-uid" },
+});
+policyWatch.identities = [policyIdentity];
 const inventory = {
   snapshot: [readySandbox],
   health: { healthy: true, failing: {} },
@@ -164,6 +185,8 @@ afterEach(async () => {
   readySandbox.kubernetesDiagnostics!.pod = readyPod;
   readySandbox.kubernetesDiagnostics!.sandboxStatus = readyStatus;
   readySandbox.observedState!.readiness!.state = ReadinessState.READY;
+  readySandbox.identityName = "test-identity";
+  readySandbox.executionAccount = undefined;
   readySandbox.target!.uid = "00000000-0000-4000-8000-000000000001";
   mutableSnapshot.sandbox_uid = readySandbox.target!.uid;
   inventory.snapshot = [readySandbox];
@@ -175,6 +198,10 @@ afterEach(async () => {
   centralSamplerEnabled = false;
   traceSearchSettings = TRACE_SEARCH_SETTINGS;
   langfuseSearchSettings = LANGFUSE_SEARCH_SETTINGS;
+  policyWatch.selector = undefined;
+  policyWatch.fence = undefined;
+  policyWatch.identities = [policyIdentity];
+  policyWatch.identityError = null;
 });
 afterAll(() => vi.unstubAllGlobals());
 
@@ -404,6 +431,64 @@ it("does not use an incomplete target as an environment identity", async () => {
   }
 });
 
+it("watches and labels policy bindings for the selected Identity", async () => {
+  await render(async () => Response.json([]));
+  await act(async () => tab("Policies").click());
+
+  expect(policyWatch.selector).toEqual({ case: "identity", value: "test-identity" });
+  expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0${policyIdentity.identity!.uid}`);
+  expect(container.textContent).toContain("No binding names this identity.");
+  expect(container.textContent).toContain("Grant policy sets");
+  expect(container.textContent).toContain("Action policy details are unavailable for Identity-backed Sandboxes.");
+  expect(container.textContent).not.toContain("No binding names this ServiceAccount.");
+});
+
+it("does not fall back to a ServiceAccount when the bound Identity is missing", async () => {
+  policyWatch.identities = [];
+  readySandbox.executionAccount = create(ServiceAccountIdentitySchema, {
+    account: { namespace: "agentplane", name: "stale-fallback" },
+    uid: "stale-fallback-uid",
+  });
+  await render(async () => Response.json([]));
+  await act(async () => tab("Policies").click());
+
+  expect(policyWatch.selector).toBeUndefined();
+  expect(container.textContent).toContain("Identity test-identity is unavailable; policy bindings are not shown.");
+  expect(container.textContent).not.toContain("stale-fallback");
+  expect(container.textContent).not.toContain("Grant policy sets");
+});
+
+it("keeps the legacy ServiceAccount selector when no Identity is bound", async () => {
+  readySandbox.identityName = undefined;
+  readySandbox.executionAccount = create(ServiceAccountIdentitySchema, {
+    account: { namespace: "agentplane", name: "legacy-sandbox" },
+    uid: "legacy-account-uid",
+  });
+  await render(async () => Response.json([]));
+  await act(async () => tab("Policies").click());
+
+  expect(policyWatch.selector).toEqual({
+    case: "subject",
+    value: { namespace: "agentplane", name: "legacy-sandbox" },
+  });
+  expect(policyWatch.fence).toContain(readySandbox.target!.uid!);
+  expect(container.textContent).toContain("No binding names this ServiceAccount.");
+});
+
+it("explains when the Sandbox has neither an Identity nor a legacy execution account", async () => {
+  readySandbox.identityName = undefined;
+  readySandbox.executionAccount = undefined;
+  policyWatch.identities = [];
+  await render(async () => Response.json([]));
+  await act(async () => tab("Policies").click());
+
+  expect(policyWatch.selector).toBeUndefined();
+  expect(container.textContent).toContain(
+    "This Sandbox has no Identity or execution ServiceAccount for policy bindings."
+  );
+  expect(container.textContent).not.toContain("Grant policy sets");
+});
+
 it("resets the creation form when navigating directly between sandbox routes", async () => {
   await render(async () => Response.json([]), undefined, false, true);
   await act(async () => newThread().click());
@@ -443,6 +528,13 @@ it("shows runner process and lifecycle diagnostics", async () => {
   expect(container.textContent).toContain("PID not started");
   expect(container.textContent).toContain("Assigned Sessions · session-ready-001");
   expect(container.textContent).toContain("Assigned Sessions · session-preparing-002");
+});
+
+it("does not show a fabricated ServiceAccount row in Status", async () => {
+  await render(async () => Response.json([]));
+  await act(async () => tab("Status").click());
+
+  expect(container.querySelector('[aria-label="ServiceAccount"]')).toBeNull();
 });
 
 it("saves the wake policy from the Status tab", async () => {
