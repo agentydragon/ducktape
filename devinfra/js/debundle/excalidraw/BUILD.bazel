@@ -173,6 +173,21 @@ filegroup(
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
 )
 
+# The authored spec's ownership alone, for the operations CLI pilot.
+debundle_resolve_placements(
+    name = "spec_placements",
+    chunks = [
+        "main",
+        "editor",
+    ],
+    spec_tree_inputs = [":spec"],
+    tree_config = "config.yaml",
+    tree_modules = "spec/modules",
+    tree_source_root = ":source",
+    tree_vendor_marks = "spec/vendor_marks.yaml",
+    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
+)
+
 # One solve of the complete authored context, then two views of its claims.
 _PROPOSALS = "//devinfra/js/debundle/lean/integration/excalidraw/proposals/scroll:"
 

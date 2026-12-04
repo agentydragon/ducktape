@@ -39,6 +39,26 @@ js_test(
     },
 )
 
+# Resolved spec ownership through `operations --placements`; refusals are reported, not failures.
+js_test(
+    name = "operations_resolved",
+    size = "large",
+    data = [
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/excalidraw:inputs",
+        "//devinfra/js/debundle/excalidraw:spec_placements",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "operations_resolved.mjs",
+    env = {
+        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "PLACEMENTS": "$(rootpath //devinfra/js/debundle/excalidraw:spec_placements)",
+    },
+    tags = ["manual"],
+)
+
 js_test(
     name = "identity_baseline",
     size = "medium",

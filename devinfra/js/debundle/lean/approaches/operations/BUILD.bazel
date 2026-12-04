@@ -1,4 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("//devinfra/js/debundle:pipeline.bzl", "debundle_resolve_placement")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
 package(
@@ -537,6 +538,44 @@ js_test(
     ],
     entry_point = "retained_var_loop_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+filegroup(
+    name = "resolved_spec",
+    srcs = glob(["fixtures/resolved/**/*.yaml"]),
+)
+
+filegroup(
+    name = "resolved_source",
+    srcs = [
+        "fixtures/resolved/js-files.txt",
+        "fixtures/resolved/source/main.js",
+    ],
+)
+
+debundle_resolve_placement(
+    name = "resolved_placement",
+    chunk = "main",
+    input_data = [":resolved_source"],
+    spec_tree_inputs = [":resolved_spec"],
+    tree_config = "fixtures/resolved/config.yaml",
+    tree_modules = "fixtures/resolved/modules",
+    tree_source_root = ":resolved_source",
+    tree_vendor_marks = "fixtures/resolved/vendor_marks.yaml",
+)
+
+js_test(
+    name = "resolved_placement_test",
+    data = [
+        "fixtures/resolved/source/main.js",
+        ":resolved_placement",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "resolved_placement_test.mjs",
+    env = {
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "PLACEMENT": "$(rootpath :resolved_placement)",
+    },
 )
 
 js_library(
