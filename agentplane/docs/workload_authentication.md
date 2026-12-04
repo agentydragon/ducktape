@@ -219,11 +219,13 @@ but its decoder still accepts the legacy selector. Notifications has removed its
 and API-server egress. Actions uses its `ACTIONS_URI` namespace grant for authentication. Box
 lifecycle operations still require native registration access in `agentplane-staging`.
 
-History uses only PolicyService. Its decoder still accepts the selector and kubeconfig fields during
-rollout, and staging keeps the selector enabled for the previous image. After the new image is
-serving, verify journal writes from an active Session before removing the selector, decoder fields,
-token mount and obsolete direct-reader access. The disposable rollout test exercises History
-availability and recovery during an active Session.
+History authenticates workload callers through PolicyService. Its deployment omits the legacy
+reader selector, Kubernetes API token, direct-reader RBAC and API-server egress. The decoder
+still accepts the former selector and kubeconfig fields during rollout. Verify journal writes
+from an active Session on the selector-free configuration before retiring those fields. Before
+rolling back to a binary that initializes a Kubernetes client at startup, restore the previous
+Pod configuration, including its service account token and the selector set to `true`. Keep the
+PolicyService reader grant throughout.
 
 Embedded inference uses the egress process's PolicyService client when both listeners run together. Standalone
 inference uses the inference service client. Authorize the actual calling service in
