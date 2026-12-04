@@ -73,7 +73,7 @@ async def _roll_settings(
     updates: dict[str, object],
     *,
     watch_overlap: bool = False,
-) -> AsyncIterator[str]:
+) -> AsyncIterator[None]:
     resource = f"deployment/{deployment}"
     original = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))
     settings = yaml.safe_load(original["data"][filename])
@@ -122,7 +122,7 @@ async def _roll_settings(
 
     try:
         await apply(replacement)
-        yield replacement
+        yield
     except BaseException as error:
         await cleanup_without_masking(error, restore)
         raise
@@ -210,7 +210,6 @@ async def _wait_for_service_account_get(
     )(allowed)
 
 
-@asynccontextmanager
 async def _assert_direct_registration_read_absent(cluster: Cluster, role: str) -> None:
     rules = json.loads(await cluster.kubectl("get", role, "-o", "json"))["rules"]
     registration_rule = {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["get"]}
