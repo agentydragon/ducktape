@@ -12,8 +12,10 @@ Kubernetes access; no method attaches a Session or grants authorization.
 
 Every list, get, and watch descriptor groups its facts by purpose. `configuration` contains the
 selected template and Session setup values, including workspace guidance, instructions, runtime
-choices, bootstrap, preset, wake/idle-suspend policy, and the inbox tags mailbox sender grants match. `observed_state` contains canonical
-controller-reported readiness, operating mode, phase, incarnation, and idle-suspend facts.
+choices, bootstrap, preset, wake/idle-suspend policy, desired running state, and the inbox tags
+mailbox sender grants match. `observed_state` contains canonical
+controller-reported readiness, operating mode, phase, incarnation, and idle-suspend facts, plus when
+deletion was requested.
 `actions` contains caller-specific resume availability and the eligibility, generation, and token
 used to request an explicit resume. `kubernetes_diagnostics` retains the raw Sandbox status and
 current-incarnation Pod projection, including the raw Pod status consumed by the frontend's

@@ -261,6 +261,8 @@ message EnvironmentConfiguration {
   // Groups the Environment's Session mailboxes take messages as; a mailbox sender grant targeting
   // one of them covers the Environment while it holds the tag.
   repeated string inbox_tags = 10;
+  // Desired running state. False is a requested stop, which automatic wake never overrides.
+  bool running = 11;
 }
 
 message EnvironmentObservedState {
@@ -275,6 +277,8 @@ message EnvironmentObservedState {
   optional string suspended_by = 8;
   google.protobuf.Timestamp idle_suspend_at = 9;
   repeated agentplane.proto.AutosuspendBlocker autosuspend_blockers = 10;
+  // When deletion was requested; set from then until the Environment is gone.
+  google.protobuf.Timestamp deletion_requested_at = 11;
 }
 
 // Caller-specific capabilities and preconditions for actions on this environment.
