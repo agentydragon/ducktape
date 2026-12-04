@@ -114,17 +114,18 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   const rows = live.snapshot ?? [];
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedPreset = searchParams.get(PRESET_PARAM);
-  // An empty Name field creates the Sandbox under this free name, derived from the preset's.
-  const placeholderName = placeholderSandboxName(
-    selectedPreset ?? "sandbox",
-    new Set(rows.map((row) => row.target!.name))
-  );
-  const suggestedIdentity = form.name || placeholderName;
+  const identityNames = (identities ?? []).flatMap((item) => (item.identity ? [item.identity.name] : []));
+  // The suggested name is also the new Identity's name. An Identity can outlive its Sandbox.
+  const takenNames = new Set([...rows.map((row) => row.target!.name), ...identityNames]);
+  const placeholderName = placeholderSandboxName(selectedPreset ?? "sandbox", takenNames);
+  const sandboxName = form.name || placeholderName;
+  const suggestedIdentity = identityNames.includes(sandboxName)
+    ? placeholderSandboxName(sandboxName, takenNames)
+    : sandboxName;
   const identityInput = identityOverride ?? suggestedIdentity;
   const identityName = identityInput || suggestedIdentity;
-  const names = (identities ?? []).flatMap((item) => (item.identity ? [item.identity.name] : []));
-  const existing = names.includes(identityName);
-  const nameError = sandboxNameError(form.name || placeholderName);
+  const existing = identityNames.includes(identityName);
+  const nameError = sandboxNameError(sandboxName);
 
   /** Fill the Sandbox creation fields from a preset; session defaults remain app configuration. */
   function pickPreset(preset: SandboxPreset | null): void {
@@ -191,7 +192,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
 
   async function create(): Promise<void> {
     const request = createProto(CreateEnvironmentRequestSchema, {
-      name: form.name || placeholderName,
+      name: sandboxName,
       identity: identityName,
       template: form.template,
       inboxTags: form.inbox_tags,
@@ -311,7 +312,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
         <Stack>
           <Autocomplete
             label="Identity name"
-            data={names}
+            data={identityNames}
             value={identityInput}
             placeholder={suggestedIdentity}
             onChange={setIdentityOverride}
@@ -340,7 +341,13 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       <Group>
         <Button
           onClick={() => void create()}
-          disabled={nameError !== null || !form.template || identities === null || identityError !== null}
+          disabled={
+            nameError !== null ||
+            !form.template ||
+            identities === null ||
+            identityError !== null ||
+            (!form.name && live.snapshot === null)
+          }
         >
           New sandbox
         </Button>

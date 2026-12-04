@@ -119,9 +119,10 @@ When creating a Thread on an existing Sandbox, the form shows that Sandbox's Ide
 Identity bindings read-only. It distinguishes an unassigned Identity from a missing Identity resource,
 and keeps policy-watch loading and failures visible.
 
-A Sandbox launch suggests the first free preset-derived Sandbox name. Its new Identity defaults to that
-name and can be renamed. Choosing an existing Identity creates only the Sandbox and leaves that
-Identity and its grants unchanged, including when the launch fails.
+A Sandbox launch suggests the first preset-derived name available for both a Sandbox and an Identity.
+The Identity field suggests the Sandbox name, adding a numeric suffix if a manually entered name is
+already an Identity. Choosing an existing Identity in that field creates only the Sandbox and leaves
+that Identity and its grants unchanged, including when the launch fails.
 
 ## Sandbox deletion and identity cleanup
 
