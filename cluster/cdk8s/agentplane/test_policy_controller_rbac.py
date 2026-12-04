@@ -188,10 +188,10 @@ def test_notifications_uses_policy_service_without_direct_reads(staging_manifest
 
 
 @pytest.mark.parametrize(
-    ("account", "filename", "section", "client_uri", "uses_policy_service"),
+    ("account", "filename", "section", "client_uri", "uses_policy_service", "retains_direct_read"),
     [
-        ("environments", "config.yaml", "environment_service", SANDBOX_CONTROLLER_URI, False),
-        ("sessions", "settings.yaml", None, GATEWAY_SESSIONS_URI, True),
+        ("environments", "config.yaml", "environment_service", SANDBOX_CONTROLLER_URI, False, True),
+        ("sessions", "settings.yaml", None, GATEWAY_SESSIONS_URI, True, False),
     ],
 )
 def test_staged_grant_matches_the_outbound_client_and_direct_reads(
@@ -202,6 +202,7 @@ def test_staged_grant_matches_the_outbound_client_and_direct_reads(
     section: str | None,
     client_uri: str,
     uses_policy_service: bool,
+    retains_direct_read: bool,
 ) -> None:
     config = config_map_yaml(staging_manifests, f"{account}-settings", filename)
     peer = config["policy_service"]
@@ -210,7 +211,10 @@ def test_staged_grant_matches_the_outbound_client_and_direct_reads(
     receiver = config[section] if section is not None else config
     assert receiver.get("resolve_workloads_via_policy_service", False) is uses_policy_service
     permissions = Rbac(staging_manifests).identity("ServiceAccount", account, STAGING_NAMESPACE)
-    assert _allowed(permissions, GROUP, "workloadcredentials", "get") == settings.workload_reader_namespaces[client_uri]
+    assert settings.workload_reader_namespaces[client_uri] == {STAGING_NAMESPACE}
+    assert _allowed(permissions, GROUP, "workloadcredentials", "get") == (
+        {STAGING_NAMESPACE} if retains_direct_read else set()
+    )
 
 
 def test_binding_expiry_alerts_use_postgresql_metrics(staging_manifests: list[dict[str, Any]]) -> None:
