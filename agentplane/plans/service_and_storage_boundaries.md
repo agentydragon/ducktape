@@ -196,6 +196,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **History Service — `sandbox_service`.** Retained events, settlements and derived Thread views. Which data needs durable retention, which can be rebuilt, and when should a deployment need History at all?
 - [ ] **Central sampler — `central_sampler`.** Provider continuation, commands, leases and journal outbox. Which state must survive to resume sampling, and what belongs to the Session as a whole? Preserve the option to run native harnesses without the sampler.
 - [ ] **Integration app — `app`.** Thread titles and archive flags, operator browser sessions and UI acknowledgements. Launch presets come from app configuration. Which data is specific to the UI? If a backend needs a record, who should own it when the app is absent?
+      The Sandbox launch form also has an open design question about how to show and edit the selected Identity’s grants. [Frontend TODO](../app/frontend/TODO.md#identity-grants-in-the-sandbox-launch-form)
 
 ### Environment execution, networking and provisioning
 

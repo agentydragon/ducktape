@@ -2,6 +2,17 @@
 
 Gaps to close if a workflow needs them; none is committed.
 
+## Identity grants in the Sandbox launch form
+
+Prefer showing grants directly below the Identity picker. A grant applies to the selected
+Identity and can affect other Sandboxes that use it.
+
+- For an existing Identity, should the form show its current grants read-only? In that design,
+  choosing a preset would leave those grants as they are, even if the preset suggests more.
+- Should the form also let the operator explicitly add grants? If so, should that control appear
+  only when creating an Identity, or also when selecting an existing one? The form should make
+  clear which grants the Identity already has and which the operator is proposing to add.
+
 ## Thread tool schemas generated from their implementations
 
 `sessions/shell_calls.ts` mirrors Claude Code's
