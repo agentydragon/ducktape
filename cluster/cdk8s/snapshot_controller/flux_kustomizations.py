@@ -56,7 +56,7 @@ def snapshot_controller(chart: Chart) -> Kustomization:
                               args:
                                 - --v=5
                                 - --leader-election=true
-                                - --feature-gates=VolumeGroupSnapshot=false
+                                - --feature-gates=CSIVolumeGroupSnapshot=false
                           nodeSelector:
                             {node_scheduling.ZONE_LABEL}: {node_scheduling.HIL_OVH_ZONE}
                           affinity:
