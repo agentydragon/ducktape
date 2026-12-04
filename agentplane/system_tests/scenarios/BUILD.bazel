@@ -641,6 +641,7 @@ py_library(
     srcs = ["workload_reader_roll.py"],
     deps = [
         ":workload_session",
+        "//agentplane:crd_group",
         "//agentplane/net/peertls:config",
         "//agentplane/system_tests/driver:cleanup_diagnostics",
         "//agentplane/system_tests/driver:cluster",
