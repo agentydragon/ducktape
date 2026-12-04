@@ -377,6 +377,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     egress_config = yaml.safe_load(_resource(docs, "ConfigMap", "egress-go-settings")["data"]["settings.yaml"])
     assert egress_config["forward"]["listen_address"] == "0.0.0.0:8888"
     assert egress_config["rules_namespace"] == NAMESPACE
+    assert "resolve_workloads_via_policy_service" not in egress_config
     assert egress_config["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
     proxy_env = {entry["name"]: entry for entry in proxy["env"]}
     assert {name for name in proxy_env if name.startswith("AGENTPLANE_EGRESS_")} == {

@@ -72,9 +72,10 @@ async def _roll_settings(
     filename: str,
     updates: dict[str, object],
     *,
+    remove: tuple[str, ...] = (),
     watch_overlap: bool = False,
     section: str | None = None,
-) -> AsyncIterator[None]:
+) -> AsyncIterator[str]:
     resource = f"deployment/{deployment}"
     original = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))
     settings = yaml.safe_load(original["data"][filename])
@@ -82,6 +83,8 @@ async def _roll_settings(
     overlapping = receiver.keys() & updates.keys()
     assert overlapping <= {"workload_reader_namespaces"}, "only workload-reader scopes may extend fixture defaults"
     replacement_receiver = receiver | updates
+    for key in remove:
+        del replacement_receiver[key]
     if "workload_reader_namespaces" in updates:
         replacement_receiver["workload_reader_namespaces"] = (
             receiver.get("workload_reader_namespaces", {}) | updates["workload_reader_namespaces"]
@@ -125,7 +128,7 @@ async def _roll_settings(
 
     try:
         await apply(replacement)
-        yield
+        yield replacement
     except BaseException as error:
         await cleanup_without_masking(error, restore)
         raise
@@ -408,7 +411,8 @@ async def live_session_continues_after_the_reader_roll(
         # PolicyService-only readers and stage grants for the receivers that still need a switch.
         previous_policy_pods = await _policy_pods(cluster)
         assert len(previous_policy_pods) == 2
-        choose_policy: dict[str, object] = {"resolve_workloads_via_policy_service": True}
+        reader_selector = "resolve_workloads_via_policy_service"
+        choose_policy: dict[str, object] = {reader_selector: True}
         async with _roll_settings(
             cluster,
             "policy-controller",
@@ -505,14 +509,21 @@ async def live_session_continues_after_the_reader_roll(
             await check_next_turn(
                 "after-history-rollback", "Read the marker after restoring the direct History reader."
             )
-            # Roll the PolicyService-only Egress binary with the deployed selector present.
-            async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy):
-                assert await credential_id() == original_credential_id
-                await check_next_turn("after-egress-reader-roll", "Read the marker after the egress reader rollout.")
-                async with _roll_settings(
-                    cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", choose_policy
-                ):
+            # Start from the previous staging settings so the cutover and its rollback each roll a Pod.
+            async with _roll_settings(
+                cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy
+            ) as legacy:
+                async with _roll_settings(cluster, "egress", legacy, "settings.yaml", {}, remove=(reader_selector,)):
                     assert await credential_id() == original_credential_id
-                    await check_next_turn("after-reader-roll", "Read the marker after the inference reader rollout.")
-                    async with _without_direct_registration_read(cluster, "role/llm-ingress-sandbox-reader"):
-                        await check_next_turn("after-inference-rbac", "Read the marker after inference RBAC cleanup.")
+                    await check_next_turn(
+                        "after-egress-settings-roll", "Read the marker after removing the Egress reader selector."
+                    )
+                assert await credential_id() == original_credential_id
+                await check_next_turn(
+                    "after-egress-settings-rollback", "Read the marker after restoring the Egress reader selector."
+                )
+            async with _roll_settings(cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", choose_policy):
+                assert await credential_id() == original_credential_id
+                await check_next_turn("after-reader-roll", "Read the marker after the inference reader rollout.")
+                async with _without_direct_registration_read(cluster, "role/llm-ingress-sandbox-reader"):
+                    await check_next_turn("after-inference-rbac", "Read the marker after inference RBAC cleanup.")

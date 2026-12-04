@@ -102,7 +102,7 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     settings: Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
     egress_settings = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
-    assert egress_settings["resolve_workloads_via_policy_service"] is True
+    assert "resolve_workloads_via_policy_service" not in egress_settings
     assert egress_settings["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
     inference_settings = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")
     assert inference_settings["resolve_workloads_via_policy_service"] is True

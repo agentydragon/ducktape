@@ -1949,7 +1949,6 @@ data:
   settings.yaml: |
     rules_namespace: agentplane-staging
     credentials_namespace: agentplane-staging-egress-credentials
-    resolve_workloads_via_policy_service: true
     allowed_service_account_namespaces:
       - agentplane-staging
       - haku-ci

@@ -227,6 +227,14 @@ Remove obsolete caller registration permissions only if no other operation needs
 inference uses the egress process's PolicyService client when both listeners run together. Standalone
 inference uses the inference service client. Authorize the actual calling service in
 `workload_reader_namespaces`.
+
+Egress always resolves workload credentials through PolicyService. Generated Egress settings omit
+the old selector, and the Go decoder still accepts it during the settings rollout. Before rolling
+back to an Egress image that selects its reader, restore `resolve_workloads_via_policy_service: true`
+in `egress-go-settings` and verify the updated settings are available to the Pods. Keep the scoped
+Egress grant while rolling the image back. Remove the legacy Go field after verifying that all
+serving Egress replicas use settings without the key.
+
 The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
 
 | Receiver                 | PolicyService client                                                       |

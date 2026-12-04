@@ -662,7 +662,6 @@ def environment(*, identity_catalog: bool) -> Environment:
             zones=node_scheduling.HOME_AND_OVH_ZONES,
             external_workload_namespaces=(public_coder_egress.NAMESPACE, haku_namespace.NAMESPACE, runner.NAMESPACE),
             standing_workload_namespaces=(haku_namespace.NAMESPACE, runner.NAMESPACE),
-            resolve_workloads_via_policy_service=True,
         ),
         app=AppProps(
             config=config,

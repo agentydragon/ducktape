@@ -90,7 +90,6 @@ class EgressProps:
     external_workload_namespaces: tuple[str, ...] = ()
     # Those of them holding standing WorkloadCredentials, which the proxy reads to resolve their SVIDs.
     standing_workload_namespaces: tuple[str, ...] = ()
-    resolve_workloads_via_policy_service: bool = False
 
     def __post_init__(self) -> None:
         if outside := set(self.standing_workload_namespaces) - set(self.external_workload_namespaces):
