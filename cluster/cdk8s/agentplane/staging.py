@@ -672,7 +672,6 @@ def environment(*, identity_catalog: bool) -> Environment:
             oidc_session_secret_name=_OIDC_SESSION_SECRET,
         ),
         actions=ActionsProps(
-            resolve_workloads_via_policy_service=True,
             central_sampler_session_delegation=True,
             hostname=_ACTIONS_HOSTNAME,
             operator_oidc=_FEDERATION_TARGET,

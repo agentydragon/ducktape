@@ -242,6 +242,12 @@ async def _without_direct_registration_read(cluster: Cluster, role: str) -> Asyn
         await restore()
 
 
+async def _assert_direct_registration_read_absent(cluster: Cluster, role: str) -> None:
+    rules = json.loads(await cluster.kubectl("get", role, "-o", "json"))["rules"]
+    registration_rule = {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["get"]}
+    assert registration_rule not in rules
+
+
 @asynccontextmanager
 async def _without_notifications_direct_reads(cluster: Cluster) -> AsyncIterator[None]:
     binding_json = await cluster.kubectl("get", "rolebinding/notifications", "--ignore-not-found", "-o", "json")
@@ -471,10 +477,8 @@ async def live_session_continues_after_the_reader_roll(
 
             # Roll Actions with its normal settings and verify fresh admissions through PolicyService
             # while its former direct registration grant is absent.
-            async with (
-                _roll_settings(cluster, "actions", "actions-settings", "settings.yaml", {}),
-                _without_direct_registration_read(cluster, "role/actions"),
-            ):
+            async with _roll_settings(cluster, "actions", "actions-settings", "settings.yaml", {}):
+                await _assert_direct_registration_read_absent(cluster, "role/actions")
                 assert await credential_id() == original_credential_id
                 rules = json.loads(
                     await cluster.exec(

@@ -219,20 +219,10 @@ permissions. Actions, Notifications, Session Dispatcher and EnvironmentService a
 caller workload credentials through PolicyService. Staging still emits the old selector for
 EnvironmentService; its generated setting can be removed after the required-reader image has rolled,
 then decoder support can be removed after the settings rollout. Actions, Notifications and Session
-Dispatcher omit the selector from generated settings. Actions and Notifications still accept it in
-older settings files; the Dispatcher rejects it as an unknown key. Once every Actions replica uses
-the new settings, retire its decoder field and conditional direct-reader RBAC. Remove obsolete caller
-registration permissions only if no other operation needs them. Embedded inference uses the egress
-process's PolicyService client when both listeners run together. Standalone inference uses the
-inference service client.
-permissions. Actions, Notifications, Session Dispatcher and EnvironmentService always resolve
-caller workload credentials through PolicyService. Staging still emits the old selector for
-EnvironmentService; its generated setting can be removed after the required-reader image has rolled,
-then decoder support can be removed after the settings rollout. Actions, Notifications and Session
-Dispatcher omit the selector from generated settings. Actions still accepts it in older settings
-files; once every Actions replica uses the new settings, retire its decoder field and conditional
-direct-reader RBAC. Notifications' selector and decoder field, direct-reader Role, and Kubernetes
-API-server egress path have been removed. Session Dispatcher rejects the selector as an unknown key.
+Dispatcher omit the selector from generated settings. Actions and Dispatcher reject the retired
+selector; Notifications' selector and decoder, direct-reader Role, and Kubernetes API-server egress
+path have been removed. Actions no longer has a direct WorkloadCredential read grant. Its
+`ACTIONS_URI` entry in `workload_reader_namespaces` remains required for PolicyService lookup.
 Remove obsolete caller registration permissions only if no other operation needs them. Embedded
 inference uses the egress process's PolicyService client when both listeners run together. Standalone
 inference uses the inference service client. Authorize the actual calling service in
@@ -258,8 +248,10 @@ address. Check the running Session's next turn as well as egress authorization b
 For receivers that still support both readers, remove the receiver setting while it still runs an
 image that understands the setting. Restore any direct registration permissions before the receiver
 starts on the direct reader. Remove the PolicyService grant after all replicas have switched back.
-Before rolling Actions back to an image that selects its reader, restore and verify the deployed
-`resolve_workloads_via_policy_service: true` setting. Keep the Actions reader grant in place.
+An Actions rollback to a pre-cutover image must use that image's matching legacy settings with
+`resolve_workloads_via_policy_service: true` and keep the `ACTIONS_URI` PolicyService namespace grant.
+The current Actions image rejects the retired key, and the current Role has no direct
+WorkloadCredential read grant.
 
 ### Receiver proof and WorkloadCredential access
 
@@ -277,13 +269,14 @@ own methods and resources. A registration lookup grants no permission to use a s
 | [EnvironmentService](../environments/SPEC.md)                       | Identity name and UID for direct workload reads and operations.                                                                                                     | Authorizes against the target Sandbox and environment policy. `GetEnvironmentIdentityRecord` separately reads the target's registration by Sandbox identity. The controller also reconciles credentials. |
 | [Inference HTTP and ModelConfig gRPC](../llm_ingress/README.md)     | Identity name and UID and optional Pod name and UID for verified attribution.                                                                                       | The same workload resolver is used by standalone ingress and the optional listener embedded in egress. Both retain their existing service caller and model routing policies.                             |
 
-Stage 1 switches workload admission to PolicyService while Kubernetes records remain authoritative.
-The old and new receivers must accept the same live leaf and refuse it after replacement or revocation.
-Keep the old receivers' direct `get` permissions until those replicas have rolled out. The Policy
-Controller's issuer and reference checks, Actions box provisioning, Sandbox reconciliation,
-`GetEnvironmentIdentityRecord` and VM launcher admission CEL still need their own Kubernetes
-permissions. Roll the PolicyService endpoint and its receiver allowlist before enabling a client.
-On rollback, restore any direct read permissions before selecting the direct reader again.
+The workload admission cutover switches receivers to PolicyService while Kubernetes registrations
+remain authoritative. The old and new receivers must accept the same live leaf and refuse it after
+replacement or revocation. Keep direct `get` permissions only while a receiver that uses the direct
+reader still runs. The Policy Controller's issuer and reference checks, Actions box provisioning,
+Sandbox reconciliation, `GetEnvironmentIdentityRecord` and VM launcher admission CEL still need
+their own Kubernetes permissions. Roll the PolicyService endpoint and its receiver allowlist before
+enabling a client. On rollback, restore any direct read permissions before selecting the direct
+reader again.
 
 ### Why one issuer
 

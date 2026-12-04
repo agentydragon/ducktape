@@ -55,28 +55,22 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 		t.Fatal("a service-only listener needs Kubernetes for unused workload namespaces")
 	}
 
-	for _, legacySelector := range []struct {
-		name    string
-		enabled bool
-	}{{name: "disabled", enabled: false}, {name: "enabled", enabled: true}} {
-		t.Run("workload SVIDs without Kubernetes/legacy selector "+legacySelector.name, func(t *testing.T) {
-			c := remoteMCP
-			c.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: "/test/client-ca"}}
-			c.CallerServiceAccountNamespaces = []string{"test-agentplane"}
-			c.ResolveWorkloadsViaPolicyService = legacySelector.enabled
-			loadCalls = 0
-			d, err := runtimeDeps(c, func() (*rest.Config, error) {
-				loadCalls++
-				return nil, errors.New("workload SVID resolution must not load Kubernetes")
-			})
-			if err != nil || loadCalls != 0 || d.Kube != nil {
-				t.Fatalf("workload resolver dependencies = %+v, %v; kube loads = %d", d, err, loadCalls)
-			}
-			if c.needsKubernetes() {
-				t.Fatal("workload SVID resolution needs Kubernetes")
-			}
+	t.Run("workload SVIDs without Kubernetes", func(t *testing.T) {
+		c := remoteMCP
+		c.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: "/test/client-ca"}}
+		c.CallerServiceAccountNamespaces = []string{"test-agentplane"}
+		loadCalls = 0
+		d, err := runtimeDeps(c, func() (*rest.Config, error) {
+			loadCalls++
+			return nil, errors.New("workload SVID resolution must not load Kubernetes")
 		})
-	}
+		if err != nil || loadCalls != 0 || d.Kube != nil {
+			t.Fatalf("workload resolver dependencies = %+v, %v; kube loads = %d", d, err, loadCalls)
+		}
+		if c.needsKubernetes() {
+			t.Fatal("workload SVID resolution needs Kubernetes")
+		}
+	})
 
 	for name, source := range map[string]string{
 		"Pod executor": `test-pod:
