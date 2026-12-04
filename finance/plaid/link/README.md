@@ -41,8 +41,11 @@ reads them.
   Plaid fixes `transactions.days_requested` when Transactions is first added, so existing Items
   cannot be widened; inherited links whose request was not logged show the observed range.
 - Active Items with requested/authorized/billed products, sync time, Secret name; update mode to
-  repair/renew; a widen button (shown only when the institution offers unauthorized products,
-  and naming them); manual sync.
+  repair/renew, manage shared accounts, or add products; manual sync. The add-products button names
+  the unauthorized products the institution offers.
+- **Manage shared accounts** opens [Plaid Account Select](https://plaid.com/docs/link/update-mode/#using-update-mode-to-request-new-accounts)
+  for an existing Item. Select every account you want to share, including accounts already shared.
+  Completing the flow syncs the Item and refreshes the account inventory.
 - Account inventory by Item from the persisted mirror.
 - Detached accounts can have their account row, mirrored transaction/history rows, and
   balance/holding/liability snapshots deleted without removing the Item or its access-token Secret.
