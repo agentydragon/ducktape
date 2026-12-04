@@ -8,7 +8,7 @@ metadata:
     namespace: activitywatch
 type: Opaque
 stringData:
-    token: ENC[AES256_GCM,data:Mjg8J1p1lqvMhfJHuHueElB3MCLpDfLfkcG4sEp58coO/5HzHbhRBYrbR27zMGAvFC5QaIWzvu90ockWK9tdjA==,iv:1jZCTmYAa3/SL8ux3SUR98sfRTodswdfr4ufSLT9o+w=,tag:TuUiVVa8CeHW0+LFqghbTA==,type:str]
+    token: ENC[AES256_GCM,data:So6XaCJM7HnKDn/bv9RN9fOmO14C3PN1vrch5nNSXZ0D8+SsGmjWQeo326E50X1/nbG1+85SFQAwwaxo3hewrw==,iv:fGtjcwScs4T8broePvGvIPAfAnwZTXdyxZPrvzXaPdY=,tag:VUsoifCDzgv+CA5shO71AQ==,type:str]
 sops:
     age:
         - enc: |
@@ -66,6 +66,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age1l325yz3v2mev3t896mzvmmkaatjc7z4d9kukvnjuslgwwd8zg9ss9pnsc7
     encrypted_regex: ^(data|stringData)$
-    lastmodified: "2026-09-01T12:47:29Z"
-    mac: ENC[AES256_GCM,data:MtMBwEXpIOA/Yoxj9Tsz6nYU8CiKXyoiVlslZ32AvWChEDfvOL3WylHd2rLoPGztedbFu4AanLfX0Isr1ssrh8e0gWi0E9FJ2xIIdSZTJX5akXnEY/YYevCoR8T3Nz0P4sHIoFRzQzBsDbKmWY6aabU9cWdsc6cljg3zpWDd1zE=,iv:YrjDqohAY6O1YE3JH6g2O8xILdssdTb/YecjImcOzlI=,tag:eT98q8mhTS0jiuF6POb5og==,type:str]
+    lastmodified: "2026-12-04T09:31:34Z"
+    mac: ENC[AES256_GCM,data:IrWM9yTuBAwfyXyQWPjnHz+O/mdedhYaANqQYe1YRJ5iOWVty2jDf4EBSKQGmW86fuFG1Hwb8/8R5YWGtZwqYiu/MMrM8lZbcwjR+0mnV+WDLYQfGT9KqBFbg4LrKA9wk9q8N5Cy1PsAdOEpnlIT1BByjhTVlygBYAXKOaWEQzc=,iv:w7BQI6Rp8lsZPaXhlifNbyzsD/B+OuUVl6sKPqSQv+4=,tag:pfD8oevDHyz/W94wyh6ylw==,type:str]
     version: 3.13.3
