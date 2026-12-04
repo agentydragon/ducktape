@@ -41,6 +41,7 @@ function sampleQuotas(): AllQuotasView {
     fetched_at: "2026-01-15T12:00:00Z",
     presentation_at: "2026-01-15T12:00:00Z",
     connection_error: "quota transport timed out",
+    connection_error_summary: "Timed out waiting for the AIQuota server response",
     providers: [
       {
         provider: "codex",
@@ -268,6 +269,14 @@ describe("QuotaBoard", () => {
     await render(quotas);
     expect(container.textContent).toContain("Extra spend this month: $20 of $100 limit");
     expect(container.textContent).not.toContain("Extra spend details");
+  });
+
+  it("shows a concise connection failure while keeping details expandable", async () => {
+    await render(sampleQuotas());
+    expect(container.textContent).toContain("Timed out waiting for the AIQuota server response");
+    expect(container.querySelector(".aiquota-source-error details")?.textContent).toContain(
+      "quota transport timed out"
+    );
   });
 
   it("updates only reset countdown and pending state as time advances without a new payload", async () => {

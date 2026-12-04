@@ -25,7 +25,7 @@ from aiquota.providers.client import ProviderClientFactory, provider_client
 from aiquota.providers.codex import CodexProvider
 from aiquota.providers.openai_platform import OpenAIPlatformProvider
 from aiquota.providers.zai import ZaiProvider
-from aiquota.remote import QuotaAPIClient
+from aiquota.remote import QuotaAPIClient, summarize_remote_error
 from aiquota.render.view_model import AllQuotasView, refresh_view, to_view
 
 CACHE_TTL = timedelta(seconds=120)
@@ -107,10 +107,14 @@ class QuotaCache:
             return refresh_view(cached)
         try:
             fresh = await fetcher()
-        except (httpx.HTTPError, OSError, ValueError) as exc:
+        except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:
             if cached is None:
                 raise
-            return refresh_view(cached, connection_error=str(exc))
+            return refresh_view(
+                cached,
+                connection_error=str(exc) or type(exc).__name__,
+                connection_error_summary=summarize_remote_error(exc),
+            )
         self.write(fresh)
         return refresh_view(fresh)
 

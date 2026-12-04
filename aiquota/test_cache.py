@@ -1,7 +1,10 @@
 import json
+import socket
+import ssl
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 import pytest_bazel
 
@@ -21,6 +24,7 @@ from aiquota.providers.base import Provider
 from aiquota.providers.cli_proxy_api import CLIProxyAPIManagementClient
 from aiquota.providers.client import provider_client
 from aiquota.providers.codex import CodexProvider
+from aiquota.remote import MissingBearerTokenError
 from aiquota.render.view_model import AllQuotasView, DisplaySelection, to_view
 
 if __name__ == "__main__":
@@ -181,6 +185,59 @@ async def test_remote_refresh_falls_back_to_stale_local_snapshot(tmp_path: Path)
     view = await cache.fetch_remote_view(unavailable, force_refresh=True)
     assert view.connection_error == "offline"
     assert view.fetched_at == cached.fetched_at
+
+
+def _connect_error(cause: Exception) -> httpx.ConnectError:
+    error = httpx.ConnectError("secret-token")
+    error.__cause__ = cause
+    return error
+
+
+@pytest.mark.parametrize(
+    ("error", "summary"),
+    [
+        (httpx.ConnectTimeout(""), "Timed out connecting to the AIQuota server"),
+        (httpx.ReadError("secret-token"), "Connection to the AIQuota server was interrupted"),
+        (
+            httpx.HTTPStatusError(
+                "secret-token", request=httpx.Request("GET", "https://aiquota.test"), response=httpx.Response(401)
+            ),
+            "AIQuota server rejected authentication (HTTP 401)",
+        ),
+        (httpx.ReadTimeout(""), "Timed out waiting for the AIQuota server response"),
+        (httpx.ConnectError("secret-token"), "Could not connect to the AIQuota server"),
+        (_connect_error(socket.gaierror(-2, "secret-token")), "Could not resolve the AIQuota server hostname"),
+        (
+            _connect_error(ssl.SSLCertVerificationError("secret-token")),
+            "AIQuota server certificate verification failed",
+        ),
+        (_connect_error(ConnectionRefusedError("secret-token")), "AIQuota server refused the connection"),
+        (
+            httpx.HTTPStatusError(
+                "secret-token", request=httpx.Request("GET", "https://aiquota.test"), response=httpx.Response(503)
+            ),
+            "AIQuota server returned HTTP 503",
+        ),
+        (MissingBearerTokenError("secret-token"), "AIQuota API bearer token is not configured"),
+        (httpx.InvalidURL("secret-token"), "AIQuota server URL is invalid"),
+        (ValueError("secret-token"), "AIQuota response or configuration is invalid"),
+    ],
+)
+async def test_remote_error_provides_safe_reason_and_keeps_details(
+    tmp_path: Path, error: Exception, summary: str
+) -> None:
+    cache = QuotaCache(path=tmp_path / "cache.json")
+    cached = AllQuotas(providers=[], fetched_at=datetime.now(UTC))
+    cache.write(cached)
+
+    async def unavailable() -> AllQuotasView:
+        raise error
+
+    view = await cache.fetch_remote_view(unavailable, force_refresh=True)
+    assert view.connection_error_summary == summary
+    assert view.connection_error == (str(error) or type(error).__name__)
+    assert view.fetched_at == cached.fetched_at
+    assert "secret-token" not in view.connection_error_summary
 
 
 def _success(

@@ -706,6 +706,17 @@ def test_render_distinct_prepaid_and_quota_staleness(
         session.close_menu()
 
 
+def test_view_connection_error_summary_is_visible(session: GnomeSession, fixture_json_dir: Path) -> None:
+    _reload_fixture(session, "hot")
+    data = json.loads((fixture_json_dir / "hot.json").read_text())
+    data["connection_error"] = "detailed transport error"
+    data["connection_error_summary"] = "Timed out waiting for the AIQuota server response"
+    session.call("SetStreamStatus", "connected", "")
+    session.call("SetViewForTest", json.dumps(data))
+    assert "Timed out waiting for the AIQuota server response" in string_reply(session.call("GetStreamStatus"))
+    assert "detailed transport error" in string_reply(session.call("GetConnectionDetails"))
+
+
 def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
     session.close_menu()
     session.reload("/fixtures/hot.json")

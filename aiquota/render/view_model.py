@@ -120,6 +120,7 @@ class ProviderView(BaseModel):
 
 class AllQuotasView(BaseModel):
     connection_error: str | None = None
+    connection_error_summary: str | None = None
     presentation_at: datetime | None = None
     fetched_at: datetime
     providers: list[ProviderView]
@@ -140,13 +141,18 @@ def to_view(quotas: AllQuotas, now: datetime | None = None, *, poll_interval: ti
 
 
 def refresh_view(
-    view: AllQuotasView, now: datetime | None = None, *, connection_error: str | None = None
+    view: AllQuotasView,
+    now: datetime | None = None,
+    *,
+    connection_error: str | None = None,
+    connection_error_summary: str | None = None,
 ) -> AllQuotasView:
     moment = now or datetime.now(UTC)
     return AllQuotasView(
         fetched_at=view.fetched_at,
         presentation_at=moment,
         connection_error=connection_error,
+        connection_error_summary=connection_error_summary,
         providers=[
             _provider_view(
                 ProviderQuota(

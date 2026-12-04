@@ -145,15 +145,20 @@ def test_offline_view_reports_cached_snapshot_age_and_hides_raw_error_by_default
     quota_fixture: Callable[[str], AllQuotas],
 ) -> None:
     view = to_view(quota_fixture("binding_summary"), now=_NOW).model_copy(
-        update={"connection_error": "request timed out", "fetched_at": _NOW - timedelta(minutes=8)}
+        update={
+            "connection_error": "request timed out with secret-token",
+            "connection_error_summary": "Timed out waiting for the AIQuota server response",
+            "fetched_at": _NOW - timedelta(minutes=8),
+        }
     )
 
     default = human.render_view(view, now=_NOW, tz=UTC).plain
     detailed = human.render_view(view, now=_NOW, tz=UTC, details=True).plain
 
     assert default.startswith("Offline · cached snapshot from 8m ago")
-    assert "request timed out" not in default
-    assert "connection error: request timed out" in detailed
+    assert "Timed out waiting for the AIQuota server response" in default
+    assert "secret-token" not in default
+    assert "connection error: request timed out with secret-token" in detailed
 
 
 def test_provider_error_uses_shared_summary_and_details_keep_original_error(

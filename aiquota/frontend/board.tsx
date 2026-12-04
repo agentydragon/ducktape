@@ -44,7 +44,7 @@ export function QuotaBoard({ quotas, now }: { quotas: AllQuotasView; now: number
 
   return (
     <section className="aiquota-scope aiquota-board">
-      {connectionError && <ConnectionError error={connectionError} />}
+      {connectionError && <ConnectionError error={connectionError} summary={quotas.connection_error_summary ?? null} />}
       {subscriptions.length > 0 && <ProviderGroup label="Subscriptions" providers={subscriptions} now={now} />}
       {apiBalances.length > 0 && <ProviderGroup label="API balances" providers={apiBalances} now={now} />}
       {quotas.providers.length === 0 && <p className="aiquota-empty">No quota providers are available.</p>}
@@ -490,10 +490,10 @@ function BurnSummary({ burn, now }: { burn: BurnStatus; now: number }): JSX.Elem
   );
 }
 
-function ConnectionError({ error }: { error: string }): JSX.Element {
+function ConnectionError({ error, summary }: { error: string; summary: string | null }): JSX.Element {
   return (
     <div className="aiquota-source-error">
-      <p>Quota data source connection failed.</p>
+      <p>{summary ?? "Quota data source connection failed."}</p>
       <ErrorDetails summary="Source error details" detail={error} />
     </div>
   );

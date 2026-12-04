@@ -65,6 +65,7 @@ def render_view(
             offline = Text(f"Offline · cached snapshot from {age} ago")
         else:
             offline = Text("Offline · no cached observations")
+        offline.append(f"\n  {view.connection_error_summary or 'AIQuota connection failed'}")
         if details:
             offline.append(f"\n  connection error: {view.connection_error}")
         blocks.insert(0, offline)
