@@ -3,20 +3,10 @@
 from collections.abc import Mapping
 
 from cdk8s import ApiObjectMetadata, Size
-from cdk8s_plus_34 import (
-    ContainerResources,
-    Cpu,
-    CpuResources,
-    EnvValue,
-    MemoryResources,
-    Role,
-    RoleBinding,
-    RolePolicyRule,
-)
+from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources
 from constructs import Construct
 from pydantic import AnyHttpUrl
 
-from agentplane.crd_group import GROUP
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -35,10 +25,9 @@ from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
-from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.probes import TlsGrpcHealth
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
@@ -150,19 +139,6 @@ class Notifications(Construct):
             path="/etc/agentplane-notifications/settings.yaml",
             content=yaml_config(settings_model, exclude_none=True),
         )
-        if not env.notifications_resolve_workloads_via_policy_service:
-            role = Role(
-                self,
-                "role",
-                metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
-                rules=[
-                    RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-                    RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
-                ],
-            )
-            RoleBinding(
-                self, "rolebinding", metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace), role=role
-            ).add_subjects(workload.account)
         if github is not None:
             secret = SecretRef(namespace=env.namespace, name=github.secret_name)
             for name, key in [
@@ -188,11 +164,6 @@ class Notifications(Construct):
             egress=[
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_fqdns("api.github.com"),
-                *(
-                    []
-                    if env.notifications_resolve_workloads_via_policy_service
-                    else [EgressRule.to_entities(Entity.KUBE_APISERVER)]
-                ),
                 self.actions.egress(),
                 self.dispatcher.egress(),
                 policy_controller.tls_service(env.namespace).egress(),

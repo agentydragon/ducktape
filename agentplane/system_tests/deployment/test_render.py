@@ -461,11 +461,9 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     }
     notifications = yaml.safe_load(_resource(docs, "ConfigMap", "notifications-settings")["data"]["settings.yaml"])
     assert "resolve_workloads_via_policy_service" not in notifications
-    notifications_role = _resource(docs, "Role", "notifications")
-    assert {
-        (resource, tuple(rule["verbs"])) for rule in notifications_role["rules"] for resource in rule["resources"]
-    } == {("serviceaccounts", ("get",)), ("workloadcredentials", ("get",))}
-    assert _resource(docs, "RoleBinding", "notifications")["roleRef"]["name"] == "notifications"
+    assert not any(
+        obj["kind"] in {"Role", "RoleBinding"} and obj["metadata"]["name"] == "notifications" for obj in docs
+    )
     assert notifications["session_dispatcher"]["target"] == endpoint
     assert notifications["session_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     actions_config = yaml.safe_load(_resource(docs, "ConfigMap", "actions-settings")["data"]["settings.yaml"])

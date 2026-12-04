@@ -45,8 +45,6 @@ type config struct {
 	RPC      listener.Config `mapstructure:"rpc"`
 	// PolicyService is where every Identity reader learns the live Identities.
 	PolicyService identitycache.Peer `mapstructure:"policy_service"`
-	// ResolveWorkloadsViaPolicyService is retained for older deployment files; Notifications always uses PolicyService.
-	ResolveWorkloadsViaPolicyService bool `mapstructure:"resolve_workloads_via_policy_service"`
 }
 
 // peer is another Agentplane service the service calls over gRPC as a workload.

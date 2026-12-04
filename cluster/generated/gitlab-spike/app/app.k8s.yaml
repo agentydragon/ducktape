@@ -38,6 +38,16 @@ spec:
             target:
               kind: Deployment
               name: gitlab-spike-webservice-default
+          - patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: gitlab-spike-sidekiq-all-in-1-v2
+              spec:
+                progressDeadlineSeconds: 1800
+            target:
+              kind: Deployment
+              name: gitlab-spike-sidekiq-all-in-1-v2
   timeout: 30m
   upgrade:
     remediation:
@@ -82,7 +92,7 @@ spec:
             goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies":[{"containerName":"sidekiq","controlledValues":"RequestsOnly","minAllowed":{"cpu":"25m","memory":"3Gi"},"maxAllowed":{"memory":"4Gi"},"controlledResources":["cpu","memory"]},{"containerName":"*","controlledValues":"RequestsOnly","mode":"Off"}]}'
             goldilocks.fairwinds.com/vpa-update-mode: auto
         livenessProbe:
-          initialDelaySeconds: 300
+          initialDelaySeconds: 900
         maxReplicas: 2
       toolbox:
         backups:
