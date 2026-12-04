@@ -78,7 +78,8 @@ the full 106.5 GB snapshot into a resumable staging directory, verifies the upst
 and renames it before Flux rolls Tabby. Follow the download with
 `kubectl -n tabbyapi-checkpoints logs -f job/stage-318-2bfc9dad`.
 The candidate uses a 26/30 GiB GPU split to accommodate the larger weights.
-Validate full-context headroom on its first serving trial.
+A [261K-token cold prefill](../../docs/inference/runs/2026-12-04_tabby_318/README.md#cold-prefix-and-gpu-headroom)
+left at least 2,010/1,708 MiB free on GPUs 0/1 at one-second sampling intervals.
 
 The abliterated model quantizes [OrcaRouter's abliterated BF16 checkpoint](https://huggingface.co/orcarouter/Qwen3.8-Flash-Next-Uncensored).
 The ablation is in the model weights. The download includes the MTP weights and

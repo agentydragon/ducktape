@@ -17,6 +17,15 @@ Rules: don't edit an accepted run's numbers in place — add a new run directory
 and repoint the row. Keep configurations that failed or underperformed in the
 table; a known dead end is a result.
 
+## December cluster TabbyAPI quant comparison
+
+On matched 512-token source reviews at 32K, 128K and 261K input, median output
+speed was **83, 121 and 124 tok/s** on 3.18 bpw versus **56, 44 and 36 tok/s**
+on 2.68 bpw (`local~`, three prompts per context on the shared desktop).
+A short Chat Completions request measured 111 vs 70 tok/s. The
+[December run](runs/2026-12-04_tabby_318/README.md) gives individual samples,
+server timing, and the limits of this sequential comparison.
+
 ## November cluster Ollama refresh
 
 The 256K alias decoded at 29.59 tok/s on the first short request and 40.47
