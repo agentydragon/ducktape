@@ -2,8 +2,6 @@
 
 from cdk8s import App, Chart
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
-from pydantic import BaseModel
-from python.runfiles import Runfiles
 
 from cluster.cdk8s import opentofu
 from cluster.cdk8s.cnpg.health import database_health
@@ -15,23 +13,8 @@ GITOPS_DIR = f"{GENERATED_ROOT}/gitlab-spike/gitops"
 KUBERNETES_IDENTITY = "opentofu-gitlab-spike"
 
 
-class SshKey(BaseModel):
-    key: str
-
-
-class Variables(BaseModel):
-    human_ssh_keys: dict[str, SshKey]
-
-
 def gitops_chart(app: App) -> Chart:
     chart = Chart(app, GITOPS_NAME, disable_resource_name_hashes=True)
-    runfiles_root = Runfiles.CreateOrRaise().root()
-    variables = Variables(
-        human_ssh_keys={
-            host: SshKey(key=(runfiles_root / f"ducktape/ssh_keys/{host}-forgejo.pub").read_text().strip())
-            for host in ("atlas", "iguana", "rugged", "wyrm2")
-        }
-    )
     identity = opentofu.kubernetes_service_account(chart, KUBERNETES_IDENTITY)
     for access_id, namespace, reads, writes in (
         (
@@ -51,9 +34,11 @@ def gitops_chart(app: App) -> Chart:
         "workspace",
         name="gitlab-spike",
         provider_config_name="crossplane-gitlab-spike",
-        management_policies=["Observe", "Create", "Update"],
+        management_policies=["Observe"],
         kubernetes_identity=KUBERNETES_IDENTITY,
-        variables=variables,
+        # Refresh the cached GitLab provider lock before reviewing the retirement plan.
+        init_args=["-upgrade"],
+        enable_tofu_cli_logging=True,
     )
     return chart
 

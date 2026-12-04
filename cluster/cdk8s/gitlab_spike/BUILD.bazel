@@ -96,13 +96,7 @@ py_library(
 py_library(
     name = "flux",
     srcs = ["flux.py"],
-    data = [
-        "//ssh_keys:atlas-forgejo.pub",
-        "//ssh_keys:iguana-forgejo.pub",
-        "//ssh_keys:rugged-forgejo.pub",
-        "//ssh_keys:wyrm2-forgejo.pub",
-        "//tf/gitops/gitlab-spike:inline_source",
-    ],
+    data = ["//tf/gitops/gitlab-spike:inline_source"],
     deps = [
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
@@ -110,8 +104,6 @@ py_library(
         "//cluster/cdk8s/cnpg:health",
         "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
-        "@pypi//pydantic",
-        "@rules_python//python/runfiles",
     ],
 )
 
