@@ -1,0 +1,92 @@
+rule_files:
+  - coverage.yaml
+  - upstream.yaml
+evaluation_interval: 1m
+tests:
+  - name: missing peer makes zero copies unknown, unrelated volume can still alarm
+    interval: 1m
+    input_series:
+      - series: 'drbd_device_state{job="piraeus-datastore/linstor-satellite",name="partial",node="client",drbd_device_state="UpToDate"}'
+        values: 0+0x5
+      - series: 'drbd_connection_state{job="piraeus-datastore/linstor-satellite",name="partial",node="client",conn_name="disk",drbd_connection_state="Connected"}'
+        values: 0+0x5
+      # A stale last UpToDate value must not count while this node's scrape fails.
+      - series: 'drbd_device_state{job="piraeus-datastore/linstor-satellite",name="partial",node="disk",drbd_device_state="UpToDate"}'
+        values: 1+0x5
+      - series: 'up{job="piraeus-datastore/linstor-satellite",node="disk"}'
+        values: 0+0x5
+      - series: 'drbd_device_state{job="piraeus-datastore/linstor-satellite",name="lost",node="disk2",drbd_device_state="UpToDate"}'
+        values: 0+0x5
+      - series: 'drbd_device_state{job="piraeus-datastore/linstor-satellite",name="lost",node="disk3",drbd_device_state="UpToDate"}'
+        values: 0+0x5
+      - series: 'drbd_connection_state{job="piraeus-datastore/linstor-satellite",name="lost",node="disk2",conn_name="disk3",drbd_connection_state="Connected"}'
+        values: 0+0x5
+      - series: 'up{job="piraeus-datastore/linstor-satellite",node="disk3"}'
+        values: 1+0x5
+      - series: 'up{job="piraeus-datastore/linstor-satellite",node="client"}'
+        values: 1+0x5
+      - series: 'up{job="piraeus-datastore/linstor-satellite",node="disk2"}'
+        values: 1+0x5
+      - series: 'drbd_version{job="piraeus-datastore/linstor-satellite",node="client"}'
+        values: 1+0x5
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="piraeus-datastore",daemonset="piraeus-drbd-metrics"}'
+        values: 2+0x5
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: drbdResourceWithNoUpToDateReplicas
+        exp_alerts:
+          - exp_labels: { name: lost, severity: critical }
+      - eval_time: 4m
+        alertname: DrbdReplicaStateUnknown
+        exp_alerts:
+          - exp_labels: { name: partial, severity: critical }
+            exp_annotations:
+              summary: DRBD replica state is incomplete
+              description: "DRBD resource partial has no observed UpToDate copy and at least one peer's device state is missing."
+      - eval_time: 4m
+        alertname: DrbdReactorScrapeCoverageIncomplete
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: DRBD reactor metrics coverage is incomplete
+              description: A scheduled DRBD metrics collector is missing or cannot scrape the reactor, or its expected target count is unavailable.
+  - name: all peers observed with healthy copy
+    interval: 1m
+    input_series:
+      - series: 'drbd_device_state{job="piraeus-datastore/linstor-satellite",name="healthy",node="client",drbd_device_state="UpToDate"}'
+        values: 0+0x5
+      - series: 'drbd_device_state{job="piraeus-datastore/linstor-satellite",name="healthy",node="disk",drbd_device_state="UpToDate"}'
+        values: 1+0x5
+      - series: 'drbd_connection_state{job="piraeus-datastore/linstor-satellite",name="healthy",node="client",conn_name="disk",drbd_connection_state="Connected"}'
+        values: 1+0x5
+      - series: 'up{job="piraeus-datastore/linstor-satellite",node="client"}'
+        values: 1+0x5
+      - series: 'up{job="piraeus-datastore/linstor-satellite",node="disk"}'
+        values: 1+0x5
+      - series: 'drbd_version{job="piraeus-datastore/linstor-satellite",node="client"}'
+        values: 1+0x5
+      - series: 'drbd_version{job="piraeus-datastore/linstor-satellite",node="disk"}'
+        values: 1+0x5
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="piraeus-datastore",daemonset="piraeus-drbd-metrics"}'
+        values: 2+0x5
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: drbdResourceWithNoUpToDateReplicas
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: DrbdReplicaStateUnknown
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: DrbdReactorScrapeCoverageIncomplete
+        exp_alerts: []
+  - name: expected target count missing is visible
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: DrbdReactorScrapeCoverageIncomplete
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: DRBD reactor metrics coverage is incomplete
+              description: A scheduled DRBD metrics collector is missing or cannot scrape the reactor, or its expected target count is unavailable.
