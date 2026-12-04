@@ -27,11 +27,16 @@ theorem runUnit_region {n id : Nat} {env : Env} {st : Stmt} {s t : State W} {f :
   obtain ⟨v, _, rfl⟩ := runUnit_ok run
   rfl
 
+/-- What the pivot needs of a binding it reads: initialized, and `keyable`
+when read as a computed key. -/
+def ReadReady (pivot : LinkedUnit) (s : State W) (a : Addr) : Prop :=
+  CellInit s a ∧ (a ∈ keyCells pivot → KeyCell s a)
+
 /-- Between units: the region is reset, the pivot's rows are as linked, and
-its read bindings are initialized. -/
+its read bindings are ready. -/
 def PivotReady (ready : State W) (pivot : LinkedUnit) (reads : List Addr) (s : State W) : Prop :=
   s.region = 0 ∧ s.heap[pivot.id + 1]? = ready.heap[pivot.id + 1]? ∧
-    s.cells[pivot.id + 1]? = ready.cells[pivot.id + 1]? ∧ ∀ a ∈ reads, CellInit s a
+    s.cells[pivot.id + 1]? = ready.cells[pivot.id + 1]? ∧ ∀ a ∈ reads, ReadReady pivot s a
 
 /-- Units isolated from region `r` keep its rows and reset the region. -/
 private theorem prefix_rows {r n : Nat} (hr : r ≠ 0) :
@@ -112,7 +117,7 @@ theorem checkedReads_throw {ready : State W} {pre crossed suffix : List LinkedUn
     {pivot : LinkedUnit} {reads : List Addr} (n : Nat)
     (localStep : Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M W Flow))
     (checks : CheckedReads ready pre crossed pivot reads) (region0 : ready.region = 0)
-    (hinit : ∀ t, runUnits n pre ready = .ok () t → ∀ a ∈ reads, CellInit t a)
+    (hinit : ∀ t, runUnits n pre ready = .ok () t → ∀ a ∈ reads, ReadReady pivot t a)
     (completes : ∀ t : State W, PivotReady ready pivot reads t →
       ∃ f u, execStmt n pivot.env pivot.stmt { t with region := pivot.id + 1 } = .ok f u)
     (v : Val) (out : Array String) (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) :
@@ -133,9 +138,11 @@ theorem checkedReads_throw {ready : State W} {pre crossed suffix : List LinkedUn
     refine ⟨checks.keep n u hu t t' f ht.1 run, runUnit_region run, heap.trans heap0,
       cells.trans cells0, fun a ha => ?_⟩
     have region := checks.regions a ha
-    obtain ⟨b, x, hb, hx⟩ := init a ha
-    exact ⟨b, x, (isolated_cellAt region.nonzero (region.crossed u hu) (ht.1.2 a ha) run rfl).trans hb,
-      hx⟩
+    have same := isolated_cellAt region.nonzero (region.crossed u hu) (ht.1.2 a ha) run rfl
+    obtain ⟨⟨b, x, hb, hx⟩, key⟩ := init a ha
+    refine ⟨⟨b, x, same.trans hb, hx⟩, fun hk => ?_⟩
+    obtain ⟨b', x', hb', hx', keyable⟩ := key hk
+    exact ⟨b', x', same.trans hb', hx', keyable⟩
   have hcomm :
       ∀ u ∈ crossed,
         CommuteOn P (unitStep n pivot) (unitStep n u) ∧
@@ -213,6 +220,17 @@ def readsChecked {w : World} (ready : State w) (pivot : LinkedUnit) (reads : Lis
   e.readsNow.all fun z => (pivot.env.vars.lookup z).any fun c =>
     reads.contains c || (c.region == pivot.id + 1 && initializedAt ready c)
 
+/-- The binding at `a` holds a `keyable` value in `s`. -/
+def keyableAt {w : World} (s : State w) (a : Addr) : Bool :=
+  (s.cellAt a).any fun b => b.value.any Val.keyable
+
+/-- Every binding the initializer reads as a computed key is a checked
+foreign read, or a binding of the pivot's own region `keyable` at link. -/
+def keysChecked {w : World} (ready : State w) (pivot : LinkedUnit) (reads : List Addr)
+    (e : Expr) : Bool :=
+  e.keyReads.all fun z => (pivot.env.vars.lookup z).any fun c =>
+    reads.contains c || (c.region == pivot.id + 1 && keyableAt ready c)
+
 /-- A moved unit that completes at every fuel above a bound, from every state
 its frame allows between units. -/
 def completionChecked (intrinsics : List StableIntrinsic) (ready : State World.probe)
@@ -221,7 +239,8 @@ def completionChecked (intrinsics : List StableIntrinsic) (ready : State World.p
     match pivot.stmt with
     | .decl kind x e =>
       declChecked ready pivot kind x &&
-        ((e.total && e.allocOnly && readsChecked ready pivot reads e) ||
+        ((e.total && e.allocOnly && readsChecked ready pivot reads e &&
+            keysChecked ready pivot reads e) ||
           (pureInitializer? intrinsics e).isSome)
     | .opaque _ decls _ _ (.closures fns) =>
       decls.length == fns.length && decls.all fun (x, kind) => declChecked ready pivot kind x
@@ -246,7 +265,7 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
   · rename_i kind x e hs
     simp only [Bool.and_eq_true, Bool.or_eq_true] at h
     obtain ⟨decl, total | found⟩ := h
-    · obtain ⟨⟨hr, ha⟩, readsOk⟩ := total
+    · obtain ⟨⟨⟨hr, ha⟩, readsOk⟩, keysOk⟩ := total
       refine ⟨e.need + 1, fun w hw n hn t ht => ?_⟩
       have initialized : Initialized { t with region := pivot.id + 1 } pivot.env e.readsNow := by
         intro z hz
@@ -257,7 +276,7 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
           simp only [hl, Option.any_some, Bool.or_eq_true, List.contains_iff_mem,
             Bool.and_eq_true, beq_iff_eq] at found
           rcases found with foreign | ⟨own, init⟩
-          · obtain ⟨b, v, hb, hv⟩ := ht.2.2.2 c foreign
+          · obtain ⟨b, v, hb, hv⟩ := (ht.2.2.2 c foreign).1
             exact ⟨c, b, v, rfl, hb, hv⟩
           · unfold initializedAt at init
             cases hc : ready.cellAt c with
@@ -269,8 +288,32 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
               have rows : t.cells[c.region]? = (linkState w ready).cells[c.region]? := by
                 rw [own]; exact ht.2.2.1
               exact (cellAt_of_rows (s := linkState w ready) rows).trans hc
+      have keyed : Keyed { t with region := pivot.id + 1 } pivot.env e.keyReads := by
+        intro z hz
+        have found := List.all_eq_true.mp keysOk z hz
+        cases hl : pivot.env.vars.lookup z with
+        | none => simp [hl] at found
+        | some c =>
+          simp only [hl, Option.any_some, Bool.or_eq_true, List.contains_iff_mem,
+            Bool.and_eq_true, beq_iff_eq] at found
+          rcases found with foreign | ⟨own, key⟩
+          · obtain ⟨b, v, hb, hv, keyable⟩ := (ht.2.2.2 c foreign).2 (mem_keyCells hs hz hl)
+            exact ⟨c, b, v, rfl, hb, hv, keyable⟩
+          · unfold keyableAt at key
+            cases hc : ready.cellAt c with
+            | none => simp [hc] at key
+            | some b =>
+              simp only [hc, Option.any_some] at key
+              cases hv : b.value with
+              | none => simp [hv] at key
+              | some v =>
+                simp only [hv, Option.any_some] at key
+                refine ⟨c, b, v, rfl, ?_, hv, key⟩
+                have rows : t.cells[c.region]? = (linkState w ready).cells[c.region]? := by
+                  rw [own]; exact ht.2.2.1
+                exact (cellAt_of_rows (s := linkState w ready) rows).trans hc
       obtain ⟨f, u, run, _⟩ := decl_completes (kind := kind) (x := x) hr ha hn pivot.env _
-        (sized t ht) initialized
+        (sized t ht) initialized keyed
         (declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1)
       rw [hs]
       exact ⟨f, u, run⟩
@@ -327,16 +370,19 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
     exact ⟨.normal, _, rfl⟩
   · contradiction
 
-/-- After the prefix, a checked reading pivot's foreign reads are initialized. -/
+/-- After the prefix, a checked reading pivot's foreign reads are ready. -/
 theorem CheckedInit.initialized {w : World} {ready : State w} {pre crossed : List LinkedUnit}
     {pivot : LinkedUnit} (reads : CheckedReads ready pre crossed pivot (foreignReads pivot))
     (init : CheckedInit ready pre pivot) (n : Nat) :
-    ∀ t, runUnits n pre ready = .ok () t → ∀ c ∈ foreignReads pivot, CellInit t c := by
+    ∀ t, runUnits n pre ready = .ok () t → ∀ c ∈ foreignReads pivot, ReadReady pivot t c := by
   intro t run c hc
   have region := reads.regions c hc
   obtain ⟨present, initial, owners⟩ := cellReady_spec (init.cells c hc)
-  exact prefix_init region.nonzero rfl pre region.pre owners pre (fun _ h => h) ready t
-    region.access present run initial
+  refine ⟨prefix_init region.nonzero rfl pre region.pre owners ready t region.access present run
+    initial, fun key => ?_⟩
+  obtain ⟨keyInitial, keyOwners⟩ := keyCellReady_spec (init.keys c hc key)
+  exact prefix_key region.nonzero rfl pre region.pre keyOwners ready t region.access present run
+    keyInitial
 
 /-- Agreeing on normal ends and on throws of a block extends to any suffix. -/
 theorem throwsAt_append_congr {n : Nat} {a a' suffix : List LinkedUnit} {s : State W}

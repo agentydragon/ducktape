@@ -196,6 +196,21 @@ js_test(
 )
 
 js_test(
+    name = "computed_keys_test",
+    data = [
+        "fixtures/computed_initializer/host.mjs",
+        "fixtures/computed_keys/consumer.mjs",
+        "fixtures/computed_keys/entry.mjs",
+        "fixtures/computed_keys/operations.json",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean/translation:parser",
+    ],
+    entry_point = "computed_keys_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "opaque_initializer_test",
     data = [
         "fixtures/opaque_initializer/entry.mjs",

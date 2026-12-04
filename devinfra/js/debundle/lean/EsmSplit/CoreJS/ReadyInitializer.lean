@@ -138,8 +138,8 @@ private theorem localUnary_noError {op : UnOp} {operand : Expr} (h : localUnaryO
 mutual
 /-- The initializer fragment: primitives, binding reads, functions, regular
 expressions, literal arithmetic, local unary operators, classes with literal
-members and no static field or static `prototype`, arrays and string-keyed
-object literals. -/
+members and no static field or static `prototype`, arrays and object literals
+whose data property keys are `propertyKey`s. -/
 def Expr.ready : Expr → Bool
   | .undef | .null | .bool _ | .num _ | .str _ | .var _ | .host _ | .this | .func _
   | .regexp _ => true
@@ -154,7 +154,7 @@ def readyAll : List Expr → Bool
   | e :: es => e.ready && readyAll es
 def readyProps : List PropDef → Bool
   | [] => true
-  | .init (.str _) v :: ps => v.ready && readyProps ps
+  | .init k v :: ps => k.propertyKey && v.ready && readyProps ps
   | .method (.str _) _ :: ps => readyProps ps
   | _ :: _ => false
 /-- Members with string-literal keys and no static block, none named
@@ -653,6 +653,15 @@ theorem toKey_str_noThrow (str : JSString) (s : State W) : (toKey (.str str) s).
   simp only [toStr, bind, Except.bind, pure, Except.pure]
   split <;> simp
 
+/-- `ToPropertyKey` raises no language error in the model: it converts a
+primitive and gives up on an object or host value. -/
+theorem toKey_noThrow (v : Val) (s : State W) : (toKey v s).NoThrow := by
+  unfold toKey
+  apply noThrow_lift
+  intro k msg
+  cases v <;> simp [toStr, bind, Except.bind, pure, Except.pure, needsPrimitive, inspectsHost] <;>
+    split <;> simp
+
 /-- The fragment does not throw from a state where its reads are initialized. -/
 theorem ready_noThrow (n : Nat) :
     (∀ env e (s : State W),
@@ -773,29 +782,35 @@ theorem ready_noThrow (n : Nat) :
       | cons p ps =>
         cases p with
         | init k v =>
-          cases k <;> simp only [readyProps, Bool.and_eq_true, Bool.false_eq_true] at hr
-          rename_i key
+          simp only [readyProps, Bool.and_eq_true] at hr
           simp only [allocOnlyProps, Bool.and_eq_true] at he
+          have keyAlloc := Expr.allocOnly_of_propertyKey he.1.1
+          have keyReady : k.ready = true := by
+            cases k <;> simp_all [Expr.propertyKey, Expr.ready]
           unfold evalProps
-          refine noThrow_bind (ihE env (.str key) s rfl rfl (by simp [Expr.readsNow, Initialized]))
-            fun kv s1 h1 => ?_
-          obtain ⟨rfl, rfl⟩ := evalExpr_str_ok h1
-          refine noThrow_bind (toKey_str_noThrow key s1) fun name s2 h2 => ?_
+          refine noThrow_bind (ihE env k s keyReady keyAlloc
+            (hi.sub fun z hz => by simp [readsNowProps, hz])) fun kv s1 h1 => ?_
+          have keep1 : Extends s s1 := by
+            have k1 := (allocOnly_keeps n).1 env k s s keyAlloc (Extends.refl s)
+            rw [h1] at k1
+            exact k1
+          refine noThrow_bind (toKey_noThrow kv s1) fun name s2 h2 => ?_
           have s2eq : s2 = s1 := by
             unfold toKey at h2
             exact lift_ok_state h2
           subst s2eq
           have hiv : Initialized s2 env v.readsNow :=
-            hi.sub fun z hz => by simp [readsNowProps, hz]
+            (hi.sub fun z hz => by simp [readsNowProps, hz]).of_cells keep1.cells
           have hips : Initialized s2 env (readsNowProps ps) :=
-            hi.sub fun z hz => by simp [readsNowProps, hz]
-          refine noThrow_bind (ihE env v s2 hr.1 he.1 hiv) fun vv s3 h3 => ?_
+            (hi.sub fun z hz => by simp [readsNowProps, hz]).of_cells keep1.cells
+          refine noThrow_bind (ihE env v s2 hr.1.2 he.1.2 hiv) fun vv s3 h3 => ?_
           have keep : Extends s2 s3 := by
-            have k := (allocOnly_keeps n).1 env v s2 s2 he.1 (Extends.refl s2)
+            have k := (allocOnly_keeps n).1 env v s2 s2 he.1.2 (Extends.refl s2)
             rw [h3] at k
             exact k
           obtain ⟨o, hobj, frozen, array, conf⟩ := ho
-          have opened : Open s3 a [] := ⟨o, keep.objs a o hobj, frozen, array, conf⟩
+          have opened : Open s3 a [] :=
+            ⟨o, keep.objs a o (keep1.objs a o hobj), frozen, array, conf⟩
           obtain ⟨safe, after⟩ := createData_open (k := name) (v := vv) opened
           refine noThrow_bind safe fun _ s4 h4 => ?_
           obtain ⟨opened4, cells4⟩ := after s4 h4

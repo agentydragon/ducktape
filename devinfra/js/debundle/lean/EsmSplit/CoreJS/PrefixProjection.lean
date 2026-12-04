@@ -160,7 +160,7 @@ private def cooked? (p : Facts) (env : Env) : (raw : List PropDef) → Option (C
     let value ← leaf? p env v
     let tail ← cooked? p env raw
     return ⟨.init (.str key.text) value.literal :: tail.fields, by
-        simp only [allocOnlyProps, value.allocs, tail.allocs, Bool.true_and], by
+        simp only [allocOnlyProps, Expr.propertyKey, value.allocs, tail.allocs, Bool.true_and], by
         intro w fuel a base s hs same
         cases fuel with
         | zero => rfl

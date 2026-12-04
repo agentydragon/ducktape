@@ -649,13 +649,14 @@ theorem allocOnly_local (r : Nat) (R : Addr → Prop) (n : Nat) :
         cases p with
         | init k
           v =>
-          cases k <;> simp only [allocOnlyProps, Bool.and_eq_true, Bool.false_eq_true] at he
-          rename_i key
+          simp only [allocOnlyProps, Bool.and_eq_true] at he
           unfold evalProps
           refine
-            (ihE env (.str key) rfl fun z hz => by simp [Expr.readsNow] at hz).bind' fun _ => ?_
+            (ihE env k (Expr.allocOnly_of_propertyKey he.1.1) fun z hz =>
+              hw z (by simp [readsNowProps, hz])).bind' fun _ => ?_
           refine (local_lift _).bind' fun name => ?_
-          refine (ihE env v he.1 fun z hz => hw z (by simp [readsNowProps, hz])).bind' fun _ => ?_
+          refine
+            (ihE env v he.1.2 fun z hz => hw z (by simp [readsNowProps, hz])).bind' fun _ => ?_
           exact
             (local_defineOwn ha name _).bind' fun _ =>
               ihP env a ps he.2 (fun z hz => hw z (by simp [readsNowProps, hz])) ha
