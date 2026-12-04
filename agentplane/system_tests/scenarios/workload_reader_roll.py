@@ -11,13 +11,7 @@ from tenacity import AsyncRetrying, retry_if_exception_type, retry_if_result, st
 
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.crd_group import GROUP
-from agentplane.net.peertls.config import (
-    ACTIONS_URI,
-    EGRESS_PROXY_URI,
-    HISTORY_SERVICE_URI,
-    LLM_INGRESS_URI,
-    NOTIFICATIONS_URI,
-)
+from agentplane.net.peertls.config import ACTIONS_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI, NOTIFICATIONS_URI
 from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
@@ -404,8 +398,8 @@ async def live_session_continues_after_the_reader_roll(
         await _wait_for_service_account_get(cluster, "sessions", "", "serviceaccounts", expected=True)
         check_subscription = await _subscription_probe(cluster, running)
         await check_subscription()
-        # Roll PolicyService while the Session is running. Preserve the existing grants
-        # for Actions, Dispatcher, EnvironmentService and Notifications as new readers are staged.
+        # Roll PolicyService with the Session already running. Keep the baseline grants for the
+        # PolicyService-only readers and stage grants for the receivers that still need a switch.
         previous_policy_pods = await _policy_pods(cluster)
         assert len(previous_policy_pods) == 2
         choose_policy: dict[str, object] = {"resolve_workloads_via_policy_service": True}
@@ -416,9 +410,7 @@ async def live_session_continues_after_the_reader_roll(
             "config.yaml",
             {
                 "workload_reader_namespaces": {
-                    # Actions needs this grant from its first PolicyService workload lookup.
                     ACTIONS_URI: [cluster.namespace],
-                    EGRESS_PROXY_URI: [cluster.namespace],
                     HISTORY_SERVICE_URI: [cluster.namespace],
                     LLM_INGRESS_URI: [cluster.namespace],
                     NOTIFICATIONS_URI: [cluster.namespace],
@@ -509,6 +501,7 @@ async def live_session_continues_after_the_reader_roll(
             await check_next_turn(
                 "after-history-rollback", "Read the marker after restoring the direct History reader."
             )
+            # Roll the PolicyService-only Egress binary with the deployed selector present.
             async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy):
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-egress-reader-roll", "Read the marker after the egress reader rollout.")

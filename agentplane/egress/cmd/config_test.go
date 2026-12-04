@@ -127,7 +127,7 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 	}
 }
 
-func TestPolicyServiceWorkloadLookupRequiresTheFileSetting(t *testing.T) {
+func TestAcceptsLegacyWorkloadReaderSetting(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		settings := validSettings
 		if enabled {

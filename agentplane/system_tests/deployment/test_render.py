@@ -21,6 +21,7 @@ from agentplane.mcp_edge.oauth_settings import OAuthSettings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
+    EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
@@ -376,6 +377,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     egress_config = yaml.safe_load(_resource(docs, "ConfigMap", "egress-go-settings")["data"]["settings.yaml"])
     assert egress_config["forward"]["listen_address"] == "0.0.0.0:8888"
     assert egress_config["rules_namespace"] == NAMESPACE
+    assert egress_config["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
     proxy_env = {entry["name"]: entry for entry in proxy["env"]}
     assert {name for name in proxy_env if name.startswith("AGENTPLANE_EGRESS_")} == {
         EgressSettings.config_file_env,
@@ -611,6 +613,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert controller["database_max_connections"] == 8
     assert controller["workload_reader_namespaces"] == {
         ACTIONS_URI: [NAMESPACE],
+        EGRESS_PROXY_URI: [NAMESPACE],
         GATEWAY_SESSIONS_URI: [NAMESPACE],
         NOTIFICATIONS_URI: [NAMESPACE],
         SANDBOX_CONTROLLER_URI: [NAMESPACE],
