@@ -143,8 +143,8 @@ for (const [label, input, units] of [
     [1, 2],
   ],
   [
-    "a duplicate object literal key",
-    '!(function () { globalThis.seen = "prologue"; })(); const record = { key: 1, key: 2 }; export { record };',
+    "a duplicate object literal key with a non-literal value",
+    '!(function () { globalThis.seen = "prologue"; })(); const record = { key: 1, key: [2] }; export { record };',
     [1],
   ],
 ]) {
