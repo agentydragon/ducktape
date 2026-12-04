@@ -10,7 +10,7 @@ use analysis_vocabulary::execution_evidence::SourceLocator;
 use anyhow::{Result, bail};
 use artifact::{JsFile, chunk_runtime_entry, chunk_unassigned_mode};
 use rayon::prelude::*;
-use selector_outcome::{Entity, EntityRef, Outcome};
+use selector_outcome::{Entity, EntityRef, Outcome, SelectorOutcome};
 use selector_resolve::Chunk as SelectorChunk;
 use selector_resolve::MemberSelector;
 use source_identity::ChunkId;
@@ -246,7 +246,7 @@ impl PreparedChunk<'_> {
         resolution: &selector_resolve::Resolution,
         resolved_members: &[Vec<usize>],
         fail_fast: bool,
-        diagnostics: &analysis::diagnostics::Diagnostics,
+        warnings: &mut Vec<SelectorOutcome>,
     ) -> Result<MemberClaimProjection> {
         project_member_claims(MemberClaimInput {
             chunk_id: &self.chunk_id,
@@ -257,7 +257,7 @@ impl PreparedChunk<'_> {
             top_level_mark: self.runtime_ast.top_level_mark,
             body: &self.runtime_ast.module.body,
             fail_fast,
-            diagnostics,
+            warnings,
         })
     }
 }
@@ -275,7 +275,10 @@ pub(super) fn finish_frontend_chunk<'a>(
         structural_analysis,
         placement_anchors,
     } = resolved;
-    let member_claims = prepared.claims(&resolution, &resolved_members, fail_fast, diagnostics)?;
+    let mut warnings = Vec::new();
+    let member_claims = prepared.claims(&resolution, &resolved_members, fail_fast, &mut warnings);
+    diagnostics.record_selector_warnings(warnings);
+    let member_claims = member_claims?;
     diagnostics.metrics().frontend_chunk();
     let (declared_assumptions, source_only_initializer_bindings, external_initializer_contracts) =
         collect_binding_contracts(

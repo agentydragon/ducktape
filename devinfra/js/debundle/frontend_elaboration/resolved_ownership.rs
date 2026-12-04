@@ -4,6 +4,7 @@ use super::FrontendChunkInput;
 use super::chunk_preparation::solve_selectors;
 use anyhow::{Context, Result, ensure};
 use artifact::ChunkBundle;
+use selector_outcome::SelectorOutcome;
 use source_identity::SourceUnitOrdinal;
 use spec::{ModulePath, PlacementSpec};
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,7 +31,7 @@ pub fn resolve_ownership(
     artifact: &ChunkBundle,
     spec: &PlacementSpec,
     elimination: selector_resolve::Elimination,
-    diagnostics: &analysis::diagnostics::Diagnostics,
+    warnings: &mut Vec<SelectorOutcome>,
 ) -> Result<BTreeMap<String, CanonicalOwnership>> {
     let chunks = &spec.chunks;
     let inputs = chunks
@@ -54,7 +55,7 @@ pub fn resolve_ownership(
             &resolved.resolution,
             &resolved.resolved_members,
             true,
-            diagnostics,
+            warnings,
         )?;
         let facts = &resolved.structural_analysis.per_statement;
         let locations = &chunk.ast_analysis.source_unit_syntax_locations;

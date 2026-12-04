@@ -172,6 +172,7 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
         let modules =
             spec_resolution::selector_modules_for_requests(&placement_requests, &member_indices)?;
         let resolution = source.resolve_placement(&modules, anchors, &occupied)?;
+        let mut warnings = Vec::new();
         let claims =
             frontend_elaboration::project_member_claims(frontend_elaboration::MemberClaimInput {
                 chunk_id,
@@ -182,8 +183,10 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
                 top_level_mark: chunk_top_level_mark,
                 body: &runtime_ast.module.body,
                 fail_fast: !context.keep_going,
-                diagnostics,
-            })?;
+                warnings: &mut warnings,
+            });
+        diagnostics.record_selector_warnings(warnings);
+        let claims = claims?;
         let explicit_context = ExplicitRequestContext {
             body: &runtime_ast.module.body,
             declaration_by_name,
