@@ -1381,7 +1381,7 @@ data:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: collector-spool
+  name: collector-spool-piraeus
   namespace: cdviz
 spec:
   accessModes:
@@ -1389,7 +1389,7 @@ spec:
   resources:
     requests:
       storage: 1Gi
-  storageClassName: seaweedfs-ovh-ssd
+  storageClassName: piraeus-ssd-2-autodiskful
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -1539,7 +1539,7 @@ spec:
           name: config
         - name: spool
           persistentVolumeClaim:
-            claimName: collector-spool
+            claimName: collector-spool-piraeus
         - name: database
           secret:
             secretName: collector-db
