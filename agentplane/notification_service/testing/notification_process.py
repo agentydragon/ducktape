@@ -1,4 +1,4 @@
-"""Run the production Notification service against a caller-owned API and database."""
+"""Run the production Notification service against a caller-owned database."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from agentplane.net.peertls.config import NOTIFICATIONS_URI
 from agentplane.notification_service.api.notifications import notifications_pb2, notifications_pb2_grpc
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
-from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.db_url import render_postgresql_url
@@ -52,16 +51,15 @@ class NotificationProcess:
 async def notification_process(
     *,
     database_url: str,
-    api: KubernetesApiServer,
     policy_controller: PolicyController,
     sandbox: SandboxCluster,
     ca: CertificateAuthority,
     directory: Path,
 ) -> AsyncIterator[NotificationProcess]:
-    """Serve Notifications using the supplied API, CA and migrated caller-owned database.
+    """Serve Notifications using the supplied PolicyService, CA and migrated database.
 
     The production binary owns migration; the in-package test driver seeds the owned row through
-    `store.Subscribe` and calls the production `serve` function with the supplied kubeconfig.
+    `store.Subscribe` and calls the production `serve` function without Kubernetes configuration.
     """
     await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
     runfiles = Runfiles.CreateOrRaise().root()
@@ -96,7 +94,6 @@ async def notification_process(
         json.dumps(
             {
                 "database_url": go_database_url,
-                "kubeconfig_path": str(api.kubeconfig),
                 "namespace": sandbox.namespace,
                 "policy_service": policy_controller.peer(NOTIFICATIONS_URI).model_dump(mode="json", exclude_none=True),
                 "server_cert_file": str(server_cert),
@@ -118,6 +115,9 @@ async def notification_process(
     stderr_path = undeclared_outputs_dir() / f"notification-process-{uuid4().hex}.stderr"
     process_env = os.environ.copy()
     process_env[_PROCESS_CONFIG_ENV] = str(config_path)
+    process_env["KUBECONFIG"] = str(work / "missing-kubeconfig")
+    process_env.pop("KUBERNETES_SERVICE_HOST", None)
+    process_env.pop("KUBERNETES_SERVICE_PORT", None)
     process_env["OTEL_SDK_DISABLED"] = "true"
     # The Python test owns JUnit and the child lifetime. rules_go's XML wrapper
     # otherwise re-execs the driver and ignores TERM on the PID we own.

@@ -13,13 +13,20 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health/grpc_health_v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 const (
@@ -30,17 +37,45 @@ const (
 var noKubeTestDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &noKubeTestDatabase))
+	os.Exit(policyservice.RunTests(func() int {
+		return postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &noKubeTestDatabase)
+	}))
 }
 
 func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 	setKubernetesUnavailable(t)
 
 	ca := peertesting.NewCA(t)
-	policy := policyservice.NewAPIOnly(t, noKubeTestDatabase.Clone(t), noKubeTestNamespace,
-		[]string{peertls.NotificationsURI}, nil, ca)
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{policyapi.AddToScheme, workloadapi.AddToScheme} {
+		if err := add(scheme); err != nil {
+			t.Fatal(err)
+		}
+	}
+	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
+	policy, _ := policyservice.NewWithWorkloadReader(
+		t, objects, noKubeTestNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{noKubeTestNamespace},
+	)
+	identity := policy.CreateIdentityAndWait(t, "no-kube-workload")
+	workloadID := workloadid.ID{
+		Namespace: noKubeTestNamespace, Name: "no-kube-workload", CredentialID: "0123456789abcdef0123456789abcdef",
+	}
+	workloadURI, err := workloadID.URI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := &workloadapi.WorkloadCredential{
+		ObjectMeta: metav1.ObjectMeta{Namespace: noKubeTestNamespace, Name: workloadID.Name},
+		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{
+			Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)},
+		}},
+		Status: workloadapi.WorkloadCredentialStatus{CredentialID: workloadID.CredentialID, URI: workloadURI},
+	}
+	if err := objects.Create(t.Context(), record); err != nil {
+		t.Fatal(err)
+	}
 	serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
-	caller := ca.Issue(t, peertls.AppURI)
+	caller := ca.Issue(t, workloadURI)
 	callerCredentials, err := caller.ClientCredentials(peertls.NotificationsURI)
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +109,6 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 	c.Actions = actionPeer{URL: "http://127.0.0.1:1", TokenFile: tokenFile("actions"), RequestTimeoutSeconds: 5}
 	c.SessionDispatcher = peer{Target: "127.0.0.1:1", TokenFile: tokenFile("dispatcher"), RequestTimeoutSeconds: 5}
 	c.PolicyService = policy.Peer()
-	c.ResolveWorkloadsViaPolicyService = true
 	c.OperatorReaderServices = []string{peertls.AppURI}
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -139,24 +173,6 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 
 	if err := stop(); !errors.Is(err, context.Canceled) {
 		t.Fatalf("run stopped with %v, want context cancellation", err)
-	}
-}
-
-func TestRunDirectReaderReturnsKubernetesConfigurationError(t *testing.T) {
-	setKubernetesUnavailable(t)
-	want, err := inClusterDeps()
-	if err == nil {
-		t.Fatal("inClusterDeps succeeded without in-cluster configuration")
-	}
-	if want != (kubeDeps{}) {
-		t.Fatalf("inClusterDeps returned dependencies with an error: %+v", want)
-	}
-
-	c := defaultConfig()
-	c.DatabaseURL = noKubeTestDatabase.URL
-	got := run(t.Context(), c)
-	if got == nil || got.Error() != err.Error() {
-		t.Fatalf("run direct-reader startup error = %v, want the kube configuration error %v", got, err)
 	}
 }
 

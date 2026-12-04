@@ -35,11 +35,7 @@ async def sandbox(
 
 
 async def test_python_process_reads_owned_seed_rotates_and_stops(
-    postgres_admin_url: str,
-    api_server: KubernetesApiServer,
-    policy_controllers: PolicyControllers,
-    sandbox: SandboxCluster,
-    tmp_path: Path,
+    postgres_admin_url: str, policy_controllers: PolicyControllers, sandbox: SandboxCluster, tmp_path: Path
 ) -> None:
     ca = make_ca("notification-python-process-test")
     certificate, key = issue_workload_leaf(ca, sandbox.environment_runtime_identity_uri, tmp_path)
@@ -50,7 +46,6 @@ async def test_python_process_reads_owned_seed_rotates_and_stops(
         async with (
             notification_process(
                 database_url=database_url,
-                api=api_server,
                 policy_controller=await policy_controllers.serving(sandbox.namespace),
                 sandbox=sandbox,
                 ca=ca,
