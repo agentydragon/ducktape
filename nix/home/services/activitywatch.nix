@@ -9,11 +9,17 @@
 let
   cfg = config.ducktape.activitywatch;
   toTOML = (pkgs.formats.toml { }).generate;
+  serverUnit = "activitywatch-server.service";
+  systemctl = "${pkgs.systemd}/bin/systemctl --user";
+  probeBuckets = ''
+    ${pkgs.curl}/bin/curl -q --noproxy '*' --silent --max-time 2 --output /dev/null \
+      --write-out '%{http_code}' http://127.0.0.1:${toString cfg.sync.localPort}/api/0/buckets/
+  '';
   serverReadyScript = pkgs.writeShellScript "activitywatch-server-ready" ''
     set -eu
 
     for _ in $(${pkgs.coreutils}/bin/seq 1 30); do
-      if ${pkgs.curl}/bin/curl -fsS http://127.0.0.1:${toString cfg.sync.localPort}/api/0/info >/dev/null; then
+      if status=$(${probeBuckets}) && [ "$status" = 200 ]; then
         exit 0
       fi
       ${pkgs.coreutils}/bin/sleep 1
@@ -21,6 +27,35 @@ let
 
     echo "ActivityWatch server did not become ready on 127.0.0.1:${toString cfg.sync.localPort}" >&2
     exit 1
+  '';
+  serverHealthScript = pkgs.writeShellScript "activitywatch-server-health" ''
+    set -eu
+
+    ${systemctl} is-active --quiet ${serverUnit} || exit 0
+    # aw-server-rust returns 503 on this route when the datastore lock is poisoned.
+    # Connection errors and timeouts can also happen while a healthy server is busy.
+    for attempt in 1 2; do
+      if ! status=$(${probeBuckets}) || [ "$status" != 503 ]; then
+        exit 0
+      fi
+      if [ "$attempt" = 1 ]; then
+        ${pkgs.coreutils}/bin/sleep 5
+      fi
+    done
+
+    # Use the filesystem where aw-server-rust stores SQLite and its journal.
+    dataDir="''${XDG_DATA_HOME:-$HOME/.local/share}/activitywatch/aw-server-rust"
+    space=$(${pkgs.coreutils}/bin/stat --file-system --format '%a %d %c' "$dataDir")
+    read -r blocks inodes total_inodes <<< "$space"
+    if [ "$blocks" = 0 ] || { [ "$total_inodes" != 0 ] && [ "$inodes" = 0 ]; }; then
+      echo "ActivityWatch bucket reads returned HTTP 503; waiting for free space in $dataDir" >&2
+      exit 0
+    fi
+
+    echo "ActivityWatch bucket reads repeatedly returned HTTP 503; recycling the server process" >&2
+    # Let systemd's automatic restart bring back the server without an explicit
+    # stop job.
+    exec ${systemctl} kill --kill-whom=main --signal=SIGTERM ${serverUnit}
   '';
 in
 {
@@ -160,11 +195,33 @@ in
           Service = {
             ExecStart = "${pkgs.activitywatch}/bin/aw-server --host 127.0.0.1 --port ${toString cfg.sync.localPort}";
             ExecStartPost = serverReadyScript;
-            Restart = "on-failure";
+            Restart = "always";
+            # Keep watchers running while the server recovers.
+            RestartMode = "direct";
             RestartSec = 5;
+            RestartSteps = 5;
+            RestartMaxDelaySec = "5min";
             TimeoutStartSec = 45;
           };
           Install.WantedBy = [ "default.target" ];
+        };
+
+        systemd.user.services.activitywatch-server-health = {
+          Unit.Description = "Recover ActivityWatch after datastore failure";
+          Service = {
+            Type = "oneshot";
+            ExecStart = serverHealthScript;
+          };
+        };
+
+        systemd.user.timers.activitywatch-server-health = {
+          Unit.Description = "Check local ActivityWatch datastore health";
+          Timer = {
+            OnActiveSec = "1min";
+            OnUnitInactiveSec = "1min";
+            AccuracySec = "5s";
+          };
+          Install.WantedBy = [ "timers.target" ];
         };
 
       })
