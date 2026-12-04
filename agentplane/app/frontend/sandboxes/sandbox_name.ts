@@ -10,7 +10,7 @@ export function sandboxNameError(name: string): string | null {
   return null;
 }
 
-/** `base` plus the lowest numeric suffix no existing Sandbox uses, shortened to stay a valid name. */
+/** `base` plus the lowest available numeric suffix, shortened to stay a valid name. */
 export function placeholderSandboxName(base: string, taken: ReadonlySet<string>): string {
   for (let suffix = 1; ; suffix++) {
     const tail = `-${suffix}`;
