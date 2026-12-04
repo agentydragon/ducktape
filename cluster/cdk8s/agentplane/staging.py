@@ -626,6 +626,7 @@ def environment(*, identity_catalog: bool) -> Environment:
         history_event_block_writes=True,
         history_resolve_workloads_via_policy_service=True,
         sessions_resolve_workloads_via_policy_service=True,
+        environment_service_resolve_workloads_via_policy_service=True,
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         notifications_resolve_workloads_via_policy_service=True,
         kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),

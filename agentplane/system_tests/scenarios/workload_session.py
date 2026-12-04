@@ -52,6 +52,7 @@ async def live_workload_session(
     reconnect_egress: bool = False,
     reconnect_history: bool = False,
     reconnect_dispatcher: bool = False,
+    probe_environment: bool = False,
 ) -> AsyncIterator[LiveWorkloadSession]:
     """Complete a turn, then yield the running workload and a checked next-turn operation."""
     view = await create(f"{sandbox_prefix}-{uuid4().hex[:8]}")
@@ -106,6 +107,27 @@ async def live_workload_session(
         (current,) = [row for row in sessions["sessions"] if row["sessionId"] == str(session.session_id)]
         assert current["identity"] == {"name": subject.name, "uid": subject.uid}
 
+    async def check_incarnation(*, after_roll: bool = False) -> None:
+        if probe_environment:
+            # A new CLI channel exercises the workload SVID after the serving Pod is replaced.
+            # The fixture's service-authenticated port-forward remains pinned to the original Pod.
+            read_environment = read_after_roll if after_roll else cli
+            target = {"namespace": view.target.namespace, "name": view.target.name, "uid": view.target.uid}
+            page = await read_environment("environments", "list")
+            assert isinstance(page, dict)
+            assert [row["target"] for row in page["items"]] == [target]
+            current = await read_environment("environments", "get", target["namespace"], target["name"], target["uid"])
+            assert isinstance(current, dict)
+            assert current["target"] == target
+            assert current["identity_name"] == subject.name
+            assert current["kubernetes_diagnostics"]["pod"]["uid"] == pod.uid
+        else:
+            descriptor = await platform.environment.get_environment(view.target)
+            assert descriptor.kubernetes_diagnostics.pod.uid == pod.uid
+        assert await credential_id() == id_before
+
+    if probe_environment:
+        await check_incarnation()
     await probe_workload_routes()
     command_ids = ["before-migration"]
     baseline, _ = await drive_scripted_turn(
@@ -120,14 +142,9 @@ async def live_workload_session(
     assert baseline.input_confirmed
     prefix = await platform.history.read_session_events(str(session.session_id), limit=1000)
 
-    async def check_incarnation() -> None:
-        current = await platform.environment.get_environment(view.target)
-        assert current.kubernetes_diagnostics.pod.uid == pod.uid
-        assert await credential_id() == id_before
-
     async def check_next_turn(command_id: str, prompt: str) -> None:
         nonlocal session
-        await check_incarnation()
+        await check_incarnation(after_roll=True)
         await probe_workload_routes(after_roll=True)
         previous_cursor = session.cursor
         async with (
@@ -174,7 +191,7 @@ async def live_workload_session(
 
     yield LiveWorkloadSession(view.target.name, pod.name, session.session_id, check_next_turn)
 
-    await check_incarnation()
+    await check_incarnation(after_roll=True)
     async with native_history_client(cluster) if reconnect_history else nullcontext(platform.history) as history:
         retained = await history.read_session_events(str(session.session_id), limit=1000)
     assert list(retained.entries[: len(prefix.entries)]) == list(prefix.entries)

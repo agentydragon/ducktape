@@ -81,17 +81,20 @@ async def _roll_settings(
     updates: dict[str, object],
     *,
     watch_overlap: bool = False,
+    section: str | None = None,
 ) -> AsyncIterator[None]:
     resource = f"deployment/{deployment}"
     original = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))
     settings = yaml.safe_load(original["data"][filename])
-    overlapping = settings.keys() & updates.keys()
+    receiver = settings if section is None else settings[section]
+    overlapping = receiver.keys() & updates.keys()
     assert overlapping <= {"workload_reader_namespaces"}, "only workload-reader scopes may extend fixture defaults"
-    replacement_settings = settings | updates
+    replacement_receiver = receiver | updates
     if "workload_reader_namespaces" in updates:
-        replacement_settings["workload_reader_namespaces"] = (
-            settings.get("workload_reader_namespaces", {}) | updates["workload_reader_namespaces"]
+        replacement_receiver["workload_reader_namespaces"] = (
+            receiver.get("workload_reader_namespaces", {}) | updates["workload_reader_namespaces"]
         )
+    replacement_settings = replacement_receiver if section is None else settings | {section: replacement_receiver}
     volumes = json.loads(await cluster.kubectl("get", resource, "-o", "json"))["spec"]["template"]["spec"]["volumes"]
     (slot,) = [i for i, volume in enumerate(volumes) if volume.get("configMap", {}).get("name") == config_map]
     # Each replacement must start with these settings. An in-place ConfigMap edit could leave the
@@ -386,6 +389,7 @@ async def live_session_continues_after_the_reader_roll(
             reconnect_egress=True,
             reconnect_history=True,
             reconnect_dispatcher=True,
+            probe_environment=True,
         ) as running,
     ):
         check_next_turn = running.check_next_turn
@@ -445,6 +449,26 @@ async def live_session_continues_after_the_reader_roll(
                 await check_next_turn("after-dispatcher-rbac", "Read the marker after Dispatcher RBAC cleanup.")
             assert await credential_id() == original_credential_id
             await check_next_turn("after-dispatcher-rollback", "Read the marker after restoring the Dispatcher reader.")
+
+            async with _roll_settings(
+                cluster,
+                "environments",
+                "environments-settings",
+                "config.yaml",
+                choose_policy,
+                section="environment_service",
+            ):
+                assert await credential_id() == original_credential_id
+                await _wait_for_service_account_get(
+                    cluster, "environments", GROUP, "workloadcredentials", expected=True
+                )
+                await check_next_turn(
+                    "after-environment-reader-roll", "Read the marker after the EnvironmentService reader rolls."
+                )
+            assert await credential_id() == original_credential_id
+            await check_next_turn(
+                "after-environment-reader-rollback", "Read the marker after restoring the EnvironmentService reader."
+            )
 
             # Restore the standalone caller-read grant before rolling the direct reader back.
             async with (
