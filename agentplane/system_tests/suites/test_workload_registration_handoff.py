@@ -796,6 +796,8 @@ async def _hold_box_delete(cluster: Cluster, pod_name: str, pod_uid: str) -> Asy
         raise
     else:
         await remove()
+
+
 async def _assert_actions_writer_mode(cluster: Cluster, config_map: str, *, policy_service: bool) -> None:
     settings = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))
     assert yaml.safe_load(settings["data"]["settings.yaml"])["policy_service_workload_writer"] is policy_service
@@ -989,39 +991,45 @@ async def _assert_action_box_authenticated(submit: Any, name: str) -> None:
 async def _dispose_action_box(
     cluster: Cluster, submit: Any, box_name: str, pod_name: str, registration_uid: str
 ) -> None:
-    finalizer = "systest.agentplane.allegedly.works/action-box-disposal"
-    installed = False
-    error: BaseException | None = None
-    try:
-        await cluster.kubectl(
-            "patch", "pod", pod_name, "--type=merge", "-p", json.dumps({"metadata": {"finalizers": [finalizer]}})
+    pod = json.loads(await cluster.kubectl("get", "pod", pod_name, "-o", "json"))
+    pod_uid = pod["metadata"]["uid"]
+    async with _hold_box_delete(cluster, pod_name, pod_uid):
+        # The first dispose revokes the exact registration before Kubernetes refuses Pod
+        # deletion. Keep the same box process alive long enough to prove its SVID is rejected.
+        await submit("dispose", {"name": box_name}, blocked_dispose=True)
+        live = json.loads(await cluster.kubectl("get", "pod", pod_name, "-o", "json"))
+        assert live["metadata"]["uid"] == pod_uid
+        assert "deletionTimestamp" not in live["metadata"]
+        assert live["status"]["phase"] == "Running"
+        rows = await _registration_rows(cluster, pod_name)
+        assert not rows or (len(rows) == 1 and rows[0]["uid"] == registration_uid and rows[0]["revoked"]), rows
+        response = await cluster.exec(
+            pod_name,
+            "curl",
+            "--silent",
+            "--show-error",
+            "--max-time",
+            "15",
+            "--noproxy",
+            "",
+            "--proxy",
+            "http://127.0.0.1:3128",
+            "--output",
+            "/dev/null",
+            "--dump-header",
+            "-",
+            "--write-out",
+            "%{http_code}",
+            "http://unlisted.test/",
+            container="sandbox",
         )
-        installed = True
-        receipt = await submit("dispose", {"name": box_name})
-        assert receipt.execution.result.struct_value.fields["existed"].bool_value
-        deleting = json.loads(await cluster.kubectl("get", "pod", pod_name, "-o", "json"))
-        assert deleting["metadata"].get("deletionTimestamp")
-        assert not await cluster.kubectl("get", "workloadcredential", pod_name, "--ignore-not-found")
-        assert registration_uid
-        await cluster.exec(
-            pod_name, "/bin/bash", "-c", f"! {CLI} egress rules --json >/dev/null 2>&1", container="sandbox"
-        )
-    except BaseException as caught:
-        error = caught
-        raise
-    finally:
+        headers, _, status = response.rpartition("\n")
+        assert status == "403", response
+        assert any(line.lower().startswith("x-agentplane-egress: denied") for line in headers.splitlines()), response
 
-        async def release() -> None:
-            if not installed:
-                return
-            pod_json = await cluster.kubectl("get", "pod", pod_name, "-o", "json", "--ignore-not-found")
-            if pod_json:
-                await cluster.kubectl(
-                    "patch", "pod", pod_name, "--type=merge", "-p", json.dumps({"metadata": {"finalizers": []}})
-                )
-                await cluster.kubectl("wait", "--for=delete", f"pod/{pod_name}", "--timeout=60s")
-
-        await cleanup_without_masking(error, release)
+    receipt = await submit("dispose", {"name": box_name})
+    assert receipt.execution.result.struct_value.fields["existed"].bool_value
+    await cluster.kubectl("wait", "--for=delete", f"pod/{pod_name}", "--timeout=60s")
 
 
 async def _action_box_writer_cutover(cluster: Cluster, running: LiveWorkloadSession) -> None:
@@ -1036,10 +1044,29 @@ async def _action_box_writer_cutover(cluster: Cluster, running: LiveWorkloadSess
     async def cli(*args: str) -> str:
         return await cluster.exec(running.pod_name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER)
 
-    async def submit(action: str, arguments: dict[str, Any]) -> action_service_pb2.ActionRequest:
-        output = await cli(*submission("sandbox", action, arguments, title=f"Exercise sandbox {action}", wait=True))
+    async def submit(
+        action: str, arguments: dict[str, Any], *, blocked_dispose: bool = False
+    ) -> action_service_pb2.ActionRequest:
+        args = submission("sandbox", action, arguments, title=f"Exercise sandbox {action}", wait=True)
+        if blocked_dispose:
+            # Exit 12 is the CLI's failed-execution status. Preserve the terminal receipt on stdout.
+            output = await cluster.exec(
+                running.pod_name,
+                "/bin/bash",
+                "-c",
+                '"$@"; test "$?" -eq 12',
+                "action-submit",
+                CLI,
+                "--json",
+                *args,
+                container=ENVIRONMENT_RUNTIME_CONTAINER,
+            )
+            expected = action_service_pb2.ACTION_STATE_FAILED
+        else:
+            output = await cli(*args)
+            expected = action_service_pb2.ACTION_STATE_SUCCEEDED
         receipt = Parse(output, action_service_pb2.ActionRequest())
-        assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, output
+        assert receipt.state == expected, output
         return receipt
 
     boxes: dict[str, str] = {}
