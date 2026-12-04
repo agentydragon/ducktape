@@ -34,27 +34,27 @@ for (const [kind, unit, target] of [
   ["const", 1, "angle.mjs"],
   ["var", 3, "half.mjs"],
 ]) {
-  test(`a ${kind} Math.PI read moves ahead of the prologue only under browser-page`, () => {
+  test(`a ${kind} Math.PI read moves ahead of the prologue only under standard-globals`, () => {
     const operations = operationsFile(unit, target);
-    // The read may throw in a host that patched `Math`, replacing the prologue's output.
+    // The read may throw where earlier code replaced the global `Math`, suppressing the prologue's output.
     const refused = run([], operations, 1);
     assert.match(refused.verdict.reason, new RegExp(`unit ${unit} may throw ahead of units it follows in the source`));
     assert.equal(refused.verdict.hostProfile, undefined);
     assert.equal(existsSync(refused.out), false);
 
-    const { verdict, out } = run(["--host-profile", "browser-page"], operations, 0);
+    const { verdict, out } = run(["--host-profile", "standard-globals"], operations, 0);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", target].toSorted());
-    assert.equal(verdict.hostProfile.name, "browser-page");
-    assert.deepEqual(verdict.hostProfile.stableIntrinsics, ["Math.PI@1"]);
+    assert.equal(verdict.hostProfile.name, "standard-globals");
+    assert.deepEqual(verdict.hostProfile.stableIntrinsics, ["Math.PI@2"]);
     copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
     assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
   });
 }
 
-test("browser-page offers no premise for Math.E", () => {
-  const { verdict } = run(["--host-profile", "browser-page"], operationsFile(2, "e.mjs"), 1);
+test("standard-globals offers no Math.E read", () => {
+  const { verdict } = run(["--host-profile", "standard-globals"], operationsFile(2, "e.mjs"), 1);
   assert.match(verdict.reason, /unit 2 may throw ahead of units it follows in the source/);
-  assert.equal(verdict.hostProfile.name, "browser-page");
+  assert.equal(verdict.hostProfile.name, "standard-globals");
 });
 
 test("an unknown host profile is refused", () => {

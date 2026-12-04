@@ -355,7 +355,10 @@ private theorem reachFrame_hostMember {r R cells A} (name key : String) :
     · exact reachFrame_readHostRef r R cells A (.property name key)
     · split
       · exact reachFrame_symbolMember key
-      · exact reachFrame_unknown r R cells A _ _
+      · split
+        · rename_i value _
+          cases value <;> exact reachFrame_pure r R cells A _ (by simp [HostValue.val, SafeVal, Val.nodes])
+        · exact reachFrame_unknown r R cells A _ _
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with

@@ -988,17 +988,26 @@ every host that satisfies them (`StableIntrinsic.Worlds` in
 [`Hoisted.lean`](../../EsmSplit/Approaches/Operations/Hoisted.lean)). Neither
 guarantee is weakened.
 
-| Profile        | Premise                                                                                                                                                                                                                                         | What it admits                                                                                                                                                                      |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `browser-page` | `Math.PI@1`: throughout initialization, reading the ambient binding `Math` returns one host object, and reading its own data property `PI` returns the Number with binary64 bits `0x400921fb54442d18` (π). Neither read has observable effects. | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
+| Profile            | Premise                                                                                                                                                                             | What it admits                                                                                                                                                                      |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `standard-globals` | `Math.PI@2`: throughout initialization, reading the global binding `Math` returns the unreplaced intrinsic `%Math%` and has no observable effects. It holds in any ECMAScript host. | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
 
-The premise is the ordered-plan route's `browser-page` stable intrinsic
-(`StableIntrinsic.presets`). The profile adds nothing else. Lowering is
-unchanged. It assumes no identities or `typeof` results for other browser
-globals, and no other `Math` member. The ordered-plan route's native-metadata
-and empty-import-map premises are not part of it: this route's
-[dynamic import premises](#dynamic-imports-and-importmeta) apply with or
-without a profile.
+The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
+non-writable, non-configurable data property holding π, so CoreJS defines that
+read (`intrinsicConstant?` in [`Value.lean`](../../EsmSplit/CoreJS/Value.lean)):
+the binary64 value `0x400921fb54442d18`, without effects. The host value `Math`
+is `%Math%`, whose methods the world already answers for (`hostNamespaces`).
+The profile adds nothing else: lowering is unchanged, and it assumes nothing
+about other globals or other `Math` members.
+
+The premise must hold across all code that runs before or during
+initialization, including the bundle's own opaque units and
+[stand-ins](#untouched-modules-as-opaque-stand-ins), which the world runs. This
+route does not run the effect analysis, so premise P1's detection of bundles
+that patch intrinsics by name (`translate` route) does not narrow it. Lowered
+code cannot replace `Math` within a modeled run: an assignment to a global
+binding does not lower, and a property write to a host value such as
+`globalThis` is `unknown`.
 
 The verdict adds `hostProfile`: `name`, `stableIntrinsics` (descriptor IDs) and
 `premises` (their text). It lists the premises offered to every move, not
@@ -1006,6 +1015,9 @@ which moves needed them. The [host profile test](host_profile_test.mjs) moves
 `const ANGLE = Math.PI / 12` and `var HALF = Math.PI / 2` ahead of a logging
 prologue: each is refused without the profile, accepted with it, and the
 consumer prints the same output.
+
+The ordered-plan route's `browser-page` contract still uses `Math.PI@1`,
+which premises the property value as a host observation of `window.Math`.
 
 ## Import order
 

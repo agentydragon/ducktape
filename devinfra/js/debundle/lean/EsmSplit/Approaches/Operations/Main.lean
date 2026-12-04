@@ -401,25 +401,28 @@ private def usage : String :=
   "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
     "operations [--host-profile NAME] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
     "(--placements RESOLVED.json)+ (--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
-    "FLAGS are --lower-all, --keep-going and --host-profile browser-page"
+    "FLAGS are --lower-all, --keep-going and --host-profile standard-globals"
 
 /-- A named host premise (`--host-profile`): its stable intrinsics enter every
 move check as the hypothesis `StableIntrinsic.Worlds`. -/
 private structure HostProfileArg where
-  profile : CoreJS.HostProfile
+  name : String
   intrinsics : List CoreJS.StableIntrinsic
 
-/-- Only `browser-page` is offered, with the ordered-plan route's stable intrinsic for it. -/
+/-- `standard-globals`: in any ECMAScript host, the standard global bindings the
+descriptors name still hold their intrinsics when the bundle initializes. -/
+private def standardGlobals : HostProfileArg :=
+  { name := "standard-globals", intrinsics := [.standardMathPI] }
+
 private def hostProfile (name : String) : Except String HostProfileArg := do
-  unless name == CoreJS.HostProfile.browserPage.label do
-    throw s!"unsupported host profile `{name}` (expected {CoreJS.HostProfile.browserPage.label})"
-  return { profile := .browserPage
-           intrinsics := (CoreJS.StableIntrinsic.presets.filter (·.1 == .browserPage)).map (·.2) }
+  unless name == standardGlobals.name do
+    throw s!"unsupported host profile `{name}` (expected {standardGlobals.name})"
+  return standardGlobals
 
 /-- The verdict field recording a host profile and the premises it adds. -/
 private def HostProfileArg.toJson (arg : HostProfileArg) : Json :=
   Json.mkObj [
-    ("name", .str arg.profile.label),
+    ("name", .str arg.name),
     ("stableIntrinsics", Lean.toJson (arg.intrinsics.map (·.id))),
     ("premises", Lean.toJson (arg.intrinsics.map (·.assumption)))]
 
