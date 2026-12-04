@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from uuid import uuid4
 
 import yaml
+from tenacity import AsyncRetrying, retry_if_result, stop_after_delay, wait_fixed
 
 from agentplane.crd_group import GROUP
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI, NOTIFICATIONS_URI
@@ -138,6 +139,71 @@ async def _without_direct_registration_read(cluster: Cluster, role: str) -> Asyn
         await restore()
 
 
+@asynccontextmanager
+async def _without_notifications_direct_reads(cluster: Cluster) -> AsyncIterator[None]:
+    binding = json.loads(await cluster.kubectl("get", "rolebinding/notifications", "-o", "json"))
+    namespace = cluster.namespace
+
+    async def allowed(group: str, resource: str) -> bool:
+        response = json.loads(
+            await cluster.kubectl(
+                "create",
+                "--raw",
+                "/apis/authorization.k8s.io/v1/subjectaccessreviews",
+                "-f",
+                "-",
+                body={
+                    "apiVersion": "authorization.k8s.io/v1",
+                    "kind": "SubjectAccessReview",
+                    "spec": {
+                        "user": f"system:serviceaccount:{namespace}:notifications",
+                        "groups": [
+                            "system:authenticated",
+                            "system:serviceaccounts",
+                            f"system:serviceaccounts:{namespace}",
+                        ],
+                        "resourceAttributes": {
+                            "namespace": namespace,
+                            "group": group,
+                            "resource": resource,
+                            "verb": "get",
+                        },
+                    },
+                },
+            )
+        )
+        assert not response["status"].get("evaluationError"), response["status"]
+        return bool(response["status"]["allowed"])
+
+    async def check_access(expected: bool) -> None:
+        for group, resource in ((GROUP, "workloadcredentials"), ("", "serviceaccounts")):
+            await AsyncRetrying(
+                retry=retry_if_result(lambda result: result != expected),
+                stop=stop_after_delay(10),
+                wait=wait_fixed(0.25),
+            )(allowed, group, resource)
+
+    async def restore() -> None:
+        await cluster.kubectl(
+            "apply",
+            "-f",
+            "-",
+            body={**binding, "metadata": {"name": binding["metadata"]["name"], "namespace": namespace}},
+        )
+        await check_access(True)
+
+    await check_access(True)
+    try:
+        await cluster.kubectl("delete", "rolebinding/notifications")
+        await check_access(False)
+        yield
+    except BaseException as error:
+        await cleanup_without_masking(error, restore)
+        raise
+    else:
+        await restore()
+
+
 async def _subscription_probe(cluster: Cluster, running: LiveWorkloadSession) -> Callable[[], Awaitable[None]]:
     runtime = (running.pod_name, "-c", ENVIRONMENT_RUNTIME_CONTAINER, "--", CLI, "--json")
     # The fixture exposes the orchestration catalog. The subscription only needs an owned request.
@@ -236,14 +302,15 @@ async def live_session_continues_after_the_reader_roll(
             # through the stable Service address.
             await restore_policy_replicas()
             await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
-            async with _roll_settings(
-                cluster, "notifications", "notifications-settings", "settings.yaml", choose_policy
+            # The binding is restored before the reader rolls back.
+            async with (
+                _roll_settings(cluster, "notifications", "notifications-settings", "settings.yaml", choose_policy),
+                _without_notifications_direct_reads(cluster),
             ):
                 assert await credential_id() == original_credential_id
                 await check_subscription()
-                await check_next_turn(
-                    "after-notifications-reader-roll", "Read the marker after the Notifications rollout."
-                )
+                await check_next_turn("after-notifications-rbac", "Read the marker after Notifications RBAC cleanup.")
+            await check_subscription()
             async with _roll_settings(
                 cluster, "history-service", "history-service-config", "config.yaml", choose_policy
             ):

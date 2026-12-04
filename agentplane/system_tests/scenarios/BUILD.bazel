@@ -650,6 +650,7 @@ py_library(
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
         "@pypi//pyyaml",
+        "@pypi//tenacity",
     ],
 )
 

@@ -17,7 +17,7 @@ from agentplane.policy_controller.settings import Settings
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane import policy_controller
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
-from cluster.cdk8s.testing.manifests import config_map_yaml
+from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
 
 
 @pytest.fixture(scope="module")
@@ -130,12 +130,6 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     notifications_settings = config_map_yaml(staging_manifests, "notifications-settings", "settings.yaml")
     assert notifications_settings["policy_service"]["tls"]["client_uri"] == NOTIFICATIONS_URI
     assert notifications_settings["namespace"] == STAGING_NAMESPACE
-    notifications_permissions = rbac.identity("ServiceAccount", "notifications", STAGING_NAMESPACE)
-    assert (
-        _allowed(notifications_permissions, GROUP, "workloadcredentials", "get")
-        == settings.workload_reader_namespaces[NOTIFICATIONS_URI]
-    )
-    assert _allowed(notifications_permissions, "", "serviceaccounts", "get") == {STAGING_NAMESPACE}
 
 
 def test_history_uses_policy_service_for_staging_workloads(staging_manifests: list[dict[str, Any]]) -> None:
@@ -145,10 +139,21 @@ def test_history_uses_policy_service_for_staging_workloads(staging_manifests: li
     assert history["ingress"]["writer_namespaces"] == [STAGING_NAMESPACE]
 
 
-def test_notifications_uses_policy_service_for_staging_workloads(staging_manifests: list[dict[str, Any]]) -> None:
+def test_notifications_uses_policy_service_without_direct_reads(staging_manifests: list[dict[str, Any]]) -> None:
     settings = config_map_yaml(staging_manifests, "notifications-settings", "settings.yaml")
     assert settings["resolve_workloads_via_policy_service"] is True
     assert settings["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
+    deployment = find_resource(staging_manifests, "Deployment", "notifications")
+    assert deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] is True
+    assert not any(
+        obj["kind"] in {"Role", "RoleBinding"}
+        and obj["metadata"]["name"] == "notifications"
+        and obj["metadata"]["namespace"] == STAGING_NAMESPACE
+        for obj in staging_manifests
+    )
+    permissions = Rbac(staging_manifests).identity("ServiceAccount", "notifications", STAGING_NAMESPACE)
+    assert not _allowed(permissions, GROUP, "workloadcredentials", "get")
+    assert not _allowed(permissions, "", "serviceaccounts", "get")
 
 
 @pytest.mark.parametrize(

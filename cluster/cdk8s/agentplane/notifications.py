@@ -150,19 +150,19 @@ class Notifications(Construct):
             path="/etc/agentplane-notifications/settings.yaml",
             content=yaml_config(settings_model, exclude_none=True),
         )
-        role = Role(
-            self,
-            "role",
-            metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
-            rules=[
-                RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-                # The direct workload reader needs this grant, including on a reader rollback.
-                RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
-            ],
-        )
-        RoleBinding(
-            self, "rolebinding", metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace), role=role
-        ).add_subjects(workload.account)
+        if not env.notifications_resolve_workloads_via_policy_service:
+            role = Role(
+                self,
+                "role",
+                metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
+                rules=[
+                    RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
+                    RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
+                ],
+            )
+            RoleBinding(
+                self, "rolebinding", metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace), role=role
+            ).add_subjects(workload.account)
         if github is not None:
             secret = SecretRef(namespace=env.namespace, name=github.secret_name)
             for name, key in [
@@ -188,7 +188,11 @@ class Notifications(Construct):
             egress=[
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_fqdns("api.github.com"),
-                EgressRule.to_entities(Entity.KUBE_APISERVER),
+                *(
+                    []
+                    if env.notifications_resolve_workloads_via_policy_service
+                    else [EgressRule.to_entities(Entity.KUBE_APISERVER)]
+                ),
                 self.actions.egress(),
                 self.dispatcher.egress(),
                 policy_controller.tls_service(env.namespace).egress(),
