@@ -52,7 +52,7 @@ def dependencies(
         "gitlab-spike-dependencies",
         directory,
         timeout="20m",
-        deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
+        deletion_policy=KustomizationSpecDeletionPolicy.WAIT_FOR_TERMINATION,
         depends_on=flux_kustomization_depends_on_many(external_secrets, cnpg, seaweedfs, valkey, piraeus),
     )
 
@@ -65,7 +65,7 @@ def app(
         "gitlab-spike",
         directory,
         timeout="30m",
-        deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
+        deletion_policy=KustomizationSpecDeletionPolicy.WAIT_FOR_TERMINATION,
         depends_on=flux_kustomization_depends_on_many(dependencies, authentik),
     )
 

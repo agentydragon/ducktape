@@ -36,6 +36,7 @@ from cluster.cdk8s.namespaces import Vpa, VpaProfile
 
 NAME = BOOTSTRAP_CONFIG_MAP
 OUTPUT_DIR = f"{GENERATED_ROOT}/gitlab-spike/bootstrap"
+DEPENDENCIES_DIR = f"{GENERATED_ROOT}/gitlab-spike/dependencies"
 
 
 def namespace_chart(app: App) -> Chart:

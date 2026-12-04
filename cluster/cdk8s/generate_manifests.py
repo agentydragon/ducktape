@@ -174,7 +174,6 @@ from cluster.cdk8s.gitlab_spike import (
     app as gitlab_spike_app,
     bootstrap as gitlab_spike_bootstrap,
     demo as gitlab_spike_demo,
-    dependencies as gitlab_spike_dependencies,
     flux as gitlab_spike_flux,
 )
 from cluster.cdk8s.grocy import app as grocy_app, mcp as grocy_mcp, user_perms as grocy_user_perms
@@ -1501,15 +1500,10 @@ def generate_manifests(root: Path) -> None:
         health_checks=flux.health_checks(gitlab_runner_chart, ["HelmRelease"]),
         depends_on=flux.flux_kustomization_depends_on_many(gitlab_gitops_kustomization),
     )
-    gitlab_spike_dependencies_artifact = artifact("gitlab-spike-dependencies", gitlab_spike_dependencies.OUTPUT_DIR)
+    gitlab_spike_dependencies_artifact = artifact("gitlab-spike-dependencies", gitlab_spike_bootstrap.DEPENDENCIES_DIR)
     gitlab_spike_dependencies_kustomization = gitlab_spike_flux.dependencies(
         flux_chart,
-        write_directory(
-            root,
-            gitlab_spike_dependencies_artifact,
-            gitlab_spike_bootstrap.namespace_chart,
-            gitlab_spike_dependencies.chart,
-        ),
+        write_directory(root, gitlab_spike_dependencies_artifact, gitlab_spike_bootstrap.namespace_chart),
         external_secrets_operator_kustomization,
         cnpg_kustomization,
         seaweedfs_operator_kustomization,
