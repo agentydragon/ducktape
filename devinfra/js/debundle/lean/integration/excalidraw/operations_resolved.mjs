@@ -1,7 +1,9 @@
 // Excalidraw pilot for `operations --placements --keep-going`: feed the
 // authored spec's resolved ownership to the operations CLI in one run, then
 // rename the moved members. A refused owner or rename is a finding; the owner's
-// units stay in their chunk. Writes `report.json` to the undeclared outputs.
+// units stay in their chunk. Test arguments (`--test_arg`) are passed to the CLI
+// as leading flags, for example `--host-profile browser-page`. Writes
+// `report.json` to the undeclared outputs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -19,10 +21,14 @@ const original = new Map(
     .map((line) => line.split("\t"))
     .map(([staged, built = staged]) => [staged.replace(/\.js$/, ""), built])
 );
+// A resolver rule may also emit its canonical (unselected) view; pass only the selected one.
+const placements = process.env.PLACEMENTS.split(" ").filter((file) => !path.basename(file).startsWith("canonical_"));
+assert.equal(placements.length, 1, process.env.PLACEMENTS);
 const args = [
   "--keep-going",
+  ...process.argv.slice(2),
   "--placements",
-  process.env.PLACEMENTS,
+  placements[0],
   ...["main", "editor"].flatMap((chunk) => ["--chunk", `${chunk}=${original.get(chunk)}`]),
   path.join(bundle, "main.js"),
   path.join(process.env.TEST_TMPDIR, "split"),
@@ -40,6 +46,7 @@ const refusedRenames = {};
 for (const { category } of renameRefusals) refusedRenames[category] = (refusedRenames[category] ?? 0) + 1;
 const report = {
   status: verdict.status,
+  hostProfile: verdict.hostProfile?.name,
   exitCode: result.status,
   elapsedMs,
   reason: verdict.reason,
@@ -61,6 +68,7 @@ for (const refusal of report.refused) {
 console.log(
   JSON.stringify({
     status: report.status,
+    hostProfile: report.hostProfile,
     elapsedMs,
     accepted: report.accepted.length,
     acceptedUnits: report.accepted.reduce((sum, move) => sum + move.units, 0),

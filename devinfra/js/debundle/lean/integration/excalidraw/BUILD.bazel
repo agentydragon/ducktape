@@ -59,6 +59,27 @@ js_test(
     tags = ["manual"],
 )
 
+# The deployment smoke subset that the ordered-plan route accepts whole
+# (`excalidraw_authored_placements`); the operations route's parity target.
+js_test(
+    name = "operations_resolved_selected",
+    size = "large",
+    data = [
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/excalidraw:inputs",
+        "//devinfra/js/debundle/excalidraw:selected_deployment_placements",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "operations_resolved.mjs",
+    env = {
+        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "PLACEMENTS": "$(rootpaths //devinfra/js/debundle/excalidraw:selected_deployment_placements)",
+    },
+    tags = ["manual"],
+)
+
 js_test(
     name = "identity_baseline",
     size = "medium",

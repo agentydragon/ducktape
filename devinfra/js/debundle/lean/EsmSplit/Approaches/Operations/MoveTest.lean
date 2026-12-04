@@ -51,7 +51,7 @@ private def testChain : IO Unit := do
     .decl .const "result" (.var "b")]
   let first := extract "a.mjs" [0]
   let second := extract "b.mjs" [1] ["a.mjs"]
-  let movedA ← IO.ofExcept (applyChecked (initial baseline) first)
+  let movedA ← IO.ofExcept (applyChecked (initial [] baseline) first)
   checkModule movedA.program "a.mjs" [0] []
   checkModule movedA.program "entry.mjs" [1, 2] [⟨"a.mjs", [("a", "a")]⟩]
   checkResult baseline movedA.program
@@ -75,7 +75,7 @@ private def testRequestedOrder : IO Unit := do
   let baseline := source [.decl .const "a" (.num 7), .decl .const "x" (.num 8),
     .decl .const "b" (.var "a"), .decl .const "y" (.var "x"),
     .decl .const "result" (.var "b")]
-  let movedA ← IO.ofExcept (applyChecked (initial baseline) (extract "a.mjs" [0]))
+  let movedA ← IO.ofExcept (applyChecked (initial [] baseline) (extract "a.mjs" [0]))
   let movedX ← IO.ofExcept (applyChecked movedA (extract "x.mjs" [1]))
   let movedPair ← IO.ofExcept (applyChecked movedX (extract "pair.mjs" [3, 2] ["x.mjs", "a.mjs"]))
   checkModule movedPair.program "pair.mjs" [2, 3] [⟨"x.mjs", [("x", "x")]⟩, ⟨"a.mjs", [("a", "a")]⟩]
@@ -154,9 +154,9 @@ private def testReversedStartupImports : IO Unit := do
   -- Each order by itself has a valid link, captures and startup schedule.
   for program in [before, after] do
     let same ← IO.ofExcept (checkProbePair program program)
-    let _ ← IO.ofExcept (checkLinkedMove same (allowInitializerSwap := true))
+    let _ ← IO.ofExcept (checkLinkedMove [] same (allowInitializerSwap := true))
   let pair ← IO.ofExcept (checkProbePair before after)
-  if (checkLinkedMove pair (allowInitializerSwap := true)).isOk then
+  if (checkLinkedMove [] pair (allowInitializerSwap := true)).isOk then
     throw (IO.userError "accepted reversed startup effects across two original modules")
 
 def test : IO Unit := do
@@ -166,7 +166,7 @@ def test : IO Unit := do
   testRetainedOpaque
   let forwardRead := source [.decl .const "a" (.var "b"), .decl .const "b" (.num 7),
     .decl .const "result" (.var "a")]
-  reject (initial forwardRead) (extract "b.mjs" [1]) "plan failed the placement, linkage or scope checks"
+  reject (initial [] forwardRead) (extract "b.mjs" [1]) "plan failed the placement, linkage or scope checks"
 
 end EsmSplit.Approaches.Operations
 
