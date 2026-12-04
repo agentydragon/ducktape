@@ -35,25 +35,15 @@ editing a route.
       Valkey fsync delays and worker socket timeouts while SeaweedFS vacuum is
       active and after it stops. Determine whether pacing vacuum or changing
       placement would help, and trace the timeout mechanism before changing it.
-- [ ] **Make Mimir restartable and check replay completeness.** Check ingester
-      and store-gateway VPA recommendations against placement and local-volume
-      constraints, then make the scheduling policy durable. After Alloy replay,
-      check all senders and investigate historical gaps, including the ingester
-      WAL tail discarded during recovery.
+- [ ] **Make Mimir sizing and restart placement reliable.** Measure recovery
+      resource and storage needs, reconcile VPA recommendations with local-volume
+      placement, and check replay completeness: [issue #21932](https://github.com/agentydragon/ducktape/issues/21932).
 - [ ] **Right-size metrics buffering by node.** The 30-day Alloy WAL window is
       intended primarily to preserve home-node scrapes during a home internet
       outage; evaluate shorter windows for OVH and other nodes based on their
       expected outages and recovery needs. Check how per-node buffering interacts
       with Mimir's tenant-wide out-of-order window and verify delayed home-node
       samples still reach queries after replay and block shipping.
-- [ ] **Justify Alloy and Mimir storage budgets with measurements.** Record recent
-      per-node scrape volume and WAL growth, ingestion and replay rates, backlog
-      sizes, and ingester WAL, out-of-order log, head and block usage. Estimate
-      each Alloy buffer from its outage window and measured growth rate; estimate
-      ingester peak space for normal ingestion plus concurrent backlog replay,
-      retained blocks and checkpoint/compaction overlap, with an explicit buffer
-      factor. State assumptions and compare the estimates with observed peaks and
-      the 30 GiB ingester claims; revisit alerts and sizing as workload changes.
 - [ ] **Complete host firewall hardening.** Cilium host ingress policies are
       enforced on all seven Talos nodes. Keep public Kubernetes API access on
       TCP 6443 initially; revisit source restrictions after client paths are
