@@ -593,6 +593,10 @@ spec:
       startupProbe:
         failureThreshold: 120
         periodSeconds: 10
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
     serviceAccount:
       create: true
     worker:
@@ -638,6 +642,10 @@ spec:
         requests:
           cpu: 300m
           memory: 512Mi
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
 ---
 apiVersion: v1
 kind: ConfigMap

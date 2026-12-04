@@ -23,7 +23,7 @@ from gateway_api_crds.io.k8s.networking.gateway import HttpRouteSpecRulesFilters
 from prometheus_operator_podmonitor_crds.com.coreos.monitoring import PodMonitor, PodMonitorSpec, PodMonitorSpecSelector
 from python.runfiles import Runfiles
 
-from cluster.cdk8s import cilium, opentofu
+from cluster.cdk8s import cilium, node_scheduling, opentofu
 from cluster.cdk8s.authentik import db
 from cluster.cdk8s.authentik.db import NAMESPACE
 from cluster.cdk8s.flux import write_kustomization
@@ -89,6 +89,8 @@ def _spread(component: str) -> dict[str, object]:
     occupied node."""
     return {
         "deploymentStrategy": {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}},
+        # Stateless Authentik pods may also use OVH control planes.
+        "tolerations": [node_scheduling.CONTROL_PLANE_TOLERATION],
         "affinity": {
             "podAntiAffinity": {
                 "preferredDuringSchedulingIgnoredDuringExecution": [

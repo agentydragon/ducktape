@@ -403,14 +403,6 @@ spec:
             secretKeyRef:
               key: LANGFUSE_INIT_USER_PASSWORD
               name: langfuse-secrets
-      affinity:
-        nodeAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - preference:
-                matchExpressions:
-                  - key: node-role.kubernetes.io/control-plane
-                    operator: DoesNotExist
-              weight: 100
       encryptionKey:
         secretKeyRef:
           key: encryption-key
