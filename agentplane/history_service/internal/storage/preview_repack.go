@@ -10,8 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
-	"google.golang.org/protobuf/proto"
 )
 
 type repackPreviewStream struct {
@@ -220,50 +218,15 @@ func (stream *repackPreviewStream) loadBlock(ctx context.Context) (storedBlock, 
 }
 
 func (stream *repackPreviewStream) materialize(ctx context.Context, frames []repackRawFrame) error {
-	var cursors []int64
-	byCursor := make(map[uint64]int, len(frames))
-	for i, frame := range frames {
-		if frame.payload != nil || frame.meta.size+4 > eventblock.MaxBytes {
+	want := make(map[uint64]*repackRawFrame)
+	for i := range frames {
+		if frames[i].payload != nil || frames[i].meta.size+4 > eventblock.MaxBytes {
 			continue
 		}
-		cursors = append(cursors, int64(frame.meta.cursor))
-		byCursor[frame.meta.cursor] = i
+		want[frames[i].meta.cursor] = &frames[i]
 	}
-	if len(cursors) == 0 {
+	if len(want) == 0 {
 		return nil
 	}
-	rows, err := stream.tx.QueryContext(ctx, `SELECT cursor,kind,payload FROM session_event
-		WHERE session_id=$1 AND cursor=ANY($2) ORDER BY cursor`, stream.sessionID, pq.Array(cursors))
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var cursor uint64
-		var kind historypb.EventKind
-		var payload []byte
-		if err := rows.Scan(&cursor, &kind, &payload); err != nil {
-			return err
-		}
-		index, ok := byCursor[cursor]
-		if !ok || kind != stream.kind || len(payload) != frames[index].meta.size {
-			return errStaleRepackCandidate
-		}
-		entry, err := unmarshalRawEntry(payload)
-		if err != nil || entry.GetCursor() != cursor || historypb.EventKind(observationNumber(entry)) != kind {
-			return fmt.Errorf("ordinary History row %d disagrees with its index", cursor)
-		}
-		frames[index].meta.indexSize = proto.Size(entry)
-		frames[index].payload = bytes.Clone(payload)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, cursor := range cursors {
-		index := byCursor[uint64(cursor)]
-		if frames[index].payload == nil {
-			return errStaleRepackCandidate
-		}
-	}
-	return nil
+	return readRepackRows(ctx, stream.tx, stream.sessionID, stream.kind, want)
 }
