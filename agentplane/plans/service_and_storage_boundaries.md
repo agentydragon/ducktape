@@ -877,8 +877,12 @@ and `haku-ci`. Actions can read the first two. Standalone inference, History, No
 Sessions and Environments can read only `agentplane-staging`.
 [Scoped lookup implementation](https://github.com/agentydragon/ducktape/pull/21846)
 
-Both staging PolicyService replicas grant scoped lookups to egress, standalone inference,
-History, Notifications and Actions. History presents `spiffe://agentplane/history-ingress` and Notifications
+Both staging PolicyService replicas grant scoped lookups to all seven receivers. Session
+Dispatcher presents `spiffe://agentplane/sessions` and EnvironmentService presents
+`spiffe://agentplane/sandbox-controller`. Both have grants only for `agentplane-staging`
+and still use their direct readers. [Dispatcher and Environments grants](https://github.com/agentydragon/ducktape/pull/21896)
+
+History presents `spiffe://agentplane/history-ingress` and Notifications
 presents `spiffe://agentplane/notifications`. Each can resolve registrations only in
 `agentplane-staging`. [History reader grant](https://github.com/agentydragon/ducktape/pull/21858) ·
 [Notifications reader grant](https://github.com/agentydragon/ducktape/pull/21868)
@@ -889,10 +893,14 @@ request. Actions approved it under the Sandbox Identity's policy and returned th
 Session and its History. Looking up the original request by idempotency key returned the same
 successful result. The Session then completed one new turn under the same Identity and Session
 incarnation. History retained its first event and recorded one admission for the new command.
-The Kubernetes-backed box lifecycle still needs direct registration access. The reader switch
-keeps the previous RBAC for rollback.
+Kubernetes now denies the Actions account direct registration GET in `haku-sandbox`.
+Box lifecycle operations retain get, create, update and delete in `agentplane-staging`.
+After Flux updated the Roles and both Policy Controller replicas loaded the two new grants,
+a staging Sandbox made fresh egress and Actions requests and an existing Session completed
+its next turn with its earlier History intact. Restore the remote GET before a reader rollback.
 [Actions reader grant](https://github.com/agentydragon/ducktape/pull/21884) ·
-[Staging Actions switch](https://github.com/agentydragon/ducktape/pull/21891)
+[Staging Actions switch](https://github.com/agentydragon/ducktape/pull/21891) ·
+[Actions RBAC cleanup](https://github.com/agentydragon/ducktape/pull/21895)
 
 The staging Roles for standalone inference and History now grant only Sandbox and ServiceAccount
 reads. To roll either service back to direct registration lookup, first restore its Kubernetes
@@ -947,8 +955,11 @@ The fixture now runs the PostgreSQL provisioner on the elected Policy Controller
 After issuance, the test rolled the controller and observed a different Ready Pod acquire the
 same Lease. The new leader issued a credential for a fresh Sandbox. The original Session
 authenticated with its existing credential, completed another turn and retained its History.
-Staging still issues from Kubernetes. Fencing old replicas during cutover, failover during a
-write, and production ownership transfer and cleanup still need verification.
+The fixture also replaced the leader after cert-manager signed a request and before it
+published the TLS Secret. Issuance completed for the original registration and credential ID.
+Staging still issues from Kubernetes. Fencing old replicas during cutover and production
+ownership transfer and cleanup still need verification.
+[Interrupted issuance test](https://github.com/agentydragon/ducktape/pull/21897) ·
 [Leader failover PR](https://github.com/agentydragon/ducktape/pull/21878) · [Handoff and Pod test suites](https://app.buildbuddy.io/invocation/c64c1165-2309-470f-b802-9b3fd5ee2e6e)
 
 Before deleting a native registration, switch every receiver used by the Session, including
@@ -958,12 +969,12 @@ History. Configuring History to resolve the registration through PolicyService l
 scenario complete.
 [Run before switching History](https://app.buildbuddy.io/invocation/c8253c86-78e9-4198-90e4-c1e2e31f8a15)
 
-An ordinary proxy roll that closes a CONNECT tunnel and allows the Session to reconnect is
-acceptable. If a migration PR could prevent reconnection, require a Sandbox restart, or
-otherwise disrupt the Session beyond that normal roll, flag that in its
-title and at the top of its description. Identify the affected calls, the step that triggers
-the interruption (merge, reconciliation or image rollout), and how to recover. Notify the
-operator directly before that step while the Session can still communicate.
+Reserve a disruption warning in the PR title, opening paragraph and chat for a concrete risk
+that a running Session will lose work or need someone to get it going again. Examples include
+a turn that must be resubmitted, a Sandbox that must restart, or credentials that require
+operator repair. Explain what triggers the failure and how to recover before the change takes
+effect. Ordinary retries, CONNECT reconnections and delayed deliveries that catch up on their
+own belong in rollout notes when relevant.
 
 Two independent possibilities are desirable for later. Docker or a local client program could
 run an Agentplane environment and deliver its credential. An installation could also accept
