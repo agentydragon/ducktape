@@ -17,17 +17,21 @@ namespace StableIntrinsic
 def mathPI : StableIntrinsic :=
   ⟨"Math.PI@1", "Math", "window.Math", "PI", .number 0x400921fb54442d18⟩
 
+/-- `Math.PI` read through the unreplaced global `Math`. Unlike `mathPI`, the
+property value is ECMAScript semantics (`intrinsicConstant?`); only the binding
+is a premise. -/
+def standardMathPI : StableIntrinsic :=
+  ⟨"Math.PI@2", "Math", "Math", "PI", .number 0x400921fb54442d18⟩
+
 def objectDefineProperty : StableIntrinsic :=
   ⟨"Object.defineProperty@1", "Object", "intrinsic.Object", "defineProperty",
     .identity "intrinsic.Object.defineProperty"⟩
 
-/-- The stable intrinsic that each named host contract offers. -/
-def presets : List (HostProfile × StableIntrinsic) :=
-  [(.browserPage, .mathPI), (.ecmascript, .objectDefineProperty)]
-
 /-- Parse exactly the production contracts used by certification. The returned
 premises are still enforced by the caller when selecting a proof strategy. -/
 def readContract (j : Lean.Json) : Except String (HostProfile × List StableIntrinsic) := do
+  let presets : List (HostProfile × StableIntrinsic) :=
+    [(.browserPage, .mathPI), (.ecmascript, .objectDefineProperty)]
   match
     presets.find?
       (fun (p, d) =>
