@@ -1,5 +1,17 @@
 # Nix Configuration TODOs
 
+## ActivityWatch desktop capture
+
+- [ ] Consider reserved local storage for each device's ActivityWatch database,
+      such as a dedicated partition or filesystem, so other workloads filling the
+      root filesystem cannot interrupt capture. Preserve offline capture without
+      a running or reachable Kubernetes cluster, and account for the reserved
+      storage itself filling up.
+- [ ] Investigate whether the browser watcher's hostname can be set declaratively
+      through Nix. Chrome may report `localhost`, but the importer already
+      separates devices by its configured device ID. Account for existing browser
+      bucket history before changing the hostname, since it changes the bucket ID.
+
 ## Consider wiring Codex OTEL export
 
 Codex supports native OTLP exporters via `[otel]` in `config.toml`, including
