@@ -224,6 +224,7 @@ class Actions(Construct):
                         tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=ACTIONS_URI),
                     ),
                     caller_service_account_namespaces=props.caller_service_account_namespaces,
+                    resolve_workloads_via_policy_service=props.resolve_workloads_via_policy_service,
                     session_delegation_service=CENTRAL_SAMPLER_URI if props.central_sampler_session_delegation else "",
                     operator_oidc=props.operator_oidc,
                     direct_wait_seconds=30,

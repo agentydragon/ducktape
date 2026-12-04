@@ -134,17 +134,19 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert notifications_settings["namespace"] == STAGING_NAMESPACE
 
 
-def test_staged_actions_resolution_grant_matches_the_direct_reader(
+def test_actions_uses_the_scoped_policy_service_reader(
     settings: Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
     actions = config_map_yaml(staging_manifests, "actions-settings", "settings.yaml")
-    assert actions.get("resolve_workloads_via_policy_service", False) is False
+    assert actions["resolve_workloads_via_policy_service"] is True
     assert actions["policy_service"]["tls"]["client_uri"] == ACTIONS_URI
     assert actions["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     permissions = Rbac(staging_manifests).identity("ServiceAccount", "actions", STAGING_NAMESPACE)
     assert (
         _allowed(permissions, GROUP, "workloadcredentials", "get") == settings.workload_reader_namespaces[ACTIONS_URI]
     )
+    for verb in ("create", "update", "delete"):
+        assert _allowed(permissions, GROUP, "workloadcredentials", verb) == {STAGING_NAMESPACE}
 
 
 def test_history_uses_policy_service_for_staging_workloads(staging_manifests: list[dict[str, Any]]) -> None:
@@ -173,11 +175,7 @@ def test_notifications_uses_policy_service_without_direct_reads(staging_manifest
 
 @pytest.mark.parametrize(
     ("name", "filename", "section"),
-    [
-        ("actions-settings", "settings.yaml", None),
-        ("environments-settings", "config.yaml", "environment_service"),
-        ("sessions-settings", "settings.yaml", None),
-    ],
+    [("environments-settings", "config.yaml", "environment_service"), ("sessions-settings", "settings.yaml", None)],
 )
 def test_other_workload_receivers_still_use_direct_registration_reads(
     staging_manifests: list[dict[str, Any]], name: str, filename: str, section: str | None
