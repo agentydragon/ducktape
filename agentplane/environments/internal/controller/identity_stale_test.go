@@ -11,7 +11,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-const successorIdentityUID = "00000000-0000-4000-8000-00000000000c"
+// viewIdentityUID is the UID the hand-driven view holds for defaultTestIdentity; it is not PolicyService's.
+const (
+	viewIdentityUID      = "00000000-0000-4000-8000-00000000000a"
+	successorIdentityUID = "00000000-0000-4000-8000-00000000000c"
+)
 
 // viewChange is what happens to the Identity view the Sandbox's Identity is read through.
 type viewChange struct {
@@ -31,7 +35,7 @@ func newViewReconciler(t *testing.T, running bool) (*Reconciler, client.Client, 
 	t.Helper()
 	r, c := newReconciler(t, running, testTemplate("test-image:v1"))
 	view := newControllableView(t)
-	view.setIdentity(defaultTestIdentity, testIdentityUID)
+	view.setIdentity(defaultTestIdentity, viewIdentityUID)
 	r.Identities = view.Cache
 	return r, c, view
 }
@@ -93,7 +97,7 @@ func TestARunningWorkloadUnderEachChangeOfItsIdentityView(t *testing.T) {
 			if !recordExists(t, c) {
 				t.Fatal("the running incarnation's WorkloadCredential was revoked")
 			}
-			if subject := recordSubject(t, c); subject.Identity == nil || subject.Identity.UID != testIdentityUID {
+			if subject := recordSubject(t, c); subject.Identity == nil || subject.Identity.UID != viewIdentityUID {
 				t.Errorf("WorkloadCredential subject = %+v, want the incarnation's own", subject)
 			}
 			if reason := runningReason(t, c); reason != reasonBefore {
@@ -124,7 +128,7 @@ func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
 				pod := getPod(t, c)
 				switch change.name {
 				case "Identity live", "same-name successor":
-					want := testIdentityUID
+					want := viewIdentityUID
 					if change.name == "same-name successor" {
 						want = successorIdentityUID
 					}
@@ -152,7 +156,7 @@ func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
 						t.Errorf("stopStage = %q, want Stopped: nothing runs", stage)
 					}
 					view.setStale(false)
-					view.setIdentity(defaultTestIdentity, testIdentityUID)
+					view.setIdentity(defaultTestIdentity, viewIdentityUID)
 					reconcileOnce(t, r)
 					if getPod(t, c) == nil {
 						t.Fatalf("no Pod once the Identity is live: %s", runningReason(t, c))
@@ -196,7 +200,7 @@ func TestAStaleViewStillSuspendsARunningSandboxAndOnlyRefusesTheNextStart(t *tes
 func TestAStaleViewStillSuspendsAnIdleSandbox(t *testing.T) {
 	r, c, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	view := newControllableView(t)
-	view.setIdentity(defaultTestIdentity, testIdentityUID)
+	view.setIdentity(defaultTestIdentity, viewIdentityUID)
 	r.Identities = view.Cache
 	view.setStale(true)
 	quiescer := r.Quiescer.(*fakeQuiescer)

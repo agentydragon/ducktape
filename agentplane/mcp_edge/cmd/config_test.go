@@ -21,6 +21,12 @@ const policyServiceSettings = `policy_service:
     client_uri: spiffe://agentplane/mcp-edge
 `
 
+const identityClaimsOffSettings = `identity_claims:
+  mode: "off"
+  call_timeout_seconds: 5
+  sync_period_seconds: 60
+`
+
 const settingsWithoutPolicyService = `actions_target: actions:8080
 actions_token_file: /run/agentplane/action-token/token
 rpc_tls:
@@ -31,7 +37,7 @@ operator_oidc:
   issuer: https://operator.example
   audience: edge
   jwks_uri: https://operator.example/jwks
-`
+` + identityClaimsOffSettings
 
 const testSettings = settingsWithoutPolicyService + policyServiceSettings
 
@@ -90,7 +96,7 @@ operator_oidc:
   issuer: https://operator.example
   audience: edge
   jwks_uri: https://operator.example/jwks
-` + policyServiceSettings
+` + identityClaimsOffSettings + policyServiceSettings
 	validTLS := `rpc_tls:
   listen: 0.0.0.0:8082
   cert_file: /etc/agentplane/tls/tls.crt
@@ -136,6 +142,37 @@ operator_services: [spiffe://agentplane/not-a-service]
 			settingsFile(t, settings)
 			if _, err := loadConfig(); err == nil {
 				t.Fatal("accepted invalid operator TLS settings")
+			}
+		})
+	}
+}
+
+func TestIdentityClaimsSettingsAreRequiredAndValidated(t *testing.T) {
+	claims := func(mode, timeout, period string) string {
+		return fmt.Sprintf("identity_claims:\n  mode: %s\n  call_timeout_seconds: %s\n  sync_period_seconds: %s\n", mode, timeout, period)
+	}
+	for name, tc := range map[string]struct {
+		claims  string
+		enabled bool
+		valid   bool
+	}{
+		"off":              {claims("off", "5", "60"), false, true},
+		"on":               {claims("on", "5", "60"), true, true},
+		"absent":           {"", false, false},
+		"no mode":          {claims(`""`, "5", "60"), false, false},
+		"unknown mode":     {claims("maybe", "5", "60"), false, false},
+		"zero timeout":     {claims("on", "0", "60"), false, false},
+		"negative period":  {claims("on", "5", "-1"), false, false},
+		"unbounded period": {claims("on", "5", ".inf"), false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settingsFile(t, strings.Replace(testSettings, identityClaimsOffSettings, tc.claims, 1))
+			c, err := loadConfig()
+			if tc.valid != (err == nil) {
+				t.Fatalf("loadConfig error = %v, valid = %v", err, tc.valid)
+			}
+			if tc.valid && c.IdentityClaims.enabled() != tc.enabled {
+				t.Fatalf("enabled = %v", c.IdentityClaims.enabled())
 			}
 		})
 	}

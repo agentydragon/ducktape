@@ -1,0 +1,76 @@
+package dispatcher
+
+import (
+	"context"
+
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// AdmissionMethods are the RPCs that close and reopen a Session's admission. They take their own rule,
+// so no caller admitted to the rest of the API gains them by the way.
+func AdmissionMethods(rule auth.Rule) auth.Methods {
+	return auth.Methods{
+		dispatcherpb.SessionDispatcher_CloseSession_FullMethodName:  rule,
+		dispatcherpb.SessionDispatcher_ReopenSession_FullMethodName: rule,
+	}
+}
+
+func (s *Service) CloseSession(ctx context.Context, request *dispatcherpb.CloseSessionRequest) (*dispatcherpb.CloseSessionResponse, error) {
+	session, err := s.setAdmission(ctx, request.GetSessionId(), s.Store.CloseSession)
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.CloseSessionResponse{Session: session}, nil
+}
+
+func (s *Service) ReopenSession(ctx context.Context, request *dispatcherpb.ReopenSessionRequest) (*dispatcherpb.ReopenSessionResponse, error) {
+	session, err := s.setAdmission(ctx, request.GetSessionId(), s.Store.ReopenSession)
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.ReopenSessionResponse{Session: session}, nil
+}
+
+func (s *Service) setAdmission(ctx context.Context, sessionID string, change func(context.Context, string, store.Caller) (*store.Session, error)) (*dispatcherpb.Session, error) {
+	if err := required(sessionID); err != nil {
+		return nil, err
+	}
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := caller.(store.ServiceCaller); !ok {
+		return nil, status.Error(codes.PermissionDenied, "only a service may change a Session's admission")
+	}
+	row, err := change(ctx, sessionID, caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	return DescribeSession(row)
+}
+
+// abortClosedTurn interrupts the turn a closed Session's activity shows as running, through the same
+// delivery an `InterruptTurn` command takes but without a queue slot: the queue is held. It never wakes
+// a Sandbox, since a Sandbox that is not Ready runs no turn. The command ID names the turn, so a repeat
+// is the same command.
+func (w *DeliveryWorker) abortClosedTurn(ctx context.Context, session *store.Session, sandbox SandboxSnapshot) error {
+	turn := describeActivity(session).GetObserved().GetActiveTurnId()
+	if turn == "" || sandbox.Blocker != "" {
+		return nil
+	}
+	command := &commandpb.Command{CommandId: "close-abort:" + session.SessionID + ":" + turn, Operation: &commandpb.Command_InterruptTurn{
+		InterruptTurn: &commandpb.InterruptTurn{TurnId: turn},
+	}}
+	if _, err := w.Delivery.Deliver(ctx, sandbox, session.SessionID, command); err != nil {
+		w.Logger.Warn("cannot interrupt the turn of a closed Session", "session_id", session.SessionID, "turn_id", turn, "error", err)
+		w.backoff(session.SessionID, command.GetCommandId())
+		return nil
+	}
+	w.clearRetry(session.SessionID)
+	return nil
+}

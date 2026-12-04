@@ -1,6 +1,14 @@
-# CDviz collection gaps
+# CDviz follow-ups
 
 Broader dashboard requirements: [#14122](https://github.com/agentydragon/ducktape/issues/14122). Remove entries when done.
+
+## Evaluate trimming stored webhook payloads
+
+The webhook transformer currently copies the entire GitHub body into `customData.github`. On 2026-12-04, workflow and
+job webhook payloads accounted for roughly 5.2 GiB in the event lake. Measure the savings from retaining only useful
+fields while preserving dashboard queries, event identity, deduplication, and the future webhook requirements below.
+Compare representative events and test the resulting dashboards before changing the transformer. Decide whether raw
+bodies are needed for future analysis and how any change affects existing data; trimming new events will not reclaim it.
 
 ## Store `status`, `check_run` and `push` webhooks
 

@@ -17,7 +17,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 )
@@ -60,7 +59,7 @@ func TestStartOwnedUsesManagedProcessAdmission(t *testing.T) {
 func TestStartOwnedIsOwnedAndFencedByProcessController(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	store := state.WrapCore(namespaced.NewState(inmem.Build))
+	store := state.WrapCore(inmem.NewState())
 	engine, err := runtime.NewRuntime(store, zap.L().Named("executor-process-test"))
 	if err != nil {
 		t.Fatal(err)

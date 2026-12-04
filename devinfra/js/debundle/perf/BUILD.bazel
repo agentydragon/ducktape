@@ -2,9 +2,9 @@ load("@image_pins//:pins.bzl", "BUILDBUDDY_REMOTE_RUNNER_DIGEST", "BUILDBUDDY_RE
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 _INPUT_RUNFILES = {
-    "DEBUNDLE_BENCH_CLSX": "//:node_modules/clsx/dir",
+    "DEBUNDLE_BENCH_CLSX": "//devinfra/js/debundle/excalidraw:node_modules/clsx/dir",
     "DEBUNDLE_BENCH_CONFIG": "//devinfra/js/debundle/excalidraw:config.yaml",
-    "DEBUNDLE_BENCH_ROUGHJS": "//:node_modules/roughjs/dir",
+    "DEBUNDLE_BENCH_ROUGHJS": "//devinfra/js/debundle/excalidraw:node_modules/roughjs/dir",
     "DEBUNDLE_BENCH_SPEC_MARKER": "//devinfra/js/debundle/excalidraw:spec/vendor_marks.yaml",
 }
 

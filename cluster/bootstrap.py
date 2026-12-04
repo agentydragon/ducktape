@@ -188,9 +188,13 @@ def deploy_infrastructure() -> None:
     version = client.VersionApi().get_code()
     log.info("Kubernetes %s.%s", version.major, version.minor)
     for node in v1.list_node().items:
-        conditions = node.status.conditions or []
+        conditions = node.status.conditions or [] if node.status is not None else []
         ready = any(c.type == "Ready" and c.status == "True" for c in conditions)
-        log.info("  %s: %s", node.metadata.name, "Ready" if ready else "NotReady")
+        log.info(
+            "  %s: %s",
+            node.metadata.name if node.metadata is not None else "(unnamed node)",
+            "Ready" if ready else "NotReady",
+        )
 
     wait_for_cilium_health(v1)
     verify_clusterip_routing(v1)

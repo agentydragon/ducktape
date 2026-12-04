@@ -11,7 +11,7 @@ import (
 )
 
 // Maintenance expires GitHub's optional webhook bodies, cached receipts and observations. It makes no GitHub API
-// calls, and runs even when the GitHub source is disabled. Published inbox content has its own lifetime.
+// calls, and runs even when the GitHub source is disabled. Published mailbox content has its own lifetime.
 type Maintenance struct {
 	Fanout    *fanout.Coordinator
 	Retention settings.Retention

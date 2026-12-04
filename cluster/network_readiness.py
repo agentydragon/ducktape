@@ -50,10 +50,14 @@ def _check_cilium_health(v1: client.CoreV1Api) -> bool:
     if not pods.items:
         return False
     for pod in pods.items:
+        metadata = pod.metadata
+        if metadata is None or metadata.name is None or pod.spec is None:
+            return False
+        node_name = pod.spec.node_name
         try:
             resp = stream(
                 v1.connect_get_namespaced_pod_exec,
-                pod.metadata.name,
+                metadata.name,
                 "kube-system",
                 command=["cilium-health", "status", "-o", "json"],
                 stderr=True,
@@ -72,7 +76,7 @@ def _check_cilium_health(v1: client.CoreV1Api) -> bool:
             stderr = resp.read_channel(STDERR_CHANNEL)
             logger.info(
                 "  Cilium health unparseable on %s: stdout=%r stderr=%r",
-                pod.spec.node_name,
+                node_name,
                 output[:200],
                 stderr[:200] if stderr else "",
             )
@@ -84,12 +88,7 @@ def _check_cilium_health(v1: client.CoreV1Api) -> bool:
                     status = addr.get(proto, {}).get("status", "")
                     if status != "":
                         logger.info(
-                            "  Cilium: %s → %s %s/%s: %s",
-                            pod.spec.node_name,
-                            node.get("name", "?"),
-                            section,
-                            proto,
-                            status,
+                            "  Cilium: %s → %s %s/%s: %s", node_name, node.get("name", "?"), section, proto, status
                         )
                         return False
     return True
@@ -115,7 +114,12 @@ def verify_clusterip_routing(v1: client.CoreV1Api, timeout: int = 300, interval:
     during that 3-10s gap left webhooks unreachable and blocked reconciliation; see
     docs/lessons_learned/2026_02_11_cilium_mtu_cross_node_packet_loss.md.
     """
-    node_names = [node.metadata.name for node in v1.list_node().items]
+    node_names = []
+    for node in v1.list_node().items:
+        metadata = node.metadata
+        if metadata is None or metadata.name is None:
+            raise RuntimeError("Kubernetes returned a cluster node without a name")
+        node_names.append(metadata.name)
     logger.info("Verifying ClusterIP routing from %d nodes...", len(node_names))
 
     namespace = "default"
@@ -153,7 +157,10 @@ def verify_clusterip_routing(v1: client.CoreV1Api, timeout: int = 300, interval:
 
 def _create_pod_replacing_existing(v1: client.CoreV1Api, namespace: str, pod: client.V1Pod) -> None:
     """Create a pod, deleting any leftover from a previous bootstrap attempt."""
-    name = pod.metadata.name
+    metadata = pod.metadata
+    if metadata is None or metadata.name is None:
+        raise ValueError("ClusterIP probe pod needs a name")
+    name = metadata.name
     try:
         v1.create_namespaced_pod(namespace, pod)
     except ApiException as e:
@@ -179,9 +186,10 @@ def _wait_for_pods_terminal(v1: client.CoreV1Api, namespace: str, pod_to_node: d
     for event in w.stream(
         v1.list_namespaced_pod, namespace, label_selector="app=bootstrap-clusterip-test", timeout_seconds=timeout
     ):
-        pod = event["object"]
-        pod_name = pod.metadata.name
-        if pod_name not in remaining:
+        pod: client.V1Pod = event["object"]
+        metadata = pod.metadata
+        pod_name = metadata.name if metadata is not None else None
+        if pod_name is None or pod_name not in remaining or pod.status is None:
             continue
 
         phase = pod.status.phase

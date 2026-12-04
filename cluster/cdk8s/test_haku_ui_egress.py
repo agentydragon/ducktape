@@ -36,8 +36,8 @@ def _bound_sets(resources: list[dict[str, Any]], identity: str) -> set[str]:
         for binding in resources
         if binding["kind"] == "PolicyBinding"
         and binding["metadata"]["namespace"] == staging.ENV.namespace
-        and binding["spec"]["subject"].get("identity", {}).get("name") == identity
-        for name in binding["spec"]["policySets"]
+        and binding["spec"]["forProvider"]["subject"].get("identity", {}).get("name") == identity
+        for name in binding["spec"]["forProvider"]["policySets"]
     }
 
 
@@ -57,14 +57,14 @@ def test_haku_ui_standing_access_stays_within_claude_ais_except_ankiweb(resource
         if policy["kind"] == "PolicySet"
         and policy["metadata"]["namespace"] == staging.ENV.namespace
         and policy["metadata"]["name"] in claude
-        for rule in policy["spec"]["rules"]
+        for rule in policy["spec"]["forProvider"]["rules"]
         if rule["type"] == "egress" and not rule.get("paths")
         for host in rule["hosts"]
         for method in rule.get("methods", read_methods)
     }
     notebook = find_resource(resources, "PolicySet", HAKU_NOTEBOOK_FETCH_POLICY, namespace=staging.ENV.namespace)
-    assert notebook["spec"]["rules"]
-    for rule in notebook["spec"]["rules"]:
+    assert notebook["spec"]["forProvider"]["rules"]
+    for rule in notebook["spec"]["forProvider"]["rules"]:
         assert rule["type"] == "egress"
         assert rule["hosts"]
         assert rule["methods"]
@@ -76,7 +76,7 @@ def test_haku_ui_standing_access_stays_within_claude_ais_except_ankiweb(resource
 
 def test_ankiweb_policy_presents_no_credential_and_reaches_only_ankiweb(resources: list[dict[str, Any]]) -> None:
     policy = find_resource(resources, "PolicySet", ANKIWEB_SYNC_POLICY, namespace=staging.ENV.namespace)
-    (rule,) = policy["spec"]["rules"]
+    (rule,) = policy["spec"]["forProvider"]["rules"]
 
     assert rule["type"] == "egress"
     assert rule["hosts"] == ["*.ankiweb.net"]

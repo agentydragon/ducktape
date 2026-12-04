@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
@@ -16,11 +18,14 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -47,7 +52,7 @@ type Server struct {
 // New validates local credentials before the manager starts. All API reads used by RPCs bypass
 // the manager's leader-scoped caches, including watch streams and authorization conflict retries.
 // Every Identity reader resolves Identities from the PolicyService view identities, which the caller runs.
-func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, identities *identitycache.Cache) (*Server, error) {
+func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *sandboxclaims.Owner, inspector requester.Inspector) (*Server, error) {
 	if identities == nil {
 		return nil, errors.New("EnvironmentService needs a PolicyService Identity view")
 	}
@@ -62,16 +67,18 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 	if err != nil {
 		return nil, err
 	}
-	svids, err := auth.NewKubernetesSVIDResolver(apiConfig, []string{namespace}, identities)
+	svids, err := policyworkload.SVIDResolver(policy, []string{namespace})
 	if err != nil {
 		return nil, err
 	}
 	policyHealth := watchhealth.New()
-	watches := reader.NewWatches(apiConfig, policyHealth)
-	rules := access.NewIndex()
-	if err := reader.WatchRules(watches, rules, c.PolicyNamespace, access.Ready, identities); err != nil {
+	watches := reader.NewWatches(policyHealth)
+	policyWatches, err := reader.WatchPolicy(watches, policy, c.PolicyNamespace, identities)
+	if err != nil {
 		return nil, err
 	}
+	rules := access.NewIndex()
+	reader.WatchRulesAndReport(policyWatches, rules, access.Ready)
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: namespace, Objects: objects, Identities: identities, EnvironmentRules: rules,
 		PolicyReady: func() error {
@@ -94,6 +101,7 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 		}
 	}
 	serviceOptions := environmentservice.Options{
+		Claims: claims, WorkloadInspector: inspector,
 		ServiceReaders: sets.New(c.ServiceReaders...), ServiceManagers: sets.New(c.ServiceManagers...),
 		ServiceLaunchers: sets.New(c.ServiceLaunchers...),
 	}

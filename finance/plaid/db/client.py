@@ -19,6 +19,7 @@ from plaid.model.institutions_search_request import InstitutionsSearchRequest
 from plaid.model.item_public_token_exchange_request import ItemPublicTokenExchangeRequest
 from plaid.model.item_remove_request import ItemRemoveRequest
 from plaid.model.link_token_create_request import LinkTokenCreateRequest
+from plaid.model.link_token_create_request_update import LinkTokenCreateRequestUpdate
 from plaid.model.link_token_create_request_user import LinkTokenCreateRequestUser
 from plaid.model.link_token_transactions import LinkTokenTransactions
 from plaid.model.products import Products
@@ -217,6 +218,7 @@ class PlaidClient:
         redirect_uri: str,
         client_user_id: str,
         additional_products: list[str] | None = None,
+        account_selection_enabled: bool = False,
         client_name: str = "Plaid MCP",
     ) -> LinkTokenResult:
         request = LinkTokenCreateRequest(
@@ -229,6 +231,8 @@ class PlaidClient:
         )
         if additional_products:
             request.additional_consented_products = [Products(product) for product in additional_products]
+        if account_selection_enabled:
+            request.update = LinkTokenCreateRequestUpdate(account_selection_enabled=True)
         try:
             response = self._api.link_token_create(request)
         except PlaidApiException as exc:

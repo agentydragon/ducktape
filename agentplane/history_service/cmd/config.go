@@ -37,9 +37,10 @@ type config struct {
 	RPC                   listener.Config `mapstructure:"rpc"`
 	Kubeconfig            string          `mapstructure:"kubeconfig"`
 	// PolicyService serves every Identity this service resolves.
-	PolicyService   identitycache.Peer `mapstructure:"policy_service"`
-	Ingress         ingressConfig      `mapstructure:"ingress"`
-	FoldConcurrency int                `mapstructure:"fold_concurrency"`
+	PolicyService                    identitycache.Peer `mapstructure:"policy_service"`
+	ResolveWorkloadsViaPolicyService bool               `mapstructure:"resolve_workloads_via_policy_service"`
+	Ingress                          ingressConfig      `mapstructure:"ingress"`
+	FoldConcurrency                  int                `mapstructure:"fold_concurrency"`
 	// FoldPageSize is how many entries a cycle folds per Session; the history store serves at most 1000.
 	FoldPageSize             int     `mapstructure:"fold_page_size"`
 	FoldIntervalSeconds      float64 `mapstructure:"fold_interval_s"`

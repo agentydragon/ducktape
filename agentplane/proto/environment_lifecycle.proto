@@ -37,6 +37,8 @@ enum DeliveryBlockerKind {
   DELIVERY_BLOCKER_KIND_UNSPECIFIED = 0;
   DELIVERY_BLOCKER_KIND_ENVIRONMENT_SUSPENDED = 1;
   DELIVERY_BLOCKER_KIND_OPERATOR_REQUESTED_STOP = 2;
+  // The Session's admission is closed; its queued commands wait for `ReopenSession`.
+  DELIVERY_BLOCKER_KIND_SESSION_CLOSED = 3;
 }
 
 message DeliveryBlocker {

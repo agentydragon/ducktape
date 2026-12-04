@@ -178,7 +178,7 @@ spec:
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
       persistentVolume:
-        size: 10Gi
+        size: 30Gi
         storageClass: piraeus-hdd-local
       replicas: 2
       resources:

@@ -14,6 +14,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/service",
     deps = [
         "//agentplane/environments/internal/resume",
+        "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/service/management",
         "//agentplane/environments/internal/service/view",
         "//agentplane/environments/lifecycle",
@@ -21,6 +22,7 @@ go_library(
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
         "//agentplane/identity/credentials/api/v1alpha1",
+        "//agentplane/identity/credentials/requester",
         "//agentplane/net/peertls",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",
@@ -47,6 +49,7 @@ go_library(
 
 go_test(
     name = "service_test",
+    size = "medium",
     srcs = [
         "delegated_resume_envtest_test.go",
         "diagnostics_test.go",
@@ -56,9 +59,11 @@ go_test(
         "watch_test.go",
     ],
     embed = [":service"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/environments/access",
         "//agentplane/environments/internal/resume",
+        "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/lifecycle",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/auth",
@@ -98,10 +103,13 @@ go_test(
 
 go_test(
     name = "lifecycle_test",
+    size = "medium",
     srcs = ["lifecycle_test.go"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/environments/access",
         "//agentplane/environments/internal/resume",
+        "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/service",
         "//agentplane/environments/lifecycle",
         "//agentplane/environments/v1:environment_service_go_proto",

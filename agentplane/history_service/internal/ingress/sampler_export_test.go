@@ -199,8 +199,8 @@ func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerE
 	}
 	// Push as deployed: runners use live workload SVIDs and the central sampler is an exact service
 	// SVID that may delegate the live Identity a Session executes as.
-	named := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "test-export-identity-"+uuid.NewString()[:8], samplerExportPolicyNamespace)
 	policy := policyservice.NewFromConfig(t, kube.Config, samplerExportPolicyNamespace, transport.SessionsURI)
+	named := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "test-export-identity-"+uuid.NewString()[:8])
 	identities := policy.View()
 	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{testNamespace}, identities)
 	if err != nil {

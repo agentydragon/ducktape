@@ -23,6 +23,9 @@
           "through": "2026-10-15"
         }
       }
-    ]
+    ],
+    "spending": {
+      "status": "unconfigured"
+    }
   }
 }

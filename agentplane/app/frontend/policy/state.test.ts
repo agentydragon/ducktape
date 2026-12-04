@@ -1,7 +1,11 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
-import { PolicyBindingSchema, PolicySetSchema } from "../../../policy/v1/policy_service_pb";
+import {
+  EgressBindingDiagnosticsSchema,
+  PolicyBindingSchema,
+  PolicySetSchema,
+} from "../../../policy/v1/policy_service_pb";
 import { bindingState } from "./state";
 
 const sets = new Map([
@@ -18,7 +22,7 @@ function binding(status: string | null, generation = 2n) {
           ? []
           : [
               {
-                type: "EgressReady",
+                type: "KubernetesReady",
                 status,
                 reason: "Test",
                 message: "reader verdict",
@@ -38,11 +42,27 @@ describe("bindingState", () => {
   it.each([0n, 1n, 3n])("waits when a refusal judged a different generation (%s)", (generation) => {
     expect(bindingState(binding("False", generation), sets).kind).toBe("pending");
   });
+  it("shows the rules that resolve even when other selected sets are missing or invalid", () => {
+    const partial = binding(null);
+    partial.egressDiagnostics = create(EgressBindingDiagnosticsSchema, {
+      missingSets: ["missing"],
+      invalidSets: [{ identity: { name: "bad" }, reason: "rules[1]: hosts is invalid" }],
+      resolvedSets: [{ identity: { name: "present", uid: "1" }, generation: 1n, ruleIndices: [2] }],
+    });
+    const state = bindingState(partial, sets);
+    expect(state.title).toBe("Binding has issues");
+    expect(state.reasons).toEqual([
+      "PolicySet missing is missing",
+      "PolicySet bad: rules[1]: hosts is invalid",
+      "PolicySet present: 1 egress rules resolve",
+    ]);
+    partial.egressDiagnostics.missingSets = [];
+    partial.egressDiagnostics.invalidSets = [];
+    expect(bindingState(partial, sets).title).toBe("No binding issues reported");
+  });
   it("reports refused and missing sets", () => {
     expect(bindingState(binding("False"), sets).kind).toBe("refused");
     expect(bindingState(binding("False", 1n), new Map()).kind).toBe("refused");
-    expect(bindingState(binding("True"), new Map()).reasons).toContain(
-      "PolicySet present is not present in the current view"
-    );
+    expect(bindingState(binding("True"), new Map()).reasons).toContain("PolicySet present is missing");
   });
 });

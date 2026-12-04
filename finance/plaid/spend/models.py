@@ -10,11 +10,12 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from finance.plaid.spend.allowance import (
-    AllowanceView,
+    ActiveAllowance,
     AnalysisCategory,
     Disposition,
     Period,
     PeriodId,
+    RecordedPacePeriod,
     TransactionPeriodId,
 )
 from finance.plaid.spend.counterparty import PlaidCounterparty
@@ -109,10 +110,75 @@ class CardView(_SpendResponseModel):
     last_synced_at: datetime_type | None
 
 
+class TransactionCoverageReason(StrEnum):
+    MISSING = "missing"
+    HISTORY_MISSING = "history_missing"
+    DETACHED = "detached"
+    INACTIVE = "inactive"
+    UNSUPPORTED = "unsupported"
+    STALE = "stale"
+
+
+class TransactionCoverageIssue(_SpendResponseModel):
+    """An expected spending account cannot provide complete current coverage."""
+
+    account_label: str
+    reason: TransactionCoverageReason
+
+    def explanation(self) -> str:
+        detail = {
+            TransactionCoverageReason.MISSING: "is missing from Plaid",
+            TransactionCoverageReason.HISTORY_MISSING: "is missing some historical Plaid data",
+            TransactionCoverageReason.DETACHED: "is missing from the latest Plaid account list",
+            TransactionCoverageReason.INACTIVE: "has an inactive Plaid link",
+            TransactionCoverageReason.UNSUPPORTED: "has an unsupported account type",
+            TransactionCoverageReason.STALE: "has no recent Plaid sync",
+        }[self.reason]
+        return f"{self.account_label} {detail}."
+
+
+class RecentSpending(_SpendResponseModel):
+    currency: str
+    last_synced_at: datetime_type | None
+    periods: list[RecordedPacePeriod]
+
+
+class UnconfiguredSpending(_SpendResponseModel):
+    status: Literal["unconfigured"] = "unconfigured"
+
+
+class UnavailableSpending(_SpendResponseModel):
+    status: Literal["unavailable"] = "unavailable"
+    reason: Literal["source_unavailable", "no_usable_data"]
+    account_issues: list[TransactionCoverageIssue]
+
+
+class PartialSpending(_SpendResponseModel):
+    status: Literal["partial"] = "partial"
+    account_issues: list[TransactionCoverageIssue] = Field(min_length=1)
+    recent: RecentSpending
+
+
+class PendingAllowance(_SpendResponseModel):
+    status: Literal["pending_activation"] = "pending_activation"
+    activation_at: date_type
+
+
+class CompleteSpending(_SpendResponseModel):
+    status: Literal["complete"] = "complete"
+    recent: RecentSpending
+    allowance: Annotated[ActiveAllowance | PendingAllowance, Field(discriminator="status")]
+
+
+type SpendingView = Annotated[
+    UnconfiguredSpending | UnavailableSpending | PartialSpending | CompleteSpending, Field(discriminator="status")
+]
+
+
 class SpendView(_SpendResponseModel):
     generated_at: datetime_type
     cards: list[CardView]
-    allowance: AllowanceView | None = None
+    spending: SpendingView
     dashboard_url: str | None = None
 
 
@@ -286,6 +352,8 @@ class ExcludedFlowSummary(_SpendResponseModel):
 
 
 class TransactionPeriodSummary(_SpendResponseModel):
+    """Totals for the returned rows, which can have partial account coverage."""
+
     transaction_count: int
     net_allowance_spend_minor_units: int
     unmatched_charge_count: int
@@ -298,5 +366,5 @@ class SpendTransactionsView(_SpendResponseModel):
     requested_period_id: TransactionPeriodId
     period: Period
     summary: TransactionPeriodSummary
-    allowance: AllowanceView | None
+    spending: SpendingView
     rows: list[SpendTransactionRow]

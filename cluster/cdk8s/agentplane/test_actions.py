@@ -159,7 +159,7 @@ def test_gaffer_policy_approves_only_scoped_branch_and_pr_requests(staging_manif
         "create_pull_request": {"title": "Change", "head": "work", "base": "devel"},
     }
     actions_seen = set()
-    for rule in policy_set["spec"]["rules"]:
+    for rule in policy_set["spec"]["forProvider"]["rules"]:
         assert rule["type"] == "action_auto_approve"
         policy = rule["policy"]
         assert policy["type"] == "argument_schema"

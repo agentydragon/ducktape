@@ -23,7 +23,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/safe"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"github.com/siderolabs/gen/optional"
 	"go.uber.org/zap"
 )
@@ -92,7 +91,7 @@ func TestInitialOperationPublicationFailureClearsSlotAndSkipsWork(t *testing.T) 
 	defer cancel()
 	publicationErr := errors.New("initial operation state write failed")
 	workers := &sync.WaitGroup{}
-	store := state.WrapCore(namespaced.NewState(inmem.Build))
+	store := state.WrapCore(inmem.NewState())
 	reported := make(chan error, 1)
 	host := &Host{
 		deps: Dependencies{
@@ -159,7 +158,7 @@ func newFixtureWithOnChange(t *testing.T, onChange func()) *fixture {
 func newFixtureWithConfiguration(t *testing.T, onChange func(), configure func(*Host)) *fixture {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	f := &fixture{ctx: ctx, cancel: cancel, store: state.WrapCore(namespaced.NewState(inmem.Build)), runDone: make(chan error, 1)}
+	f := &fixture{ctx: ctx, cancel: cancel, store: state.WrapCore(inmem.NewState()), runDone: make(chan error, 1)}
 	engine, err := runtime.NewRuntime(f.store, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
@@ -417,7 +416,7 @@ func TestFailedDrainRetainsOwnership(t *testing.T) {
 }
 
 func TestOperationCompletionPublicationPrecedesConsumption(t *testing.T) {
-	store := &operationSignalState{State: state.WrapCore(namespaced.NewState(inmem.Build)), blockRevision: 2, publishing: make(chan struct{}), release: make(chan struct{})}
+	store := &operationSignalState{State: state.WrapCore(inmem.NewState()), blockRevision: 2, publishing: make(chan struct{}), release: make(chan struct{})}
 	host := operationHost(t, store, func(err error) { t.Error(err) })
 	if err := host.startOperation(&host.initializing, func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
@@ -455,7 +454,7 @@ func TestOperationCompletionPublicationPrecedesConsumption(t *testing.T) {
 func TestOperationCompletionPublicationFailureRetainsWorkError(t *testing.T) {
 	publicationErr := errors.New("completion signal failed")
 	workErr := errors.New("initialization failed")
-	store := &operationSignalState{State: state.WrapCore(namespaced.NewState(inmem.Build)), failRevision: 2, err: publicationErr}
+	store := &operationSignalState{State: state.WrapCore(inmem.NewState()), failRevision: 2, err: publicationErr}
 	reported := make(chan error, 1)
 	host := operationHost(t, store, func(err error) { reported <- err })
 	if err := host.startOperation(&host.initializing, func(context.Context) error { return workErr }); err != nil {
@@ -479,7 +478,7 @@ func TestOperationCompletionPublicationFailureRetainsWorkError(t *testing.T) {
 func TestOperationRevisionSurvivesConcurrentDemandReset(t *testing.T) {
 	for _, revision := range []uint64{1, 2} {
 		t.Run(fmt.Sprint(revision), func(t *testing.T) {
-			store := &operationSignalState{State: state.WrapCore(namespaced.NewState(inmem.Build)), blockRevision: revision, publishing: make(chan struct{}), release: make(chan struct{})}
+			store := &operationSignalState{State: state.WrapCore(inmem.NewState()), blockRevision: revision, publishing: make(chan struct{}), release: make(chan struct{})}
 			host := operationHost(t, store, func(err error) { t.Error(err) })
 			if err := host.updateLifecycleSignal(t.Context(), func(input *LifecycleSignal) { input.Demand = 7 }); err != nil {
 				t.Fatal(err)
@@ -504,7 +503,7 @@ func TestOperationRevisionSurvivesConcurrentDemandReset(t *testing.T) {
 }
 
 func TestOperationRevisionPreservesConcurrentDemand(t *testing.T) {
-	store := &operationSignalState{State: state.WrapCore(namespaced.NewState(inmem.Build)), blockRevision: 1, publishing: make(chan struct{}), release: make(chan struct{})}
+	store := &operationSignalState{State: state.WrapCore(inmem.NewState()), blockRevision: 1, publishing: make(chan struct{}), release: make(chan struct{})}
 	host := operationHost(t, store, func(err error) { t.Error(err) })
 	if err := lifecycle.PublishEnvironmentDesired(t.Context(), store, lifecycle.EnvironmentDesired{Mode: lifecycle.Running, Generation: 1}); err != nil {
 		t.Fatal(err)
@@ -528,7 +527,7 @@ func TestOperationRevisionPreservesConcurrentDemand(t *testing.T) {
 }
 
 func TestDemandResetRetriesWithoutLosingOperationRevision(t *testing.T) {
-	store := &operationSignalState{State: state.WrapCore(namespaced.NewState(inmem.Build)), blockRevision: 0, publishing: make(chan struct{}), release: make(chan struct{})}
+	store := &operationSignalState{State: state.WrapCore(inmem.NewState()), blockRevision: 0, publishing: make(chan struct{}), release: make(chan struct{})}
 	host := operationHost(t, store.State, func(err error) { t.Error(err) })
 	if err := host.updateLifecycleSignal(t.Context(), func(input *LifecycleSignal) { input.Demand = 7 }); err != nil {
 		t.Fatal(err)
@@ -624,7 +623,7 @@ func TestOperationCompletionWakesControllerWithoutDemand(t *testing.T) {
 }
 
 func TestMissingLifecycleSignalFailsClosed(t *testing.T) {
-	store := state.WrapCore(namespaced.NewState(inmem.Build))
+	store := state.WrapCore(inmem.NewState())
 	reported := make(chan error, 2)
 	host := &Host{deps: Dependencies{Context: t.Context(), State: store, Workers: &sync.WaitGroup{}, OnError: func(err error) { reported <- err }}, changed: make(chan struct{})}
 	if err := lifecycle.PublishEnvironmentDesired(t.Context(), store, lifecycle.EnvironmentDesired{Mode: lifecycle.Running, Generation: 1}); err != nil {

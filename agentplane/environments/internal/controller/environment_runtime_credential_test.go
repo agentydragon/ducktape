@@ -6,12 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
@@ -92,7 +93,7 @@ func requestIssued(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, bin
 	for range 2 {
 		credential, err := r.Credentials.Ensure(context.Background(), requester.Request{
 			Owner:   runtimecredentials.Owner(sandbox),
-			Subject: requester.Identity{Name: defaultTestIdentity, UID: testIdentityUID},
+			Subject: requester.Identity{Name: defaultTestIdentity, UID: types.UID(defaultIdentityOf(t, r).UID)},
 			Binding: binding,
 		})
 		if err != nil {
@@ -119,9 +120,13 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 	tracker := clienttesting.NewObjectTracker(scheme, serializer.NewCodecFactory(scheme).UniversalDecoder())
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjectTracker(tracker).
 		WithStatusSubresource(&sandboxapi.Sandbox{}, &workloadapi.WorkloadCredential{}).
-		WithObjects(append(objects, credentialTestIdentity())...).
+		WithObjects(objects...).
 		WithInterceptorFuncs(interceptor.Funcs{Create: fakeCertManagerCreate}).Build()
-	return &Reconciler{Client: c, Objects: c, Credentials: testRequester(t, c), Identities: policyservicetesting.New(t, c, "sandboxes", peertls.SandboxControllerURI).View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now}, c
+	policy := policyservicetesting.New(t, c, "sandboxes", peertls.SandboxControllerURI)
+	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
+	r := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, Credentials: testRequester(t, c), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now}
+	registerIdentities(t, r, policy, identity)
+	return r, c
 }
 
 func credentialTestSandbox() *sandboxapi.Sandbox {
@@ -556,13 +561,6 @@ func TestStatusBindingIgnoresRunnerCredentialAnnotations(t *testing.T) {
 	}
 }
 
-// credentialTestIdentity is the Identity credentialTestSandbox acts as, in its namespace.
-func credentialTestIdentity() *policyapi.Identity {
-	identity := testIdentity(defaultTestIdentity, testIdentityUID)
-	identity.Namespace = "sandboxes"
-	return identity
-}
-
 func TestVMChildWriteSurvivesCredentialStatusConflict(t *testing.T) {
 	for _, restart := range []bool{false, true} {
 		name := "accept-vmi"
@@ -631,7 +629,7 @@ func TestVMChildWriteSurvivesCredentialStatusConflict(t *testing.T) {
 				t.Fatalf("VMI acceptance did not survive: %v", vm.Annotations)
 			}
 			// Fresh API objects and a new Reconciler model a leader restart after the conflict.
-			recovered := &Reconciler{Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now}
+			recovered := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now}
 			if _, err := recovered.Reconcile(ctx, request); err != nil {
 				t.Fatal(err)
 			}

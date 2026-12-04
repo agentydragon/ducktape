@@ -30,21 +30,24 @@ const (
 // config holds the required YAML settings plus the explicitly named runtime Secret inputs.
 // DatabaseURL and the Web Push private key are never read from the settings file.
 type config struct {
+	PolicyServiceWorkloadWriter bool            `mapstructure:"policy_service_workload_writer"`
 	ServiceReaders              []string        `mapstructure:"service_readers"`
 	OperatorServices            []string        `mapstructure:"operator_services"`
 	ConnectionDelegationService string          `mapstructure:"connection_delegation_service"`
 	SessionDelegationService    string          `mapstructure:"session_delegation_service"`
 	DatabaseURL                 string          `mapstructure:"-"`
 	RPC                         listener.Config `mapstructure:"rpc"`
-	// CallerServiceAccountNamespaces scopes live WorkloadCredential reads.
+	// CallerServiceAccountNamespaces scopes workload SVIDs resolved through PolicyService.
 	CallerServiceAccountNamespaces []string `mapstructure:"caller_service_account_namespaces"`
 	// OperatorOIDC is on when any of its settings differs from its default; off, no operator is admitted.
 	OperatorOIDC operator.Settings `mapstructure:"operator_oidc"`
-	// PolicyNamespace holds the PolicySets and PolicyBindings the service watches; it writes ActionsReady only on
-	// those bindings.
+	// PolicyNamespace holds the PolicySets and PolicyBindings the service watches for Action admission.
 	PolicyNamespace string `mapstructure:"policy_namespace"`
 	// PolicyService is the one source of every Identity this service reads, and orchestration_v1 writes.
 	PolicyService identitycache.Peer `mapstructure:"policy_service"`
+	// ResolveWorkloadsViaPolicyService remains decoded while deployed settings contain the legacy selector.
+	// Actions always resolves workload SVIDs through PolicyService.
+	ResolveWorkloadsViaPolicyService bool `mapstructure:"resolve_workloads_via_policy_service"`
 	// WebPush is on when any of its settings is set; off, no push is sent and no subscription is accepted.
 	WebPush push.Settings `mapstructure:"web_push"`
 	// ActionGroups is read from the file alone; see settingsFile.
@@ -174,10 +177,6 @@ func (c *config) validate() error {
 	if err := c.PolicyService.Validate(peertls.ActionsURI); err != nil {
 		return err
 	}
-	if len(c.CallerServiceAccountNamespaces) == 0 {
-		return errors.New("caller_service_account_namespaces must list at least one namespace")
-	}
-
 	if c.WebPush.Configured() {
 		if err := c.WebPush.Validate(); err != nil {
 			return err

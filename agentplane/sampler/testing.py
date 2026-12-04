@@ -53,6 +53,10 @@ class Endpoint(ModelEndpoint[Request]):
     async def next(self) -> ModelExchange[Request]:
         return await asyncio.wait_for(self._next_exchange(), timeout=10)
 
+    async def next_after_cold_tool(self) -> ModelExchange[Request]:
+        # The follow-up includes code-mode host startup and several executor RPCs.
+        return await asyncio.wait_for(self._next_exchange(), timeout=30)
+
     async def __aenter__(self) -> Self:
         await self.start()
         return self

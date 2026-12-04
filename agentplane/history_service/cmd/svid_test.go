@@ -15,7 +15,7 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -25,8 +25,6 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
@@ -58,28 +56,40 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 }
 
 // startWithSVIDs serves History with workload certificates from ca enabled on its listener.
-func startWithSVIDs(t *testing.T, ca *peertlstesting.CA, tune func(*config)) running {
+func startWithSVIDs(t *testing.T, ca *peertlstesting.CA, policy *policyservicetesting.Fixture, tune func(*config)) running {
 	t.Helper()
-	return startWithIdentities(t, ca, testIdentities(t), tune)
+	return startWithIdentities(t, ca, newRunner(t, policy), policy.View(), tune)
+}
+
+// newRunner creates, through policy, the Identity workload that pushes to History.
+func newRunner(t *testing.T, policy *policyservicetesting.Fixture) workloadauthtesting.IdentityWorkload {
+	t.Helper()
+	return workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "history-runner-"+uuid.NewString()[:8])
 }
 
 // startWithIdentities is startWithSVIDs resolving Identities through identities.
-func startWithIdentities(t *testing.T, ca *peertlstesting.CA, identities identityView, tune func(*config)) running {
+func startWithIdentities(t *testing.T, ca *peertlstesting.CA, workload workloadauthtesting.IdentityWorkload, identities identityView, tune func(*config)) running {
 	t.Helper()
 	c := svidConfig(t, ca)
 	if tune != nil {
 		tune(&c)
 	}
-	workload := workloadauthtesting.NewIdentityWorkload(
-		t, kube, "test-sandbox-namespace", "history-runner-"+uuid.NewString()[:8], testPolicyNamespace,
-	)
+	var policyClient policypb.PolicyServiceClient
+	if c.ResolveWorkloadsViaPolicyService {
+		connection, err := c.PolicyService.Dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = connection.Close() })
+		policyClient = policypb.NewPolicyServiceClient(connection)
+	}
 	rpcListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
-	go func() { served <- serve(ctx, c, rpcListener, identities) }()
+	go func() { served <- serve(ctx, c, rpcListener, policyClient, identities) }()
 	var stopped bool
 	stop := func() error {
 		if stopped {
@@ -139,9 +149,13 @@ func svidConnection(t *testing.T, ca *peertlstesting.CA, service running, uri st
 }
 
 func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, "test-sandbox-namespace", "svid-"+uuid.NewString(), testPolicyNamespace).Workload
+	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(t, kube, testPolicyNamespace, peertls.HistoryIngressURI, peertls.HistoryIngressURI, []string{"test-sandbox-namespace"})
+	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "svid-"+uuid.NewString()).Workload
 	ca := peertlstesting.NewCA(t)
-	service := startWithSVIDs(t, ca, nil)
+	service := startWithSVIDs(t, ca, policy, func(c *config) {
+		c.PolicyService = policy.Peer()
+		c.ResolveWorkloadsViaPolicyService = true
+	})
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
 	_, err := service.reads.GetSessionSummary(ctx, &historypb.GetSessionSummaryRequest{SessionId: uuid.NewString()})
@@ -210,8 +224,7 @@ func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
 
 const testPolicyNamespace = "test-policies"
 
-// newPolicyFixture serves PolicyService over the test API server's Identities in testPolicyNamespace. Seed Identities
-// before its View starts.
+// newPolicyFixture serves PolicyService over the test API server's Identities in testPolicyNamespace.
 func newPolicyFixture(t *testing.T) *policyservicetesting.Fixture {
 	t.Helper()
 	return policyservicetesting.NewFromConfig(t, kube.Config, testPolicyNamespace, peertls.HistoryIngressURI)
@@ -242,7 +255,9 @@ func (g gatedIdentities) WaitCurrent(ctx context.Context) error {
 // reports NOT_SERVING until the view is.
 func TestTheServiceIsNotServingUntilItsIdentityViewIsCurrent(t *testing.T) {
 	current := make(chan struct{})
-	service := startWithIdentities(t, peertlstesting.NewCA(t), gatedIdentities{testIdentities(t), current}, nil)
+	policy := newPolicyFixture(t)
+	runner := newRunner(t, policy)
+	service := startWithIdentities(t, peertlstesting.NewCA(t), runner, gatedIdentities{policy.View(), current}, nil)
 	ctx, cancel := context.WithCancel(callContext(t))
 	defer cancel()
 	watch := watchHealth(ctx, t, service, "")
@@ -257,10 +272,11 @@ func TestTheServiceIsNotServingUntilItsIdentityViewIsCurrent(t *testing.T) {
 // another Identity's, and not its predecessor's once a same-named successor replaces it.
 func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
-	first := workloadauthtesting.NewIdentityWorkload(t, kube, "test-sandbox-namespace", "test-first-"+uuid.NewString()[:8], testPolicyNamespace)
-	other := workloadauthtesting.NewIdentityWorkload(t, kube, "test-sandbox-namespace", "test-other-"+uuid.NewString()[:8], testPolicyNamespace)
 	policy := newPolicyFixture(t)
-	service := startWithIdentities(t, ca, policy.View(), nil)
+	first := workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "test-first-"+uuid.NewString()[:8])
+	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "test-other-"+uuid.NewString()[:8])
+	runner := newRunner(t, policy)
+	service := startWithIdentities(t, ca, runner, policy.View(), nil)
 	firstConnection := svidConnection(t, ca, service, first.URI)
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
@@ -302,8 +318,8 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 	}
 
 	successorIdentity := policy.ReplaceIdentityAndWait(t, auth.Identity{Name: first.Identity.Name, UID: string(first.Identity.UID)})
-	successor := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNamespace, Name: successorIdentity.Name, UID: types.UID(successorIdentity.UID)}}
-	successorWorkload := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, "test-sandbox-namespace", "test-successor-"+uuid.NewString()[:8]), successor)
+	successor := successorIdentity
+	successorWorkload := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "test-successor-"+uuid.NewString()[:8]), successor)
 	// The view has the successor, so its credential is authenticated and reads nothing of its predecessor's.
 	if err := read(svidConnection(t, ca, service, successorWorkload.URI)); status.Code(err) != codes.NotFound {
 		t.Fatalf("a same-named successor Identity read its predecessor's Session: %v", err)
@@ -314,7 +330,7 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 // prove the peer while the read allowlist remains the authority for each method.
 func TestSharedListenerAdmitsOnlyGrantedServiceReaders(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
-	service := startWithSVIDs(t, ca, func(c *config) {
+	service := startWithSVIDs(t, ca, newPolicyFixture(t), func(c *config) {
 		c.ReaderServiceCallers = []string{peertls.AppURI}
 	})
 	for _, attempt := range []struct {

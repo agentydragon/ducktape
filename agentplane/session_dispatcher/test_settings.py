@@ -16,6 +16,7 @@ def _settings(*, kubernetes_client_qps: float = 0) -> Settings:
             {
                 "sandbox_namespace": "test-sandboxes",
                 "policy_namespace": "test-policies",
+                "identity_claims": "disabled",
                 "policy_service": {
                     "target": "policy-controller.test:8443",
                     "tls": {
@@ -48,6 +49,34 @@ def test_gateway_accepts_kubernetes_client_qps_modes(qps: float) -> None:
 def test_gateway_rejects_invalid_kubernetes_client_qps(qps: float) -> None:
     with pytest.raises(ValidationError):
         _settings(kubernetes_client_qps=qps)
+
+
+@pytest.mark.parametrize(
+    ("claims", "timings", "accepted"),
+    [
+        ("disabled", {}, True),
+        ("disabled", {"identity_claim_sync_interval_seconds": 60}, False),
+        ("enabled", {}, False),
+        ("enabled", {"identity_claim_sync_interval_seconds": 60}, False),
+        ("enabled", {"identity_claim_sync_interval_seconds": 60, "identity_claim_timeout_seconds": 10}, True),
+        ("enabled", {"identity_claim_sync_interval_seconds": 10, "identity_claim_timeout_seconds": 60}, False),
+    ],
+)
+def test_identity_claims_settings_are_consistent(claims: str, timings: dict[str, int], accepted: bool) -> None:
+    source = _settings().model_dump(mode="json") | {"identity_claims": claims} | timings
+    if accepted:
+        Settings.model_validate(source)
+    else:
+        with pytest.raises(ValidationError):
+            Settings.model_validate(source)
+
+
+def test_identity_claims_is_required() -> None:
+    source = _settings().model_dump(mode="json")
+    del source["identity_claims"]
+    with pytest.raises(ValidationError) as rejected:
+        Settings.model_validate(source)
+    assert [error["loc"] for error in rejected.value.errors()] == [("identity_claims",)]
 
 
 def test_shared_listener_svid_requires_tls() -> None:

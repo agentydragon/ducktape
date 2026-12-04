@@ -19,7 +19,7 @@ const (
 
 // Ready is the condition kept on bindings whose environment rules this reader enforces.
 var Ready = reader.Condition{
-	Type: policyapi.EnvironmentReady, FieldManager: "agentplane-runner-gateway", Rules: "environment rules",
+	Type: policyapi.EnvironmentReady, Rules: "environment rules",
 	Reason: "Enforced",
 }
 

@@ -62,6 +62,12 @@ until the next run. Enabled on rugged, wyrm2, iguana, and atlas; a new desktop i
 `ducktape.activitywatch.sync` block in `nix/home/hosts/<host>.nix`. Phones are not wired
 in (tracked in `cluster/k8s/TODO.md`).
 
+Local startup waits for the bucket-list API to succeed. The
+`activitywatch-server-health.timer` user unit also checks it every minute. Two
+HTTP 503 responses trigger a server restart once the database filesystem has free
+blocks and inodes. The health service logs deferred and attempted recovery in
+`journalctl --user -u activitywatch-server-health.service`.
+
 ## Query Auth
 
 Humans browse through the Authentik-protected `activitywatch.allegedly.works` route.

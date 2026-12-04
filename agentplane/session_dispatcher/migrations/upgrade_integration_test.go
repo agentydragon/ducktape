@@ -633,3 +633,28 @@ func TestSessionMailboxBackfillCoversEverySession(t *testing.T) {
 		t.Fatalf("%d Sessions have no mailbox after backfill", missing)
 	}
 }
+
+func TestSessionAdmissionUpgradeLeavesExistingSessionsOpen(t *testing.T) {
+	db := openMigrationDatabase(t)
+	provider, err := schema.Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 25); err != nil {
+		t.Fatal(err)
+	}
+	insertRetainedEvidence(t, db)
+	if err := upWithEnumBackfill(t, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 39); err != nil {
+		t.Fatal(err)
+	}
+	var closed int
+	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM session WHERE closed_at IS NOT NULL").Scan(&closed); err != nil {
+		t.Fatal(err)
+	}
+	if closed != 0 {
+		t.Fatalf("%d Sessions were closed by the upgrade", closed)
+	}
+}

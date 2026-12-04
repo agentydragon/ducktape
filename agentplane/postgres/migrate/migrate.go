@@ -75,7 +75,7 @@ func Run(ctx context.Context, databaseURL string, up func(context.Context, *sql.
 	defer db.Close()
 	connectCtx, cancelConnect := context.WithTimeout(ctx, connectBound)
 	defer cancelConnect()
-	backoff := retry.WithMaxDuration(connectBound, retry.WithCappedDuration(time.Second, retry.NewExponential(100*time.Millisecond)))
+	backoff := retry.WithCappedDuration(time.Second, retry.NewExponential(100*time.Millisecond))
 	if err := retry.Do(connectCtx, backoff, func(ctx context.Context) error {
 		if err := db.PingContext(ctx); err != nil {
 			slog.WarnContext(ctx, "PostgreSQL is not accepting connections yet", "err", err)

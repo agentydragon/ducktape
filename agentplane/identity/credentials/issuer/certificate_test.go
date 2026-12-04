@@ -56,3 +56,20 @@ func TestCertificateSpecMatchesCertManagerDefaults(t *testing.T) {
 		})
 	}
 }
+
+func TestSecretNameSurvivesImportAndDoesNotReuseAnInvalidatedBoxSecret(t *testing.T) {
+	const oldID = "0123456789abcdef0123456789abcdef"
+	const nextID = "1123456789abcdef0123456789abcdef"
+	record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Name: "box"}}
+	if got := secretName(record, oldID); got != "svid-box" {
+		t.Fatalf("initial Secret name = %q", got)
+	}
+	record.Status.CredentialID, record.Status.SecretName = oldID, "svid-existing-box"
+	if got := secretName(record, oldID); got != record.Status.SecretName {
+		t.Fatalf("live import selected a different Secret: %q", got)
+	}
+	record.Status.CredentialID = "" // The store revoked the old URI but retained artifact provenance.
+	if got := secretName(record, nextID); got != "svid-box-"+nextID {
+		t.Fatalf("rotated box selected an old Secret: %q", got)
+	}
+}

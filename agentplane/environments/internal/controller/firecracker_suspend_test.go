@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -144,6 +146,7 @@ func TestFirecrackerLostPrepareReplyRetriesPersistedGenerationAfterControllerRes
 	}
 
 	restarted := &Reconciler{
+		Claims: sandboxclaims.Disabled(),
 		Client: r.Client, Objects: r.Objects, KubeVirt: r.KubeVirt,
 		Quiescer: r.Quiescer, Credentials: r.Credentials, Identities: r.Identities,
 		Now: r.Now, FirecrackerStatus: r.FirecrackerStatus, Suspender: suspender,

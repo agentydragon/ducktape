@@ -6,7 +6,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"github.com/cosi-project/runtime/pkg/state/owned"
 )
 
@@ -22,7 +21,7 @@ func TestRepeatedQuiesceRetriesOnlyErrorFromCurrentGeneration(t *testing.T) {
 		{name: "current failure", progress: &lifecycle.Status{Generation: 7, Error: "failed"}, wantGeneration: 8},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			store := state.WrapCore(namespaced.NewState(inmem.Build))
+			store := state.WrapCore(inmem.NewState())
 			env, err := NewEnvironmentState(store)
 			if err != nil {
 				t.Fatal(err)

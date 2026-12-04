@@ -37,6 +37,11 @@
   - Deploy ESPHome Device Builder as a separately reviewed workload.
 
 - Revisit deployment packaging:
+  - Reconsider Home Assistant API provisioning: the onboarding Job also applies HTTP and core
+    settings, but does not continuously reconcile them and can remain failed after a transient
+    outage. Evaluate a retrying reconciler, including Crossplane if a provider supports the needed
+    APIs, alongside the token provisioner. Account for first-owner bootstrap, credentials, token
+    recovery, drift, and safe ownership of existing settings and users.
   - Consider baking the pinned OIDC component into a derived Home Assistant image instead
     of downloading it during first-volume initialization.
   - Find a less imperative lifecycle for third-party custom components such as Dreo. Compare

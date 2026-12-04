@@ -22,7 +22,7 @@ from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
 from agentplane.crd_group import GROUP
-from agentplane.environments.settings import EnvironmentService, RuntimeProxy, Settings
+from agentplane.environments.settings import EnvironmentService, IdentityClaimsEnabled, RuntimeProxy, Settings
 from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -232,6 +232,7 @@ class SandboxController(Construct):
         workload_tls.mount_trust_bundle(environments_scope, environments_workload.container)
         serving = EnvironmentService(
             rpc=client.spiffe_listener(environments.port.number),
+            resolve_workloads_via_policy_service=env.environment_service_resolve_workloads_via_policy_service,
             policy_namespace=namespace,
             service_readers=tuple(sorted(authority.service_readers)),
             service_managers=tuple(sorted(authority.service_managers)),
@@ -250,12 +251,15 @@ class SandboxController(Construct):
         )
         environments_settings = Settings(
             environment_service=serving,
+            policy_service_workload_writer=env.sandbox_policy_service_workload_writer,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
             ),
             runner_gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
             runner_security=MTLS(tls=client),
+            # The Sandbox Controller SVID maps to the `sandbox` claim kind in claim_owners (policy_controller.py).
+            identity_claims=IdentityClaimsEnabled(mode="enabled", request_timeout_s=5, sync_interval_s=60),
             namespace=namespace,
             metrics_bind_address=f":{_METRICS_PORT.number}",
             health_probe_bind_address=f":{_HEALTH_PORT}",
@@ -371,14 +375,8 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
             RolePolicyRule(
                 resources=[custom_resource("", "configmaps")], verbs=["get", "list", "watch", "create", "patch"]
             ),
-            # Resolve the caller's ServiceAccount for SVID revocation and keep the independent
-            # EnvironmentService policy watches current on every replica.
+            # Resolve the caller's ServiceAccount for SVID revocation.
             RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get", "list", "watch"]),
-            RolePolicyRule(
-                resources=[custom_resource(GROUP, resource) for resource in ("policysets", "policybindings")],
-                verbs=["get", "list", "watch"],
-            ),
-            RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),
             # Controller-runtime leader election reads, creates, and updates its coordination Lease.
             RolePolicyRule(
                 resources=[custom_resource("coordination.k8s.io", "leases")], verbs=["get", "create", "update"]

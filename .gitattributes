@@ -124,7 +124,7 @@ cluster/k8s/activitywatch/kustomization.yaml linguist-generated=true
 agentplane/history_service/internal/threadfold/golden.json linguist-generated=true
 
 # Golden vectors the retired Python Notification Service generated; the Go inbox tests hold the store to them.
-agentplane/notification_service/internal/inbox/golden.json linguist-generated=true
+agentplane/notification_service/internal/subscriptionstore/golden.json linguist-generated=true
 
 # Golden vectors the Python Action Service generates; test_golden checks the exact output.
 agentplane/action_service/internal/store/golden.json linguist-generated=true

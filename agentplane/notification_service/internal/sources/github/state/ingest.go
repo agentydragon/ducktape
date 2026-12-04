@@ -55,7 +55,7 @@ type Ingest struct {
 }
 
 // IngestTx deduplicates and persists one delivery with its source facts under the shared GitHub lock.
-// The caller owns the transaction and any generic inbox publication that follows this write.
+// The caller owns the transaction and any generic mailbox publication that follows this write.
 func IngestTx(ctx context.Context, tx transaction.Tx, ingest Ingest, at time.Time) (bool, error) {
 	if len(ingest.Fact) == 0 {
 		fact, err := facts.Project(ingest.Event, ingest.Payload)

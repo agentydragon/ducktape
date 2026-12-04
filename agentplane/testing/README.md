@@ -55,16 +55,14 @@ here or in the owning service's `testing/`.
 - [`postgres`](postgres/): real PostgreSQL container migrated by the service's Goose code; `RunIntegrationTests`
   (`…WithCloneTemplate` for pristine clones), `Open`, `Count`, lock-wait helpers (`BackendPID`, `WaitForBlocker`),
   `EnsureElectricRole`.
-- [`policy_controller/testing/policyservice`](../policy_controller/testing/policyservice/): production PolicyService over
-  a test API server and the only way a test gets an Identity view. `New(t, objects, ns, uri)`; `View()` hands out a
-  tracked, current `identitycache.Cache`; `Client()` seeds. **Rule:** once a view runs, tests never write Identity
-  CRs; `CreateIdentityAndWait`, `DeleteIdentityAndWait`, `ReplaceIdentityAndWait` (a same-name successor) and
-  `DeleteOutOfBandAndWait` (what PolicyService refuses: Flux-managed, named by an unowned PolicyBinding, acted as by
-  a WorkloadCredential) return once every view has observed the write, so no `Eventually`. A direct Identity write
-  through `Client()` fails the test; `policy_controller/internal/rpc` tests, which use no views, are exempt.
-  `Serve`/`ServeObjects` still give a bare peer. A replacement is a delete and a create at the API server, so an
-  open stream can see the name missing between them: across one, assert either denial code (`Unauthenticated` for
-  missing, `PermissionDenied` for a UID mismatch) or wait on the view first.
+- [`policy_controller/testing/policyservice`](../policy_controller/testing/policyservice/): production PolicyService
+  over PostgreSQL. Wrap the package's `TestMain` in `policyservice.RunTests` and tag its Bazel test
+  `requires_docker`. Each fixture clones that database for its Identities, PolicySets and PolicyBindings.
+  Use `SeedDatabasePolicySet` and `SeedDatabasePolicyBinding` to create policies through the manager RPCs.
+  The Kubernetes client supplied to `New` serves live Kubernetes objects only, such as Sandboxes and
+  WorkloadCredentials. `ForTest` shares one fixture for the same test, config, namespace, and caller URI.
+  Identity write helpers wait for all tracked views. Replacing an Identity deletes its current incarnation
+  and creates another with a different UID, so a stream may see the name absent between the two writes.
 - [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.
 - [`grpcserver`](grpcserver/): listeners/connections for test gRPC servers; `ServeRegistered`, `ConnectInMemory`.
 - [`grpcmethods`](grpcmethods/): call every RPC of a `grpc.ServiceDesc` by name to check `auth.Methods` caller
@@ -99,7 +97,7 @@ Only `testing/` packages with importers outside the owning service (checked by i
 - `policy_controller/testing/`
   - [`policy_controller_process.py`](../policy_controller/testing/policy_controller_process.py): the production Policy
     Controller in a child process (`policy_controller`), serving PolicyService over mTLS to the supplied services from
-    a test API server. Its Go counterpart for in-process consumers is `policyfixture`.
+    a test API server. Its Go counterpart for in-process consumers is `policyservice`.
 - `environments/testing/` ([README](../environments/testing/README.md))
   - [`environment_service_process.py`](../environments/testing/environment_service_process.py): production EnvironmentService (+ optional Runtime proxy) in a
     child process.
@@ -112,7 +110,8 @@ Only `testing/` packages with importers outside the owning service (checked by i
     proxy over mTLS.
 - `sandboxes/testing/`
   - [`kubernetes.py`](../sandboxes/testing/kubernetes.py): `sandbox_cluster`, a Sandbox + runner Pod recorded as the
-    Controller would; statuses are what the test writes.
+    Controller would; statuses are what the test writes. Its execution Identity is created through PolicyService
+    (`PolicyController.create_identity`).
   - [`sandbox_namespace.py`](../sandboxes/testing/sandbox_namespace.py): one test's namespace and the objects Sandbox
     readers find there.
   - [`identity.py`](../sandboxes/testing/identity.py): `SandboxIdentity` (namespace, name, UID).

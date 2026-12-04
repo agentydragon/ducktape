@@ -189,6 +189,102 @@ the launcher relay); replacing an incarnation revokes its key through a fresh cr
 verifiers resolve the live record and Identity. No forwarded Kubernetes token supplements that
 proof. The cluster has no CRL or OCSP.
 
+### PolicyService lookup
+
+PolicyService exposes native gRPC `ResolveWorkloadCredential`. The
+`workload_reader_namespaces` setting maps each verified service SPIFFE ID to its allowed workload
+namespaces. Each scope contains at least one namespace from `workload_namespaces`. PolicyService
+parses the workload URI and checks the calling service's grant before reading the registration.
+Every reader must have an explicit namespace scope; there is no service-wide fallback.
+This controls receiver access to the namespace in existing Kubernetes registration addresses.
+The scope of a future non-Kubernetes registration authority is a separate design decision.
+The verifier still verifies the presenting TLS peer and checks its own
+served namespace. It sends the canonical URI from that peer's leaf over service mTLS and uses the
+returned live Identity UID, accepted Pod or VMI binding, and controller and Pod provenance as
+required by its endpoint. PolicyService reads the Kubernetes registration directly and reads the
+Identity from PostgreSQL. It compares the exact URI and credential ID, and does not treat a
+controller reference as an independent liveness check of the owner. Neither a lookup grant nor a
+lookup result allows writes.
+
+A non-current credential or subject returns `NOT_FOUND`. An unavailable backend or no
+configured Kubernetes workload lookup returns `UNAVAILABLE`. The caller refuses the workload on
+either error. A service with no grant or a grant that does not cover a served namespace receives
+`PERMISSION_DENIED`. An unserved namespace receives `NOT_FOUND` and incurs no lookup. Both reader
+settings default to empty.
+
+Receivers that still support the migration selector choose their reader at startup. Without
+`resolve_workloads_via_policy_service`, those receivers use the direct Kubernetes reader. With the
+setting enabled, a failed lookup denies the request even when the receiver still has Kubernetes read
+permissions. Actions, Notifications, Session Dispatcher and EnvironmentService always resolve
+caller workload credentials through PolicyService. Staging still emits the old selector for
+EnvironmentService; its generated setting can be removed after the required-reader image has rolled,
+then decoder support can be removed after the settings rollout. Actions, Notifications and Session
+Dispatcher omit the selector from generated settings. Actions and Notifications still accept it in
+older settings files; the Dispatcher rejects it as an unknown key. Once every Actions replica uses
+the new settings, retire its decoder field and conditional direct-reader RBAC. Remove obsolete caller
+registration permissions only if no other operation needs them. Embedded inference uses the egress
+process's PolicyService client when both listeners run together. Standalone inference uses the
+inference service client.
+permissions. Actions, Notifications, Session Dispatcher and EnvironmentService always resolve
+caller workload credentials through PolicyService. Staging still emits the old selector for
+EnvironmentService; its generated setting can be removed after the required-reader image has rolled,
+then decoder support can be removed after the settings rollout. Actions, Notifications and Session
+Dispatcher omit the selector from generated settings. Actions still accepts it in older settings
+files; once every Actions replica uses the new settings, retire its decoder field and conditional
+direct-reader RBAC. Notifications' selector and decoder field, direct-reader Role, and Kubernetes
+API-server egress path have been removed. Session Dispatcher rejects the selector as an unknown key.
+Remove obsolete caller registration permissions only if no other operation needs them. Embedded
+inference uses the egress process's PolicyService client when both listeners run together. Standalone
+inference uses the inference service client. Authorize the actual calling service in
+`workload_reader_namespaces`.
+The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
+
+| Receiver                 | PolicyService client                                                       |
+| ------------------------ | -------------------------------------------------------------------------- |
+| Egress forward and Rules | `egress-proxy`                                                             |
+| Inference                | `llm-ingress` when standalone or `egress-proxy` with the embedded listener |
+| Actions                  | `actions`                                                                  |
+| History                  | `history-ingress`                                                          |
+| Notifications            | `notifications`                                                            |
+| Session Dispatcher       | `sessions`                                                                 |
+| EnvironmentService       | `sandbox-controller`                                                       |
+
+First release a PolicyService that understands the RPC and receiver images that accept the new
+setting. Keep the setting absent until all replicas of each receiver understand it and every
+PolicyService replica serves the route for that receiver. Enable receivers one at a time and
+verify requests from an already-running Sandbox using its existing credential. An egress replica
+roll closes its idle CONNECT tunnels. Clients can open a new tunnel at the existing service
+address. Check the running Session's next turn as well as egress authorization before proceeding.
+For receivers that still support both readers, remove the receiver setting while it still runs an
+image that understands the setting. Restore any direct registration permissions before the receiver
+starts on the direct reader. Remove the PolicyService grant after all replicas have switched back.
+Before rolling Actions back to an image that selects its reader, restore and verify the deployed
+`resolve_workloads_via_policy_service: true` setting. Keep the Actions reader grant in place.
+
+### Receiver proof and WorkloadCredential access
+
+Every workload receiver must identify the credential from its own verified TLS peer, enforce its
+served namespaces and resolve the current Identity name and UID. The receiver still authorizes its
+own methods and resources. A registration lookup grants no permission to use a service.
+
+| Receiver                                                            | Proof used after lookup                                                                                                                                             | Authorization and other reads                                                                                                                                                                            |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Egress forward listener and Rules RPC](../egress/SPEC.md#identity) | Identity UID, registration identity and optional Pod name and UID. Bound registrations need accepted Pod proof. Standing credentials prove no Pod.                  | Uses effective egress policy for the exact Identity. Preserves separate policy, Secret and upstream address checks. Includes authorized standing-workload namespaces.                                    |
+| [Actions](../action_service/SPEC.md)                                | Identity name and UID for direct workload admission and attribution.                                                                                                | Requires live Action policy for the Identity. Box provisioning reads and writes its own credentials independently of admission.                                                                          |
+| [History](../history_service/SPEC.md)                               | Identity name and UID to read retained Sessions. Workload journal writes additionally require the controlling Sandbox's API version, kind, namespace, name and UID. | Read scope is the exact recorded execution Identity. Journal ingress fences writes to the proven Sandbox. Service and Sampler writers retain separate admission rules.                                   |
+| [Notifications](../notification_service/README.md)                  | Identity name and UID.                                                                                                                                              | Subscription ownership and Session authority are checked through the existing Notifications and Dispatcher paths.                                                                                        |
+| [Session Dispatcher](../session_dispatcher/README.md)               | Identity name and UID, optional Pod name and UID for attribution, and the controlling Sandbox API version, kind and name for direct mailbox sends.                  | Enforces Session ownership and cross-Identity inbox policy. Sandbox inventory and wake authorization have their own readers.                                                                             |
+| [EnvironmentService](../environments/SPEC.md)                       | Identity name and UID for direct workload reads and operations.                                                                                                     | Authorizes against the target Sandbox and environment policy. `GetEnvironmentIdentityRecord` separately reads the target's registration by Sandbox identity. The controller also reconciles credentials. |
+| [Inference HTTP and ModelConfig gRPC](../llm_ingress/README.md)     | Identity name and UID and optional Pod name and UID for verified attribution.                                                                                       | The same workload resolver is used by standalone ingress and the optional listener embedded in egress. Both retain their existing service caller and model routing policies.                             |
+
+Stage 1 switches workload admission to PolicyService while Kubernetes records remain authoritative.
+The old and new receivers must accept the same live leaf and refuse it after replacement or revocation.
+Keep the old receivers' direct `get` permissions until those replicas have rolled out. The Policy
+Controller's issuer and reference checks, Actions box provisioning, Sandbox reconciliation,
+`GetEnvironmentIdentityRecord` and VM launcher admission CEL still need their own Kubernetes
+permissions. Roll the PolicyService endpoint and its receiver allowlist before enabling a client.
+On rollback, restore any direct read permissions before selecting the direct reader again.
+
 ### Why one issuer
 
 Owners only request; one component issues and every verifier links one resolver. The boundary is

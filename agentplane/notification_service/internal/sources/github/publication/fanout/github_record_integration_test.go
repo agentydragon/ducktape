@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
@@ -15,31 +15,22 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// requireInboxUntouched fails unless nothing was appended to the fixture's inbox.
-func (g githubFixture) requireInboxUntouched(t *testing.T) {
+// requireMailboxUntouched fails unless nothing was appended to the fixture's Session mailbox.
+func (g githubFixture) requireMailboxUntouched(t *testing.T) {
 	t.Helper()
-	page := g.read(t, g.inbox, 0)
-	if len(page.Entries) != 0 || page.Inbox.LastCursor != 0 || page.Notice != nil {
-		t.Fatalf("inbox holds %d entries up to cursor %d, notice %v, want nothing", len(page.Entries), page.Inbox.LastCursor, page.Notice)
+	page := g.read(t, g.sessionID, 0)
+	if len(page.Entries) != 0 {
+		t.Fatalf("mailbox holds %d entries, want nothing", len(page.Entries))
 	}
 	if got := len(g.mailbox.Requests()); got != 0 {
 		t.Fatalf("%d events appended to the mailbox, want none", got)
 	}
 }
 
-func (g githubFixture) inboxUpdatedAt(t *testing.T) time.Time {
-	t.Helper()
-	var updated time.Time
-	if err := g.db.QueryRowContext(t.Context(), `SELECT updated_at FROM inbox WHERE id = $1`, g.inbox).Scan(&updated); err != nil {
-		t.Fatal(err)
-	}
-	return updated
-}
-
-func (g githubFixture) claimHolder(t *testing.T) uuid.NullUUID {
+func (g githubFixture) claimHolder(t *testing.T, subscriptionID uuid.UUID) uuid.NullUUID {
 	t.Helper()
 	var holder uuid.NullUUID
-	if err := g.db.QueryRowContext(t.Context(), `SELECT claim FROM inbox WHERE id = $1`, g.inbox).Scan(&holder); err != nil {
+	if err := g.db.QueryRowContext(t.Context(), `SELECT claim FROM subscription WHERE id = $1`, subscriptionID).Scan(&holder); err != nil {
 		t.Fatal(err)
 	}
 	return holder
@@ -53,9 +44,7 @@ func TestRecordingAPageDeliversItAndLeavesQuietSubscriptionIdle(t *testing.T) {
 	g.exec(t, `
 		UPDATE subscription SET error = 'rate limited', error_kind = 'rate_limited', error_since = now(), error_observed_at = now()
 		WHERE id = $1`, sub.ID)
-	g.exec(t, `UPDATE inbox SET updated_at = now() - interval '1 hour' WHERE id = $1`, g.inbox)
-	before := g.inboxUpdatedAt(t)
-	claim := g.claimInbox(t, g.inbox)
+	claim := g.claimSubscription(t, sub.ID)
 
 	step := g.prepare(t, sub)
 	if err := g.record(t, claim, step); err != nil {
@@ -70,14 +59,8 @@ func TestRecordingAPageDeliversItAndLeavesQuietSubscriptionIdle(t *testing.T) {
 	if state.nextAttempt.Valid {
 		t.Errorf("next attempt = %v, want successful subscription idle", state.nextAttempt)
 	}
-	// A webhook delivery goes to the mailbox, so the inbox has nothing to be woken for.
-	if after := g.inboxUpdatedAt(t); !after.Equal(before) {
-		t.Errorf("inbox updated at %v, want it left at %v", after, before)
-	}
 
-	// A page with nothing in it records the look and leaves the inbox alone.
-	g.exec(t, `UPDATE inbox SET updated_at = now() - interval '1 hour' WHERE id = $1`, g.inbox)
-	before = g.inboxUpdatedAt(t)
+	// A page with nothing in it records the look and appends nothing.
 	empty := g.prepare(t, sub)
 	if len(empty.Matched) != 0 {
 		t.Fatalf("matched %d deliveries again", len(empty.Matched))
@@ -85,16 +68,13 @@ func TestRecordingAPageDeliversItAndLeavesQuietSubscriptionIdle(t *testing.T) {
 	if err := g.record(t, claim, empty); err != nil {
 		t.Fatal(err)
 	}
-	if after := g.inboxUpdatedAt(t); !after.Equal(before) {
-		t.Errorf("inbox updated at %v, want it left at %v", after, before)
-	}
 	g.requireDelivered(t, "comment")
 }
 
 func TestWebhookMakesAnIdleGitHubSubscriptionDueAgain(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
-	claim := g.claimInbox(t, g.inbox)
+	claim := g.claimSubscription(t, sub.ID)
 	if err := g.reconcile(t, claim, sub); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +107,7 @@ func TestRecordingDoesNothingForASubscriptionThatMovedOn(t *testing.T) {
 			g := newGitHubFixture(t)
 			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 			g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
-			claim := g.claimInbox(t, g.inbox)
+			claim := g.claimSubscription(t, sub.ID)
 			step := g.prepare(t, sub)
 			if len(step.Matched) != 1 {
 				t.Fatalf("matched %d deliveries, want 1", len(step.Matched))
@@ -139,7 +119,7 @@ func TestRecordingDoesNothingForASubscriptionThatMovedOn(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			g.requireInboxUntouched(t)
+			g.requireMailboxUntouched(t)
 			after := g.subscriptionState(t, sub.ID)
 			if after.lastSuccess.Valid || !after.nextAttempt.Time.Equal(changed.nextAttempt.Time) {
 				t.Errorf("subscription state = %+v, want it left as %+v", after, changed)
@@ -148,24 +128,23 @@ func TestRecordingDoesNothingForASubscriptionThatMovedOn(t *testing.T) {
 	}
 }
 
-func TestRecordingNeedsTheClaimOfTheInbox(t *testing.T) {
+func TestRecordingNeedsTheClaimOfTheSubscription(t *testing.T) {
 	for name, lose := range map[string]string{
-		"taken over": `UPDATE inbox SET claim = gen_random_uuid() WHERE id = $1`,
-		"expired":    `UPDATE inbox SET claim_until = now() - interval '1 second' WHERE id = $1`,
-		"retired":    `UPDATE inbox SET retired = true WHERE id = $1`,
+		"taken over": `UPDATE subscription SET claim = gen_random_uuid() WHERE id = $1`,
+		"expired":    `UPDATE subscription SET claim_until = now() - interval '1 second' WHERE id = $1`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGitHubFixture(t)
 			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 			g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
-			claim := g.claimInbox(t, g.inbox)
+			claim := g.claimSubscription(t, sub.ID)
 			step := g.prepare(t, sub)
-			g.exec(t, lose, g.inbox)
+			g.exec(t, lose, sub.ID)
 
-			if err := g.record(t, claim, step); !errors.Is(err, inboxstore.ErrClaimLost) {
+			if err := g.record(t, claim, step); !errors.Is(err, subscriptionstore.ErrClaimLost) {
 				t.Fatalf("recording = %v, want ErrClaimLost", err)
 			}
-			g.requireInboxUntouched(t)
+			g.requireMailboxUntouched(t)
 			if state := g.subscriptionState(t, sub.ID); state.lastSuccess.Valid {
 				t.Errorf("last success = %v, want none recorded", state.lastSuccess)
 			}
@@ -181,7 +160,7 @@ func TestIngressAfterTheSnapshotLeavesTheSubscriptionDueAtOnce(t *testing.T) {
 			if deliverBefore {
 				g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("first"))
 			}
-			claim := g.claimInbox(t, g.inbox)
+			claim := g.claimSubscription(t, sub.ID)
 			step := g.prepare(t, sub)
 			// Another receipt commits after the worker read the subscription.
 			g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("second"))
@@ -232,7 +211,7 @@ func TestAPageReadUnderAFenceThatNoLongerHoldsIsNotRecorded(t *testing.T) {
 			g := newGitHubFixture(t)
 			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 			g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
-			claim := g.claimInbox(t, g.inbox)
+			claim := g.claimSubscription(t, sub.ID)
 			step := g.prepare(t, sub)
 			g.exec(t, `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, sub.ID)
 
@@ -243,12 +222,12 @@ func TestAPageReadUnderAFenceThatNoLongerHoldsIsNotRecorded(t *testing.T) {
 
 			// Nothing is appended and no notice is made for the page; the subscription is looked at again at once,
 			// and the worker keeps its claim.
-			g.requireInboxUntouched(t)
+			g.requireMailboxUntouched(t)
 			state := g.subscriptionState(t, sub.ID)
 			if state.lastSuccess.Valid || !state.nextAttempt.Valid || state.nextAttempt.Time.After(now()) {
 				t.Errorf("subscription state = %+v, want no success and due at once", state)
 			}
-			if holder := g.claimHolder(t); !holder.Valid || holder.UUID != g.claimedBy {
+			if holder := g.claimHolder(t, sub.ID); !holder.Valid || holder.UUID != g.claimedBy {
 				t.Errorf("claim = %v, want the worker's %s", holder, g.claimedBy)
 			}
 		})
@@ -258,12 +237,12 @@ func TestAPageReadUnderAFenceThatNoLongerHoldsIsNotRecorded(t *testing.T) {
 // A page read under grants or a subscription that lapse while it is appended is appended anyway, which is safe
 // because appending is idempotent, but the subscription is not moved past it.
 func TestAPageThatLapsesWhileItIsAppendedLeavesTheSubscriptionBehindIt(t *testing.T) {
-	for name, lapse := range map[string]func(g githubFixture, t *testing.T){
-		"a grant expires": func(g githubFixture, t *testing.T) {
+	for name, lapse := range map[string]func(g githubFixture, t *testing.T, sub githubSubscription){
+		"a grant expires": func(g githubFixture, t *testing.T, _ githubSubscription) {
 			g.exec(t, `UPDATE github_repository_access SET valid_until = now() - interval '1 second' WHERE app_id = $1`, g.app)
 		},
-		"the subscription expires": func(g githubFixture, t *testing.T) {
-			g.exec(t, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE inbox_id = $1`, g.inbox)
+		"the subscription expires": func(g githubFixture, t *testing.T, sub githubSubscription) {
+			g.exec(t, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, sub.ID)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -271,12 +250,12 @@ func TestAPageThatLapsesWhileItIsAppendedLeavesTheSubscriptionBehindIt(t *testin
 			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 			g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("first"))
 			g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("second"))
-			claim := g.claimInbox(t, g.inbox)
+			claim := g.claimSubscription(t, sub.ID)
 			step := g.prepare(t, sub)
 			if len(step.Matched) != 2 {
 				t.Fatalf("matched %d deliveries, want 2", len(step.Matched))
 			}
-			g.mailbox.AfterAppend = func() { lapse(g, t) }
+			g.mailbox.AfterAppend = func() { lapse(g, t, sub) }
 
 			if err := g.record(t, claim, step); err != nil {
 				t.Fatal(err)
@@ -312,7 +291,7 @@ func TestAMailboxThatRefusesTheAppendLeavesTheSubscriptionBehindUntilItAccepts(t
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
-	claim := g.claimInbox(t, g.inbox)
+	claim := g.claimSubscription(t, sub.ID)
 
 	g.mailbox.Fail(status.Error(codes.Unavailable, "dispatcher is rolling"))
 	failure := requireProviderError(t, g.reconcile(t, claim, sub))

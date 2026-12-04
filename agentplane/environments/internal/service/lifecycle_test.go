@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
@@ -45,8 +48,9 @@ const (
 	testSandboxUID        = "sandbox-uid"
 	executionUID          = "execution-uid"
 	executionIdentityName = "workspace-identity"
-	executionIdentityUID  = "workspace-identity-uid"
 )
+
+func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
 
 type testWakeBudget struct {
 	mu    sync.Mutex
@@ -86,27 +90,36 @@ type lifecycleHarness struct {
 	wake    *wake.Manager
 	budget  *testWakeBudget
 	conn    grpc.ClientConnInterface
-	// policy is the PolicyService the service under test reads Identities through; identities is its view.
-	policy     *policyservicetesting.Fixture
-	identities *identitycache.Cache
+}
+
+func newPolicy(t *testing.T, object client.WithWatch) *policyservicetesting.Fixture {
+	t.Helper()
+	return policyservicetesting.New(t, object, testNamespace, peertls.SandboxControllerURI)
 }
 
 func newHarness(t *testing.T, object client.WithWatch, operatorServiceCallers []string) lifecycleHarness {
-	return newConfiguredHarness(t, object, operatorServiceCallers, nil, nil, false)
+	return newConfiguredHarness(t, newPolicy(t, object), object, operatorServiceCallers, nil, nil, false)
+}
+
+// newPolicyHarness is newHarness over a policy the test already created Identities through.
+func newPolicyHarness(t *testing.T, policy *policyservicetesting.Fixture, object client.WithWatch, operatorServiceCallers []string) lifecycleHarness {
+	return newConfiguredHarness(t, policy, object, operatorServiceCallers, nil, nil, false)
 }
 
 func newIdentityHarness(
 	t *testing.T,
+	policy *policyservicetesting.Fixture,
 	object client.WithWatch,
 	operatorServiceCallers []string,
 	rules *reader.Index[access.Rule],
 	policyReady func() error,
 ) lifecycleHarness {
-	return newConfiguredHarness(t, object, operatorServiceCallers, rules, policyReady, true)
+	return newConfiguredHarness(t, policy, object, operatorServiceCallers, rules, policyReady, true)
 }
 
 func newConfiguredHarness(
 	t *testing.T,
+	policy *policyservicetesting.Fixture,
 	object client.WithWatch,
 	operatorServiceCallers []string,
 	rules *reader.Index[access.Rule],
@@ -115,7 +128,6 @@ func newConfiguredHarness(
 ) lifecycleHarness {
 	t.Helper()
 	budget := &testWakeBudget{}
-	policy := policyservicetesting.New(t, object, testNamespace, peertls.SandboxControllerURI)
 	identities := policy.View()
 	service, err := resume.NewManager(lifecycle.Options{
 		Namespace: testNamespace, Objects: object, Identities: identities,
@@ -134,7 +146,7 @@ func newConfiguredHarness(
 		t.Fatal(err)
 	}
 	connection := serveEnvironmentService(t, object, service, identities, identityDelegation)
-	return lifecycleHarness{client: object, service: service, wake: automatic, budget: budget, conn: connection, policy: policy, identities: identities}
+	return lifecycleHarness{client: object, service: service, wake: automatic, budget: budget, conn: connection}
 }
 
 func serveEnvironmentService(
@@ -158,7 +170,7 @@ func serveEnvironmentService(
 			t.Fatal(err)
 		}
 	}
-	apiService, err := environmentservice.New(testNamespace, object, identities, runtimeconfig.Catalog{}, lifecycleManager, environmentservice.Options{})
+	apiService, err := environmentservice.New(testNamespace, object, identities, runtimeconfig.Catalog{}, lifecycleManager, environmentservice.Options{Claims: sandboxclaims.Disabled()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,27 +209,28 @@ func testObjects(t *testing.T, sandbox *sandboxapi.Sandbox, executionUID string)
 	return clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(sandbox, account).Build()
 }
 
+// testIdentityObjects is testObjects with the Sandbox acting as the execution Identity, which the test creates
+// through the PolicyService Fixture: newExecutionIdentity.
 func testIdentityObjects(t *testing.T, sandbox *sandboxapi.Sandbox, executionUID string) client.WithWatch {
 	t.Helper()
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: executionIdentityName}
-	objects := testObjects(t, sandbox, executionUID)
-	if err := objects.Create(t.Context(), executionIdentity()); err != nil {
-		t.Fatal(err)
-	}
-	return objects
+	return testObjects(t, sandbox, executionUID)
 }
 
-func executionIdentity() *policyapi.Identity {
-	return &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: executionIdentityName, UID: types.UID(executionIdentityUID)}}
+// newExecutionIdentity is the policy and the execution Identity PolicyService assigned a UID to, over objects.
+func newExecutionIdentity(t *testing.T, objects client.WithWatch) (*policyservicetesting.Fixture, auth.Identity) {
+	t.Helper()
+	policy := newPolicy(t, objects)
+	return policy, policy.CreateIdentityAndWait(t, executionIdentityName)
 }
 
 // selfResumeRules lets the execution Identity resume the Sandboxes bound to itself until expiresAt, or
 // without expiry when it is nil.
-func selfResumeRules(expiresAt *metav1.Time) *reader.Index[access.Rule] {
-	return identityResumeRules(executionIdentity(), []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}}, expiresAt)
+func selfResumeRules(caller auth.Identity, expiresAt *metav1.Time) *reader.Index[access.Rule] {
+	return identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}}, expiresAt)
 }
 
-func identityResumeRules(identity *policyapi.Identity, selectors []policyapi.EnvironmentSelector, expiresAt *metav1.Time) *reader.Index[access.Rule] {
+func identityResumeRules(identity auth.Identity, selectors []policyapi.EnvironmentSelector, expiresAt *metav1.Time) *reader.Index[access.Rule] {
 	rules := access.NewIndex()
 	rules.PutIdentity(identity)
 	rules.PutPolicySet(&policyapi.PolicySet{
@@ -249,10 +262,6 @@ func directContext(t *testing.T, uri string) context.Context {
 	return grpcmethods.Caller(t.Context(), uri)
 }
 
-func delegatedContext(t *testing.T) context.Context {
-	return delegatedContextFor(t, auth.Identity{Name: executionIdentityName, UID: executionIdentityUID})
-}
-
 func delegatedContextFor(t *testing.T, identity auth.Identity) context.Context {
 	t.Helper()
 	return grpcmethods.WithActionDelegation(t, grpcmethods.Caller(t.Context(), peertls.ActionsURI), identity)
@@ -262,10 +271,10 @@ func resumeRequest(uid string, generation int64) *environmentpb.ResumeEnvironmen
 	return &environmentpb.ResumeEnvironmentRequest{Target: targetHandle(uid), ResumeToken: targetToken(uid, generation)}
 }
 
-// delegatedResume has the Actions service resume the Sandbox on behalf of the execution Identity.
-func (h lifecycleHarness) delegatedResume(t *testing.T, generation int64) error {
+// delegatedResume has the Actions service resume the Sandbox on behalf of caller.
+func (h lifecycleHarness) delegatedResume(t *testing.T, caller auth.Identity, generation int64) error {
 	t.Helper()
-	_, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(delegatedContext(t), resumeRequest(testSandboxUID, generation))
+	_, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(delegatedContextFor(t, caller), resumeRequest(testSandboxUID, generation))
 	return err
 }
 
@@ -299,17 +308,12 @@ func TestIdentityGrantCanResumeForeignSandboxWithoutWakeBudget(t *testing.T) {
 	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 4)
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "target-agent"}
 	objects := testObjects(t, sandbox, executionUID)
-	callerIdentity := executionIdentity()
-	targetIdentity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "target-agent", UID: "target-agent-uid"}}
-	for _, identity := range []*policyapi.Identity{callerIdentity, targetIdentity} {
-		if err := objects.Create(t.Context(), identity); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rules := identityResumeRules(callerIdentity, []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{Name: testSandbox}}}, nil)
-	h := newIdentityHarness(t, objects, nil, rules, func() error { return nil })
+	policy, caller := newExecutionIdentity(t, objects)
+	policy.CreateIdentityAndWait(t, "target-agent")
+	rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{Name: testSandbox}}}, nil)
+	h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
 	response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(
-		delegatedContext(t), resumeRequest(testSandboxUID, 4),
+		delegatedContextFor(t, caller), resumeRequest(testSandboxUID, 4),
 	)
 	if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED ||
 		response.GetEligibility().GetReason() != environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_ALLOWED_IDENTITY_GRANT {
@@ -324,15 +328,10 @@ func TestIdentityResumeHidesForeignTargetWithoutGrant(t *testing.T) {
 	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 3)
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "another-agent"}
 	objects := testObjects(t, sandbox, executionUID)
-	callerIdentity := executionIdentity()
-	targetIdentity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "another-agent", UID: "another-agent-uid"}}
-	for _, identity := range []*policyapi.Identity{callerIdentity, targetIdentity} {
-		if err := objects.Create(t.Context(), identity); err != nil {
-			t.Fatal(err)
-		}
-	}
-	h := newIdentityHarness(t, objects, nil, access.NewIndex(), func() error { return nil })
-	err := h.delegatedResume(t, 3)
+	policy, caller := newExecutionIdentity(t, objects)
+	policy.CreateIdentityAndWait(t, "another-agent")
+	h := newIdentityHarness(t, policy, objects, nil, access.NewIndex(), func() error { return nil })
+	err := h.delegatedResume(t, caller, 3)
 	if status.Code(err) != codes.NotFound {
 		t.Fatalf("ungranted foreign resume returned %v, want NotFound", err)
 	}
@@ -343,15 +342,11 @@ func TestIdentityGrantSubjectUIDAndExpiryAreChecked(t *testing.T) {
 		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 2)
 		sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: executionIdentityName}
 		objects := testObjects(t, sandbox, executionUID)
-		current := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: executionIdentityName, UID: types.UID("current-identity-uid")}}
-		if err := objects.Create(t.Context(), current); err != nil {
-			t.Fatal(err)
-		}
-		indexed := current.DeepCopy()
-		indexed.UID = "old-identity-uid"
+		policy, current := newExecutionIdentity(t, objects)
+		indexed := auth.Identity{Name: current.Name, UID: "old-identity-uid"}
 		rules := identityResumeRules(indexed, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}}, nil)
-		h := newIdentityHarness(t, objects, nil, rules, func() error { return nil })
-		ctx := delegatedContextFor(t, auth.Identity{Name: executionIdentityName, UID: string(current.UID)})
+		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
+		ctx := delegatedContextFor(t, current)
 		_, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(ctx, resumeRequest(testSandboxUID, 2))
 		if status.Code(err) != codes.PermissionDenied {
 			t.Fatalf("stale indexed Identity grant returned %v, want PermissionDenied", err)
@@ -361,10 +356,11 @@ func TestIdentityGrantSubjectUIDAndExpiryAreChecked(t *testing.T) {
 	t.Run("expired binding", func(t *testing.T) {
 		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 2)
 		objects := testIdentityObjects(t, sandbox, executionUID)
+		policy, caller := newExecutionIdentity(t, objects)
 		expiresAt := metav1.NewTime(time.Now().Add(-time.Second))
-		rules := selfResumeRules(&expiresAt)
-		h := newIdentityHarness(t, objects, nil, rules, func() error { return nil })
-		err := h.delegatedResume(t, 2)
+		rules := selfResumeRules(caller, &expiresAt)
+		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
+		err := h.delegatedResume(t, caller, 2)
 		if status.Code(err) != codes.PermissionDenied {
 			t.Fatalf("expired grant returned %v, want PermissionDenied", err)
 		}
@@ -374,9 +370,10 @@ func TestIdentityGrantSubjectUIDAndExpiryAreChecked(t *testing.T) {
 func TestIdentityGrantNeverOverridesRequestedStop(t *testing.T) {
 	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, false, sandboxapi.SuspendedByRequested, 6)
 	objects := testIdentityObjects(t, sandbox, executionUID)
-	rules := selfResumeRules(nil)
-	h := newIdentityHarness(t, objects, nil, rules, func() error { return nil })
-	err := h.delegatedResume(t, 6)
+	policy, caller := newExecutionIdentity(t, objects)
+	rules := selfResumeRules(caller, nil)
+	h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
+	err := h.delegatedResume(t, caller, 6)
 	if status.Code(err) != codes.PermissionDenied || len(h.budget.calls) != 0 {
 		t.Fatalf("requested-stop resume = %v, budget %+v; want PermissionDenied without reservation", err, h.budget.calls)
 	}
@@ -386,9 +383,10 @@ func TestIdentityGrantNeverOverridesRequestedStop(t *testing.T) {
 func TestIdentityResumeFailsClosedWithoutPolicyReadiness(t *testing.T) {
 	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 6)
 	objects := testIdentityObjects(t, sandbox, executionUID)
-	rules := selfResumeRules(nil)
-	h := newIdentityHarness(t, objects, nil, rules, nil)
-	err := h.delegatedResume(t, 6)
+	policy, caller := newExecutionIdentity(t, objects)
+	rules := selfResumeRules(caller, nil)
+	h := newIdentityHarness(t, policy, objects, nil, rules, nil)
+	err := h.delegatedResume(t, caller, 6)
 	if status.Code(err) != codes.Unavailable || len(h.budget.calls) != 0 {
 		t.Fatalf("resume without policy readiness = %v, budget %+v; want Unavailable without reservation", err, h.budget.calls)
 	}
@@ -397,8 +395,9 @@ func TestIdentityResumeFailsClosedWithoutPolicyReadiness(t *testing.T) {
 func TestDelegatedActorDoesNotAuthorizeIdentityResume(t *testing.T) {
 	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 2)
 	objects := testIdentityObjects(t, sandbox, executionUID)
-	h := newIdentityHarness(t, objects, []string{peertls.ActionsURI}, access.NewIndex(), func() error { return nil })
-	err := h.delegatedResume(t, 2)
+	policy, caller := newExecutionIdentity(t, objects)
+	h := newIdentityHarness(t, policy, objects, []string{peertls.ActionsURI}, access.NewIndex(), func() error { return nil })
+	err := h.delegatedResume(t, caller, 2)
 	if status.Code(err) != codes.PermissionDenied || len(h.budget.calls) != 0 {
 		t.Fatalf("delegated actor authorization = %v, budget %+v; want effective Identity denial", err, h.budget.calls)
 	}
@@ -408,15 +407,16 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 	t.Run("grant revocation", func(t *testing.T) {
 		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 5)
 		objects := testIdentityObjects(t, sandbox, executionUID)
-		rules := selfResumeRules(nil)
+		policy, caller := newExecutionIdentity(t, objects)
+		rules := selfResumeRules(caller, nil)
 		patches := 0
 		object := testPatchClient{WithWatch: objects, patch: func(_ context.Context, object client.Object, _ client.Patch, _ ...client.PatchOption) error {
 			patches++
 			rules.DeleteBinding("resume-grant")
 			return apierrors.NewConflict(schema.GroupResource{Resource: "sandboxes"}, object.GetName(), errors.New("policy changed during resume"))
 		}}
-		h := newIdentityHarness(t, object, nil, rules, func() error { return nil })
-		err := h.delegatedResume(t, 5)
+		h := newIdentityHarness(t, policy, object, nil, rules, func() error { return nil })
+		err := h.delegatedResume(t, caller, 5)
 		if status.Code(err) != codes.PermissionDenied || patches != 1 {
 			t.Fatalf("revoked resume = %v after %d patches, want one attempt and denial", err, patches)
 		}
@@ -426,23 +426,17 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 5)
 		sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "target-agent"}
 		objects := testObjects(t, sandbox, executionUID)
-		callerIdentity := executionIdentity()
-		targetIdentity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "target-agent", UID: "target-agent-uid"}}
-		for _, identity := range []*policyapi.Identity{callerIdentity, targetIdentity} {
-			if err := objects.Create(t.Context(), identity); err != nil {
-				t.Fatal(err)
-			}
-		}
-		rules := identityResumeRules(callerIdentity, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
+		policy, caller := newExecutionIdentity(t, objects)
+		target := policy.CreateIdentityAndWait(t, "target-agent")
+		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
 		patches := 0
-		var h lifecycleHarness
 		object := testPatchClient{WithWatch: objects, patch: func(ctx context.Context, object client.Object, _ client.Patch, _ ...client.PatchOption) error {
 			patches++
-			h.policy.DeleteIdentityAndWait(t, auth.Identity{Name: targetIdentity.Name, UID: string(targetIdentity.UID)})
+			policy.DeleteIdentityAndWait(t, target)
 			return apierrors.NewConflict(schema.GroupResource{Resource: "sandboxes"}, object.GetName(), errors.New("target Identity changed during resume"))
 		}}
-		h = newIdentityHarness(t, object, nil, rules, func() error { return nil })
-		err := h.delegatedResume(t, 5)
+		h := newIdentityHarness(t, policy, object, nil, rules, func() error { return nil })
+		err := h.delegatedResume(t, caller, 5)
 		if status.Code(err) != codes.NotFound || patches != 1 {
 			t.Fatalf("stale target Identity resume = %v after %d patches, want NotFound after one attempt", err, patches)
 		}
@@ -452,15 +446,10 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 5)
 		sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "target-agent"}
 		objects := testObjects(t, sandbox, executionUID)
-		callerIdentity := executionIdentity()
-		targetIdentity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "target-agent", UID: "target-agent-uid"}}
-		replacement := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "replacement-agent", UID: "replacement-agent-uid"}}
-		for _, identity := range []*policyapi.Identity{callerIdentity, targetIdentity, replacement} {
-			if err := objects.Create(t.Context(), identity); err != nil {
-				t.Fatal(err)
-			}
-		}
-		rules := identityResumeRules(callerIdentity, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
+		policy, caller := newExecutionIdentity(t, objects)
+		policy.CreateIdentityAndWait(t, "target-agent")
+		replacement := policy.CreateIdentityAndWait(t, "replacement-agent")
+		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
 		patches := 0
 		object := testPatchClient{WithWatch: objects, patch: func(ctx context.Context, object client.Object, _ client.Patch, _ ...client.PatchOption) error {
 			patches++
@@ -474,8 +463,8 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 			}
 			return apierrors.NewConflict(schema.GroupResource{Resource: "sandboxes"}, object.GetName(), errors.New("target rebound during resume"))
 		}}
-		h := newIdentityHarness(t, object, nil, rules, func() error { return nil })
-		err := h.delegatedResume(t, 5)
+		h := newIdentityHarness(t, policy, object, nil, rules, func() error { return nil })
+		err := h.delegatedResume(t, caller, 5)
 		if status.Code(err) != codes.NotFound || patches != 1 {
 			t.Fatalf("rebound target resume = %v after %d patches, want NotFound after one attempt", err, patches)
 		}
@@ -484,16 +473,16 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 	t.Run("caller Identity is deleted", func(t *testing.T) {
 		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 5)
 		objects := testIdentityObjects(t, sandbox, executionUID)
-		rules := selfResumeRules(nil)
+		policy, caller := newExecutionIdentity(t, objects)
+		rules := selfResumeRules(caller, nil)
 		patches := 0
-		var h lifecycleHarness
 		object := testPatchClient{WithWatch: objects, patch: func(ctx context.Context, object client.Object, _ client.Patch, _ ...client.PatchOption) error {
 			patches++
-			h.policy.DeleteIdentityAndWait(t, auth.Identity{Name: executionIdentityName, UID: executionIdentityUID})
+			policy.DeleteIdentityAndWait(t, caller)
 			return apierrors.NewConflict(schema.GroupResource{Resource: "sandboxes"}, object.GetName(), errors.New("caller Identity changed during resume"))
 		}}
-		h = newIdentityHarness(t, object, nil, rules, func() error { return nil })
-		err := h.delegatedResume(t, 5)
+		h := newIdentityHarness(t, policy, object, nil, rules, func() error { return nil })
+		err := h.delegatedResume(t, caller, 5)
 		if status.Code(err) != codes.NotFound || patches != 1 {
 			t.Fatalf("deleted caller Identity resume = %v after %d patches, want NotFound after one attempt", err, patches)
 		}
@@ -502,7 +491,8 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 	t.Run("policy readiness changes", func(t *testing.T) {
 		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 5)
 		objects := testIdentityObjects(t, sandbox, executionUID)
-		rules := selfResumeRules(nil)
+		policy, caller := newExecutionIdentity(t, objects)
+		rules := selfResumeRules(caller, nil)
 		var policyErr error
 		patches := 0
 		object := testPatchClient{WithWatch: objects, patch: func(_ context.Context, object client.Object, _ client.Patch, _ ...client.PatchOption) error {
@@ -510,8 +500,8 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 			policyErr = errors.New("policy reader became unavailable")
 			return apierrors.NewConflict(schema.GroupResource{Resource: "sandboxes"}, object.GetName(), errors.New("Sandbox changed during resume"))
 		}}
-		h := newIdentityHarness(t, object, nil, rules, func() error { return policyErr })
-		err := h.delegatedResume(t, 5)
+		h := newIdentityHarness(t, policy, object, nil, rules, func() error { return policyErr })
+		err := h.delegatedResume(t, caller, 5)
 		if status.Code(err) != codes.Unavailable || patches != 1 {
 			t.Fatalf("unready policy retry = %v after %d patches, want Unavailable after one attempt", err, patches)
 		}
@@ -520,8 +510,9 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 
 func TestDelegatedActorDoesNotInheritOperatorAuthority(t *testing.T) {
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 2), executionUID)
-	h := newHarness(t, objects, []string{peertls.ActionsURI})
-	err := h.delegatedResume(t, 2)
+	policy, caller := newExecutionIdentity(t, objects)
+	h := newPolicyHarness(t, policy, objects, []string{peertls.ActionsURI})
+	err := h.delegatedResume(t, caller, 2)
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("Identity delegation without a lifecycle grant returned %v, want PermissionDenied", err)
 	}
@@ -529,9 +520,10 @@ func TestDelegatedActorDoesNotInheritOperatorAuthority(t *testing.T) {
 
 func TestServiceWithoutDelegationGrantCannotDelegateTokenlessResume(t *testing.T) {
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 1), executionUID)
-	h := newHarness(t, objects, []string{peertls.ActionsURI})
+	policy, caller := newExecutionIdentity(t, objects)
+	h := newPolicyHarness(t, policy, objects, []string{peertls.ActionsURI})
 	request := &environmentpb.ResumeEnvironmentRequest{Target: targetHandle(testSandboxUID)}
-	_, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(delegatedContext(t), request)
+	_, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(delegatedContextFor(t, caller), request)
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted Identity delegation returned %v, want PermissionDenied", err)
 	}
@@ -542,9 +534,10 @@ func TestTargetReplacementAndRequestedStopAreNotOrdinaryResumeTargets(t *testing
 		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 1)
 		sandbox.UID = "replacement-sandbox-uid"
 		objects := testIdentityObjects(t, sandbox, executionUID)
-		rules := selfResumeRules(nil)
-		h := newIdentityHarness(t, objects, nil, rules, func() error { return nil })
-		err := h.delegatedResume(t, 1)
+		policy, caller := newExecutionIdentity(t, objects)
+		rules := selfResumeRules(caller, nil)
+		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
+		err := h.delegatedResume(t, caller, 1)
 		if status.Code(err) != codes.NotFound {
 			t.Fatalf("replacement target returned %v, want NotFound", err)
 		}
@@ -552,9 +545,10 @@ func TestTargetReplacementAndRequestedStopAreNotOrdinaryResumeTargets(t *testing
 	t.Run("requested stop is sticky", func(t *testing.T) {
 		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, false, sandboxapi.SuspendedByRequested, 1)
 		objects := testIdentityObjects(t, sandbox, executionUID)
-		rules := selfResumeRules(nil)
-		h := newIdentityHarness(t, objects, nil, rules, func() error { return nil })
-		err := h.delegatedResume(t, 1)
+		policy, caller := newExecutionIdentity(t, objects)
+		rules := selfResumeRules(caller, nil)
+		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
+		err := h.delegatedResume(t, caller, 1)
 		if status.Code(err) != codes.PermissionDenied {
 			t.Fatalf("ordinary requested-stop resume returned %v, want PermissionDenied", err)
 		}
@@ -563,9 +557,10 @@ func TestTargetReplacementAndRequestedStopAreNotOrdinaryResumeTargets(t *testing
 	t.Run("recorded Requested status stays sticky during reconciliation", func(t *testing.T) {
 		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByRequested, 1)
 		objects := testIdentityObjects(t, sandbox, executionUID)
-		rules := selfResumeRules(nil)
-		h := newIdentityHarness(t, objects, nil, rules, func() error { return nil })
-		err := h.delegatedResume(t, 1)
+		policy, caller := newExecutionIdentity(t, objects)
+		rules := selfResumeRules(caller, nil)
+		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
+		err := h.delegatedResume(t, caller, 1)
 		if status.Code(err) != codes.PermissionDenied {
 			t.Fatalf("recorded requested-stop resume returned %v, want PermissionDenied", err)
 		}
@@ -593,14 +588,15 @@ func TestExplicitResumeDoesNotReserveWakeBudget(t *testing.T) {
 		for _, unavailable := range []bool{false, true} {
 			t.Run(fmt.Sprintf("operator=%t/budgetUnavailable=%t", operator, unavailable), func(t *testing.T) {
 				objects := testIdentityObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 4), executionUID)
-				rules := selfResumeRules(nil)
-				h := newIdentityHarness(t, objects, []string{peertls.AppURI}, rules, func() error { return nil })
+				policy, caller := newExecutionIdentity(t, objects)
+				rules := selfResumeRules(caller, nil)
+				h := newIdentityHarness(t, policy, objects, []string{peertls.AppURI}, rules, func() error { return nil })
 				if unavailable {
 					h.budget.err = errors.New("budget storage unavailable")
 				} else {
 					h.budget.delay = 30 * time.Second
 				}
-				ctx := delegatedContext(t)
+				ctx := delegatedContextFor(t, caller)
 				if operator {
 					ctx = directContext(t, peertls.AppURI)
 				}
@@ -619,7 +615,7 @@ func TestExplicitResumeDoesNotReserveWakeBudget(t *testing.T) {
 func TestNewManagerRequiresWakeBudget(t *testing.T) {
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 4), executionUID)
 	if _, err := wake.NewManager(wake.Options{
-		Namespace: testNamespace, Objects: objects, Identities: policyservicetesting.New(t, objects, testNamespace, peertls.SandboxControllerURI).View(),
+		Namespace: testNamespace, Objects: objects, Identities: newPolicy(t, objects).View(),
 	}); err == nil {
 		t.Fatal("automatic-wake manager was constructed without a shared wake budget")
 	}
@@ -627,7 +623,7 @@ func TestNewManagerRequiresWakeBudget(t *testing.T) {
 
 func TestEnvironmentServiceManagerResumesWithoutWakeBudget(t *testing.T) {
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 4), executionUID)
-	identities := policyservicetesting.New(t, objects, testNamespace, peertls.SandboxControllerURI).View()
+	identities := newPolicy(t, objects).View()
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: testNamespace, Objects: objects, Identities: identities,
 		WakeServiceCallers:     []string{peertls.NotificationsURI},
@@ -840,21 +836,25 @@ func TestAutomaticWakeSharesPolicyBudgetAndReportsRetryFacts(t *testing.T) {
 			t.Fatalf("RequestWake = %+v, %v, budget %+v; want denied without reservation", assessment, err, h.budget.calls)
 		}
 	})
-	wakeIdentity := lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: executionIdentityName, Uid: executionIdentityUID}}
+	wakeIdentity := func(identity auth.Identity) lifecycle.IdentityWakeCaller {
+		return lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
+	}
 	t.Run("budget exhausted", func(t *testing.T) {
 		objects := testIdentityObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 2), executionUID)
-		h := newHarness(t, objects, nil)
+		policy, identity := newExecutionIdentity(t, objects)
+		h := newPolicyHarness(t, policy, objects, nil)
 		h.budget.delay = 30 * time.Second
-		assessment, err := h.wake.RequestWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, wakeIdentity)
+		assessment, err := h.wake.RequestWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, wakeIdentity(identity))
 		if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED || assessment.GetRetryAt() == nil {
 			t.Fatalf("rate limited RequestWake = %+v, %v", assessment, err)
 		}
 	})
 	t.Run("budget backend error", func(t *testing.T) {
 		objects := testIdentityObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 2), executionUID)
-		h := newHarness(t, objects, nil)
+		policy, identity := newExecutionIdentity(t, objects)
+		h := newPolicyHarness(t, policy, objects, nil)
 		h.budget.err = errors.New("storage unavailable")
-		assessment, err := h.wake.RequestWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, wakeIdentity)
+		assessment, err := h.wake.RequestWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, wakeIdentity(identity))
 		if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_FAILED || assessment.GetError().GetCode() != int32(codes.Unavailable) {
 			t.Fatalf("budget error RequestWake = %+v, %v", assessment, err)
 		}
@@ -866,7 +866,7 @@ func TestConfiguredServiceWakeUsesItsSPIFFEIDBudget(t *testing.T) {
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 7), executionUID)
 	budget := &testWakeBudget{}
 	manager, err := wake.NewManager(wake.Options{
-		Namespace: testNamespace, Objects: objects, Identities: policyservicetesting.New(t, objects, testNamespace, peertls.SandboxControllerURI).View(),
+		Namespace: testNamespace, Objects: objects, Identities: newPolicy(t, objects).View(),
 		WakeBudget: budget, WakeServiceCallers: []string{serviceID},
 	})
 	if err != nil {
@@ -924,6 +924,7 @@ func TestAutomaticWakeDeletionRacesGuardedPatch(t *testing.T) {
 	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 5)
 	sandbox.Finalizers = []string{"test.allegedly.works/hold-deletion"}
 	base := testIdentityObjects(t, sandbox, executionUID)
+	policy, identity := newExecutionIdentity(t, base)
 	patches := 0
 	objects := testPatchClient{WithWatch: base, patch: func(ctx context.Context, object client.Object, patch client.Patch, options ...client.PatchOption) error {
 		patches++
@@ -938,8 +939,8 @@ func TestAutomaticWakeDeletionRacesGuardedPatch(t *testing.T) {
 		}
 		return base.Patch(ctx, object, patch, options...)
 	}}
-	h := newHarness(t, objects, nil)
-	caller := lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: executionIdentityName, Uid: executionIdentityUID}}
+	h := newPolicyHarness(t, policy, objects, nil)
+	caller := lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
 	assessment, err := h.wake.RequestWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, caller)
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_FAILED || assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED {
 		t.Fatalf("wake racing deletion = %+v, %v", assessment, err)
@@ -957,21 +958,27 @@ func TestAutomaticWakeDeletionRacesGuardedPatch(t *testing.T) {
 // allowOwnServiceAccount opt-in; another Identity, a replaced incarnation, a Sandbox acting as none
 // and a disabled policy are refused.
 func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
-	const identityUID = "identity-uid"
 	allowOwn := &sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}
-	own := lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: "agent", Uid: identityUID}}
 	target := &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}
+	own := func(agent auth.Identity) lifecycle.IdentityWakeCaller {
+		return lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: agent.Name, Uid: agent.UID}}
+	}
+	other := func(name, uid string) func(auth.Identity) lifecycle.IdentityWakeCaller {
+		return func(auth.Identity) lifecycle.IdentityWakeCaller {
+			return lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: name, Uid: uid}}
+		}
+	}
 	for name, tc := range map[string]struct {
 		policy *sandboxapi.ResumePolicy
 		named  string
-		caller lifecycle.IdentityWakeCaller
+		caller func(agent auth.Identity) lifecycle.IdentityWakeCaller
 		state  environmentlifecyclepb.WakeState
 		reason environmentlifecyclepb.WakeReason
 	}{
 		"own Identity":         {allowOwn, "agent", own, environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE, environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED},
 		"policy disabled":      {nil, "agent", own, environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_RESUME_POLICY_DISABLED},
-		"another Identity":     {allowOwn, "agent", lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: "other", Uid: "other-uid"}}, environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
-		"replaced incarnation": {allowOwn, "agent", lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: "agent", Uid: "old-identity-uid"}}, environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_EXECUTION_ACCOUNT_CHANGED},
+		"another Identity":     {allowOwn, "agent", other("other", "other-uid"), environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
+		"replaced incarnation": {allowOwn, "agent", other("agent", "old-identity-uid"), environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_EXECUTION_ACCOUNT_CHANGED},
 		"Sandbox acts as none": {allowOwn, "", own, environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -979,14 +986,16 @@ func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
 			if tc.named != "" {
 				sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: tc.named}
 			}
-			identity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "agent", UID: identityUID}}
-			objects := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(sandbox, identity).Build()
-			h := newHarness(t, objects, nil)
-			assessment, err := h.service.AssessAutomaticWake(t.Context(), target, tc.caller)
+			objects := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(sandbox).Build()
+			policy := newPolicy(t, objects)
+			agent := policy.CreateIdentityAndWait(t, "agent")
+			h := newPolicyHarness(t, policy, objects, nil)
+			caller := tc.caller(agent)
+			assessment, err := h.service.AssessAutomaticWake(t.Context(), target, caller)
 			if err != nil || assessment.GetState() != tc.state || assessment.GetReason() != tc.reason {
 				t.Fatalf("AssessAutomaticWake = %+v, %v; want %v %v", assessment, err, tc.state, tc.reason)
 			}
-			assessment, err = h.wake.RequestWake(t.Context(), target, tc.caller)
+			assessment, err = h.wake.RequestWake(t.Context(), target, caller)
 			if tc.state != environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE {
 				if err != nil || assessment.GetState() != tc.state || assessment.GetReason() != tc.reason || len(h.budget.calls) != 0 {
 					t.Fatalf("RequestWake = %+v, %v, budget %+v; want the same refusal and no reservation", assessment, err, h.budget.calls)
@@ -996,7 +1005,7 @@ func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
 			if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED || assessment.GetTargetGeneration() != 2 {
 				t.Fatalf("RequestWake = %+v, %v", assessment, err)
 			}
-			want := wake.WakeBudgetKey{Namespace: testNamespace, Name: "agent", UID: identityUID}
+			want := wake.WakeBudgetKey{Namespace: testNamespace, Name: "agent", UID: agent.UID}
 			if len(h.budget.calls) != 1 || h.budget.calls[0].caller != want || h.budget.calls[0].target != testSandboxUID || h.budget.calls[0].gen != 2 {
 				t.Fatalf("wake budget calls = %+v, want one for %+v", h.budget.calls, want)
 			}

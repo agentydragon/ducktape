@@ -22,6 +22,7 @@ from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispa
 from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.identity import get_identity
 from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.sandbox import Sandboxes
@@ -124,6 +125,12 @@ class ParentCli:
         assert not receipt.HasField("caller_uid")
         return receipt
 
+    async def read_action_policy(self) -> action_service_pb2.CallerActionPolicy:
+        output = await self.run(_command("actions", "policy"))
+        policy = action_service_pb2.CallerActionPolicy()
+        json_format.Parse(one(line for line in output.splitlines() if line.startswith("{")), policy)
+        return policy
+
     async def submit(self, group: str, action: str, arguments: dict[str, Any]) -> dict[str, Any]:
         receipt = await self.submit_receipt(group, action, arguments)
         assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED
@@ -144,11 +151,10 @@ async def test_parent_session_delegates_through_the_action_cli(
     offered = await models_offered_for(client, [session_pb2.HARNESS_CODEX])
     parent_view = await sandbox("systest-parent-delegation")
     assert parent_view.kubernetes_diagnostics.HasField("pod")
-    await policy_objects.ensure_basic_binding(parent_view)
+    basic_bindings = await policy_objects.ensure_basic_binding(parent_view)
     caller_identity_name = parent_view.identity_name
     assert caller_identity_name
-    identity = json.loads(await cluster.kubectl("get", "identity", caller_identity_name, "-o", "json"))
-    caller_identity_uid = identity["metadata"]["uid"]
+    caller_identity_uid = (await get_identity(cluster, caller_identity_name)).uid
 
     parent = await Agent.create(
         client,
@@ -169,6 +175,11 @@ async def test_parent_session_delegates_through_the_action_cli(
         guidance_marker=guidance_marker,
         caller_identity_name=caller_identity_name,
         caller_identity_uid=caller_identity_uid,
+    )
+    await policy_objects.wait_for_effective_policy(
+        cli.read_action_policy,
+        identity_name=caller_identity_name,
+        binding_sets={name: {"basic-identity"} for name in basic_bindings},
     )
 
     groups_output = await cli.run(_text_command("actions", "groups"))
@@ -194,8 +205,7 @@ async def test_parent_session_delegates_through_the_action_cli(
         await client.get_environment(parent_view.target), preserving_proto_field_name=True
     )
     target = current["target"]
-    assert identity["metadata"]["name"] == caller_identity_name
-    assert identity["metadata"]["uid"] == caller_identity_uid
+    assert (await get_identity(cluster, caller_identity_name)).uid == caller_identity_uid
     assert current["identity_name"] == caller_identity_name
     assert current["observed_state"]["readiness"]["state"] == "READINESS_STATE_READY"
     configuration_group = current["configuration"]

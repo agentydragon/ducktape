@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 
 rust_binary(
     name = "twenty_questions",
@@ -35,4 +35,10 @@ rust_binary(
         "@crates//:tokio",
         "@rules_rust//tools/runfiles",
     ],
+)
+
+rust_test(
+    name = "simulator_provider_test",
+    crate = ":twenty_questions",
+    deps = ["@crates//:axum"],
 )

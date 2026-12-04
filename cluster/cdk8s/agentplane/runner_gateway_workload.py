@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import cast
 
 from cdk8s import ApiObjectMetadata, App, Chart, Duration, Size
 from cdk8s_plus_34 import (
@@ -17,7 +16,6 @@ from cdk8s_plus_34 import (
     CpuResources,
     DeploymentStrategy,
     EnvValue,
-    IApiResource,
     MemoryResources,
     PercentOrAbsolute,
     Role,
@@ -42,7 +40,7 @@ from agentplane.net.peertls.config import (
     PolicyServicePeer,
     ServiceSPIFFEID,
 )
-from agentplane.session_dispatcher.settings import CentralSamplerTarget, Settings
+from agentplane.session_dispatcher.settings import CentralSamplerTarget, IdentityClaims, Settings
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
@@ -61,7 +59,7 @@ from cluster.cdk8s.agentplane import (
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
-from cluster.cdk8s.api_resource import custom_resource
+from cluster.cdk8s.api_resource import as_api_resource, custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
@@ -246,6 +244,10 @@ class RunnerGateway(Construct):
         sessions_settings = Settings(
             sandbox_namespace=namespace,
             policy_namespace=namespace,
+            # The gateway Sessions SVID maps to the `session` claim kind in claim_owners (policy_controller.py).
+            identity_claims=IdentityClaims.ENABLED,
+            identity_claim_sync_interval_seconds=60,
+            identity_claim_timeout_seconds=5,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
@@ -314,25 +316,12 @@ class RunnerGateway(Construct):
 
 
 def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, *, role_name: str) -> None:
-    role = Role(
-        scope,
-        "role",
-        metadata=ApiObjectMetadata(name=role_name, namespace=namespace),
-        rules=[
-            # Session admission rechecks the live Sandbox execution account.
-            RolePolicyRule(
-                resources=[cast(IApiResource, ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]
-            ),
-            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch", "patch"]),
-            # A dispatcher caller's SVID names its WorkloadCredential, read live on every request.
-            RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
-            RolePolicyRule(
-                resources=[custom_resource(GROUP, resource) for resource in ("policysets", "policybindings")],
-                verbs=["get", "list", "watch"],
-            ),
-            RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),
-        ],
-    )
+    rules = [
+        # Session admission rechecks the live Sandbox execution account.
+        RolePolicyRule(resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]),
+        RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch", "patch"]),
+    ]
+    role = Role(scope, "role", metadata=ApiObjectMetadata(name=role_name, namespace=namespace), rules=rules)
     RoleBinding(
         scope, "rolebinding", metadata=ApiObjectMetadata(name=role_name, namespace=namespace), role=role
     ).add_subjects(service_account)

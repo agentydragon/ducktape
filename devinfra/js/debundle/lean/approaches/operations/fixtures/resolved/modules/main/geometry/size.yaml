@@ -1,0 +1,7 @@
+members:
+  - name: boardWidth
+    selector:
+      binding: { name: width, kind: variable_declarator }
+  - name: boardHeight
+    selector:
+      binding: { name: height, kind: variable_declarator }

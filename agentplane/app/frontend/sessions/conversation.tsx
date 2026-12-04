@@ -1,8 +1,11 @@
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
-import { SessionStatus_RequiredEnvironment } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import {
+  SessionStatus_Admission,
+  SessionStatus_RequiredEnvironment,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { ActionIcon, Anchor, Button, Group, Menu, Popover, Select, Stack, Text, UnstyledButton } from "@mantine/core";
 import type { LangfuseSearchSettings, ModelOption, TraceSearchSettings } from "../../app_service_pb";
-import type { ThreadView } from "./client";
+import { setSessionAdmission, type ThreadView } from "./client";
 import { Operation } from "../../../proto/command_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../../proto/session_pb";
@@ -248,6 +251,8 @@ function ConversationBody({
   const idleSince = timestampLabel(summary.idleSince);
   const activityAge = modelActivityAge(lastModelActivityAt, now);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [admissionError, setAdmissionError] = useState<string | null>(null);
+  const sessionClosed = thread.session?.status?.admission === SessionStatus_Admission.CLOSED;
   const sync = useThreadSync().useThread();
   const commands = useThreadCommands(thread, entities, delivery);
   const onInputEchoLoaded = useCallback(
@@ -584,6 +589,23 @@ function ConversationBody({
                   Notifications
                 </Menu.Item>
                 <Menu.Item onClick={onOpenDeliveryHistory}>Delivery history</Menu.Item>
+                <Menu.Item
+                  color={sessionClosed ? undefined : "red"}
+                  closeMenuOnClick={false}
+                  onClick={() => {
+                    setAdmissionError(null);
+                    setSessionAdmission(threadId, sessionClosed ? "reopen" : "close").catch((cause: unknown) =>
+                      setAdmissionError(displayableError(cause))
+                    );
+                  }}
+                >
+                  {sessionClosed ? "Reopen Session" : "Close Session (stops the current turn)"}
+                </Menu.Item>
+                {admissionError && (
+                  <Menu.Label c="red" style={{ overflowWrap: "anywhere" }}>
+                    {admissionError}
+                  </Menu.Label>
+                )}
                 <Menu.Item leftSection={<IconHistory size={15} />} onClick={() => openDebug()}>
                   Debug history
                 </Menu.Item>

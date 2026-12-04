@@ -1683,6 +1683,13 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 				}
 				wake := &scriptedWake{}
 				worker.Wake = wake
+				if test.openingState == store.SessionWaitingState {
+					// Make the retry eligible without depending on how long the database calls take.
+					if retry := worker.retryFor(sessionID); retry.workID != "session:"+sessionID {
+						t.Fatalf("retry scheduled for %q, want opening %s", retry.workID, sessionID)
+					}
+					worker.clearRetry(sessionID)
+				}
 				if err := worker.processSession(ctx, sessionID); err != nil {
 					t.Fatal(err)
 				}
@@ -1706,7 +1713,14 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 					if len(runtime.calls) != 1 || <-runtime.calls != commandID || row.Admission == nil {
 						t.Fatal("admitted opening did not release its command")
 					}
-				} else if len(runtime.calls) != 0 || row.Admission != nil {
+					return
+				}
+				if test.openingState == store.SessionWaitingState {
+					if len(runtime.calls) != 1 || <-runtime.calls != "opening:"+sessionID {
+						t.Fatal("retry did not send the same opening exactly once")
+					}
+				}
+				if len(runtime.calls) != 0 || row.Admission != nil {
 					t.Fatal("unconfirmed opening delivered or replayed work")
 				}
 			})
@@ -1899,8 +1913,9 @@ func (i *deletingSessionInventory) GetExecutionIdentity(ctx context.Context, _ S
 func TestInterruptRechecksSessionAfterLiveAuthorization(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "interrupt-recheck-policies"
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "interrupt-recheck", policyNamespace)
-	svids, err := auth.NewSVIDResolver(workload.Objects, []string{caller.Namespace}, policyservice.New(t, workload.Objects, policyNamespace, peertls.SessionDispatcherURI).View())
+	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "interrupt-recheck")
+	svids, err := auth.NewSVIDResolver(workload.Objects, []string{caller.Namespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}

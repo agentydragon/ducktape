@@ -103,6 +103,11 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   `mailbox_message_body_limit_bytes`, and one sender Identity may hold at most
   `unacknowledged_mailbox_messages_per_sender` unacknowledged messages (`RESOURCE_EXHAUSTED`). A Session
   created before mailboxes has none and fails `FAILED_PRECONDITION` until backfilled.
+- **Admission**: `CloseSession`/`ReopenSession`, for the app's service identity alone, close and reopen a
+  Session's admission. A closed Session refuses new commands, mailbox appends and acknowledgements
+  (`FAILED_PRECONDITION`), holds its queued commands with the `SESSION_CLOSED` delivery blocker, sends no
+  notices and requests no wake, and the Dispatcher interrupts the turn its activity shows running. Reopening
+  resumes the held commands in order. See [SPEC.md](SPEC.md#session-admission-state).
 - **Messages**: an Identity workload sends to a Session's mailbox as itself, with the sender and its Sandbox
   taken from its credential. A Session takes messages from its own Identity without a grant; any other Identity
   needs a `session_inbox_access` rule allowing `send_message` to the Session's Sandbox, which the Dispatcher

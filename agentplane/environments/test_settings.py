@@ -30,6 +30,7 @@ def controller_settings() -> dict[str, object]:
         "runner_security": {"mode": "insecure"},
         "runner_gateway_target": "runner-gateway.test.svc:8080",
         "runner_gateway_token_file": "/run/test/token",
+        "identity_claims": {"mode": "disabled"},
     }
 
 
@@ -78,6 +79,27 @@ def test_policy_service_is_rendered_with_or_without_the_environment_service() ->
 def test_policy_service_rejects_incomplete_or_foreign_peers(settings: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         Settings.model_validate(controller_settings() | settings)
+
+
+def test_identity_claims_is_required_and_rejects_partial_blocks() -> None:
+    base = controller_settings() | {"policy_service": policy_service()}
+    del base["identity_claims"]
+    with pytest.raises(ValidationError):
+        Settings.model_validate(base)
+    for claims in (
+        {"mode": "disabled", "sync_interval_s": 60},
+        {"mode": "enabled"},
+        {"mode": "enabled", "request_timeout_s": 5},
+        {"mode": "enabled", "request_timeout_s": 0, "sync_interval_s": 60},
+        {"mode": "maybe"},
+    ):
+        with pytest.raises(ValidationError):
+            Settings.model_validate(base | {"identity_claims": claims})
+    enabled = {"mode": "enabled", "request_timeout_s": 5, "sync_interval_s": 60}
+    assert (
+        Settings.model_validate(base | {"identity_claims": enabled}).model_dump(mode="json")["identity_claims"]
+        == enabled
+    )
 
 
 def test_runtime_proxy_omission_does_not_add_a_deployment_key() -> None:

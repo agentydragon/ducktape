@@ -64,6 +64,7 @@ func (s *Store) PrepareDueMailboxNotices(ctx context.Context, now time.Time, deb
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT m.session_id, min(e.created_at), max(e.created_at)
 		FROM session_mailbox m JOIN mailbox_entry e ON e.session_id = m.session_id AND e.cursor > greatest(m.covered, m.acknowledged)
+		JOIN session s ON s.session_id = m.session_id AND s.closed_at IS NULL
 		GROUP BY m.session_id ORDER BY min(e.created_at) LIMIT 1000`)
 	if err != nil {
 		return time.Time{}, err
@@ -113,6 +114,11 @@ func (s *Store) prepareMailboxNotice(ctx context.Context, sessionID string, call
 			return err
 		}
 		if err := sessionLock(ctx, tx, sessionID); err != nil {
+			return err
+		}
+		// A closed Session is told about its entries once it reopens.
+		var closed bool
+		if err := tx.QueryRowContext(ctx, "SELECT closed_at IS NOT NULL FROM session WHERE session_id = $1", sessionID).Scan(&closed); err != nil || closed {
 			return err
 		}
 		var mailboxID uuid.UUID

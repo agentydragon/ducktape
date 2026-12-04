@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -15,7 +16,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/client-go/rest"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -23,9 +23,7 @@ import (
 var (
 	integrationDatabase *postgres.Database
 	kube                *kubeapiserver.Server
-	// apiConfig reaches the API server the service watches its send grants on, in testNamespace; apiClient
-	// writes them.
-	apiConfig *rest.Config
+	// apiClient writes policy objects, Sandboxes and their workload credentials for integration tests.
 	apiClient client.Client
 	// sandboxToken proves the ServiceAccount of the Sandbox sandboxName, which a Sandbox runs as by its own
 	// name.
@@ -35,20 +33,22 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(func() int {
-		return kubeapiserver.Run(m, useAPIServer)
-	}, migrations.Up, &integrationDatabase))
+	os.Exit(policyservice.RunTests(func() int {
+		return postgres.RunIntegrationTests(func() int {
+			return kubeapiserver.Run(m, useAPIServer)
+		}, migrations.Up, &integrationDatabase)
+	}))
 }
 
 func useAPIServer(server *kubeapiserver.Server) (err error) {
-	kube, apiConfig = server, server.Config
+	kube = server
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, policyapi.AddToScheme, sandboxapi.AddToScheme} {
 		if err := add(scheme); err != nil {
 			return err
 		}
 	}
-	if apiClient, err = client.New(apiConfig, client.Options{Scheme: scheme}); err != nil {
+	if apiClient, err = client.New(server.Config, client.Options{Scheme: scheme}); err != nil {
 		return err
 	}
 	ctx := context.Background()

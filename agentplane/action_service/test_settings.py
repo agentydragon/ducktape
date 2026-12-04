@@ -168,6 +168,14 @@ def test_policy_service_is_required() -> None:
         Settings.model_validate(source)
 
 
+def test_workload_caller_namespaces_may_be_empty_for_service_only_installations() -> None:
+    source = _settings_source()
+    del source["caller_service_account_namespaces"]
+    settings = Settings.model_validate(source)
+    assert not settings.caller_service_account_namespaces
+    assert "caller_service_account_namespaces" not in settings.model_dump(mode="json")
+
+
 @pytest.mark.parametrize(
     "peer",
     [

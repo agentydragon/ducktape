@@ -10,6 +10,7 @@ certificate and loopback origins are prepared by `mcp_access.py` before runtime 
 Deployments are Available, that module owns the app and MCP edge port-forwards and the Dex operator login.
 """
 
+import asyncio
 import contextlib
 import contextvars
 import json
@@ -37,6 +38,8 @@ from agentplane.system_tests.deployment.virtualization import (
     WorkspaceStorage,
 )
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.identity import create_scenario_identity
+from agentplane.system_tests.driver.policy_service import policy_manager_client
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.k3s import baseline, pki_infrastructure
 from agentplane.system_tests.k3s.baseline import K3s, run
@@ -183,6 +186,18 @@ def _pod_template_images(objects: list[dict[str, Any]]) -> set[str]:
         if doc["kind"] == "PodTemplate"
         for container in (doc["template"]["spec"].get("initContainers", []) + doc["template"]["spec"]["containers"])
     }
+
+
+async def _seed_policies(cluster: Cluster, objects: list[dict[str, Any]]) -> None:
+    async with policy_manager_client(cluster) as client:
+        for obj in objects:
+            if obj["kind"] == "EgressCredential":
+                await client.create_egress_credential(obj["metadata"]["name"], obj["spec"]["forProvider"])
+            elif obj["kind"] == "PolicySet":
+                await client.create_policy_set(obj["metadata"]["name"], obj["spec"]["forProvider"])
+        for obj in objects:
+            if obj["kind"] == "PolicyBinding":
+                await client.create_policy_binding(obj["metadata"]["name"], obj["spec"]["forProvider"])
 
 
 def _ready_fixture_postgres_pod(
@@ -602,7 +617,9 @@ def running_stack(
                 setup.add_event("CRDs applied")
                 # Namespaces first, then CRD-backed and the rest; one apply tolerates ordering within a kind only.
                 namespaces = [d for d in fixture.objects if d["kind"] == "Namespace"]
-                rest = [d for d in fixture.objects if d["kind"] != "Namespace"]
+                policy_kinds = {"EgressCredential", "PolicySet", "PolicyBinding"}
+                policies = [d for d in fixture.objects if d["kind"] in policy_kinds]
+                rest = [d for d in fixture.objects if d["kind"] not in {"Namespace", *policy_kinds}]
                 with tracer.start_as_current_span("system_test.manifests.apply"):
                     k3s.kubectl("apply", "-f", "-", input_text=yaml.safe_dump_all(namespaces))
                     if workspace_storage is not None:
@@ -637,6 +654,7 @@ def running_stack(
                     print(k3s.report(fixture.namespace))
                     raise RuntimeError(f"Deployments not Available: {failed}")
                 setup.add_event("Deployments Available")
+                asyncio.run(_seed_policies(cluster, policies))
                 if deferred_import is not None:
                     deferred_import.result()
                     setup.add_event("images imported")
@@ -660,6 +678,11 @@ def running_stack(
                     )
                 )
                 token = access.operator_token
+                asyncio.run(
+                    create_scenario_identity(
+                        cluster, rendered_fixture.MCP_EDGE_TEST_CALLER, [rendered_fixture.MCP_EDGE_TEST_POLICY]
+                    )
+                )
             if operator_tokens is not None:
                 token = operator_tokens.mint(lifetime=OPERATOR_TOKEN_LIFETIME)
             if fixture.app_origin is None and token is not None:

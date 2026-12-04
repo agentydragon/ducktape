@@ -33,6 +33,21 @@ service SessionDispatcher {
   rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse) {
     option (google.api.http) = {post: "/v1/sessions/{session_id}:interruptTurn" body: "*"};
   }
+  // Closes the Session's admission, for the app only (any other caller is refused). A closed Session
+  // refuses new commands, mailbox appends and mailbox acknowledgements with `FAILED_PRECONDITION`, and
+  // holds every command already queued: delivery skips it, each queued dispatch carries the
+  // `SESSION_CLOSED` delivery blocker, and no wake is requested. The Dispatcher also interrupts the
+  // turn the Session is running, if its activity shows one. Mailbox reads and watches keep working.
+  // Closing a closed Session changes nothing.
+  rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse) {
+    option (google.api.http) = {post: "/v1/sessions/{session_id}:close" body: "*"};
+  }
+  // Reopens the Session's admission, for the app only. Held commands resume delivery in their
+  // original order, inbox notices resume, and the `SESSION_CLOSED` blockers clear. Reopening an open
+  // Session changes nothing.
+  rpc ReopenSession(ReopenSessionRequest) returns (ReopenSessionResponse) {
+    option (google.api.http) = {post: "/v1/sessions/{session_id}:reopen" body: "*"};
+  }
   // Stores the request and answers with the Session in waiting materialization; creation is delivered once the Sandbox is `Ready`, before any
   // command for the Session. The selected placement must include its exact Sandbox UID; a missing Sandbox fails
   // `NOT_FOUND`, and a different current UID fails `FAILED_PRECONDITION` before recording. `session_id` must be a
@@ -392,6 +407,13 @@ message SessionStatus {
   // The exact Environment selected at creation. DELETED never adopts a same-name replacement.
   RequiredEnvironment required_environment = 5;
   SessionActivity activity = 6;
+  // Whether the Session admits new commands and mailbox appends; see `CloseSession`.
+  Admission admission = 7;
+  enum Admission {
+    ADMISSION_UNSPECIFIED = 0;
+    ADMISSION_OPEN = 1;
+    ADMISSION_CLOSED = 2;
+  }
 }
 
 message SessionActivity {
@@ -437,6 +459,22 @@ message Session {
   reserved "execution_identity";
   // The exact Identity incarnation this Session executes as.
   agentplane.proto.Identity identity = 16;
+}
+
+message CloseSessionRequest {
+  string session_id = 1;
+}
+
+message CloseSessionResponse {
+  Session session = 1;
+}
+
+message ReopenSessionRequest {
+  string session_id = 1;
+}
+
+message ReopenSessionResponse {
+  Session session = 1;
 }
 
 message CreateSessionResponse {

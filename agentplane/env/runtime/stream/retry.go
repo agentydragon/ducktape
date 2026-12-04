@@ -13,26 +13,25 @@ import (
 // Retry reconnects a long-lived stream. Local failures are returned to the
 // owner; other failures are retried, resetting backoff after reported progress.
 func Retry(ctx context.Context, name string, attempt func(context.Context) (bool, error), localFailure func(error) bool) error {
-	newBackoff := func() retry.Backoff {
-		return retry.WithFullJitter(retry.WithCappedDuration(30*time.Second, retry.NewExponential(500*time.Millisecond)))
-	}
-	backoff := newBackoff()
+	backoff := retry.WithFullJitter(retry.WithCappedDuration(30*time.Second, retry.NewExponential(500*time.Millisecond)))
+	var failures uint64
 	var lastError error
-	waits := retry.BackoffFunc(func() (time.Duration, bool) {
-		wait, stop := backoff.Next()
+	waits := func(_ uint64) (time.Duration, bool) {
+		wait, stop := backoff(failures)
+		failures++
 		if code := status.Code(lastError); code == codes.PermissionDenied || code == codes.FailedPrecondition {
 			wait = 30 * time.Second
 		}
 		zap.L().Warn("Environment Runtime stream lost", zap.String("stream", name), zap.Error(lastError), zap.Duration("retry_after", wait))
 		return wait, stop
-	})
+	}
 	err := retry.Do(ctx, waits, func(ctx context.Context) error {
 		progress, err := attempt(ctx)
 		if err == nil || (localFailure != nil && localFailure(err)) {
 			return err
 		}
 		if progress {
-			backoff = newBackoff()
+			failures = 0
 		}
 		lastError = err
 		return retry.RetryableError(err)

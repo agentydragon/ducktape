@@ -70,11 +70,11 @@ fn reimport_adds_nothing_and_leaves_source_untouched() {
         .await;
 
         let afk_before = source
-            .get_event_count("aw-watcher-afk_localhost")
+            .get_event_count("aw-watcher-afk_localhost", None, None)
             .await
             .unwrap();
         let window_before = source
-            .get_event_count("aw-watcher-window_localhost")
+            .get_event_count("aw-watcher-window_localhost", None, None)
             .await
             .unwrap();
         assert_eq!(afk_before, 4);
@@ -117,14 +117,14 @@ fn reimport_adds_nothing_and_leaves_source_untouched() {
         // Read-only source: the importer only ever GETs from the source server.
         assert_eq!(
             source
-                .get_event_count("aw-watcher-afk_localhost")
+                .get_event_count("aw-watcher-afk_localhost", None, None)
                 .await
                 .unwrap(),
             afk_before
         );
         assert_eq!(
             source
-                .get_event_count("aw-watcher-window_localhost")
+                .get_event_count("aw-watcher-window_localhost", None, None)
                 .await
                 .unwrap(),
             window_before

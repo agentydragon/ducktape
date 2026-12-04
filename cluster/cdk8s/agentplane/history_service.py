@@ -27,7 +27,6 @@ from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
-    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     PolicyServicePeer,
 )
@@ -92,16 +91,19 @@ class HistoryService(Construct):
         self.env = env
         self.callers = callers
         endpoint = service(env.namespace)
+        reader_rules = [
+            RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
+            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list"]),
+        ]
+        if not env.history_resolve_workloads_via_policy_service:
+            reader_rules.append(
+                RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"])
+            )
         role = Role(
             self,
             "service-account-reader-role",
             metadata=ApiObjectMetadata(name=f"{NAME}-service-accounts", namespace=env.namespace),
-            rules=[
-                RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-                RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list"]),
-                # A writer's SVID names its WorkloadCredential, read live on every request.
-                RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
-            ],
+            rules=reader_rules,
         )
         RoleBinding(
             self,
@@ -152,12 +154,13 @@ class HistoryService(Construct):
             self, env, container=workload.container, name=NAME, uri=HISTORY_SERVICE_URI
         )
         settings = Settings(
-            reader_service_callers=frozenset((ACTIONS_URI, APP_URI, NOTIFICATIONS_URI)),
+            reader_service_callers=frozenset((ACTIONS_URI, APP_URI)),
             service_delegation=service_delegation,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=HISTORY_SERVICE_URI),
             ),
+            resolve_workloads_via_policy_service=env.history_resolve_workloads_via_policy_service,
             ingress=ingress_settings,
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
         )

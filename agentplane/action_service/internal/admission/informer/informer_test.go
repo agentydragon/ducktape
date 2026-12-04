@@ -2,19 +2,22 @@ package informer
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 )
@@ -44,10 +47,9 @@ func refusedSchema() policyapi.Rule {
 func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	bound := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-bound-agent"}, Spec: policyapi.IdentitySpec{Description: "test bound agent"}}
-	f.Create(bound)
-	f.Create(f.policySet("test-set", exactActions()))
-	f.Create(&policyapi.PolicyBinding{
+	bound := f.identity("test-bound-agent")
+	f.seed(f.policySet("test-set", exactActions()))
+	f.seed(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-identity-grant"},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Name}}, PolicySets: []string{"test-set"},
@@ -56,21 +58,18 @@ func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 	f.start()
 
 	admitted := auth.Identity{Name: bound.Name, UID: string(bound.UID)}
-	subject := reader.Identity{Name: bound.Name, UID: bound.UID}
+	subject := reader.Identity{Name: bound.Name, UID: types.UID(bound.UID)}
 	f.eventually("the index to sync", f.available)
 	if !f.index.AdmitsIdentity(admitted) || len(f.index.ResolveBindings(subject)) != 1 {
 		t.Fatal("a synced index does not admit the Identity or resolve its binding")
 	}
 
-	// The requests of one kind fail while every other kind's keep succeeding.
-	restore := f.faults.fail("/apis/" + policyapi.SchemeGroupVersion.String() + "/namespaces/" + f.policy + "/policysets")
-	f.eventually("the index to turn unavailable", func() bool { return !f.available() })
+	f.index.Health.RecordFailure(reader.PolicySets, errors.New("PolicySet stream unavailable"))
 	if f.index.AdmitsIdentity(admitted) || f.index.ResolveBindings(subject) != nil {
 		t.Error("an unavailable index admits an Identity or resolves its bindings")
 	}
 
-	restore()
-	f.eventually("the index to recover", f.available)
+	f.index.Health.RecordSuccess(reader.PolicySets)
 	if !f.index.AdmitsIdentity(admitted) {
 		t.Error("the recovered index does not admit the Identity")
 	}
@@ -79,19 +78,17 @@ func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	bound := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-bound-agent"}, Spec: policyapi.IdentitySpec{Description: "test bound agent"}}
-	unbound := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-unbound-agent"}, Spec: policyapi.IdentitySpec{Description: "test unbound agent"}}
-	f.Create(bound)
-	f.Create(unbound)
+	bound := f.identity("test-bound-agent")
+	unbound := f.identity("test-unbound-agent")
 	// A binding grants the Identity no Action rule, yet names it: it may call, and every request waits for an operator.
-	f.Create(f.policySet("test-other-readers", otherReaders()))
+	f.seed(f.policySet("test-other-readers", otherReaders()))
 	binding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-identity-grant"},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Name}}, PolicySets: []string{"test-other-readers"},
 		},
 	}
-	f.Create(binding)
+	f.seed(binding)
 	f.start()
 
 	admitted := auth.Identity{Name: bound.Name, UID: string(bound.UID)}
@@ -105,7 +102,7 @@ func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 		}
 	}
 
-	f.Delete(binding)
+	f.identities.DeleteDatabasePolicyBinding(t, binding.Name)
 	f.eventually("the unbound Identity to be refused", func() bool { return !f.index.AdmitsIdentity(admitted) })
 }
 
@@ -113,18 +110,14 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	subject := reader.ServiceAccount{Namespace: f.callers, Name: "test-workload"}
-	f.Create(f.policySet("test-auto", otherReaders(), exactActions()))
-	f.Create(f.policySet("test-other-reader", otherReaders()))
-	f.Create(f.policySet("test-refused", refusedSchema()))
-	f.Create(f.policyBinding(f.policy, "test-b", subject, "test-refused", "test-auto", "test-missing"))
-	f.Create(f.policyBinding(f.policy, "test-a", subject, "test-other-reader"))
-	f.Create(f.policyBinding(f.policy, "test-someone-else", reader.ServiceAccount{Namespace: f.callers, Name: "test-other"}, "test-auto"))
+	f.seed(f.policySet("test-auto", otherReaders(), exactActions()))
+	f.seed(f.policySet("test-other-reader", otherReaders()))
+	f.seed(f.policySet("test-refused", refusedSchema()))
+	f.seed(f.policyBinding(f.policy, "test-b", subject, "test-refused", "test-auto", "test-missing"))
+	f.seed(f.policyBinding(f.policy, "test-a", subject, "test-other-reader"))
+	f.seed(f.policyBinding(f.policy, "test-someone-else", reader.ServiceAccount{Namespace: f.callers, Name: "test-other"}, "test-auto"))
 	f.start()
 
-	// Once ActionsReady is written on both, the bindings stay as they are.
-	for _, name := range []string{"test-a", "test-b"} {
-		f.eventuallyActionsReady(name, func(*metav1.Condition) bool { return true })
-	}
 	auto, other := f.set("test-auto"), f.set("test-other-reader")
 	var a, b *policyapi.PolicyBinding
 	var got, want []string
@@ -157,34 +150,23 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 	}
 }
 
-func TestActionsReadyIsAppliedOnlyOnThePolicyNamespacesBindings(t *testing.T) {
+func TestInformerDoesNotWriteBindingConditions(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	subject := reader.ServiceAccount{Namespace: f.callers, Name: "test-workload"}
-	f.Create(f.policySet("test-auto", exactActions()))
-	f.Create(f.policySet("test-refused", refusedSchema()))
-	f.Create(f.policyBinding(f.policy, "test-ready", subject, "test-auto"))
-	f.Create(f.policyBinding(f.policy, "test-unready", subject, "test-auto", "test-refused"))
-	// A binding of the same name outside the policy namespace, which this service does not judge.
-	f.Create(f.policyBinding(f.elsewhere, "test-ready", subject, "test-auto"))
+	f.seed(f.policySet("test-auto", exactActions()))
+	grant := f.policyBinding(f.policy, "test-grant", subject, "test-auto")
+	f.seed(grant)
+	f.identities.ReportBindingCondition(t, grant.Name, &resourcepb.Condition{
+		Type: "EnvironmentReady", Status: "True", Reason: "Applied", Message: "another service's report",
+	})
+	before := f.binding(f.policy, grant.Name)
 	f.start()
 
-	ready := f.eventuallyActionsReady("test-ready", func(*metav1.Condition) bool { return true })
-	if ready.Status != metav1.ConditionTrue || ready.Reason != "Applied" {
-		t.Errorf("a binding whose sets all parse: %+v", ready)
-	}
-	written := f.binding(f.policy, "test-ready")
-	if !slices.ContainsFunc(written.ManagedFields, func(entry metav1.ManagedFieldsEntry) bool {
-		return entry.Manager == "agentplane-action-service" && entry.Operation == metav1.ManagedFieldsOperationApply && entry.Subresource == "status"
-	}) {
-		t.Errorf("ActionsReady was not applied by agentplane-action-service: %+v", written.ManagedFields)
-	}
-	unready := f.eventuallyActionsReady("test-unready", func(*metav1.Condition) bool { return true })
-	if unready.Status != metav1.ConditionFalse || unready.Reason != policyapi.PolicySetUnavailable {
-		t.Errorf("a binding naming a refused set: %+v", unready)
-	}
-	if elsewhere := f.binding(f.elsewhere, "test-ready"); meta.FindStatusCondition(elsewhere.Status.Conditions, ActionsReady.Type) != nil {
-		t.Errorf("a binding outside the policy namespace was judged: %+v", elsewhere.Status.Conditions)
+	f.eventually("the effective policy index to sync", f.index.Health.Available)
+	after := f.binding(f.policy, grant.Name)
+	if !reflect.DeepEqual(after.Status, before.Status) {
+		t.Errorf("the Action Service changed PolicyBinding status from %+v to %+v", before.Status, after.Status)
 	}
 }
 

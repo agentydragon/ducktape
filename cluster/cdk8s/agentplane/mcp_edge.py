@@ -19,7 +19,7 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
-from agentplane.mcp_edge.settings import Settings
+from agentplane.mcp_edge.settings import IdentityClaims, IdentityClaimsMode, Settings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -133,6 +133,8 @@ class McpEdge(Construct):
             host="0.0.0.0",
             http_port=self.http.pod_port,
             operator_oidc=props.operator_oidc,
+            # The SVID above maps to the `connection` claim kind in claim_owners (policy_controller.py).
+            identity_claims=IdentityClaims(mode=IdentityClaimsMode.ON, call_timeout_seconds=5, sync_period_seconds=60),
         )
         settings = SettingsFile(
             self,

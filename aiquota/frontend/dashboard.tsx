@@ -37,7 +37,7 @@ export function Dashboard({
         <p className="aiquota-connection-help">
           {stopped
             ? "The stream has closed. A new connection will be started automatically; data freshness is shown on each provider."
-            : "The last quota view remains visible. The browser is retrying the live stream; use Reconnect to start a new connection. Data freshness is shown on each provider."}
+            : "The last quota view remains visible while the browser retries the live stream. Data freshness is shown on each provider."}
         </p>
       )}
       {error && <p className="aiquota-notice">{error}</p>}

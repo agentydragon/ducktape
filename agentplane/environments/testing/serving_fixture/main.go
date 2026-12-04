@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
@@ -67,7 +69,7 @@ func run() error {
 			ExecutorCallers:   split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_EXECUTOR_CALLERS")),
 		}
 	}
-	identities, stopIdentities, err := identitycache.Start(ctx, identitycache.Peer{
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, identitycache.Peer{
 		Target: os.Getenv("ENVIRONMENTS_TEST_POLICY_TARGET"),
 		TLS: peertls.ClientTLS{
 			CAFile: os.Getenv("ENVIRONMENTS_TEST_POLICY_CA"), ServerURI: peertls.PolicyControllerURI,
@@ -88,7 +90,7 @@ func run() error {
 		},
 		ServiceReaders: callers, ServiceManagers: callers, ServiceOperators: callers,
 		RuntimeProxy: runtimeProxy,
-	}, namespace, config, scheme, identities)
+	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), nil)
 	if err != nil {
 		return err
 	}

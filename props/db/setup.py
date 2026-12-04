@@ -30,7 +30,7 @@ def ensure_database_exists(base_config: DatabaseConfig, database_name: str) -> N
     """Ensure a PostgreSQL database exists, creating it if absent."""
     postgres_config = base_config.with_database("postgres")
     with ExitStack() as cleanup:
-        engine = create_engine(postgres_config.url, isolation_level="AUTOCOMMIT")
+        engine = create_engine(postgres_config.sqlalchemy_url, isolation_level="AUTOCOMMIT")
         cleanup.callback(engine.dispose)
 
         with engine.connect() as conn:
@@ -79,7 +79,7 @@ def ensure_evaluator_role(db_config: DatabaseConfig) -> None:
     if not password:
         return
     with ExitStack() as cleanup:
-        engine = create_engine(db_config.url, isolation_level="AUTOCOMMIT")
+        engine = create_engine(db_config.sqlalchemy_url, isolation_level="AUTOCOMMIT")
         cleanup.callback(engine.dispose)
         with engine.connect() as conn:
             conn.execute(text("ALTER ROLE evaluator PASSWORD :pw"), {"pw": password})

@@ -17,6 +17,7 @@ const databaseURLEnv = settingPrefix + "DISPATCHER_DATABASE_URL=postgres://user:
 
 const requiredFile = `sandbox_namespace: agentplane
 policy_namespace: agentplane
+identity_claims: disabled
 runner_token_file: /var/run/token
 runner_control_target_template: 'environments.{namespace}.svc:8082'
 gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/session-dispatcher}
@@ -43,6 +44,14 @@ func required(t *testing.T, extra ...string) []string {
 	}, extra...)
 }
 
+func TestRejectsRetiredWorkloadReaderSetting(t *testing.T) {
+	path := configtest.WriteSettings(t, requiredFile+"resolve_workloads_via_policy_service: true\n")
+	_, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
+	if err == nil || err.Error() != "invalid Runner Gateway settings" {
+		t.Fatalf("load retired workload reader setting: got %v, want a strict settings decode error", err)
+	}
+}
+
 func TestPolicyNamespaceIsRequired(t *testing.T) {
 	for name, contents := range map[string]string{
 		"missing": strings.Replace(requiredFile, "policy_namespace: agentplane\n", "", 1),
@@ -52,6 +61,34 @@ func TestPolicyNamespaceIsRequired(t *testing.T) {
 			path := configtest.WriteSettings(t, contents)
 			if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err == nil {
 				t.Fatal("accepted a missing policy_namespace")
+			}
+		})
+	}
+}
+
+func TestIdentityClaimsSettingsAreExplicitAndConsistent(t *testing.T) {
+	const disabled = "identity_claims: disabled\n"
+	const enabled = "identity_claims: enabled\n"
+	for name, test := range map[string]struct {
+		replacement string
+		accepted    bool
+	}{
+		"missing":                    {"", false},
+		"unknown value":              {"identity_claims: maybe\n", false},
+		"disabled":                   {disabled, true},
+		"disabled with an interval":  {disabled + "identity_claim_sync_interval_seconds: 60\n", false},
+		"disabled with a timeout":    {disabled + "identity_claim_timeout_seconds: 10\n", false},
+		"enabled without settings":   {enabled, false},
+		"enabled without a timeout":  {enabled + "identity_claim_sync_interval_seconds: 60\n", false},
+		"enabled":                    {enabled + "identity_claim_sync_interval_seconds: 60\nidentity_claim_timeout_seconds: 10\n", true},
+		"enabled, timeout past sync": {enabled + "identity_claim_sync_interval_seconds: 10\nidentity_claim_timeout_seconds: 60\n", false},
+		"enabled, zero timeout":      {enabled + "identity_claim_sync_interval_seconds: 10\nidentity_claim_timeout_seconds: 0\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := configtest.WriteSettings(t, strings.Replace(requiredFile, disabled, test.replacement, 1))
+			_, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
+			if (err == nil) != test.accepted {
+				t.Fatalf("load = %v, want accepted=%v", err, test.accepted)
 			}
 		})
 	}

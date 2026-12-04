@@ -381,10 +381,7 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 		t.Fatal(err)
 	}
 	policy := policyservice.New(t, objects, namespace, peertls.SessionsURI)
-	identity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "test-delegated-identity"}, Spec: policyapi.IdentitySpec{Description: "test delegated identity"}}
-	if err := policy.Client().Create(t.Context(), identity); err != nil {
-		t.Fatal(err)
-	}
+	identity := policy.CreateIdentityAndWait(t, "test-delegated-identity")
 	identities := policy.View()
 	rule, err := auth.Services(nil)
 	if err != nil {
@@ -396,7 +393,7 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 		t.Fatal(err)
 	}
 	envelope := &delegationpb.Delegation{
-		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}},
+		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}},
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: "a57a540c-ed82-4b85-b914-73746dba4bad"}},
 	}
 	contextFor := func(actor string, envelope *delegationpb.Delegation) context.Context {
@@ -415,7 +412,7 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 	}
 	proof, err := auth.Admitted(admitted)
 	delegated, ok := proof.(auth.DelegatedServiceIdentityAdmission)
-	if err != nil || !ok || delegated.Actor.SPIFFEID != peertls.ActionsURI || delegated.EffectiveCaller != (auth.Identity{Name: identity.Name, UID: string(identity.UID)}) {
+	if err != nil || !ok || delegated.Actor.SPIFFEID != peertls.ActionsURI || delegated.EffectiveCaller != (auth.Identity{Name: identity.Name, UID: identity.UID}) {
 		t.Fatalf("service delegation admission = %#v, %v", proof, err)
 	}
 	if _, err := auth.EffectiveCaller(admitted); status.Code(err) != codes.Unauthenticated {
@@ -428,7 +425,7 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 	if _, err := methods.AdmitContext(contextFor(peertls.ActionsURI, missing), method, time.Second); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("missing Identity = %v", err)
 	}
-	policy.DeleteIdentityAndWait(t, auth.Identity{Name: identity.Name, UID: string(identity.UID)})
+	policy.DeleteIdentityAndWait(t, auth.Identity{Name: identity.Name, UID: identity.UID})
 	if err := auth.RevalidateStream(admitted); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("deleted Identity revalidation = %v", err)
 	}

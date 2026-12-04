@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,9 +61,21 @@ func TestAnActionRoutesToItsGroupsExecutorWhileTheCatalogOffersIt(t *testing.T) 
 	}
 }
 
+func TestKubernetesBackedExecutorsRequireKubernetes(t *testing.T) {
+	if _, err := sandboxExecutors(t.Context(), sandboxGroups(t, "test-agentplane", `null`), nil, time.Second, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
+		t.Fatalf("sandboxExecutors without Kubernetes = %v; want fail closed", err)
+	}
+
+	groups := newCatalog(t, `{"test-orchestration": {"title": "t", "description": "d",
+		"executor": {"kind": "orchestration_v1", "description": "e", "namespace": "test-agentplane"}}}`)
+	if _, err := orchestrationExecutors(groups, nil, nil, nil, nil, nil, 30*time.Second, time.Second); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
+		t.Fatalf("orchestrationExecutors without Kubernetes = %v; want fail closed", err)
+	}
+}
+
 func TestASandboxGroupOffersTheSandboxActionsAndRunsThem(t *testing.T) {
 	groups := sandboxGroups(t, sandboxNamespace(t, kube, true), `["create"]`)
-	byGroup, err := sandboxExecutors(t.Context(), groups, kube.Config, time.Second)
+	byGroup, err := sandboxExecutors(t.Context(), groups, kube.Config, time.Second, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +116,7 @@ func TestAStartupCheckRefusesASandboxGroup(t *testing.T) {
 				}
 			}
 			groups := sandboxGroups(t, namespace, test.directTools)
-			if byGroup, err := sandboxExecutors(t.Context(), groups, kube.Config, time.Second); !test.refused(err) {
+			if byGroup, err := sandboxExecutors(t.Context(), groups, kube.Config, time.Second, nil); !test.refused(err) {
 				t.Errorf("sandboxExecutors() = %v, %v; want it refused", byGroup, err)
 			}
 		})

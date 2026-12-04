@@ -38,8 +38,9 @@ import (
 func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-delegated-identity-policies"
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "delegated-identity-owner", policyNamespace)
-	other := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "delegated-identity-other", policyNamespace)
+	policy := policyservicetesting.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "delegated-identity-owner")
+	other := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "delegated-identity-other")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	otherIdentity := &identitypb.Identity{Name: other.Identity.Name, Uid: string(other.Identity.UID)}
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
@@ -50,7 +51,6 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	var policyError error
 
 	const actor = peertls.ActionsURI
-	policy := policyservicetesting.New(t, owner.Objects, policyNamespace, peertls.SessionDispatcherURI)
 	identities := policy.View()
 	var delegated []string
 	for method := range Methods(auth.Rule{}) {

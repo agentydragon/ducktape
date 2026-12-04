@@ -79,6 +79,8 @@ export const POLICY_SETS: PolicySet[] = [
   ),
 ];
 
+const setsByName = new Map(POLICY_SETS.map((set) => [set.identity?.name, set]));
+
 export const BINDINGS: PolicyBinding[] = [
   { name: "ready-sandbox-k2m9x", source: "sandbox", sets: ["test-coder", "harness-reviews"], state: "True" },
   { name: "ready-sandbox-github-public", source: "git", sets: ["github-public"], state: "True" },
@@ -116,13 +118,37 @@ export const BINDINGS: PolicyBinding[] = [
           ]
         : [],
     spec: {
-      subject: { namespace: "agentplane-visual", name: "ready-sandbox" },
+      subject: { identity: { name: "sandbox-policy-identity" } },
       policySets: sets,
       ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
     },
+    // All seeded sets parse; missing references are part of the catalog diagnostics.
+    egressDiagnostics: {
+      missingSets: sets.filter((name) => !setsByName.has(name)),
+      resolvedSets: sets.flatMap((name) => {
+        const set = setsByName.get(name);
+        return set
+          ? [
+              {
+                identity: set.identity,
+                generation: set.generation,
+                ruleIndices: set.spec?.rules.flatMap((rule, index) => (rule.type === "egress" ? [index] : [])) ?? [],
+              },
+            ]
+          : [];
+      }),
+    },
     status: {
       conditions: state
-        ? [{ type: "ActionsReady", status: state, reason: "Valid", message: "spec accepted", observedGeneration: 1n }]
+        ? [
+            {
+              type: "KubernetesReady",
+              status: state,
+              reason: "Valid",
+              message: "spec accepted",
+              observedGeneration: 1n,
+            },
+          ]
         : [],
     },
   })

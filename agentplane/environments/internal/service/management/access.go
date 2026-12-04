@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sort"
 	"time"
@@ -13,9 +14,11 @@ import (
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/view"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	"google.golang.org/grpc/codes"
@@ -36,6 +39,7 @@ type Access struct {
 	namespace  string
 	objects    client.Client
 	identities auth.IdentityUIDReader
+	claims     *sandboxclaims.Owner
 	reader     *sandboxreader.Reader
 	actor      Actor
 }
@@ -44,10 +48,10 @@ type Access struct {
 type Actor struct{ ServiceSPIFFEID string }
 
 // New creates access for a directly admitted service principal. identities resolves the live incarnation of
-// Identities in namespace.
-func New(namespace string, objects client.Client, identities auth.IdentityUIDReader, actor Actor) (*Access, error) {
-	if namespace == "" || objects == nil || identities == nil || actor.ServiceSPIFFEID == "" {
-		return nil, errors.New("Sandbox namespace, Kubernetes client, Identity reader and service actor are required")
+// Identities in namespace; claims holds the Identity claims of the Sandboxes it binds.
+func New(namespace string, objects client.Client, identities auth.IdentityUIDReader, claims *sandboxclaims.Owner, actor Actor) (*Access, error) {
+	if namespace == "" || objects == nil || identities == nil || claims == nil || actor.ServiceSPIFFEID == "" {
+		return nil, errors.New("Sandbox namespace, Kubernetes client, Identity reader, Identity claims and service actor are required")
 	}
 	if err := auth.ValidateServiceCallers([]string{actor.ServiceSPIFFEID}); err != nil {
 		return nil, err
@@ -57,7 +61,7 @@ func New(namespace string, objects client.Client, identities auth.IdentityUIDRea
 		return nil, err
 	}
 	return &Access{
-		namespace: namespace, objects: objects, identities: identities, reader: reader,
+		namespace: namespace, objects: objects, identities: identities, claims: claims, reader: reader,
 		actor: actor,
 	}, nil
 }
@@ -92,7 +96,8 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
 	}
 
-	if err := a.requireIdentity(ctx, request.GetIdentity()); err != nil {
+	identity, err := a.requireIdentity(ctx, request.GetIdentity())
+	if err != nil {
 		return nil, err
 	}
 
@@ -105,7 +110,15 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 		if existing == nil {
 			return nil, err
 		}
-		resource = existing
+		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
+	}
+	// The claim key holds the UID the API server just assigned, so this is the earliest the claim can be made. The
+	// controller starts nothing until it holds the claim, and a Sandbox whose claim fails is deleted again.
+	if err := a.claims.Register(ctx, identity, sandboxclaims.Key(resource)); err != nil {
+		if deleteErr := a.deleteUnclaimed(ctx, resource); deleteErr != nil {
+			slog.ErrorContext(ctx, "delete the Sandbox whose Identity claim failed", "sandbox", resource.Name, "error", deleteErr)
+		}
+		return nil, claimError(identity.Name, err)
 	}
 	return &identitypb.EnvironmentTarget{Namespace: resource.Namespace, Name: resource.Name, Uid: string(resource.UID)}, nil
 }
@@ -180,7 +193,8 @@ func (a *Access) ResolveIdentity(ctx context.Context, name string) (*identitypb.
 }
 
 // SetIdentity patches only spec.identity with the Sandbox UID and resourceVersion.
-// CRD admission enforces that the workload is stopped.
+// CRD admission enforces that the workload is stopped. The claim on the new Identity is registered before the patch
+// and released if it fails; the claim on the former Identity is released once the patch has committed.
 func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *identitypb.Identity) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		resource, err := a.incarnation(ctx, name, uid)
@@ -203,13 +217,61 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 			if resource.Spec.Identity == nil {
 				return nil
 			}
-			return a.patchSpec(ctx, resource, map[string]any{"identity": nil})
+			// The patch overwrites resource with the stored object, so the former claim is captured first.
+			former := resource.DeepCopy()
+			if err := a.patchSpec(ctx, resource, map[string]any{"identity": nil}); err != nil {
+				return err
+			}
+			a.releaseFormer(ctx, former)
+			return nil
 		}
 		if resource.Spec.Identity != nil && resource.Spec.Identity.Name == expected.GetName() {
 			return nil
 		}
-		return a.patchSpec(ctx, resource, map[string]any{"identity": map[string]string{"name": expected.GetName()}})
+		key := sandboxclaims.Key(resource)
+		former := resource.DeepCopy()
+		if err := a.claims.Register(ctx, auth.Identity{Name: expected.GetName(), UID: expected.GetUid()}, key); err != nil {
+			return claimError(expected.GetName(), err)
+		}
+		if err := a.patchSpec(ctx, resource, map[string]any{"identity": map[string]string{"name": expected.GetName()}}); err != nil {
+			if releaseErr := a.claims.Release(ctx, expected.GetUid(), key); releaseErr != nil {
+				slog.WarnContext(ctx, "release the claim of a rejected Identity change; the next sync repairs it", "sandbox", name, "error", releaseErr)
+			}
+			return err
+		}
+		a.releaseFormer(ctx, former)
+		return nil
 	})
+}
+
+// releaseFormer releases the claim on the Identity the Sandbox named before a committed change. The change stays
+// committed when this fails: the next sync (or the controller's next reconcile) drops the stray claim, which only
+// delays an Identity delete.
+func (a *Access) releaseFormer(ctx context.Context, before *sandboxapi.Sandbox) {
+	if before.Spec.Identity == nil {
+		return
+	}
+	uid, found, err := a.identities.GetIdentityUID(ctx, before.Spec.Identity.Name)
+	if err == nil && found {
+		err = a.claims.Release(ctx, uid, sandboxclaims.Key(before))
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "release the claim on the former Identity; the next sync repairs it", "sandbox", before.Name, "error", err)
+	}
+}
+
+// claimError says why a bind was refused: the Identity died, or its claim could not be made.
+func claimError(identity string, err error) error {
+	if errors.Is(err, identityclaims.ErrIdentityGone) {
+		return &InvalidSandboxError{Reason: fmt.Sprintf("Identity %s does not exist or is being deleted", identity)}
+	}
+	return fmt.Errorf("claim Identity %s: %w", identity, err)
+}
+
+// deleteUnclaimed removes a Sandbox just created whose Identity claim failed.
+func (a *Access) deleteUnclaimed(ctx context.Context, resource *sandboxapi.Sandbox) error {
+	uid := resource.UID
+	return client.IgnoreNotFound(a.objects.Delete(ctx, resource, &client.Preconditions{UID: &uid}))
 }
 
 // Delete begins teardown of the exact current Sandbox. Running Sandboxes are refused; repeated
@@ -268,16 +330,17 @@ func (a *Access) beginTeardown(ctx context.Context, resource *sandboxapi.Sandbox
 	}
 }
 
-// requireIdentity checks that the Identity a new Sandbox will act as exists and is not being deleted.
-func (a *Access) requireIdentity(ctx context.Context, name string) error {
-	_, found, err := a.identities.GetIdentityUID(ctx, name)
+// requireIdentity returns the live Identity a new Sandbox will act as, or refuses when it does not exist or is
+// being deleted.
+func (a *Access) requireIdentity(ctx context.Context, name string) (auth.Identity, error) {
+	uid, found, err := a.identities.GetIdentityUID(ctx, name)
 	if err != nil {
-		return fmt.Errorf("read Identity: %w", err)
+		return auth.Identity{}, fmt.Errorf("read Identity: %w", err)
 	}
 	if !found {
-		return &InvalidSandboxError{Reason: fmt.Sprintf("Identity %s does not exist or is being deleted", name)}
+		return auth.Identity{}, &InvalidSandboxError{Reason: fmt.Sprintf("Identity %s does not exist or is being deleted", name)}
 	}
-	return nil
+	return auth.Identity{Name: name, UID: uid}, nil
 }
 
 // retry returns the Sandbox an earlier identical create by this caller made, nil when the name is free, and a

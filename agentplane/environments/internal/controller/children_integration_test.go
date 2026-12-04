@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -134,6 +136,8 @@ func runFakeCertificateSigner(ctx context.Context, objects client.Client, namesp
 	}
 }
 
+func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
+
 func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 	const ns = "sandbox-controller-watch-contract"
 	kube := kubeapiserver.StartForTest(t, kubeapiserver.WithAPIServerFlag("authorization-mode", "RBAC"))
@@ -184,6 +188,7 @@ func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &Reconciler{
+		Claims: sandboxclaims.Disabled(),
 		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Identities: policyservicetesting.New(t, identityObjects, ns, peertls.SandboxControllerURI).View(),
 		States: NewRuntimeStates(nil, time.Now), Now: time.Now,
 	}
@@ -243,6 +248,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	}
 	policy := policyservicetesting.New(t, identityObjects, ns, peertls.SandboxControllerURI)
 	r := &Reconciler{
+		Claims: sandboxclaims.Disabled(),
 		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: false,
 		Identities: policy.View(),
 		States:     NewRuntimeStates(nil, time.Now), Now: time.Now,

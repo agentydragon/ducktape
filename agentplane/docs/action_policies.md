@@ -10,9 +10,11 @@ for it.
 
 ## Model
 
-Two namespaced Kubernetes resources in `agentplane.allegedly.works/v1alpha1`
-(`agentplane/crds/`), watched by the Action Service, plus the `Identity` kind as the caller
-principal.
+Two PolicyService kinds, `PolicySet` and `PolicyBinding`, plus the `Identity` kind as the caller
+principal. GitOps declares both as `agentplane.m.allegedly.works/v1alpha1` records of the Agentplane
+Crossplane provider (`cluster/providers/agentplane`, not the Sandbox CRDs in `agentplane/crds/`),
+whose `spec.forProvider` carries the spec in the table; the Action Service watches the records the
+provider reconciles.
 
 | Kind            | Spec                                                                                               |
 | --------------- | -------------------------------------------------------------------------------------------------- |
@@ -74,8 +76,10 @@ caller-authority checks (an active grant, an eligible ServiceAccount) and adds n
 re-evaluation; stopping approved-but-unclaimed work is an operator cancel, not a policy concern.
 The Decision records binding names and `resourceVersion`s, set generations, and the leaf policy
 that matched, so it explains itself after the objects change. Until the informer has synced, every
-caller is human-only; a set with a rule that fails validation contributes nothing, and the binding naming it reports
-`ActionsReady=False` with the message in its status, so a bad runtime edit is visible in `kubectl get`.
+caller is human-only; a set with a rule that fails validation contributes nothing, and valid sibling
+sets can still grant. The operator's `agentplane actions policy` view shows current missing, refused
+and resolved sets from the same index admission uses; these diagnostics are not stored on the
+PolicyBinding.
 
 Evaluation finishes before the request is persisted, and an auto-decision commits in the same
 transaction as the insert. A request is therefore never observable as `decision_pending` unless it
@@ -88,40 +92,42 @@ would need its own state, so that `decision_pending` keeps meaning a human is be
 
 ## Example
 
-Staging's Git-owned half is the `github-reads` set, the `claude-ai` `ServiceAccount`, and the
-`claude-ai` `PolicyBinding`, defined in
+Staging's Git-owned half is the `github-reads` set, the `claude-ai` `Identity` and its
+`k8s-account-claude-ai` account, and the `claude-ai` `PolicyBinding` naming that Identity, defined in
 `cluster/cdk8s/agentplane/actions_staging_policies.py` and generated into
 `cluster/k8s/agentplane-staging/agentplane-staging.k8s.yaml`. The runtime half,
-for a Sandbox `coder-7f3a` launched from a preset naming `github-reads`:
+for a Sandbox `coder-7f3a` acting as Identity `coder-1`, launched from a preset naming `github-reads`:
 
 ```yaml
 # Written by the integration app at launch.
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
 metadata:
   generateName: coder-7f3a-
   namespace: agentplane-staging
   labels: { app.agentplane.allegedly.works/managed-by: integration-app }
   ownerReferences:
-    - { apiVersion: agents.x-k8s.io/v1beta1, kind: Sandbox, name: coder-7f3a, uid: 2c1d9e1a-… }
+    - { apiVersion: agentplane.allegedly.works/v1alpha1, kind: Sandbox, name: coder-7f3a, uid: 2c1d9e1a-… }
 spec:
-  subject: { namespace: agentplane-staging, name: coder-7f3a }
-  policySets: [github-reads]
+  forProvider:
+    subject: { identity: { name: coder-1 } }
+    policySets: [github-reads]
 ---
 # The operator widens that one Sandbox for the afternoon.
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
 metadata:
   name: coder-7f3a-ducktape-push-20260912
   namespace: agentplane-staging
   ownerReferences: [same owner]
 spec:
-  subject: { namespace: agentplane-staging, name: coder-7f3a }
-  policySets: [ducktape-push]
-  expiresAt: "2026-09-12T20:00:00Z"
+  forProvider:
+    subject: { identity: { name: coder-1 } }
+    policySets: [ducktape-push]
+    expiresAt: "2026-09-12T20:00:00Z"
 ```
 
-A `search_code` auto-approves for the sandbox's account and for a Connection acting as `claude-ai`
+A `search_code` auto-approves for the Sandbox's Identity and for a Connection acting as `claude-ai`
 alike;
 removing that action from `github-reads` makes the next one wait for the operator for both, with no
 binding edited; at 20:01 the push grant is gone and the Decisions it produced still name the

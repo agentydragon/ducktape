@@ -71,7 +71,7 @@ def message_value(header: MessageRow, revision: RevisionRow) -> Message:
     )
 
 
-def latest_messages() -> Select[tuple[MessageRow, RevisionRow]]:
+def latest_messages() -> Select[MessageRow, RevisionRow]:
     return (
         select(MessageRow, RevisionRow)
         .join(RevisionRow, RevisionRow.message_id == MessageRow.id)

@@ -365,7 +365,7 @@ func startWithResource(t *testing.T, resource func(*Server) http.Handler, config
 			Timeout:       callDeadline,
 		},
 	}
-	store := connections.NewStore(db, h.identities, h.identities)
+	store := connections.NewStore(db, h.identities, h.identities, connections.ClaimsOff())
 	h.connections = connections.NewService(store, testGate{}, nil)
 	listener := httptest.NewUnstartedServer(nil)
 	h.url = "http://" + listener.Listener.Addr().String()

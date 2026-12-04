@@ -19,7 +19,7 @@ import (
 )
 
 func TestWorkloadListenerUsesLiveSVIDAndReplacesCallerIdentity(t *testing.T) {
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, testNamespace, "llm-svid", testPolicyNamespace).Workload
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-svid").Workload
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
 	serverURL, client := newWorkloadIngressTestServer(t, workload, backendServer.URL)
@@ -75,7 +75,7 @@ func TestWorkloadListenerUsesLiveSVIDAndReplacesCallerIdentity(t *testing.T) {
 }
 
 func TestWorkloadListenerDoesNotFallBackToValidBearerForStaleSVID(t *testing.T) {
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, testNamespace, "llm-stale-svid", testPolicyNamespace).Workload
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-stale-svid").Workload
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
 	serverURL, client := newWorkloadIngressTestServer(t, workload, backendServer.URL)
@@ -112,7 +112,7 @@ func newWorkloadIngressTestServer(
 	clientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
 
 	svidResolver, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace},
-		policyservice.New(t, workload.Objects, testPolicyNamespace, peertls.SessionsURI).View())
+		policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}

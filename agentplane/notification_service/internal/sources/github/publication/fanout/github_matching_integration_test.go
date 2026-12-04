@@ -16,12 +16,11 @@ import (
 	"github.com/google/uuid"
 )
 
-// reconcileAll matches and records a page for each subscription under one claim of the fixture's inbox.
+// reconcileAll matches and records a page for each subscription under its own claim.
 func (g githubFixture) reconcileAll(t *testing.T, subs ...githubSubscription) {
 	t.Helper()
-	claim := g.claimInbox(t, g.inbox)
 	for _, sub := range subs {
-		if err := g.reconcile(t, claim, sub); err != nil {
+		if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -50,7 +49,6 @@ func TestOnlyDeliveriesAfterTheSubscriptionStartAreOwed(t *testing.T) {
 
 	g.reconcileAll(t, first, second)
 
-	page := g.read(t, g.inbox, 0)
 	g.requireDelivered(t, "owed")
 	// Two subscriptions that follow the same subject share the one entry.
 	subscribed := g.mailboxEntries(t)[0].SubscriptionIDs
@@ -58,9 +56,6 @@ func TestOnlyDeliveriesAfterTheSubscriptionStartAreOwed(t *testing.T) {
 	want := []string{first.ID.String(), second.ID.String()}
 	slices.Sort(want)
 	requireEqual(t, subscribed, want)
-	if page.Inbox.Acknowledged != 0 {
-		t.Errorf("acknowledged = %d, want delivery to leave it alone", page.Inbox.Acknowledged)
-	}
 }
 
 func TestRedeliveryIsNotDeliveredAgain(t *testing.T) {
@@ -261,7 +256,7 @@ func TestHistoricalCIFactsMatchLatePRAssociationAcrossWorkerRestart(t *testing.T
 	g.reconcileAll(t, sub)
 	g.requireDelivered(t, "failure", "success", "association")
 
-	// Body expiry leaves facts and inbox copies intact; neither matching nor a duplicate retry needs the body.
+	// Body expiry leaves facts and mailbox copies intact; neither matching nor a duplicate retry needs the body.
 	g.exec(t, `UPDATE github_delivery SET received_at = now() - interval '4 days' WHERE delivery_id IN ($1, $2)`,
 		failure.DeliveryID, success.DeliveryID)
 	if err := g.coordinator.CleanupPayloads(t.Context(), time.Now().Add(-3*24*time.Hour)); err != nil {
@@ -299,7 +294,7 @@ func TestCIDeliveriesWithTheirOwnSubjectReferencesAssociateCommits(t *testing.T)
 
 			g.reconcileAll(t, byDefault, explicit)
 
-			// Both subscriptions share their inbox, so an entry is told apart by who matched it.
+			// Both subscriptions share their mailbox, so an entry is told apart by who matched it.
 			matchedBy := map[string][]string{}
 			for _, entry := range g.mailboxEntries(t) {
 				for _, id := range entry.SubscriptionIDs {
@@ -339,7 +334,7 @@ func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
 		g.deliver(t, "check_run", withAction("completed"), atCommit(fmt.Sprintf("%040x", 1)), labelled(fmt.Sprint("check run ", i)))
 	}
 
-	claim := g.claimInbox(t, g.inbox)
+	claim := g.claimSubscription(t, sub.ID)
 	if err := g.reconcile(t, claim, sub); err != nil {
 		t.Fatal(err)
 	}

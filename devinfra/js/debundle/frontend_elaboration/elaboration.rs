@@ -126,6 +126,7 @@ pub struct FrontendSpecInputs<'a> {
     pub host_behavior: &'a HostBehavior,
     pub intrinsics_never_written: Option<&'a IntrinsicsNeverWritten>,
     pub fail_fast: bool,
+    pub elimination: selector_resolve::Elimination,
     pub diagnostics: &'a analysis::diagnostics::Diagnostics<'a>,
 }
 
@@ -175,6 +176,7 @@ pub fn project_analysis(
             host_behavior: &spec.host_behavior,
             intrinsics_never_written: spec.program_premises.intrinsics_never_written.as_ref(),
             fail_fast: true,
+            elimination: selector_resolve::Elimination::Allowed,
             diagnostics,
         },
     )?;
@@ -201,6 +203,7 @@ pub fn elaborate<'a>(
         spec.unassigned_mode,
         &spec.placement_chunks,
         spec.fail_fast,
+        spec.elimination,
     )?;
     let chunks = solved
         .into_iter()

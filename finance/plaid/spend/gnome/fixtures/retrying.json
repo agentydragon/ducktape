@@ -7,10 +7,18 @@
   "view": {
     "generated_at": "2026-10-15T11:00:00Z",
     "cards": [],
-    "allowance": {
-      "status": "active",
-      "last_synced_at": "2026-10-15T11:00:00Z",
-      "note": "Showing the last server view."
+    "spending": {
+      "status": "complete",
+      "recent": {
+        "currency": "USD",
+        "last_synced_at": "2026-10-15T11:00:00Z",
+        "periods": []
+      },
+      "allowance": {
+        "status": "active",
+        "last_synced_at": "2026-10-15T11:00:00Z",
+        "note": "Showing the last server view."
+      }
     }
   }
 }

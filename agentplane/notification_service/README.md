@@ -1,25 +1,27 @@
 # Notification Service
 
-Notification Service provides Actions and GitHub App subscriptions, workload messages, and durable
-Session inboxes. The Session ID keys each inbox and Dispatcher supplies its exact owning Identity name
-and UID. Accepted entries remain available across Sandbox incarnations. An admitted Session can
-subscribe, read and acknowledge before its host starts.
+Notification Service provides Actions and GitHub App subscriptions and their status. The Session ID keys
+each subscription and Dispatcher supplies its exact owning Identity name and UID. Agents read, acknowledge
+and message through the Dispatcher's Session mailbox, not through this service.
 
 - [Agent workflows](docs/agents/llms.txt) are embedded in the CLI as `agentplane notifications guide`.
-- [API](docs/api.md) covers caller authentication, inbox ownership, message authorization and delivery outcomes.
-- [Architecture](docs/architecture.md) covers source scheduling, storage and runner notice delivery.
+- [API](docs/api.md) covers caller authentication, subscription ownership and source outcomes.
+- [Architecture](docs/architecture.md) covers source scheduling and storage.
 - [Staging GitHub acceptance](docs/staging_github_acceptance.md) records live delivery and its limits.
+
+**Inbox names that stay on purpose:** the migrations and their tests, which describe the tables they changed;
+the Dispatcher's agent-facing guides under `docs/agents/` and the notice text in `golden.json`, which use the
+Dispatcher's word inbox; and dated records (`debug/`, `docs/staging_github_acceptance.md`). Migration `00032`
+stops the old wake channel `agentplane_notification_inbox`; an image older than `00031` needs it back.
 
 ## Running and deployment
 
 `:service_image` contains `notification-service`, which applies
 [Goose migrations](../postgres/migrate/README.md) before opening listeners or starting workers.
 The startup probe waits for initialization. For migration-only startup, pass `--migrate-only` with `AGENTPLANE_NOTIFICATIONS_DATABASE_URL`.
-Serving needs a PostgreSQL database, Actions, History, Dispatcher and PolicyService endpoints with client TLS
-(live Identities come from PolicyService, not the API server),
-Kubernetes reads for WorkloadCredentials, Sandboxes, PolicySets and PolicyBindings,
-and `patch` on PolicyBinding status. Verify an Action subscription through a newly opened harness
-after rollout.
+Serving needs a PostgreSQL database, Actions, Dispatcher and PolicyService endpoints with client TLS.
+PolicyService supplies live workload credential resolution and Identity attribution. Verify an Action
+subscription through a newly opened harness after rollout.
 
 Replicas use the environment's rolling profile: existing replicas keep accepting webhooks and serving requests
 while replacements apply migrations and start, so every migration must stay compatible with both old and new
@@ -31,24 +33,21 @@ checks on the new schema.
 The CLI reads the Session from `AGENTPLANE_SESSION_ID` or `--session ID`. For an older central
 Session whose prompt names `AGENTPLANE_DESTINATION`, pass `--session ID` or open a new Session.
 See [CLI credentials and configuration](../docs/agent_cli.md#configuration-and-credentials).
-Retry uncertain creations and sends with the original idempotency keys.
+Retry uncertain creations with the original idempotency key.
 
 The service logs JSON to stderr. `request_timeout_s` (default 15) bounds backend work and each watch
 write. Watches revalidate the credential and send heartbeats every 15 seconds.
-`message_body_limit_bytes` defaults to 32768 and has a database ceiling of 262144. Sends wait for
-healthy PolicySet and PolicyBinding watches and are refused while either watch is unsynced or failing.
 
 The TLS listener (`rpc.listen_address`) serves native `Notifications` and `grpc.health.v1`.
 `rpc.tls` supplies the server certificate and key, and `rpc.auth` configures SPIFFE client trust.
 `operator_reader_services` grants exact service SVIDs the
-[five diagnostic reads](docs/api.md#session-inbox-diagnostics).
+[subscription diagnostic watch](docs/api.md#session-subscription-diagnostics).
 Health probes need no bearer. Service `""` reports readiness (the LISTEN connection and a database
 query) and becomes unhealthy on shutdown. `livez` checks process liveness. The HTTP listener (`host`, `http_port`) serves only the signed `POST /v1/webhooks/github`
 when the provider is enabled. The App owns the browser facade.
 
-An unexpectedly stopped worker ends the process and logs error types without values. During a
-History outage or lag, GitHub receipts and inbox entries can still commit. Notices wait for History
-to catch up before retries. See the [delivery contract](docs/architecture.md#notice-delivery-and-history).
+An unexpectedly stopped worker ends the process and logs error types without values. Source events
+are appended to the Session's Dispatcher mailbox, which owns notices, acknowledgement and quotas.
 
 ### Rollback
 
@@ -60,7 +59,7 @@ prior API and CLI images (their send and subscribe requests differ by the destin
 For a partial pre-v13 schema, first finish migrating with the predecessor image. Rollback requires a
 native-schema-capable service image. Restore a backup only before admitting
 new writes, never over newly accepted work. Keep the Deployment stopped during restore, then verify
-readiness, authorization, inbox reads, new writes, expiry and replay deduplication. Staging
+readiness, authorization, new writes, expiry and replay deduplication. Staging
 verification also includes a fresh Action subscription and a real GitHub webhook delivery;
 database checks alone do not prove ingress or runner notice delivery.
 
@@ -80,9 +79,8 @@ With `cert_file`, `key_file` and `client_uri`, it presents Notifications' exact 
 requires `token_file` to be absent. This block applies independently of the legacy Actions URL scheme. The
 separate `session_dispatcher` connection pins
 `spiffe://agentplane/session-dispatcher`.
-`history_service` and `session_dispatcher` each contain a `target`
-(`request_timeout_s` is optional for both). The Dispatcher setting is required. Staging selects
-service SVIDs for all three peers, with no bearer fallback: no peer sets `token_file` and the
+`session_dispatcher` contains a `target` (`request_timeout_s` is optional). The setting is required.
+Staging selects service SVIDs for both peers, with no bearer fallback: no peer sets `token_file` and the
 Deployment projects no ServiceAccount token. A bearer-configured peer instead sets `token_file` to its rotating,
 audience-specific projected ServiceAccount token and sends no client certificate. The Action
 Service client rereads that token file for each RPC. Set `AGENTPLANE_NOTIFICATIONS_DATABASE_URL` through a Secret-backed
@@ -97,18 +95,15 @@ The Notification Service settings accept these deployment-configurable defaults:
 
 ```yaml
 quotas:
-  inboxes_per_account: 64
-  active_subscriptions_per_inbox: 64
-  entries_per_inbox: 10000
-  unacknowledged_messages_per_sender: 128
+  sessions_per_account: 64
+  active_subscriptions_per_session: 64
 ```
 
 Each value must be positive and is set in the deployment YAML. Configure the same quotas on all replicas.
 Lowering a quota does not delete retained data; it blocks new allocations
-when capacity is exhausted. The inbox quota (`inboxes_per_account`) counts retained inboxes per execution
-Identity, across Sandbox incarnations, and the entry quota counts distinct source-event identities over an
-inbox's lifetime, including payload-expiry tombstones. The message quota counts one sender's messages past the
-inbox's acknowledged cursor.
+when capacity is exhausted. `sessions_per_account` counts the Sessions with subscriptions per execution
+Identity, across Sandbox incarnations, and `active_subscriptions_per_session` counts a Session's subscriptions that
+are neither cancelled nor expired.
 
 ### GitHub event retention
 
@@ -132,14 +127,14 @@ body and begins expiring existing bodies on the next maintenance pass. Expiring 
 its receipt position, digest, identity, compact fact and subject links. Each pass expires up to 1000
 bodies after backfilling any legacy fact needed by matching. Receipt cleanup at the configured fact
 retention later deletes the whole receipt and its links; `fact_retention_hours: null`
-disables that cleanup while the body setting still applies independently. Inbox payload copies keep
+disables that cleanup while the body setting still applies independently. Mailbox payload copies keep
 their independent 30-day retention.
 
 The fact setting also deletes up to 1000 expired generated pull-request mergeability transitions,
 1000 generated CI transitions and 1000 generated review/lifecycle transitions per pass, including
-transitions not consumed by an inbox. Current pull-request snapshots remain. Old CI heads without
+transitions not consumed by a mailbox. Current pull-request snapshots remain. Old CI heads without
 active PR followers are pruned in bounded batches; current facts for an actively followed head and
-copied inbox payloads retain their independent lifetimes. These settings do not enable the GitHub
+copied mailbox payloads retain their independent lifetimes. These settings do not enable the GitHub
 provider.
 
 For a rollback across the [hourly settings change](https://github.com/agentydragon/ducktape/pull/20054),
@@ -151,30 +146,13 @@ New readers backfill legacy receipts from retained bodies before matching or exp
 expires, images that match from bodies lose access to that receipt's content. The compact-facts
 release can still match it. PostgreSQL makes deleted space available for page reuse.
 
-### GitHub source work and inbox delivery
+### GitHub source work and mailbox delivery
 
 Receipts and subscription creation or renewal trigger GitHub work. Successful subscriptions go
 idle. `github.freshness_seconds` (default 600, range 60–3600) bounds observations and access checks
 reused by that work. Expiry alone schedules no repair. See
 [webhook troubleshooting](#github-webhook-troubleshooting) for redelivery and the
 [matching contract](docs/api.md#github-webhook-ingestion-and-matching) for catch-up and retries.
-
-### Runner notice debounce
-
-The deployment ConfigMap sets the `notice_debounce.quiet_seconds` and
-`notice_debounce.max_wait_seconds` policy. Per inbox, wait for the quiet window after the newest
-unannounced entry, subject to the maximum wait from the oldest unannounced entry. Set
-`quiet_seconds: 0` to disable batching delays. Both settings accept fractional seconds; the
-maximum wait must be positive.
-
-They apply to all sources, not individual subscriptions, and are set in deployment YAML.
-
-Only preparing new runner notices is delayed: payload persistence and inbox reads remain immediate.
-The deadline is derived from durable entry timestamps and scheduled through the existing PostgreSQL
-wakeups/deadlines, so restart or replica failover does not restart the window. An already prepared
-notice keeps its command ID, content and coverage; retries are not debounced. Acknowledged/expired
-entries do not need a new notice, and unacknowledged entries do not cause repeated reminders.
-The maximum bounds the batching delay, not source processing, runner outages or delivery retries.
 
 ## GitHub App setup
 
@@ -194,7 +172,7 @@ Staging is enabled and the operator has installed the App; see the
 For another environment, register a separate App, supply its credentials through encrypted deployment
 configuration and `secretKeyRef`, and expose only `/v1/webhooks/github` through HTTPS ingress with
 matching network policy and TLS. The only public path is the signed webhook; never expose the workload gRPC listener publicly. Verify real App delivery
-through inbox and harness rather than relying solely on configuration or a successful ingress response.
+through the mailbox and harness rather than relying solely on configuration or a successful ingress response.
 
 GitHub issue subscriptions require the App installation to grant Issues read permission; generated
 installation tokens request it alongside Metadata, Contents and Pull requests read. Enable
@@ -228,7 +206,7 @@ a JSON-escaped event header capped at 64 characters, and a stable reason: `inval
 `invalid_signature`, `unsupported_event`, `missing_repository`, `payload_validation`, or the
 fallback `invalid_delivery`. A payload validation log carries `problem`, which names the fields and array positions of the schema
 that failed and quotes nothing of the body. The raw payload, the signature and the secret are never logged. Event headers are untrusted labels,
-not evidence of signature verification. Rejections return generic HTTP responses and do not create durable receipts or inbox entries.
+not evidence of signature verification. Rejections return generic HTTP responses and do not create durable receipts or mailbox entries.
 
 GitHub does not automatically retry failed webhook requests: failures/timeouts require redelivery.
 Durable recovery starts at the committed receipt, not at the start of the HTTP request.
@@ -237,5 +215,5 @@ in GitHub App settings and redeliver that delivery (or use GitHub's App delivery
 with App authority). While its fact receipt is retained, a retry of an already committed delivery
 returns 202 with `duplicate: true`, even after its raw body expires;
 a retry of an uncommitted receipt returns 202 with `duplicate: false` after commit. Then check
-subscription/inbox state separately: HTTP acceptance does not prove runner delivery or agent
+subscription/mailbox state separately: HTTP acceptance does not prove runner delivery or agent
 acknowledgement. Do not replay with a new delivery ID or assume GitHub retries automatically.

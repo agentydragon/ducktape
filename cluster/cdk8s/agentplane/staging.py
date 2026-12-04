@@ -8,8 +8,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
-from agentplane_kubernetesroleset_crds.works.allegedly.agentplane import KubernetesRoleSet, KubernetesRoleSetSpec
-from agentplane_policyset_crds.works.allegedly.agentplane import PolicySet, PolicySetSpec
+from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import (
+    KubernetesRoleSet,
+    KubernetesRoleSetSpec,
+    KubernetesRoleSetSpecForProvider,
+)
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from cdk8s import ApiObjectMetadata, App, Chart, Duration
 from cdk8s_plus_34 import DeploymentStrategy, PercentOrAbsolute, ServiceAccount
 from external_secrets_crds.io.external_secrets import (
@@ -28,8 +32,18 @@ from agentplane.app.action_federation_settings import ExchangeFederationSettings
 from agentplane.env.config import Executor, GuestResources, ResourceLimits, SystemdExecutorOwner
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress.models import AttributionConfig, AttributionField, AttributionJsonHeader, VerifiedClaim
-from agentplane.net.peertls.config import ACTIONS_URI, CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI, LLM_INGRESS_URI, TLS
-from agentplane.notification_service.settings import NoticeDebounceSettings
+from agentplane.net.peertls.config import (
+    ACTIONS_URI,
+    CENTRAL_SAMPLER_URI,
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    EGRESS_PROXY_URI,
+    GATEWAY_SESSIONS_URI,
+    HISTORY_SERVICE_URI,
+    LLM_INGRESS_URI,
+    NOTIFICATIONS_URI,
+    SANDBOX_CONTROLLER_URI,
+    TLS,
+)
 from agentplane.sampler.settings import (
     ActionsConfig,
     AnthropicBlockBindingConfig,
@@ -48,6 +62,7 @@ from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import (
     agent_access_profiles,
     cilium,
+    crossplane_provider_agentplane,
     external_creds,
     google_mcp,
     ha_mcp,
@@ -123,6 +138,7 @@ from cluster.cdk8s.agentplane.sandbox_pod import (
     TOOL_CONFIG_GRANT,
     tool_config_grant,
 )
+from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
@@ -608,13 +624,16 @@ def environment(*, identity_catalog: bool) -> Environment:
         ),
         settle_deltas=True,
         history_event_block_writes=True,
-        notifications_debounce=NoticeDebounceSettings(quiet_seconds=60, max_wait_seconds=120),
+        history_resolve_workloads_via_policy_service=True,
+        environment_service_resolve_workloads_via_policy_service=True,
+        sandbox_policy_service_workload_writer=True,
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),
         llm_ingress=LlmIngressProps(
             litellm_key_secret_name=_LITELLM_KEY_SECRET,
             models=model_configs(STAGING_APP_MODELS),
             codex_routes=STAGING_APP_MODELS.codex,
+            resolve_workloads_via_policy_service=True,
             attribution=AttributionConfig(
                 json_headers=[
                     AttributionJsonHeader(
@@ -643,6 +662,7 @@ def environment(*, identity_catalog: bool) -> Environment:
             zones=node_scheduling.HOME_AND_OVH_ZONES,
             external_workload_namespaces=(public_coder_egress.NAMESPACE, haku_namespace.NAMESPACE, runner.NAMESPACE),
             standing_workload_namespaces=(haku_namespace.NAMESPACE, runner.NAMESPACE),
+            resolve_workloads_via_policy_service=True,
         ),
         app=AppProps(
             config=config,
@@ -652,6 +672,7 @@ def environment(*, identity_catalog: bool) -> Environment:
             oidc_session_secret_name=_OIDC_SESSION_SECRET,
         ),
         actions=ActionsProps(
+            resolve_workloads_via_policy_service=True,
             central_sampler_session_delegation=True,
             hostname=_ACTIONS_HOSTNAME,
             operator_oidc=_FEDERATION_TARGET,
@@ -852,7 +873,11 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             chart,
             f"kubernetes-role-set-{name}",
             metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-            spec=KubernetesRoleSetSpec(rules=agent_access_profiles.role_set_rules_for_grants(grants)),
+            spec=KubernetesRoleSetSpec(
+                for_provider=KubernetesRoleSetSpecForProvider(
+                    rules=agent_access_profiles.role_set_rules_for_grants(grants)
+                )
+            ),
         )
         if not env.identity_catalog:
             PolicySet(
@@ -860,7 +885,9 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 f"policy-set-{name}",
                 metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
                 spec=PolicySetSpec(
-                    rules=[*agent_access_profiles.rules_for_grants(grants), *ASSIGNABLE_EGRESS_RULES.get(name, ())]
+                    for_provider=PolicySetSpecForProvider(
+                        rules=[*agent_access_profiles.rules_for_grants(grants), *ASSIGNABLE_EGRESS_RULES.get(name, ())]
+                    )
                 ),
             )
         if name in ASSIGNABLE_EGRESS_RULES:
@@ -869,14 +896,16 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 chart,
                 f"policy-set-{policy_name}",
                 metadata=ApiObjectMetadata(name=policy_name, namespace=env.namespace),
-                spec=PolicySetSpec(rules=ASSIGNABLE_EGRESS_RULES[name]),
+                spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name])),
             )
     role_sets[agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET] = KubernetesRoleSet(
         chart,
         "kubernetes-role-set-claude-ai-static",
         metadata=ApiObjectMetadata(name=agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET, namespace=env.namespace),
         spec=KubernetesRoleSetSpec(
-            rules=agent_access_profiles.role_set_rules_for_grants(agent_access_profiles.CLAUDE_AI_STATIC_GRANTS)
+            for_provider=KubernetesRoleSetSpecForProvider(
+                rules=agent_access_profiles.role_set_rules_for_grants(agent_access_profiles.CLAUDE_AI_STATIC_GRANTS)
+            )
         ),
     )
     _add_launch_accounts(chart, env, role_sets=role_sets)
@@ -886,16 +915,32 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             chart,
             f"policy-set-{staging_config.send_to(group)}",
             metadata=ApiObjectMetadata(name=staging_config.send_to(group), namespace=env.namespace),
-            spec=PolicySetSpec(rules=[Rule.send_message(inbox_tags=[group])]),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.send_message(inbox_tags=[group])])),
         )
     # The issuer serves Sandboxes' own namespace and every namespace holding standing records.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
+    # The Sandbox Controller still writes natively. Prepare its PolicyService path in its own namespace.
+    sandbox_workload_writer = True
     controller = policy_controller.PolicyController(
         chart,
         "policy-controller",
         env,
         accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
+        database_url=Database.POLICY.url(chart, namespace=env.namespace),
+        policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
+        crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
+        sandbox_workload_writer=sandbox_workload_writer,
+        # Match each receiver's existing WorkloadCredential read access before enabling its client.
+        workload_reader_namespaces={
+            ACTIONS_URI: env.actions.caller_service_account_namespaces,
+            EGRESS_PROXY_URI: workload_namespaces,
+            GATEWAY_SESSIONS_URI: {env.namespace},
+            HISTORY_SERVICE_URI: {env.namespace},
+            LLM_INGRESS_URI: {env.namespace},
+            NOTIFICATIONS_URI: {env.namespace},
+            SANDBOX_CONTROLLER_URI: {env.namespace},
+        },
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     )
@@ -908,6 +953,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         assignable_grants=ASSIGNABLE_GRANTS,
         accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
+        sandbox_workload_writer=sandbox_workload_writer,
     )
     reader = ServiceAccount(
         chart,
@@ -1126,6 +1172,7 @@ def agentplane_staging(
     kyverno: Kustomization,
     monitoring_crds: Kustomization,
     crossplane_keys: Kustomization,
+    agentplane_provider: Kustomization,
 ) -> Kustomization:
     return flux_kustomization(
         flux_chart,
@@ -1165,5 +1212,7 @@ def agentplane_staging(
             kyverno,
             monitoring_crds,
             crossplane_keys,
+            # Installs the CRD of the declared Identities this Kustomization applies.
+            agentplane_provider,
         ),
     )

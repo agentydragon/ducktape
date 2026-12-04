@@ -27,12 +27,13 @@ go_library(
         "//agentplane/grpc/graceful",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",
-        "//agentplane/identity/credentials/resolver",
         "//agentplane/kubeclient",
+        "//agentplane/llm_ingress/embed",
         "//agentplane/net/listener",
         "//agentplane/net/peertls",
         "//agentplane/observability",
         "//agentplane/policy/identitycache",
+        "//agentplane/policy/workloadclient",
         "//agentplane/postgres/migrate",
         "@io_k8s_client_go//rest",
         "@org_golang_google_grpc//:grpc",
@@ -51,10 +52,12 @@ go_binary(
 
 go_test(
     name = "listener_test",
+    size = "medium",
     srcs = [
         "admin_grpc_test.go",
     ],
     embed = [":cmd"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/egress/api/admin:egress_admin_go_proto",
         "//agentplane/egress/api/rules:egress_rules_go_proto",

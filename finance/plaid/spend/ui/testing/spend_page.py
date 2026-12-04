@@ -6,7 +6,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -17,7 +17,7 @@ from playwright.async_api import Locator, Page, Playwright, Route, ViewportSize,
 from python.runfiles import Runfiles
 
 from devinfra.testing.output_writer import BoundTestOutputs
-from finance.plaid.spend.account_history import AccountHistory, DocumentedHistory
+from finance.plaid.spend.account_history import AccountHistory, CoverageGap, DocumentedHistory
 from finance.plaid.spend.allowance import EstimatePeriodId
 from finance.plaid.spend.models import SpendConfigurationView, SpendTransactionsView, SpendView
 from finance.plaid.spend.pace_history import pace_history
@@ -137,14 +137,14 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
     def index() -> FileResponse:
         return FileResponse(ui_dir / "index.html")
 
-    app.add_api_route("/api/v1/view", dashboard.spend_view, methods=["GET"], response_model=SpendView)
+    app.add_api_route("/api/v2/view", dashboard.spend_view, methods=["GET"], response_model=SpendView)
     app.add_api_route(
         "/api/v1/configuration", dashboard.configuration, methods=["GET"], response_model=SpendConfigurationView
     )
-    app.add_api_route("/api/v1/transactions", transactions.view, methods=["GET"], response_model=SpendTransactionsView)
+    app.add_api_route("/api/v2/transactions", transactions.view, methods=["GET"], response_model=SpendTransactionsView)
 
     @app.get("/api/v1/spending-history", response_model=PaceHistory)
-    def spending_history(history_days: int) -> PaceHistory:
+    def spending_history(history_days: int, partial: bool = False) -> PaceHistory:
         scenario = dashboard.scenario()
         assert scenario.configuration.allowance is not None
         return pace_history(
@@ -162,15 +162,22 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
                 for account in scenario.configuration.allowance.spending_account_ids
             },
             history_days=history_days,
+            coverage_gaps={ledger.CARD: [CoverageGap(ledger.NOW.date() - timedelta(days=4))]} if partial else None,
         )
 
-    @app.get("/api/v1/events")
-    async def events(estimate_period_id: EstimatePeriodId | None = None, warmup: bool = False) -> StreamingResponse:
+    @app.get("/api/v2/events")
+    async def events(
+        estimate_period_id: EstimatePeriodId | None = None, warmup: bool = False, partial: bool = False
+    ) -> StreamingResponse:
         async def updates() -> AsyncIterator[str]:
-            yield (
-                f"event: view\ndata: "
-                f"{json.dumps(dashboard.spend_view(warmup=warmup, estimate_period_id=estimate_period_id).model_dump(mode='json'))}\n\n"
-            )
+            payload = dashboard.spend_view(warmup=warmup, estimate_period_id=estimate_period_id).model_dump(mode="json")
+            if partial:
+                payload["spending"] = {
+                    "status": "partial",
+                    "account_issues": [{"account_label": "Example Checking", "reason": "detached"}],
+                    "recent": payload["spending"]["recent"],
+                }
+            yield f"event: view\ndata: {json.dumps(payload)}\n\n"
             while True:
                 await asyncio.sleep(60)
                 yield ": keepalive\n\n"

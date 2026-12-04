@@ -24,7 +24,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -168,7 +167,7 @@ func TestOpenSessionRetryUsesPersistedSetupAfterAcknowledgementReadFailure(t *te
 	workspace := t.TempDir()
 	failure := errors.New("injected acknowledgement read failure")
 	resources := &failAcknowledgementReadOnce{
-		State:   state.WrapCore(namespaced.NewState(inmem.Build)),
+		State:   state.WrapCore(inmem.NewState()),
 		failure: failure,
 	}
 	resources.fail.Store(true)
@@ -454,7 +453,7 @@ func TestOpenSessionFailsWhenOwnerPublicationFails(t *testing.T) {
 		t.Run(resourceType, func(t *testing.T) {
 			workspace := t.TempDir()
 			failure := errors.New("injected Session publication failure")
-			resources := &failSessionOwnerPublication{State: state.WrapCore(namespaced.NewState(inmem.Build)), typ: resourceType, failure: failure}
+			resources := &failSessionOwnerPublication{State: state.WrapCore(inmem.NewState()), typ: resourceType, failure: failure}
 			config := lifecycleConfig(t, workspace, nil, "/bin/false")
 			config.expectCloseError = true
 			r := newSessionTestRuntimeWithState(t, config, resources)
@@ -532,7 +531,7 @@ func failedInitialOperationHost(t *testing.T, failTeardown bool) (*Runtime, *ini
 	initialFailure := errors.New("injected initial operation publication failure")
 	teardownFailure := errors.New("injected teardown operation publication failure")
 	store := &initialOperationFailureState{
-		State:           state.WrapCore(namespaced.NewState(inmem.Build)),
+		State:           state.WrapCore(inmem.NewState()),
 		initialFailure:  initialFailure,
 		teardownFailure: teardownFailure,
 		failed:          make(chan struct{}),

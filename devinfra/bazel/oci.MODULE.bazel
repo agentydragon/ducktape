@@ -1,5 +1,5 @@
 # Python OCI image layering (aspect_rules_py)
-bazel_dep(name = "aspect_rules_py", version = "1.12.1")
+bazel_dep(name = "aspect_rules_py", version = "1.13.0")
 
 # The ownership mutation in py_image_layer drops the common rule attributes
 # forwarded to every other expanded target. Drop the patch when the pinned
@@ -11,7 +11,7 @@ single_version_override(
 )
 
 # Container images (rules_oci)
-bazel_dep(name = "rules_oci", version = "2.3.0")
+bazel_dep(name = "rules_oci", version = "2.3.5")
 bazel_dep(name = "rules_distroless", version = "0.9.4")
 bazel_dep(name = "rules_pkg", version = "1.3.0")
 
@@ -20,10 +20,10 @@ oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
 # Isolated Grafana dashboard visual tests; Grafana matches the deployed version.
 oci.pull(
     name = "grafana_visual",
-    digest = "sha256:e932bd6ed0e026595b08483cd0141e5103e1ab7ff8604839ff899b8dc54cabcb",
+    digest = "sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7",
     image = "mirror.gcr.io/grafana/grafana",
     platforms = ["linux/amd64"],
-    tag = "12.4.1",
+    tag = "12.4.16",
 )
 oci.pull(
     name = "prometheus_visual",
@@ -37,10 +37,10 @@ use_repo(oci, "grafana_visual", "grafana_visual_linux_amd64", "prometheus_visual
 # Validate the log-collector configuration with Alloy's real parser and components.
 oci.pull(
     name = "alloy_config",
-    digest = "sha256:4039c971193053a84e53dd9ed3e7d4561c069256b024631cd3498a353ed7ece8",
+    digest = "sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189",
     image = "mirror.gcr.io/grafana/alloy",
     platforms = ["linux/amd64"],
-    tag = "v1.21.1",
+    tag = "v1.22.0",
 )
 use_repo(oci, "alloy_config", "alloy_config_linux_amd64")
 
@@ -67,7 +67,7 @@ use_repo(oci, "loki_test", "loki_test_linux_amd64")
 # The hermetic Python toolchain is bundled in the interpreter layer.
 oci.pull(
     name = "debian_trixie_slim",
-    digest = "sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132",
+    digest = "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
     image = "mirror.gcr.io/library/debian",
     platforms = ["linux/amd64"],
     tag = "trixie-slim",
@@ -79,10 +79,10 @@ oci.pull(
 # rebuilding that runtime from the Python wheel alone.
 oci.pull(
     name = "litellm_upstream",
-    digest = "sha256:bd089afdcd35b894b14a93f9743cdc8b591f82da1a38dd43a010a7b0c9de5fd7",
+    digest = "sha256:2a7674629d3fe9307c7906a2d72488de6a875e27228fbe0332756753ec4d24b2",
     image = "mirror.gcr.io/litellm/litellm",
     platforms = ["linux/amd64"],
-    tag = "1.103.0",
+    tag = "1.112.1",
 )
 
 # Base of //cluster/tf_runner:image. Before deploying a new runner, publish this build and pair
@@ -144,7 +144,7 @@ oci.pull(
 # Static Go services need certificates and runtime data, but no shell or libc.
 oci.pull(
     name = "distroless_static_debian13",
-    digest = "sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3",
+    digest = "sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5",
     image = "gcr.io/distroless/static-debian13",
     platforms = ["linux/amd64"],
     tag = "nonroot",
@@ -164,7 +164,7 @@ oci.pull(
 # To update: docker manifest inspect inventree/inventree:stable | jq -r '.manifests[] | select(.platform.architecture=="amd64") | .digest'
 oci.pull(
     name = "inventree_stable",
-    digest = "sha256:a946ec09da3e5a5b7343fb7d02f2367f74167f4ce883a62e4a313db7bdb9bd54",
+    digest = "sha256:e127cb86eedd2c09e81b3543f78738b06943e0343fbc16a43de82939a28f858a",
     image = "mirror.gcr.io/inventree/inventree",
     platforms = ["linux/amd64"],
     tag = "stable",
@@ -184,10 +184,10 @@ oci.pull(
 #   crane digest --platform linux/amd64 docker.io/stalwartlabs/stalwart:<tag>
 oci.pull(
     name = "stalwart",
-    digest = "sha256:388dcb75a70727c5b551249a6d34b1f1321294852489e4fa3a4e6be698b7c4f0",
+    digest = "sha256:2c9af6bfccb361b9f286d6cd0bb50acb2aaeffc06f5257354c0ce4dff9f02b58",
     image = "mirror.gcr.io/stalwartlabs/stalwart",
     platforms = ["linux/amd64"],
-    tag = "v0.16.22",
+    tag = "v0.16.27",
 )
 use_repo(oci, "debian_trixie_slim", "debian_trixie_slim_linux_amd64", "dex", "dex_linux_amd64", "distroless_cc_debian12", "distroless_cc_debian12_linux_amd64", "distroless_static_debian13", "distroless_static_debian13_linux_amd64", "grocy", "grocy_linux_amd64", "inventree_stable", "inventree_stable_linux_amd64", "litellm_upstream", "litellm_upstream_linux_amd64", "mcp_everything", "mcp_everything_linux_amd64", "pgvector_pg18", "pgvector_pg18_linux_amd64", "postgres_18_minimal", "postgres_18_minimal_linux_amd64", "python_3_14_slim", "python_3_14_slim_linux_amd64", "stalwart", "stalwart_linux_amd64", "tf_runner", "tf_runner_linux_amd64")
 
@@ -198,7 +198,7 @@ use_repo(oci, "debian_trixie_slim", "debian_trixie_slim_linux_amd64", "dex", "de
 image_pins = use_extension("//devinfra:image_pins.bzl", "image_pins")
 image_pins.from_file(lockfile = "//devinfra:image_pins.json")
 use_repo(image_pins, "blackbox_exporter", "blackbox_exporter_linux_amd64", "cert_manager_cainjector", "cert_manager_cainjector_linux_amd64", "cert_manager_controller", "cert_manager_controller_linux_amd64", "cert_manager_webhook", "cert_manager_webhook_linux_amd64", "electric_1_8_1", "electric_1_8_1_linux_amd64", "excalidraw", "excalidraw_linux_amd64", "freecad_test", "freecad_test_linux_amd64", "image_pins", "k3s_test_node", "k3s_test_node_linux_amd64", "kubevirt_virt_api", "kubevirt_virt_api_linux_amd64", "kubevirt_virt_controller", "kubevirt_virt_controller_linux_amd64", "kubevirt_virt_handler", "kubevirt_virt_handler_linux_amd64", "kubevirt_virt_launcher", "kubevirt_virt_launcher_linux_amd64", "kubevirt_virt_operator", "kubevirt_virt_operator_linux_amd64", "kyverno_kyverno", "kyverno_kyverno_linux_amd64", "kyverno_kyvernopre", "kyverno_kyvernopre_linux_amd64", "nginx_unprivileged", "nginx_unprivileged_linux_amd64", "postgres_18", "postgres_18_linux_amd64", "registry_3", "registry_3_linux_amd64", "ryuk", "ryuk_linux_amd64", "trust_manager", "trust_manager_linux_amd64")
-use_repo(image_pins, "busybox_1_38", "busybox_1_38_linux_amd64", "mitmproxy_12_2_3", "mitmproxy_12_2_3_linux_amd64")
+use_repo(image_pins, "busybox_1_38", "busybox_1_38_linux_amd64", "mitmproxy_12_3_1", "mitmproxy_12_3_1_linux_amd64")
 
 # Hermetic deb packages for container images (rules_distroless).
 # Replaces Dockerfile apt-get with snapshot-pinned deb extraction.
@@ -441,10 +441,10 @@ use_repo(apt, "gnome_shell_test", "trixie_agentplane_firecracker", "trixie_authe
 # CDviz collector, migration runner, and TimescaleDB test fixtures.
 oci.pull(
     name = "cdviz_collector",
-    digest = "sha256:7d69848b44d608e56db67b8af6b28885071ae593bcda35bf23cdb220ae45dab8",
+    digest = "sha256:8d0cf38c2fa7e2743d945f69ceae46b2787e46d13acc4dc567d83970c90e85d4",
     image = "ghcr.io/cdviz-dev/cdviz-collector",
     platforms = ["linux/amd64"],
-    tag = "0.53.1",
+    tag = "0.54.0",
 )
 oci.pull(
     name = "cdviz_db_migration",

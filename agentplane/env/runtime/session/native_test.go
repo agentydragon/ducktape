@@ -28,7 +28,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"go.uber.org/zap"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -366,7 +365,7 @@ func frameTestSessionWithHarness(t *testing.T, command []string, withController 
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	root := t.TempDir()
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
+	resources := state.WrapCore(inmem.NewState())
 	store := newTestStore(t, root, resources)
 	engine, err := cosiruntime.NewRuntime(resources, zap.L())
 	if err != nil {
@@ -775,7 +774,7 @@ func TestHarnessExitPublishesTurnRecoveryBeforeTerminalEvent(t *testing.T) {
 func TestConfirmationReplayKeepsTerminalReceipt(t *testing.T) {
 	ctx := context.Background()
 	journal := openTestJournal(t)
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
+	resources := state.WrapCore(inmem.NewState())
 	store, err := retained.NewStore(t.TempDir(), resources)
 	if err != nil {
 		t.Fatal(err)

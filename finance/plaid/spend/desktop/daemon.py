@@ -24,7 +24,7 @@ from .oauth import AuthenticationRequiredError, Authenticator, OAuthConfig
 
 BUS_NAME = "works.allegedly.PlaidSpend"
 OBJECT_PATH = "/works/allegedly/PlaidSpend"
-INTERFACE_NAME = "works.allegedly.PlaidSpend1"
+INTERFACE_NAME = "works.allegedly.PlaidSpend2"
 API_URL = os.environ.get("PLAID_SPEND_API_URL", "https://plaid-spend.allegedly.works").rstrip("/")
 OIDC_ISSUER = os.environ.get(
     "PLAID_SPEND_OIDC_ISSUER", "https://auth.allegedly.works/application/o/plaid-spend-desktop/"
@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 
 
 def _default_view_cache_path() -> Path:
-    return Path(user_cache_dir("plaid-spend")) / "view.json"
+    return Path(user_cache_dir("plaid-spend")) / "view-v2.json"
 
 
 def _read_cached_snapshot(path: Path) -> tuple[dict[str, Any] | None, dict[str, Any]]:
@@ -52,16 +52,16 @@ def _read_cached_snapshot(path: Path) -> tuple[dict[str, Any] | None, dict[str, 
         snapshot = json.loads(path.read_text())
     except OSError, ValueError:
         return None, {}
-    if isinstance(snapshot, dict) and isinstance(snapshot.get("view"), dict):
-        view = snapshot["view"]
-        metadata = snapshot
-    else:
-        # Accept the direct-view format written by older daemons.
-        view = snapshot
-        metadata = {}
-    if not isinstance(view, dict) or not isinstance(view.get("cards"), list):
+    if not isinstance(snapshot, dict):
         return None, {}
-    return view, metadata
+    view = snapshot.get("view")
+    if not _valid_view(view):
+        return None, {}
+    return view, snapshot
+
+
+def _valid_view(view: Any) -> bool:
+    return isinstance(view, dict) and isinstance(view.get("cards"), list) and isinstance(view.get("spending"), dict)
 
 
 def _write_cached_snapshot(
@@ -150,7 +150,11 @@ class PlaidSpendDaemon:
     def __init__(self, *, ephemeral_credentials: bool = False, view_cache_path: Path | None = None) -> None:
         self.view_cache_path = view_cache_path or _default_view_cache_path()
         cached_view, metadata = _read_cached_snapshot(self.view_cache_path)
-        self.view: dict[str, Any] = cached_view or {"generated_at": None, "cards": []}
+        self.view: dict[str, Any] = cached_view or {
+            "generated_at": None,
+            "cards": [],
+            "spending": {"status": "unconfigured"},
+        }
         self.last_attempt_at = float(metadata.get("last_attempt_at", 0.0) or 0.0)
         self._last_error_at = float(metadata.get("last_error_at", 0.0) or 0.0)
         self._last_success_at = float(metadata.get("last_success_at", 0.0) or 0.0)
@@ -351,7 +355,7 @@ class PlaidSpendDaemon:
         token = await self.auth.access_token_for_api()
         response_context = self.http.stream(
             "GET",
-            f"{API_URL}/api/v1/events",
+            f"{API_URL}/api/v2/events",
             headers={"Authorization": f"Bearer {token}", "Accept": "text/event-stream"},
         )
         async with response_context as response:
@@ -380,7 +384,7 @@ class PlaidSpendDaemon:
                 if not line:
                     if data_lines and event_name in ("view", "message"):
                         payload = json.loads("\n".join(data_lines))
-                        if not isinstance(payload, dict) or not isinstance(payload.get("cards"), list):
+                        if not _valid_view(payload):
                             raise RuntimeError("Plaid Spend sent an invalid view event")
                         self._set_view(payload)
                         self._set_status("ready", "")

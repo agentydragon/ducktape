@@ -29,6 +29,7 @@ from python.runfiles import Runfiles
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
 from cluster.cdk8s import flux, tofu_state
+from cluster.cdk8s.api_resource import as_api_resource
 from cluster.cdk8s.flux import (
     Kustomization,
     RenderedDirectory,
@@ -173,7 +174,7 @@ def secret_access(
                 )
                 for name in write
             ],
-            *([RolePolicyRule(resources=[ApiResource.SECRETS], verbs=["create"])] if write else []),
+            *([RolePolicyRule(resources=[as_api_resource(ApiResource.SECRETS)], verbs=["create"])] if write else []),
         ],
     )
     role.bind(identity)

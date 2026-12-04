@@ -81,10 +81,13 @@ func sendFrames(session chan *policypb.WatchIdentitiesResponse, frames ...*polic
 
 // identityGranted creates a set and a binding of the Identity named agent to it.
 func (f *fixture) identityGranted(agent string) {
-	f.Create(f.policySet("test-set", testRule()))
+	// The manager requires a live subject when it creates the binding. The fake
+	// Identity watch below drives the reader independently of this seed record.
+	f.policy.CreateIdentityAndWait(f.t, agent)
+	f.create(f.policySet("test-set", testRule()))
 	grant := f.policyBinding("test-identity-grant", "test-set")
 	grant.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: agent}}
-	f.Create(grant)
+	f.create(grant)
 }
 
 func TestACachedIdentityViewFeedsTheIndex(t *testing.T) {
@@ -139,9 +142,14 @@ func TestAStaleIdentityViewMakesTheRulesUnavailableAndGrantsNoIdentity(t *testin
 	if got := f.index.Grants(agent); len(got) != 0 {
 		t.Errorf("a stale view granted %v", grantedBindings(got))
 	}
+	if got := f.index.KnownGrants(agent); len(got) != 1 || !f.index.KnowsIdentity(agent) {
+		t.Errorf("a watch outage lost the last observation: %v", grantedBindings(got))
+	}
 
-	sendFrames(fake.open(), snapshotOf(viewed(agent.Name, string(agent.UID)))...)
-	f.eventually("the resynced view to grant again", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
+	sendFrames(fake.open(), snapshotOf()...)
+	f.eventually("the resynced view to observe the deletion", func() bool {
+		return f.health.Available() && !f.index.KnowsIdentity(agent) && len(f.index.KnownGrants(agent)) == 0
+	})
 }
 
 // Many updates between the feed's reads must not be lost: the index ends at the view's final state.
@@ -191,9 +199,9 @@ func TestAViewTurningStaleByGraceExpiryMakesTheRulesUnavailableWithoutAFrame(t *
 	f.eventually("the resynced view to grant again", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
 }
 
-func TestWatchRulesRefusesANilIdentityView(t *testing.T) {
-	err := WatchRules(NewWatches(apiConfig, watchhealth.New()), NewIndex(testRuleType, parseHosts), "test-unused", testCondition, nil)
+func TestWatchPolicyRefusesANilIdentityView(t *testing.T) {
+	_, err := WatchPolicy(NewWatches(watchhealth.New()), &faults{}, "test-unused", nil)
 	if err == nil {
-		t.Fatal("WatchRules accepted a nil Identity view")
+		t.Fatal("WatchPolicy accepted a nil Identity view")
 	}
 }

@@ -1,6 +1,5 @@
 """The Action Service: its Deployment, RBAC, ConfigMaps,
-Service, NetworkPolicy, optional PodDisruptionBudget, and the admission policy on the launcher grants of
-an environment with the orchestration_v1 group. Staging's policy sets are added by its chart.
+Service, NetworkPolicy, and optional PodDisruptionBudget. Staging adds its policy declarations.
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ from cdk8s_plus_34 import (
     Secret,
     ServiceAccount,
     Volume,
-    k8s,
 )
 from constructs import Construct
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
@@ -69,21 +67,6 @@ ORCHESTRATION_GROUP = "orchestration_v1"
 ENVIRONMENTS_GROUP = "environments"
 SESSIONS_GROUP = "sessions"
 SANDBOX_GROUP = "sandbox"
-# The orchestration_v1 executor and its admission policy both name launcher grants `<sandbox>.launcher`.
-_LAUNCHER_SUFFIX = ".launcher"
-# Must equal the suffix orchestration_v1 launchIdentity names its Identity grant with.
-_IDENTITY_GRANT_SUFFIX = ".identity"
-_LAUNCHER_ACTIONS = (
-    "create_session",
-    "submit_input",
-    "interrupt_turn",
-    "change_model",
-    "change_reasoning_effort",
-    "get_session",
-    "list_sessions",
-    "read_turns",
-    "wait_for_turn",
-)
 _PEER_TIMEOUT_SECONDS = 15
 _DELEGATED_PEER_TIMEOUT_SECONDS = 40
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
@@ -152,122 +135,6 @@ def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionG
             presets=dict(props.presets),
         ),
         direct_tools=props.direct_tools,
-    )
-
-
-def add_launcher_admission(scope: Construct, namespace: str) -> None:
-    """Restrict Action Service launcher grants to their owning Sandbox and approved Actions.
-
-    EnvironmentService owns Sandbox creation and refuses launcher PolicySets in create requests.
-    Admission limits what an Action-owned grant reaches; it cannot see the Action caller.
-    """
-    name = f"{namespace}-actions-launcher-grants"
-    # The objects reach CEL as plain maps: a missing key is an error, so every access is guarded, and
-    # `const`, a CEL reserved word, is indexed.
-    owner = "variables.owners[0]"
-    target = "r.targets.sandboxes[0]"
-    schema = "r.policy.schema"
-    sandbox = f"{schema}.properties.sandbox"
-    const = f"{sandbox}['const']"
-    launcher_actions = ", ".join(f"'{action}'" for action in _LAUNCHER_ACTIONS)
-    k8s.KubeValidatingAdmissionPolicy(
-        scope,
-        "launcher-admission",
-        metadata=k8s.ObjectMeta(name=name),
-        spec=k8s.ValidatingAdmissionPolicySpec(
-            failure_policy="Fail",
-            match_constraints=k8s.MatchResources(
-                resource_rules=[
-                    k8s.NamedRuleWithOperations(
-                        api_groups=[GROUP],
-                        api_versions=["*"],
-                        operations=["CREATE"],
-                        resources=["policysets", "policybindings"],
-                    )
-                ]
-            ),
-            match_conditions=[
-                k8s.MatchCondition(
-                    name="action-service",
-                    expression=f"request.userInfo.username == 'system:serviceaccount:{namespace}:{NAME}'",
-                )
-            ],
-            variables=[k8s.Variable(name="owners", expression="object.metadata.?ownerReferences.orValue([])")],
-            validations=[
-                k8s.Validation(
-                    expression=(
-                        "(size(variables.owners) == 1"
-                        f" && {owner}.apiVersion.startsWith('{GROUP}/') && {owner}.kind == 'Sandbox'"
-                        f" && object.metadata.name == {owner}.name + '{_LAUNCHER_SUFFIX}'"
-                        " && (request.resource.resource != 'policybindings' || !has(object.spec.subject.identity)))"
-                        # An Identity caller's launcher binding pins that caller as a second owner.
-                        " || (request.resource.resource == 'policybindings' && size(variables.owners) == 2"
-                        f" && {owner}.apiVersion.startsWith('{GROUP}/') && {owner}.kind == 'Sandbox'"
-                        f" && object.metadata.name == {owner}.name + '{_LAUNCHER_SUFFIX}'"
-                        f" && variables.owners[1].apiVersion.startsWith('{GROUP}/')"
-                        " && variables.owners[1].kind == 'Identity' && variables.owners[1].uid != ''"
-                        " && has(object.spec.subject.identity)"
-                        " && object.spec.subject.identity.name == variables.owners[1].name)"
-                        # A launch's grant to the Identity it created: owned by that Identity, named
-                        # for it, and binding only it (orchestration_v1 launchIdentity).
-                        " || (request.resource.resource == 'policybindings' && size(variables.owners) == 1"
-                        f" && {owner}.apiVersion.startsWith('{GROUP}/') && {owner}.kind == 'Identity'"
-                        f" && object.metadata.name == {owner}.name + '{_IDENTITY_GRANT_SUFFIX}'"
-                        " && has(object.spec.subject.identity)"
-                        f" && object.spec.subject.identity.name == {owner}.name)"
-                    ),
-                    message=(
-                        "A launcher grant is owned by its Sandbox, with an Identity caller pinned as a second "
-                        "owner for an Identity subject; a launch's Identity "
-                        "grant is owned by that Identity, named for it and binds only it."
-                    ),
-                ),
-                k8s.Validation(
-                    expression=(
-                        "request.resource.resource != 'policybindings'"
-                        f" || {owner}.kind == 'Identity'"
-                        " || object.spec.policySets == [object.metadata.name]"
-                    ),
-                    message="A launcher grant's PolicyBinding binds only its own PolicySet.",
-                ),
-                k8s.Validation(
-                    expression=(
-                        "request.resource.resource != 'policysets' || (size(variables.owners) == 1"
-                        " && object.spec.rules.all(r, (r.type == 'session_inbox_access'"
-                        " && has(r.operations) && r.operations == ['send_message'] && has(r.targets)"
-                        " && !has(r.targets.inboxTags) && !has(r.targets.allSandboxes)"
-                        f" && has(r.targets.sandboxes) && size(r.targets.sandboxes) == 1 && has({target}.uid)"
-                        f" && {target}.name == {owner}.name && {target}.uid == {owner}.uid)"
-                        " || (r.type == 'action_auto_approve' && has(r.policy) && r.policy.type == 'argument_schema'"
-                        f" && r.policy.actions.all(group, group == '{ORCHESTRATION_GROUP}' &&"
-                        f" r.policy.actions[group].all(action, action in [{launcher_actions}]))"
-                        f" && has({schema}) && {schema}.all(key, key in ['type', 'required', 'properties'])"
-                        f" && has({schema}.type) && {schema}.type == 'object'"
-                        f" && has({schema}.required) && {schema}.required == ['sandbox']"
-                        f" && has({schema}.properties) && {schema}.properties.all(key, key == 'sandbox')"
-                        f" && has({sandbox}) && {sandbox}.all(key, key == 'const') && 'const' in {sandbox}"
-                        f" && {const}.all(key, key in ['name', 'uid']) && 'name' in {const} && 'uid' in {const}"
-                        f" && {const}.name == {owner}.name && {const}.uid == {owner}.uid)))"
-                    ),
-                    message=(
-                        "A launcher grant's rules name only its Sandbox, by name and UID, and only "
-                        f"{ORCHESTRATION_GROUP} Actions."
-                    ),
-                ),
-            ],
-        ),
-    )
-    k8s.KubeValidatingAdmissionPolicyBinding(
-        scope,
-        "launcher-admission-binding",
-        metadata=k8s.ObjectMeta(name=name),
-        spec=k8s.ValidatingAdmissionPolicyBindingSpec(
-            policy_name=name,
-            validation_actions=["Deny"],
-            match_resources=k8s.MatchResources(
-                namespace_selector=k8s.LabelSelector(match_labels={"kubernetes.io/metadata.name": namespace})
-            ),
-        ),
     )
 
 
@@ -387,8 +254,6 @@ class Actions(Construct):
         )
         settings.mount_into(workload.container, env=Settings.config_file_env)
         self._add_rbac(workload.account)
-        if props.orchestration_v1 is not None:
-            add_launcher_admission(self, env.namespace)
 
     def _session_peers(self, timeout_seconds: int) -> tuple[ServicePeer, ServicePeer]:
         return (
@@ -448,20 +313,7 @@ class Actions(Construct):
 
     def _add_rbac(self, service_account: ServiceAccount) -> None:
         namespace = self.env.namespace
-        # The runtime policy and caller watch scopes are independent. Keep the policy
-        # CR permissions in the policy namespace, and grant only ServiceAccount reads in
-        # caller namespaces. No Secrets or serviceaccounts/token permissions are needed. The
-        # policy informer lists and watches them and reads only what it holds: no `get`. No
-        # Identity access: Identities come through PolicyService.
-        rules_by_namespace: dict[str, list[RolePolicyRule]] = {
-            namespace: [
-                RolePolicyRule(
-                    resources=[custom_resource(GROUP, resource) for resource in ("policysets", "policybindings")],
-                    verbs=["list", "watch"],
-                ),
-                RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),
-            ]
-        }
+        rules_by_namespace: dict[str, list[RolePolicyRule]] = {namespace: []}
         for caller_namespace in self.env.actions.caller_service_account_namespaces:
             rules_by_namespace.setdefault(caller_namespace, []).append(
                 RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get", "list", "watch"])
@@ -469,10 +321,11 @@ class Actions(Construct):
             rules_by_namespace[caller_namespace].append(
                 RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list"])
             )
-            # A caller's SVID names its WorkloadCredential, read live on every request.
-            rules_by_namespace[caller_namespace].append(
-                RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"])
-            )
+            if not self.env.actions.resolve_workloads_via_policy_service:
+                # The direct SVID resolver reads the caller's registration in its own namespace.
+                rules_by_namespace[caller_namespace].append(
+                    RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"])
+                )
 
         # The sandbox ActionGroup creates its boxes as plain Pods from its PodTemplates, running as
         # their callers and owned by their WorkloadCredentials, and runs commands in them. This is namespace-wide and cannot
@@ -495,18 +348,6 @@ class Actions(Construct):
                 ),
             ]
         )
-        if self.env.actions.orchestration_v1 is not None:
-            # The EnvironmentService creates Sandboxes; Actions reads the exact created UID and
-            # writes launcher grants, which `add_launcher_admission` limits to that shape.
-            rules_by_namespace[namespace].append(
-                RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get"])
-            )
-            rules_by_namespace[namespace].append(
-                RolePolicyRule(
-                    resources=[custom_resource(GROUP, resource) for resource in ("policysets", "policybindings")],
-                    verbs=["get", "create"],
-                )
-            )
         for target_namespace, rules in sorted(rules_by_namespace.items()):
             suffix = "" if target_namespace == namespace else f"-{target_namespace}"
             role = Role(

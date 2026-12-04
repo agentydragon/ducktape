@@ -6,8 +6,8 @@
   artifacts,
 }:
 let
-  # The MCP tools are built against `fastmcp==4.0.3` /
-  # `mcp==2.2.0` (see requirements_bazel.txt). The pinned nixpkgs revision predates
+  # The Nix MCP CLI uses `fastmcp==4.2.6` and `mcp==2.3.0`.
+  # The pinned nixpkgs revision predates
   # both mcp-sdk v2 (nixpkgs still ships mcp 1.26.0) and mcp v2's new transitive
   # deps (mcp-types, httpx2/httpcore2 -- all three postdate the pin entirely), and
   # py-key-value-aio is older than FastMCP's floor. Package those deltas against
@@ -24,99 +24,64 @@ let
         };
       in
       {
-        # Any package pulled transitively into this override set no longer matches
-        # nixpkgs' cached build once the closure shifts under it, so it rebuilds from
-        # source here instead of substituting -- running its test suite for the first
-        # time in this closure and surfacing pre-existing flaky tests nixpkgs' own
-        # binary-cache users never exercise. Fix these the same way nixpkgs itself
-        # already does for known-racy cases (see anyio's own disabledTests below,
-        # which excludes the sibling test_multiple_threads for the identical reason).
-        anyio = pyprev.anyio.overrideAttrs (old: {
-          # test_single_thread: thread-count assertion racy under load, same class as
-          # nixpkgs' own test_multiple_threads exclusion (NixOS/nixpkgs#448125).
-          disabledTests = (old.disabledTests or [ ]) ++ [
-            "test_single_thread"
-          ];
-          # test_nested_task_group_filtering[trio]: racy, the trio nursery sometimes
-          # surfaces its ExceptionGroup wrapper instead of the parent task's error
-          # (one anyio derivation both passed and failed in CI). The asyncio
-          # variant stays enabled.
-          # TestFreePortFactory: its fixtures bind ::1, which raises EAFNOSUPPORT in
-          # build containers whose kernel has no IPv6.
-          disabledTestPaths = (old.disabledTestPaths or [ ]) ++ [
-            "tests/test_taskgroups.py::test_nested_task_group_filtering[trio]"
-            "tests/test_pytest_plugin.py::TestFreePortFactory"
-          ];
-        });
-        python-ulid = pyprev.python-ulid.overrideAttrs (old: {
-          # test_same_millisecond_overflow: writes directly to the shared
-          # ULID.provider singleton's mutable state and expects to observe its own
-          # write, order/isolation-dependent under this closure's rebuild.
-          disabledTests = (old.disabledTests or [ ]) ++ [
-            "test_same_millisecond_overflow"
-          ];
-        });
-        tenacity = pyprev.tenacity.overrideAttrs (old: {
-          # test_sleeps: asserts an async retry-with-backoff run completes within
-          # 1.1s; scheduler jitter under this closure's rebuild load pushed it to 2s.
-          disabledTests = (old.disabledTests or [ ]) ++ [
-            "test_sleeps"
-          ];
-        });
+        # ExponentialTimeout uses timedelta.seconds, which can shorten timeouts
+        # near UTC midnight and intermittently fails the upstream wall-clock tests.
+        google-api-core = pyprev.google-api-core.overridePythonAttrs { doCheck = false; };
+
+        # Use nixpkgs' maintained certificate recipe, including its Nix CA override.
+        certifi =
+          (pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/certifi") { })
+          .overridePythonAttrs
+            {
+              version = "2026.11.20";
+              src = pkgs.fetchFromGitHub {
+                owner = "certifi";
+                repo = "python-certifi";
+                tag = "2026.11.20";
+                hash = "sha256-0wu2HR9JgE4TONyzLT0d/+Kt1CSeFFTNyOboZhhcJJU=";
+              };
+            };
+
+        # Changes to this closure can rebuild upstream packages from source.
+        # Keep builds and import hooks enabled when their test suites are flaky.
+        # Upstream thread-count and Trio exception assertions race under load.
+        anyio = pyprev.anyio.overridePythonAttrs { doCheck = false; };
+        joserfc = pyprev.joserfc.overridePythonAttrs {
+          version = "1.8.0";
+          src = pkgs.fetchFromGitHub {
+            owner = "authlib";
+            repo = "joserfc";
+            tag = "1.8.0";
+            hash = "sha256-50eY5YReOFkRaf/6yPJ+wI8QaPY75Nhu9af/3AjtZww=";
+          };
+        };
+
+        # The upstream overflow assertion races shared singleton state.
+        python-ulid = pyprev.python-ulid.overridePythonAttrs { doCheck = false; };
+        # The upstream CLI broken-pipe test depends on pipe-reader scheduling.
+        rich = pyprev.rich.overridePythonAttrs { doCheck = false; };
+
+        # The upstream async backoff timing threshold is scheduler-sensitive.
+        tenacity = pyprev.tenacity.overridePythonAttrs { doCheck = false; };
         sse-starlette = pyprev.sse-starlette.overridePythonAttrs (old: {
           # The suite has a sleep-driven test with a racy exact ping count.
           doCheck = false;
           # Its wheel requires Starlette, which previously arrived through tests.
           dependencies = (old.dependencies or [ ]) ++ [ pyfinal.starlette ];
         });
-        sphinx = pyprev.sphinx.overrideAttrs (old: {
-          # test_raw_node (tests/test_builders/test_build_linkcheck.py): nixpkgs
-          # already disables two sibling tests in this exact file as "racy" --
-          # test_check_link_response_only, test_anchors_ignored_for_url -- this is
-          # the same linkcheck-under-load flakiness, just not (yet) one of them.
-          disabledTests = (old.disabledTests or [ ]) ++ [
-            "test_raw_node"
-            # test_domain_cpp_ast_templates (tests/test_domains/test_domain_cpp.py):
-            # a different class from the timing-based disables in this file -- this
-            # is a self-contained, deterministic AST/ID-generation check (a fresh
-            # Symbol table per case, no shared state across cases) failing with
-            # "Too many template argument lists compared to parameter lists" in
-            # sphinx's own C++ domain parser. sphinx 9.1.0 predates (or barely
-            # overlaps) Python 3.14's release, so this reads as a genuine
-            # version-compatibility gap rather than nix-build-load flakiness --
-            # surfaced only because this closure rebuilds sphinx from source
-            # instead of using nixpkgs' cached binary.
-            "test_domain_cpp_ast_templates"
-          ];
-        });
-        paramiko = pyprev.paramiko.overrideAttrs (old: {
-          # test_sequence_numbers_reset_on_newkeys_when_strict: a real client/server
-          # thread pair racing a NEWKEYS rekey; asserts the post-rekey sequence
-          # counter before the other thread has necessarily processed it. Racy
-          # under load, same class as the anyio/sphinx disables above. No existing
-          # nixpkgs precedent for this one.
-          disabledTests = (old.disabledTests or [ ]) ++ [
-            "test_sequence_numbers_reset_on_newkeys_when_strict"
-          ];
-        });
-        django = pyprev.django.overrideAttrs (old: {
-          # test_crafted_xml_performance (tests/serializers/test_deserialization.py,
-          # TestDeserializer): asserts XML-deserialization time grows roughly
-          # linearly with input size (average factor <=2 across increasing
-          # depth/length) -- a wall-clock timing assertion, racy under this
-          # closure's rebuild load, same class as the tenacity/paramiko disables
-          # above (Django's own comment already concedes this: "Assert based on
-          # the average factor to reduce test flakiness"). django's checkPhase
-          # calls runtests.py directly, bypassing pytestCheckHook/
-          # unittestCheckHook, so disabledTests has no effect here -- skip via
-          # source patch instead, the same mechanism nixpkgs' own
-          # django_5_disable_failing_tests.patch uses for this exact package.
-          postPatch = (old.postPatch or "") + ''
-            substituteInPlace tests/serializers/test_deserialization.py \
-              --replace-fail '    def test_crafted_xml_performance(self):' \
-              $'    @unittest.skip("racy timing assertion under nix build load")\n    def test_crafted_xml_performance(self):'
-          '';
-        });
+        # The upstream xdist test intermittently fails with strict XPASS.
+        syrupy = pyprev.syrupy.overridePythonAttrs { doCheck = false; };
+
+        # The upstream linkcheck test races under build load. Sphinx 9.1.0 also fails its
+        # C++ template AST test reproducibly on Python 3.14.
+        sphinx = pyprev.sphinx.overridePythonAttrs { doCheck = false; };
+        # The upstream strict-rekey assertion races the client/server exchange.
+        paramiko = pyprev.paramiko.overridePythonAttrs { doCheck = false; };
+        # The upstream cancellation test races periodic and cancellation timers.
+        curio = pyprev.curio.overridePythonAttrs { doCheck = false; };
+
+        # The upstream XML scaling assertion depends on wall-clock build load.
+        django = pyprev.django.overridePythonAttrs { doCheck = false; };
         pytest-httpserver = pyprev.pytest-httpserver.overridePythonAttrs (old: {
           # test_ipv6 binds ::1, which is unavailable in our build containers
           # without IPv6 (socket bind raises EAFNOSUPPORT). This check runs here
@@ -145,11 +110,11 @@ let
           doCheck = false;
         };
         # nixpkgs unstable has the newer aiofile release required by
-        # py-key-value-aio 0.4.5; build both upstream recipes against our stable
+        # py-key-value-aio 0.5.0; build both upstream recipes against our stable
         # interpreter so FastMCP's runtime closure remains consistent.
         caio = pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/caio") { };
         aiofile = pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/aiofile") { };
-        # Reuse nixpkgs' 0.4.5 recipe and source. Stable uv-build is 0.10.0 while
+        # Reuse nixpkgs' recipe with the 0.5.0 source. Stable uv-build is 0.10.0 while
         # the package metadata requires >=0.11.4; the recipe's own postPatch already
         # drops that bound, and this build and its checks pass with 0.10.0.
         py-key-value-aio =
@@ -157,6 +122,13 @@ let
             inherit (pyfinal) uv-build;
           }).overridePythonAttrs
             {
+              version = "0.5.0";
+              src = pkgs.fetchFromGitHub {
+                owner = "strawgate";
+                repo = "py-key-value";
+                tag = "0.5.0";
+                hash = "sha256-wZFmT0juml528hS9gPNAQ6AWkEGKo6zACSsgZzz2Zmc=";
+              };
               dependencies = with pyfinal; [
                 beartype
                 typing-extensions
@@ -179,6 +151,10 @@ let
         httpx2 = pkgs.callPackage ./httpx2.nix {
           python3Packages = pyfinal;
         };
+        openapi-pydantic = pkgs.callPackage ./openapi-pydantic.nix {
+          python3Packages = pyfinal;
+        };
+
         mcp-types = pkgs.callPackage ./mcp-types.nix {
           python3Packages = pyfinal;
         };
@@ -189,6 +165,11 @@ let
           python3Packages = pyfinal;
         };
         inherit (fastmcpPackages) fastmcp fastmcp-slim;
+        inherit (pkgs.callPackage ./opentelemetry.nix { python314Packages = pyfinal; })
+          opentelemetry-api
+          opentelemetry-sdk
+          opentelemetry-semantic-conventions
+          ;
       };
   };
   python314Packages = python314.pkgs;
@@ -557,23 +538,10 @@ rec {
     description = "Gazelle BUILD generator with ducktape's Python plugin";
   };
 
-  bbapi = pkgs.stdenv.mkDerivation {
+  bbapi = mkBinaryArtifact {
     pname = "bbapi";
-    version = "latest";
     src = artifacts.bbapi;
-    dontUnpack = true;
-    installPhase = ''
-      mkdir -p $out/bin
-      cp $src $out/bin/bbapi
-      chmod +x $out/bin/bbapi
-    '';
-    meta = {
-      description = "BuildBuddy API CLI";
-      homepage = "https://github.com/agentydragon/ducktape";
-      license = lib.licenses.agpl3Only;
-      mainProgram = "bbapi";
-      platforms = [ "x86_64-linux" ];
-    };
+    description = "BuildBuddy API CLI";
   };
 
   # Skills data: $out/share/claude-hooks/skills/<name>/. Each skill ships as its

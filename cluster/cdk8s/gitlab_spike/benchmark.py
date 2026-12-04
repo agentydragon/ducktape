@@ -25,8 +25,8 @@ NAME = "benchmark"
 _FORGEJO_NAME = "forgejo-spike-benchmark"
 _SCRIPTS = "benchmark-scripts"
 # The v0.13 Dockerfile installs git, curl and jq; both scripts use this exact client image.
-# https://github.com/nicolaka/netshoot/blob/v0.13/Dockerfile
-_IMAGE = "nicolaka/netshoot:v0.13@sha256:a20c2531bf35436ed3766cd6cfe89d352b050ccc4d7005ce6400adf97503da1b"
+# https://github.com/nicolaka/netshoot/blob/v0.17/Dockerfile
+_IMAGE = "nicolaka/netshoot:v0.17@sha256:7c6d613e96cbd29bc74f2d1d35035eeb2ec5e7b1cfbbc3277bd697bc3db7b40a"
 _WORKER = "ovh-ns102453"
 
 

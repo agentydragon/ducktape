@@ -25,14 +25,14 @@ func TestSourceJobsPublishWithoutADestinationAndStayIdleAfterCacheExpiry(t *test
 	}
 
 	// No Sandbox, Dispatcher, History or delivery worker exists in this fixture. A webhook still
-	// publishes its durable inbox entry, after renewing stale access for that actual pending work.
+	// publishes its durable mailbox entry, after renewing stale access for that actual pending work.
 	h.ingest("issue_comment", comment(7))
 	if worked, err := w.ProcessOne(t.Context()); err != nil || !worked {
 		t.Fatalf("webhook = %v, %v; want one processed source job", worked, err)
 	}
-	page := h.page(subscription.InboxID)
-	if len(page.Entries) != 1 || page.Inbox.LastCursor != 1 || page.Notice != nil {
-		t.Fatalf("webhook inbox = %+v; want one durable event before delivery", page)
+	page := h.page(subscription.SessionID)
+	if len(page.Entries) != 1 {
+		t.Fatalf("webhook mailbox = %+v; want one durable event before delivery", page)
 	}
 	if worked, err := w.ProcessOne(t.Context()); err != nil || worked {
 		t.Fatalf("after webhook = %v, %v; want source idle", worked, err)

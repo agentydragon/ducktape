@@ -22,15 +22,17 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	"github.com/agentydragon/ducktape/agentplane/kubeclient"
+	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -39,28 +41,31 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/clientcmd"
-	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"k8s.io/apimachinery/pkg/types"
+	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 const (
-	processConfigEnv = "DUCKTAPE_NOTIFICATION_PROCESS_CONFIG"
-	testNamespace    = "notification-process-test"
+	processConfigEnv                      = "DUCKTAPE_NOTIFICATION_PROCESS_CONFIG"
+	testNamespace                         = "notification-process-test"
+	processWorkloadName                   = "notification-process-owner"
+	processWorkloadCredentialID           = "0123456789abcdef0123456789abcdef"
+	processWorkloadPodUID       types.UID = "notification-process-pod"
 )
 
 // processConfig is the explicit test-only boundary between the owning fixture and the child service process.
 type processConfig struct {
-	DatabaseURL      string            `json:"database_url"`
-	KubeconfigPath   string            `json:"kubeconfig_path"`
-	Namespace        string            `json:"namespace"`
-	ServerCertFile   string            `json:"server_cert_file"`
-	ServerKeyFile    string            `json:"server_key_file"`
-	ClientCAFile     string            `json:"client_ca_file"`
-	PeerTokenFile    string            `json:"peer_token_file"`
-	SeedSubscription *subscriptionSeed `json:"seed_subscription,omitempty"`
+	DatabaseURL        string             `json:"database_url"`
+	Namespace          string             `json:"namespace"`
+	PolicyService      identitycache.Peer `json:"policy_service"`
+	LocalPolicyService bool               `json:"local_policy_service,omitempty"`
+	ServerCertFile     string             `json:"server_cert_file"`
+	ServerKeyFile      string             `json:"server_key_file"`
+	ClientCAFile       string             `json:"client_ca_file"`
+	PeerTokenFile      string             `json:"peer_token_file"`
+	SeedSubscription   *subscriptionSeed  `json:"seed_subscription,omitempty"`
 }
 
 type subscriptionSeed struct {
@@ -81,6 +86,8 @@ type processReady struct {
 	Subscription *seededSubscription `json:"subscription,omitempty"`
 }
 
+func TestMain(m *testing.M) { os.Exit(policyservice.RunTests(m.Run)) }
+
 func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 	database, err := postgres.Start(t.Context(), migrations.Up)
 	if err != nil {
@@ -95,7 +102,11 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 
 	apiServer := kubeapiserver.StartForTest(t)
 
-	workload := workloadauthtesting.NewIdentityWorkload(t, apiServer, testNamespace, "notification-owner", testNamespace)
+	// The notification process reads Identities through this PolicyService (the Python fixture passes its Policy Controller instead).
+	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(
+		t, apiServer, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace},
+	)
+	workload := workloadauthtesting.NewIdentityWorkload(t, apiServer, policy, testNamespace, "notification-owner")
 	sandbox := workload.Sandbox.DeepCopy()
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: workload.Identity.Name}
 	if err := workload.Objects.Update(t.Context(), sandbox); err != nil {
@@ -110,7 +121,6 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	kubeconfigPath := writeKubeconfig(t, apiServer.Config)
 	peerTokenFile := filepath.Join(t.TempDir(), "peer-token")
 	if err := os.WriteFile(peerTokenFile, []byte("unused-test-peer-token\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -118,8 +128,8 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 	driverConfigPath := filepath.Join(t.TempDir(), "notification-process.json")
 	encodedConfig, err := json.Marshal(processConfig{
 		DatabaseURL:    databaseURL,
-		KubeconfigPath: kubeconfigPath,
 		Namespace:      testNamespace,
+		PolicyService:  policy.Peer(),
 		ServerCertFile: serverTLS.CertFile,
 		ServerKeyFile:  serverTLS.KeyFile,
 		ClientCAFile:   ca.RootFile,
@@ -238,7 +248,7 @@ func TestNotificationProcessDriver(t *testing.T) {
 		t.Fatalf("driver configuration must contain one JSON object, got trailing decode error %v", err)
 	}
 	for name, value := range map[string]string{
-		"database_url": input.DatabaseURL, "kubeconfig_path": input.KubeconfigPath, "namespace": input.Namespace,
+		"database_url": input.DatabaseURL, "namespace": input.Namespace,
 		"server_cert_file": input.ServerCertFile, "server_key_file": input.ServerKeyFile,
 		"client_ca_file": input.ClientCAFile, "peer_token_file": input.PeerTokenFile,
 	} {
@@ -246,7 +256,7 @@ func TestNotificationProcessDriver(t *testing.T) {
 			t.Fatalf("driver configuration field %q is required", name)
 		}
 	}
-	if input.SeedSubscription != nil {
+	if input.SeedSubscription != nil && !input.LocalPolicyService {
 		for name, value := range map[string]string{
 			"sandbox_name": input.SeedSubscription.SandboxName, "sandbox_uid": input.SeedSubscription.SandboxUID,
 			"identity_name": input.SeedSubscription.IdentityName, "identity_uid": input.SeedSubscription.IdentityUID,
@@ -268,13 +278,18 @@ func TestNotificationProcessDriver(t *testing.T) {
 		},
 	}
 	c.Actions = actionPeer{URL: "http://127.0.0.1:1", TokenFile: input.PeerTokenFile, RequestTimeoutSeconds: 5}
-	c.HistoryService = peer{Target: "127.0.0.1:1", TokenFile: input.PeerTokenFile, RequestTimeoutSeconds: 5}
 	c.SessionDispatcher = peer{Target: "127.0.0.1:1", TokenFile: input.PeerTokenFile, RequestTimeoutSeconds: 5}
-	kubeConfig, err := clientcmd.BuildConfigFromFlags("", input.KubeconfigPath)
-	if err != nil {
-		t.Fatal(err)
+	identityName, identityUID := "", ""
+	if input.SeedSubscription != nil {
+		identityName, identityUID = input.SeedSubscription.IdentityName, input.SeedSubscription.IdentityUID
 	}
-	c.PolicyService = policyservice.NewFromConfig(t, kubeConfig, input.Namespace, peertls.NotificationsURI).Peer()
+	if input.LocalPolicyService {
+		policy, identity := localProcessPolicyService(t, input.Namespace)
+		c.PolicyService = policy
+		identityName, identityUID = identity.Name, identity.UID
+	} else {
+		c.PolicyService = input.PolicyService
+	}
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -284,8 +299,8 @@ func TestNotificationProcessDriver(t *testing.T) {
 		db := postgres.Open(t, input.DatabaseURL)
 		requestID := uuid.New()
 		idempotencyKey := "notification-process-" + uuid.NewString()
-		created, err := inboxstore.New(db, transaction.New(db), c.Quotas).Subscribe(t.Context(), inboxstore.Owner{
-			Identity: model.Identity{Name: input.SeedSubscription.IdentityName, UID: input.SeedSubscription.IdentityUID},
+		created, err := subscriptionstore.New(db, transaction.New(db), c.Quotas).Subscribe(t.Context(), subscriptionstore.Owner{
+			Identity: model.Identity{Name: identityName, UID: identityUID},
 		}, sourceadapter.Subscribe{
 			SessionID:      "notification-process-" + uuid.NewString(),
 			IdempotencyKey: idempotencyKey,
@@ -302,10 +317,6 @@ func TestNotificationProcessDriver(t *testing.T) {
 		seeded = &seededSubscription{ID: created.ID.String(), IdempotencyKey: created.IdempotencyKey, RequestID: requestID.String()}
 	}
 
-	deps, err := explicitKubeDeps(input.KubeconfigPath)
-	if err != nil {
-		t.Fatal(err)
-	}
 	grpcListener, err := net.Listen("tcp", c.RPC.ListenAddress)
 	if err != nil {
 		t.Fatal(err)
@@ -318,7 +329,7 @@ func TestNotificationProcessDriver(t *testing.T) {
 	ctx, stop := signalContext()
 	defer stop()
 	served := make(chan error, 1)
-	go func() { served <- serve(ctx, c, deps, grpcListener, httpListener) }()
+	go func() { served <- serve(ctx, c, grpcListener, httpListener) }()
 	if err := json.NewEncoder(os.Stdout).Encode(processReady{Address: grpcListener.Addr().String(), Subscription: seeded}); err != nil {
 		t.Fatal(err)
 	}
@@ -334,69 +345,38 @@ func TestNotificationProcessDriver(t *testing.T) {
 	}
 }
 
-func explicitKubeDeps(path string) (kubeDeps, error) {
-	kubeConfig, err := kubeclient.Config(path)
-	if err != nil {
-		return kubeDeps{}, err
-	}
-	kubeConfig.QPS = -1
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			return kubeDeps{}, err
-		}
-	}
-	sandboxes, err := client.New(kubeConfig, client.Options{Scheme: scheme})
-	if err != nil {
-		return kubeDeps{}, err
-	}
-	return kubeDeps{Sandboxes: sandboxes, Policies: kubeConfig}, nil
-}
-
-func writeKubeconfig(t *testing.T, config *rest.Config) string {
+func localProcessPolicyService(t *testing.T, namespace string) (identitycache.Peer, model.Identity) {
 	t.Helper()
-	read := func(name, path string, data []byte) []byte {
-		t.Helper()
-		if len(data) > 0 || path == "" {
-			return data
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{policyapi.AddToScheme, workloadapi.AddToScheme} {
+		if err := add(scheme); err != nil {
+			t.Fatal(err)
 		}
-		contents, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read Kubernetes %s: %v", name, err)
-		}
-		return contents
 	}
-	path := filepath.Join(t.TempDir(), "caller-envtest.kubeconfig")
-	configFile := clientcmdapi.Config{
-		CurrentContext: "caller-envtest",
-		Clusters: map[string]*clientcmdapi.Cluster{
-			"caller-envtest": {
-				Server:                   config.Host,
-				CertificateAuthorityData: read("CA", config.CAFile, config.CAData),
-				TLSServerName:            config.ServerName,
-				InsecureSkipTLSVerify:    config.Insecure,
-			},
-		},
-		AuthInfos: map[string]*clientcmdapi.AuthInfo{
-			"caller-envtest": {
-				ClientCertificateData: read("client certificate", config.CertFile, config.CertData),
-				ClientKeyData:         read("client key", config.KeyFile, config.KeyData),
-				Token:                 config.BearerToken,
-				Username:              config.Username,
-				Password:              config.Password,
-			},
-		},
-		Contexts: map[string]*clientcmdapi.Context{
-			"caller-envtest": {Cluster: "caller-envtest", AuthInfo: "caller-envtest"},
-		},
-	}
-	if err := clientcmd.WriteToFile(configFile, path); err != nil {
+	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
+	policy, _ := policyservice.NewWithWorkloadReader(
+		t, objects, namespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{namespace},
+	)
+	identity := policy.CreateIdentityAndWait(t, processWorkloadName)
+	id := workloadid.ID{Namespace: namespace, Name: processWorkloadName, CredentialID: processWorkloadCredentialID}
+	uri, err := id.URI()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
+	workload := &workloadapi.WorkloadCredential{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: processWorkloadName},
+		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{
+			Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)},
+		}, Binding: &workloadapi.Binding{PodUID: processWorkloadPodUID}},
+		Status: workloadapi.WorkloadCredentialStatus{
+			CredentialID: processWorkloadCredentialID, URI: uri,
+			AcceptedBinding: &workloadapi.Binding{PodUID: processWorkloadPodUID},
+		},
+	}
+	if err := objects.Create(t.Context(), workload); err != nil {
 		t.Fatal(err)
 	}
-	return path
+	return policy.Peer(), model.Identity{Name: identity.Name, UID: identity.UID}
 }
 
 type childProcess struct {
@@ -412,7 +392,19 @@ type childProcess struct {
 func startNotificationProcess(t *testing.T, configPath string) *childProcess {
 	t.Helper()
 	command := exec.Command(os.Args[0], "-test.run=^TestNotificationProcessDriver$")
-	command.Env = append(os.Environ(), processConfigEnv+"="+configPath)
+	command.Env = make([]string, 0, len(os.Environ())+2)
+	for _, variable := range os.Environ() {
+		if strings.HasPrefix(variable, "KUBECONFIG=") || strings.HasPrefix(variable, "KUBERNETES_SERVICE_HOST=") ||
+			strings.HasPrefix(variable, "KUBERNETES_SERVICE_PORT=") {
+			continue
+		}
+		command.Env = append(command.Env, variable)
+	}
+	command.Env = append(
+		command.Env,
+		processConfigEnv+"="+configPath,
+		"KUBECONFIG="+filepath.Join(t.TempDir(), "missing-kubeconfig"),
+	)
 	stdout, err := command.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

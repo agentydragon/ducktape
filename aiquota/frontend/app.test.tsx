@@ -67,7 +67,9 @@ describe("quota subscription", () => {
     act(() => stream.onerror?.());
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates unavailable");
     expect(container.querySelector(".aiquota-notice")?.textContent).toContain("browser is retrying");
-    expect(container.querySelector(".aiquota-connection-help")?.textContent).toContain("retrying");
+    expect(container.querySelector(".aiquota-connection-help")?.textContent).toBe(
+      "The last quota view remains visible while the browser retries the live stream. Data freshness is shown on each provider."
+    );
     expect(container.querySelector(".aiquota-board")?.textContent).toBe(initialBoard);
     act(() => stream.view("2026-01-15T12:01:00Z"));
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates connected");

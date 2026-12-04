@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import httpx2
 import openai
 import pytest
 import pytest_bazel
@@ -126,7 +127,9 @@ def test_streaming_sample_limit_counts_only_measured_rates(clock: FakeClock, mon
 def test_stream_iteration_errors_keep_the_callers_error_policies(
     clock: FakeClock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    error = openai.APIError("test error", request=Mock(), body=None)
+    error = openai.APIError(
+        "test error", request=httpx2.Request("POST", "https://ollama.invalid/v1/chat/completions"), body=None
+    )
 
     def failed_stream() -> Iterator[SimpleNamespace]:
         yield from clock.chunks([(13.0, "a"), (14.0, "b")])

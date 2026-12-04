@@ -10,6 +10,7 @@
 
 mod collect;
 mod diagnostics;
+mod elimination;
 mod fact_store;
 mod interaction;
 mod placement;
@@ -18,6 +19,7 @@ mod record;
 mod references;
 mod selector_conflict;
 
+pub use elimination::Elimination;
 pub use placement::{FrozenImportAnchor, PlacementAnchors};
 pub use projection::Projection;
 
@@ -362,9 +364,9 @@ impl<'m> Chunk<'m> {
             })
     }
 
-    /// [`resolve`] of this chunk alone.
+    /// [`resolve`] of this chunk alone, with [`Elimination::Allowed`].
     pub fn resolve(&self, modules: &[SpecModule]) -> Result<Resolution> {
-        let [resolution] = <[_; 1]>::try_from(resolve(&[(self, modules)])?)
+        let [resolution] = <[_; 1]>::try_from(resolve(&[(self, modules)], Elimination::Allowed)?)
             .unwrap_or_else(|_| unreachable!("one chunk resolves to one resolution"));
         Ok(resolution)
     }
@@ -383,12 +385,16 @@ impl<'m> Chunk<'m> {
 /// no two entities of one chunk claim the same place, whichever modules they
 /// belong to. A name pin on an import specifier gets no outcome; every other
 /// entity gets exactly one.
-pub fn resolve(chunks: &[(&Chunk<'_>, &[SpecModule])]) -> Result<Vec<Resolution>> {
+pub fn resolve(
+    chunks: &[(&Chunk<'_>, &[SpecModule])],
+    elimination: Elimination,
+) -> Result<Vec<Resolution>> {
     solve(
         chunks
             .iter()
             .map(|(chunk, modules)| Ok((*chunk, *modules, chunk.project(modules)?)))
             .collect::<Result<Vec<_>>>()?,
+        elimination,
     )
 }
 
@@ -398,13 +404,31 @@ pub fn resolve(chunks: &[(&Chunk<'_>, &[SpecModule])]) -> Result<Vec<Resolution>
 /// `all_different`. A group that is one `source_match` or anonymous
 /// statement is decided from its own candidates, a lone name pin with one
 /// place is a constant, and every other group is one CP-SAT request.
-pub fn solve(chunks: Vec<(&Chunk<'_>, &[SpecModule], Projection)>) -> Result<Vec<Resolution>> {
+///
+/// With [`Elimination::Forbidden`] the program is solved without
+/// `all_different`, which only checks the resolved claims afterwards.
+pub fn solve(
+    chunks: Vec<(&Chunk<'_>, &[SpecModule], Projection)>,
+    elimination: Elimination,
+) -> Result<Vec<Resolution>> {
+    let chunks = chunks
+        .into_iter()
+        .map(|(chunk, modules, mut projection)| {
+            let exclusive = match elimination {
+                Elimination::Allowed => None,
+                Elimination::Forbidden => {
+                    Some(std::mem::take(&mut projection.program.all_different))
+                }
+            };
+            (chunk, modules, projection, exclusive)
+        })
+        .collect::<Vec<_>>();
     let mut decided = chunks
         .iter()
         .map(|_| SolverResult::default())
         .collect::<Vec<_>>();
     let mut requests = Vec::new();
-    for (index, (_, _, projection)) in chunks.iter().enumerate() {
+    for (index, (_, _, projection, _)) in chunks.iter().enumerate() {
         for group in projection.interacting_groups() {
             match projection.decide_alone(&group) {
                 Some(claims) => decided[index].claims.extend(claims),
@@ -415,7 +439,7 @@ pub fn solve(chunks: Vec<(&Chunk<'_>, &[SpecModule], Projection)>) -> Result<Vec
     let facts = chunks
         .iter()
         .enumerate()
-        .map(|(index, (chunk, _, projection))| {
+        .map(|(index, (chunk, _, projection, _))| {
             requests
                 .iter()
                 .any(|(request, _)| *request == index)
@@ -424,7 +448,7 @@ pub fn solve(chunks: Vec<(&Chunk<'_>, &[SpecModule], Projection)>) -> Result<Vec
         .collect::<Vec<_>>();
     let programs = chunks
         .iter()
-        .map(|(_, _, projection)| &projection.program)
+        .map(|(_, _, projection, _)| &projection.program)
         .collect::<Vec<_>>();
     let backend = OrToolsCpSatBackend::new(CpSatSettings::from_env()?);
     let solved = requests
@@ -450,8 +474,9 @@ pub fn solve(chunks: Vec<(&Chunk<'_>, &[SpecModule], Projection)>) -> Result<Vec
     chunks
         .into_iter()
         .zip(decided)
-        .map(|((chunk, modules, projection), result)| {
-            let mut resolution = projection.record(chunk, modules, &result)?;
+        .map(|((chunk, modules, projection, exclusive), result)| {
+            let mut resolution =
+                projection.record(chunk, modules, &result, exclusive.as_deref())?;
             add_nearest_unclaimed(chunk, modules, &mut resolution)?;
             add_differentiators(chunk, &mut resolution);
             Ok(resolution)

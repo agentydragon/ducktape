@@ -101,7 +101,21 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 		return err
 	}
 	gate := admission.NewGate(operators)
-	connectionStore := connections.NewStore(db, identities, identities)
+	claimer, stopClaims, err := startClaims(c)
+	if err != nil {
+		return err
+	}
+	defer stopClaims()
+	connectionStore := connections.NewStore(db, identities, identities, claimer)
+	if c.IdentityClaims.enabled() {
+		syncing, stopSync := context.WithCancel(ctx)
+		synced := make(chan struct{})
+		go func() {
+			defer close(synced)
+			connectionStore.RunClaimSync(syncing, secondsDuration(c.IdentityClaims.SyncPeriodSeconds))
+		}()
+		defer func() { stopSync(); <-synced }()
+	}
 	newGRPCServer := func(gate *admission.Gate, options ...grpc.ServerOption) *grpc.Server {
 		options = append(options, observability.GRPCServerOption(),
 			grpc.ChainUnaryInterceptor(gate.UnaryInterceptor), grpc.ChainStreamInterceptor(gate.StreamInterceptor))

@@ -1,0 +1,87 @@
+from pathlib import Path
+from typing import Any
+
+import pytest
+import pytest_bazel
+from pydantic import ValidationError
+
+from agentplane.net.peertls.config import EGRESS_PROXY_URI, LLM_INGRESS_URI, ServerTLSListener
+from agentplane.policy_controller.settings import Settings
+
+
+def values(**overrides: Any) -> dict[str, Any]:
+    return {
+        "policy_namespace": "test-policies",
+        "subject_namespaces": {"test-policies"},
+        "accounts_namespace": "test-accounts",
+        "grpc_tls": ServerTLSListener(listen=":8083", cert_file=Path("/test/tls.crt"), key_file=Path("/test/tls.key")),
+        "database_max_connections": 8,
+        "binding_sweep_interval_seconds": 60,
+    } | overrides
+
+
+def test_database_settings_render() -> None:
+    dumped = Settings(**values()).model_dump(mode="json")
+    assert "identity_store" not in dumped
+    assert dumped["database_max_connections"] == 8
+    assert "kubernetes_enabled" not in dumped
+    assert "workload_reader_namespaces" not in dumped
+
+
+def test_workload_reader_namespaces_are_sorted_and_scoped() -> None:
+    settings = values(workload_issuer="test-issuer", workload_namespaces={"tools", "agents"})
+    settings["grpc_tls"] = settings["grpc_tls"].model_copy(update={"client_ca_file": Path("/test/client-ca.crt")})
+    settings["workload_reader_namespaces"] = {EGRESS_PROXY_URI: {"tools"}, LLM_INGRESS_URI: {"tools", "agents"}}
+    dumped = Settings(**settings).model_dump(mode="json")
+    assert dumped["workload_reader_namespaces"] == {EGRESS_PROXY_URI: ["tools"], LLM_INGRESS_URI: ["agents", "tools"]}
+
+    invalid_scopes: tuple[dict[str, set[str]], ...] = ({LLM_INGRESS_URI: {"outside"}}, {LLM_INGRESS_URI: set()})
+    for invalid_scope in invalid_scopes:
+        with pytest.raises(ValidationError):
+            Settings(**(settings | {"workload_reader_namespaces": invalid_scope}))
+
+
+def test_api_only_settings_render_without_kubernetes_namespaces() -> None:
+    settings = values(kubernetes_enabled=False)
+    del settings["subject_namespaces"]
+    del settings["accounts_namespace"]
+    dumped = Settings(**settings).model_dump(mode="json")
+    assert dumped["kubernetes_enabled"] is False
+    assert "subject_namespaces" not in dumped
+    assert "accounts_namespace" not in dumped
+
+    with pytest.raises(ValidationError, match="Kubernetes settings require kubernetes_enabled"):
+        Settings(**values(kubernetes_enabled=False))
+
+
+@pytest.mark.parametrize("omitted", ["database_max_connections", "binding_sweep_interval_seconds"])
+def test_required_setting_is_required(omitted: str) -> None:
+    settings = values()
+    del settings[omitted]
+    with pytest.raises(ValidationError):
+        Settings(**settings)
+
+
+def test_unknown_key_and_retired_identity_store_are_rejected() -> None:
+    with pytest.raises(ValidationError):
+        Settings(**values(unknown="value"))
+    with pytest.raises(ValidationError):
+        Settings(**values(identity_store="database"))
+    with pytest.raises(ValidationError):
+        Settings(**values(workload_reader_services={EGRESS_PROXY_URI}))
+
+
+@pytest.mark.parametrize("connections", [0, 101])
+def test_connection_limit_is_bounded(connections: int) -> None:
+    with pytest.raises(ValidationError):
+        Settings(**values(database_max_connections=connections))
+
+
+@pytest.mark.parametrize("seconds", [0, 3601])
+def test_sweep_interval_is_bounded(seconds: int) -> None:
+    with pytest.raises(ValidationError):
+        Settings(**values(binding_sweep_interval_seconds=seconds))
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()

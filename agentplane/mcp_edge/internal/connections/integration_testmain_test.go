@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -30,7 +31,8 @@ import (
 var integrationDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &integrationDatabase))
+	// policyservice.RunTests makes the PolicyService that claims_policy_test.go serves keep Identities in its own database.
+	os.Exit(policyservice.RunTests(func() int { return postgres.RunIntegrationTests(m.Run, migrations.Up, &integrationDatabase) }))
 }
 
 const (
@@ -136,7 +138,9 @@ type served struct {
 	url string
 }
 
-func serve(t *testing.T) *served {
+func serve(t *testing.T) *served { return serveWithClaims(t, ClaimsOff()) }
+
+func serveWithClaims(t *testing.T, claims *Claimer) *served {
 	t.Helper()
 	dsn := integrationDatabase.Clone(t)
 	db := postgres.Open(t, dsn)
@@ -157,7 +161,7 @@ func serve(t *testing.T) *served {
 			uids:       map[string]string{callerIdentity.Name: callerIdentity.UID, otherIdentity.Name: otherIdentity.UID},
 		},
 	}
-	s.store = NewStore(db, s.identities, s.identities)
+	s.store = NewStore(db, s.identities, s.identities, claims)
 	server := grpc.NewServer()
 	pb.RegisterConnectionServiceServer(server, NewService(s.store, s.gate, updates))
 	grpcAddr := grpcserver.Serve(t, server)
