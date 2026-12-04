@@ -479,10 +479,13 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     )
     assert actions_config["environment_service"]["tls"]["server_uri"] == SANDBOX_CONTROLLER_URI
     role = _resource(docs, "Role", "sessions")
-    assert any("sandboxes" in rule["resources"] and "patch" in rule["verbs"] for rule in role["rules"])
-    assert sessions_config.get("resolve_workloads_via_policy_service", False) is False
-    [credential_read] = [rule for rule in role["rules"] if rule["resources"] == ["workloadcredentials"]]
-    assert credential_read["verbs"] == ["get"]
+    assert {resource: set(rule["verbs"]) for rule in role["rules"] for resource in rule["resources"]} == {
+        "sandboxes": {"get", "list", "watch", "patch"},
+        "serviceaccounts": {"get", "list", "watch"},
+    }
+    assert sessions_config["resolve_workloads_via_policy_service"] is True
+    policy_config = yaml.safe_load(_resource(docs, "ConfigMap", "policy-controller-settings")["data"]["config.yaml"])
+    assert policy_config["workload_reader_namespaces"][GATEWAY_SESSIONS_URI] == [NAMESPACE]
     # The fixture's one Pod execution environment, on its local-path storage.
     template = _resource(docs, "SandboxTemplate", fixture_chart.POD_TEMPLATE)
     assert template["spec"]["stateVolume"]["claim"]["storageClassName"] == "local-path"

@@ -14,7 +14,6 @@ from agentplane.crd_group import GROUP
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     EGRESS_PROXY_URI,
-    GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     NOTIFICATIONS_URI,
@@ -222,9 +221,7 @@ async def _wait_for_service_account_get(
 
 
 @asynccontextmanager
-async def _without_direct_registration_read(
-    cluster: Cluster, role: str, *, check_service_account: str | None = None
-) -> AsyncIterator[None]:
+async def _without_direct_registration_read(cluster: Cluster, role: str) -> AsyncIterator[None]:
     original_rules = json.loads(await cluster.kubectl("get", role, "-o", "json"))["rules"]
     registration_rule = {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["get"]}
     assert original_rules.count(registration_rule) == 1
@@ -235,17 +232,9 @@ async def _without_direct_registration_read(
 
     async def restore() -> None:
         await apply(original_rules)
-        if check_service_account is not None:
-            await _wait_for_service_account_get(
-                cluster, check_service_account, GROUP, "workloadcredentials", expected=True
-            )
 
     try:
         await apply(remaining_rules)
-        if check_service_account is not None:
-            await _wait_for_service_account_get(
-                cluster, check_service_account, GROUP, "workloadcredentials", expected=False
-            )
         yield
     except BaseException as error:
         await cleanup_without_masking(error, restore)
@@ -401,10 +390,12 @@ async def live_session_continues_after_the_reader_roll(
 
         original_credential_id = await credential_id()
         assert original_credential_id
+        await _wait_for_service_account_get(cluster, "sessions", GROUP, "workloadcredentials", expected=False)
+        await _wait_for_service_account_get(cluster, "sessions", "", "serviceaccounts", expected=True)
         check_subscription = await _subscription_probe(cluster, running)
         await check_subscription()
-        # Roll the staged server with the Session already running and the clients still on their
-        # direct readers. Enable each client separately using the same credential.
+        # Roll PolicyService with the Session already running. Keep the baseline Dispatcher grant
+        # and stage grants for the receivers that still need a reader switch.
         previous_policy_pods = await _policy_pods(cluster)
         assert len(previous_policy_pods) == 2
         choose_policy: dict[str, object] = {"resolve_workloads_via_policy_service": True}
@@ -418,7 +409,6 @@ async def live_session_continues_after_the_reader_roll(
                     # This grant is staged without rolling or switching the Actions client.
                     ACTIONS_URI: [cluster.namespace],
                     EGRESS_PROXY_URI: [cluster.namespace],
-                    GATEWAY_SESSIONS_URI: [cluster.namespace],
                     HISTORY_SERVICE_URI: [cluster.namespace],
                     LLM_INGRESS_URI: [cluster.namespace],
                     NOTIFICATIONS_URI: [cluster.namespace],
@@ -434,21 +424,18 @@ async def live_session_continues_after_the_reader_roll(
             # Service endpoints. Restore the fixture replica count before probing traffic
             # through the stable Service address.
             await restore_policy_replicas()
-            # Sessions and Environments still use the direct readers while their grants are staged.
             await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
-            # Observe the overlap in Kubernetes, then use the stable Service after the
-            # single-replica fixture converges; its k3s kernel lacks the multi-endpoint statistic rule.
+            # Retain the deployed selector through replacement and restoration of the Pod template.
             async with (
                 _hold_dispatcher_overlap(cluster),
-                _roll_settings(
-                    cluster, "sessions", "sessions-settings", "settings.yaml", choose_policy, watch_overlap=True
-                ),
-                _without_direct_registration_read(cluster, "role/sessions", check_service_account="sessions"),
+                _roll_settings(cluster, "sessions", "sessions-settings", "settings.yaml", {}, watch_overlap=True),
             ):
                 assert await credential_id() == original_credential_id
-                await check_next_turn("after-dispatcher-rbac", "Read the marker after Dispatcher RBAC cleanup.")
+                await check_next_turn("after-dispatcher-roll", "Read the marker after the Dispatcher rollout.")
             assert await credential_id() == original_credential_id
-            await check_next_turn("after-dispatcher-rollback", "Read the marker after restoring the Dispatcher reader.")
+            await check_next_turn(
+                "after-dispatcher-rollback", "Read the marker after restoring the Dispatcher Pod template."
+            )
 
             async with _roll_settings(
                 cluster,
