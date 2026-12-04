@@ -97,13 +97,6 @@ locals {
       sub_mode      = "hashed_user_id"
       callback_urls = ["https://gitlab.allegedly.works/users/auth/openid_connect/callback"]
     }
-    gitlab_spike = {
-      name          = "gitlab-spike-oauth2"
-      client_id     = "gitlab-spike"
-      grant_types   = ["authorization_code"]
-      sub_mode      = "hashed_user_id"
-      callback_urls = ["https://gitlab-spike.allegedly.works/users/auth/openid_connect/callback"]
-    }
     headlamp = {
       name      = "headlamp"
       client_id = "headlamp"
@@ -216,11 +209,6 @@ moved {
 moved {
   from = authentik_provider_oauth2.cli_proxy_api_admin
   to   = authentik_provider_oauth2.providers["cli_proxy_api_admin"]
-}
-
-moved {
-  from = authentik_provider_oauth2.gitlab_spike
-  to   = authentik_provider_oauth2.providers["gitlab_spike"]
 }
 
 moved {
