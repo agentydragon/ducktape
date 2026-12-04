@@ -105,10 +105,10 @@ func runtimeDeps(c config, loadKubernetes func() (*rest.Config, error)) (deps, e
 }
 
 // needsKubernetes is whether this installation runs a Kubernetes-backed executor or resolves
-// workload SVIDs to live WorkloadCredentials. Service SVIDs and Connection delegation are
-// independent of those cluster reads.
+// workload SVIDs through the direct WorkloadCredential reader. A PolicyService-backed resolver
+// and service-only listeners are independent of Action Service Kubernetes reads.
 func (c config) needsKubernetes() bool {
-	if len(c.CallerServiceAccountNamespaces) > 0 {
+	if c.RPC.HasSPIFFE() && len(c.CallerServiceAccountNamespaces) > 0 && !c.ResolveWorkloadsViaPolicyService {
 		return true
 	}
 	if c.ActionGroups == nil {

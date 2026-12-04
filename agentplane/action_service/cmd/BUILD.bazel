@@ -95,6 +95,33 @@ go_test(
 )
 
 go_test(
+    name = "no_kube_startup_test",
+    size = "medium",
+    srcs = ["no_kube_startup_test.go"],
+    embed = [":main_lib"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/migrations",
+        "//agentplane/identity/auth/listener",
+        "//agentplane/identity/credentials/api/v1alpha1",
+        "//agentplane/identity/credentials/workloadid",
+        "//agentplane/net/peertls",
+        "//agentplane/net/peertls/testing",
+        "//agentplane/policy/api/v1alpha1",
+        "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/testing/postgres",
+        "@com_github_google_uuid//:uuid",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/types",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//health/grpc_health_v1",
+        "@org_golang_google_grpc//status",
+    ],
+)
+
+go_test(
     name = "executors_test",
     srcs = [
         "executors_test.go",
