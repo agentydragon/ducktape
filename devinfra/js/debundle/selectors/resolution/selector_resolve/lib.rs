@@ -26,7 +26,7 @@ pub use projection::Projection;
 use source_identity::SourceUnitOrdinal;
 use std::borrow::Cow;
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use analysis::facts::statement_facts::StructuralChunkSourceFacts;
 use analysis_domain::item_views::StatementKind;
@@ -71,7 +71,7 @@ struct Places {
     /// Repeated `var` declarations intentionally retain every site here.
     declarations: BTreeMap<String, Vec<(SourceUnitId, SourceUnitOrdinal, StatementKind)>>,
     /// Chunk import bindings, indexed once with the declaration sites.
-    imports: HashMap<String, ImportBinding>,
+    imports: HashSet<String>,
     /// Every top-level declared and imported name: what a template's free
     /// identifier can refer to in this chunk.
     shadowing: BTreeSet<String>,
@@ -86,11 +86,6 @@ pub enum DirectBindingSourceEvidence {
     },
     Import,
     Missing,
-}
-
-#[derive(Debug, Clone)]
-struct ImportBinding {
-    source: String,
 }
 
 /// One logical module's entities.
@@ -291,7 +286,7 @@ impl<'m> Chunk<'m> {
                 source_unit_by_body: BTreeMap::new(),
                 source_unit_by_body_and_binding: BTreeMap::new(),
                 declarations: BTreeMap::new(),
-                imports: import_bindings(self.module),
+                imports: import_specifier_names(self.module),
                 shadowing: BTreeSet::new(),
             };
             for statement in &self.structural.per_statement {
@@ -324,7 +319,7 @@ impl<'m> Chunk<'m> {
                 .per_statement
                 .iter()
                 .flat_map(|statement| statement.declared.iter().map(|id| id.0.to_string()))
-                .chain(places.imports.keys().cloned())
+                .chain(places.imports.iter().cloned())
                 .collect();
             places
         })
@@ -340,12 +335,11 @@ impl<'m> Chunk<'m> {
     ) -> DirectBindingSourceEvidence {
         let places = self.places();
         if binding.kind == Some(BindingSourceKind::ImportSpecifier) {
-            return places
-                .imports
-                .get(&binding.name)
-                .map_or(DirectBindingSourceEvidence::Missing, |_| {
-                    DirectBindingSourceEvidence::Import
-                });
+            return if places.imports.contains(&binding.name) {
+                DirectBindingSourceEvidence::Import
+            } else {
+                DirectBindingSourceEvidence::Missing
+            };
         }
 
         if let Some(declarations) = places.declarations.get(&binding.name) {
@@ -356,12 +350,11 @@ impl<'m> Chunk<'m> {
             declaration_sites.sort_by_key(|(statement_ordinal, _)| *statement_ordinal);
             return DirectBindingSourceEvidence::Local { declaration_sites };
         }
-        places
-            .imports
-            .get(&binding.name)
-            .map_or(DirectBindingSourceEvidence::Missing, |_| {
-                DirectBindingSourceEvidence::Import
-            })
+        if places.imports.contains(&binding.name) {
+            DirectBindingSourceEvidence::Import
+        } else {
+            DirectBindingSourceEvidence::Missing
+        }
     }
 
     /// [`resolve`] of this chunk alone, with [`Elimination::Allowed`].
@@ -511,8 +504,10 @@ pub fn statement_kind_for_spec(kind: BindingSourceKind) -> StatementKind {
     }
 }
 
-/// Local import binding → source and import form, for every import in the chunk.
-fn import_bindings(module: &Module) -> HashMap<String, ImportBinding> {
+/// Import local names without constructing structural chunk
+/// analysis. The direct-claim edit gate uses this when import pins are the
+/// only selectors that need source evidence.
+pub fn import_specifier_names(module: &Module) -> HashSet<String> {
     module
         .body
         .iter()
@@ -520,23 +515,7 @@ fn import_bindings(module: &Module) -> HashMap<String, ImportBinding> {
             ModuleItem::ModuleDecl(ModuleDecl::Import(import)) => Some(import),
             _ => None,
         })
-        .flat_map(|import| {
-            let source = js_ast::str_value(&import.src);
-            import.specifiers.iter().map(move |specifier| {
-                (
-                    specifier.local().sym.to_string(),
-                    ImportBinding {
-                        source: source.clone(),
-                    },
-                )
-            })
-        })
+        .flat_map(|import| import.specifiers.iter())
+        .map(|specifier| specifier.local().sym.to_string())
         .collect()
-}
-
-/// Import local names without constructing structural chunk
-/// analysis. The direct-claim edit gate uses this when import pins are the
-/// only selectors that need source evidence.
-pub fn import_specifier_names(module: &Module) -> HashSet<String> {
-    import_bindings(module).into_keys().collect()
 }
