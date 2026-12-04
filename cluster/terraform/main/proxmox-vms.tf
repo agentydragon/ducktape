@@ -172,7 +172,7 @@ resource "proxmox_virtual_environment_vm" "wyrm2" {
     interface    = "virtio1"
     iothread     = true
     discard      = "on"
-    size         = 500
+    size         = 600
     backup       = false
     replicate    = false
     file_format  = "raw"
