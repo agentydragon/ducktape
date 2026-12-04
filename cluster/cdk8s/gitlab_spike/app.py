@@ -225,7 +225,8 @@ def _values() -> dict[str, object]:
             "sidekiq": {
                 "maxReplicas": 2,
                 "concurrency": 10,
-                "livenessProbe": {"initialDelaySeconds": 300},
+                # Cold Rails startup exceeded the five-minute liveness delay on HDD workers.
+                "livenessProbe": {"initialDelaySeconds": 900},
                 "deployment": {
                     "annotations": _vpa_annotations(
                         ContainerPolicy.cpu_and_memory_requests_only(
@@ -280,7 +281,14 @@ def chart(app: App) -> Chart:
                             ),
                             patch="apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: "
                             f"{NAME}-webservice-default\nspec:\n  progressDeadlineSeconds: 1800\n",
-                        )
+                        ),
+                        HelmReleaseSpecPostRenderersKustomizePatches(
+                            target=HelmReleaseSpecPostRenderersKustomizePatchesTarget(
+                                kind="Deployment", name=f"{NAME}-sidekiq-all-in-1-v2"
+                            ),
+                            patch="apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: "
+                            f"{NAME}-sidekiq-all-in-1-v2\nspec:\n  progressDeadlineSeconds: 1800\n",
+                        ),
                     ]
                 )
             )
