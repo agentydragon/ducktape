@@ -304,6 +304,12 @@ func TestAWatchRenewsAtTheConfiguredLease(t *testing.T) {
 
 func TestAListenerThatFailsEndsTheServiceWithItsError(t *testing.T) {
 	c := svidConfig(t, peertlstesting.NewCA(t))
+	policy := newPolicyFixture(t)
+	connection, err := policy.Peer().Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = connection.Close() })
 	closed, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -311,7 +317,7 @@ func TestAListenerThatFailsEndsTheServiceWithItsError(t *testing.T) {
 	closed.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
-	if err := serve(ctx, c, closed, nil, testIdentities(t)); !errors.Is(err, net.ErrClosed) {
+	if err := serve(ctx, c, closed, policypb.NewPolicyServiceClient(connection), policy.View()); !errors.Is(err, net.ErrClosed) {
 		t.Errorf("serve returned %v, want the listener's error", err)
 	}
 }
