@@ -116,8 +116,10 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     history_settings = config_map_yaml(staging_manifests, "history-service-config", "config.yaml")
     assert history_settings["policy_service"]["tls"]["client_uri"] == HISTORY_SERVICE_URI
     history_permissions = rbac.identity("ServiceAccount", "history-service", STAGING_NAMESPACE)
-    history_namespaces = _allowed(history_permissions, GROUP, "workloadcredentials", "get")
-    assert history_namespaces == settings.workload_reader_namespaces[HISTORY_SERVICE_URI]
+    assert not _allowed(history_permissions, GROUP, "workloadcredentials", "get")
+    assert _allowed(history_permissions, GROUP, "sandboxes", "get") == {STAGING_NAMESPACE}
+    assert _allowed(history_permissions, GROUP, "sandboxes", "list") == {STAGING_NAMESPACE}
+    assert _allowed(history_permissions, "", "serviceaccounts", "get") == {STAGING_NAMESPACE}
     inference_permissions = rbac.identity("ServiceAccount", "llm-ingress", STAGING_NAMESPACE)
     assert not _allowed(inference_permissions, GROUP, "workloadcredentials", "get")
     assert _allowed(inference_permissions, GROUP, "sandboxes", "get") == {STAGING_NAMESPACE}

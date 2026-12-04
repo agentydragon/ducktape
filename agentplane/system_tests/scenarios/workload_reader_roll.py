@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import yaml
 
+from agentplane.crd_group import GROUP
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
@@ -114,11 +115,11 @@ async def _roll_settings(
 
 
 @asynccontextmanager
-async def _without_direct_inference_registration_read(cluster: Cluster) -> AsyncIterator[None]:
-    role = "role/llm-ingress-sandbox-reader"
+async def _without_direct_registration_read(cluster: Cluster, role: str) -> AsyncIterator[None]:
     original_rules = json.loads(await cluster.kubectl("get", role, "-o", "json"))["rules"]
-    remaining_rules = [rule for rule in original_rules if rule["resources"] != ["workloadcredentials"]]
-    assert len(remaining_rules) == len(original_rules) - 1
+    registration_rule = {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["get"]}
+    assert original_rules.count(registration_rule) == 1
+    remaining_rules = [rule for rule in original_rules if rule != registration_rule]
 
     async def apply(rules: list[dict[str, object]]) -> None:
         await cluster.kubectl("patch", role, "--type=merge", "-p", json.dumps({"rules": rules}))
@@ -191,6 +192,12 @@ async def live_session_continues_after_the_reader_roll(
             ):
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-history-reader-roll", "Read the marker after the History reader rollout.")
+                # Restore the direct GET grant before the enclosing context rolls the reader back.
+                async with _without_direct_registration_read(cluster, "role/history-service-service-accounts"):
+                    await check_next_turn("after-history-rbac", "Read the marker after History RBAC cleanup.")
+            await check_next_turn(
+                "after-history-rollback", "Read the marker after restoring the direct History reader."
+            )
             async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy):
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-egress-reader-roll", "Read the marker after the egress reader rollout.")
@@ -199,5 +206,5 @@ async def live_session_continues_after_the_reader_roll(
                 ):
                     assert await credential_id() == original_credential_id
                     await check_next_turn("after-reader-roll", "Read the marker after the inference reader rollout.")
-                    async with _without_direct_inference_registration_read(cluster):
+                    async with _without_direct_registration_read(cluster, "role/llm-ingress-sandbox-reader"):
                         await check_next_turn("after-inference-rbac", "Read the marker after inference RBAC cleanup.")
