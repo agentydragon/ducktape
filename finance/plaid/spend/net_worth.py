@@ -13,9 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finance.plaid.db.models import AccountRow, BalanceSnapshotRow, LinkRow
 from finance.plaid.spend.account_history import AccountHistory
+from finance.plaid.spend.account_mappings import AccountMapping, transaction_sources
 from finance.plaid.spend.allowance import Transaction
 from finance.plaid.spend.plaid_valuation import usd_minor_units
-from finance.plaid.spend.policy_queries import AccountScope, select_policy_transactions
+from finance.plaid.spend.policy_queries import AccountScope, select_policy_accounts, select_policy_transactions
 
 _DEBT_TYPES = {"credit", "loan"}
 _ACCOUNT_TYPES = {"depository", "investment"} | _DEBT_TYPES
@@ -93,7 +94,9 @@ def _account_labels(names: list[str]) -> list[str]:
     return labels
 
 
-def _zero_before(evidence: AccountHistory, *, account_type: str, first_activity: date | None) -> date | None:
+def _zero_before(
+    evidence: AccountHistory, *, account_type: str, first_activity: date | None, history_available: bool
+) -> date | None:
     """Find the first day that requires a balance, using applicable account evidence."""
     opening = evidence.opening
     if opening is None or (first_activity is not None and first_activity < opening.earliest):
@@ -102,6 +105,7 @@ def _zero_before(evidence: AccountHistory, *, account_type: str, first_activity:
     coverage = evidence.coverage
     if (
         account_type == "credit"
+        and history_available
         and coverage is not None
         and coverage.complete_from <= opening.earliest <= coverage.as_of
         and first_activity is not None
@@ -114,9 +118,18 @@ def _zero_before(evidence: AccountHistory, *, account_type: str, first_activity:
 
 
 async def read_net_worth(
-    session: AsyncSession, *, time_zone: ZoneInfo, now: datetime, account_history: Mapping[str, AccountHistory]
+    session: AsyncSession,
+    *,
+    time_zone: ZoneInfo,
+    now: datetime,
+    account_history: Mapping[str, AccountHistory],
+    account_mappings: Mapping[str, AccountMapping],
 ) -> NetWorthHistory:
     """Value currently attached USD accounts from aligned balances and dated opening evidence."""
+    current_ids = {mapping.current_plaid_account_id: account_id for account_id, mapping in account_mappings.items()}
+    prior_ids = [
+        source.plaid_account_id for mapping in account_mappings.values() for source in mapping.prior_transaction_sources
+    ]
     rows = await session.execute(
         select(
             AccountRow.account_id,
@@ -140,6 +153,7 @@ async def read_net_worth(
         .where(
             LinkRow.status != "revoked",
             AccountRow.detached_at.is_(None),
+            AccountRow.account_id.not_in(prior_ids),
             AccountRow.iso_currency_code == "USD",
             AccountRow.type.in_(_ACCOUNT_TYPES),
         )
@@ -149,7 +163,8 @@ async def read_net_worth(
     account_names: dict[str, str] = {}
     first_activity: dict[str, date] = {}
     by_day: dict[date, list[_Balance]] = defaultdict(list)
-    for account_id, account_type, name, institution, captured_at, amount in rows:
+    for plaid_account_id, account_type, name, institution, captured_at, amount in rows:
+        account_id = current_ids.get(plaid_account_id, plaid_account_id)
         account_types[account_id] = account_type
         account_names[account_id] = f"{institution} · {name}" if institution and institution != name else name
         if captured_at is not None and amount is not None:
@@ -163,9 +178,29 @@ async def read_net_worth(
         for account in account_types
         if account in account_history and account_history[account].opening is not None
     )
+    missing_history = set()
     if dated_accounts:
+        sources = transaction_sources(dated_accounts, account_mappings)
+        prior_sources = [source for source in sources if source.before is not None]
+        if prior_sources:
+            prior_rows = await session.execute(
+                select_policy_accounts(
+                    [source.plaid_account_id for source in prior_sources], scope=AccountScope.RETAINED
+                )
+            )
+            types = {row["account_id"]: row["type"] for row in prior_rows.mappings()}
+            missing_history = {
+                source.account_id
+                for source in prior_sources
+                if types.get(source.plaid_account_id) != account_types[source.account_id]
+            }
+            sources = [
+                source
+                for source in sources
+                if source.before is None or types.get(source.plaid_account_id) == account_types[source.account_id]
+            ]
         ledger = await session.execute(
-            select_policy_transactions(dated_accounts, include_raw_json=False, scope=AccountScope.ATTACHED)
+            select_policy_transactions(sources, include_raw_json=False, scope=AccountScope.ATTACHED)
         )
         for row in ledger.mappings():
             transaction = Transaction.model_validate(dict(row))
@@ -183,6 +218,7 @@ async def read_net_worth(
                 account_history[account],
                 account_type=account_types[account],
                 first_activity=first_activity.get(account),
+                history_available=account not in missing_history,
             )
         )
         is not None

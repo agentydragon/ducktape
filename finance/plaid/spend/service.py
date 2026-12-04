@@ -21,6 +21,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from finance.plaid.db.models import async_session_factory
+from finance.plaid.spend.account_history import CoverageGap
+from finance.plaid.spend.account_mappings import transaction_sources
 from finance.plaid.spend.allowance import (
     AccountingPolicy,
     AccountingPreparationCache,
@@ -103,8 +105,9 @@ class _TransactionHistory:
 class _SpendingLedger:
     rows: Sequence[RowMapping]
     account_issues: list[TransactionCoverageIssue]
-    coverage_gaps_from: dict[str, date]
+    coverage_gaps: dict[str, list[CoverageGap]]
     last_synced_at: datetime | None
+    account_labels: dict[str, str]
 
 
 class SpendService:
@@ -188,11 +191,44 @@ class SpendService:
                 dashboard_url=self._dashboard_url,
             )
 
+        card_sources = transaction_sources(card_configs, self._configuration.account_mappings)
+        current_card_sources = [source for source in card_sources if source.before is None]
+        missing_card_history: dict[str, list[CoverageGap]] = defaultdict(list)
         async with self._require_read_sessions()() as session:
-            account_rows = (await session.execute(select_card_accounts(list(card_configs)))).mappings().all()
+            account_rows = (await session.execute(select_card_accounts(current_card_sources))).mappings().all()
             if account_rows:
-                account_ids = [row["account_id"] for row in account_rows]
-                liability_rows = (await session.execute(select_statement_snapshots(account_ids))).mappings().all()
+                account_ids = {row["account_id"] for row in account_rows}
+                prior_sources = [
+                    source for source in card_sources if source.account_id in account_ids and source.before is not None
+                ]
+                if prior_sources:
+                    prior_accounts = await session.execute(
+                        select_policy_accounts(
+                            [source.plaid_account_id for source in prior_sources], scope=AccountScope.RETAINED
+                        )
+                    )
+                    prior_ids = {row["account_id"] for row in prior_accounts.mappings() if row["type"] == "credit"}
+                    for source in prior_sources:
+                        if source.plaid_account_id not in prior_ids:
+                            missing_card_history[source.account_id].append(
+                                CoverageGap(source.start or date.min, source.before)
+                            )
+                    card_sources = [
+                        source
+                        for source in card_sources
+                        if source.before is None or source.plaid_account_id in prior_ids
+                    ]
+                liability_rows = (
+                    (
+                        await session.execute(
+                            select_statement_snapshots(
+                                [source for source in current_card_sources if source.account_id in account_ids]
+                            )
+                        )
+                    )
+                    .mappings()
+                    .all()
+                )
                 cycle_starts: dict[str, date] = {}
                 for row in liability_rows:
                     if (cycle_start := _cycle_start(row["last_statement_issue_date"])) is not None:
@@ -203,7 +239,14 @@ class SpendService:
                 ]
                 if missing_statement_ids:
                     first_transactions = (
-                        (await session.execute(select_first_card_transactions(missing_statement_ids, today)))
+                        (
+                            await session.execute(
+                                select_first_card_transactions(
+                                    [source for source in card_sources if source.account_id in missing_statement_ids],
+                                    today,
+                                )
+                            )
+                        )
                         .mappings()
                         .all()
                     )
@@ -216,7 +259,7 @@ class SpendService:
                         (
                             await session.execute(
                                 select_card_transactions(
-                                    [row["account_id"] for row in counted_accounts],
+                                    [source for source in card_sources if source.account_id in cycle_starts],
                                     start_date=min(first_cycle_start, today - timedelta(days=29))
                                     if history is not None
                                     else first_cycle_start,
@@ -259,7 +302,10 @@ class SpendService:
         for account in account_rows:
             account_id = account["account_id"]
             card_config = card_configs[account_id]
-            if (cycle_start := cycle_starts.get(account_id)) is None:
+            cycle_start = cycle_starts.get(account_id)
+            if cycle_start is None or any(
+                gap.intersects(cycle_start, today) for gap in missing_card_history.get(account_id, ())
+            ):
                 cards.append(
                     CardView(
                         account_id=account_id,
@@ -376,37 +422,72 @@ class SpendService:
         )
 
     async def _read_spending_ledger(
-        self, policy: AllowancePolicy, now: datetime, history: _TransactionHistory | None = None
+        self,
+        policy: AllowancePolicy,
+        now: datetime,
+        history: _TransactionHistory | None = None,
+        *,
+        retain_unavailable_current: bool = True,
     ) -> _SpendingLedger:
-        account_ids = sorted(policy.spending_account_ids)
+        mappings = self._configuration.account_mappings
+        sources = transaction_sources(sorted(policy.spending_account_ids), mappings)
         coverage_issues: list[TransactionCoverageIssue] = []
-        coverage_gaps_from: dict[str, date] = {}
+        coverage_gaps: dict[str, list[CoverageGap]] = defaultdict(list)
+        account_labels = self._configuration.spending_labels()
+        eligible_sources = []
+        today = self.report_day(now)
         async with self._require_read_sessions()() as session, session.begin():
             await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
             accounts = (
-                (await session.execute(select_policy_accounts(account_ids, scope=AccountScope.RETAINED)))
+                (
+                    await session.execute(
+                        select_policy_accounts(
+                            [source.plaid_account_id for source in sources], scope=AccountScope.RETAINED
+                        )
+                    )
+                )
                 .mappings()
                 .all()
             )
             healthy_syncs: list[datetime] = []
             by_id = {row["account_id"]: row for row in accounts}
-            configured_labels = self._configuration.account_labels | {
-                card.account_id: card.label for card in self._configuration.cards
+            current_rows = {
+                source.account_id: by_id.get(source.plaid_account_id) for source in sources if source.before is None
             }
             max_sync_age = timedelta(hours=policy.max_sync_age_hours)
-            for account_id in account_ids:
-                row = by_id.get(account_id)
-                label = configured_labels.get(
-                    account_id, row["name"] if row is not None else "A configured spending account"
-                )
-                if history is not None and row is not None:
-                    history.account_labels.setdefault(account_id, label)
+            for source in sources:
+                account_id = source.account_id
+                row = by_id.get(source.plaid_account_id)
+                current = current_rows[account_id]
+                named_row = current if current is not None else row
+                if named_row is None:
+                    fallback = "A configured spending account"
+                elif not retain_unavailable_current and named_row["institution_name"]:
+                    fallback = f"{named_row['institution_name']} {named_row['type']}"
+                else:
+                    fallback = named_row["name"]
+                label = account_labels.setdefault(account_id, fallback)
+                supported = row is not None and row["type"] in ("credit", "depository")
+                if source.before is not None:
+                    if row is not None and supported and (current is None or current["type"] == row["type"]):
+                        eligible_sources.append(source)
+                    else:
+                        gap = CoverageGap(source.start or date.min, source.before)
+                        coverage_gaps[account_id].append(gap)
+                        if gap.intersects(policy.activation_at, today):
+                            coverage_issues.append(
+                                TransactionCoverageIssue(
+                                    account_label=label, reason=TransactionCoverageReason.HISTORY_MISSING
+                                )
+                            )
+                    continue
                 gap_from = date.min
                 if row is None:
                     reason = TransactionCoverageReason.MISSING
-                elif row["type"] not in ("credit", "depository"):
+                elif not supported:
                     reason = TransactionCoverageReason.UNSUPPORTED
                 else:
+                    eligible_sources.append(source)
                     synced_at = _as_utc(row["last_synced_at"])
                     detached_at = _as_utc(row["detached_at"])
                     cutoff: datetime | None
@@ -425,22 +506,24 @@ class SpendService:
                         continue
                     if cutoff is not None:
                         gap_from = self.report_day(cutoff)
-                coverage_gaps_from[account_id] = gap_from
+                if retain_unavailable_current:
+                    coverage_gaps[account_id].append(CoverageGap(max(source.start or date.min, gap_from)))
                 coverage_issues.append(TransactionCoverageIssue(account_label=label, reason=reason))
 
             # Full retained history lets accounting resolve cross-window reversals and pending replacements.
-            eligible_ids = [row["account_id"] for row in accounts if row["type"] in ("credit", "depository")]
-            scope = AccountScope.RETAINED if coverage_issues else AccountScope.CURRENT
+            scope = AccountScope.RETAINED if coverage_issues and retain_unavailable_current else AccountScope.CURRENT
             rows = (
                 (
                     await session.execute(
-                        select_policy_transactions(eligible_ids, scope=scope, include_raw_json=history is not None)
+                        select_policy_transactions(eligible_sources, scope=scope, include_raw_json=history is not None)
                     )
                 )
                 .mappings()
                 .all()
             )
-        return _SpendingLedger(rows, coverage_issues, coverage_gaps_from, min(healthy_syncs, default=None))
+        if history is not None:
+            history.account_labels.update(account_labels)
+        return _SpendingLedger(rows, coverage_issues, coverage_gaps, min(healthy_syncs, default=None), account_labels)
 
     async def read_pace_history(self, history_days: int) -> PaceHistory | None:
         policy = self._configuration.allowance
@@ -475,7 +558,7 @@ class SpendService:
             account_history=self._configuration.account_history,
             history_days=history_days,
             prepared=prepared,
-            coverage_gaps_from=ledger.coverage_gaps_from,
+            coverage_gaps=ledger.coverage_gaps,
         )
 
     async def _read_spending(
@@ -545,10 +628,11 @@ class SpendService:
                 time_zone=self._configuration.time_zone,
                 now=datetime.now(UTC),
                 account_history=self._configuration.account_history,
+                account_mappings=self._configuration.account_mappings,
             )
 
     async def _read_current_portfolio(self, now: datetime) -> PortfolioView:
-        policy = self._configuration.sustainability
+        policy = self._configuration.current_portfolio()
         if policy is None:
             return PortfolioView.unavailable([])
         async with self._portfolio_lock:
@@ -557,7 +641,7 @@ class SpendService:
                 return cached[1]
             try:
                 view = await read_portfolio(
-                    self._require_read_sessions(), policy.portfolio, now=now, coinbase_client=self._coinbase_client
+                    self._require_read_sessions(), policy, now=now, coinbase_client=self._coinbase_client
                 )
             except SQLAlchemyError:
                 view = PortfolioView.unavailable([unavailable_source("plaid", "The Plaid mirror could not be read.")])
@@ -587,36 +671,15 @@ class SpendService:
             return [disabled_view(now, self._configuration.time_zone.key, self.report_day(now))]
         issues = []
         transactions: list[Transaction] = []
-        account_labels = dict(self._configuration.account_labels)
-        account_labels.update({card.account_id: card.label for card in self._configuration.cards})
+        account_labels = self._configuration.spending_labels()
+        coverage_gaps: dict[str, list[CoverageGap]] = {}
         try:
-            async with self._require_read_sessions()() as session, session.begin():
-                await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
-                accounts = (
-                    (await session.execute(select_policy_accounts(sorted(allowance.spending_account_ids))))
-                    .mappings()
-                    .all()
-                )
-                for row in accounts:
-                    if row["institution_name"]:
-                        account_labels.setdefault(row["account_id"], f"{row['institution_name']} {row['type']}")
-                if len(accounts) != len(allowance.spending_account_ids) or any(
-                    row["type"] not in ("credit", "depository")
-                    or row["last_synced_at"] is None
-                    or now - row["last_synced_at"] > timedelta(hours=allowance.max_sync_age_hours)
-                    for row in accounts
-                ):
-                    issues.append("Spending account coverage or sync freshness is unavailable.")
-                rows = (
-                    (
-                        await session.execute(
-                            select_policy_transactions(sorted(allowance.spending_account_ids), include_raw_json=False)
-                        )
-                    )
-                    .mappings()
-                    .all()
-                )
-                transactions = [Transaction.model_validate(dict(row)) for row in rows]
+            ledger = await self._read_spending_ledger(allowance, now, retain_unavailable_current=False)
+            account_labels = ledger.account_labels
+            coverage_gaps = ledger.coverage_gaps
+            if any(issue.reason != TransactionCoverageReason.HISTORY_MISSING for issue in ledger.account_issues):
+                issues.append("Spending account coverage or sync freshness is unavailable.")
+            transactions = [Transaction.model_validate(dict(row)) for row in ledger.rows]
         except SQLAlchemyError:
             issues.append("The spending source could not be read; totals are unavailable.")
         portfolio = await self._read_current_portfolio(now)
@@ -633,6 +696,7 @@ class SpendService:
                     source_issues=issues,
                     account_labels=account_labels,
                     account_history=self._configuration.account_history,
+                    coverage_gaps=coverage_gaps,
                 )
             )
             for days in windows_days

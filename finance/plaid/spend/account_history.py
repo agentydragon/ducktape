@@ -55,14 +55,29 @@ class AccountHistory(BaseModel):
 
 
 @dataclass(frozen=True)
+class CoverageGap:
+    start: date
+    before: date | None = None
+
+    def contains(self, day: date) -> bool:
+        return day >= self.start and (self.before is None or day < self.before)
+
+    def intersects(self, start: date, through: date) -> bool:
+        return start <= through and self.start <= through and (self.before is None or self.before > start)
+
+
+@dataclass(frozen=True)
 class AccountCoverage:
     first_recorded: date | None
     evidence: AccountHistory | None
+    gaps: tuple[CoverageGap, ...] = ()
 
     def covers(self, day: date) -> bool:
-        if self.evidence is not None:
-            if self.evidence.opening is not None and day < self.evidence.opening.earliest:
-                return True
-            if self.evidence.coverage is not None:
-                return day >= self.evidence.coverage.complete_from
+        evidence = self.evidence
+        if evidence is not None and evidence.opening is not None and day < evidence.opening.earliest:
+            return True
+        if any(gap.contains(day) for gap in self.gaps):
+            return False
+        if evidence is not None and evidence.coverage is not None:
+            return day >= evidence.coverage.complete_from
         return self.first_recorded is not None and day >= self.first_recorded

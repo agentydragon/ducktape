@@ -1,11 +1,11 @@
 """Reconstruct recorded flexible-purchase pace without inventing coverage."""
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from finance.plaid.spend.account_history import AccountCoverage, AccountHistory
+from finance.plaid.spend.account_history import AccountCoverage, AccountHistory, CoverageGap
 from finance.plaid.spend.allowance import (
     AccountingPolicy,
     AllowancePolicy,
@@ -34,7 +34,7 @@ def pace_history(
     account_history: dict[str, AccountHistory],
     history_days: int,
     prepared: PreparedAccounting | None = None,
-    coverage_gaps_from: Mapping[str, date] | None = None,
+    coverage_gaps: Mapping[str, Sequence[CoverageGap]] | None = None,
 ) -> PaceHistory:
     """Use today's ledger and rules to reconstruct each day's rolling purchase average.
 
@@ -72,15 +72,14 @@ def pace_history(
                     entry.rule.analysis_category if entry.rule and entry.rule.analysis_category else "unclassified"
                 )
                 daily_categories[entry.report_day][category] += amount
+    gaps = coverage_gaps or {}
     boundaries = {
-        account: AccountCoverage(first.get(account), account_history.get(account))
+        account: AccountCoverage(first.get(account), account_history.get(account), tuple(gaps.get(account, ())))
         for account in policy.spending_account_ids
     }
-    gaps = coverage_gaps_from or {}
     # The first displayed 30-day point needs the preceding 29 days as well.
     covered_days = {
-        day: not conflicted
-        and all(day < gaps.get(account, date.max) and boundary.covers(day) for account, boundary in boundaries.items())
+        day: not conflicted and all(boundary.covers(day) for boundary in boundaries.values())
         for day in (today - timedelta(days=offset) for offset in range(history_days + 29))
     }
     windows = []
