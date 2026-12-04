@@ -3,7 +3,7 @@
 import asyncio
 import os
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -82,26 +82,38 @@ def browser_postgres_server() -> Iterator[BrowserPostgres]:
 @asynccontextmanager
 async def browser_electric_service(postgres: BrowserPostgres, database_name: str) -> AsyncIterator[ElectricService]:
     """Run a fresh Electric process against a fresh clone of the shard's migrated database."""
-    with postgres.template.clone(database_name) as database_url:
+    async with AsyncExitStack() as stack:
+        # Cloning and slot cleanup block on PostgreSQL; keep them off the loop the test's servers share.
+        blocking = ExitStack()
+        stack.push_async_callback(asyncio.to_thread, blocking.close)
+        database_url = await asyncio.to_thread(blocking.enter_context, postgres.template.clone(database_name))
         history_url = render_postgresql_url(database_url, "postgresql+asyncpg")
         electric_url = f"postgresql://electric:electric@postgres:5432/{database_name}?sslmode=disable"
-        with postgres.replication_slot_cleanup(database_name):
-            async with _electric_process(
+        await asyncio.to_thread(blocking.enter_context, postgres.replication_slot_cleanup(database_name))
+        yield await stack.enter_async_context(
+            _electric_process(
                 postgres.network, history_url, electric_url, test_name=f"history-electric-{database_name}"
-            ) as service:
-                yield service
+            )
+        )
+
+
+def _published_url(container: LoggedContainer) -> str:
+    return f"http://{container.get_container_host_ip()}:{container.get_exposed_port(3000)}"
 
 
 class ElectricService:
-    def __init__(self, database_url: str, container: LoggedContainer) -> None:
+    def __init__(self, database_url: str, container: LoggedContainer, url: str) -> None:
         """`database_url` is the history database, whose fold Electric replicates."""
         self.database_url = database_url
         self._container = container
+        self._url = url
 
     @property
     def url(self) -> str:
-        """Current host URL; Docker may choose a new published port after restart."""
-        return f"http://{self._container.get_container_host_ip()}:{self._container.get_exposed_port(3000)}"
+        """Host URL as of the last start; Docker may choose a new published port after restart.
+
+        Looked up off the event loop at start, since each Docker inspect can block for seconds."""
+        return self._url
 
     async def stop(self) -> None:
         """Stop Electric while preserving its configured persistent state."""
@@ -110,6 +122,7 @@ class ElectricService:
     async def start(self, *, timeout_s: float = 60) -> None:
         """Start a previously stopped Electric container and wait for its health endpoint."""
         await asyncio.to_thread(self._container.get_wrapped_container().start)
+        self._url = await asyncio.to_thread(_published_url, self._container)
         await self.wait_ready(timeout_s=timeout_s)
 
     async def wait_ready(self, *, timeout_s: float = 60) -> None:
@@ -185,8 +198,12 @@ async def _electric_process(
         # deployment's fsGroup, while a Docker bind mount preserves the test process UID.
         await asyncio.to_thread(os.chmod, electric_storage_dir, 0o777)
         electric.with_volume_mapping(str(electric_storage_dir), "/var/lib/electric", mode="rw")
-    with electric:
-        service = ElectricService(database_url, electric)
+    async with AsyncExitStack() as stack:
+        # Docker start/stop blocks for seconds on a busy daemon; keep it off the loop.
+        containers = ExitStack()
+        stack.push_async_callback(asyncio.to_thread, containers.close)
+        await asyncio.to_thread(containers.enter_context, electric)
+        service = ElectricService(database_url, electric, await asyncio.to_thread(_published_url, electric))
         await service.wait_ready()
         yield service
 

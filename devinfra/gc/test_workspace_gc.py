@@ -8,7 +8,7 @@ import pytest
 import pytest_bazel
 from rich.console import Console
 
-from devinfra.gc import repo_contents_cache_gc, workspace_gc, workspace_scan
+from devinfra.gc import apply_removals, progress_reporter, repo_contents_cache_gc, workspace_gc, workspace_scan
 from devinfra.gc.conftest import GitRepo, hold_posix_lock, link_external, make_base, make_cache_entry
 from devinfra.gc.pull_request import PrInfo
 
@@ -203,7 +203,7 @@ async def test_a_base_skipped_at_deletion_does_not_fail_the_run(
     assert [item.path for item in candidates] == [base]
     shutil.rmtree(base)  # vanishes between the scan and the deletion: its lock cannot be opened
 
-    deletions = await workspace_gc._apply_base_deletions(candidates, output_user_root=root, workers=1)
+    deletions = await apply_removals.apply_base_deletions(candidates, output_user_root=root, workers=1)
 
     assert deletions.ok
     assert deletions.removed == frozenset()
@@ -211,7 +211,7 @@ async def test_a_base_skipped_at_deletion_does_not_fail_the_run(
 
 
 def test_removal_progress_table_counts_removed_skipped_and_failed() -> None:
-    reporter = workspace_gc._ProgressReporter.for_removals()
+    reporter = progress_reporter.ProgressReporter.for_removals()
     with reporter:
         reporter.start_phase("bases", 3)
         reporter.record("bases", "REMOVED")
@@ -229,7 +229,7 @@ def test_removal_progress_table_counts_removed_skipped_and_failed() -> None:
 async def test_run_bounded_reports_each_result_as_it_finishes() -> None:
     seen: list[int] = []
 
-    results = await workspace_gc._run_bounded([1, 2, 3], lambda item: item * 2, workers=2, on_done=seen.append)
+    results = await apply_removals.run_bounded([1, 2, 3], lambda item: item * 2, workers=2, on_done=seen.append)
 
     assert results == [2, 4, 6]
     assert sorted(seen) == [2, 4, 6]
@@ -242,11 +242,11 @@ async def test_run_bounded_runs_items_concurrently_and_returns_results_in_item_o
         both_running.wait()
         return item * 10
 
-    assert await workspace_gc._run_bounded([3, 1], function, workers=2) == [30, 10]
+    assert await apply_removals.run_bounded([3, 1], function, workers=2) == [30, 10]
 
 
 def test_progress_table_aligns_counts_per_phase_without_borders() -> None:
-    reporter = workspace_gc._ProgressReporter.for_scans()
+    reporter = progress_reporter.ProgressReporter.for_scans()
     with reporter:
         reporter.start_phase("worktrees", 12)
         for _ in range(10):

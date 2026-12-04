@@ -32,8 +32,8 @@ def agentplane_visual_test(
         title,
         shard_count = 1,
         test_deps = [],
-        bundle = ":visual_bundle",
-        index = "harness/index.html"):
+        bundle = "//agentplane/app/frontend/testing:visual_bundle",
+        index = "//agentplane/app/frontend/testing:visual_index_html"):
     """Run one test file against the app's callable fixture harness."""
     py_visual_test(
         name = name,

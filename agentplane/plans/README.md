@@ -24,6 +24,8 @@ The operator listed the directions without ranking them. The DAG also tracks the
 - [Decoupling from Kubernetes](kubernetes_decoupling.md) — what ties Agentplane to Kubernetes, which
   tests need it, and four composable options (API-server-only test tier, seams behind service APIs,
   environments without Kubernetes, moving the record store); no direction chosen
+- [Identity ownership](identity_ownership.md) — how Sessions and Sandboxes bind to an Identity, where
+  its record lives, when it may be deleted, and the agent teardown order; no direction chosen
 - [History tags and History's Sandbox records](sandbox_tags.md) — older Sandbox-scoped History
   proposal; inbox tags ship, but grouping ownership, grants and lifetimes need review for independent
   Sessions before this is treated as an approved prerequisite
@@ -42,7 +44,7 @@ The operator listed the directions without ranking them. The DAG also tracks the
   chat, route an agent's speech through explicit message tools; for the Thread spike
 - [Sampling outside Sandboxes](sampling_outside_sandboxes.md) — research on running Codex's agent loop in the
   control plane with only exec servers in Sandboxes: what Codex already routes to an environment, code mode,
-  where AGENTS.md comes from, what it would enable and cost, and why Claude stays put; central upstream Codex and Claude remain open
+  where AGENTS.md comes from, what it would enable and cost, and why Claude stays put; central upstream Codex was rejected, Claude remains open
 - [Native harness interfaces](native_harness_interfaces.md) — what the Runtime translates between
   Claude/Codex and the neutral Commands and Events, who reads each form, and native pass-through
   versus Runtime translation with where a shared commands layer would live; Runtime translation

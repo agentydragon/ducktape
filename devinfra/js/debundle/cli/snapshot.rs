@@ -5,17 +5,16 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Subcommand};
 use graph_provenance::{
     CurrentRoots, GraphProvenance, InputRoot, ProvenanceRoots, read_graph_header, sha256_copy,
     sha256_reader,
 };
 use nix::fcntl::{RenameFlags, renameat2};
-use pipeline::TransformSpecSource;
+use run_args::RunArgs;
 use serde::{Deserialize, Serialize};
 use spec_tree::{CompileSpecTreeOptions, compile_spec_tree, require_relative_source_paths};
-
-use crate::{DebundleArgs, DebundleCommand, RunArgs};
+use transform_inputs::TransformSpecSource;
 
 const MANIFEST: &str = "snapshot.json";
 
@@ -56,6 +55,8 @@ struct SnapshotManifest {
     program_graph: PathBuf,
     program_graph_sha256: String,
     engine: PathBuf,
+    engine_sha256: String,
+    runner: PathBuf,
     roots: ProvenanceRoots,
     selector_source_root: PathBuf,
     browser_inputs: Option<Vec<SnapshotFile>>,
@@ -79,11 +80,32 @@ struct SnapshotRun {
     fail_fast: bool,
 }
 
+impl SnapshotRun {
+    /// Inputs that must resolve inside the worker before returning the replay command.
+    fn input_paths(&self) -> impl Iterator<Item = &PathBuf> {
+        let Self {
+            config,
+            modules,
+            vendor_marks,
+            package_roots,
+            packages_root,
+            ownership_subset,
+            fail_fast: _,
+        } = self;
+        [config, modules, vendor_marks]
+            .into_iter()
+            .chain(package_roots.values())
+            .chain(packages_root)
+            .chain(ownership_subset)
+    }
+}
+
 #[derive(Serialize)]
 struct SnapshotOutcome {
     directory: PathBuf,
     graph: PathBuf,
     engine: PathBuf,
+    runner: PathBuf,
     spec_root: PathBuf,
     graph_source_root: PathBuf,
     graph_ownership_subset_root: Option<PathBuf>,
@@ -103,7 +125,12 @@ pub(super) fn run(
         SnapshotCommand::Create(args) => create(args, current)?,
         SnapshotCommand::Verify(args) => verify(&args.directory)?,
     };
-    command_output::write_report(&outcome, peel::OutputFormat::Json, output, |_, _| Ok(()))?;
+    command_output::write_report(
+        &outcome,
+        peel::output_format::OutputFormat::Json,
+        output,
+        |_, _| Ok(()),
+    )?;
     Ok(())
 }
 
@@ -141,7 +168,6 @@ fn create(args: CreateArgs, current: CurrentRoots) -> Result<SnapshotOutcome> {
                     .iter()
                     .map(|directory| &directory.root),
             )
-            .chain(provenance.absent_files.iter().map(|file| &file.root))
             .chain(
                 provenance
                     .yaml_memberships
@@ -185,28 +211,21 @@ fn create(args: CreateArgs, current: CurrentRoots) -> Result<SnapshotOutcome> {
     {
         fs::create_dir_all(staging.path().join(root))?;
     }
+    let staged_input = |root: &InputRoot, path: &Path| -> Result<PathBuf> {
+        let original = provenance.resolve(root, path, &CurrentRoots::default())?;
+        Ok(staging.path().join(placement(&original)?))
+    };
     for file in &provenance.files {
-        let original = provenance.resolve(&file.root, &file.path, &CurrentRoots::default())?;
+        let target = staged_input(&file.root, &file.path)?;
         let source = provenance.resolve(&file.root, &file.path, &current)?;
-        copy_verified(
-            &source,
-            &staging.path().join(placement(&original)?),
-            &file.sha256,
-        )?;
+        copy_verified(&source, &target, &file.sha256)?;
     }
     for directory in &provenance.present_directories {
-        let original =
-            provenance.resolve(&directory.root, &directory.path, &CurrentRoots::default())?;
-        fs::create_dir_all(staging.path().join(placement(&original)?))?;
+        fs::create_dir_all(staged_input(&directory.root, &directory.path)?)?;
     }
     // Empty module roots still participate in membership verification.
     for membership in &provenance.yaml_memberships {
-        let original = provenance.resolve(
-            &membership.root,
-            &membership.directory,
-            &CurrentRoots::default(),
-        )?;
-        fs::create_dir_all(staging.path().join(placement(&original)?))?;
+        fs::create_dir_all(staged_input(&membership.root, &membership.directory)?)?;
     }
     let options = CompileSpecTreeOptions {
         config_path: staging.path().join(&run.config),
@@ -248,9 +267,15 @@ fn create(args: CreateArgs, current: CurrentRoots) -> Result<SnapshotOutcome> {
         None
     };
     let engine = PathBuf::from("engine/debundle");
-    copy_verified(
+    let engine_sha256 = copy_file(
         &std::env::current_exe()?,
         &staging.path().join(&engine),
+        None,
+    )?;
+    let runner = PathBuf::from("engine/debundle-run");
+    copy_verified(
+        &graph_provenance::runner_path()?,
+        &staging.path().join(&runner),
         &provenance.engine_sha256,
     )?;
     // The chunk's report-tree depth keeps the graph's relative
@@ -278,6 +303,8 @@ fn create(args: CreateArgs, current: CurrentRoots) -> Result<SnapshotOutcome> {
         program_graph,
         program_graph_sha256,
         engine,
+        engine_sha256,
+        runner,
         browser_inputs,
         selector_source_root,
         roots,
@@ -301,17 +328,14 @@ fn create(args: CreateArgs, current: CurrentRoots) -> Result<SnapshotOutcome> {
 }
 
 fn snapshot_run(provenance: &GraphProvenance) -> Result<SnapshotRun> {
-    let args = DebundleArgs::try_parse_from(&provenance.generation_command)?;
-    let DebundleCommand::Run(RunArgs {
+    let RunArgs {
         transform: mut args,
         ownership_subset,
         ..
-    }) = args.command
-    else {
-        bail!("snapshot creation requires a graph generated by debundle run");
-    };
-    args.context.auxiliary.tree_source_root = Some(provenance.roots.source.clone());
-    args.context.auxiliary.out_root = Some(PathBuf::from("output"));
+    } = RunArgs::parse_replay(provenance.run_arguments()?)
+        .context("parsing the saved graph's transform arguments")?;
+    args.context.source.tree.tree_source_root = Some(provenance.roots.source.clone());
+    args.context.source.tree.out_root = Some(PathBuf::from("output"));
     let fail_fast = args.fail_fast;
     let cli = args.context.resolve()?;
     let TransformSpecSource::Tree(options) = cli.spec_source else {
@@ -411,18 +435,15 @@ fn placement(path: &Path) -> Result<PathBuf> {
         "captured path must be absolute: {}",
         path.display()
     );
+    let relative = path
+        .strip_prefix("/")
+        .with_context(|| format!("unsupported captured path {}", path.display()))?;
     let mut result = PathBuf::from("inputs");
-    for component in path.components() {
-        match component {
-            Component::RootDir | Component::CurDir => {}
-            Component::Normal(name) => result.push(name),
-            Component::ParentDir => {
-                ensure!(result != Path::new("inputs"), "captured path escapes root");
-                result.pop();
-            }
-            Component::Prefix(_) => bail!("unsupported captured path {}", path.display()),
-        }
-    }
+    result.extend(
+        lexically_within(relative)
+            .context("captured path escapes root")?
+            .components(),
+    );
     Ok(result)
 }
 
@@ -487,8 +508,12 @@ fn verify(directory: &Path) -> Result<SnapshotOutcome> {
         .as_ref()
         .context("snapshot graph has no provenance")?;
     ensure!(
-        digest_file(&contained(&directory, &manifest.engine)?)? == provenance.engine_sha256,
+        digest_file(&contained(&directory, &manifest.engine)?)? == manifest.engine_sha256,
         "snapshot engine contents changed"
+    );
+    ensure!(
+        digest_file(&contained(&directory, &manifest.runner)?)? == provenance.engine_sha256,
+        "snapshot runner contents changed"
     );
     let current = CurrentRoots {
         spec: Some(contained(&directory, &manifest.roots.spec)?),
@@ -527,15 +552,10 @@ fn verify(directory: &Path) -> Result<SnapshotOutcome> {
             .context("snapshot input escapes its directory")?;
         contained(&directory, relative)?;
     }
-    for path in [
-        &manifest.run.config,
-        &manifest.run.modules,
-        &manifest.run.vendor_marks,
-        &manifest.selector_source_root,
-    ]
-    .into_iter()
-    .chain(manifest.run.package_roots.values())
-    .chain(manifest.run.packages_root.iter())
+    for path in manifest
+        .run
+        .input_paths()
+        .chain([&manifest.selector_source_root])
     {
         contained(&directory, path)?;
     }
@@ -609,8 +629,7 @@ fn outcome(directory: &Path, manifest: &SnapshotManifest) -> Result<SnapshotOutc
     let path =
         |relative: &Path| -> String { directory.join(relative).to_string_lossy().into_owned() };
     let mut argv = vec![
-        path(&manifest.engine),
-        "run".to_owned(),
+        path(&manifest.runner),
         "--tree-config".to_owned(),
         path(&manifest.run.config),
         "--tree-modules".to_owned(),
@@ -642,6 +661,7 @@ fn outcome(directory: &Path, manifest: &SnapshotManifest) -> Result<SnapshotOutc
         directory: directory.to_path_buf(),
         graph: directory.join(&manifest.graph),
         engine: directory.join(&manifest.engine),
+        runner: directory.join(&manifest.runner),
         spec_root: directory.join(&manifest.roots.spec),
         graph_source_root: directory.join(&manifest.roots.source),
         graph_ownership_subset_root: manifest
@@ -660,4 +680,26 @@ fn outcome(directory: &Path, manifest: &SnapshotManifest) -> Result<SnapshotOutc
         modules: directory.join(&manifest.run.modules),
         regeneration_argv: argv,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placement_normalizes_within_the_captured_root() {
+        for (captured, placed) in [
+            ("/", "inputs"),
+            ("/one/..", "inputs"),
+            ("/old/../new/./file", "inputs/new/file"),
+        ] {
+            assert_eq!(
+                placement(Path::new(captured)).unwrap().as_os_str(),
+                Path::new(placed).as_os_str()
+            );
+        }
+        for invalid in ["relative/file", "/old/../../outside"] {
+            assert!(placement(Path::new(invalid)).is_err(), "{invalid}");
+        }
+    }
 }

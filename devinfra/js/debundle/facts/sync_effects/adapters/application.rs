@@ -2,50 +2,51 @@
 //! application `Executor`, for ordered root initializers and callable bodies.
 
 use super::super::alternatives::execution_state::ExecutionPath;
-use super::super::array_transfer::{self, ArrayMethodSelection};
-use super::super::effect_coverage::{EffectCoverageFragment, LocalBodyIdentity, LocalCallReceipt};
-use super::super::execution_index::{
-    Call, CallKind, ExecutionIndex, MemberValueWrite, native_own_data_read_slots,
-};
 use super::super::interpreter::{Executor, Outcome, unknown};
-use super::super::kernel::cells::missing_activation_binding;
-use super::super::kernel::closure::{CapturePolicy, ClosureAdmission};
-use super::super::kernel::context::{
+use analysis::facts::binding_effect_coverage::{LocalBodyIdentity, LocalCallReceipt};
+use execution_index::intrinsic_roots::native_own_data_read_slots;
+use execution_index::{Call, CallKind, MemberValueWrite};
+use kernel::cells::missing_activation_binding;
+use kernel::closure::{CapturePolicy, ClosureAdmission};
+use kernel::context::{
     BindingContext, CallContext, CellPolicy, ControlContext, Disposition, ForkPolicy, HeapContext,
-    NativeContext, Unproved,
+    IndexReads, NativeContext, Unproved,
 };
+use world::array_transfer::{self, ArrayMethodSelection};
+use world::effect_coverage::EffectCoverageFragment;
 // Module-qualified: the builtin table's `Invocation` also has a
 // tagged-template form the kernel never requests.
-use super::super::kernel::frame::{
-    self as kernel_frame, CallableSelection, EvaluatedCallee, LocalCallRequest, LocalFrame,
-    LocalValueResult, RemainderDisposition,
-};
-use super::super::local_operations::{LocalBody, LocalExpression, LocalOperation};
-use super::super::own_data_transfer::OwnDataContext;
-use super::super::runtime_heap::{NativeIterableReceipt, NativeIterableUse};
 use super::super::runtime_inference::{CallOperands, CallTransfer, RuntimeOperation, RuntimeValue};
-use super::super::value_model::{
-    AbstractValue, CallSite, CapturedContext, LexicalCaptures, MemberKey, OwnPropertyShape,
-    ValueExpr, Values,
-};
-use super::super::world::World;
-use crate::analysis_inputs::{NativeIntrinsic, ProofDependencies};
-use crate::execution_evidence::{
+use analysis::facts::evaluation_effects::{EvaluationEffects, GlobalAccessKind};
+use analysis::facts::initialization_effects::OwnerInitializationCoverageRefusalReason;
+use analysis_domain::builtins;
+use analysis_vocabulary::execution_evidence::{
     AssumedEffectReason, ExecutionOperation, ExecutionPrecisionLossReason,
 };
-use crate::facts::OwnerInitializationCoverageRefusalReason;
-use crate::facts::abstract_domain::builtins;
-use crate::facts::abstract_domain::value::{Kind, Value};
-use crate::facts::evaluation_effects::{EvaluationEffects, GlobalAccessKind};
-use crate::reports::schema::NativeIntegrityGuard;
+use analysis_vocabulary::inputs::{NativeIntrinsic, ProofDependencies};
+use analysis_vocabulary::report_schema::NativeIntegrityGuard;
+use analysis_vocabulary::value::{Kind, Value};
+use kernel::frame::{
+    self as kernel_frame, EvaluatedCallee, LocalCallRequest, LocalFrame, LocalValueResult,
+    RemainderDisposition,
+};
 use source_identity::SourceUnitOrdinal;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use swc_common::{DUMMY_SP, Span};
 use swc_ecma_ast::*;
+use value_model::local_operations::{LocalBody, LocalExpression, LocalOperation};
+use value_model::own_data_transfer::OwnDataContext;
+use value_model::{
+    AbstractValue, CallSite, CallableSelection, CapturedContext, LexicalCaptures, MemberKey,
+    OwnPropertyShape, ValueExpr, Values,
+};
+use world::World;
+use world::allocation_transfer::NativeIterableReceipt;
+use world::allocation_transfer::NativeIterableUse;
 
 #[derive(Clone, Copy)]
-pub(in crate::facts::sync_effects) enum LocalExecutionScope {
+pub(crate) enum LocalExecutionScope {
     Callable(u32),
     /// A root owner's variable initializer or expression statement.
     Root,
@@ -55,7 +56,7 @@ pub(in crate::facts::sync_effects) enum LocalExecutionScope {
 }
 
 impl LocalExecutionScope {
-    pub(in crate::facts::sync_effects) fn caller(self) -> Option<u32> {
+    pub(crate) fn caller(self) -> Option<u32> {
         match self {
             Self::Callable(key) => Some(key),
             Self::Root | Self::Constructor(_) => None,
@@ -63,12 +64,12 @@ impl LocalExecutionScope {
     }
 }
 
-pub(in crate::facts::sync_effects) struct LocalExecutionContext<'a, 'source, 'rule> {
-    pub(in crate::facts::sync_effects) executor: &'a mut Executor<'source, 'rule>,
-    pub(in crate::facts::sync_effects) outcome: &'a mut Outcome,
-    pub(in crate::facts::sync_effects) owner: SourceUnitOrdinal,
-    pub(in crate::facts::sync_effects) scope: LocalExecutionScope,
-    pub(in crate::facts::sync_effects) body: &'a LocalBody,
+pub(crate) struct LocalExecutionContext<'a, 'source, 'rule> {
+    pub(crate) executor: &'a mut Executor<'source, 'rule>,
+    pub(crate) outcome: &'a mut Outcome,
+    pub(crate) owner: SourceUnitOrdinal,
+    pub(crate) scope: LocalExecutionScope,
+    pub(crate) body: &'a LocalBody,
 }
 
 impl OwnDataContext for LocalExecutionContext<'_, '_, '_> {
@@ -94,12 +95,22 @@ impl OwnDataContext for LocalExecutionContext<'_, '_, '_> {
 }
 
 impl<'source> LocalExecutionContext<'_, 'source, '_> {
-    pub(in crate::facts::sync_effects) fn calls(&self) -> &'source [Arc<Call>] {
+    pub(crate) fn calls(&self) -> &'source [Arc<Call>] {
         match self.scope {
             LocalExecutionScope::Callable(key) => &self.executor.inputs.index.callables[&key].calls,
             LocalExecutionScope::Root => &self.executor.inputs.index.top_calls[self.owner.0],
             LocalExecutionScope::Constructor(_) => &[],
         }
+    }
+
+    /// The canonical record of the source-covered call at `span`. The
+    /// execution index keeps a call record for every call the source coverage
+    /// admitted, so a missing record means this span was never admitted.
+    pub(crate) fn canonical_call_at(&self, span: Span) -> &'source Arc<Call> {
+        self.calls()
+            .iter()
+            .find(|call| call.kind == CallKind::Call && call.span == span)
+            .expect("a source-covered call has its canonical call record")
     }
 
     fn binding_values<'a>(&'a self, binding: &Id, frame: &'a LocalFrame) -> Option<&'a Values> {
@@ -204,11 +215,9 @@ impl<'source> LocalExecutionContext<'_, 'source, '_> {
         self.fallback(
             frame,
             Values::new(),
-            ExecutionPrecisionLossReason::UnsupportedOperation {
-                operation: ExecutionOperation::OpaqueExecution,
-                ordered_field_read_refusal: None,
-                ordered_call_admission_refusal: None,
-            },
+            ExecutionPrecisionLossReason::unsupported_operation(
+                ExecutionOperation::OpaqueExecution,
+            ),
             span,
         );
     }
@@ -248,7 +257,7 @@ impl<'source> LocalExecutionContext<'_, 'source, '_> {
         }
     }
 
-    pub(in crate::facts::sync_effects) fn fallback(
+    pub(crate) fn fallback(
         &mut self,
         frame: &LocalFrame,
         reached: Values,
@@ -301,7 +310,7 @@ impl LocalExecutionContext<'_, '_, '_> {
         &self,
         kind: CallKind,
         callee: &ValueExpr,
-    ) -> Option<crate::analysis_inputs::ForeignCallSummary> {
+    ) -> Option<analysis_vocabulary::inputs::ForeignCallSummary> {
         self.executor
             .foreign_call_summary(kind, callee)
             .filter(|summary| summary.provider_cell_reads.is_empty())
@@ -312,8 +321,8 @@ impl LocalExecutionContext<'_, '_, '_> {
     /// substitutes.
     fn substituted_call_summary(
         &self,
-        call: &super::super::execution_index::Call,
-    ) -> Option<crate::analysis_inputs::ForeignCallSummary> {
+        call: &execution_index::Call,
+    ) -> Option<analysis_vocabulary::inputs::ForeignCallSummary> {
         if call.has_spread {
             return None;
         }
@@ -355,11 +364,9 @@ impl LocalExecutionContext<'_, '_, '_> {
             self.fallback(
                 frame,
                 reached,
-                ExecutionPrecisionLossReason::UnsupportedOperation {
-                    operation: ExecutionOperation::OpaqueExecution,
-                    ordered_field_read_refusal: None,
-                    ordered_call_admission_refusal: None,
-                },
+                ExecutionPrecisionLossReason::unsupported_operation(
+                    ExecutionOperation::OpaqueExecution,
+                ),
                 span,
             );
             return Err(RemainderDisposition::AlreadySummarized);
@@ -390,9 +397,7 @@ impl LocalExecutionContext<'_, '_, '_> {
             _ => EffectCoverageFragment::default(),
         };
         Ok(LocalValueResult {
-            allocation: super::super::allocation_transfer::AllocationValue::opaque(
-                constructed.values,
-            ),
+            allocation: world::allocation_transfer::AllocationValue::opaque(constructed.values),
             effects,
             selection: None,
         })
@@ -542,7 +547,7 @@ impl BindingContext for LocalExecutionContext<'_, '_, '_> {
                 .cloned()
         };
         Ok(LocalValueResult {
-            allocation: super::super::allocation_transfer::AllocationValue::opaque(values),
+            allocation: world::allocation_transfer::AllocationValue::opaque(values),
             effects,
             selection,
         })
@@ -634,11 +639,7 @@ impl CallContext for LocalExecutionContext<'_, '_, '_> {
                 .iter()
                 .map(|argument| argument.values.clone())
                 .collect();
-            let call = self
-                .calls()
-                .iter()
-                .find(|call| call.kind == CallKind::Call && call.span == span)
-                .expect("a source-covered call has its canonical call record");
+            let call = self.canonical_call_at(span);
             let Some(caller) = self.executor.local_body_identity_for_call(call) else {
                 return Err(RemainderDisposition::NeedsSummary);
             };
@@ -663,9 +664,7 @@ impl CallContext for LocalExecutionContext<'_, '_, '_> {
                     dependencies: Box::new(result.dependencies),
                 });
                 return Ok(LocalValueResult {
-                    allocation: super::super::allocation_transfer::AllocationValue::opaque(
-                        result.values,
-                    ),
+                    allocation: world::allocation_transfer::AllocationValue::opaque(result.values),
                     effects: result.effects,
                     selection: None,
                 });
@@ -675,11 +674,9 @@ impl CallContext for LocalExecutionContext<'_, '_, '_> {
             self.fallback(
                 frame,
                 reached,
-                ExecutionPrecisionLossReason::UnsupportedOperation {
-                    operation: ExecutionOperation::OpaqueExecution,
-                    ordered_field_read_refusal: None,
-                    ordered_call_admission_refusal: None,
-                },
+                ExecutionPrecisionLossReason::unsupported_operation(
+                    ExecutionOperation::OpaqueExecution,
+                ),
                 span,
             );
             return Err(RemainderDisposition::AlreadySummarized);
@@ -700,12 +697,7 @@ impl CallContext for LocalExecutionContext<'_, '_, '_> {
             .extend(self.executor.reachable_objects(&reached));
         // Reuse the canonical call's source policy and proof sites, while
         // transporting the operands selected by the ordered kernel.
-        let call = self
-            .calls()
-            .iter()
-            .find(|call| call.kind == CallKind::Call && call.span == span)
-            .expect("a source-covered call has its canonical call record")
-            .clone();
+        let call = self.canonical_call_at(span).clone();
         let audited_input =
             self.outcome
                 .root_binding_effect_identity
@@ -840,7 +832,7 @@ impl CallContext for LocalExecutionContext<'_, '_, '_> {
                     outcome.effect_coverage
                 };
                 return Ok(LocalValueResult {
-                    allocation: super::super::allocation_transfer::AllocationValue::opaque(values),
+                    allocation: world::allocation_transfer::AllocationValue::opaque(values),
                     effects,
                     selection: outcome.return_selection,
                 });
@@ -905,7 +897,7 @@ impl CallContext for LocalExecutionContext<'_, '_, '_> {
 }
 
 impl HeapContext for LocalExecutionContext<'_, '_, '_> {
-    fn index(&self) -> &ExecutionIndex {
+    fn index(&self) -> &dyn IndexReads {
         self.executor.inputs.index
     }
     fn world(&self) -> &World {
@@ -920,7 +912,7 @@ impl HeapContext for LocalExecutionContext<'_, '_, '_> {
     fn admit_closure(
         &mut self,
         frame: &LocalFrame,
-        creation: super::super::local_operations::DeferredCallableCreation,
+        creation: value_model::local_operations::DeferredCallableCreation,
         captures: &LexicalCaptures,
     ) -> Result<ClosureAdmission, RemainderDisposition> {
         let callable = creation.callable();
@@ -949,7 +941,7 @@ impl HeapContext for LocalExecutionContext<'_, '_, '_> {
         let selected_function_argument = body.opaque
             && matches!(
                 creation,
-                super::super::local_operations::DeferredCallableCreation::Function(_)
+                value_model::local_operations::DeferredCallableCreation::Function(_)
             )
             && matches!(self.scope, LocalExecutionScope::Root)
             && self
@@ -1000,7 +992,7 @@ impl HeapContext for LocalExecutionContext<'_, '_, '_> {
         };
         Ok(ClosureAdmission {
             effects,
-            judgment: super::super::allocation_transfer::AllocationJudgment::Opaque,
+            judgment: world::allocation_transfer::AllocationJudgment::Opaque,
         })
     }
     fn intern_captures(&mut self, captures: LexicalCaptures) -> CapturedContext {
@@ -1047,8 +1039,8 @@ impl NativeContext for LocalExecutionContext<'_, '_, '_> {
         let (selection, effects) =
             array_transfer::select_method(self.executor, receivers, property)?;
         for cell in [
-            crate::facts::EffectCell::ObjectShape(selection.object()),
-            crate::facts::EffectCell::OwnProperty {
+            analysis::facts::statement_facts::EffectCell::ObjectShape(selection.object()),
+            analysis::facts::statement_facts::EffectCell::OwnProperty {
                 origin: selection.object(),
                 property: selection.property().into(),
             },
@@ -1085,7 +1077,7 @@ impl NativeContext for LocalExecutionContext<'_, '_, '_> {
         let mut effects = EffectCoverageFragment::no_effects();
         effects.depend_on(source.dependencies());
         Some(LocalValueResult {
-            allocation: super::super::allocation_transfer::AllocationValue::opaque(unknown()),
+            allocation: world::allocation_transfer::AllocationValue::opaque(unknown()),
             effects,
             selection: None,
         })
@@ -1143,7 +1135,7 @@ impl NativeContext for LocalExecutionContext<'_, '_, '_> {
                 .observations
                 .record_native_operation_input_use(
                     span,
-                    crate::reports::schema::NativeOperationInputUse {
+                    analysis_vocabulary::report_schema::NativeOperationInputUse {
                         evidence,
                         source_location: None,
                         span,
@@ -1167,7 +1159,7 @@ impl NativeContext for LocalExecutionContext<'_, '_, '_> {
         let mut effects = EffectCoverageFragment::no_effects();
         effects.depend_on(&dependencies);
         Some(LocalValueResult {
-            allocation: super::super::allocation_transfer::AllocationValue::opaque(values),
+            allocation: world::allocation_transfer::AllocationValue::opaque(values),
             effects,
             selection: None,
         })
@@ -1205,7 +1197,7 @@ impl ControlContext for LocalExecutionContext<'_, '_, '_> {
                         .effects
                         .record_heap_read(read.cell, self.executor.state.assumption.is_none());
                     return Disposition::Resolved(
-                        super::super::allocation_transfer::AllocationValue::opaque(read.values),
+                        world::allocation_transfer::AllocationValue::opaque(read.values),
                     );
                 }
                 let callee = ValueExpr::Member(
@@ -1252,7 +1244,7 @@ impl ControlContext for LocalExecutionContext<'_, '_, '_> {
                         .borrowed_records
                         .extend(self.executor.reachable_objects(&values));
                     return Disposition::Resolved(
-                        super::super::allocation_transfer::AllocationValue::opaque(values),
+                        world::allocation_transfer::AllocationValue::opaque(values),
                     );
                 }
                 self.fallback(
@@ -1277,11 +1269,9 @@ impl ControlContext for LocalExecutionContext<'_, '_, '_> {
                 self.fallback(
                     frame,
                     reached,
-                    ExecutionPrecisionLossReason::UnsupportedOperation {
-                        operation: ExecutionOperation::PropertyWrite,
-                        ordered_field_read_refusal: None,
-                        ordered_call_admission_refusal: None,
-                    },
+                    ExecutionPrecisionLossReason::unsupported_operation(
+                        ExecutionOperation::PropertyWrite,
+                    ),
                     span,
                 );
                 Disposition::Summarized
@@ -1290,11 +1280,9 @@ impl ControlContext for LocalExecutionContext<'_, '_, '_> {
                 self.fallback(
                     frame,
                     values.clone(),
-                    ExecutionPrecisionLossReason::UnsupportedOperation {
-                        operation: ExecutionOperation::OpaqueExecution,
-                        ordered_field_read_refusal: None,
-                        ordered_call_admission_refusal: None,
-                    },
+                    ExecutionPrecisionLossReason::unsupported_operation(
+                        ExecutionOperation::OpaqueExecution,
+                    ),
                     span,
                 );
                 Disposition::Summarized
@@ -1303,11 +1291,9 @@ impl ControlContext for LocalExecutionContext<'_, '_, '_> {
                 self.fallback(
                     frame,
                     operands.clone(),
-                    ExecutionPrecisionLossReason::UnsupportedOperation {
-                        operation: ExecutionOperation::ImplicitCoercion,
-                        ordered_field_read_refusal: None,
-                        ordered_call_admission_refusal: None,
-                    },
+                    ExecutionPrecisionLossReason::unsupported_operation(
+                        ExecutionOperation::ImplicitCoercion,
+                    ),
                     span,
                 );
                 Disposition::Summarized
@@ -1318,11 +1304,9 @@ impl ControlContext for LocalExecutionContext<'_, '_, '_> {
                 self.fallback(
                     frame,
                     operand.clone(),
-                    ExecutionPrecisionLossReason::UnsupportedOperation {
-                        operation: ExecutionOperation::ArraySpread,
-                        ordered_field_read_refusal: None,
-                        ordered_call_admission_refusal: None,
-                    },
+                    ExecutionPrecisionLossReason::unsupported_operation(
+                        ExecutionOperation::ArraySpread,
+                    ),
                     span,
                 );
                 Disposition::Summarized

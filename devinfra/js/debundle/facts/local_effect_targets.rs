@@ -1,13 +1,16 @@
 use super::*;
-use crate::facts::abstract_domain::value::{Kind, Value};
+use analysis_vocabulary::value::{Kind, Value};
 
-pub(crate) fn collect_local_effects(
+pub fn collect_local_effects(
     item: &ModuleItem,
     shadowed: &BTreeSet<&'static str>,
     hints: &AnalysisInputs,
     graph: &ChunkCodeGraph,
     local_effect_context: &local_effects::LocalEffectContext,
 ) -> BTreeSet<Id> {
+    // Local-effect recognition classifies at chunk top level, where no name is
+    // lexically shadowed.
+    let scope = PurityScope::chunk_top(shadowed, &hints.assumptions.declared_pure, graph);
     let mut out = BTreeSet::new();
     if let Some(target) =
         recognized_local_effect_target(item, &hints.assumptions.known_effects, local_effect_context)
@@ -20,12 +23,7 @@ pub(crate) fn collect_local_effects(
             out.extend(local_effect_context.local_effect_targets(item));
         }
         LocalEffectPolicy::LocalPropertyWrites => {
-            out.extend(local_effect_context.local_property_write_targets(
-                item,
-                shadowed,
-                &hints.assumptions.declared_pure,
-                graph,
-            ));
+            out.extend(local_effect_context.local_property_write_targets(item, &scope));
         }
     }
     out
@@ -54,7 +52,7 @@ fn recognized_local_effect_target(
 }
 
 #[derive(Clone)]
-pub(crate) struct MetadataDecorateCall {
+pub struct MetadataDecorateCall {
     pub helper: Id,
     pub target: Id,
     pub decorators: Vec<Id>,
@@ -64,7 +62,7 @@ pub(crate) struct MetadataDecorateCall {
 }
 
 impl MetadataDecorateCall {
-    pub(crate) fn stable_origins(&self, flow: &ChunkValueFlow) -> Option<(u32, u32)> {
+    pub fn stable_origins(&self, flow: &ChunkValueFlow) -> Option<(u32, u32)> {
         let helpers = flow.values_of_binding(&self.helper);
         let mut helpers = helpers.iter();
         let Value::Alloc(Kind::Function, helper) = helpers.next()? else {
@@ -81,7 +79,7 @@ impl MetadataDecorateCall {
 
 /// The stronger timing assertion covers a complete member-decoration statement,
 /// never calls nested in another expression or argument evaluation with effects.
-pub(crate) fn metadata_decorate_call(
+pub fn metadata_decorate_call(
     item: &ModuleItem,
     known_effects: &BTreeMap<String, KnownEffect>,
 ) -> Option<MetadataDecorateCall> {

@@ -20,9 +20,9 @@ pub enum InvalidSelectorError {
         modules: Vec<String>,
     },
     #[error(transparent)]
-    Member(#[from] spec::MemberSelectorError),
+    Member(#[from] spec::member_selectors::MemberSelectorError),
     #[error(transparent)]
-    Anonymous(#[from] spec::AnonymousStatementSelectorError),
+    Anonymous(#[from] spec::annotations::AnonymousStatementSelectorError),
     #[error(transparent)]
     Claims(#[from] ClaimValidationError),
 }
@@ -75,14 +75,6 @@ pub enum ClaimValidationError {
         export_name: String,
         count: usize,
     },
-    #[error(
-        "logical_module {logical_module}: annotations.{export_name}.{field} conflicts with metadata already declared on the member"
-    )]
-    AnnotationConflict {
-        logical_module: String,
-        export_name: String,
-        field: AnnotationField,
-    },
     #[error("{operation} {id} has duplicate source binding claims:{}", DuplicateClaimsDisplay(.claims))]
     DuplicateBindings {
         operation: ClaimOperation,
@@ -117,23 +109,6 @@ pub struct BindingClaimant {
 pub enum ClaimOperation {
     LogicalModule,
     ChunkRenames,
-}
-
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, strum::Display,
-)]
-#[serde(rename_all = "snake_case")]
-#[strum(serialize_all = "snake_case")]
-pub enum AnnotationField {
-    Purity,
-    InitializerPurity,
-    InitializerBindingEffects,
-    InitializerExternalEffects,
-    Effect,
-    PureMembers,
-    NoSyncCallbackMembers,
-    Comment,
-    Note,
 }
 
 /// Report-only representation: foreign diagnostic text is constructed here,
@@ -192,10 +167,10 @@ pub enum InvalidSelectorCause {
         modules: Vec<String>,
     },
     Member {
-        problem: spec::MemberSelectorError,
+        problem: spec::member_selectors::MemberSelectorError,
     },
     AnonymousSpec {
-        problem: spec::AnonymousStatementSelectorError,
+        problem: spec::annotations::AnonymousStatementSelectorError,
     },
     Claims {
         problem: ClaimValidationError,
@@ -226,11 +201,11 @@ impl InvalidSelectorError {
             Ok(error) => return Ok(error.into()),
             Err(error) => error,
         };
-        let error = match error.downcast::<spec::MemberSelectorError>() {
+        let error = match error.downcast::<spec::member_selectors::MemberSelectorError>() {
             Ok(error) => return Ok(error.into()),
             Err(error) => error,
         };
-        let error = match error.downcast::<spec::AnonymousStatementSelectorError>() {
+        let error = match error.downcast::<spec::annotations::AnonymousStatementSelectorError>() {
             Ok(error) => return Ok(error.into()),
             Err(error) => error,
         };

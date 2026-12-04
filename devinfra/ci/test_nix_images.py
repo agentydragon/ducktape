@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -31,6 +32,20 @@ def test_smoke_scripts_are_image_inputs() -> None:
             assert image.smoke in image.paths or any(
                 p.endswith("/**") and image.smoke.startswith(p.removesuffix("**")) for p in image.paths
             ), image.attr
+
+
+def test_out_paths_shows_nix_eval_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    nix = tmp_path / "nix"
+    nix.write_text(f"#!{sys.executable}\nimport sys\nsys.exit('error: image evaluation failed')\n")
+    nix.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        nix_images.out_paths(["test-image"])
+
+    assert capfd.readouterr().err == "error: image evaluation failed\n"
 
 
 def test_build_only_marks_images_that_pass_smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

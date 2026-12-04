@@ -31,6 +31,7 @@ from agentplane.testing.native_gateway_fixtures import (
     dispatcher_database_url,
     gateway_service,
     kubeconfig,
+    policy_controllers,
     postgres_admin_url,
     postgres_container,
     postgres_image,
@@ -53,6 +54,7 @@ __all__ = [
     "ingress",
     "kubeconfig",
     "model",
+    "policy_controllers",
     "postgres_admin_url",
     "postgres_container",
     "postgres_image",
@@ -84,10 +86,10 @@ async def history_service(
     async with go_history_service(
         service_history_db_url,
         api=api_server,
+        policy_controller=gateway_service.policy_controller,
         directory=tmp_path,
         writer_namespaces=(sandbox.namespace,),
         svid_ca=gateway_service.environment_service.ca,
-        policy_namespace=sandbox.namespace,
     ) as service:
         yield service
 

@@ -2,6 +2,7 @@ package sessionstore
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,15 +12,68 @@ import (
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
+
+func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
+	store := newTestStore(t)
+	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
+		SessionId: "91000000-0000-4000-8000-000000000001",
+		Spec:      &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
+	}, "fixture-account", protocol.APIStyleResponses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := claim(t, store, session)
+	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	var recipe ProviderRequest
+	id, wire, err := store.begin(t.Context(), owner, request,
+		func(ctx context.Context, tx *sql.Tx, objects *contentdb.Store, conversation *Conversation, metadata ProviderRequest) (ProviderRequest, error) {
+			var err error
+			recipe, err = prepare(ctx, tx, objects, conversation, metadata)
+			return recipe, err
+		}, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tx, err := store.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := lockOwnerHeader(t.Context(), tx, owner); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	_, rendered, err := store.renderStartedProviderRequest(ctx, owner, id, &recipe)
+	if err != nil || len(rendered) == 0 || !bytes.Equal(rendered, wire) {
+		t.Fatalf("render under concurrent conversation lock: %d bytes, %v", len(rendered), err)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation); err != nil {
+		t.Fatal(err)
+	}
+	_, rendered, err = store.renderStartedProviderRequest(t.Context(), owner, id, &recipe)
+	var pending InterruptPendingError
+	if !errors.As(err, &pending) || len(rendered) != 0 {
+		t.Fatalf("render after interrupt: %d bytes, %v", len(rendered), err)
+	}
+}
 
 func providerAttemptTestPolicy() ProviderAttemptPolicy {
 	return ProviderAttemptPolicy{Budget: 3, Lease: time.Minute}
@@ -60,7 +114,7 @@ func admitProviderCommand(t *testing.T, store *Store, owner Owner, sessionID, co
 	if err != nil || command == nil || command.ID != commandID {
 		t.Fatalf("next provider command=%v err=%v", command, err)
 	}
-	if _, err := store.PrepareSamplingContext(t.Context(), owner, &ExecutionState{}); err != nil {
+	if _, err := store.PrepareSamplingContext(t.Context(), owner); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -299,7 +353,7 @@ func TestProviderAttemptMigrationBackfillsUnresolvedIntentWithoutRetryAllowance(
 		t.Fatal(err)
 	}
 
-	removeServiceOwnerMigration(t, store.DB())
+	removePostV17SamplerMigrations(t, store.DB())
 	// Recreate the committed v15 baseline shape and reapply all later migrations to the live row.
 	migrationExec(t, store.DB(), `DROP INDEX sampler_intent_provider_retry_due_idx`)
 	migrationExec(t, store.DB(), `DROP INDEX sampler_intent_provider_predecessor_idx`)
@@ -399,7 +453,7 @@ func TestProviderFinishDoesNotCommitAfterDurableInterrupt(t *testing.T) {
 			if kind == PendingIntentSampling {
 				err = store.Finish(t.Context(), owner, intentID, map[string]any{"response": map[string]any{"status": "completed"}}, nil, nil)
 			} else {
-				err = store.FinishCompaction(t.Context(), owner, intentID, map[string]any{"response": map[string]any{"status": "completed"}}, original, original)
+				err = store.FinishCompaction(t.Context(), owner, intentID, map[string]any{"response": map[string]any{"status": "completed"}}, original, original, nil)
 			}
 			var interrupt InterruptPendingError
 			if !errors.As(err, &interrupt) {
@@ -506,6 +560,51 @@ func TestFailProviderCommandPreservesUnrelatedLiveCell(t *testing.T) {
 	}
 }
 
+func TestFailedCompactionPreservesInFlightCellEffect(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	ctx := t.Context()
+	const commandID = "failed-compaction"
+	admitProviderCommand(t, store, owner, session.ID, commandID, false)
+	original, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CellResult(ctx, owner, "live-cell", executionstate.CellLive); err != nil {
+		t.Fatal(err)
+	}
+	request, prepare := providerAttemptTestRequest(PendingIntentCompaction)
+	compaction, _, err := store.beginCompaction(ctx, owner, request, original.Context(), prepare, providerAttemptTestPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested, err := store.RecordNested(ctx, owner, IntentTool, map[string]any{"cell_id": "live-cell"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AbandonProviderAttempt(ctx, owner, compaction, ProviderAttemptFailure{
+		Class: ProviderAttemptPermanent, Reason: "provider rejected compaction",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FailProviderCommand(ctx, owner, session.ID, commandID, compaction, "provider rejected compaction"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishNested(ctx, owner, nested, map[string]any{"complete": true}); err != nil {
+		t.Fatal(err)
+	}
+	current, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Pending != nil || current.Stopped || !sameNativeContext(original.Context(), current.Context()) {
+		t.Fatalf("failed compaction changed the prior provider context: %+v", current)
+	}
+	state, err := store.ExecutionState(ctx, owner)
+	if err != nil || len(state.Cells) != 1 || state.Cells[0].ID != "live-cell" {
+		t.Fatalf("failed compaction lost a live cell: state=%+v err=%v", state, err)
+	}
+}
+
 func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *testing.T) {
 	store, dsn := newTestStoreWithDSN(t)
 	session := openSessionForStore(t, store, "")
@@ -523,10 +622,21 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 		&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: partialID}}}); err != nil {
 		t.Fatal(err)
 	}
+	for range 16 {
+		if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(),
+			protocol.WireBytes{Bytes: []byte("additional provider frame")}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
 		Class: ProviderAttemptTransient, Reason: "provider stream stalled", RetryAfter: 5 * time.Millisecond,
 	}); err != nil {
 		t.Fatal(err)
+	}
+	for _, table := range []string{"sampler_intent_source", "sampler_intent_started_item"} {
+		if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM `+table+` WHERE intent_id=$1`, intentID); got != 0 {
+			t.Fatalf("settled predecessor retained %s rows: %d", table, got)
+		}
 	}
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(), protocol.WireBytes{Bytes: []byte("late frame")}, false); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("late provider evidence after abandon: %v", err)
@@ -545,6 +655,10 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	}
 	if resultValue["failure_reason"] != "provider stream stalled" || !due || resultValue["output_committed"] != false {
 		t.Fatalf("stored abandonment=%v due=%v", resultValue, due)
+	}
+	appendAPBTestJournalThrough(t, store, session.ID, 32)
+	if result, err := store.CompactJournal(t.Context(), session.ID, true); err != nil || result.Blocks == 0 {
+		t.Fatalf("pack provider evidence: result=%+v err=%v", result, err)
 	}
 	events, err := store.Events(t.Context(), session.ID, 0, 256)
 	if err != nil {
@@ -581,6 +695,15 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	if newID == intentID || !bytes.Equal(originalWire, retryWire) {
 		t.Fatalf("retry id reused=%v wire exact=%v", newID == intentID, bytes.Equal(originalWire, retryWire))
 	}
+	var retryTurn sql.NullString
+	var retryDispatch sql.NullInt64
+	if err := reopened.DB().QueryRowContext(t.Context(), `SELECT dispatch_turn_id,dispatch_sequence FROM sampler_intent WHERE id=$1`, newID).
+		Scan(&retryTurn, &retryDispatch); err != nil {
+		t.Fatal(err)
+	}
+	if !retryTurn.Valid || !retryDispatch.Valid {
+		t.Fatalf("retry attempt has no independent dispatch projection: turn=%v sequence=%v", retryTurn, retryDispatch)
+	}
 	current, err := reopened.CurrentProviderAttempt(t.Context(), owner, session.ID)
 	if err != nil || current == nil || current.IntentID != newID || current.StepID != intentID || current.PreviousID != intentID ||
 		current.Number != 2 || current.Budget != 3 || current.CommandID != commandID {
@@ -594,6 +717,51 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	}
 	if predecessor != intentID || stepID != intentID || number != 2 || budget != 3 {
 		t.Fatalf("persisted chain prev=%s step=%s number=%d budget=%d", predecessor, stepID, number, budget)
+	}
+}
+
+// Advance the stored deadline instead of sleeping through the retry window.
+func TestCapacityRetryWindow(t *testing.T) {
+	for _, outcome := range []string{"expired", "other transient failure", "capacity after reopen"} {
+		t.Run(outcome, func(t *testing.T) {
+			store, dsn := newTestStoreWithDSN(t)
+			session := openSessionForStore(t, store, "")
+			owner := claim(t, store, session)
+			admitProviderCommand(t, store, owner, session.ID, "capacity-command", false)
+			request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+			policy := ProviderAttemptPolicy{Budget: 1, Lease: time.Minute}
+			id, _, err := store.begin(t.Context(), owner, request, prepare, &policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			failure := ProviderAttemptFailure{Class: ProviderAttemptTransient, Reason: "capacity", RetryAfter: time.Second, CapacityRetryWindow: 10 * time.Minute}
+			if err := store.AbandonProviderAttempt(t.Context(), owner, id, failure); err != nil {
+				t.Fatal(err)
+			}
+			setProviderRetryDueNow(t, store, id)
+			store = reopenProviderAttemptStore(t, store, dsn)
+			policy.Budget = 2
+			retryID, _, err := store.BeginSamplingRetry(t.Context(), owner, id, policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch outcome {
+			case "expired":
+				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET result=jsonb_set(result,'{capacity_retry_until}',to_jsonb(statement_timestamp()-interval '1 second')) WHERE id=$1`, id); err != nil {
+					t.Fatal(err)
+				}
+			case "other transient failure":
+				failure.CapacityRetryWindow = 0
+				failure.Reason = "stream ended"
+			}
+			if err := store.AbandonProviderAttempt(t.Context(), owner, retryID, failure); err != nil {
+				t.Fatal(err)
+			}
+			frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
+			if err != nil || frontier == nil || frontier.Retryable != (outcome == "capacity after reopen") {
+				t.Fatalf("retry frontier: %+v, error: %v", frontier, err)
+			}
+		})
 	}
 }
 
@@ -734,6 +902,88 @@ func TestCompactionRetryRetainsOriginalNativeContext(t *testing.T) {
 	current, err = store.Read(t.Context(), owner)
 	if err != nil || !sameNativeContext(current.Context(), original.Context()) {
 		t.Fatalf("compaction retry changed original context: err=%v", err)
+	}
+}
+
+func TestProviderRetryDistinguishesSourceAndNativeChanges(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		kind       PendingIntentKind
+		changeWire bool
+		wantRetry  bool
+	}{
+		{name: "sampling accepts origin change", kind: PendingIntentSampling, wantRetry: true},
+		{name: "sampling rejects native change", kind: PendingIntentSampling, changeWire: true},
+		{name: "compaction rejects origin change", kind: PendingIntentCompaction},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			store, session, owner := claimedSession(t)
+			compaction := tc.kind == PendingIntentCompaction
+			admitProviderCommand(t, store, owner, session.ID, "source-change-command", compaction)
+			before := snapshotFixtureRead(t, store, owner)
+			request, prepare := providerAttemptTestRequest(tc.kind)
+			policy := providerAttemptTestPolicy()
+			var id string
+			var wire []byte
+			var err error
+			if compaction {
+				id, wire, err = store.beginCompaction(ctx, owner, request, before.Context(), prepare, policy)
+			} else {
+				id, wire, err = store.begin(ctx, owner, request, prepare, &policy)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.AbandonProviderAttempt(ctx, owner, id, ProviderAttemptFailure{
+				Class: ProviderAttemptTransient, Reason: "provider unavailable", RetryAfter: time.Millisecond,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			setProviderRetryDueNow(t, store, id)
+			if err := store.transaction(ctx, "sampler.test_fixture", func(ctx context.Context, tx *sql.Tx) error {
+				current, err := lockOwner(ctx, tx, owner)
+				if err != nil {
+					return err
+				}
+				native, err := current.Context().Records()
+				if err != nil {
+					return err
+				}
+				replacement := &responses.Context{}
+				if err := replacement.AppendRecords(native); err != nil {
+					return err
+				}
+				if tc.changeWire {
+					if err := replacement.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "changed native context"}}, protocol.RecordOrigin{}); err != nil {
+						return err
+					}
+				}
+				current.executionSnapshots[replacement] = current.executionSnapshots[current.Context()]
+				current.Transcript = replacement
+				return store.updateConversation(ctx, tx, current)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			after := snapshotFixtureRead(t, store, owner)
+			if after.nativeContextID() == before.nativeContextID() {
+				t.Fatal("fixture did not change the context root")
+			}
+			var replay []byte
+			if compaction {
+				// Supply the updated caller view to exercise the persisted source fence.
+				_, replay, err = store.BeginCompactionRetry(ctx, owner, id, after.Context(), policy)
+			} else {
+				_, replay, err = store.BeginSamplingRetry(ctx, owner, id, policy)
+			}
+			if tc.wantRetry {
+				if err != nil || !bytes.Equal(replay, wire) {
+					t.Fatalf("retry err=%v, frozen request preserved=%t", err, bytes.Equal(replay, wire))
+				}
+			} else if !errors.Is(err, protocol.ErrPrecondition) {
+				t.Fatalf("retry error = %v, want changed-context precondition", err)
+			}
+		})
 	}
 }
 

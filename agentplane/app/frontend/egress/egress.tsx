@@ -1,15 +1,20 @@
 import { Badge, Button, SegmentedControl, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
-import { type JSX, useEffect, useState } from "react";
+import { type JSX, useMemo, useState } from "react";
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { useSearchParams } from "react-router";
 
 import { WatchDecisionsResponseSchema, type Decision } from "../../../egress/api/admin/egress_admin_pb";
 import { TimeAgo } from "../ui/time_ago";
 import { decisionAt, decisionOutcome, decisionReason, type DecisionGroup, groupDecisions } from "./decision_groups";
+import {
+  useWatchDeltaCollection,
+  type CollectionConfig,
+  type CollectionWatchHandlers,
+  type DeltaCollectionFrame,
+} from "../transport/watch_collection";
 import { followWatch } from "../transport/watch_stream";
 import { type StreamConnection } from "../transport/stream_reader";
 import { useStreamStatus } from "../transport/stream_status";
-import type { ServiceAccount } from "../../../proto/identity_pb";
 
 /** The groups whose requests are listed, comma-separated; a group key has no comma in it. */
 const GROUPS_PARAM = "decision_groups";
@@ -17,6 +22,11 @@ const GROUPS_PARAM = "decision_groups";
 const EVERY_REQUEST_PARAM = "every_request";
 /** Requests listed under an open group before "Show all". */
 const MEMBERS_SHOWN = 50;
+
+const DECISIONS: Pick<CollectionConfig<Decision, never>, "kind" | "key"> = {
+  kind: "Egress decision",
+  key: (decision) => decision.eventId,
+};
 
 function reasonOf(decision: Decision): string {
   return decisionOutcome(decision) === "allow"
@@ -213,88 +223,69 @@ function DecisionsTable({ decisions }: { decisions: Decision[] }): JSX.Element {
   );
 }
 
-/** Complete recent windows for the observed execution account. */
-function useEgressDecisions(account: ServiceAccount): { decisions: Decision[] | null; connection: StreamConnection } {
-  const { namespace, name } = account;
-  const [decisions, setDecisions] = useState<Decision[] | null>(null);
-  const [connection, setConnection] = useState<StreamConnection>({ phase: "connecting", since: Date.now() });
-  useEffect(() => {
-    let active = true;
-    let receivedSnapshot = false;
-    let current = new Map<string, Decision>();
-    const publish = (): void => {
-      setDecisions(
-        [...current.values()].sort((a, b) => {
-          const as = a.at?.seconds ?? 0n;
-          const bs = b.at?.seconds ?? 0n;
-          if (as !== bs) return as < bs ? -1 : 1;
-          const nanos = (a.at?.nanos ?? 0) - (b.at?.nanos ?? 0);
-          return nanos || a.eventId.localeCompare(b.eventId);
-        })
-      );
-    };
-    const query = new URLSearchParams({ "filter.subject.namespace": namespace, "filter.subject.name": name });
-    const stop = followWatch(`/upstream/egress/v1/decisions:watch?${query}`, {
-      initialFrameTimeoutMs: 5000,
-      idleTimeoutMs: 45_000,
-      onOpen: () => {
-        receivedSnapshot = false;
-        current = new Map();
-        setDecisions(null);
-      },
-      onFrame: (value) => {
-        if (!active) return;
-        const frame = fromJson(WatchDecisionsResponseSchema, value as JsonValue).frame;
-        if (frame.case === "snapshot") {
-          if (receivedSnapshot) throw new Error("Egress repeated its initial snapshot");
-          for (const decision of frame.value.decisions) {
-            if (!decision.eventId || current.has(decision.eventId))
-              throw new Error("Egress returned an invalid decision identity");
-            current.set(decision.eventId, decision);
+/** Complete recent windows for the Identity, which span every Sandbox and incarnation that has used it. */
+function useEgressDecisions(identity: string): { decisions: Decision[] | null; connection: StreamConnection } {
+  const query = new URLSearchParams({ "filter.identity.name": identity }).toString();
+  const follow = useMemo(
+    () => (handlers: CollectionWatchHandlers<DeltaCollectionFrame<Decision>>) =>
+      followWatch(`/upstream/egress/v1/decisions:watch?${query}`, {
+        initialFrameTimeoutMs: 5000,
+        idleTimeoutMs: 45_000,
+        onOpen: handlers.onOpen,
+        onFrame: (value) => {
+          const frame = fromJson(WatchDecisionsResponseSchema, value as JsonValue).frame;
+          switch (frame.case) {
+            case "snapshot":
+              handlers.onFrame({ case: "snapshot", value: frame.value.decisions });
+              break;
+            case "delta":
+              handlers.onFrame({
+                case: "delta",
+                value: { added: frame.value.added, removed: frame.value.removedEventIds },
+              });
+              break;
+            case "heartbeat":
+              handlers.onFrame({ case: "heartbeat" });
+              break;
+            default:
+              throw new Error("Egress returned an empty decision watch frame.");
           }
-          receivedSnapshot = true;
-          publish();
-        } else if (frame.case === "delta" && receivedSnapshot) {
-          for (const id of frame.value.removedEventIds) {
-            if (!current.delete(id)) throw new Error("Egress removed an unknown decision");
-          }
-          for (const decision of frame.value.added) {
-            if (!decision.eventId || current.has(decision.eventId))
-              throw new Error("Egress returned an invalid decision identity");
-            current.set(decision.eventId, decision);
-          }
-          publish();
-        } else if (frame.case !== "heartbeat" || !receivedSnapshot) {
-          throw new Error("Egress returned an invalid decision watch frame");
-        }
-      },
-      onConnection: (next) => {
-        if (!active) return;
-        if (next.phase !== "live") setDecisions(null);
-        setConnection(next);
-      },
-    });
-    return () => {
-      active = false;
-      stop();
-    };
-  }, [namespace, name]);
-  useStreamStatus(`Egress decisions of ${namespace}/${name}`, connection);
+        },
+        onConnection: handlers.onConnection,
+      }),
+    [query]
+  );
+  const { items, connection } = useWatchDeltaCollection(DECISIONS, follow, true);
+  const decisions = useMemo(
+    () =>
+      items === null
+        ? null
+        : [...items].sort((a, b) => {
+            const as = a.at?.seconds ?? 0n;
+            const bs = b.at?.seconds ?? 0n;
+            if (as !== bs) return as < bs ? -1 : 1;
+            const nanos = (a.at?.nanos ?? 0) - (b.at?.nanos ?? 0);
+            return nanos || a.eventId.localeCompare(b.eventId);
+          }),
+    [items]
+  );
+  useStreamStatus(`Egress decisions of Identity ${identity}`, connection);
   return { decisions, connection };
 }
 
-/** The current execution account's recent Egress decisions. */
-export function EgressLog({ account, sandbox }: { account: ServiceAccount; sandbox: string }): JSX.Element {
-  const { decisions, connection } = useEgressDecisions(account);
+/** The Identity's recent Egress decisions: the whole Identity's, not only one Sandbox's. */
+export function EgressLog({ identity }: { identity: string }): JSX.Element {
+  const { decisions, connection } = useEgressDecisions(identity);
   return (
     <Stack gap="xs">
       <Title order={5}>Recent decisions</Title>
       <Text size="xs" c="dimmed">
-        ServiceAccount {account.namespace}/{account.name}; may include earlier Sandbox incarnations.
+        Requests made as Identity {identity}, not only this Sandbox&apos;s: includes every Sandbox using it and earlier
+        incarnations.
       </Text>
       {connection.phase === "reconnecting" && (
         <Text size="sm" c="dimmed">
-          Egress decisions for {sandbox} are unavailable. Reconnecting…
+          Egress decisions for Identity {identity} are unavailable. Reconnecting…
         </Text>
       )}
       {decisions !== null && <DecisionsTable decisions={decisions} />}

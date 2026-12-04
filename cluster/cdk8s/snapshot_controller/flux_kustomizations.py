@@ -30,7 +30,7 @@ def snapshot_controller(chart: Chart) -> Kustomization:
         ),
         path="./deploy/kubernetes/snapshot-controller",
         timeout="5m",
-        images=[KustomizationSpecImages(name="registry.k8s.io/sig-storage/snapshot-controller", new_tag="v8.6.0")],
+        images=[KustomizationSpecImages(name="registry.k8s.io/sig-storage/snapshot-controller", new_tag="v8.7.1")],
         patches=[
             KustomizationSpecPatches(
                 target=KustomizationSpecPatchesTarget(
@@ -51,6 +51,12 @@ def snapshot_controller(chart: Chart) -> Kustomization:
                           maxUnavailable: 0
                       template:
                         spec:
+                          containers:
+                            - name: snapshot-controller
+                              args:
+                                - --v=5
+                                - --leader-election=true
+                                - --feature-gates=CSIVolumeGroupSnapshot=false
                           nodeSelector:
                             {node_scheduling.ZONE_LABEL}: {node_scheduling.HIL_OVH_ZONE}
                           affinity:

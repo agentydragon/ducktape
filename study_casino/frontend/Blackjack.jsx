@@ -1,6 +1,8 @@
 import { useState } from "react";
 
-import { COLORS, SectionTitle, WagerInput, WagerPresets, WinBurst } from "./shared.jsx";
+import { COLORS } from "./shared/theme.js";
+import { SectionTitle, WagerInput, WagerPresets } from "./shared/ui.jsx";
+import { WinBurst } from "./shared/win_burst.jsx";
 
 function PlayingCard({ card }) {
   const isRed = card.suit === "♥" || card.suit === "♦";

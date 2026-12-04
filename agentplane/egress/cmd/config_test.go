@@ -1,12 +1,15 @@
 package main
 
 import (
+	"fmt"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
 
@@ -22,16 +25,68 @@ const forwardSettings = `forward:
       ca_file: /svid/ca.crt
 `
 
+const policyServiceSettings = `policy_service:
+  target: policy-controller:8443
+  tls:
+    ca_file: /etc/agentplane/tls/ca.crt
+    server_uri: spiffe://agentplane/policy-controller
+    cert_file: /etc/agentplane/tls/tls.crt
+    key_file: /etc/agentplane/tls/tls.key
+    client_uri: spiffe://agentplane/egress-proxy
+`
+
 const validSettings = `rules_namespace: file-rules
 credentials_namespace: file-credentials
 allowed_service_account_namespaces: [file-namespace]
+idle_timeout_seconds: 173
+read_header_timeout_seconds: 19
 ` + forwardSettings + `admin_listen_address: 127.0.0.1:1111
 ca_cert: /ca.crt
 ca_key: /ca.key
 log_levels:
   root: INFO
 exempt_networks: [127.0.0.0/8]
+` + policyServiceSettings
+
+const inferenceSettings = `allowed_service_account_namespaces: [file-namespace]
+litellm_url: http://127.0.0.1:8100
+policy_service:
+  target: policy-controller:8443
+  tls:
+    ca_file: /tls/ca
+    server_uri: spiffe://agentplane/policy-controller
+    cert_file: /tls/tls.crt
+    key_file: /tls/tls.key
+    client_uri: spiffe://agentplane/llm-ingress
+rpc:
+  listen_address: 127.0.0.1:6060
+  tls:
+    cert_file: /tls/tls.crt
+    key_file: /tls/tls.key
+  auth:
+    - mode: spiffe
+      ca_file: /tls/ca
 `
+
+func clearRuntimeEnvironment(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{
+		configFileEnv, databaseURLEnv,
+		"AGENTPLANE_LLM_INGRESS_CONFIG_FILE", "AGENTPLANE_LLM_INGRESS_LITELLM_KEY",
+	} {
+		value, set := os.LookupEnv(name)
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if set {
+				_ = os.Setenv(name, value)
+			} else {
+				_ = os.Unsetenv(name)
+			}
+		})
+	}
+}
 
 func environment(t *testing.T, contents string, extra ...string) []string {
 	t.Helper()
@@ -56,6 +111,8 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 		"AGENTPLANE_EGRESS_RULES_NAMESPACE=environment-rules",
 		"AGENTPLANE_EGRESS_ADMIN_LISTEN_ADDRESS=127.0.0.1:9999",
 		"AGENTPLANE_EGRESS_DECISION_BATCH_SIZE=0",
+		"AGENTPLANE_EGRESS_IDLE_TIMEOUT_SECONDS=0",
+		"AGENTPLANE_EGRESS_READ_HEADER_TIMEOUT_SECONDS=0",
 	)
 	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environ)
 	if err != nil {
@@ -63,9 +120,85 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 	}
 	if c.RulesNamespace != "file-rules" || c.AdminListenAddress != "127.0.0.1:1111" ||
 		c.DecisionBatchSize != 100 || c.DatabaseURL != databaseURL ||
+		c.IdleTimeoutSeconds != 173 || c.ReadHeaderTimeoutSeconds != 19 ||
 		!slices.Equal(c.AllowedServiceAccountNamespaces, []string{"file-namespace"}) ||
 		!slices.Equal(c.ExemptNetworks, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}) {
 		t.Fatalf("unexpected config: %+v", c)
+	}
+}
+
+func TestPolicyServiceWorkloadLookupRequiresTheFileSetting(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		settings := validSettings
+		if enabled {
+			settings += "\nresolve_workloads_via_policy_service: true\n"
+		}
+		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(
+			t, settings,
+			"AGENTPLANE_EGRESS_RESOLVE_WORKLOADS_VIA_POLICY_SERVICE=true",
+		))
+		if err != nil || c.ResolveWorkloadsViaPolicyService != enabled {
+			t.Fatalf("file setting %v produced %v, %v", enabled, c.ResolveWorkloadsViaPolicyService, err)
+		}
+	}
+}
+
+func TestRuntimeSettingsSelectTheConfiguredListeners(t *testing.T) {
+	for _, test := range []struct {
+		name              string
+		egress, inference bool
+	}{
+		{name: "egress only", egress: true},
+		{name: "inference only", inference: true},
+		{name: "combined", egress: true, inference: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			clearRuntimeEnvironment(t)
+			if test.egress {
+				t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings))
+				t.Setenv(databaseURLEnv, databaseURL)
+			}
+			if test.inference {
+				t.Setenv("AGENTPLANE_LLM_INGRESS_CONFIG_FILE", configtest.WriteSettings(t, inferenceSettings))
+				t.Setenv("AGENTPLANE_LLM_INGRESS_LITELLM_KEY", "test-provider-key")
+			}
+			c, inference, err := loadRuntimeSettings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (c != nil) != test.egress || (inference != nil) != test.inference {
+				t.Fatalf("loaded egress=%t inference=%t; want egress=%t inference=%t", c != nil, inference != nil, test.egress, test.inference)
+			}
+		})
+	}
+}
+
+func TestRuntimeSettingsRequireAtLeastOneSettingsFile(t *testing.T) {
+	clearRuntimeEnvironment(t)
+	if _, _, err := loadRuntimeSettings(); err == nil || !strings.Contains(err.Error(), "AGENTPLANE_EGRESS_CONFIG_FILE") {
+		t.Fatalf("expected a clear settings-file error, got %v", err)
+	}
+}
+
+func TestProxyTimeoutSettingsRequirePositiveWholeSeconds(t *testing.T) {
+	for field, valid := range map[string]string{
+		"idle_timeout_seconds":        "173",
+		"read_header_timeout_seconds": "19",
+	} {
+		for name, value := range map[string]string{
+			"missing": "", "zero": "0", "negative": "-1", "fractional": "1.5", "too large": "9223372037",
+		} {
+			t.Run(field+"/"+name, func(t *testing.T) {
+				replacement := ""
+				if value != "" {
+					replacement = field + ": " + value + "\n"
+				}
+				contents := strings.Replace(validSettings, field+": "+valid+"\n", replacement, 1)
+				if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil || !strings.Contains(err.Error(), field) {
+					t.Fatalf("expected an error for %s, got %v", field, err)
+				}
+			})
+		}
 	}
 }
 
@@ -153,6 +286,7 @@ func TestRequiredStaticSettingsMustBePresent(t *testing.T) {
 		"forward":                            withForward(validSettings, ""),
 		"ca_cert":                            strings.Replace(validSettings, "ca_cert: /ca.crt\n", "", 1),
 		"ca_key":                             strings.Replace(validSettings, "ca_key: /ca.key\n", "", 1),
+		"policy_service":                     strings.Replace(validSettings, policyServiceSettings, "", 1),
 	}
 	for name, contents := range missing {
 		t.Run(name, func(t *testing.T) {
@@ -210,7 +344,7 @@ func TestForwardListenerUsesOneExplicitSPIFFEAllowlist(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Forward.ListenAddress != "127.0.0.1:5555" || c.Forward.TLS == nil ||
-		!c.Forward.Has(listener.SPIFFE) {
+		!c.Forward.HasSPIFFE() {
 		t.Fatalf("unexpected SPIFFE-only forward listener: %+v", c.Forward)
 	}
 	invalid := map[string]string{
@@ -272,11 +406,48 @@ func TestAdminGRPCRequiresTLSAndSPIFFETrust(t *testing.T) {
 	for _, forward := range []listener.Config{
 		{},
 		{TLS: &listener.TLS{CertFile: "cert", KeyFile: "key"}},
-		{Auth: []listener.Authentication{&listener.SPIFFEAuth{CAFile: "ca"}}},
+		{TLS: &listener.TLS{CertFile: "cert", KeyFile: "key"}, Auth: []*listener.SPIFFEAuth{nil}},
+		{Auth: []*listener.SPIFFEAuth{{CAFile: "ca"}}},
 	} {
 		c := config{Forward: forward, AdminGRPCServiceCallers: []string{"spiffe://agentplane/app"}}
 		if err := c.validateAdminGRPC(); err == nil {
 			t.Fatalf("accepted admin listener without TLS and SPIFFE trust: %+v", forward)
 		}
+	}
+}
+
+func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheProxy(t *testing.T) {
+	block := func(target, clientURI, serverURI string) string {
+		return fmt.Sprintf(`policy_service:
+  target: %q
+  tls:
+    ca_file: /etc/agentplane/tls/ca.crt
+    server_uri: %s
+    cert_file: /etc/agentplane/tls/tls.crt
+    key_file: /etc/agentplane/tls/tls.key
+    client_uri: %s
+`, target, serverURI, clientURI)
+	}
+	proxy, policy := peertls.EgressProxyURI, peertls.PolicyControllerURI
+	for _, tc := range []struct {
+		name     string
+		settings string
+		valid    bool
+	}{
+		{"complete", block("policy-controller:8443", proxy, policy), true},
+		{"no target", block("", proxy, policy), false},
+		{"another caller identity", block("policy-controller:8443", peertls.MCPEdgeURI, policy), false},
+		{"another server", block("policy-controller:8443", proxy, peertls.ActionsURI), false},
+		{"no client SVID", "policy_service:\n  target: policy-controller:8443\n  tls:\n    ca_file: /etc/agentplane/tls/ca.crt\n    server_uri: " + policy + "\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, strings.Replace(validSettings, policyServiceSettings, tc.settings, 1)))
+			if tc.valid && (err != nil || c.PolicyService.Target != "policy-controller:8443") {
+				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
+			}
+			if !tc.valid && err == nil {
+				t.Fatal("loadConfig accepted an incomplete policy_service")
+			}
+		})
 	}
 }

@@ -5,8 +5,6 @@ package(default_visibility = ["//agentplane/notification_service:__subpackages__
 go_library(
     name = "model",
     srcs = [
-        "append.go",
-        "event_identity.go",
         "identity.go",
         "source_failure.go",
         "subscription.go",

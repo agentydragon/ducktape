@@ -6,12 +6,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use analysis::StatementKind;
+use analysis_domain::item_views::StatementKind;
 use selector_ir::{
     ClaimKind, SelectorAtom, SelectorProgram, SelectorProjectedValue, SelectorTargetId,
     SelectorVariableId, SourceUnitTerm, StringTerm, VariableDomain,
 };
-use spec::{BindingSelector, BindingSourceKind, MemberSelectorSpec};
+use spec::BindingSourceKind;
+use spec::member_selectors::{BindingSelector, MemberSelectorSpec};
 
 /// A projected `source_match` candidate: its place and, per reference column,
 /// the chunk identifier its template bound there.
@@ -35,7 +36,7 @@ pub struct MemberSelectorProgramBuilder {
     /// and statement index.
     projected_anonymous_source_units: BTreeMap<(String, usize), SelectorVariableId>,
     global_source_unit_by_export: BTreeMap<String, GlobalSourceUnit>,
-    targeted_source_units: BTreeMap<SelectorVariableId, String>,
+    targeted_source_units: BTreeSet<SelectorVariableId>,
     injective_targeted_source_units: BTreeSet<SelectorVariableId>,
     source_unit_injectivity_classes: BTreeMap<SelectorVariableId, String>,
 }
@@ -114,8 +115,7 @@ impl MemberSelectorProgramBuilder {
     ) -> Result<SelectorTargetId, SelectorIrLoweringError> {
         let logical_module = logical_module.into();
         let source_unit = self.source_unit_for_local_export(&logical_module, export_name);
-        self.targeted_source_units
-            .insert(source_unit, format!("{logical_module}::{export_name}"));
+        self.targeted_source_units.insert(source_unit);
         if source_unit_injective {
             self.injective_targeted_source_units.insert(source_unit);
         }
@@ -257,6 +257,16 @@ impl MemberSelectorProgramBuilder {
     /// The binding variable of export `export_name`, pinned by a relational
     /// selector, for templates that reference it: the variable ranges over
     /// the bindings its source unit declares.
+    /// One `source unit declares this binding name` atom, in the term shapes
+    /// the solver expects.
+    fn declare_binding(&mut self, source_unit: SelectorVariableId, binding: SelectorVariableId) {
+        self.program
+            .add_atom(SelectorAtom::SourceUnitDeclaresBinding {
+                source_unit: source_unit_term(source_unit),
+                binding: string_term(binding),
+            });
+    }
+
     pub fn relational_binding_variable(
         &mut self,
         logical_module: &str,
@@ -268,11 +278,7 @@ impl MemberSelectorProgramBuilder {
         }
         let binding = self.projected_binding_variable(logical_module, export_name);
         let source_unit = self.source_unit_for_local_export(logical_module, export_name);
-        self.program
-            .add_atom(SelectorAtom::SourceUnitDeclaresBinding {
-                source_unit: source_unit_term(source_unit),
-                binding: string_term(binding),
-            });
+        self.declare_binding(source_unit, binding);
         binding
     }
 
@@ -287,11 +293,7 @@ impl MemberSelectorProgramBuilder {
     ) {
         let source_unit = self.source_unit_for_local_export(logical_module, export_name);
         let binding = self.projected_binding_variable(logical_module, export_name);
-        self.program
-            .add_atom(SelectorAtom::SourceUnitDeclaresBinding {
-                source_unit: source_unit_term(source_unit),
-                binding: string_term(binding),
-            });
+        self.declare_binding(source_unit, binding);
         self.program.add_atom(SelectorAtom::ProjectedAllowedTuples {
             variables: [source_unit, binding]
                 .into_iter()
@@ -339,11 +341,7 @@ impl MemberSelectorProgramBuilder {
             self.source_unit_injectivity_classes
                 .insert(source_unit, injectivity_class.clone());
             let binding = self.projected_binding_variable(logical_module, export_name);
-            self.program
-                .add_atom(SelectorAtom::SourceUnitDeclaresBinding {
-                    source_unit: source_unit_term(source_unit),
-                    binding: string_term(binding),
-                });
+            self.declare_binding(source_unit, binding);
             variables.push(source_unit);
             variables.push(binding);
         }
@@ -370,7 +368,7 @@ impl MemberSelectorProgramBuilder {
 
     pub fn into_program(mut self) -> Result<SelectorProgram, SelectorIrLoweringError> {
         for ((logical_module, export_name), source_unit) in &self.source_units_by_export {
-            if !self.targeted_source_units.contains_key(source_unit) {
+            if !self.targeted_source_units.contains(source_unit) {
                 return Err(SelectorIrLoweringError::DanglingAnchor {
                     logical_module: logical_module.clone(),
                     export_name: export_name.clone(),
@@ -461,7 +459,7 @@ impl MemberSelectorProgramBuilder {
                 self.lower_binding_selector(source_unit, binding)
             }
             MemberSelectorSpec::CrossRef(target) => {
-                let anchor = self.source_unit_for_global_export(&target.anchor)?;
+                let anchor = self.source_unit_for_global_export(&target.references)?;
                 self.program
                     .add_atom(SelectorAtom::SourceUnitReferencesSourceUnit {
                         source_unit: source_unit_term(source_unit),
@@ -655,7 +653,7 @@ impl From<selector_ir::SelectorProgramError> for SelectorIrLoweringError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use spec::CrossRefTarget;
+    use spec::member_selectors::CrossRefSelector;
 
     const MODULE: &str = "runtime/widgets";
 
@@ -676,9 +674,9 @@ mod tests {
         }
     }
 
-    fn references(anchor: &str) -> CrossRefTarget {
-        CrossRefTarget {
-            anchor: anchor.to_string(),
+    fn references(anchor: &str) -> CrossRefSelector {
+        CrossRefSelector {
+            references: anchor.to_string(),
             kind: Some(BindingSourceKind::FunctionDeclaration),
         }
     }

@@ -124,6 +124,7 @@ def chart(app: App) -> Chart:
             "agentplane-staging",
             "agents-infra",
             "airlock",
+            "attendant",
             "buildbuddy-executor",  # prebuilt KVM worker containerDisks
             "claude-session-sync",
             "cli-proxy-api",
@@ -142,6 +143,7 @@ def chart(app: App) -> Chart:
             "matrix",
             "monitoring",
             "nix-cache",
+            "ollama",
             "plaid-mcp",
             "platform-sessions",  # gaffer-private; ESO lives in that repo's k8s/
             "props",

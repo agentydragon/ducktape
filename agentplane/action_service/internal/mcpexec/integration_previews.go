@@ -402,7 +402,7 @@ func readOfferedSummaries[T any, ID any](ctx context.Context, e *Executor, s *se
 	for i, id := range ids {
 		calls.Go(func() {
 			args, err := json.Marshal(arguments(id))
-			if err != nil || !tool.matches(args) {
+			if err != nil || !tool.matches(ctx, args) {
 				return
 			}
 			e.mu.Lock()

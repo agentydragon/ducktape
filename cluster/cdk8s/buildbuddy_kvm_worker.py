@@ -286,7 +286,7 @@ def _pool_worker_template(*, image_pull_secret: str) -> VirtualMachinePoolSpecVi
                         resources=VirtualMachinePoolSpecVirtualMachineTemplateSpecDataVolumeTemplatesSpecStorageResources(
                             requests={
                                 "storage": VirtualMachinePoolSpecVirtualMachineTemplateSpecDataVolumeTemplatesSpecStorageResourcesRequests.from_string(
-                                    "80Gi"
+                                    "120Gi"
                                 )
                             }
                         ),

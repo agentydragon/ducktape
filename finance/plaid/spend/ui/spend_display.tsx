@@ -2,6 +2,7 @@ import { Badge, Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 import Decimal from "decimal.js";
 
+import type { TransactionCoverageIssue } from "./schema";
 import type { AllowancePeriodId } from "./types";
 
 export const periodLabels = {
@@ -14,6 +15,18 @@ export const periodLabels = {
 
 export const linkedSyncDescription =
   "The oldest successful sync of a Plaid Item (bank connection) used here. It may update transactions only; this tracks our local mirror, not when the bank last refreshed.";
+
+export function coverageIssueText(issue: TransactionCoverageIssue): string {
+  const detail = {
+    missing: "is missing from Plaid",
+    history_missing: "is missing some historical Plaid data",
+    detached: "is missing from the latest Plaid account list",
+    inactive: "has an inactive Plaid link",
+    unsupported: "has an unsupported account type",
+    stale: "has no recent Plaid sync",
+  }[issue.reason];
+  return `${issue.account_label} ${detail}.`;
+}
 
 export function money(value: number | Decimal | null | undefined, currency: string | null, exact = false): string {
   if (value == null) return "Unavailable";

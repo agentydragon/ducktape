@@ -10,41 +10,46 @@ import (
 	"github.com/google/uuid"
 )
 
-func (c *Coordinator) recordPRState(ctx context.Context, tx transaction.Tx, inboxID uuid.UUID,
+func (c *Coordinator) readPRState(ctx context.Context, tx transaction.Tx,
 	subscriptionID uuid.UUID, subject githubstate.SubjectKey, fences []githubstate.AccessFence,
-) (int, bool, error) {
+) (page, error) {
 	if subject.Kind != "pull_request" {
-		return 0, false, nil
+		return page{}, nil
 	}
 	var after int64
 	source, err := githubSourceOf(ctx, tx, subscriptionID, "github_pr_state_after_sequence", &after)
 	if err != nil {
-		return 0, false, err
+		return page{}, err
 	}
 	filters := githubfilters.PRStateFilters(source.Source)
 	if len(filters) == 0 || len(fences) == 0 {
-		return 0, false, nil
+		return page{}, nil
 	}
-	count, more, err := c.recordObservationSnapshots(ctx, tx, inboxID, subscriptionID, fences, "github_pr_state_subscription_snapshot")
+	result, err := c.readObservationSnapshots(ctx, tx, subscriptionID, fences, "github_pr_state_subscription_snapshot")
 	if err != nil {
-		return 0, false, err
+		return page{}, err
 	}
-	if more {
-		return count, true, nil
+	if result.more {
+		return result, nil
 	}
 	var args argList
 	accessible := observationAccessClause(&args, fences)
 	selected := githubfilters.PRStateFilterClause("e", filters, args.add)
 	repository, number, afterSequence := args.add(subject.RepositoryID), args.add(githubstate.PRNumber(subject)), args.add(after)
-	limit := args.add(githubmodel.DeliveryPageSize - count + 1)
+	limit := args.add(githubmodel.DeliveryPageSize - len(result.entries) + 1)
 	query := `SELECT e.app_id, e.installation_id, e.repository_id, e.event, e.sequence, e.payload
 		FROM github_pr_state_event e WHERE (` + accessible + `) AND ` + selected + `
 		AND e.repository_id = ` + repository + ` AND e.pull_request_number = ` + number + ` AND e.sequence > ` + afterSequence + `
-		AND ` + notRecorded(&args, inboxID, subscriptionID) + `
+		AND ` + notRecorded(&args, subscriptionID) + `
 		ORDER BY e.sequence LIMIT ` + limit
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
-		return 0, false, err
+		return page{}, err
 	}
-	return c.appendObservationPage(ctx, tx, inboxID, subscriptionID, rows, count, "append PR state event")
+	events, err := readObservationPage(rows, subscriptionID, len(result.entries))
+	if err != nil {
+		return page{}, err
+	}
+	result.add(events)
+	return result, nil
 }

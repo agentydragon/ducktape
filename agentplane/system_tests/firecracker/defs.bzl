@@ -18,11 +18,11 @@ def firecracker_test(name, recycle, pool = "kvm-vm", tags = []):
             "//agentplane/system_tests/suites:firecracker_image_manifest",
             "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
             "//agentplane/system_tests/suites:firecracker_manifests.json",
-            "@cert_manager_v1_21_2_release//file",
+            "@cert_manager_v1_21_3_release//file",
         ],
         env = {
             "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-            "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_2_release//file)",
+            "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
             "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
             "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:firecracker_manifests.json)",
             "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:firecracker_image_manifest)",

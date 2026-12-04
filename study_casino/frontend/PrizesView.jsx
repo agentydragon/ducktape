@@ -1,6 +1,8 @@
 import { useState } from "react";
 
-import { COLORS, FieldLabel, SectionTitle, fmtCredits, fmtDateTime, fmtHoursMin } from "./shared.jsx";
+import { fmtCredits, fmtDateTime, fmtHoursMin } from "./shared/format.js";
+import { COLORS } from "./shared/theme.js";
+import { FieldLabel, SectionTitle } from "./shared/ui.jsx";
 
 export function PrizesView({ offline, credits, tokens, prizes, prizeLog, redeem, convertToTokens }) {
   const [confirming, setConfirming] = useState(null);

@@ -26,6 +26,10 @@ func DescribeSession(row *store.Session) (*dispatcherpb.Session, error) {
 	if row.ExecutionIdentity != nil {
 		result.Identity = proto.Clone(row.ExecutionIdentity).(*identitypb.Identity)
 	}
+	result.Status.Admission = dispatcherpb.SessionStatus_ADMISSION_OPEN
+	if row.ClosedAt != nil {
+		result.Status.Admission = dispatcherpb.SessionStatus_ADMISSION_CLOSED
+	}
 	result.Status.RequiredEnvironment = dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_AVAILABLE
 	if row.EnvironmentDeletedAt != nil {
 		result.Status.RequiredEnvironment = dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED

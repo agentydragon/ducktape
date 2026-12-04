@@ -71,13 +71,13 @@ func TestGitHubCommitObservationsUseNativeCamelCasePayloadFields(t *testing.T) {
 
 	commitStatus := CommitStatus{
 		RepositoryID: 22, SHA: strings.Repeat("b", 40), ID: 52, Context: "ci/unit",
-		State: CommitStatusSuccess, TargetURL: "https://example.test/status/52",
+		State: CommitStatusSuccess, TargetURL: "https://example.test/status/52", Description: new("unit tests passed"),
 	}
 	encoded, err = json.Marshal(commitStatus)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = `{"repositoryId":22,"sha":"` + strings.Repeat("b", 40) + `","id":52,"context":"ci/unit","state":"success","targetUrl":"https://example.test/status/52"}`
+	want = `{"repositoryId":22,"sha":"` + strings.Repeat("b", 40) + `","id":52,"context":"ci/unit","state":"success","targetUrl":"https://example.test/status/52","description":"unit tests passed"}`
 	requireEqual(t, string(encoded), want)
 }
 

@@ -8,7 +8,7 @@ terraform {
     }
     gitlab = {
       source  = "gitlabhq/gitlab"
-      version = "~> 19.4.0"
+      version = "~> 19.6.0"
     }
     kubernetes = {
       source  = "hashicorp/kubernetes"

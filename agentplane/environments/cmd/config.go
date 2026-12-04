@@ -1,14 +1,18 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/configfile"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 )
 
 const configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
@@ -16,7 +20,10 @@ const configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
 // config is the Sandbox Controller's deployment contract. Keep its YAML keys in sync with settings.py,
 // which renders the Deployment's required settings file.
 type config struct {
-	EnvironmentService     *serving.Config    `mapstructure:"environment_service"`
+	PolicyServiceWorkloadWriter bool            `mapstructure:"policy_service_workload_writer"`
+	EnvironmentService          *serving.Config `mapstructure:"environment_service"`
+	// PolicyService supplies the reconciler's and EnvironmentService's Identities through PolicyService.WatchIdentities.
+	PolicyService          identitycache.Peer `mapstructure:"policy_service"`
 	RunnerGatewayTLS       *peertls.ClientTLS `mapstructure:"runner_gateway_tls"`
 	RunnerSecurity         peertls.Security   `mapstructure:"runner_security"`
 	Namespace              string             `mapstructure:"namespace"`
@@ -24,6 +31,53 @@ type config struct {
 	HealthProbeBindAddress string             `mapstructure:"health_probe_bind_address"`
 	RunnerGatewayTarget    string             `mapstructure:"runner_gateway_target"`
 	RunnerGatewayTokenFile string             `mapstructure:"runner_gateway_token_file"`
+	// IdentityClaims turns the Sandboxes' claims on their Identities on or off; required.
+	IdentityClaims identityClaimsConfig `mapstructure:"identity_claims"`
+}
+
+// Identity claims modes.
+const (
+	identityClaimsEnabled  = "enabled"
+	identityClaimsDisabled = "disabled"
+)
+
+// identityClaimsConfig is the `identity_claims` block. Disabled makes no claim call at all and takes no limits;
+// enabled takes both. A partial block is refused.
+type identityClaimsConfig struct {
+	Mode string `mapstructure:"mode"`
+	// RequestTimeoutSeconds bounds each claim call and a whole sync.
+	RequestTimeoutSeconds int `mapstructure:"request_timeout_s"`
+	// SyncIntervalSeconds is the period of the claim sync that repairs drift.
+	SyncIntervalSeconds int `mapstructure:"sync_interval_s"`
+}
+
+func (c identityClaimsConfig) validate() error {
+	switch c.Mode {
+	case identityClaimsEnabled:
+		if c.RequestTimeoutSeconds <= 0 || c.SyncIntervalSeconds <= 0 {
+			return errors.New("identity_claims: enabled needs positive request_timeout_s and sync_interval_s")
+		}
+	case identityClaimsDisabled:
+		if c.RequestTimeoutSeconds != 0 || c.SyncIntervalSeconds != 0 {
+			return errors.New("identity_claims: disabled takes no request_timeout_s or sync_interval_s")
+		}
+	default:
+		return fmt.Errorf("identity_claims.mode must be %q or %q, got %q", identityClaimsEnabled, identityClaimsDisabled, c.Mode)
+	}
+	return nil
+}
+
+// owner is the Sandbox Controller's claim owner: disabled without ever calling dial, otherwise over the connection
+// dial returns.
+func (c identityClaimsConfig) owner(dial func() (identityclaims.Claims, error)) (*sandboxclaims.Owner, error) {
+	if c.Mode == identityClaimsDisabled {
+		return sandboxclaims.Disabled(), nil
+	}
+	claims, err := dial()
+	if err != nil {
+		return nil, err
+	}
+	return sandboxclaims.New(claims, time.Duration(c.RequestTimeoutSeconds)*time.Second, time.Duration(c.SyncIntervalSeconds)*time.Second)
 }
 
 func defaultConfig() config {
@@ -37,7 +91,6 @@ func loadConfig() (config, error) {
 	}
 	c := defaultConfig()
 	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{
-		DecodeHook:      listener.AuthenticationDecodeHook,
 		ExactFieldNames: true,
 	}); err != nil {
 		return config{}, fmt.Errorf("decode Sandbox Controller settings file: %w", err)
@@ -56,6 +109,12 @@ func (c config) validate() error {
 		if err := c.EnvironmentService.Validate(); err != nil {
 			return fmt.Errorf("environment_service: %w", err)
 		}
+	}
+	if err := c.PolicyService.Validate(peertls.SandboxControllerURI); err != nil {
+		return err
+	}
+	if err := c.IdentityClaims.validate(); err != nil {
+		return err
 	}
 	if err := c.RunnerSecurity.Validate(); err != nil {
 		return fmt.Errorf("runner_security: %w", err)

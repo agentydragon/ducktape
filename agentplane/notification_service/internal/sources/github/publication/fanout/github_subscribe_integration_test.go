@@ -4,13 +4,12 @@ import (
 	"errors"
 	"testing"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
 
@@ -45,12 +44,8 @@ func TestAGitHubSubscriptionIsBoundToTheAccessItWasAuthorizedUnder(t *testing.T)
 	if _, err := f.Subscribe(t.Context(), f.incarnation(), f.body("actions"), sourceadapter.GitHubAuthorization{Access: access}); err == nil {
 		t.Error("an Actions subscription was created bound to GitHub access")
 	}
-	inboxes, err := f.ListInboxes(t.Context(), f.incarnation())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(inboxes) != 0 {
-		t.Fatalf("inboxes = %+v, want none", inboxes)
+	if subscriptions := f.count(t, `SELECT count(*) FROM subscription WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, f.identity.Name, f.identity.UID); subscriptions != 0 {
+		t.Fatalf("%d subscriptions, want none", subscriptions)
 	}
 }
 
@@ -179,7 +174,7 @@ func TestFilterOrderAndDuplicatesDoNotChangeTheSubscriptionIdentity(t *testing.T
 		githubmodel.EventFilter{Event: githubmodel.EventIssueComment, Actions: []string{"deleted"}},
 		githubmodel.EventFilter{Event: githubmodel.EventCheckRun, Actions: []string{"completed"}},
 	))
-	if _, err := g.Subscribe(t.Context(), g.incarnation(), changed, authorization); !errors.Is(err, inboxstore.ErrIdempotencyKeyReused) {
+	if _, err := g.Subscribe(t.Context(), g.incarnation(), changed, authorization); !errors.Is(err, subscriptionstore.ErrIdempotencyKeyReused) {
 		t.Fatalf("error = %v, want ErrIdempotencyKeyReused", err)
 	}
 }
@@ -187,7 +182,7 @@ func TestFilterOrderAndDuplicatesDoNotChangeTheSubscriptionIdentity(t *testing.T
 func TestADueSubscriptionCarriesTheGitHubAccessItWasAuthorizedUnder(t *testing.T) {
 	g := newGitHubFixture(t)
 	subscription := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
-	claim := g.claimInbox(t, g.inbox)
+	claim := g.claimSubscription(t, subscription.ID)
 
 	due, err := g.Source(t.Context(), claim)
 	if err != nil || due == nil {
@@ -203,9 +198,8 @@ func TestADueSubscriptionCarriesTheGitHubAccessItWasAuthorizedUnder(t *testing.T
 	}
 
 	actions := g.subscribe(t, g.body("actions"))
-	requireEqual(t, actions.InboxID != uuid.Nil, true)
 	g.exec(t, `UPDATE subscription SET cancelled = true WHERE id = $1`, subscription.ID)
-	actionsClaim := g.claimInbox(t, actions.InboxID)
+	actionsClaim := g.claimSubscription(t, actions.ID)
 	if due, err = g.Source(t.Context(), actionsClaim); err != nil || due == nil {
 		t.Fatalf("sourceadapter.Source of an Actions subscription = %+v, %v", due, err)
 	}

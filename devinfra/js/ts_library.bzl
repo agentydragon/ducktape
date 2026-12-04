@@ -41,6 +41,11 @@ def ts_library(name, srcs, tsconfig, isolated_typecheck = False, deps = [], **kw
         extends = tsconfig,
         # Empty include/exclude so the written `files` array is the entire program.
         tsconfig = {
+            "compilerOptions": {
+                # Bazel exposes stylesheet assets to the bundler, which resolves their
+                # side-effect imports. Keep tsc's previous behavior for those assets.
+                "noUncheckedSideEffectImports": False,
+            },
             "exclude": [],
             "include": [],
         },

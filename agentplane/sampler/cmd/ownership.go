@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -11,11 +10,9 @@ import (
 	"os"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/ownershiprewrite"
-	_ "github.com/lib/pq"
 )
-
-const ownershipDatabaseURLEnv = "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"
 
 // runOwnershipCommand handles the central sampler image's one-off ownership subcommands. The
 // database URL comes from the same Secret-backed environment variable as normal sampler startup.
@@ -51,19 +48,15 @@ func runOwnershipCommand(ctx context.Context, args []string, stdout io.Writer) (
 		return true, errors.New("--manifest is required for forward and reverse")
 	}
 
-	databaseURL := strings.TrimSpace(os.Getenv(ownershipDatabaseURLEnv))
+	databaseURL := strings.TrimSpace(os.Getenv(samplerDatabaseURLEnv))
 	if databaseURL == "" {
-		return true, fmt.Errorf("%s is required", ownershipDatabaseURLEnv)
+		return true, fmt.Errorf("%s is required", samplerDatabaseURLEnv)
 	}
-	databaseURL = strings.Replace(databaseURL, "postgresql+asyncpg://", "postgresql://", 1)
-	db, err := sql.Open("postgres", databaseURL)
+	db, err := postgres.Open(ctx, databaseURL, 1, 1)
 	if err != nil {
 		return true, fmt.Errorf("open PostgreSQL connection: %w", err)
 	}
 	defer db.Close()
-	if err := db.PingContext(ctx); err != nil {
-		return true, fmt.Errorf("connect to PostgreSQL: %w", err)
-	}
 
 	if mode == "inventory" {
 		ids, err := ownershiprewrite.Inventory(ctx, db, *accountUID)

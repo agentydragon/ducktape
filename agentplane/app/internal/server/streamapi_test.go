@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -29,7 +30,7 @@ func TestOperatorStreamsAndProxyRoutesRejectWorkloadTokens(t *testing.T) {
 	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{})
 	ids := uuid.NewString()
 	for _, path := range []string{
-		"/upstream/notifications/v1/sessions/" + ids + "/inbox:watch",
+		"/upstream/notifications/v1/sessions/" + ids + "/subscriptions:watch",
 		"/sandboxes/demo/console/stream",
 		"/upstream/dispatcher/v1/items",
 		"/upstream/actions/v1/items",
@@ -97,8 +98,9 @@ func TestHistoryFacadeRequiresAnAuthenticatedCaller(t *testing.T) {
 
 type typedHistoryServer struct {
 	historypb.UnimplementedHistoryServiceServer
-	requests     chan *historypb.ReadThreadEntitiesRequest
-	holdSelected bool
+	requests         chan *historypb.ReadThreadEntitiesRequest
+	selectedRequests chan *historypb.WatchSessionSummariesRequest
+	holdSelected     bool
 }
 
 func (s *typedHistoryServer) ReadThreadEntities(_ context.Context, request *historypb.ReadThreadEntitiesRequest) (*historypb.ReadThreadEntitiesResponse, error) {
@@ -116,16 +118,11 @@ func (s *typedHistoryServer) ReadThreadEntities(_ context.Context, request *hist
 }
 
 func TestHistoryEntityGeneratedFacade(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	grpcServer := grpc.NewServer()
 	servicer := &typedHistoryServer{requests: make(chan *historypb.ReadThreadEntitiesRequest, 1)}
 	historypb.RegisterHistoryServiceServer(grpcServer, servicer)
-	go func() { _ = grpcServer.Serve(listener) }()
-	t.Cleanup(grpcServer.Stop)
-	generated, err := facade.NewHandler(t.Context(), listener.Addr().String(), time.Second, historypb.RegisterHistoryServiceHandlerFromEndpoint)
+	target := grpcserver.Serve(t, grpcServer)
+	generated, err := facade.NewHandler(t.Context(), target, time.Second, historypb.RegisterHistoryServiceHandlerFromEndpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,6 +374,9 @@ func TestEnvironmentGetCancelsUpstreamWithRequest(t *testing.T) {
 }
 
 func (s *typedHistoryServer) WatchSessionSummaries(req *historypb.WatchSessionSummariesRequest, stream grpc.ServerStreamingServer[historypb.WatchSessionSummariesResponse]) error {
+	if s.selectedRequests != nil {
+		s.selectedRequests <- req
+	}
 	if err := stream.Send(&historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_Snapshot{Snapshot: &historypb.BatchGetSessionSummariesResponse{Summaries: []*historypb.SessionSummary{{SessionId: req.GetSelected().GetSessionIds()[0]}}}}}); err != nil {
 		return err
 	}
@@ -387,15 +387,11 @@ func (s *typedHistoryServer) WatchSessionSummaries(req *historypb.WatchSessionSu
 }
 
 func TestHistorySelectedSummariesGeneratedFacade(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	grpcServer := grpc.NewServer()
-	historypb.RegisterHistoryServiceServer(grpcServer, &typedHistoryServer{holdSelected: true})
-	go func() { _ = grpcServer.Serve(listener) }()
-	t.Cleanup(grpcServer.Stop)
-	generated, err := facade.NewHandler(t.Context(), listener.Addr().String(), time.Second, historypb.RegisterHistoryServiceHandlerFromEndpoint)
+	servicer := &typedHistoryServer{holdSelected: true, selectedRequests: make(chan *historypb.WatchSessionSummariesRequest, 1)}
+	historypb.RegisterHistoryServiceServer(grpcServer, servicer)
+	target := grpcserver.Serve(t, grpcServer)
+	generated, err := facade.NewHandler(t.Context(), target, time.Second, historypb.RegisterHistoryServiceHandlerFromEndpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +402,7 @@ func TestHistorySelectedSummariesGeneratedFacade(t *testing.T) {
 	defer httpServer.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, httpServer.URL+"/upstream/history/v1/session-summaries:watch?selected.session_ids=11111111-1111-1111-1111-111111111111", nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, httpServer.URL+"/upstream/history/v1/session-summaries:watch?selected.session_ids=11111111-1111-1111-1111-111111111111&selected.field_mask=last_event_at,attached.spec.model", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,5 +420,9 @@ func TestHistorySelectedSummariesGeneratedFacade(t *testing.T) {
 	}
 	if response.StatusCode != http.StatusOK || !strings.Contains(string(data[:n]), "11111111-1111-1111-1111-111111111111") {
 		t.Fatalf("selected summary facade: %d %s", response.StatusCode, data[:n])
+	}
+	// The browser spells the field set as one comma-separated query value.
+	if got := (<-servicer.selectedRequests).GetSelected().GetFieldMask().GetPaths(); !slices.Equal(got, []string{"last_event_at", "attached.spec.model"}) {
+		t.Fatalf("field set reached History as %q", got)
 	}
 }

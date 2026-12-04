@@ -21,16 +21,16 @@ type ProviderAttemptSnapshot struct {
 
 // BeginPreparedSampling commits the sampling context and the provider intent together.
 // source is the Conversation previously read by the caller and remains unchanged.
-func (s *Store) BeginPreparedSampling(ctx context.Context, owner Owner, source *Conversation, state *ExecutionState,
+func (s *Store) BeginPreparedSampling(ctx context.Context, owner Owner, source *Conversation,
 	request IntentPayload, preparation *providerrequest.Preparation, policy ProviderAttemptPolicy,
 ) (string, []byte, *ProviderAttemptSnapshot, error) {
 	if source == nil || request.Kind != PendingIntentSampling || request.ProviderRequest == nil || preparation == nil || policy.validate() != nil {
 		return "", nil, nil, protocol.ErrInvalid
 	}
 	id := uuid.NewString()
-	var wire []byte
+	var prepared *ProviderRequest
 	var snapshot *ProviderAttemptSnapshot
-	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.transaction(ctx, "sampler.begin_prepared_sampling", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -47,14 +47,14 @@ func (s *Store) BeginPreparedSampling(ctx context.Context, owner Owner, source *
 		if err != nil {
 			return err
 		}
-		if err := s.applySamplingContext(conversation, session, state); err != nil {
+		if err := s.applySamplingContext(ctx, tx, conversation, session); err != nil {
 			return err
 		}
 		// Request projection needs durable context references for the just-appended records.
-		if err := checkpointConversationContexts(ctx, tx, conversation); err != nil {
+		if err := s.checkpointConversationContexts(ctx, tx, conversation); err != nil {
 			return err
 		}
-		wire, err = s.beginIntent(ctx, tx, owner, conversation, session, id, request, requestPreparationFor(preparation), &policy)
+		prepared, err = s.beginIntent(ctx, tx, owner, conversation, session, id, request, requestPreparationFor(preparation), &policy)
 		if err != nil {
 			return err
 		}
@@ -64,7 +64,8 @@ func (s *Store) BeginPreparedSampling(ctx context.Context, owner Owner, source *
 	if err != nil {
 		return "", nil, nil, err
 	}
-	return id, wire, snapshot, nil
+	id, wire, err := s.renderStartedProviderRequest(ctx, owner, id, prepared)
+	return id, wire, snapshot, err
 }
 
 // InvalidSamplingContinuationError indicates that the returned records failed native append or validation.
@@ -82,7 +83,7 @@ func (s *Store) FinishPreparedSampling(ctx context.Context, owner Owner, intentI
 		return protocol.ErrPrecondition
 	}
 	return s.finish(ctx, owner, intentID, result, contextTokens, snapshot, func(conversation *Conversation) error {
-		if err := conversation.apply(func(state protocol.Context) error { return state.AppendRecords(records) }); err != nil {
+		if err := conversation.appendProviderRecords(records, intentID); err != nil {
 			return &InvalidSamplingContinuationError{Cause: err}
 		}
 		if validate != nil {

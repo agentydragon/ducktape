@@ -7,11 +7,7 @@ on `IterativeInference` does not establish that its work is incremental.
 
 ## Ownership
 
-<../TODO.md#remaining-dispatch-order> owns priority and dispatch. This file owns
-open analysis cost and pass-standardization tasks and their completion evidence;
-<analysis_consolidation.md> owns the algorithm and stage dependencies;
-<abstract_interpreter.md> owns operation/capability migrations; and
-<convergence_landing.md> owns gate-migration obligations. Task IDs below are
+Ownership and dispatch: <../TODO.md#active-work-queue>. Task IDs below are
 stable references, not a second ordered queue. Remove closed tasks after their
 remaining limitations have explicit owners; keep measurements in `perf/` or the
 existing performance report, not in a completion log here.
@@ -119,7 +115,7 @@ in the existing performance report, then remove this task.
 ### PF4 — Matched impact profile for compiled capability containment
 
 The structural containment implementation and its causal CLI/work-count
-coverage are delivered with this change. They establish the indexed traversal
+coverage landed in #17107. They establish the indexed traversal
 and semantic bounds, not an end-to-end speedup. The remaining work is a matched
 before/after profile of the same Excalidraw and Tana source/spec/package inputs,
 recording whether each workload reaches this pass and reporting CPU, wall time
@@ -260,19 +256,16 @@ an LRU, per-world cache or another scheduler.
 
 Keep these bounded reuse opportunities distinct from premise-dependent analysis:
 
-- `cross_module_purity.rs` optionally repeats all-module capability preparation
+- `cross_module_purity/` optionally repeats all-module capability preparation
   after deriving bundle globals. For selected-value-input modules,
   `prepare_callable_capabilities` repeats the identical body-only local flow
   solve. Reuse that result across the two preparations; the execution indexes
   themselves have changed assumptions and cannot simply be reused.
-- Program-backed `values_of_expr` queries in `facts/value_flow/program.rs`
+- Program-backed `values_of_expr` queries in `value_flow/program.rs`
   repeatedly lower syntax, rebuild coordinate mappings, evaluate completed facts
-  and project origins. Some heap
-  consumers query one expression separately for adjacent classifications.
-  Prepare source-qualified query operations once and share their immutable
-  inputs/results within an explicit lifetime; remove immediately duplicate
-  queries. Cover long member chains and shared consumers, including lowering,
-  projection and retained-state costs.
+  and project origins. Prepare source-qualified query operations once and share
+  their immutable inputs/results within an explicit lifetime. Cover long member
+  chains and shared consumers, including lowering, projection and retained-state costs.
 - Export preparation and chunk analysis repeat structural census/completion for
   overlapping modules; tracked-allocation registration and heap analysis also
   rebuild initializer metadata. Share syntax-derived preparation first. Reuse
@@ -302,7 +295,7 @@ Tana savings; this is a source-audit finding, not a measured dominant hotspot.
 
 ### PF11 — Receiver-flow aggregate replay and fallback restart
 
-Receiver flow in `facts/sync_effects/execution_index.rs` has separate binding,
+Receiver flow in `facts/sync_effects/execution_index/receiver_flow.rs` has separate binding,
 assignment, return-site and callable keys, but reconstructs full assignment/return
 aggregates on wakes. For unresolved
 capture-connected callable summaries, `close_receiver_flow` rebuilds and reruns

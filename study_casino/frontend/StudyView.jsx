@@ -1,14 +1,7 @@
-import {
-  COLORS,
-  fmtClock,
-  fmtCredits,
-  fmtDateTime,
-  fmtHoursMin,
-  projectSessionCredits,
-  StatCard,
-  SUBJECTS,
-  SectionTitle,
-} from "./shared.jsx";
+import { fmtClock, fmtCredits, fmtDateTime, fmtHoursMin } from "./shared/format.js";
+import { projectSessionCredits } from "./shared/study_data.js";
+import { COLORS, SUBJECTS } from "./shared/theme.js";
+import { StatCard, SectionTitle } from "./shared/ui.jsx";
 
 // Server-computed award breakdown of the just-completed session — every
 // number comes from the backend (SessionCompleteResult, converted to

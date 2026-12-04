@@ -9,7 +9,7 @@ npm_link_all_packages(name = "node_modules")
 
 go_cross_binary(
     name = "server",
-    sdk_version = "1.26.10",
+    sdk_version = "1.26.11",
     target = "@com_github_router_for_me_cliproxyapi_v8//cmd/server",
     visibility = ["//visibility:public"],
 )

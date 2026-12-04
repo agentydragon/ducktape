@@ -312,9 +312,7 @@ func TestLaunchGateKeepsEndedWorkloadBeforeReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The Identity goes, so no replacement may start: the gate must keep the ended Pod.
-	if err := c.Delete(context.Background(), testIdentity(defaultTestIdentity, testIdentityUID)); err != nil {
-		t.Fatal(err)
-	}
+	deleteIdentity(t, r, defaultIdentityOf(t, r))
 	template.Spec.WorkspaceVolume.Layout = sandboxapi.VolumeLayout{Type: sandboxapi.RawDiskImage, Filesystem: "ext4"}
 	replaceTemplate(t, c, template)
 	reconcileOnce(t, r)

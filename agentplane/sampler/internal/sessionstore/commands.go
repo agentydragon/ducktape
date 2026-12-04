@@ -16,7 +16,7 @@ import (
 
 func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) (*Command, error) {
 	var next *Command
-	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.transaction(ctx, "sampler.next_command", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -61,19 +61,21 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 				return &protocol.UnknownEffectError{Reason: "unresolved intent blocks queued input; automatic replay is unsafe"}
 			}
 			// Codex records environment updates before the turn's user input.
-			if err := s.recordEnvironmentContext(conversation, session); err != nil {
+			objects := newContentDB(ctx, tx)
+			if err := s.recordEnvironmentContext(objects, conversation, session, false); err != nil {
+				return err
+			}
+			if err := objects.Save(); err != nil {
 				return err
 			}
 			text := payload.GetSubmitInput().GetText()
-			if err := conversation.apply(func(state protocol.Context) error {
-				return state.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: text}})
-			}); err != nil {
+			if err := conversation.appendUserCommand(next.ID, text); err != nil {
 				return err
 			}
 			conversation.Stopped = false
 			session.ActiveTurn = &next.ID
 			session.ActiveCommand = &next.ID
-			if _, err := appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{
+			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{
 				HarnessUserMessageConfirmed: &eventpb.HarnessUserMessageConfirmed{
 					HarnessMessageId: next.ID,
 					Text:             text, OriginCommandIds: []string{next.ID}, TurnId: next.ID,
@@ -81,7 +83,7 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 			}}); err != nil {
 				return err
 			}
-			if _, err := appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{
+			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{
 				TurnStarted: &eventpb.TurnStarted{TurnId: next.ID, Model: session.Model},
 			}}); err != nil {
 				return err
@@ -93,7 +95,7 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 			if err := setCommandOutcome(ctx, tx, sessionID, next.ID, next.Outcome, nil); err != nil {
 				return err
 			}
-			if _, err := appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ModelChanged{
+			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ModelChanged{
 				ModelChanged: &eventpb.ModelChanged{CommandId: next.ID, PreviousModel: previous, Model: session.Model},
 			}}); err != nil {
 				return err
@@ -108,7 +110,7 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 			if err := setCommandOutcome(ctx, tx, sessionID, next.ID, next.Outcome, nil); err != nil {
 				return err
 			}
-			if _, err := appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ReasoningEffortChanged{
+			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ReasoningEffortChanged{
 				ReasoningEffortChanged: &eventpb.ReasoningEffortChanged{CommandId: next.ID, PreviousEffort: previous, Effort: session.Effort},
 			}}); err != nil {
 				return err
@@ -118,7 +120,7 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 			if err := setCommandOutcome(ctx, tx, sessionID, next.ID, next.Outcome, nil); err != nil {
 				return err
 			}
-			if _, err := appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_CommandNoop{
+			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_CommandNoop{
 				CommandNoop: &eventpb.CommandNoop{CommandId: next.ID, Reason: "target turn has ended"},
 			}}); err != nil {
 				return err
@@ -128,7 +130,7 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 		default:
 			return protocol.ErrInvalid
 		}
-		if err := updateConversation(ctx, tx, conversation); err != nil {
+		if err := s.updateConversation(ctx, tx, conversation); err != nil {
 			return err
 		}
 		return persistSession(ctx, tx, session)
@@ -181,24 +183,59 @@ func steeringInputs(ctx context.Context, tx *sql.Tx, conversation *Conversation,
 	return commands, inputs, rows.Err()
 }
 
-// HasSteeringInput reports whether queued user input can join the session's active turn. A running
-// cell's unresolved intent does not hide it: that is when a foreground observation should yield.
+// HasSteeringInput snapshots the live owner, active turn, pending interrupt and first queued command
+// in one statement. A running cell's unresolved intent does not hide input, so foreground observation
+// can yield. The result is advisory; DrainSteeringInput rechecks and applies under the write lock.
 func (s *Store) HasSteeringInput(ctx context.Context, owner Owner, sessionID string) (bool, error) {
-	found := false
-	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
-		if err != nil {
-			return err
-		}
-		_, session, err := lockSession(ctx, tx, sessionID)
-		if err != nil {
-			return err
-		}
-		commands, _, err := steeringInputs(ctx, tx, conversation, session)
-		found = len(commands) > 0
-		return err
-	})
-	return found, err
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
+	defer cancel()
+	lease, err := owner.lease()
+	if err != nil {
+		return false, err
+	}
+	var ownerActive, sessionExists bool
+	var wire []byte
+	err = s.db.QueryRowContext(ctx, `SELECT
+		COALESCE(c.owner=$2 AND c.generation=$3 AND c.lease_until>clock_timestamp(),FALSE),
+		s.id IS NOT NULL,
+		head.payload
+		FROM sampler_conversation c
+		LEFT JOIN sampler_session s ON s.conversation_id=c.id AND s.id=$4
+		LEFT JOIN LATERAL (
+			SELECT queued.payload FROM sampler_command queued
+			WHERE s.active_turn IS NOT NULL AND s.active_command=s.active_turn
+				AND queued.session_id=s.id
+				AND queued.outcome=$5
+				AND queued.id<>s.active_command
+				AND NOT EXISTS (
+					SELECT 1 FROM sampler_interrupt pending_interrupt
+					WHERE pending_interrupt.conversation_id=c.id AND pending_interrupt.generation=c.generation
+						AND pending_interrupt.target_turn=s.active_turn AND pending_interrupt.result IS NULL
+				)
+			ORDER BY queued.admission LIMIT 1
+		) head ON TRUE
+		WHERE c.id=$1`, owner.ConversationID, lease.Holder, lease.Generation, sessionID,
+		int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED)).Scan(&ownerActive, &sessionExists, &wire)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, &LostOwnershipError{Reason: "conversation no longer exists"}
+	}
+	if err != nil {
+		return false, err
+	}
+	if !ownerActive {
+		return false, &LostOwnershipError{}
+	}
+	if !sessionExists {
+		return false, protocol.ErrMissing
+	}
+	if wire == nil {
+		return false, nil
+	}
+	payload := &commandpb.Command{}
+	if err := proto.Unmarshal(wire, payload); err != nil {
+		return false, err
+	}
+	return payload.GetSubmitInput() != nil, nil
 }
 
 // DrainSteeringInput records queued user input into the active turn and applies its commands.
@@ -208,12 +245,12 @@ func (s *Store) HasSteeringInput(ctx context.Context, owner Owner, sessionID str
 // that would otherwise end sampling.
 func (s *Store) DrainSteeringInput(ctx context.Context, owner Owner, sessionID string) (bool, error) {
 	drained := false
-	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+	err := s.transaction(ctx, "sampler.drain_steering_input", func(ctx context.Context, tx *sql.Tx) error {
+		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
-		_, session, err := lockSession(ctx, tx, sessionID)
+		session, err := lockSessionForConversation(ctx, tx, sessionID, conversation.ID)
 		if err != nil {
 			return err
 		}
@@ -225,17 +262,18 @@ func (s *Store) DrainSteeringInput(ctx context.Context, owner Owner, sessionID s
 		if err != nil || len(commands) == 0 {
 			return err
 		}
+		if err := loadConversationItems(ctx, tx, conversation); err != nil {
+			return err
+		}
 		for index, command := range commands {
 			text := inputs[index].GetText()
-			if err := conversation.apply(func(state protocol.Context) error {
-				return state.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: text}})
-			}); err != nil {
+			if err := conversation.appendUserCommand(command.ID, text); err != nil {
 				return err
 			}
 			if err := setCommandOutcome(ctx, tx, sessionID, command.ID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED, nil); err != nil {
 				return err
 			}
-			if _, err := appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{
+			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{
 				HarnessUserMessageConfirmed: &eventpb.HarnessUserMessageConfirmed{
 					HarnessMessageId: command.ID,
 					Text:             text, OriginCommandIds: []string{command.ID}, TurnId: *session.ActiveTurn,
@@ -245,7 +283,7 @@ func (s *Store) DrainSteeringInput(ctx context.Context, owner Owner, sessionID s
 			}
 		}
 		drained = true
-		if err := updateConversation(ctx, tx, conversation); err != nil {
+		if err := s.updateConversation(ctx, tx, conversation); err != nil {
 			return err
 		}
 		return persistSession(ctx, tx, session)
@@ -320,7 +358,7 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 	if !result.finishesCommand() {
 		return fmt.Errorf("%w: turn result %q does not finish a command", protocol.ErrInvalid, result)
 	}
-	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	return s.transaction(ctx, "sampler.finish_command", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -368,7 +406,7 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 					return err
 				}
 				if result == TurnDone {
-					if _, err := appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_CommandNoop{
+					if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_CommandNoop{
 						CommandNoop: &eventpb.CommandNoop{CommandId: id, Reason: "turn completed before interrupt was applied"},
 					}}); err != nil {
 						return err
@@ -381,13 +419,13 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 			if result == TurnDone {
 				turnStatus = eventpb.TurnStatus_TURN_STATUS_COMPLETED
 			}
-			if _, err := appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_TurnCompleted{
+			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_TurnCompleted{
 				TurnCompleted: &eventpb.TurnCompleted{TurnId: commandID, Status: turnStatus, InterruptedByCommandId: interruptID},
 			}}); err != nil {
 				return err
 			}
 			session.ActiveTurn = nil
-		} else if err := appendProgress(ctx, tx, session, &eventpb.ExecutionProgress{OperationId: commandID, Kind: eventpb.ExecutionProgress_KIND_COMMAND, Phase: eventpb.ExecutionProgress_PHASE_COMPLETED}); err != nil {
+		} else if err := s.appendProgress(ctx, tx, session, &eventpb.ExecutionProgress{OperationId: commandID, Kind: eventpb.ExecutionProgress_KIND_COMMAND, Phase: eventpb.ExecutionProgress_PHASE_COMPLETED}); err != nil {
 			return err
 		}
 		if session.Blocked {
@@ -395,7 +433,7 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 				return err
 			}
 		}
-		if err := updateConversation(ctx, tx, conversation); err != nil {
+		if err := s.updateConversation(ctx, tx, conversation); err != nil {
 			return err
 		}
 		return persistSession(ctx, tx, session)
@@ -474,7 +512,7 @@ func (s *Store) blockQueue(ctx context.Context, tx *sql.Tx, session *Session, re
 		if err := setCommandOutcome(ctx, tx, command.SessionID, command.ID, outcome, &reason); err != nil {
 			return err
 		}
-		if _, err := appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_CommandFailed{
+		if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_CommandFailed{
 			CommandFailed: &eventpb.CommandFailed{CommandId: command.ID, Reason: reason},
 		}}); err != nil {
 			return err
@@ -484,7 +522,7 @@ func (s *Store) blockQueue(ctx context.Context, tx *sql.Tx, session *Session, re
 }
 
 func (s *Store) FailExecution(ctx context.Context, owner Owner, sessionID string, commandID *string, failure error) error {
-	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	return s.transaction(ctx, "sampler.fail_execution", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -627,7 +665,7 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 		}
 		// Confirmation already settles this command in History; retain only the sampler's run outcome.
 		if !confirmedInput {
-			if _, err := appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_CommandFailed{
+			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_CommandFailed{
 				CommandFailed: &eventpb.CommandFailed{CommandId: command.ID, Reason: reason},
 			}}); err != nil {
 				return err
@@ -639,7 +677,7 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 	if session.Blocked {
 		phase = eventpb.ExecutionProgress_PHASE_BLOCKED
 	}
-	if err := appendProgress(ctx, tx, session, &eventpb.ExecutionProgress{
+	if err := s.appendProgress(ctx, tx, session, &eventpb.ExecutionProgress{
 		OperationId: session.ID, Kind: eventpb.ExecutionProgress_KIND_SESSION, Phase: phase,
 		Detail: &eventpb.ExecutionProgress_SessionStopped_{SessionStopped: &eventpb.ExecutionProgress_SessionStopped{Reason: reason}},
 	}); err != nil {
@@ -657,13 +695,13 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 			if err := setCommandOutcome(ctx, tx, session.ID, id, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED, nil); err != nil {
 				return err
 			}
-			if _, err := appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_CommandNoop{
+			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_CommandNoop{
 				CommandNoop: &eventpb.CommandNoop{CommandId: id, Reason: "target turn failed"},
 			}}); err != nil {
 				return err
 			}
 		}
-		if _, err := appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_TurnCompleted{
+		if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_TurnCompleted{
 			TurnCompleted: &eventpb.TurnCompleted{TurnId: *session.ActiveTurn, Status: eventpb.TurnStatus_TURN_STATUS_FAILED, Error: reason},
 		}}); err != nil {
 			return err
@@ -675,7 +713,7 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 			return err
 		}
 	}
-	if err := updateConversation(ctx, tx, conversation); err != nil {
+	if err := s.updateConversation(ctx, tx, conversation); err != nil {
 		return err
 	}
 	return persistSession(ctx, tx, session)

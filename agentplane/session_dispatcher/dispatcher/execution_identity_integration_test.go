@@ -6,11 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
@@ -54,22 +55,23 @@ func (r *placingRuntime) CreateSession(_ context.Context, _ SandboxSnapshot, _ s
 }
 
 // serveIdentitySVIDs serves a Dispatcher over inventory that admits workload SVIDs, resolving
-// Identity subjects in policyNamespace, and returns its store and a client presenting a certificate
+// Identity subjects through policy, and returns its store and a client presenting a certificate
 // for a workload URI.
-func serveIdentitySVIDs(t *testing.T, objects client.Reader, policyNamespace string, inventory *authorityInventory) (*store.Store, func(uri string) dispatcherpb.SessionDispatcherClient) {
-	return serveIdentitySVIDsWithPolicy(t, objects, policyNamespace, inventory, access.NewIndex(), func() error { return nil })
+func serveIdentitySVIDs(t *testing.T, objects client.WithWatch, policy *policyservice.Fixture, inventory *authorityInventory) (*store.Store, func(uri string) dispatcherpb.SessionDispatcherClient) {
+	return serveIdentitySVIDsWithPolicy(t, objects, policy, inventory, access.NewIndex(), func() error { return nil })
 }
 
 func serveIdentitySVIDsWithPolicy(
 	t *testing.T,
-	objects client.Reader,
-	policyNamespace string,
+	objects client.WithWatch,
+	policy *policyservice.Fixture,
 	inventory *authorityInventory,
 	rules *reader.Index[access.Rule],
 	policyReady func() error,
+	configure ...func(*Service),
 ) (*store.Store, func(uri string) dispatcherpb.SessionDispatcherClient) {
 	t.Helper()
-	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, &resolver.Identities{PolicyNamespace: policyNamespace})
+	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +80,7 @@ func serveIdentitySVIDsWithPolicy(
 	listenerConfig := listener.Config{
 		ListenAddress: ":8080",
 		TLS:           &listener.TLS{CertFile: serverCredential.CertFile, KeyFile: serverCredential.KeyFile},
-		Auth:          []listener.Authentication{&listener.SPIFFEAuth{CAFile: ca.RootFile}},
+		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 	}
 	serverTLS, err := listenerConfig.TLSConfig(peertls.SessionDispatcherURI)
 	if err != nil {
@@ -90,6 +92,9 @@ func serveIdentitySVIDsWithPolicy(
 	service := &Service{
 		Store:     queueStore,
 		Sandboxes: inventory, EnvironmentRules: rules, PolicyReady: policyReady, Hub: hub, WatchLease: 10 * time.Second,
+	}
+	for _, change := range configure {
+		change(service)
 	}
 	server := grpc.NewServer(append(Methods(auth.AnySubject(svids)).ServerOptions(time.Second),
 		grpc.Creds(credentials.NewTLS(serverTLS)))...)
@@ -121,7 +126,7 @@ func TestSessionExecutesAsTheIdentityItsSandboxNamedAtCreation(t *testing.T) {
 	open := func() string {
 		sessionID := uuid.NewString()
 		if _, err := client.CreateSession(authoritySVIDContext(t), &dispatcherpb.CreateSessionRequest{
-			SessionId: sessionID, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: snapshot.Name, Uid: snapshot.UID}, Harness: sessionpb.Harness_HARNESS_CODEX}}}},
+			SessionId: sessionID, Identity: named, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: snapshot.Name, Uid: snapshot.UID}, Harness: sessionpb.Harness_HARNESS_CODEX}}}},
 		}); err != nil {
 			t.Fatalf("CreateSession: %v", err)
 		}
@@ -176,20 +181,20 @@ func TestSessionExecutesAsTheIdentityItsSandboxNamedAtCreation(t *testing.T) {
 func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-identity-policies"
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "identity-owner", policyNamespace)
-	other := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "identity-other", policyNamespace)
+	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "identity-owner")
+	other := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "identity-other")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	otherIdentity := &identitypb.Identity{Name: other.Identity.Name, Uid: string(other.Identity.UID)}
-	ownerAccount := serviceAccountIdentityFor(owner.Principal.Account, owner.Principal.ServiceAccountUID)
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
 
-	queueStore, client := serveIdentitySVIDs(t, owner.Objects, policyNamespace, inventory)
+	queueStore, client := serveIdentitySVIDs(t, owner.Objects, policy, inventory)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	createRequest := func(sessionID string) *dispatcherpb.CreateSessionRequest {
 		return &dispatcherpb.CreateSessionRequest{
-			SessionId: sessionID, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID}, Harness: sessionpb.Harness_HARNESS_CODEX}}}},
+			SessionId: sessionID, Identity: ownerIdentity, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID}, Harness: sessionpb.Harness_HARNESS_CODEX}}}},
 		}
 	}
 
@@ -198,10 +203,9 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("Identity caller CreateSession on a Sandbox acting as it: %v, want PermissionDenied", err)
 	}
 	owned, ownedSpec := uuid.NewString(), &sessionpb.SessionSpec{}
-	testPlacement(ownedSpec, ownerSandbox.Name, ownerSandbox.UID)
-	if _, err := queueStore.CreateSessionWithPlacementForCaller(ctx, owned, ownerSandbox.Name, ownerSandbox.UID,
-		ownedSpec, nil, nil,
-		store.SessionExecution{Identity: ownerIdentity}, store.IdentityCaller{Identity: ownerIdentity, Proof: store.IdentitySVID{}}); err != nil {
+	if _, err := createSessionForCaller(queueStore, ctx, owned, ownerSandbox.Name, ownerSandbox.UID,
+		ownedSpec, nil,
+		ownerIdentity, store.IdentityCaller{Identity: ownerIdentity, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatalf("seed the Identity's Session: %v", err)
 	}
 	ownerAttribution := &store.IdentityAttribution{Identity: ownerIdentity, Pod: &store.PodIdentity{Name: owner.Principal.PodName, UID: owner.Principal.PodUID}}
@@ -221,22 +225,21 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("Identity caller GetDispatch: %v, %v", got, err)
 	}
 
-	// Another Identity's Session and a Session created by a ServiceAccount actor for another Identity.
+	// Another Identity's Session and a Session a privileged component created for another Identity.
 	otherSandbox := SandboxSnapshot{Name: other.Sandbox.Name, Namespace: other.Sandbox.Namespace, UID: string(other.Sandbox.UID)}
 	otherSession, otherSpec := uuid.NewString(), &sessionpb.SessionSpec{}
-	testPlacement(otherSpec, otherSandbox.Name, otherSandbox.UID)
-	if _, err := queueStore.CreateSessionWithPlacementForCaller(ctx, otherSession, otherSandbox.Name, otherSandbox.UID,
-		otherSpec, nil, nil,
-		store.SessionExecution{Identity: otherIdentity},
+	if _, err := createSessionForCaller(queueStore, ctx, otherSession, otherSandbox.Name, otherSandbox.UID,
+		otherSpec, nil,
+		otherIdentity,
 		store.IdentityCaller{Identity: otherIdentity, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatalf("seed another Identity's Session: %v", err)
 	}
-	accountSession := uuid.NewString()
-	if _, err := createSessionForCaller(queueStore, ctx, accountSession, ownerSandbox.Name, ownerSandbox.UID, &sessionpb.SessionSpec{}, nil, nil, otherIdentity,
-		store.ServiceAccountCaller{Privileged: true, ServiceAccountIdentity: ownerAccount, Attribution: &store.AdmissionAttribution{Actor: ownerAccount, EffectiveCaller: ownerAccount}}); err != nil {
+	platformSession := uuid.NewString()
+	if _, err := createSessionForCaller(queueStore, ctx, platformSession, ownerSandbox.Name, ownerSandbox.UID, &sessionpb.SessionSpec{}, nil, otherIdentity,
+		testStoreCaller()); err != nil {
 		t.Fatalf("seed a platform-created Session for another Identity: %v", err)
 	}
-	for _, foreign := range []string{otherSession, accountSession} {
+	for _, foreign := range []string{otherSession, platformSession} {
 		if _, err := ownerClient.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: foreign}); status.Code(err) != codes.NotFound {
 			t.Fatalf("Identity caller read a Session it does not own: %v", err)
 		}
@@ -269,18 +272,18 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 func TestAnIdentityRunSandboxNeedsNoManagedServiceAccount(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-identity-run-policies"
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "identity-run", policyNamespace)
+	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "identity-run")
 	named := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	sandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
-	queueStore, client := serveIdentitySVIDs(t, owner.Objects, policyNamespace, &authorityInventory{sandbox: sandbox, identity: named})
+	queueStore, client := serveIdentitySVIDs(t, owner.Objects, policy, &authorityInventory{sandbox: sandbox, identity: named})
 	ownerClient := client(owner.URI)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
 	sessionID, spec := uuid.NewString(), &sessionpb.SessionSpec{}
-	testPlacement(spec, sandbox.Name, sandbox.UID)
-	if _, err := queueStore.CreateSessionWithPlacementForCaller(ctx, sessionID, sandbox.Name, sandbox.UID,
-		spec, nil, nil, store.SessionExecution{Identity: named}, store.IdentityCaller{Identity: named, Proof: store.IdentitySVID{}}); err != nil {
+	if _, err := createSessionForCaller(queueStore, ctx, sessionID, sandbox.Name, sandbox.UID,
+		spec, nil, named, store.IdentityCaller{Identity: named, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatalf("seed an Identity-run Session: %v", err)
 	}
 	for _, commandID := range []string{"identity-run-input", "identity-run-stranded"} {
@@ -321,5 +324,60 @@ func TestAnIdentityRunSandboxNeedsNoManagedServiceAccount(t *testing.T) {
 	}
 	if stranded, err := queueStore.GetDispatch(ctx, "identity-run-stranded"); err != nil || stranded.State != store.FailedState || stranded.Reason != "execution_identity_changed" {
 		t.Fatalf("input under a replaced Identity: %#v %v, want failed execution_identity_changed", stranded, err)
+	}
+}
+
+func TestExistingSessionAdmitsItsNextInputAfterWorkloadRegistrationImport(t *testing.T) {
+	api := kubeapiserver.StartForTest(t)
+	const policyNamespace = "test-registration-cutover"
+	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "registration-cutover-owner")
+	revoked := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "registration-cutover-revoked")
+	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
+	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
+	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
+	queueStore, dial := serveIdentitySVIDs(t, policy.MigratingWorkloads(owner.Objects), policy, inventory)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	sessionID := uuid.NewString()
+	actor := store.IdentityCaller{Identity: ownerIdentity, Proof: store.IdentitySVID{}}
+	if _, err := createSessionForCaller(queueStore, ctx, sessionID, ownerSandbox.Name, ownerSandbox.UID,
+		&sessionpb.SessionSpec{}, nil, ownerIdentity, actor); err != nil {
+		t.Fatal(err)
+	}
+	client := dial(owner.URI)
+	submit := func(id, text string) *dispatcherpb.SubmitInputResponse {
+		t.Helper()
+		response, err := client.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
+			CommandId: id, SessionId: sessionID, ExpectedSandboxUid: ownerSandbox.UID, Text: text,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response
+	}
+	before, after := uuid.NewString(), uuid.NewString()
+	submit(before, "before migration")
+	policy.ImportWorkloads(t, owner.Record, revoked.Record)
+	policy.RevokeMigratedWorkload(t, revoked.Record.Namespace, revoked.Record.Name)
+	if response, err := client.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: sessionID}); err != nil ||
+		response.GetSession().GetSessionId() != sessionID {
+		t.Fatalf("existing Session was not accessible with its original certificate: %v, %v", response, err)
+	}
+	first := submit(after, "next turn")
+	if retry := submit(after, "next turn"); !proto.Equal(first.GetDispatch(), retry.GetDispatch()) {
+		t.Fatalf("retry did not recover the same accepted receipt: %v, %v", first, retry)
+	}
+	queued, err := queueStore.GetDispatch(ctx, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attribution, ok := queued.Attribution.(*store.IdentityAttribution)
+	if !ok || !proto.Equal(attribution.Identity, ownerIdentity) || attribution.Pod == nil ||
+		attribution.Pod.UID != owner.Principal.PodUID {
+		t.Fatalf("next input lost its existing Identity or Pod proof: %+v", queued.Attribution)
+	}
+	if _, err := dial(revoked.URI).GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: sessionID}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("revoked certificate fell back to the native record: %v", err)
 	}
 }

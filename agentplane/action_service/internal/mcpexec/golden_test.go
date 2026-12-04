@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -101,7 +102,7 @@ func TestToolsAreMirroredAsActions(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			tools, _, err := mirror(listed)
+			tools, _, err := mirror(listed, time.Second)
 			if vector.Invalid {
 				if _, refused := err.(*invalidCatalogError); !refused {
 					t.Fatalf("mirror() = %v, %v; expected invalid catalog", tools, err)

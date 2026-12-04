@@ -1,8 +1,8 @@
 //! Effect translation validation fixtures and receipt assertions.
 
 use crate::{FixtureGraphExt, node_declaring};
-use analysis::reports::schema::SourceUnitReport;
 use debundle_e2e_support::*;
+use graph::report::SourceUnitReport;
 use serde_json::Value;
 
 /// Serialize a graph node's execution evidence for assertions on report JSON.
@@ -21,15 +21,12 @@ pub fn native_constructor_input(
     binding: &str,
     operation: NativeOperationKind,
 ) -> NativeOperationInputContract {
-    NativeOperationInputContract {
-        selector: SourceUnitSelector::SourceMatch(source_match_selector(
-            declaration.trim(),
-            &[binding],
-        )),
+    native_operation_input(
+        source,
+        declared_source_unit(declaration.trim(), binding),
         operation,
-        audited_source_sha256: source_sha256(source),
-        note: Some("Neutral fixture audits one direct empty native constructor.".to_string()),
-    }
+        "Neutral fixture audits one direct empty native constructor.",
+    )
 }
 
 pub fn binding_execution_report(fixture: &Fixture, binding: &str) -> Value {
@@ -98,12 +95,27 @@ pub fn examples(report: &Value) -> &[Value] {
 
 /// The per-chunk `candidate_relocation_assessment.json` of an accepted run.
 pub fn candidate_relocation_assessment(fixture: &Fixture) -> Value {
-    read_json(
-        &fixture
-            .report_root
-            .join(&fixture.chunk_id)
-            .join("candidate_relocation_assessment.json"),
-    )
+    read_json(&fixture.report_path("candidate_relocation_assessment.json"))
+}
+
+/// `assert_effect_verdict_accepts`, with the inversions accepted as
+/// statement-order commutation.
+pub fn assert_commuting_relocation(fixture: &Fixture, case: &str) -> Value {
+    let report = assert_effect_verdict_accepts(fixture, case);
+    assert_commutation_accepted(&report, case);
+    report
+}
+
+/// The effect report accepts its inversions as statement-order commutation.
+pub fn assert_commutation_accepted(report: &Value, case: &str) {
+    assert_eq!(
+        report["decision"]["status"], "accepted",
+        "{case}: {report:#}"
+    );
+    assert_eq!(
+        report["decision"]["scope"], "statement_order_commutation",
+        "{case}: {report:#}"
+    );
 }
 
 /// A relocation the legacy gate accepted and the effect verdict proved: the

@@ -81,41 +81,14 @@ Nebula IP. So Cilium's tunnel endpoint on rugged is the Nebula interface.
 This isolates the fault to **rugged ↔ kimsufi-worker-0 UDP/4242
 return path**.
 
-## Initial May hypothesis
+## May incident: OVH filtering hypothesis (disproved)
 
-The initial hypothesis was that OVH's per-host anti-DDoS/filter on
-kimsufi-worker-0 still had stale state
-about rugged's _old_ public IPv4 endpoint. When rugged's network changed,
-its new public IPv4 became `98.248.79.114`. Outbound UDP/4242 from rugged
-reaches OVH (Nebula reports `Handshake message sent`); replies from
-kimsufi-worker-0 may be going to the stale endpoint or dropped by OVH VAC
-because the new pairing doesn't match a previously-established session.
-
-Sister node `kimsufi-worker-1` worked, which was consistent with per-host filter
-state. The July recurrence against Wyrm2 disproved OVH filtering as the general
-cause; stale Nebula/NAT endpoint state after roaming is the shared mechanism.
-
-## Why this matters
-
-> _"this is a roaming node so it goes down pretty often"_
-> _"i don't see any \*good reason\* why a restart should make pods stop
-> working on rugged"_
-
-Today's pattern is: rugged roams → Nebula loses some peers → Cilium
-tunnels riding on top go dark → cross-node pod traffic for pods scheduled
-to rugged breaks → workloads scheduled to rugged hang.
-
-This isn't supposed to happen — Nebula has a lighthouse mechanism for
-NAT punching and Cilium handles per-node tunnel resets cleanly. The
-specific symptom (one Nebula peer permanently wedged after a roam) points
-at peer-side state, not at Cilium or kubelet.
-
-## Workarounds tried in the May incident
-
-- **`kubectl delete pod cilium-sj72q`** to restart Cilium on rugged →
-  hook-denied (shared-infrastructure modification; would have re-established
-  Cilium tunnels but not solved the Nebula peer wedge underneath).
-- Manual investigation only; no remediation applied.
+The May incident suspected OVH's per-host anti-DDoS filter on kimsufi-worker-0
+(rugged ↔ `.13` UDP/4242 handshakes all timed out; sister node `.14` worked; ICMP to
+public IPs fine). The July recurrence against Wyrm2 disproved that: stale
+Nebula/NAT endpoint state after roaming is the shared mechanism. No remediation was
+applied in May; a hook denied restarting Cilium on rugged, which would not have fixed
+the wedged Nebula peer anyway.
 
 ## Followups
 

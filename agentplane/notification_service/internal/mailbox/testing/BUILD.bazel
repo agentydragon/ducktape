@@ -1,0 +1,16 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//agentplane/notification_service:__subpackages__"],
+)
+
+go_library(
+    name = "testing",
+    srcs = ["fake.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing",
+    deps = [
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "@org_golang_google_grpc//:grpc",
+    ],
+)

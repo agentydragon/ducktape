@@ -15,7 +15,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from agentplane_policyset_crds.works.allegedly.agentplane import PolicySet, PolicySetSpec, PolicySetSpecRulesMethods
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
+    PolicySet,
+    PolicySetSpec,
+    PolicySetSpecForProvider,
+    PolicySetSpecForProviderRulesMethods,
+)
 from cdk8s import ApiObjectMetadata, App, Chart, Size
 from cdk8s_plus_34 import (
     ConfigMap,
@@ -64,13 +69,21 @@ from trust_manager_crds.io.cert_manager.trust import (
 from agentplane.action_service.catalog import ActionGroup
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
 from agentplane.app.oidc import OIDCSettings
-from agentplane.app.settings import FrontendConfig, LangfuseSearchSettings, Settings, TraceSearchSettings
+from agentplane.app.settings import (
+    EnvironmentServicePeer,
+    FrontendConfig,
+    LangfuseSearchSettings,
+    Settings,
+    TraceSearchSettings,
+)
 from agentplane.env.config import CodexReadiness, Executor, SystemdExecutorOwner
 from agentplane.env.runtime.harness import Harness
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.net.peertls.config import (
+    ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
@@ -81,7 +94,6 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
     TLS,
 )
-from agentplane.notification_service.settings import NoticeDebounceSettings
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
@@ -105,7 +117,7 @@ from agentplane.system_tests.driver.native_auth import (
     RUNTIME_PROXY_TEST_READER_URI,
 )
 from agentplane.system_tests.k3s.namespaces import CREDENTIALS_NAMESPACE, NAMESPACE
-from agentplane.system_tests.vm import block_storage, configuration as vm_configuration
+from agentplane.system_tests.vm import block_storage, configuration as vm_configuration, guest_root
 from cluster.cdk8s import agent_access_profiles as access, public_web_pki
 from cluster.cdk8s.agentplane import (
     actions,
@@ -151,6 +163,7 @@ from cluster.cdk8s.agentplane.model_selections import HarnessRoutes, model_confi
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.cert_manager.cluster_ca import add_workload_ca
+from cluster.cdk8s.kubevirt.virtual_machine import HostDiskRoot
 from cluster.cdk8s.providers.agentplane.policy_set import Rule
 from cluster.cdk8s.providers.cert_manager.certificate import CertificatePrivateKey
 from cluster.cdk8s.service_ref import Pods, ServiceRef
@@ -254,6 +267,7 @@ BACKEND_DATABASES = (
     Database.NOTIFICATIONS,
     Database.HISTORY,
     Database.SESSION_DISPATCHER,
+    Database.POLICY,
 )
 
 
@@ -300,6 +314,11 @@ def app_props(
             runner_gateway_tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
             session_dispatcher_target=(runner_gateway.sessions_service(NAMESPACE).authority),
             session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
+            environment_service=EnvironmentServicePeer(
+                target=environment_service.environments_service(NAMESPACE).authority,
+                request_timeout_s=20,
+                tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
+            ),
             policy_service_target=policy_controller.tls_service(NAMESPACE).authority,
             policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI),
             history_service_target=(history_service.service(NAMESPACE).authority),
@@ -333,7 +352,9 @@ def app_props(
     )
 
 
-def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
+def central_sampler_props(
+    models: Sequence[Route], *, executor_reconnect_timeout_seconds: int | None = None
+) -> CentralSamplerProps:
     return CentralSamplerProps(
         admin_service_callers=(GATEWAY_SESSIONS_URI,),
         actions=ActionsConfig(
@@ -367,6 +388,7 @@ def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
         # Gateway reconnect has a bounded 120s window; a live turn must outlast it.
         rpc_timeout_seconds=10,
         executor_initialize_timeout_seconds=30,
+        executor_reconnect_timeout_seconds=executor_reconnect_timeout_seconds,
         lease_seconds=60,
     )
 
@@ -424,10 +446,8 @@ def environment(
         replicas=_ONE_REPLICA,
         # These scenarios check delivery and acknowledgement; worker integration tests cover
         # debounce deadlines. Keep batching enabled without a minute-long wait per notice.
-        notifications_debounce=NoticeDebounceSettings(quiet_seconds=1, max_wait_seconds=2),
         runtime_catalog=runtime_catalog(routes),
         settle_deltas=True,
-        compact_deltas=True,
         central_sampler=central_sampler,
         llm_ingress=LlmIngressProps(
             litellm_key_secret_name=_LITELLM_KEY_SECRET, models=model_configs(routes), codex_routes=routes.codex
@@ -539,6 +559,7 @@ def configure_port_forward_tls(documents: list[dict[str, Any]]) -> None:
         "sessions-workload": runner_gateway.sessions_service(NAMESPACE).fqdn,
         "history-service-workload": f"history-service.{NAMESPACE}.svc.cluster.local",
         "environments-client-workload": environment_service.environments_service(NAMESPACE).fqdn,
+        "policy-controller-workload": policy_controller.tls_service(NAMESPACE).fqdn,
     }
     certificates = {
         document["metadata"]["name"]: document["spec"]
@@ -734,7 +755,6 @@ def add_backend_services(
         env,
         database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
         actions=actions.service(NAMESPACE),
-        history=history_service.service(NAMESPACE),
         dispatcher=runner_gateway.sessions_service(NAMESPACE),
         callers=list(notification_callers),
         placement=None,
@@ -766,7 +786,6 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
         env,
         electric=None,
         database_url=Database.APP.url(chart, namespace=env.namespace, key="async-uri"),
-        environment_service_endpoint=environment_service.environments_service(NAMESPACE),
         placement=None,
         registry_secret_name=None,
         memory_request=Size.mebibytes(48),
@@ -792,27 +811,27 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
     PolicySet(
         chart,
         f"policy-set-{runtime_grant.POLICY_SET}",
-        metadata=ApiObjectMetadata(
-            name=runtime_grant.POLICY_SET,
-            namespace=NAMESPACE,
-            annotations={runtime_grant.PORT_ANNOTATION: str(APP_SERVICE.port.number)},
-        ),
+        metadata=ApiObjectMetadata(name=runtime_grant.POLICY_SET, namespace=NAMESPACE),
         spec=PolicySetSpec(
-            rules=[
-                Rule.egress(
-                    hosts=[APP_SERVICE.fqdn],
-                    cluster_internal=True,
-                    methods=[PolicySetSpecRulesMethods.GET],
-                    paths=["/test-runtime-grant"],
-                )
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    Rule.egress(
+                        hosts=[APP_SERVICE.fqdn],
+                        cluster_internal=True,
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/test-runtime-grant"],
+                    )
+                ]
+            )
         ),
     )
     PolicySet(
         chart,
         f"policy-set-{send_grant.POLICY_SET}",
         metadata=ApiObjectMetadata(name=send_grant.POLICY_SET, namespace=NAMESPACE),
-        spec=PolicySetSpec(rules=[Rule.send_message(inbox_tags=[send_grant.INBOX_TAG])]),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(rules=[Rule.send_message(inbox_tags=[send_grant.INBOX_TAG])])
+        ),
     )
     return AppFixture(
         construct=service,
@@ -837,6 +856,13 @@ def add_mcp_edge(chart: Chart, env: Environment) -> Construct:
         image_pull_policy=ImagePullPolicy.IF_NOT_PRESENT,
         memory_request=Size.mebibytes(32),
     )
+
+
+# The scripted model fails a turn with one HTTP error; Codex must not retry it.
+_CODEX_CONFIG = {
+    "model_providers.agentplane.request_max_retries": 0,
+    "model_providers.agentplane.stream_max_retries": 2,
+}
 
 
 def add_runner_templates(chart: Chart, env: Environment) -> environment_sandbox.EnvironmentSandboxTemplate:
@@ -878,6 +904,7 @@ def add_runner_templates(chart: Chart, env: Environment) -> environment_sandbox.
         sidecar_resources=sandbox_sidecar_resources,
         image_pull_secret_name=None,
         trust_mounts=sandbox_pod.egress_proxy_mounts(),
+        codex_config_values=_CODEX_CONFIG,
     )
 
 
@@ -896,9 +923,17 @@ def _fixture_vm_firmware(kernel_args: str) -> VirtualMachineSpecTemplateSpecDoma
 
 
 def add_vm_templates(
-    chart: Chart, env: Environment, runner_template: environment_sandbox.EnvironmentSandboxTemplate
+    chart: Chart,
+    env: Environment,
+    runner_template: environment_sandbox.EnvironmentSandboxTemplate,
+    *,
+    guest_root_host_disk: bool,
 ) -> None:
-    """Compose the ordinary and test-only VM templates from the fixture's runner Pod."""
+    """Compose the ordinary and test-only VM templates from the fixture's runner Pod.
+
+    `guest_root_host_disk` attaches the guest root as a read-only host disk at `guest_root.HOST_PATH`
+    instead of a containerDisk the stack must import (issue #20575)."""
+    root_disk = HostDiskRoot(str(guest_root.HOST_PATH)) if guest_root_host_disk else _VM_GUEST_ROOT_IMAGE
     scope = chart
     relay_settings = runner_template.add_launcher_relay_settings(name="launcher-relay-egress-sidecar")
     launcher_relay.LauncherRelayPolicy(
@@ -910,6 +945,7 @@ def add_vm_templates(
         gateway=launcher_relay.GUEST_GATEWAY,
         block_devices=("/dev/disk/by-id/virtio-workspace",),
         codex_readiness=_VM_CODEX_READINESS,
+        codex_config_values=_CODEX_CONFIG,
     )
     config = ConfigMap(
         scope,
@@ -923,7 +959,7 @@ def add_vm_templates(
         "environment-vm-template",
         env,
         template_name=environment_vm.NAME,
-        root_image=_VM_GUEST_ROOT_IMAGE,
+        root_image=root_disk,
         root_disk_serial=_VM_GUEST_ROOT_SERIAL,
         firmware=_fixture_vm_firmware(_VM_GUEST_KERNEL_ARGS),
         config_map=config,
@@ -942,7 +978,7 @@ def add_vm_templates(
         "oom-vm-template",
         env,
         template_name=vm_configuration.OOM_TEMPLATE,
-        root_image=_VM_GUEST_ROOT_IMAGE,
+        root_image=root_disk,
         root_disk_serial=_VM_GUEST_ROOT_SERIAL,
         firmware=_fixture_vm_firmware(f"{_VM_GUEST_KERNEL_ARGS} agentplane.cgroup-observer=1"),
         config_map=oom_config,
@@ -955,7 +991,7 @@ def add_vm_templates(
         "supervision-vm-template",
         env,
         template_name=vm_configuration.SUPERVISION_TEMPLATE,
-        root_image=_VM_GUEST_ROOT_IMAGE,
+        root_image=root_disk,
         root_disk_serial=_VM_GUEST_ROOT_SERIAL,
         firmware=_fixture_vm_firmware(f"{_VM_GUEST_KERNEL_ARGS} {vm_configuration.SUPERVISION_KERNEL_ARG}"),
         config_map=config,
@@ -978,6 +1014,7 @@ def add_firecracker_template(
         runner_image=environment_vm.RUNNER_DISK_IMAGE,
         image_pull_secret_name=None,
         codex_readiness=_VM_CODEX_READINESS,
+        codex_config_values=_CODEX_CONFIG,
     )
 
 
@@ -993,12 +1030,20 @@ def add_command_templates(chart: Chart, env: Environment) -> command_sandbox.Com
 
 
 def add_policy_controller(chart: Chart, env: Environment) -> None:
+    workload_tls.certificate(
+        chart,
+        "policy-manager-test-client",
+        env,
+        name="policy-manager-test-workload",
+        secret_name="policy-manager-test-workload-tls",
+        uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    )
     tool_config_grant = sandbox_pod.tool_config_grant(NAMESPACE)
     PolicySet(
         chart,
         f"policy-set-{sandbox_pod.TOOL_CONFIG_GRANT}",
         metadata=ApiObjectMetadata(name=sandbox_pod.TOOL_CONFIG_GRANT, namespace=NAMESPACE),
-        spec=PolicySetSpec(rules=access.rules_for_grants([tool_config_grant])),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=access.rules_for_grants([tool_config_grant]))),
     )
     controller = policy_controller.PolicyController(
         chart,
@@ -1006,6 +1051,15 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         env,
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
+        workload_reader_namespaces={
+            ACTIONS_URI: {NAMESPACE},
+            GATEWAY_SESSIONS_URI: {NAMESPACE},
+            NOTIFICATIONS_URI: {NAMESPACE},
+            SANDBOX_CONTROLLER_URI: {NAMESPACE},
+        },
+        database_url=Database.POLICY.url(chart, namespace=env.namespace),
+        policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
+        crossplane_provider_agentplane=None,
         placement=None,
         registry_secret_name=None,
         memory_request=Size.mebibytes(32),

@@ -5,6 +5,9 @@
   "last_attempt_seconds_ago": 75,
   "view": {
     "generated_at": null,
-    "cards": []
+    "cards": [],
+    "spending": {
+      "status": "unconfigured"
+    }
   }
 }

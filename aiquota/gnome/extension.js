@@ -152,10 +152,19 @@ function readingGroups(state) {
   return groups.size ? [...groups.values()] : [{ name: null, balances: [], grants: [] }];
 }
 
+function balanceStaleSince(balance) {
+  return staleObservationAt(
+    balance.observed_at ? new Date(balance.observed_at).getTime() : null,
+    balance.stale_since ? new Date(balance.stale_since).getTime() : null,
+    balance.stale_at ? new Date(balance.stale_at).getTime() : null,
+    nowMs()
+  );
+}
+
 function headerBalance(group) {
   if (group.balances.length !== 1) return null;
   const balance = group.balances[0];
-  return balance.stale_since || balance.error ? null : balance;
+  return balanceStaleSince(balance) != null || balance.error ? null : balance;
 }
 
 // Peak-burn formatting. The policy (is it peak, which windows are next) is
@@ -372,7 +381,7 @@ const QuotaIndicator = GObject.registerClass(
             ?.detailsItem?._detailRows.map((row) => row.label.get_text())
             .join("\n") ?? "",
         GetConnectionDetails: () =>
-          this._connectionDetailsItem?._detailRows.map((row) => row.label.get_text()).join("\n") ?? "",
+          this._connectionErrorRow.visible ? this._connectionErrorRow._summaryLabel.get_text() : "",
         GetEmptyLabelText: () => (this._emptyLabel.visible ? this._emptyLabel.get_text() : ""),
         GetHeaderText: (provider) => {
           const item = this._providers.find(({ id }) => id === provider)?.header;
@@ -536,7 +545,7 @@ const QuotaIndicator = GObject.registerClass(
       else this._statusRow._summaryLabel.remove_style_class_name("quota-stream-live");
       if (this._streamStatus === "connected") {
         this._statusRow._summaryLabel.set_text(
-          this._viewConnectionError ? "Connected · quota refresh failed" : "Connected"
+          this._viewConnectionError ? `Connected · quota refresh error: ${this._viewConnectionError}` : "Connected"
         );
       } else if (this._streamStatus === "disconnected") {
         const now = this._testNow ?? nowMs() / 1000;
@@ -549,15 +558,13 @@ const QuotaIndicator = GObject.registerClass(
       } else {
         this._statusRow._summaryLabel.set_text("Connecting");
       }
-      this._renderDetails(
-        this._connectionDetailsItem,
-        [
-          this._streamStatus === "disconnected" && this._streamError
-            ? `Desktop sync error: ${this._streamError}`
-            : null,
-          this._viewConnectionError ? `Quota refresh error: ${this._viewConnectionError}` : null,
-        ].filter(Boolean)
-      );
+      const errors = [];
+      if (this._streamStatus === "disconnected" && this._streamError)
+        errors.push(`Desktop sync error: ${this._streamError}`);
+      if (this._streamStatus !== "connected" && this._viewConnectionError)
+        errors.push(`Quota refresh error: ${this._viewConnectionError}`);
+      this._connectionErrorRow.visible = errors.length > 0;
+      this._connectionErrorRow._summaryLabel.set_text(errors.join("\n"));
     }
 
     _acceptView(rawView) {
@@ -639,8 +646,8 @@ const QuotaIndicator = GObject.registerClass(
       this._statusRow._summaryLabel.add_style_class_name("quota-stream-status");
       this._statusRow._summaryLabel.clutter_text.line_wrap = true;
       this.menu.addMenuItem(this._statusRow);
-      this._connectionDetailsItem = this._makeDetailsSubmenu("Connection details");
-      this.menu.addMenuItem(this._connectionDetailsItem);
+      this._connectionErrorRow = this._makeTextRow();
+      this.menu.addMenuItem(this._connectionErrorRow);
       const subscriptions = this._providers.filter(({ id }) => !isApiProvider(id));
       const apiProviders = this._providers.filter(({ id }) => isApiProvider(id));
       if (subscriptions.length) this._addProviderSection("Subscriptions", subscriptions);
@@ -1050,7 +1057,7 @@ const QuotaIndicator = GObject.registerClass(
 
     _renderBalanceRow(item, group, hasHeader) {
       const lines = group.balances.map((balance) => {
-        const staleSince = balance.stale_since ? new Date(balance.stale_since).getTime() : null;
+        const staleSince = balanceStaleSince(balance);
         const stale = staleSince == null ? "" : ` · stale ${formatAge(Math.max(0, (nowMs() - staleSince) / 1000))} ago`;
         return `${balance.label ? `${balance.label}: ` : ""}${balance.value}${stale}`;
       });

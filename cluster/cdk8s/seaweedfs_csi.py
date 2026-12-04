@@ -21,7 +21,7 @@ NAME = "seaweedfs-csi"
 NAMESPACE = "seaweedfs-csi-system"
 RELEASE = "seaweedfs-csi-driver"
 OUTPUT_DIR = f"{GENERATED_ROOT}/seaweedfs-csi"
-_VERSION = "v1.4.38"
+_VERSION = "v1.4.40"
 _OVH_AFFINITY = {
     "nodeAffinity": {
         "requiredDuringSchedulingIgnoredDuringExecution": {

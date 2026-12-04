@@ -14,7 +14,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/controller/runtime"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"go.uber.org/zap"
 )
 
@@ -77,7 +76,7 @@ func TestManagedLaunchCancellationProvesOnlyCompletedFence(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
-				store := state.WrapCore(namespaced.NewState(inmem.Build))
+				store := state.WrapCore(inmem.NewState())
 				engine, err := runtime.NewRuntime(store, zap.L())
 				if err != nil {
 					t.Fatal(err)

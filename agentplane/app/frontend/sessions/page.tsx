@@ -176,7 +176,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
             <ThreadStatusIndicator
               kind={topbarStatus.kind}
               label={topbarStatus.label}
-              inbox={notices.bySession.get(thread.metadata.threadId)}
+              status={notices.bySession.get(thread.metadata.threadId)}
               live={notices.live.has(thread.metadata.threadId)}
             />
           )}

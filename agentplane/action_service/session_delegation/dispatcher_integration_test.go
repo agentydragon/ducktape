@@ -18,6 +18,7 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -73,6 +74,16 @@ type recordingDispatcher struct {
 	submissions chan auth.Admission
 }
 
+// namedEnvironment answers GetEnvironment with the Identity every Sandbox in the test acts as.
+type namedEnvironment struct {
+	environmentpb.UnimplementedEnvironmentServiceServer
+	identityName string
+}
+
+func (s namedEnvironment) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
+	return &environmentpb.EnvironmentDescriptor{Target: request.GetTarget(), IdentityName: &s.identityName}, nil
+}
+
 func (s *recordingDispatcher) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
 	admitted, err := auth.Admitted(ctx)
 	if err != nil {
@@ -89,9 +100,10 @@ func (s *recordingDispatcher) SubmitInput(ctx context.Context, request *dispatch
 func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-delegation-policies"
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, integrationNamespace, "test-delegating-identity", policyNamespace)
+	policy := policyservicetesting.NewFromConfig(t, api.Config, policyNamespace, peertls.ActionsURI)
+	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, integrationNamespace, "test-delegating-identity")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
-	other := workloadauthtesting.NewIdentityWorkload(t, api, integrationNamespace, "test-other-identity", policyNamespace)
+	other := workloadauthtesting.NewIdentityWorkload(t, api, policy, integrationNamespace, "test-other-identity")
 	inventory := identitySandboxes{}
 	environmentRules := access.NewIndex()
 	for _, workload := range []workloadauthtesting.IdentityWorkload{owner, other} {
@@ -105,10 +117,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	}
 	sandbox := inventory[owner.Sandbox.Name].sandbox
 	foreignSandbox := inventory[other.Sandbox.Name].sandbox
-	identities, err := auth.KubernetesIdentityUIDs(owner.Objects, policyNamespace)
-	if err != nil {
-		t.Fatal(err)
-	}
+	identities := policy.View()
 	var methods []string
 	for method := range dispatcher.Methods(auth.Rule{}) {
 		methods = append(methods, method)
@@ -155,9 +164,11 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = appConnection.Close() })
 	app := dispatcherpb.NewSessionDispatcherClient(appConnection)
+	environmentServer := grpc.NewServer()
+	environmentpb.RegisterEnvironmentServiceServer(environmentServer, namedEnvironment{identityName: ownerIdentity.GetName()})
 	executor, err := NewExecutor(contract.GroupSessions,
-		environmentpb.NewEnvironmentServiceClient(connection), dispatcherpb.NewSessionDispatcherClient(connection),
-		historypb.NewHistoryServiceClient(connection))
+		environmentpb.NewEnvironmentServiceClient(grpcserver.ConnectInMemory(t, environmentServer)), dispatcherpb.NewSessionDispatcherClient(connection),
+		historypb.NewHistoryServiceClient(connection), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +179,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 			Environment: &sessionpb.ExactEnvironment{Name: target.Name, Uid: target.UID}, Harness: sessionpb.Harness_HARNESS_CODEX,
 		}}}}
-		created, err := app.CreateSession(t.Context(), &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Spec: spec})
+		created, err := app.CreateSession(t.Context(), &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Spec: spec, Identity: inventory[target.Name].identity})
 		if err != nil {
 			t.Fatalf("seed Session through Dispatcher: %v", err)
 		}

@@ -36,15 +36,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
+use js_ast::synthesized_string_argument;
 use source_match_holes::STRING_LITERAL_REGEX_PREDICATE;
 use swc_common::{DUMMY_SP, SyntaxContext};
 use swc_ecma_ast::*;
 use swc_ecma_visit::{Visit, VisitMut, VisitMutWith, VisitWith};
 
-use crate::render::{AnchorSpan, ident_node, span_key};
-use crate::{
-    ChunkSelectorIndex, IndexedDeclaration, SynthesizedTargetBinding, prove_synthesized_selector,
-};
+use crate::chunk_index::{ChunkSelectorIndex, IndexedDeclaration};
+use crate::group_synthesis::SynthesizedTargetBinding;
+use crate::proof::prove_synthesized_selector;
+use selector_render::{AnchorSpan, ident_node, span_key};
 
 /// Derive an anchored `STR_LITERAL_MATCHING_RE` pattern that pins the stable
 /// prefix of `value` and wildcards a trailing volatile hex/digit fragment, or
@@ -82,14 +83,7 @@ fn regex_predicate_call(pattern: &str) -> Expr {
         callee: Callee::Expr(Box::new(Expr::Ident(ident_node(
             STRING_LITERAL_REGEX_PREDICATE,
         )))),
-        args: vec![ExprOrSpread {
-            spread: None,
-            expr: Box::new(Expr::Lit(Lit::Str(Str {
-                span: DUMMY_SP,
-                value: pattern.into(),
-                raw: None,
-            }))),
-        }],
+        args: vec![synthesized_string_argument(pattern)],
         type_args: None,
     })
 }

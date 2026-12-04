@@ -12,10 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
@@ -115,9 +116,10 @@ type authorityPeers struct {
 func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorityInventory, hub *wakeups.Hub) authorityPeers {
 	t.Helper()
 	api := kubeapiserver.StartForTest(t)
-	sameNamed := workloadauthtesting.NewWorkload(t, api, caller.Namespace, caller.Name)
-	other := workloadauthtesting.NewWorkload(t, api, caller.Namespace, "test-stranger")
-	svids, err := auth.NewSVIDResolver(sameNamed.Objects, []string{caller.Namespace}, &resolver.Identities{PolicyNamespace: caller.Namespace})
+	policy := policyservice.NewFromConfig(t, api.Config, caller.Namespace, peertls.SessionDispatcherURI)
+	sameNamed := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
+	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-stranger")
+	svids, err := auth.NewSVIDResolver(sameNamed.Objects, []string{caller.Namespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,12 +209,13 @@ type authoritySVIDServer struct {
 
 func serveAuthoritySVIDServer(
 	t *testing.T,
-	objects client.Reader,
+	objects client.WithWatch,
+	policy *policyservice.Fixture,
 	inventory *authorityInventory,
 	environmentRules *reader.Index[access.Rule],
 ) authoritySVIDServer {
 	t.Helper()
-	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, &resolver.Identities{PolicyNamespace: caller.Namespace})
+	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,19 +274,21 @@ func requireRejectedLeavesAndMixedAuthentication(t *testing.T, server authorityS
 
 func TestDispatcherServiceAccountSVIDDoesNotOwnSandboxIdentitySessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	owner := workloadauthtesting.NewWorkload(t, api, caller.Namespace, caller.Name)
-	foreign := workloadauthtesting.NewWorkload(t, api, caller.Namespace, "test-foreign-caller")
+	policy := policyservice.NewFromConfig(t, api.Config, caller.Namespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
+	foreign := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-foreign-caller")
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
 	environmentRules := access.NewIndex()
 	environmentRules.PutIdentity(owner.Identity)
-	authority := serveAuthoritySVIDServer(t, owner.Objects, inventory, environmentRules)
+	authority := serveAuthoritySVIDServer(t, owner.Objects, policy, inventory, environmentRules)
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
 	sessionID := uuid.NewString()
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: sessionID,
+		Identity:  ownerIdentity,
 		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
 			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 				Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID},
@@ -295,10 +300,9 @@ func TestDispatcherServiceAccountSVIDDoesNotOwnSandboxIdentitySessions(t *testin
 		t.Fatalf("ServiceAccount SVID created a Session: %v, want PermissionDenied", err)
 	}
 	identity := &identitypb.Identity{Name: "svid-session-owner", Uid: "00000000-0000-4000-8000-00000000a002"}
-	testPlacement(request.GetSpec(), ownerSandbox.Name, ownerSandbox.UID)
-	if _, err := authority.queueStore.CreateSessionWithPlacementForCaller(t.Context(), sessionID, ownerSandbox.Name, ownerSandbox.UID,
-		request.GetSpec(), nil, nil,
-		store.SessionExecution{Identity: identity}, store.IdentityCaller{Identity: identity, Proof: store.IdentitySVID{}}); err != nil {
+	if _, err := createSessionForCaller(authority.queueStore, t.Context(), sessionID, ownerSandbox.Name, ownerSandbox.UID,
+		request.GetSpec(), nil,
+		identity, store.IdentityCaller{Identity: identity, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatalf("seed Identity-owned Session: %v", err)
 	}
 	if _, err := ownerClient.GetSession(authoritySVIDContext(t), &dispatcherpb.GetSessionRequest{SessionId: sessionID}); status.Code(err) != codes.NotFound {
@@ -313,19 +317,21 @@ func TestDispatcherServiceAccountSVIDDoesNotOwnSandboxIdentitySessions(t *testin
 
 func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, caller.Name, caller.Namespace).Workload
-	foreign := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "test-foreign-caller", caller.Namespace).Workload
+	policy := policyservice.NewFromConfig(t, api.Config, caller.Namespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, caller.Name).Workload
+	foreign := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "test-foreign-caller").Workload
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
 	environmentRules := access.NewIndex()
 	environmentRules.PutIdentity(owner.Identity)
-	authority := serveAuthoritySVIDServer(t, owner.Objects, inventory, environmentRules)
+	authority := serveAuthoritySVIDServer(t, owner.Objects, policy, inventory, environmentRules)
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
 	sessionID := uuid.NewString()
 	_, err := ownerClient.CreateSession(authoritySVIDContext(t), &dispatcherpb.CreateSessionRequest{
 		SessionId: sessionID,
+		Identity:  ownerIdentity,
 		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
 			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 				Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID},
@@ -364,7 +370,7 @@ func TestRPCIdentityOnlyOwnershipKeepsServiceBackendReads(t *testing.T) {
 	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 		Environment: &sessionpb.ExactEnvironment{Name: caller.Name, Uid: authoritySandboxUID}, Harness: sessionpb.Harness_HARNESS_CODEX,
 	}}}}
-	request := &dispatcherpb.CreateSessionRequest{SessionId: uuid.NewString(), Spec: spec}
+	request := &dispatcherpb.CreateSessionRequest{SessionId: uuid.NewString(), Identity: ownerIdentity, Spec: spec}
 	if _, err := peers.sameNamedIdentity.CreateSession(authoritySVIDContext(t), request); status.Code(err) != codes.NotFound {
 		t.Fatalf("same-named workload Identity created a Session: %v, want NotFound", err)
 	}
@@ -401,6 +407,7 @@ func TestCreateSessionRejectsMissingIdentityEvenWhenSandboxLookupSucceeds(t *tes
 	client := peers.component
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(),
+		Identity:  &identitypb.Identity{Name: "unbound-identity", Uid: uuid.NewString()},
 		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 			Environment: &sessionpb.ExactEnvironment{Name: caller.Name, Uid: authoritySandboxUID}, Harness: sessionpb.Harness_HARNESS_CODEX,
 		}}}},
@@ -413,12 +420,6 @@ func TestCreateSessionRejectsMissingIdentityEvenWhenSandboxLookupSucceeds(t *tes
 	}
 }
 
-// admissionAttribution is a row's ServiceAccount attribution, nil when it has none.
-func admissionAttribution(attribution store.Attribution) *store.AdmissionAttribution {
-	account, _ := attribution.(*store.AdmissionAttribution)
-	return account
-}
-
 func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 	queueStore := testStore(t, 3)
 	identity := &identitypb.Identity{Name: "durable-retry-identity", Uid: "00000000-0000-4000-8000-00000000a005"}
@@ -429,6 +430,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 	setup := "echo retained"
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(),
+		Identity:  identity,
 		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
 			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 				Environment: &sessionpb.ExactEnvironment{Name: snapshot.Name, Uid: snapshot.UID},
@@ -483,7 +485,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 		}
 		after, err := queueStore.GetSession(t.Context(), stored.SessionID)
 		if err != nil || after.State != state || after.Reason != "retained outcome" ||
-			!after.UpdatedAt.Equal(stored.UpdatedAt) || !reflect.DeepEqual(after.Creator, stored.Creator) || !reflect.DeepEqual(after.Attribution, stored.Attribution) {
+			!after.UpdatedAt.Equal(stored.UpdatedAt) || !reflect.DeepEqual(after.Attribution, stored.Attribution) {
 			t.Fatalf("receipt retry changed durable state: %+v %v", after, err)
 		}
 	}
@@ -540,7 +542,7 @@ func TestSessionDiscoveryUsesRetainedAuthorityAndStablePages(t *testing.T) {
 		if row.harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {
 			spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "discovery-sandbox", Uid: uid}}}}
 		}
-		if _, err := createSession(queueStore, t.Context(), row.id, "discovery-sandbox", uid, spec, nil, nil); err != nil {
+		if _, err := createSession(queueStore, t.Context(), row.id, "discovery-sandbox", uid, spec, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -605,7 +607,7 @@ func TestSessionDispatchPagesRespectReadAuthorityAndImmutableSubmissionOrder(t *
 	id, uid := uuid.NewString(), uuid.NewString()
 	enqueue := func(command string) {
 		t.Helper()
-		if _, err := enqueueWithSession(t, queueStore, ctx, id, "test-page-env", uid, input(command, "test retained text"), nil); err != nil {
+		if _, err := enqueueWithSession(t, queueStore, ctx, id, "test-page-env", uid, input(command, "test retained text")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -625,7 +627,7 @@ func TestSessionDispatchPagesRespectReadAuthorityAndImmutableSubmissionOrder(t *
 	if len(first.Dispatches) != 1 || first.Dispatches[0].GetCommandId() != "test-third" || first.NextPageToken == "" {
 		t.Fatalf("first receipt page: %v", first)
 	}
-	if _, err := enqueueWithSession(t, queueStore, ctx, uuid.NewString(), "foreign-env", uuid.NewString(), input("foreign", "private"), nil); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, uuid.NewString(), "foreign-env", uuid.NewString(), input("foreign", "private")); err != nil {
 		t.Fatal(err)
 	}
 	batch := &dispatcherpb.BatchGetDispatchesRequest{SessionId: id, CommandIds: []string{"foreign", "test-first", "test-third"}}
@@ -685,6 +687,10 @@ func TestSessionDispatchPagesRespectReadAuthorityAndImmutableSubmissionOrder(t *
 	if _, err := queueStore.Settle(ctx, "test-second", claimSessionOwner(t, queueStore, id), []dispatcherpb.DeliveryState{store.QueueState}, store.FailedState, reason, nil); err != nil {
 		t.Fatal(err)
 	}
+	// Another Session's deletion leaves this traversal intact.
+	if _, err := queueStore.DB.ExecContext(ctx, "DELETE FROM dispatch WHERE command_id='foreign'"); err != nil {
+		t.Fatal(err)
+	}
 	last := page(first.NextPageToken, 2)
 	if len(last.Dispatches) != 2 || last.Dispatches[0].GetCommandId() != "test-second" || last.Dispatches[0].GetReason() != reason || last.Dispatches[0].GetReceiptVersion() <= oldVersion ||
 		last.Dispatches[1].GetCommandId() != "test-first" || last.NextPageToken != "" || last.Coverage != dispatcherpb.ListSessionDispatchesResponse_RETAINED_DISPATCH_ROWS {
@@ -693,10 +699,13 @@ func TestSessionDispatchPagesRespectReadAuthorityAndImmutableSubmissionOrder(t *
 	if _, err := queueStore.DB.ExecContext(ctx, "DELETE FROM dispatch WHERE command_id='test-first'"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := peers.component.ListSessionDispatches(authoritySVIDContext(t), &dispatcherpb.ListSessionDispatchesRequest{SessionId: id, PageToken: first.NextPageToken}); status.Code(err) != codes.OutOfRange {
+		t.Fatalf("continued across own deletion: %v", err)
+	}
 	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE dispatch_tombstone SET deleted_at=now()-interval '2 days'"); err != nil {
 		t.Fatal(err)
 	}
-	if count, err := queueStore.PruneDispatchTombstones(ctx); err != nil || count != 1 {
+	if count, err := queueStore.PruneDispatchTombstones(ctx); err != nil || count != 2 {
 		t.Fatalf("prune: %d, %v", count, err)
 	}
 	if _, err := peers.component.ListSessionDispatches(authoritySVIDContext(t), &dispatcherpb.ListSessionDispatchesRequest{SessionId: id, PageToken: first.NextPageToken}); status.Code(err) != codes.OutOfRange {
@@ -714,7 +723,7 @@ func TestBatchGetDispatchesRetainsOriginalsAcrossEnvironmentDeletionAndLimitsRes
 	id, uid := uuid.NewString(), uuid.NewString()
 	text := strings.Repeat("x", 2<<20)
 	for _, cmd := range []string{"one", "two"} {
-		if _, err := enqueueWithSession(t, queueStore, ctx, id, "test-batch-env", uid, input(cmd, text), nil); err != nil {
+		if _, err := enqueueWithSession(t, queueStore, ctx, id, "test-batch-env", uid, input(cmd, text)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -745,7 +754,7 @@ func TestBatchGetDispatchesChoosesLiveThenLatestDeletionInSession(t *testing.T) 
 	const commandID = "same-id"
 	const sourceID = "another-source"
 	for _, fixture := range []struct{ session, id string }{{sessionID, commandID}, {anotherSession, sourceID}} {
-		if _, err := enqueueWithSession(t, queue, ctx, fixture.session, "test-env", uid, input(fixture.id, "original"), nil); err != nil {
+		if _, err := enqueueWithSession(t, queue, ctx, fixture.session, "test-env", uid, input(fixture.id, "original")); err != nil {
 			t.Fatal(err)
 		}
 	}

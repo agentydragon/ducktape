@@ -1,0 +1,209 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"k8s.io/client-go/rest"
+)
+
+// EmbeddedService is the existing ingress handler and ModelConfig API configured for another
+// process to host. It deliberately loads the same settings and virtual key as the standalone
+// ingress, so authentication, attribution and provider forwarding have one implementation.
+type EmbeddedService struct {
+	config         config
+	healthStatus   *health.Server
+	stopHealthGate func()
+}
+
+// LoadEmbeddedIfConfigured loads the standalone ingress settings for an embedding process. An
+// absent settings path disables inference without requiring its virtual key or catalog.
+func LoadEmbeddedIfConfigured() (*EmbeddedService, error) {
+	if _, configured := os.LookupEnv(configFileEnv); !configured {
+		return nil, nil
+	}
+	c, err := loadConfig()
+	if err != nil {
+		return nil, err
+	}
+	return &EmbeddedService{config: c}, nil
+}
+
+// PolicyService is the Identity source the ingress uses when it runs by itself. A combined egress
+// process can instead reuse its existing PolicyService Identity view.
+func (s *EmbeddedService) PolicyService() identitycache.Peer { return s.config.PolicyService }
+
+// ListenAddress is the existing ingress listener address from its settings file.
+func (s *EmbeddedService) ListenAddress() string { return s.config.RPC.ListenAddress }
+
+// Kubeconfig is the path the standalone ingress uses for workload credential lookups.
+func (s *EmbeddedService) Kubeconfig() string { return s.config.Kubeconfig }
+
+// NewHTTPServer builds the same mTLS HTTP/2 and gRPC surface used by the standalone process, with
+// the caller's live Identity view. It leaves readiness behavior to the caller, so standalone and
+// embedded listeners can share the server while choosing whether to wait for the first snapshot.
+// The returned cleanup closes only the provider transport's idle connections; Server.Shutdown owns
+// active requests.
+func (s *EmbeddedService) NewHTTPServer(
+	base *rest.Config,
+	policy policypb.PolicyServiceClient,
+	identities *identitycache.Cache,
+	logger *slog.Logger,
+) (*http.Server, *grpc.Server, func(), error) {
+	if s == nil {
+		return nil, nil, nil, errors.New("LLM ingress is not configured")
+	}
+	if logger == nil {
+		logger = loggerFor(s.config.LogLevels)
+	}
+	callers, err := workloadclient.SVIDResolver(s.config.ResolveWorkloadsViaPolicyService, policy, base, s.config.AllowedServiceAccountNamespaces, identities)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	handler, err := newIngressHandler(s.config, callers, identities, logger)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	models := make(map[string]modelConfig, len(s.config.Models))
+	for _, model := range s.config.Models {
+		models[model.Model] = model
+	}
+	modelRule, err := auth.AnySubject(callers).AllowServiceCallers(s.config.ModelConfigServiceCallers)
+	if err != nil {
+		handler.transport.CloseIdleConnections()
+		return nil, nil, nil, err
+	}
+	grpcServer, healthStatus := newModelConfigServerWithHealth(modelRule, &modelConfigService{models: models})
+	tlsConfig, err := s.config.RPC.TLSConfigWithServices(peertls.LLMIngressURI)
+	if err != nil {
+		handler.transport.CloseIdleConnections()
+		return nil, nil, nil, err
+	}
+	connState, err := peertls.ConfigureHTTPServerTLSExpiry(tlsConfig)
+	if err != nil {
+		handler.transport.CloseIdleConnections()
+		return nil, nil, nil, err
+	}
+	tlsConfig.NextProtos = []string{"h2", "http/1.1"}
+	server := &http.Server{
+		Handler:           observability.HTTPHandler(rpcHandler(grpcServer, handler)),
+		ReadHeaderTimeout: 10 * time.Second,
+		TLSConfig:         tlsConfig,
+		ConnState:         connState,
+	}
+	s.healthStatus = healthStatus
+	return server, grpcServer, handler.transport.CloseIdleConnections, nil
+}
+
+// Serve owns the existing HTTP/2 and gRPC listener lifecycle. When waitForIdentity is non-nil, it
+// gates readiness on the initial Identity snapshot without blocking listener startup. Both the
+// standalone ingress and embedding process use this gate.
+func (s *EmbeddedService) Serve(
+	ctx context.Context,
+	base *rest.Config,
+	policy policypb.PolicyServiceClient,
+	identities *identitycache.Cache,
+	waitForIdentity func(context.Context) error,
+	shutdownTimeout time.Duration,
+) error {
+	listener, err := net.Listen("tcp", s.config.RPC.ListenAddress)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	server, grpcServer, closeIdle, err := s.NewHTTPServer(base, policy, identities, nil)
+	if err != nil {
+		return err
+	}
+	defer closeIdle()
+	if waitForIdentity != nil {
+		if err := s.GateIdentityReadiness(ctx, waitForIdentity); err != nil {
+			shutdownContext, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+			defer cancel()
+			_ = s.Shutdown(shutdownContext, server, grpcServer)
+			return err
+		}
+	}
+	stopped := make(chan error, 1)
+	go func() { stopped <- server.ServeTLS(listener, "", "") }()
+	loggerFor(s.config.LogLevels).Info("serving authenticated model inference and configuration", "address", listener.Addr().String())
+	shutdown := func() error {
+		shutdownContext, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		return s.Shutdown(shutdownContext, server, grpcServer)
+	}
+	select {
+	case err := <-stopped:
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
+		}
+		return errors.Join(err, shutdown())
+	case <-ctx.Done():
+		if err := shutdown(); err != nil {
+			return err
+		}
+		err := <-stopped
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
+}
+
+// GateIdentityReadiness makes this listener report NOT_SERVING until its caller's live Identity
+// view has completed the first snapshot. Standalone ingress and the central proxy call this through
+// Serve so readiness stays closed while the listener starts.
+func (s *EmbeddedService) GateIdentityReadiness(ctx context.Context, current func(context.Context) error) error {
+	if s.healthStatus == nil {
+		return errors.New("create the LLM ingress HTTP server before gating readiness")
+	}
+	if s.stopHealthGate != nil {
+		return errors.New("LLM ingress identity readiness is already gated")
+	}
+	s.stopHealthGate = identitycache.GateHealth(ctx, s.healthStatus, current)
+	return nil
+}
+
+// Shutdown closes the HTTP server and gracefully stops its native gRPC service.
+func (s *EmbeddedService) Shutdown(ctx context.Context, server *http.Server, grpcServer *grpc.Server) error {
+	if server == nil || grpcServer == nil {
+		return errors.New("LLM ingress HTTP and gRPC servers are required")
+	}
+	if s.stopHealthGate != nil {
+		s.stopHealthGate()
+		s.stopHealthGate = nil
+		s.healthStatus.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
+	}
+	err := server.Shutdown(ctx)
+	if err != nil {
+		_ = server.Close()
+	}
+	graceful.Stop(ctx, grpcServer)
+	return err
+}
+
+func rpcHandler(grpcServer *grpc.Server, httpHandler http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.ProtoMajor == 2 && strings.HasPrefix(request.Header.Get("Content-Type"), "application/grpc") {
+			grpcServer.ServeHTTP(writer, request)
+			return
+		}
+		httpHandler.ServeHTTP(writer, request)
+	})
+}

@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef } from "react";
 
 import gameRules from "../game_rules.json";
-import { COLORS, SectionTitle, WagerInput, WagerPresets, WinBurst } from "./shared.jsx";
+import { COLORS } from "./shared/theme.js";
+import { SectionTitle, WagerInput, WagerPresets } from "./shared/ui.jsx";
+import { WinBurst } from "./shared/win_burst.jsx";
 
 const { slot_symbols: symbols, slot_pair_multiplier: pairMultiplier } = gameRules;
 

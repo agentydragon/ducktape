@@ -8,22 +8,10 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from finance.plaid.spend.allowance import (
-    AllOf,
     AllowancePolicy,
-    AmountExact,
-    AmountSign,
     AnalysisCategory,
-    AnyOf,
-    DateRange,
     EstimatePeriodId,
-    FieldExact,
-    Kind,
-    NameContains,
-    NamePrefix,
     PeriodId,
-    ReversalPair,
-    Rule,
-    RuleScope,
     Transaction,
     TransactionDecision,
     calculate,
@@ -32,13 +20,29 @@ from finance.plaid.spend.configuration import CardConfig, SpendConfiguration, co
 from finance.plaid.spend.models import (
     AlertState,
     CardView,
+    CompleteSpending,
     ProvisionalCardPeriod,
+    RecentSpending,
     SpendConfigurationView,
     SpendView,
     StatementCycle,
     StatementReason,
 )
 from finance.plaid.spend.reconciliation_views import allowance_view
+from finance.plaid.spend.rules import (
+    AllOf,
+    AmountExact,
+    AmountSign,
+    AnyOf,
+    DateRange,
+    FieldExact,
+    Kind,
+    NameContains,
+    NamePrefix,
+    ReversalPair,
+    Rule,
+    RuleScope,
+)
 from finance.plaid.spend.testing import ledger
 
 RULES = [
@@ -256,7 +260,18 @@ def scenario(
         transactions=transactions,
         decisions=decisions,
         statement_decisions=statement_decisions,
-        view=SpendView(generated_at=ledger.NOW, allowance=allowance, cards=cards),
+        view=SpendView(
+            generated_at=ledger.NOW,
+            spending=CompleteSpending(
+                recent=RecentSpending(
+                    currency=allowance.currency,
+                    last_synced_at=allowance.last_synced_at,
+                    periods=allowance.recorded_pace_periods,
+                ),
+                allowance=allowance,
+            ),
+            cards=cards,
+        ),
     )
 
 

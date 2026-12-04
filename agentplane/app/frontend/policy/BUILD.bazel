@@ -109,4 +109,21 @@ ts_library(
     ],
 )
 
+agentplane_vitest_test(
+    name = "table_test",
+    srcs = ["table.test.tsx"],
+    deps = [
+        ":table",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)
+
 check_vitest_specs()

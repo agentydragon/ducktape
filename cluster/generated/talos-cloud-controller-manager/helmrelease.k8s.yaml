@@ -11,7 +11,7 @@ spec:
         kind: HelmRepository
         name: siderolabs
         namespace: kube-system
-      version: 0.5.7
+      version: 0.5.8
   install:
     remediation:
       retries: 3

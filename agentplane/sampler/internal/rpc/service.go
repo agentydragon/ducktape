@@ -230,7 +230,7 @@ func (s *Sampler) commandUsing(
 				return errEffortFixed
 			}
 		}
-		if command.GetCompact() != nil && ((currentConfig.API == protocol.APIStyleChatCompletions && currentConfig.ChatCompaction == nil) || currentConfig.Responses.Dialect == responses.DialectStandard || (currentConfig.API == protocol.APIStyleAnthropicMessages && currentConfig.AnthropicMessages.Compaction == nil)) {
+		if command.GetCompact() != nil && !currentConfig.SupportsCompaction() {
 			return errCompactionUnavailable
 		}
 		return nil
@@ -302,8 +302,14 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, current
 
 func checkModelChangeSettled(state sessionstore.AdmissionState) error {
 	session, conversation := state.Session, state.Conversation
-	if session.ActiveTurn != nil || session.ActiveCommand != nil || conversation.Pending != nil ||
-		conversation.Transcript.CheckSettled() != nil || conversation.Context().CheckSettled() != nil {
+	if session.ActiveTurn != nil || session.ActiveCommand != nil || conversation.Pending != nil {
+		return errModelChangeUnsettled
+	}
+	conversation, err := state.LoadConversation()
+	if err != nil {
+		return err
+	}
+	if conversation.Transcript.CheckSettled() != nil || conversation.Context().CheckSettled() != nil {
 		return errModelChangeUnsettled
 	}
 	return nil

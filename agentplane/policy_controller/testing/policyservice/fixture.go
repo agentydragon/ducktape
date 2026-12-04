@@ -1,0 +1,353 @@
+package policyservice
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
+	"github.com/google/uuid"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
+)
+
+// waitTimeout bounds a wait for a view to observe a write; a view that has not caught up by then is wedged.
+const waitTimeout = 30 * time.Second
+
+// Fixture is the production PolicyService over PostgreSQL, plus every Identity view tests read through it. Once a
+// view runs, tests change Identities only through its helpers, which write and then wait until every view the Fixture
+// handed out has observed the write.
+type Fixture struct {
+	t         *testing.T
+	namespace string
+	peer      identitycache.Peer
+	peers     map[string]identitycache.Peer
+	policy    policypb.PolicyServiceClient
+	manager   policypb.PolicyServiceClient
+	// records holds the policy records of this fixture.
+	records *identitystore.Store
+	objects client.WithWatch
+
+	mu    sync.Mutex
+	views []*identitycache.Cache
+}
+
+// New serves PolicyService from PostgreSQL, using objects for live Kubernetes APIs.
+// Use CreateIdentityAndWait and the policy helpers for policy records.
+func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *Fixture {
+	t.Helper()
+	fixture, _ := newServedFixture(t, objects, namespace, clientURI, workloadResolution{})
+	return fixture
+}
+
+// NewWithWorkloadReader also admits workloadReaderURI to the real credential lookup RPC,
+// for the listed credential namespaces. That role alone does not allow Identity or policy writes.
+func NewWithWorkloadReader(t *testing.T, objects client.WithWatch, namespace, clientURI, workloadReaderURI string, workloadNamespaces []string) (*Fixture, identitycache.Peer) {
+	t.Helper()
+	return newServedFixture(t, objects, namespace, clientURI, workloadResolution{reader: workloadReaderURI, namespaces: workloadNamespaces})
+}
+
+func newServedFixture(t *testing.T, objects client.WithWatch, namespace, clientURI string, lookup workloadResolution) (*Fixture, identitycache.Peer) {
+	t.Helper()
+	records := openRecords(t)
+	peer, managerPeer, lookupPeer := serve(t, objects, namespace, records, nil, clientURI, lookup)
+	connection, err := peer.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = connection.Close() })
+	f := &Fixture{
+		t: t, namespace: namespace, peer: peer,
+		peers:  map[string]identitycache.Peer{clientURI: peer, peertls.CrossplaneProviderAgentplaneURI: managerPeer},
+		policy: policypb.NewPolicyServiceClient(connection), records: records, objects: objects,
+	}
+	{
+		manager, err := managerPeer.Dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = manager.Close() })
+		f.manager = policypb.NewPolicyServiceClient(manager)
+	}
+	return f, lookupPeer
+}
+
+// NewAPIOnly serves the production PolicyService from PostgreSQL with no Kubernetes client. The named service callers
+// can read and write Identities and policy records; claimOwners names the exact service actors allowed to own Identity
+// claims. The Crossplane provider remains the PolicySet and PolicyBinding manager.
+func NewAPIOnly(
+	t *testing.T, databaseURL, namespace string, serviceURIs []string,
+	claimOwners map[string]string, ca *peertesting.CA,
+) *Fixture {
+	t.Helper()
+	return newAPIOnly(t, databaseURL, namespace, serviceURIs, claimOwners, ca, workloadResolution{})
+}
+
+// NewAPIOnlyWithWorkloadReader serves the production PolicyService without a Kubernetes API client and grants one
+// service caller a namespace-scoped workload lookup. ImportWorkloads switches the fixture's registration authority
+// to its PostgreSQL snapshot before a workload is resolved.
+func NewAPIOnlyWithWorkloadReader(
+	t *testing.T, databaseURL, namespace string, serviceURIs []string,
+	claimOwners map[string]string, ca *peertesting.CA, workloadReaderURI string, workloadNamespaces []string,
+) *Fixture {
+	t.Helper()
+	if workloadReaderURI == "" || len(workloadNamespaces) == 0 {
+		t.Fatal("API-only PolicyService workload reader requires a service caller and namespaces")
+	}
+	return newAPIOnly(t, databaseURL, namespace, serviceURIs, claimOwners, ca,
+		workloadResolution{reader: workloadReaderURI, namespaces: slices.Clone(workloadNamespaces)})
+}
+
+func newAPIOnly(
+	t *testing.T, databaseURL, namespace string, serviceURIs []string,
+	claimOwners map[string]string, ca *peertesting.CA, lookup workloadResolution,
+) *Fixture {
+	t.Helper()
+	if databaseURL == "" || namespace == "" || len(serviceURIs) == 0 || ca == nil {
+		t.Fatal("API-only PolicyService fixture requires a database, namespace, service callers, and CA")
+	}
+	serviceURIs = slices.Clone(serviceURIs)
+	sortedServiceURIs := slices.Clone(serviceURIs)
+	slices.Sort(sortedServiceURIs)
+	if len(slices.Compact(sortedServiceURIs)) != len(serviceURIs) {
+		t.Fatal("API-only PolicyService fixture service callers must be unique")
+	}
+	records, err := identitystore.Open(t.Context(), databaseURL, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = records.Close() })
+	if err := records.Listen(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var objects client.WithWatch
+	if lookup.reader != "" {
+		scheme := runtime.NewScheme()
+		for _, add := range []func(*runtime.Scheme) error{policyapi.AddToScheme, workloadapi.AddToScheme} {
+			if err := add(scheme); err != nil {
+				t.Fatal(err)
+			}
+		}
+		objects = migratingWorkloadClient{
+			WithWatch: clientfake.NewClientBuilder().WithScheme(scheme).Build(), store: records,
+		}
+	}
+	readers := slices.Clone(serviceURIs)
+	if !slices.Contains(readers, peertls.CrossplaneProviderAgentplaneURI) {
+		readers = append(readers, peertls.CrossplaneProviderAgentplaneURI)
+	}
+	managers := []string{peertls.CrossplaneProviderAgentplaneURI}
+	owners := make(map[string]policyrpc.ClaimOwnerKind, len(claimOwners))
+	for uri, kind := range claimOwners {
+		owners[uri] = policyrpc.ClaimOwnerKind(kind)
+	}
+	peers := serveConfigured(t, objects, namespace, records, readers, serviceURIs, managers, owners, ca, lookup)
+	primary := serviceURIs[0]
+	connection, err := peers[primary].Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = connection.Close() })
+	managerConnection, err := peers[peertls.CrossplaneProviderAgentplaneURI].Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = managerConnection.Close() })
+	return &Fixture{
+		t: t, namespace: namespace, peer: peers[primary], peers: peers,
+		policy: policypb.NewPolicyServiceClient(connection), manager: policypb.NewPolicyServiceClient(managerConnection),
+		records: records, objects: objects,
+	}
+}
+
+// Namespace is the policy namespace PolicyService serves.
+func (f *Fixture) Namespace() string { return f.namespace }
+
+// Peer is PolicyService as a service under test reaches it. A view that service builds from Peer is not one the
+// Fixture tracks, so its write helpers do not wait for it.
+func (f *Fixture) Peer() identitycache.Peer { return f.peer }
+
+// PeerFor is PolicyService as one exact service caller reaches it. It is available on fixtures that configure more
+// than one service caller.
+func (f *Fixture) PeerFor(serviceURI string) identitycache.Peer {
+	f.t.Helper()
+	peer, ok := f.peers[serviceURI]
+	if !ok {
+		f.t.Fatalf("PolicyService fixture has no peer for %q", serviceURI)
+	}
+	return peer
+}
+
+// Policy is the fixture's authenticated PolicyService client.
+func (f *Fixture) Policy() policypb.PolicyServiceClient { return f.policy }
+
+// Manager is the fixture's authenticated policy manager.
+func (f *Fixture) Manager() policypb.PolicyServiceClient { return f.manager }
+
+// Client is the Kubernetes client for live resources and policy objects.
+func (f *Fixture) Client() client.WithWatch { return f.objects }
+
+// View starts an Identity view of PolicyService, current on return, and tracks it: every write helper waits for it.
+func (f *Fixture) View() *identitycache.Cache {
+	f.t.Helper()
+	view, stop, err := identitycache.Start(f.t.Context(), f.peer, 0)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Cleanup(stop)
+	if err := view.WaitCurrent(f.t.Context()); err != nil {
+		f.t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.views = append(f.views, view)
+	return view
+}
+
+// SeedDatabasePolicySet writes a starting PolicySet as the fixture's policy manager.
+func (f *Fixture) SeedDatabasePolicySet(t *testing.T, name string, spec policyapi.PolicySetSpec) {
+	t.Helper()
+	if f.manager == nil {
+		t.Fatal("fixture has no policy manager")
+	}
+	wire := &resourcepb.PolicySetSpec{}
+	encodeSpec(t, spec, wire)
+	if _, err := f.manager.CreatePolicySet(t.Context(), &policypb.CreatePolicySetRequest{Name: name, Spec: wire}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// DatabasePolicySets reads the fixture's policy records with their stored metadata.
+func (f *Fixture) DatabasePolicySets(t *testing.T) []policyapi.PolicySet {
+	t.Helper()
+	records := f.policyRecords(t, identitystore.Set)
+	result := make([]policyapi.PolicySet, len(records))
+	for i, record := range records {
+		if err := record.Decode(&result[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return result
+}
+
+// DatabasePolicyBindings reads the fixture's binding records with their stored metadata.
+func (f *Fixture) DatabasePolicyBindings(t *testing.T) []policyapi.PolicyBinding {
+	t.Helper()
+	records := f.policyRecords(t, identitystore.Binding)
+	result := make([]policyapi.PolicyBinding, len(records))
+	for i, record := range records {
+		if err := record.Decode(&result[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return result
+}
+
+func (f *Fixture) policyRecords(t *testing.T, kind identitystore.PolicyKind) []identitystore.PolicyRecord {
+	t.Helper()
+	if f.records == nil {
+		t.Fatal("fixture has no policy database")
+	}
+	records, err := f.records.Policies(t.Context(), kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return records
+}
+
+// DeleteDatabasePolicyBinding simulates an operator deleting a grant out of band.
+func (f *Fixture) DeleteDatabasePolicyBinding(t *testing.T, name string) {
+	t.Helper()
+	if f.manager == nil {
+		t.Fatal("fixture has no policy manager")
+	}
+	observed, err := f.manager.GetPolicyBinding(t.Context(), &policypb.GetPolicyBindingRequest{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := observed.GetBinding().GetIdentity().GetUid()
+	if _, err := f.manager.DeletePolicyBinding(t.Context(), &policypb.DeletePolicyBindingRequest{Name: name, RecordUid: uid}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// CreateIdentityAndWait creates an Identity through PolicyService and returns once every view has it.
+func (f *Fixture) CreateIdentityAndWait(t *testing.T, name string) auth.Identity {
+	t.Helper()
+	response, err := f.policy.CreateIdentity(t.Context(), &policypb.CreateIdentityRequest{Name: name, Description: "test Identity " + name})
+	if err != nil {
+		t.Fatalf("create Identity %q: %v", name, err)
+	}
+	f.waitAll(t, identitycache.Created(response.GetIdentity()))
+	return auth.Identity{Name: name, UID: response.GetIdentity().GetIdentity().GetUid()}
+}
+
+// DeleteIdentityAndWait deletes identity through PolicyService and returns once every view has dropped it. It fails
+// where PolicyService refuses: an Identity named by a PolicyBinding it does not own, or one a
+// WorkloadCredential acts as. DeleteOutOfBandAndWait deletes those.
+func (f *Fixture) DeleteIdentityAndWait(t *testing.T, identity auth.Identity) {
+	t.Helper()
+	if _, err := f.policy.DeleteIdentity(t.Context(), &policypb.DeleteIdentityRequest{Namespace: f.namespace, Name: identity.Name, Uid: identity.UID}); err != nil {
+		t.Fatalf("delete Identity %+v: %v", identity, err)
+	}
+	f.waitAll(t, identitycache.Gone(identity.Name, identity.UID))
+}
+
+// DeleteOutOfBandAndWait deletes an Identity directly from the database, and waits for every view to drop it.
+func (f *Fixture) DeleteOutOfBandAndWait(t *testing.T, identity auth.Identity) {
+	t.Helper()
+	f.deleteOutOfBand(t, identity)
+	f.waitAll(t, identitycache.Gone(identity.Name, identity.UID))
+}
+
+// ReplaceIdentityAndWait replaces an Identity directly in the database and waits for every view to see its successor.
+// A reader may see the name absent in between.
+func (f *Fixture) ReplaceIdentityAndWait(t *testing.T, identity auth.Identity) auth.Identity {
+	t.Helper()
+	f.deleteOutOfBand(t, identity)
+	record, err := f.records.Create(t.Context(), identity.Name, "replacement Identity "+identity.Name, nil)
+	if err != nil {
+		t.Fatalf("create successor of Identity %+v: %v", identity, err)
+	}
+	created := auth.Identity{Name: record.Name, UID: record.UID.String()}
+	f.waitAll(t, identitycache.Gone(identity.Name, identity.UID))
+	f.waitAll(t, identitycache.Created(&policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: created.Name, Uid: created.UID}}))
+	return created
+}
+
+func (f *Fixture) deleteOutOfBand(t *testing.T, identity auth.Identity) {
+	t.Helper()
+	uid, err := uuid.Parse(identity.UID)
+	if err != nil {
+		t.Fatalf("Identity %+v has no database UID: %v", identity, err)
+	}
+	if _, err := f.records.Delete(t.Context(), identity.Name, uid, false); err != nil {
+		t.Fatalf("delete Identity %+v in the store: %v", identity, err)
+	}
+}
+
+func (f *Fixture) waitAll(t *testing.T, observation identitycache.Observation) {
+	t.Helper()
+	f.mu.Lock()
+	views := append([]*identitycache.Cache(nil), f.views...)
+	f.mu.Unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), waitTimeout)
+	defer cancel()
+	for i, view := range views {
+		if err := view.WaitFor(ctx, observation); err != nil {
+			t.Fatalf("view %d of %d did not observe %+v: %v", i+1, len(views), observation, err)
+		}
+	}
+}

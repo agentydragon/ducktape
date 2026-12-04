@@ -47,9 +47,7 @@ func TestTheExporterActsForTheIdentityASessionExecutesAs(t *testing.T) {
 		acting.Provenance.GetSession().GetSessionId() != delegated {
 		t.Fatalf("the Identity Session's push was admitted as %#v, want %s acting for %v", admissions[0], transport.CentralSamplerURI, identity)
 	}
-	if err := fixture.identity.Objects.Delete(t.Context(), fixture.identity.Identity); err != nil {
-		t.Fatal(err)
-	}
+	fixture.policy.DeleteOutOfBandAndWait(t, auth.Identity{Name: identity.Name, UID: identity.Uid})
 	if err := fixture.source.ChangeModels(t.Context(), delegated, 1, "test-model-after-deletion"); err != nil {
 		t.Fatal(err)
 	}

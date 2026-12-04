@@ -16,6 +16,17 @@ def _settings(*, kubernetes_client_qps: float = 0) -> Settings:
             {
                 "sandbox_namespace": "test-sandboxes",
                 "policy_namespace": "test-policies",
+                "identity_claims": "disabled",
+                "policy_service": {
+                    "target": "policy-controller.test:8443",
+                    "tls": {
+                        "ca_file": "/test/workload-ca",
+                        "server_uri": "spiffe://agentplane/policy-controller",
+                        "cert_file": "/test/sessions-cert",
+                        "key_file": "/test/sessions-key",
+                        "client_uri": "spiffe://agentplane/sessions",
+                    },
+                },
                 "runner_token_file": "/run/test/token",
                 "gateway_tls": {"ca_file": "/test/workload-ca", "server_uri": "spiffe://agentplane/session-dispatcher"},
                 "rpc": {
@@ -38,6 +49,34 @@ def test_gateway_accepts_kubernetes_client_qps_modes(qps: float) -> None:
 def test_gateway_rejects_invalid_kubernetes_client_qps(qps: float) -> None:
     with pytest.raises(ValidationError):
         _settings(kubernetes_client_qps=qps)
+
+
+@pytest.mark.parametrize(
+    ("claims", "timings", "accepted"),
+    [
+        ("disabled", {}, True),
+        ("disabled", {"identity_claim_sync_interval_seconds": 60}, False),
+        ("enabled", {}, False),
+        ("enabled", {"identity_claim_sync_interval_seconds": 60}, False),
+        ("enabled", {"identity_claim_sync_interval_seconds": 60, "identity_claim_timeout_seconds": 10}, True),
+        ("enabled", {"identity_claim_sync_interval_seconds": 10, "identity_claim_timeout_seconds": 60}, False),
+    ],
+)
+def test_identity_claims_settings_are_consistent(claims: str, timings: dict[str, int], accepted: bool) -> None:
+    source = _settings().model_dump(mode="json") | {"identity_claims": claims} | timings
+    if accepted:
+        Settings.model_validate(source)
+    else:
+        with pytest.raises(ValidationError):
+            Settings.model_validate(source)
+
+
+def test_identity_claims_is_required() -> None:
+    source = _settings().model_dump(mode="json")
+    del source["identity_claims"]
+    with pytest.raises(ValidationError) as rejected:
+        Settings.model_validate(source)
+    assert [error["loc"] for error in rejected.value.errors()] == [("identity_claims",)]
 
 
 def test_shared_listener_svid_requires_tls() -> None:
@@ -138,6 +177,20 @@ def test_central_sampler_sessions_svid_is_an_optional_tokenless_caller_mode() ->
     source["central_sampler"]["tls"].pop("key_file")
     with pytest.raises(ValidationError, match="a bearer token file or service SVID is required"):
         Settings.model_validate(source)
+
+
+def test_policy_service_is_required_and_called_with_the_sessions_svid() -> None:
+    source = _settings().model_dump(mode="json")
+    assert source["policy_service"]["target"] == "policy-controller.test:8443"
+
+    source["policy_service"]["tls"]["client_uri"] = "spiffe://agentplane/session-dispatcher"
+    with pytest.raises(ValidationError, match="client_uri must be 'spiffe://agentplane/sessions'"):
+        Settings.model_validate(source)
+
+    del source["policy_service"]
+    with pytest.raises(ValidationError) as rejected:
+        Settings.model_validate(source)
+    assert [error["loc"] for error in rejected.value.errors()] == [("policy_service",)]
 
 
 def test_rpc_auth_requires_a_spiffe_method() -> None:

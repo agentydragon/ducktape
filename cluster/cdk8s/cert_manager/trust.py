@@ -47,7 +47,7 @@ def chart(app: App) -> Chart:
         NAMESPACE,
         repository=JETSTACK_SOURCE_REF,
         chart="trust-manager",
-        version="0.25.*",
+        version="0.26.*",
         interval="30m",
         install=RETRY_FAILED_INSTALL,
         values={

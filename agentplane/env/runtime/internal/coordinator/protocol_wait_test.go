@@ -11,7 +11,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"github.com/cosi-project/runtime/pkg/state/owned"
 )
 
@@ -79,7 +78,7 @@ func TestUnmanagedExecutionOwnerCannotClaimFence(t *testing.T) {
 func TestWaitForSessionQuiescedWakesForStatusPublishedDuringRead(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), lifecycleTestTimeout)
 	defer cancel()
-	base := state.WrapCore(namespaced.NewState(inmem.Build))
+	base := state.WrapCore(inmem.NewState())
 	writer := owned.New(base, "test-session-lifecycle")
 	if _, err := lifecycle.WriteStatus(ctx, writer, lifecycle.Status{Generation: 1, Stage: lifecycle.Flushing}); err != nil {
 		t.Fatal(err)

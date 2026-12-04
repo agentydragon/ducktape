@@ -19,6 +19,7 @@ from itsdangerous import TimestampSigner
 from plaid.api import plaid_api
 from plaid.model.country_code import CountryCode
 from plaid.model.institution import Institution
+from plaid.model.institution_connection_availability import InstitutionConnectionAvailability
 from plaid.model.institutions_get_by_id_request import InstitutionsGetByIdRequest
 from plaid.model.institutions_get_by_id_response import InstitutionsGetByIdResponse
 from plaid.model.institutions_search_request import InstitutionsSearchRequest
@@ -39,7 +40,8 @@ from plaid.model.webhook_verification_key_get_response import WebhookVerificatio
 
 from finance.plaid.db.client import PlaidClient
 from finance.plaid.db.config import PlaidWebSettings
-from finance.plaid.db.link_store import PlaidLinkStorage, StoredLink, SyncAlreadyRunningError
+from finance.plaid.db.errors import SyncAlreadyRunningError
+from finance.plaid.db.link_store import PlaidLinkStorage, StoredLink
 from finance.plaid.link.app import _storage, create_app
 
 # TestClient drives the app over httpx, imported inside starlette; gazelle cannot see it.
@@ -291,6 +293,7 @@ def _institution(*, url: str | None = None) -> Institution:
             country_codes=[CountryCode("US")],
             routing_numbers=[],
             oauth=False,
+            connection_availability=InstitutionConnectionAvailability("SUPPORTED"),
             url=url,
         ),
     )
@@ -391,35 +394,31 @@ def test_link_lookup_uses_fastapi_storage_dependency() -> None:
     assert response.json() == {"detail": "unknown item_id: item_123"}
 
 
-def test_link_ui_exposes_management_actions() -> None:
+def test_link_ui_serves_the_same_app_on_all_entry_paths() -> None:
     with _client() as client:
         response = client.get("/link")
         root_response = client.get("/")
+        callback_response = client.get("/link/callback?oauth_state_id=example")
 
     assert response.status_code == 200
     assert root_response.status_code == 200
+    assert callback_response.status_code == 200
     assert root_response.text == response.text
-    # The elements link.js looks up by id.
-    for element_id in ("connect", "links", "transaction-days", "products", "account-inventory"):
-        assert f'id="{element_id}"' in response.text
+    assert callback_response.text == response.text
+    assert 'id="root"' in response.text
 
 
-def test_static_assets_are_served_with_their_own_content_types() -> None:
-    """The page references /static/link.{css,js} by absolute path; if those routes break, the UI
-    renders unstyled and inert rather than failing visibly."""
+def test_static_bundle_is_served_with_css_and_javascript() -> None:
     with _client() as client:
         page = client.get("/link")
-        css = client.get("/static/link.css")
-        js = client.get("/static/link.js")
+        css = client.get("/static/main.css")
+        js = client.get("/static/main.js")
 
-    assert '<link rel="stylesheet" href="/static/link.css" />' in page.text
-    assert '<script src="/static/link.js"></script>' in page.text
+    assert "/static/main.css" in page.text
+    assert "/static/main.js" in page.text
+    assert css.status_code == js.status_code == 200
     assert css.headers["content-type"].startswith("text/css")
-    assert js.headers["content-type"].startswith("text/javascript")
-    # The per-link row actions are rendered by the script, not present in the served HTML; its click
-    # handler dispatches on `data-action`.
-    for action in ("repair", "sync", "remove", "update"):
-        assert f'data-action="{action}"' in js.text
+    assert "javascript" in js.headers["content-type"]
 
 
 def test_sync_conflict_is_a_sentence_not_an_item_id() -> None:
@@ -886,6 +885,23 @@ def test_create_update_link_token_requests_additional_consented_products_only() 
             "user": {"client_user_id": "owner"},
         }
     ]
+
+
+def test_manage_shared_accounts_enables_account_selection_on_existing_item() -> None:
+    api = _FakePlaidApi()
+
+    with _client(api=api) as client:
+        response = client.post("/api/links/item_123/update-link-token", json={"reason": "select_accounts"})
+        repair = client.post("/api/links/item_123/update-link-token", json={})
+
+    assert response.status_code == 200
+    assert response.json()["products"] == ["transactions", "liabilities"]
+    assert api.link_token_requests[0]["access_token"] == "access-sandbox-existing"
+    assert api.link_token_requests[0]["update"] == {"account_selection_enabled": True}
+    assert "products" not in api.link_token_requests[0]
+    assert "additional_consented_products" not in api.link_token_requests[0]
+    assert repair.status_code == 200
+    assert "update" not in api.link_token_requests[1]
 
 
 def test_exchange_public_token_uses_sdk_request() -> None:

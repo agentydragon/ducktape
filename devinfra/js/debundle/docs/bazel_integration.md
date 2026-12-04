@@ -10,43 +10,31 @@ analysis when adding a spec variant.
 ```python
 load("@ducktape//devinfra/js/debundle:pipeline.bzl", "debundle_analysis", "debundle_apply")
 
-debundle_analysis(
-    name = "analysis",
-    analysis_threads = 2,
-    input_data = ["//path/to:bundle_inputs"],
-    package_roots = {"//:node_modules/react/dir": "react"},
-    tree_source_root = "//path/to:bundle_inputs",
-    tree_config = "spec/spec_config.yaml",
-    tree_modules = "spec/modules",
-    tree_vendor_marks = "spec/sources/vendor/vendor_marks.yaml",
-    spec_tree_inputs = [":spec_data"],
-)
+_TREE = {
+    "input_data": ["//path/to:bundle_inputs"],
+    "package_roots": {"//:node_modules/react/dir": "react"},
+    "tree_source_root": "//path/to:bundle_inputs",
+    "tree_config": "spec/spec_config.yaml",
+    "tree_modules": "spec/modules",
+    "tree_vendor_marks": "spec/sources/vendor/vendor_marks.yaml",
+    "spec_tree_inputs": [":spec_data"],
+}
+
+debundle_analysis(name = "analysis", analysis_threads = 2, **_TREE)
 
 debundle_apply(
     name = "debundle",
     analysis = ":analysis",
-    input_data = ["//path/to:bundle_inputs"],
-    package_roots = {"//:node_modules/react/dir": "react"},
-    tree_source_root = "//path/to:bundle_inputs",
-    tree_config = "spec/spec_config.yaml",
-    tree_modules = "spec/modules",
-    tree_vendor_marks = "spec/sources/vendor/vendor_marks.yaml",
-    spec_tree_inputs = [":spec_data"],
+    split_dependency_graphs = True,
+    **_TREE
 )
 
 debundle_apply(
     name = "debundle_passing",
     analysis = ":analysis",
     ownership_subset = "passing_subset.json",
-    input_data = ["//path/to:bundle_inputs"],
-    package_roots = {"//:node_modules/react/dir": "react"},
-    tree_source_root = "//path/to:bundle_inputs",
-    tree_config = "spec/spec_config.yaml",
-    tree_modules = "spec/modules",
-    tree_vendor_marks = "spec/sources/vendor/vendor_marks.yaml",
-    spec_tree_inputs = [":spec_data"],
+    **_TREE
 )
-
 ```
 
 | Rule                | Registered actions                                                                            | Default output                                               |
@@ -81,8 +69,7 @@ package input labels do not prevent projection sharing; each apply action still
 declares its own source/package inputs and checks native analysis compatibility.
 A distinct spec keeps its own `DebundleProjectApply` action, even when its
 semantic analysis is compatible. `DebundleProjectApply` compiles the typed spec
-without parsing JavaScript. The canonical apply projection
-canonical output omits YAML comments, whitespace, and module-level `note` only.
+without parsing JavaScript. The apply projection omits YAML comments, whitespace, and module-level `note` only.
 The projection action reads the flat spec or tree config, vendor marks, and
 declared module YAML files; source and package paths are serialized as paths,
 without opening their contents. Package-root arguments are used by analysis
@@ -102,10 +89,10 @@ produces identical projection bytes across targets with different output roots.
 Flat specs keep their authored output paths.
 
 `apply_projection` exposes this canonical input. The hidden
-`spec project-apply` and `run --apply-projection` commands are an internal Bazel
+`spec project-apply` and `debundle-run --apply-projection` commands are an internal Bazel
 action interface. The projection is the authoritative spec; context flags identify
 report locations and the tree output root, and do not check current YAML freshness. Bazel's declared
-producer inputs enforce that freshness. Native runs should use ordinary `run`
+producer inputs enforce that freshness. Native runs should use `debundle-run`
 with authored YAML. Full graphs refuse projected input and use the original YAML
 capture, including exact bytes and directory membership.
 
@@ -127,7 +114,7 @@ authoring files only; the real apply action retains source and package inputs.
 `analysis_threads` belongs only to `debundle_analysis`: zero uses the inherited
 Rayon setting, a positive value sets the tracked `RAYON_NUM_THREADS` environment
 on Analyze only, and negative values fail. The analysis rule owns the `analyzer`
-and `projector` tool attributes; apply owns `debundler` and all emission/report
+and `projector` tool attributes; apply owns `runner` and all emission/report
 controls. Label flags select the source-built tools in the execution
 configuration. The analyzer and CLI must have the same configured analysis
 identity, derived from the complete `staged_analysis` closure. Edits confined to
@@ -155,31 +142,23 @@ the build. A gate-rejected output is marked by `GATE_REJECTED` at its
 `write_js_tree` root and is never a runnable bundle (<../SPEC.md> § Reading-only
 output on gate rejection); name such targets `<name>_readable`.
 
-Default builds write small reports and emitted modules without full graph
-serialization, including when `split_dependency_graphs = True`. That attr
-registers a separate `DebundleExportGraphs` action and the `dependency_graphs`
-output group (`--output_groups=+dependency_graphs`). The action consumes the
-same projection/Analyze artifact as the normal pipeline, with the same source,
-spec and census inputs; it does not rerun interpreter/fact analysis. Its
-`<target>.dependency_graphs/reports/tree/` contains full graphs and run diagnostics.
-It uses `--emit-on-rejection` only with `--reports-only`, so a typed gate-only
-rejection still lets the action finish exporting every configured chunk. The
-reports-only marker is retained, no JavaScript is emitted, and other failures
-still fail the action. Exact gate counts remain in each `graph_summary.json`;
-the detailed rejection report follows the materializer's existing selection.
-Graph selection does not enable full effect-conflict JSONL or other full-detail
-evidence. The default output group never depends on this export action.
+Set `split_dependency_graphs = True` on an apply target to register a separate
+`DebundleExportGraphs` action. Request its `dependency_graphs` output group
+with `--output_groups=+dependency_graphs` or a filegroup. The default build
+writes emitted modules and bounded reports.
 
-A filegroup can select that group for graph refresh/query work; normal
-validation and source regeneration remain small. Gate-rejected reading trees
-retain their `GATE_REJECTED` marker and exit-3 contract. Without an exported
-graph their diagnostics explain how to request one instead of naming a
-nonexistent graph file.
+Graph export reads the same saved analysis as emission, along with original spec
+files, source and package inputs, and any ownership subset. It requests full graphs with
+`--graphs`, `--reports-only <dir>` and `--emit-on-rejection`, writing graphs and
+diagnostics under `<target>.dependency_graphs/reports/tree/`. A gate-only
+rejection succeeds when the CLI exits 3 and writes `GATE_REJECTED`. Other errors
+fail the action. Each `graph_summary.json` retains exact gate counts. Full-detail
+diagnostic streams belong to normal emission.
 
 ### Graph command launchers
 
-Use `debundle_cli.bzl` to run graph-backed commands with the graph output and
-relocation roots in runfiles (the family declares these as `<name>_cli*`):
+Declare a `debundle_cli` target for the graph you want to inspect. Its runfiles
+carry the exported graph and any generated relocation roots.
 
 ```python
 load("@ducktape//devinfra/js/debundle:debundle_cli.bzl", "debundle_cli")
@@ -194,7 +173,7 @@ debundle_cli(
     spec_root = "spec",
     graph_source_data = ":relocatable_inputs",
     package_roots = {
-        "//:node_modules/example_package/dir": "example_package",
+        "//:node_modules/react/dir": "react",
     },
 )
 ```
@@ -207,9 +186,8 @@ debundle_cli(
 used directly as `DEBUNDLE_SOURCE_ROOT`. Each generated source, graph-source,
 and package root must provide exactly one directory artifact. `package_roots`
 uses the same label-to-package-name mapping as `debundle_apply`.
-The default `debundler` is the public label flag used by the pipeline, so a
-command-line override selects the same executable. If the pipeline target sets
-its `debundler` attribute directly, pass that same label to `debundle_cli`.
+The default `debundler` is the public label flag for the authoring CLI. If you override the transform runner, the authoring CLI must carry that same
+runner in its runfiles or installed directory to verify and replay its graphs.
 Set `testonly = True` when the runner depends on test-only graph or root targets.
 
 Run a command by appending it after `bazel run`'s `--` separator:
@@ -238,8 +216,8 @@ This can still run actions that produce source or package inputs. `native_inputs
 does not select `DebundleProjectAnalysis`, `DebundleAnalyze`,
 `DebundleProjectApply`, or `DebundleApply`. The `analysis` group includes the projection and analysis
 artifact and runs Analyze; `dependency_graphs` also depends on that shared
-analysis artifact. `debundler` contains only the exact full CLI selected by the
-rule's `debundler` attribute or label flag. `projector` contains only the exact
+analysis artifact. `runner` contains the transform executable selected by the
+apply rule's `runner` attribute or label flag. `projector` contains only the exact
 projection executable selected by the analysis target's `projector` attribute or label flag.
 
 For a complete native replay packet containing inputs, analysis artifacts, and
@@ -247,11 +225,11 @@ both action executables, request all four groups:
 
 ```sh
 bazelisk build //path/to:debundle \
-  --output_groups=analysis,debundler,projector,native_inputs \
+  --output_groups=analysis,runner,projector,native_inputs \
   --remote_download_outputs=all
 ```
 
-This runs Analyze but not the normal Pipeline action. `run --analysis` still
+This runs Analyze but not the normal Pipeline action. `debundle-run --analysis` still
 checks the engine, source digests, and canonical projection. Preserve those
 checks during replay, and point `--tree-source-root` and every `--package-root`
 at the valid roots in the relocated input tree.
@@ -260,22 +238,22 @@ at the valid roots in the relocated input tree.
 
 Corpus integrations use `pipeline.bzl`'s explicit `debundle_analysis` and
 `debundle_apply` rules, `debundle_cli.bzl`, the public
-`:debundler`, `:analyzer`, and `:projector` label flags, or the public CLI
+`:runner`, `:debundler`, `:analyzer`, and `:projector` label flags, or the public CLI
 executables.
 `README.md`, `SPEC.md`, and `perf_wrapper.sh` are exported resources.
 
 The Rust libraries in the root BUILD are internal to this subtree (including
 `e2e/`). They are dependency boundaries, not a supported Rust SDK. A corpus
 should not import selector, graph, or lowering internals to duplicate part of
-`debundle run`; extend the CLI or pipeline rule when an integration needs a new
+`debundle-run`; extend the CLI or pipeline rule when an integration needs a new
 capability. Diagnostic binaries can still be run directly as Bazel targets.
 
 ## Standalone CLI on captured bundles
 
-Build the native CLI optimized for large captured programs and contract audits:
+Build the native CLI and runner optimized for large captured programs and contract audits:
 
 ```sh
-bbr build -c opt //devinfra/js/debundle:debundle
+bbr build -c opt //devinfra/js/debundle:debundle //devinfra/js/debundle:debundle-run
 ```
 
 The Rust executable follows the requested Bazel compilation mode. The optimized
@@ -289,9 +267,9 @@ validation checks selectors; full runs and audit baselines also resolve vendor
 and package inputs. For finer baseline phase markers, set
 `DUCKTAPE_DEBUNDLE_PROGRESS=1` on the standalone invocation.
 
-### Preserve the pipeline CLI from RBE
+### Preserve the pipeline runner from RBE
 
-For saved-graph queries, retain the exact full CLI built in the pipeline's
+For saved-graph queries, retain the exact transform runner built in the pipeline's
 execution configuration. Its completed compile action is available while
 Analyze is still running. Substitute the task's scratch directory for `/tmp/TASK`:
 
@@ -301,9 +279,9 @@ bb execution get EXECUTION_ID --output=json > /tmp/TASK/cli-action.json
 bbapi blob download --manifest /tmp/TASK/downloads.json
 ```
 
-Use the pipeline's `DebundleApply` command to identify its full CLI tool
+Use the pipeline's `DebundleApply` command to identify its transform tool
 path, then choose the completed `Rustc` execution with that exact
-`primaryOutputPath`, ending in `/devinfra/js/debundle/debundle`. This matters
+`primaryOutputPath`, ending in `/devinfra/js/debundle/debundle-run`. This matters
 when the invocation builds several configurations. In its response,
 `result.outputFiles` gives the executable's path and
 `digest.hash` / `digest.sizeBytes`. Use those values
@@ -313,16 +291,16 @@ in the download manifest:
 [
   {
     "uri": "bytestream://remote.buildbuddy.io/blobs/HASH/SIZE",
-    "destination": "/tmp/TASK/debundle-cli",
+    "destination": "/tmp/TASK/debundle-run",
     "invocation_id": "INVOCATION"
   }
 ]
 ```
 
 Verify the downloaded size and SHA-256, then restore executable permission.
-Keep the binary, selected digest and invocation receipt with the matching
+Install the authoring CLI alongside the runner. Keep the runner, selected digest and invocation receipt with the matching
 analysis and complete graph-report tree, including the sibling program graph.
-Native queries still verify the graph's CLI and source/spec provenance. A
+Native queries still verify the graph's runner and source/spec provenance. A
 local `bazel-bin` executable can belong to another configuration or earlier
 build; its presence alone establishes no match. Execution command snippets can
 be truncated; do not replay them as saved commands. Keep raw action responses
@@ -336,15 +314,15 @@ include any shell wrapper. Keep environment records in scratch.
 A live invocation's artifact index can omit completed action outputs, and local
 declared output directories can still be empty. To inspect one completed
 analysis before the invocation finishes, download its `result.outputFiles`
-artifact and reuse it with the matching CLI's `run --analysis ... --reports-only
+artifact and reuse it with the matching runner's `debundle-run --analysis ... --reports-only
 ...`. Before native replay, check that every supplied package-root directory
 and generated source file is materialized and readable. `cquery --output=files`
 lists paths but does not run their producing actions or materialize their
-outputs. Native `analyze` and `run --analysis` need the same complete
+outputs. Native `analyze` and `debundle-run --analysis` need the same complete
 source/package closure supplied through `input_data`, `tree_source_root`, and
-every `package_roots` target. `run` also needs its matching spec inputs. The
+every `package_roots` target. `debundle-run` also needs its matching spec inputs. The
 `native_inputs` group collects this closure; the complete replay command above
-also requests the matching analysis artifact and CLI. The local Bazel output
+also requests the matching analysis artifact and runner. The local Bazel output
 directory's presence does not prove its inputs have been downloaded.
 
 When serializing a warm Bazel client with a file lock, invoke it through
@@ -365,7 +343,7 @@ whatever mode it builds; linking `@or-tools//ortools/sat/c_api:cp_solver_c`
 directly gives a debug-mode solver, which logs `CP-SAT is running in debug mode`.
 <selector_resolution.md> § The solver has the rest.
 
-Deviation: a consumer that replaces `debundler` runs that binary's own solver.
+Deviation: a consumer that replaces `runner` runs that binary's own solver.
 
 ## Profiling
 
@@ -378,7 +356,7 @@ stub; its header lists the report files and the `PERF_*` knobs:
 ```sh
 PERF_RECORD_FREQ=49 \
   devinfra/js/debundle/perf_wrapper.sh --output-dir /tmp/debundle-profile -- \
-  <debundler> run <debundle args...>
+  <debundle-run> <transform args...>
 ```
 
 A rejected gate can still produce a complete profile. The wrapper generates
@@ -406,18 +384,18 @@ bbr test -c opt --nocache_test_results --remote_build_event_upload=all \
   //devinfra/js/debundle/perf:excalidraw_pipeline_bench
 ```
 
-The test executes fresh project, analyze and apply commands. GNU `time -v`
-output and each command's stdout/stderr go to `TEST_UNDECLARED_OUTPUTS_DIR`
-for attachment to the BuildBuddy test invocation. Inputs are read directly from
-Bazel runfiles; intermediate pipeline outputs stay in `TEST_TMPDIR`. The benchmark
-does not produce aggregate reports or automatic revision comparisons.
+Bazel sends the Excalidraw test action to the self-hosted `kvm-vm` pool. Its
+pinned tools image supplies GNU time, perf and Heaptrack. Each run reads the
+corpus from runfiles, writes intermediate outputs to `TEST_TMPDIR`, and
+executes project, analyze and apply in order. Each phase has a 30-minute timeout,
+a 16 GiB address-space limit per process and a 512 MiB limit per file. Look in
+the test outputs under each phase name for `gnu-time.txt`, `stdout.txt` and
+`stderr.txt`. Compare those outputs across runs of the revisions of interest.
 
-For a raw Analyze CPU profile or heap allocation profile, run the benchmark
-separately with `DEBUNDLE_BENCH_PROFILE=cpu` or `heap`. Profiling builds use the
-same optimized settings plus Rust line tables and frame pointers. The workflow
-sets these flags automatically. Rust normally strips debug information in opt
-mode independently of Bazel's `--strip` setting, so both strip flags are needed.
-For a direct Bazel invocation add:
+Use `profile=none` for native timings. Run CPU and heap profiles separately
+because Heaptrack affects CPU cost. The workflow adds Rust line tables, frame
+pointers and both Rust and Bazel strip overrides. For direct profiling, append
+these flags to the test command (substitute `heap` for an allocation profile):
 
 ```sh
 --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=1 \
@@ -426,25 +404,12 @@ For a direct Bazel invocation add:
 --strip=never --test_env=DEBUNDLE_BENCH_PROFILE=cpu
 ```
 
-The CPU run writes `analyze/perf.data`; the heap run writes
-`analyze/heaptrack.raw.zst` (or `.raw.gz`). Each also attaches the matching
-`analyze/debundle_analyze` executable, including its debug information. To
-symbolize the raw allocation trace, make that executable available at its
-recorded path before running `heaptrack --interpret`; use the exact executable
-for CPU symbols as well. Run each mode separately: Heaptrack changes CPU costs,
-and `perf` should not be wrapped around it. Perf compresses its records inside
-`perf.data`; Heaptrack compresses its raw trace as it writes. Use `none` for
-native timing. Both profiled modes also pass `--metrics-file` to the project,
-analyze and apply commands. Their raw OpenTelemetry JSONL files are written as
-`project/metrics.jsonl`, `analyze/metrics.jsonl` and `apply/metrics.jsonl` beside
-the corresponding phase logs. The benchmark sets the standard
-`OTEL_METRIC_EXPORT_INTERVAL=1000` environment variable so short phases flush
-before exit; it performs no metrics postprocessing.
-
-The Excalidraw pipeline benchmark runs locally on the outer BuildBuddy runner,
-whose pinned image supplies the profiling tools. Tool builds and the synthetic
-benchmark tests use RBE. Each native command has a timeout, a 16 GiB per-process
-address-space limit and a 512 MiB per-file limit.
+CPU profiles attach compressed records in `analyze/perf.data`. Heap profiles
+attach `analyze/heaptrack.raw.zst` (or `.raw.gz`). Both attach the matching
+`analyze/debundle_analyze` for symbolization. Restore that executable at its
+recorded path before running `heaptrack --interpret`. In both modes each phase
+also writes raw OpenTelemetry data to its own `metrics.jsonl` with
+`OTEL_METRIC_EXPORT_INTERVAL=1000`.
 
 The optional
 [Debundle performance workflow](https://github.com/agentydragon/ducktape/actions/workflows/debundle-performance.yml)
@@ -470,6 +435,3 @@ gh workflow run debundle-performance.yml --ref devel \
   -f candidate_ref="$revision" -f suite=excalidraw \
   -f additional_test_flags=--runs_per_test=3 -f profile=none
 ```
-
-Use the BuildBuddy invocation's native tool outputs for subsequent analysis.
-Run each revision separately when comparing changes.

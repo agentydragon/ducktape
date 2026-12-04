@@ -38,7 +38,7 @@ def chart(app: App) -> Chart:
         "cluster",
         ref=config.DATABASE,
         profile=cluster.OVH_PIRAEUS_SSD,
-        size="10Gi",
+        size="40Gi",
         image_name=timescale.POSTGRES_IMAGE,
         initdb=cluster.same_owner_initdb(config.DATABASE_NAME),
         postgresql=timescale.postgresql(),

@@ -11,38 +11,28 @@ Ambiguous state is reported for manual review and is never deleted.
 """
 
 import enum
-import errno
-import fcntl
 import hashlib
 import logging
 import os
 import pwd
 import re
-import shutil
 import stat
 import subprocess
-import uuid
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
-import humanize
-from tabulate import tabulate
-
-from devinfra.gc.removal import Failed, RemovalResult, Removed, Skipped
 from devinfra.gc.scan_progress import NULL_PROGRESS, ProgressSink
 from devinfra.gc.verdict import Prunable, Retained, Review, verdict_of
 
 logger = logging.getLogger(__name__)
 
-_HASHED_BASE_RE = re.compile(r"[0-9a-f]{32}")
-_QUARANTINE_PREFIX = ".bazel-output-base-gc-"
+HASHED_BASE_RE = re.compile(r"[0-9a-f]{32}")
+QUARANTINE_PREFIX = ".bazel-output-base-gc-"
 # Claude Code sessions build in a per-session output base so a session's server never
 # collides with the user's own; the location is fixed by `claude-hook` (devinfra/claude).
 _SESSION_ENV_BASE_GLOB = ".claude/session-env/*/bazel-output-base"
-_SESSION_ENV_QUARANTINE_GLOB = f".claude/session-env/*/{_QUARANTINE_PREFIX}*"
+_SESSION_ENV_QUARANTINE_GLOB = f".claude/session-env/*/{QUARANTINE_PREFIX}*"
 _METADATA_LIMIT = 4 * 1024 * 1024
 _TMP_ROOT = Path("/tmp")
 
@@ -421,7 +411,7 @@ def list_output_bases(root: Path, *, session_bases: Sequence[Path]) -> list[tupl
     hashed = [
         (base, BaseLayout.HASHED)
         for base in sorted(root.iterdir())
-        if _HASHED_BASE_RE.fullmatch(base.name) or base.name.startswith(_QUARANTINE_PREFIX)
+        if HASHED_BASE_RE.fullmatch(base.name) or base.name.startswith(QUARANTINE_PREFIX)
     ]
     return [*hashed, *((base, BaseLayout.SESSION_ENV) for base in session_bases)]
 
@@ -445,7 +435,7 @@ def scan_output_user_root(
     for index, (base, layout) in enumerate(candidates, start=1):
         logger.info("Scanning output base %d/%d %s", index, len(candidates), base)
         inspection: Inspection
-        if base.name.startswith(_QUARANTINE_PREFIX):
+        if base.name.startswith(QUARANTINE_PREFIX):
             try:
                 inspection = ReviewBase(base, ReviewBaseReason.INCOMPLETE_QUARANTINE, base.lstat().st_mtime_ns)
             except OSError as error:
@@ -458,32 +448,6 @@ def scan_output_user_root(
     return inspections
 
 
-@contextmanager
-def _bazel_lock(base: Path, *, uid: int) -> Iterator[int]:
-    lock_path = base / "lock"
-    try:
-        fd = os.open(lock_path, os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
-    except OSError as error:
-        raise MetadataError(f"cannot open lock: {error.strerror}") from error
-    try:
-        metadata = os.fstat(fd)
-        if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != uid:
-            raise MetadataError("lock is not a regular file owned by the current user")
-        try:
-            fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, 0, os.SEEK_SET)
-        except OSError as error:
-            if error.errno in (errno.EACCES, errno.EAGAIN):
-                raise MetadataError("Bazel lock is busy") from error
-            raise
-        metadata = os.fstat(fd)
-        path_metadata = lock_path.lstat()
-        if metadata.st_nlink == 0 or file_identity(metadata) != file_identity(path_metadata):
-            raise MetadataError("lock changed while it was being acquired")
-        yield fd
-    finally:
-        os.close(fd)
-
-
 def retry_rmtree_after_permission_error(function: Callable[..., object], path: str, error: BaseException) -> None:
     if not isinstance(error, PermissionError):
         raise error
@@ -493,134 +457,6 @@ def retry_rmtree_after_permission_error(function: Callable[..., object], path: s
     metadata = parent.lstat()
     parent.chmod(stat.S_IMODE(metadata.st_mode) | stat.S_IRWXU)
     function(path)
-
-
-def delete_prunable_base(
-    candidate: PrunableBase,
-    *,
-    uid: int | None = None,
-    proc_root: Path = Path("/proc"),
-    mountinfo_path: Path = Path("/proc/self/mountinfo"),
-) -> RemovalResult[Path]:
-    """Revalidate `candidate` under its Bazel lock, quarantine it, then remove the quarantine.
-
-    Independent of every other base (each has its own lock file), so callers may run several at
-    once.
-    """
-    uid = os.getuid() if uid is None else uid
-    logger.info("Deleting output base %s", candidate.path)
-    quarantine: Path | None = None
-    try:
-        with _bazel_lock(candidate.path, uid=uid):
-            fresh = inspect_output_base(
-                candidate.path,
-                uid=uid,
-                points=mount_points(mountinfo_path=mountinfo_path),
-                layout=candidate.layout,
-                proc_root=proc_root,
-            )
-            if not isinstance(fresh, PrunableBase):
-                return Skipped(candidate.path, _inspection_reason(fresh))
-            if fresh.identity != candidate.identity or fresh.workspace != candidate.workspace:
-                return Skipped(candidate.path, "output-base identity or workspace changed")
-
-            quarantine = candidate.path.parent / f"{_QUARANTINE_PREFIX}{candidate.path.name}-{uuid.uuid4().hex}"
-            candidate.path.rename(quarantine)
-            (quarantine / "lock").unlink()
-        assert quarantine is not None
-        shutil.rmtree(quarantine, onexc=retry_rmtree_after_permission_error)
-        return Removed(candidate.path)
-    except MetadataError as error:
-        return Skipped(candidate.path, str(error))
-    except RuntimeError as error:
-        if quarantine is None:
-            return Skipped(candidate.path, str(error))
-        return Failed(candidate.path, str(error), quarantine)
-    except OSError as error:
-        return Failed(candidate.path, str(error), quarantine)
-
-
-def delete_prunable_bases(
-    candidates: Sequence[PrunableBase],
-    *,
-    uid: int | None = None,
-    proc_root: Path = Path("/proc"),
-    mountinfo_path: Path = Path("/proc/self/mountinfo"),
-) -> list[RemovalResult[Path]]:
-    return [
-        delete_prunable_base(candidate, uid=uid, proc_root=proc_root, mountinfo_path=mountinfo_path)
-        for candidate in candidates
-    ]
-
-
-def describe_reason(inspection: RetainedBase | ReviewBase) -> str:
-    match inspection:
-        case RetainedBase(reason=RetainedBaseReason.SERVER_LIVE):
-            text = "Bazel server is live"
-        case RetainedBase(reason=RetainedBaseReason.WORKSPACE_EXISTS):
-            text = "workspace exists"
-        case ReviewBase(reason=ReviewBaseReason.NOT_A_DIRECTORY):
-            return "output base is not a real directory"
-        case ReviewBase(reason=ReviewBaseReason.INCOMPLETE_QUARANTINE):
-            return "incomplete previous GC quarantine"
-        case ReviewBase(reason=ReviewBaseReason.UNSAFE_METADATA, detail=str() as detail):
-            return detail
-        case ReviewBase(reason=ReviewBaseReason.CANNOT_STAT, detail=str() as detail):
-            return f"cannot stat output base: {detail}"
-        case ReviewBase(reason=ReviewBaseReason.WRONG_OWNER, detail=str() as detail):
-            return f"output base is owned by {detail}"
-        case ReviewBase(reason=ReviewBaseReason.NESTED_MOUNT, detail=str() as detail):
-            return f"contains mount point {detail}"
-        case ReviewBase(reason=ReviewBaseReason.CANNOT_INSPECT_WORKSPACE, detail=str() as detail):
-            return f"cannot inspect workspace: {detail}"
-        case ReviewBase(reason=ReviewBaseReason.WORKSPACE_UNRESOLVABLE, detail=str() as detail):
-            return f"workspace path exists but cannot be resolved: {detail}"
-        case ReviewBase(reason=ReviewBaseReason.WORKSPACE_RESOLVES_ELSEWHERE, detail=str() as detail):
-            return f"workspace resolves to {detail}"
-        case _:
-            raise ValueError(f"{inspection=} lacks the detail its reason cites")
-    if inspection.workspace_is_prunable_worktree:
-        text += " — workspace is a prunable worktree (prune it first)"
-    return text
-
-
-def _inspection_reason(inspection: Inspection) -> str:
-    if isinstance(inspection, PrunableBase):
-        return _prunable_reason(inspection)
-    return describe_reason(inspection)
-
-
-def _prunable_reason(inspection: PrunableBase) -> str:
-    if inspection.reason is PrunableBaseReason.WORKSPACE_ABSENT:
-        return "workspace is absent"
-    return "workspace is under /tmp"
-
-
-def _detail(inspection: Inspection) -> str:
-    if isinstance(inspection, PrunableBase):
-        return f"{inspection.workspace} ({_prunable_reason(inspection)})"
-    if isinstance(inspection, RetainedBase):
-        prefix = f"{inspection.workspace}: " if inspection.workspace is not None else ""
-        return prefix + describe_reason(inspection)
-    return describe_reason(inspection)
-
-
-def _label(path: Path) -> str:
-    """How a row names its base: the MD5 name says it all under the root; a session-env base
-    is `bazel-output-base` like every other, so only its path tells them apart."""
-    if _HASHED_BASE_RE.fullmatch(path.name):
-        return path.name
-    return os.fspath(path).replace(os.fspath(Path.home()), "~")
-
-
-def _last_activity(inspection: Inspection) -> str:
-    if inspection.last_activity_ns is None:
-        return "?"
-    return (
-        datetime.fromtimestamp(inspection.last_activity_ns / 1_000_000_000, tz=UTC)
-        .astimezone()
-        .isoformat(timespec="seconds")
-    )
 
 
 def allocated_bytes(path: Path) -> int | None:
@@ -635,43 +471,3 @@ def allocated_bytes(path: Path) -> int | None:
         return int(result.stdout.split(maxsplit=1)[0])
     except OSError, subprocess.CalledProcessError, ValueError, IndexError:
         return None
-
-
-def render_report(inspections: Sequence[Inspection], *, include_kept: bool, include_sizes: bool) -> str:
-    visible = (
-        list(inspections) if include_kept else [item for item in inspections if not isinstance(item, RetainedBase)]
-    )
-    sizes: dict[Path, int | None] = {}
-    if include_sizes:
-        for index, item in enumerate(visible, start=1):
-            logger.info("Measuring output-base size %d/%d %s", index, len(visible), item.path)
-            sizes[item.path] = allocated_bytes(item.path)
-    headers = ["STATUS", "LAST ACTIVITY", "BASE", "DETAIL"]
-    if include_sizes:
-        headers.insert(1, "SIZE")
-    rows: list[list[str]] = []
-    for item in visible:
-        row = [verdict_of(item), _last_activity(item), _label(item.path), _detail(item)]
-        if include_sizes:
-            size = sizes[item.path]
-            row.insert(1, humanize.naturalsize(size, binary=True) if size is not None else "?")
-        rows.append(row)
-
-    counts = {
-        "prunable": sum(isinstance(item, PrunableBase) for item in inspections),
-        "kept": sum(isinstance(item, RetainedBase) for item in inspections),
-        "review": sum(isinstance(item, ReviewBase) for item in inspections),
-    }
-    parts = [tabulate(rows, headers=headers, tablefmt="plain", disable_numparse=True)] if rows else []
-    parts.append(
-        f"Summary: {len(inspections)} bases; {counts['prunable']} prunable, {counts['kept']} kept, "
-        f"{counts['review']} review"
-    )
-    if include_sizes:
-        candidate_sizes = [sizes[item.path] for item in inspections if isinstance(item, PrunableBase)]
-        available_sizes = [size for size in candidate_sizes if size is not None]
-        if len(available_sizes) == len(candidate_sizes):
-            parts[-1] += f"; {humanize.naturalsize(sum(available_sizes), binary=True)} prunable"
-        else:
-            parts[-1] += "; prunable size unavailable"
-    return "\n".join(parts)

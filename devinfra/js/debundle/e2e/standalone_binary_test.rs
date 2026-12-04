@@ -1,6 +1,6 @@
-//! A released `debundle` is one file. Copied alone into an empty directory and
-//! run with an empty environment it still resolves selectors that need CP-SAT,
-//! and that solver is an optimized build: an unoptimized one logs
+//! Each release binary resolves selectors that need CP-SAT when copied alone
+//! into an empty directory and run with an empty environment. An unoptimized
+//! solver logs
 //! `CP-SAT is running in debug mode` to stderr at its first solve.
 //!
 //! The fixture pins `mod_a` by a selector and `mod_b` by a broad one, which only
@@ -75,8 +75,9 @@ fn assert_quiet_success(command: &str, result: &CommandResult) {
 }
 
 #[test]
-fn a_lone_binary_resolves_selectors_for_validate_and_run() {
-    let debundle = StandaloneDebundle::install();
+fn standalone_binaries_resolve_selectors_for_validate_and_run() {
+    let debundle = StandaloneDebundle::install_cli();
+    let runner = StandaloneDebundle::install_runner();
     let fixture = write_validate_fixture_spec(eliminated_selector_fixture());
     let spec = fixture.spec_path.to_str().unwrap();
 
@@ -84,7 +85,7 @@ fn a_lone_binary_resolves_selectors_for_validate_and_run() {
         "spec validate",
         &debundle.run(&["spec", "validate", "--spec", spec]),
     );
-    assert_quiet_success("run", &debundle.run(&["run", "--spec", spec]));
+    assert_quiet_success("debundle-run", &runner.run(&["--spec", spec]));
 
     assert_module_source(
         &fixture.spec_path.parent().unwrap().join("out/app"),

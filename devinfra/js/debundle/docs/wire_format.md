@@ -45,14 +45,10 @@ semantic premises and base selector anchors. Graph source-unit IDs remain
 snapshot coordinates rather than persisted selector claims. See
 <module_proposals.md> for the checked selected-view workflow.
 
-The staged per-chunk `SynchronousCalls` fact now carries
-`non_assumed_heap_accesses` as typed `reads` and `writes` sets of heap-content
-cells. It is analysis input to the commuting-premise check, not a new public
-report field. `dependency_graph.json.gz` retains the existing
-`premise_verdict.conflict` shape with `kind: shared_cell` when the verdict is
-`known`; the cell
-may now come from a directly invoked callee. Saved analysis from an earlier
-engine must be recomputed before this field can be read.
+`SynchronousCalls.non_assumed_heap_accesses` stores typed read/write sets for
+commuting-premise analysis. The public graph reports a known shared-cell conflict
+as `premise_verdict.conflict.kind: shared_cell`; that cell can come from a
+callee's access.
 
 ## Native input identity in saved analysis
 
@@ -63,8 +59,7 @@ and do not enter the saved analysis identity. A resolved-member selector becomes
 `declaration` with the original `binding` and `body_index`, keyed by provider
 chunk. Saved native input evidence uses the same source-only declaration;
 rendered reports restore the current `resolved_member` selector. Structural
-selectors remain `source_match`. Fresh analysis is required after this compiled
-schema change. The authored YAML field and its values are unchanged.
+selectors retain `source_match`.
 
 ## Convention: `Atom`-only on the wire
 
@@ -84,14 +79,22 @@ in memory, but the wire form is the string itself, which is portable.
 
 ## Program graph
 
-Full graph files use `.json.gz`: deterministic gzip level-1 streams containing
-the complete existing compact JSON payload. Writers finish the compression
-footer and flush the file before reporting success; no plaintext full graph
-is staged or emitted. Small JSON reports and JSONL are unchanged. Saved-graph
-readers require gzip streams and validate the complete stream, including
-checksums and trailing bytes. Graph consumers use the gzip-only reader; the
-generic JSON report reader accepts plain JSON for non-graph reports. For shell inspection, use
-`gzip -dc dependency_graph.json.gz | jq ...`.
+Full graph files use `.json.gz`. Debundle writes deterministic gzip level-1
+streams containing compact JSON, finishes the footer, and flushes the file
+before reporting success. It emits no plaintext copy. The gzip reader
+validates the complete stream, including checksums and trailing bytes. For
+shell inspection, use `gzip -dc dependency_graph.json.gz | jq ...`.
+
+The dependency-graph loader and provenance-header reader accept plain `.json`
+and gzip `.gz` files by extension. The discovery step of `modules propose
+--graphs` looks for `dependency_graph.json` and `dependency_graph.json.gz`.
+[Graph loader](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/graph/input.rs) · [Header reader](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/graph_provenance.rs) ·
+[Graph discovery](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/cli/module_proposals.rs)
+
+Residual placement loads the full program graph as gzip. `explain-integrity`
+reads its program graph as gzip and requires gzip for the chunk graph when
+invoked without `--slot`.
+[Residual placement](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/peel/explain.rs) · [Integrity explanation](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/cli/integrity_explanation.rs)
 
 Sections that are the same for every chunk are written once per run, as
 `program_graph.json.gz` at the report root (`reports/tree/` beside the chunk
@@ -191,7 +194,7 @@ canonical IDs. All global and closure predicates still run, including closure
 predicates when a global blocker has already forced conservative policy.
 
 `example_limit` is twenty. `full_detail_export_available` indicates a capability;
-`full_detail_export_command` names `debundle run --full-report export_reentry`.
+`full_detail_export_command` names `debundle-run --full-report export_reentry`.
 This explicit request streams compact `export_reentry.full.json` containing the
 complete original `ExportReentryReport` schema: full policy name sets, full
 loader requests/loaded chunks, full blocker/builtin arrays, and the original
@@ -339,7 +342,7 @@ cells with their access provenance. Each sampled pair retains its exact
 `cell_count` and `cells_truncated` marker;
 `examples_truncated` makes omitted pairs explicit. Counts remain exact when
 examples are truncated. `full_detail_export_available` is true: request
-`debundle run --effect-conflicts-jsonl` for complete per-chunk rows in
+`debundle-run --effect-conflicts-jsonl` for complete per-chunk rows in
 `effect_conflicts.jsonl`. The default does not write this file.
 Repeatable `--effect-conflicts-chunk <chunk-id>` selects only JSONL sinks;
 it leaves every graph, bounded summary, source input and census scope intact.
@@ -396,7 +399,7 @@ deterministic order as the complete checker. Conflict examples contain
 not the sample length, when comparing results.
 
 `example_limit` is twenty. `full_detail_export_available` is a capability and
-`full_detail_export_command` names `debundle run --full-report translation_validation`.
+`full_detail_export_command` names `debundle-run --full-report translation_validation`.
 An explicit request writes `translation_validation.full.jsonl`; nothing writes
 that stream by default. Each row's `category` is `conflict`, `forward_edge_kept`,
 `forward_edge_swapped` or `placement_split`. Conflict rows flatten the complete
@@ -441,30 +444,32 @@ ctxt is determined by that role, not by the wire data.
 
 ## Why pre-filter facts (`StatementFacts`) are absent from public reports
 
-`StatementFacts` is **pre-filter** raw analyzer output —
-`StatementFactsCollector::visit_ident` records every `Ident::to_id()`
-the visitor encounters, including reads inside nested function bodies
-with inner-scope marks. Those inner-scope `Id`s are `Globals`-bound:
-their `ctxt: u32` is meaningful only inside the SWC `Globals` that
-minted them.
+Public graph reports contain resolved top-level edges. Saved analysis must also
+retain closure-local facts. For example, in `function f() { let counter = 1;
+return counter; }`, the read belongs to the inner binding even if the chunk
+also declares `counter`. Reconstructing both by name with the top-level mark
+would add a spurious dependency. Filtering out the inner binding would lose the
+original fact.
 
-Public reports omit these raw facts. Staged analysis artifacts do retain them
-through explicit saved data: every SWC binding is represented by its symbol and
-a `ContextOrdinals` index, then restored against the consumer's freshly parsed
-modules. This preserves closure-local shadowing without serializing a
-process-local context number. Reconstructing all bindings as
-`top_level_id(name, fresh_mark)` would make a closure-local `counter` collide
-with a top-level `counter`. See `docs/lessons_learned/cross_process_stage_b.md`.
+An SWC `SyntaxContext` number indexes the resolver's own `Globals` table.
+Writing that number directly can pass a same-table round trip and still restore
+the wrong binding in another process. `analysis_codec.rs` saves
+the symbol and the context's first-occurrence ordinal across the resolved
+modules (zero for the empty context). The reader walks the same modules in the
+same order and maps the ordinal to its own context. This requires parsing for
+lowering but lets the reader reuse the facts. The
+`decodes_into_a_fresh_globals` test in `staged_analysis/analysis_artifact.rs` deliberately shifts the context numbers and
+compares restored facts with fresh analysis.
 
 ## Reader audiences
 
-| Consumer                                                                                                                     | Reads                                                                    | Cross-process?          |
-| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------- |
-| Spec author with `jq`                                                                                                        | `dependency_graph.json.gz`, `cycles.json`, `atomic_group_conflicts.json` | yes (Atom-only)         |
-| `debundle atoms` / `coverage` / `graph-summary` / `scc` / `cluster` / `describe` / `inspect-source --id` / `modules propose` | `dependency_graph.json.gz`, source bytes + spec                          | yes (Atom-only)         |
-| `debundle gate diagnose <binding>`                                                                                           | `dependency_graph.json.gz`, source bytes + module spec                   | yes (Atom-only)         |
-| `debundle bindings assign` / `bindings rename` / `modules merge`                                                             | spec YAMLs + `dependency_graph.json.gz` (gate)                           | yes                     |
-| Materializer (`debundle run`)                                                                                                | spec + chunk bytes + everything in-process                               | N/A — always in-process |
+| Consumer                                                                                                                     | Reads                                                                    | Cross-process?        |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------- |
+| Spec author with `jq`                                                                                                        | `dependency_graph.json.gz`, `cycles.json`, `atomic_group_conflicts.json` | yes (Atom-only)       |
+| `debundle atoms` / `coverage` / `graph-summary` / `scc` / `cluster` / `describe` / `inspect-source --id` / `modules propose` | `dependency_graph.json.gz`, source bytes + spec                          | yes (Atom-only)       |
+| `debundle gate diagnose <binding>`                                                                                           | `dependency_graph.json.gz`, source bytes + module spec                   | yes (Atom-only)       |
+| `debundle bindings assign` / `modules merge`                                                                                 | spec YAMLs + `dependency_graph.json.gz` (gate)                           | yes                   |
+| Materializer (`debundle-run`)                                                                                                | spec + chunk bytes + optional saved analysis                             | yes with `--analysis` |
 
 ## Reconstruction recipe
 
@@ -714,5 +719,3 @@ stripping or string surgery.
 
 - `docs/design.md` §"Two classes of atom" — the realizability theorem
   these wire formats serialize evidence for.
-- `docs/lessons_learned/cross_process_stage_b.md` — why we don't
-  serialize pre-filter facts.
