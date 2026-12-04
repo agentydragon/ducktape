@@ -288,6 +288,58 @@ pub fn visit_eager_member_parts<V: Visit>(v: &mut V, member: &ClassMember) {
     }
 }
 
+/// Finds an `await` outside lazy scopes: function, arrow, method and
+/// accessor bodies and class instance-field initializers may contain
+/// `await` without making the module a top-level-await module.
+#[derive(Default)]
+struct TopLevelAwaitFinder {
+    found: bool,
+}
+
+pub fn module_has_top_level_await(module: &Module) -> bool {
+    module.body.iter().any(item_has_top_level_await)
+}
+
+pub fn item_has_top_level_await(item: &ModuleItem) -> bool {
+    let mut finder = TopLevelAwaitFinder::default();
+    item.visit_with(&mut finder);
+    finder.found
+}
+
+impl Visit for TopLevelAwaitFinder {
+    fn visit_await_expr(&mut self, _node: &AwaitExpr) {
+        self.found = true;
+    }
+
+    fn visit_for_of_stmt(&mut self, node: &ForOfStmt) {
+        self.found |= node.is_await;
+        node.visit_children_with(self);
+    }
+
+    fn visit_using_decl(&mut self, node: &UsingDecl) {
+        self.found |= node.is_await;
+        node.visit_children_with(self);
+    }
+
+    // Lazy boundaries — `await` inside any of these is the body's
+    // own concern (and only legal if the body is itself `async`).
+    fn visit_function(&mut self, _node: &Function) {}
+    fn visit_arrow_expr(&mut self, _node: &ArrowExpr) {}
+    fn visit_method_prop(&mut self, node: &MethodProp) {
+        node.key.visit_with(self);
+    }
+    fn visit_getter_prop(&mut self, node: &GetterProp) {
+        node.key.visit_with(self);
+    }
+    fn visit_setter_prop(&mut self, node: &SetterProp) {
+        node.key.visit_with(self);
+    }
+
+    fn visit_class_member(&mut self, member: &ClassMember) {
+        visit_eager_member_parts(self, member);
+    }
+}
+
 /// One value per syntactic position bucket. Collapses the repeated
 /// eager / lazy / first-order-lazy triples (reads, rebinds, calls)
 /// into a single shape so the "first-order ⊆ lazy" subset invariant

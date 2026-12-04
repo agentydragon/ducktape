@@ -599,7 +599,6 @@ rust_library(
     crate_root = "program_analysis.rs",
     edition = "2024",
     deps = [
-        ":analysis",
         ":analysis_model",
         ":binding_targets",
         ":js_ast",
