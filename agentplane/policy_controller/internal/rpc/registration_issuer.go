@@ -10,7 +10,7 @@ import (
 )
 
 // postgresIssuerRecords is the issuer-local adapter. No external PolicyService caller can write
-// credential IDs or status. A future event driver holds one authority epoch through a reconcile.
+// credential IDs or status. Each provisioner pass pins one active authority epoch.
 type postgresIssuerRecords struct{ postgresRegistrations }
 
 func (p postgresIssuerRecords) List(ctx context.Context, namespace string) ([]workloadapi.WorkloadCredential, error) {
@@ -34,8 +34,12 @@ func (p postgresIssuerRecords) UpdateStatus(ctx context.Context, record *workloa
 	return registrationError(record.Name, p.store.ReportWorkloadRegistration(ctx, p.epoch, record.Namespace, record.Name, expected, status))
 }
 
+func (p postgresIssuerRecords) WithAuthority(ctx context.Context, operation func() error) error {
+	return p.store.WithPostgresWorkloadAuthority(ctx, p.epoch, operation)
+}
+
 // issuerRecords returns a reconcile-scoped adapter for tests of the PostgreSQL provisioning path.
-// Deployment stays on the native controller until its event driver and owner cleanup are available.
+// Production still uses the native controller.
 func (s *Service) issuerRecords(ctx context.Context) (postgresIssuerRecords, error) {
 	return OpenPostgresIssuerRecords(ctx, s.policies)
 }

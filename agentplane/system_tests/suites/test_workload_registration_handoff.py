@@ -34,6 +34,8 @@ _FENCE = "agentplane-workload-registration-fence"
 _FENCE_MESSAGE = "Native workload registrations are frozen for the authority handoff."
 _FENCE_PROBE_ROLE = "registration-handoff-fence-probe"
 _OWNER_MARK = "agentplane.allegedly.works/registration-owner"
+_POD_CREDENTIAL = "agentplane.allegedly.works/environment-runtime-credential"
+_CERTIFICATE_CREDENTIAL = "agentplane.allegedly.works/workload-credential-id"
 
 
 @pytest.fixture(scope="session")
@@ -54,6 +56,7 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
                     "spiffe://agentplane/sessions": [inputs.fixture.namespace],
                 },
                 "workload_writer_namespaces": {"sandbox_controller": [inputs.fixture.namespace]},
+                "binding_sweep_interval_seconds": 2,
             },
         ),
         ("actions-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
@@ -321,13 +324,24 @@ async def _transfer_owner_and_remove_native(
     return uid
 
 
-async def _reconcile_detached_certificate(cluster: Cluster, sandbox_name: str) -> None:
-    await cluster.exec(
-        "deployment/policy-controller",
-        "/usr/local/bin/policy-controller",
-        "--fixture-reconcile-workload-certificates",
-        cluster.namespace,
-        sandbox_name,
+async def _assert_new_issuance(cluster: Cluster, sandbox_name: str, pod_name: str) -> None:
+    # This Pod did not exist at import. It can become Ready only after the worker discovers
+    # the new DB row, commits the ID, and observes cert-manager issuing into its Secret.
+    pod = json.loads(await cluster.kubectl("get", "pod", pod_name, "-o", "json"))
+    credential_id = pod["metadata"]["labels"][_POD_CREDENTIAL]
+    certificates = json.loads(
+        await cluster.kubectl(
+            "get", "certificates.cert-manager.io", "-l", f"{_CERTIFICATE_CREDENTIAL}={credential_id}", "-o", "json"
+        )
+    )
+    (certificate,) = certificates["items"]
+    assert not certificate["metadata"].get("ownerReferences")
+    assert certificate["metadata"]["annotations"][_OWNER_MARK]
+    assert certificate["spec"]["uris"] == [f"spiffe://agentplane/{cluster.namespace}/{sandbox_name}/{credential_id}"]
+    assert any(c["type"] == "Ready" and c["status"] == "True" for c in certificate["status"]["conditions"])
+    assert await cluster.kubectl("get", "workloadcredential", sandbox_name, "--ignore-not-found") == ""
+    await _fresh_egress_connect(
+        cluster, pod_name, (await _secret_certificate(cluster, certificate["spec"]["secretName"]))[1]
     )
 
 
@@ -449,6 +463,7 @@ async def _capture_turn_logs(cluster: Cluster, pod_name: str) -> None:
         "environment-runtime": (f"pod/{pod_name}", "-c", ENVIRONMENT_RUNTIME_CONTAINER),
         "history-service": ("deployment/history-service",),
         "environments": ("deployment/environments",),
+        "policy-controller": ("deployment/policy-controller",),
         "sessions": ("deployment/sessions",),
     }
     for name, target in targets.items():
@@ -483,11 +498,11 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         certificate_uid = await _transfer_owner_and_remove_native(
             cluster, sandbox_name, registration["metadata"]["uid"], secret_name
         )
-        await _reconcile_detached_certificate(cluster, sandbox_name)
         assert await _secret_certificate(cluster, secret_name) == original_credential
         await _fresh_egress_connect(cluster, pod_name, original_credential[1])
+        new_sandbox = await create(f"{sandbox_name}-new")
+        await _assert_new_issuance(cluster, new_sandbox.target.name, new_sandbox.kubernetes_diagnostics.pod.name)
         renewed = await _renew_in_place(cluster, pod_name, secret_name)
-        await _reconcile_detached_certificate(cluster, sandbox_name)
         detached = json.loads(await cluster.kubectl("get", "certificate.cert-manager.io", secret_name, "-o", "json"))
         assert detached["metadata"]["uid"] == certificate_uid
         assert not detached["metadata"].get("ownerReferences")

@@ -58,10 +58,19 @@ moves with the authority.
   credential ID and URI must remain the same; the certificate revision and leaf must change.
   Confirm the running workload observes the new leaf and authenticates on a new connection.
   Renewal while its Certificate still has a native owner does not validate CRD retirement.
-- Deploy a PolicyService-backed issuer event driver and validate new issue, rotation and
-  orphan cleanup. Any detached Certificate retained across CRD retirement needs a verified
-  registration owner before it may be adopted or deleted. Do not delete a Secret while its
-  Certificate can still reissue it.
+- In the disposable handoff deployment, the Policy Controller's leader runs the PostgreSQL
+  provisioner on the configured sweep interval, shortened when the issuer requests a retry.
+  Each pass checks the active registration epoch and fences each Kubernetes mutation. The
+  Session fixture requests a fresh Sandbox after import to exercise issuance with no native
+  record or manual reconcile. It renews the original Session's Certificate after the explicit
+  ownership transfer and confirms the next turn on the same Pod.
+- Before enabling the provisioner in a production image, decide how the authority switch and
+  native issuer drain are enforced for every replica, including an old image that does not
+  consult the database fence. Establish the production ownership transfer and sweep scope and
+  verify leader failover, credential rotation, and orphan cleanup under that scope. Any
+  detached Certificate retained across CRD retirement needs a verified registration owner
+  before it may be adopted or deleted. Do not delete a Secret while its Certificate can still
+  reissue it.
 - Replace the KubeVirt launcher admission check that reads native registration spec and status.
   It needs an authoritative proof of the exact accepted VMI and its credential before the
   database cutover. The sealed native snapshot cannot authorize new VMIs. Do not maintain a

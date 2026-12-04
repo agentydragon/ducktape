@@ -256,7 +256,9 @@ func setupKubernetes(c config, store *identitystore.Store) (manager.Manager, cli
 	}
 	if issuesWorkloadCredentials {
 		workloadCredentials := &issuer.Reconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Issuer: c.WorkloadIssuer}
-		configureHandoffFixtureIssuer(workloadCredentials, store)
+		if err := configureHandoffFixtureIssuer(c, mgr, workloadCredentials, store, sweepInterval); err != nil {
+			return nil, nil, err
+		}
 		if err := workloadCredentials.SetupWithManager(mgr); err != nil {
 			return nil, nil, err
 		}

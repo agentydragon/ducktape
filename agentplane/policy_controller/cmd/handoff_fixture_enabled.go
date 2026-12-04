@@ -15,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/workloadprovisioner"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -23,6 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 )
 
 const fixtureFenceDenial = "ValidatingAdmissionPolicy 'agentplane-workload-registration-fence' with binding " +
@@ -32,8 +32,11 @@ const fixtureFenceDenial = "ValidatingAdmissionPolicy 'agentplane-workload-regis
 // neither the import command nor this authority selector.
 func enableHandoffFixture(service *policyrpc.Service) { service.EnableWorkloadAuthoritySelection() }
 
-// Pin a native reconcile to the native epoch, including Certificate writes and cleanup.
-func configureHandoffFixtureIssuer(r *issuer.Reconciler, store *identitystore.Store) {
+// Use the same manager lease for both issuers and the authority row to select exactly one.
+func configureHandoffFixtureIssuer(cfg config, mgr manager.Manager, r *issuer.Reconciler, store *identitystore.Store, interval time.Duration) error {
+	if !slices.Equal(cfg.WorkloadNamespaces, []string{"systest"}) {
+		return errors.New("fixture handoff requires only the systest workload namespace")
+	}
 	r.NativeAuthority = func(ctx context.Context, run func() error) error {
 		authority, err := store.RegistrationAuthority(ctx)
 		if err != nil {
@@ -48,6 +51,18 @@ func configureHandoffFixtureIssuer(r *issuer.Reconciler, store *identitystore.St
 		}
 		return err
 	}
+	open := func(ctx context.Context) (workloadprovisioner.AuthorityRecords, error) {
+		records, err := policyrpc.OpenPostgresIssuerRecords(ctx, store)
+		if errors.Is(err, identitystore.ErrRegistrationFenced) {
+			return nil, nil
+		}
+		return records, err
+	}
+	worker, err := workloadprovisioner.NewDriver(open, interval, cfg.WorkloadNamespaces, mgr.GetClient(), mgr.GetAPIReader(), cfg.WorkloadIssuer)
+	if err != nil {
+		return err
+	}
+	return mgr.Add(worker)
 }
 
 func runHandoffFixtureCommand(args []string) (bool, error) {
@@ -55,7 +70,7 @@ func runHandoffFixtureCommand(args []string) (bool, error) {
 		return false, nil
 	}
 	switch args[0] {
-	case "--fixture-import-workload-registrations", "--fixture-transfer-workload-certificate", "--fixture-reconcile-workload-certificates":
+	case "--fixture-import-workload-registrations", "--fixture-transfer-workload-certificate":
 	default:
 		return false, nil
 	}
@@ -69,7 +84,7 @@ func runHandoffFixtureCommand(args []string) (bool, error) {
 	if args[0] == "--fixture-import-workload-registrations" {
 		return true, importFixtureRegistrations(cfg, args[1], args[2])
 	}
-	return true, fixturePostgresCertificates(cfg, args[1], args[2], args[0] == "--fixture-transfer-workload-certificate")
+	return true, transferFixtureCertificate(cfg, args[1], args[2])
 }
 
 func fixtureWorkloadClient(cfg config, namespace string) (client.Client, error) {
@@ -81,10 +96,8 @@ func fixtureWorkloadClient(cfg config, namespace string) (client.Client, error) 
 		return nil, err
 	}
 	scheme := runtime.NewScheme()
-	for _, register := range []func(*runtime.Scheme) error{workloadapi.AddToScheme, corev1.AddToScheme} {
-		if err := register(scheme); err != nil {
-			return nil, err
-		}
+	if err := workloadapi.AddToScheme(scheme); err != nil {
+		return nil, err
 	}
 	return client.New(kube, client.Options{Scheme: scheme})
 }
@@ -147,10 +160,9 @@ func importFixtureRegistrations(cfg config, namespace, name string) error {
 	return nil
 }
 
-// The cold fixture runs a single replacement provisioner pass at a time. A successful
-// transfer requires a PostgreSQL snapshot matching the live native owner. The native
-// issuer was already fenced by the import transaction and cannot run after it.
-func fixturePostgresCertificates(cfg config, namespace, name string, transfer bool) error {
+// Native retirement is explicit even though issuance now runs continuously. Transfer only
+// metadata for the imported Certificate, whose original registration remains fenced.
+func transferFixtureCertificate(cfg config, namespace, name string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	objects, err := fixtureWorkloadClient(cfg, namespace)
@@ -172,36 +184,26 @@ func fixturePostgresCertificates(cfg config, namespace, name string, transfer bo
 		return err
 	}
 	if record.Status.CredentialID == "" || record.Spec.Binding == nil ||
-		!equality.Semantic.DeepEqual(record.Spec.Binding, record.Status.AcceptedBinding) {
-		return errors.New("fixture Certificate requires a live accepted database registration")
+		!equality.Semantic.DeepEqual(record.Spec.Binding, record.Status.AcceptedBinding) ||
+		!meta.IsStatusConditionTrue(record.Status.Conditions, workloadapi.ConditionReady) {
+		return errors.New("fixture Certificate requires a ready, accepted database registration")
 	}
-	if transfer {
-		var native workloadapi.WorkloadCredential
-		if err := objects.Get(ctx, key, &native); err != nil {
-			return err
-		}
-		if native.UID != record.UID || !native.DeletionTimestamp.IsZero() ||
-			!equality.Semantic.DeepEqual(native.Spec, record.Spec) || !equality.Semantic.DeepEqual(native.Status, record.Status) {
-			return errors.New("native registration no longer matches the database snapshot")
-		}
-	}
-	if err := workloadprovisioner.ReconcileOnce(ctx, records, []string{namespace}, objects, objects, cfg.WorkloadIssuer); err != nil {
+	var native workloadapi.WorkloadCredential
+	if err := objects.Get(ctx, key, &native); err != nil {
 		return err
 	}
-	reconciled, err := records.Get(ctx, key)
-	if err != nil {
+	if native.UID != record.UID || !native.DeletionTimestamp.IsZero() ||
+		!equality.Semantic.DeepEqual(native.Spec, record.Spec) ||
+		!equality.Semantic.DeepEqual(native.Status.AcceptedBinding, record.Status.AcceptedBinding) ||
+		native.Status.CredentialID != record.Status.CredentialID || native.Status.URI != record.Status.URI ||
+		native.Status.SecretName != record.Status.SecretName {
+		return errors.New("native registration no longer matches the database snapshot")
+	}
+	if err := records.WithAuthority(ctx, func() error {
+		return issuer.HandoffCertificateOwner(ctx, objects, record, cfg.WorkloadIssuer)
+	}); err != nil {
 		return err
 	}
-	if reconciled.UID != record.UID || reconciled.Status.CredentialID != record.Status.CredentialID ||
-		reconciled.Status.SecretName != record.Status.SecretName || reconciled.Status.URI != record.Status.URI ||
-		!meta.IsStatusConditionTrue(reconciled.Status.Conditions, "Ready") {
-		return errors.New("replacement issuer did not reconcile the same Certificate as ready")
-	}
-	if transfer {
-		if err := issuer.HandoffCertificateOwner(ctx, objects, record, cfg.WorkloadIssuer); err != nil {
-			return err
-		}
-		fmt.Printf("transferred %s\n", record.UID)
-	}
+	fmt.Printf("transferred %s\n", record.UID)
 	return nil
 }

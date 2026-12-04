@@ -1,4 +1,4 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library")
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "workloadprovisioner",
@@ -10,4 +10,10 @@ go_library(
         "@io_k8s_sigs_controller_runtime//:controller-runtime",
         "@io_k8s_sigs_controller_runtime//pkg/client",
     ],
+)
+
+go_test(
+    name = "workloadprovisioner_test",
+    srcs = ["driver_test.go"],
+    embed = [":workloadprovisioner"],
 )

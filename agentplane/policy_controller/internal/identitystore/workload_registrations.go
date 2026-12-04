@@ -446,11 +446,21 @@ func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, name string, 
 // WithNativeWorkloadAuthority lets a PolicyService replica finish one native operation before a
 // cutover commits. It does not fence direct Kubernetes callers; admission must do that.
 func (s *Store) WithNativeWorkloadAuthority(ctx context.Context, epoch int64, operation func() error) error {
+	return s.withWorkloadAuthority(ctx, "kubernetes", epoch, operation)
+}
+
+// WithPostgresWorkloadAuthority fences one Kubernetes provisioning mutation against a
+// concurrent database freeze. The callback must not read or write the registration store.
+func (s *Store) WithPostgresWorkloadAuthority(ctx context.Context, epoch int64, operation func() error) error {
+	return s.withWorkloadAuthority(ctx, "postgres", epoch, operation)
+}
+
+func (s *Store) withWorkloadAuthority(ctx context.Context, phase string, epoch int64, operation func() error) error {
 	if epoch <= 0 {
 		return ErrRegistrationFenced
 	}
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if _, err := registrationAuthority(ctx, tx, "FOR SHARE", "kubernetes", epoch); err != nil {
+		if _, err := registrationAuthority(ctx, tx, "FOR SHARE", phase, epoch); err != nil {
 			return err
 		}
 		return operation()
