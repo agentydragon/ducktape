@@ -57,7 +57,7 @@ async def history_snapshot(runner: RunningRunner, session_id: str) -> session_pb
     return await runner.history_snapshot(session_id)
 
 
-async def test_workload_listener_requires_svid_and_refuses_bearer(
+async def test_workload_listener_fails_closed_without_policy_reader_grant(
     gateway_service: GatewayProcess, sandbox: SandboxCluster, tmp_path: Path, app_token_file: Path
 ) -> None:
     bearer = (await asyncio.to_thread(app_token_file.read_text)).strip()
@@ -86,7 +86,12 @@ async def test_workload_listener_requires_svid_and_refuses_bearer(
     assert workload_tls.cert_file is not None
     assert workload_tls.key_file is not None
     client_certificate = (Path(workload_tls.cert_file), Path(workload_tls.key_file))
-    await list_sessions(client_certificate=client_certificate)
+    # The native Gateway fixture grants Identity reads only. Even a valid certificate with a live
+    # Kubernetes registration must fail when PolicyService has no workload reader grant.
+    with pytest.raises(grpc.aio.AioRpcError) as lookup_rejected:
+        await list_sessions(client_certificate=client_certificate)
+    assert lookup_rejected.value.code() == grpc.StatusCode.UNAVAILABLE
+    assert lookup_rejected.value.details() == "workload SVID authentication unavailable"
     with pytest.raises(grpc.aio.AioRpcError) as rejected:
         await list_sessions(client_certificate=client_certificate, token=bearer)
     assert rejected.value.code() == grpc.StatusCode.UNAUTHENTICATED
