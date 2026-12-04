@@ -17,9 +17,6 @@ The operator listed these directions without ranking them. There is also a curre
   deletion fix can proceed now. [Archive semantics](#session_archive_contract--what-archiving-a-session-means)
   are a later design decision.
 
-- [Sessions and Environments cutover leftovers](#sessions-and-environments-cutover-leftovers).
-  Verify the Sessions image rollout. Retiring the transitional Sessions Pod label requires a
-  separate check of the live Service endpoints.
 - [Firecracker on the cluster](#firecracker_integration_design--choose-firecracker-integration-and-privilege-boundary).
   Evaluate an existing Firecracker integration before choosing how to provision privileged
   infrastructure. Keeping the Agentplane launcher in a dedicated namespace remains an option.
@@ -3722,11 +3719,9 @@ flowchart LR
     ACTION_POLICY_IDENTITY_SUBJECT[Unscheduled decision: read an Identity's Action policy]
     POLICY_SUBJECTS_IDENTITY_ONLY -. ServiceAccount subject shape .-> ACTION_POLICY_IDENTITY_SUBJECT
     ACTION_POLICY_IDENTITY_SUBJECT -. Policies tab Action section .-> SANDBOX_IDENTITY_SURFACES
-    IDENTITY_VIEW_READINESS[Unscheduled: check first Identity snapshot readiness in Actions, Environments and egress]
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
     IDENTITY_CROSSPLANE_PROVIDER[Exercise the Identity provider against PolicyService in k3s]
     IDENTITY_DB_CUTOVER[Verify Identity consumers on staging]
-    IDENTITY_DB_CLEANUP[Remove obsolete Identity types and settings]
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
     SANDBOX_RECORD_DB[Design the database records that replace the durable Sandbox record]
     SANDBOX_RECORD_DB -. if registration and Identity share a database .-> IDENTITY_CLAIMS_RETIRE
@@ -3783,19 +3778,6 @@ Ready and Synced. Use existing evidence where available for the remaining consum
 
 The k3s provider test owns UID stability on reapply and refusal and release under a claim.
 For the five staging Identity declarations, confirm each reported UID matches the PolicyService record.
-
-### `IDENTITY_DB_CLEANUP` — remove obsolete Identity types and settings
-
-The native CRD and alternate test backend are retired. Remove the remaining native
-`Identity` and `IdentityList` types and scheme registrations in `policy/api/v1alpha1`, the
-single-valued `identity_store` configuration in the controller, chart and fixtures, and stale
-instructions that describe a selectable Kubernetes backend. Preserve the Crossplane declaration
-types and PostgreSQL record UIDs. Stage the selector retirement: first roll out a parser that accepts either the
-existing `database` setting or omission and rejects any other value. Only then omit it from rendered configuration
-and fixtures. Remove the parser field after omission has reached every controller replica and every old config has
-been replaced. No stage changes PostgreSQL records or UIDs.
-[Native CRD retirement](https://github.com/agentydragon/ducktape/pull/21211) ·
-[Fixture migration](https://github.com/agentydragon/ducktape/pull/21213)
 
 ### `IDENTITY_CLAIMS_RETIRE` — retire the Identity claims mechanism
 
@@ -4018,28 +4000,6 @@ form leaves after the Identity form lands. **Exit:** decision recorded; the Acti
 [SPEC](../action_service/SPEC.md) accept an Identity subject, and the Policies tab shows an Identity
 Sandbox's effective Action policy.
 
-### `IDENTITY_VIEW_READINESS` — services report ready only once their Identity view is current
-
-**Unscheduled check, found 2026-11-27.** History (#20558) and the Dispatcher (#20597) reported gRPC health
-SERVING as soon as their listener was up, before their `identitycache` view had a first snapshot. A caller
-authenticated in that window was refused as `UNAVAILABLE: workload SVID authentication unavailable`
-(`identity view is not current`), which also hits the first calls of a pod that a rolling deploy has just made
-Ready. Both now call `identitycache.GateHealth(ctx, status, view.WaitCurrent)` (`policy/identitycache/health.go`,
-added in #20597).
-
-Notification waits for the first Identity snapshot before startup completes. MCP edge includes the
-view in its readiness check. Standalone LLM ingress now gates readiness on the first snapshot. Its
-serving test withholds the snapshot, publishes it, then verifies an Identity-authenticated ModelConfig
-call succeeds. [LLM ingress readiness](https://github.com/agentydragon/ducktape/pull/21779)
-
-Check the remaining consumers in Actions, Environments and egress for the same startup window.
-Only the first snapshot gates readiness; a later PolicyService outage is still ridden out by the
-view's grace. Gating makes a new pod wait for the Policy Controller, so a rollout stalls rather than serving
-UNAVAILABLE; check that no service the Policy Controller itself depends on is gated on it.
-
-**Exit:** each remaining service is gated, or recorded as not needing it (no readiness
-probe, or it cannot receive an Identity-authenticated call before the view is current).
-
 ### `SESSION_SUBAGENT_DELEGATION` — a Session creates and messages a sub-Session
 
 Identity `CreateSession` is admitted only for an `environment_hosted` Session under a current
@@ -4161,16 +4121,6 @@ flowchart LR
 ### Unblocked
 
 Dispatchable now. "Unscheduled" is the operator's priority statement, not a gate.
-
-#### Sessions and Environments cutover leftovers
-
-- **Sessions image rollout.** Once the image containing the [renamed Sessions executable](https://github.com/agentydragon/ducktape/pull/19313)
-  reaches `agentplane-staging-delivery`, confirm the Deployment is Ready and a Dispatcher RPC succeeds.
-- **Transitional Sessions Pod label.** After the [Service selector change](https://github.com/agentydragon/ducktape/pull/19319)
-  reaches `agentplane-staging`, verify that the live Service selects `app.kubernetes.io/name=sessions`
-  and its Ready EndpointSlice Pod UIDs match the ready name-selected Pods. Then remove
-  `app.kubernetes.io/component=sessions` from the separately owned `agentplane-staging-delivery`
-  Pod template, regenerate its manifest and recheck endpoints after the Pods roll.
 
 #### `ACTION_BOX_RENAME` — Action boxes stop being called sandboxes
 
