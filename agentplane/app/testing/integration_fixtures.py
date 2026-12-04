@@ -19,6 +19,7 @@ from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.app.testing.thread_test_support import ThreadHTTP
 from agentplane.history_service.testing.fixtures import (
+    history_certificate_crd,
     history_on,
     history_service,
     service_database_template,
@@ -53,6 +54,7 @@ __all__ = [
     "database_names",
     "dispatcher_database_url",
     "gateway_service",
+    "history_certificate_crd",
     "history_on",
     "history_service",
     "kubeconfig",

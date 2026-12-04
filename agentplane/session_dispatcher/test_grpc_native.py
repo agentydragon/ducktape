@@ -1,7 +1,6 @@
 """The generated Runner client against the Go runner and both native harnesses."""
 
 import asyncio
-import os
 import shlex
 from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
@@ -10,11 +9,8 @@ from uuid import UUID, uuid4
 
 import grpc
 import pytest
-import pytest_asyncio
 import pytest_bazel
-import yaml
 from more_itertools import one
-from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.env.e2e.testing import events, launches
@@ -24,7 +20,7 @@ from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
 from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.go_service import wait_for_history_session, wait_for_history_snapshot
-from agentplane.net.peertls.config import GATEWAY_SESSIONS_URI
+from agentplane.net.peertls.config import GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI
 from agentplane.policy_controller.testing.fixtures import run_policy_controllers
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import command_pb2, event_log_pb2, session_pb2
@@ -34,22 +30,11 @@ from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRu
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
 from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
-from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_api
+from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from testing.postgres import DatabaseNames
 
 # gazelle:include_dep @pypi//protobuf
-
-
-@pytest_asyncio.fixture(scope="session", loop_scope="session")
-async def certificate_crd(kubeconfig: Path) -> None:
-    # PolicyService's native workload settings start its issuer. The fixture provides the CRD
-    # and a pre-seeded WorkloadCredential, and issues the listener's test SVID from its own CA.
-    path = Runfiles.CreateOrRaise().Rlocation(os.environ["CERT_MANAGER_CERTIFICATE_CRD"])
-    assert path is not None
-    definition = yaml.safe_load(await asyncio.to_thread(Path(path).read_text))
-    async with kubernetes_api(kubeconfig) as api:
-        await api.install_crds(definition)
 
 
 @pytest.fixture
@@ -58,10 +43,14 @@ async def policy_controllers(
     tmp_path: Path,
     postgres_admin_url: str,
     database_names: DatabaseNames,
-    certificate_crd: None,
+    history_certificate_crd: None,
 ) -> AsyncIterator[PolicyControllers]:
     async with run_policy_controllers(
-        api_server, tmp_path, postgres_admin_url, database_names, workload_readers=frozenset({GATEWAY_SESSIONS_URI})
+        api_server,
+        tmp_path,
+        postgres_admin_url,
+        database_names,
+        workload_readers=frozenset({GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI}),
     ) as controllers:
         yield controllers
 

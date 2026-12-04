@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from agentplane.env.config import EnvironmentRuntimeControl
+from agentplane.history_service.testing.fixtures import history_policy_controllers as policy_controllers
 from agentplane.net.peertls.config import MTLS, SANDBOX_CONTROLLER_URI
-from agentplane.policy_controller.testing.fixtures import policy_controllers
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient

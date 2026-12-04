@@ -51,6 +51,13 @@ py_library(
 )
 
 py_library(
+    name = "certificate_crd",
+    srcs = ["certificate_crd.py"],
+    data = ["@cert_manager_certificate_crd//file"],
+    deps = ["@rules_python//python/runfiles"],
+)
+
+py_library(
     name = "kubernetes",
     srcs = ["kubernetes.py"],
     deps = ["@pypi//kubernetes_asyncio"],
@@ -156,8 +163,8 @@ py_library(
         ":kubernetes_apiserver_fixtures",
         ":sandbox_fixtures",
         "//agentplane/env:config",
+        "//agentplane/history_service/testing:fixtures",
         "//agentplane/net/peertls:config",
-        "//agentplane/policy_controller/testing:fixtures",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",

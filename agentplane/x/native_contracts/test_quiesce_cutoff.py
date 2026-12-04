@@ -365,7 +365,8 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
         successor_request = await model.request()
         assert successor_request.user_texts[-1] == "Reply after successor adoption"
         await model.reply(successor_request, Text("SUCCESSOR COMPLETE"))
-        await _recorded_turn(history_service, session_id, successor_admission.cursor - 1)
+        # The successor's local admission can precede its export. History has already committed the seal.
+        await _recorded_turn(history_service, session_id, sealed_cursor)
 
         resumed_page = await _history_page(history_service, session_id)
         resumed_entries = list(resumed_page.entries)

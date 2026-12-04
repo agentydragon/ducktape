@@ -10,13 +10,11 @@ views current.
 from __future__ import annotations
 
 import asyncio
-import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import yaml
-from python.runfiles import Runfiles
 
 from agentplane.net.peertls.config import EGRESS_PROXY_URI
 from agentplane.policy_controller.testing.policy_controller_process import (
@@ -24,6 +22,7 @@ from agentplane.policy_controller.testing.policy_controller_process import (
     PolicyController,
     policy_controller,
 )
+from agentplane.testing.certificate_crd import certificate_crd_path
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from testing.postgres import DatabaseNames, create_temporary_database
 from util.db_url import render_postgresql_url
@@ -46,9 +45,7 @@ async def egress_policy_controller(
     """
     # The Policy Controller watches Certificates in native workload namespaces. Tests supply the
     # registration state and use their own CA for the presenting workload SVIDs.
-    path = Runfiles.CreateOrRaise().Rlocation(os.environ["CERT_MANAGER_CERTIFICATE_CRD"])
-    assert path is not None
-    definition = yaml.safe_load(await asyncio.to_thread(Path(path).read_text))
+    definition = yaml.safe_load(await asyncio.to_thread(certificate_crd_path().read_text))
     await api.install_crds(definition)
     with create_temporary_database(postgres_admin_url, database_names()) as url:
         async with policy_controller(

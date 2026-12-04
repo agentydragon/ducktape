@@ -124,17 +124,34 @@ class PolicyControllers:
         *,
         database_url: str,
         workload_readers: frozenset[ServiceSPIFFEID] = frozenset(),
+        workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
     ) -> None:
         self._kubeconfig = kubeconfig
         self._database_url = database_url
         self._directory = directory
         self._stack = stack
         self._workload_readers = workload_readers
+        self._workload_reader_namespaces = {
+            reader: frozenset(namespaces) for reader, namespaces in (workload_reader_namespaces or {}).items()
+        }
         self._serving: dict[str, PolicyController] = {}
+        self._serving_workload_reader_namespaces: dict[str, Mapping[ServiceSPIFFEID, frozenset[str]]] = {}
 
-    async def serving(self, namespace: str) -> PolicyController:
+    async def serving(
+        self,
+        namespace: str,
+        *,
+        workload_readers: frozenset[ServiceSPIFFEID] = frozenset(),
+        workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
+    ) -> PolicyController:
         """The controller of `namespace`, started on first request, admitting `LAUNCHED_SERVICE_URIS`."""
+        reader_namespaces = {reader: frozenset({namespace}) for reader in self._workload_readers | workload_readers}
+        for reader, namespaces in self._workload_reader_namespaces.items():
+            reader_namespaces[reader] = reader_namespaces.get(reader, frozenset()) | namespaces
+        for reader, namespaces in (workload_reader_namespaces or {}).items():
+            reader_namespaces[reader] = reader_namespaces.get(reader, frozenset()) | frozenset(namespaces)
         if namespace not in self._serving:
+            workload_namespaces = frozenset().union(*reader_namespaces.values())
             self._serving[namespace] = await self._stack.enter_async_context(
                 policy_controller(
                     self._kubeconfig,
@@ -142,11 +159,24 @@ class PolicyControllers:
                     directory=self._directory / f"policy-controller-{namespace}",
                     client_uris=LAUNCHED_SERVICE_URIS,
                     database_url=self._database_url,
-                    workload_issuer="test-workload-issuer" if self._workload_readers else None,
-                    workload_namespaces={namespace} if self._workload_readers else frozenset(),
-                    workload_reader_namespaces={uri: {namespace} for uri in self._workload_readers},
+                    workload_issuer="test-workload-issuer" if workload_namespaces else None,
+                    workload_namespaces=workload_namespaces,
+                    workload_reader_namespaces=reader_namespaces,
                 )
             )
+            self._serving_workload_reader_namespaces[namespace] = reader_namespaces
+        else:
+            started_scopes = self._serving_workload_reader_namespaces[namespace]
+            missing_scopes = {
+                reader: sorted(namespaces - started_scopes.get(reader, frozenset()))
+                for reader, namespaces in reader_namespaces.items()
+                if not namespaces <= started_scopes.get(reader, frozenset())
+            }
+            if missing_scopes:
+                raise RuntimeError(
+                    f"Policy Controller serving {namespace!r} was already started without workload reader "
+                    f"namespaces {missing_scopes}"
+                )
         return self._serving[namespace]
 
 
