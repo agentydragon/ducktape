@@ -966,6 +966,8 @@ reply and the matching completed turn, with the same first event and Session inc
 After the direct reader was removed, both serving replicas ran the new image and one of them
 held the controller lease. An existing Sandbox again listed its Environment and retrieved it
 by its original UID. The response reported the same Identity and a connected, Ready Environment.
+An existing hosted Session then started and completed a turn. History retained its earlier
+events, Sandbox UID and execution Identity UID.
 The deployed settings still contain the reader selector. The independent Sandbox writer setting
 controls registration writes. EnvironmentService still uses Kubernetes to provision Sandboxes.
 [Staging EnvironmentService switch and rollback test](https://github.com/agentydragon/ducktape/pull/21903)
@@ -1007,8 +1009,10 @@ Kubernetes API token mounted. After both became Ready, an existing Sandbox read 
 subscription and an existing Session received a fresh GitHub event through its subscription.
 Staging has since dropped the reader selector from the settings manifest. Both new replicas
 were Ready and serving when a Sandbox retrieved its pre-existing subscription for the same
-Session. The decoder field and chart option have since been removed from source. The remaining
-check is a retained subscription read through the resulting Notifications image in staging.
+Session. The chart option is gone, the rendered settings omit the selector and both staging
+replicas now serve the image that removed the decoder field. An authenticated Sandbox retrieved its
+original subscription, with the same Session, source and idempotency key, while those replicas
+were the only serving endpoints.
 Restoring a direct reader would require its earlier binary, token mount, RBAC and API server egress.
 [Staging reader grants](https://github.com/agentydragon/ducktape/pull/21849) ·
 [Inference Role and rollout test](https://github.com/agentydragon/ducktape/pull/21851) ·
