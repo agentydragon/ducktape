@@ -244,12 +244,23 @@ async def _without_direct_registration_read(cluster: Cluster, role: str) -> Asyn
 
 @asynccontextmanager
 async def _without_notifications_direct_reads(cluster: Cluster) -> AsyncIterator[None]:
-    binding = json.loads(await cluster.kubectl("get", "rolebinding/notifications", "-o", "json"))
+    binding_json = await cluster.kubectl("get", "rolebinding/notifications", "--ignore-not-found", "-o", "json")
     namespace = cluster.namespace
 
     async def check_access(expected: bool) -> None:
         for group, resource in ((GROUP, "workloadcredentials"), ("", "serviceaccounts")):
             await _wait_for_service_account_get(cluster, "notifications", group, resource, expected=expected)
+
+    if not binding_json:
+        # Current manifests have retired both reader resources. Keep proving the service account
+        # lacks the registration grant before and after the authenticated subscription call.
+        assert not await cluster.kubectl("get", "role/notifications", "--ignore-not-found", "-o", "name")
+        await check_access(False)
+        yield
+        await check_access(False)
+        return
+
+    binding = json.loads(binding_json)
 
     async def restore() -> None:
         await cluster.kubectl(
@@ -476,9 +487,11 @@ async def live_session_continues_after_the_reader_roll(
             await check_next_turn(
                 "after-actions-settings-rollback", "Read the marker after restoring the Actions settings."
             )
-            # The binding is restored before the reader rolls back.
+            # Notifications always uses PolicyService and its current decoder rejects the retired
+            # selector. Roll a fresh Pod with the selector-free settings while checking that its
+            # authenticated subscription call works without the former direct-reader grant.
             async with (
-                _roll_settings(cluster, "notifications", "notifications-settings", "settings.yaml", choose_policy),
+                _roll_settings(cluster, "notifications", "notifications-settings", "settings.yaml", {}),
                 _without_notifications_direct_reads(cluster),
             ):
                 assert await credential_id() == original_credential_id
