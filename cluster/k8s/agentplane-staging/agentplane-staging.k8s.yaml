@@ -12620,6 +12620,8 @@ data:
         - agentplane-staging
       spiffe://agentplane/llm-ingress:
         - agentplane-staging
+      spiffe://agentplane/notifications:
+        - agentplane-staging
     workload_issuer: agentplane-workload
     workload_namespaces:
       - agentplane-staging

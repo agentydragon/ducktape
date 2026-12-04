@@ -467,11 +467,10 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         native_platform_clients(cluster) as platform,
         native_sandbox_scope(cluster, platform, retain_identities=True) as create,
         AsyncExitStack() as fence_scope,
-        live_workload_session(cluster, platform, create, scripted, sandbox_prefix="systest-registration") as (
-            sandbox_name,
-            next_turn,
-        ),
+        live_workload_session(cluster, platform, create, scripted, sandbox_prefix="systest-registration") as running,
     ):
+        sandbox_name = running.sandbox_name
+        next_turn = running.check_next_turn
         registration = json.loads(await cluster.kubectl("get", "workloadcredential", sandbox_name, "-o", "json"))
         pod_name = registration["spec"]["pod"]["name"]
         secret_name = registration["status"]["secretName"]

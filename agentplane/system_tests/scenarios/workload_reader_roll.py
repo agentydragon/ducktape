@@ -8,13 +8,14 @@ from uuid import uuid4
 import yaml
 
 from agentplane.crd_group import GROUP
-from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI
+from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI, NOTIFICATIONS_URI
+from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.native_platform import NativePlatformClients
-from agentplane.system_tests.driver.sandbox import Sandboxes
+from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
-from agentplane.system_tests.scenarios.workload_session import live_workload_session
+from agentplane.system_tests.scenarios.workload_session import LiveWorkloadSession, live_workload_session
 
 _POLICY_CONTROLLER = "deployment/policy-controller"
 
@@ -137,6 +138,50 @@ async def _without_direct_registration_read(cluster: Cluster, role: str) -> Asyn
         await restore()
 
 
+async def _subscription_probe(cluster: Cluster, running: LiveWorkloadSession) -> Callable[[], Awaitable[None]]:
+    runtime = (running.pod_name, "-c", ENVIRONMENT_RUNTIME_CONTAINER, "--", CLI, "--json")
+    # The fixture exposes the orchestration catalog. The subscription only needs an owned request.
+    action = json.loads(
+        await cluster.kubectl(
+            "exec",
+            *runtime,
+            *submission("orchestration_v1", "list_launch_presets", {}, title="List launch presets", wait=False),
+        )
+    )
+    request_id = action["id"]
+    session_id = str(running.session_id)
+    subscription_key = str(uuid4())
+    subscription = json.loads(
+        await cluster.kubectl(
+            "exec",
+            "-i",
+            *runtime,
+            "notifications",
+            "subscribe",
+            "create",
+            "--request-file",
+            "-",
+            body={
+                "sessionId": session_id,
+                "idempotencyKey": subscription_key,
+                # Start beyond the Action's events so the scripted Session receives no deliveries.
+                "source": {"actions": {"requestId": request_id, "afterSequence": 2**31 - 1}},
+            },
+        )
+    )
+    subscription_id = subscription["id"]
+
+    async def check() -> None:
+        current = json.loads(await cluster.kubectl("exec", *runtime, "notifications", "subscription", subscription_id))
+        assert current["id"] == subscription_id
+        assert current["sessionId"] == session_id
+        assert current["source"]["actions"]["requestId"] == request_id
+        assert current["idempotencyKey"] == subscription_key
+        assert not current["cancelled"]
+
+    return check
+
+
 async def live_session_continues_after_the_reader_roll(
     cluster: Cluster, platform: NativePlatformClients, create: Sandboxes, scripted: ScriptedUpstream
 ) -> None:
@@ -150,16 +195,19 @@ async def live_session_continues_after_the_reader_roll(
             sandbox_prefix="systest-workload-reader",
             reconnect_egress=True,
             reconnect_history=True,
-        ) as (sandbox_name, check_next_turn),
+        ) as running,
     ):
+        check_next_turn = running.check_next_turn
 
         async def credential_id() -> str:
             return await cluster.kubectl(
-                "get", "workloadcredential", sandbox_name, "-o", "jsonpath={.status.credentialID}"
+                "get", "workloadcredential", running.sandbox_name, "-o", "jsonpath={.status.credentialID}"
             )
 
         original_credential_id = await credential_id()
         assert original_credential_id
+        check_subscription = await _subscription_probe(cluster, running)
+        await check_subscription()
         # Roll the staged server with the Session already running and the clients still on their
         # direct readers. Enable each client separately using the same credential.
         previous_policy_pods = await _policy_pods(cluster)
@@ -175,6 +223,7 @@ async def live_session_continues_after_the_reader_roll(
                     EGRESS_PROXY_URI: [cluster.namespace],
                     HISTORY_SERVICE_URI: [cluster.namespace],
                     LLM_INGRESS_URI: [cluster.namespace],
+                    NOTIFICATIONS_URI: [cluster.namespace],
                 }
             },
         ):
@@ -187,6 +236,14 @@ async def live_session_continues_after_the_reader_roll(
             # through the stable Service address.
             await restore_policy_replicas()
             await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
+            async with _roll_settings(
+                cluster, "notifications", "notifications-settings", "settings.yaml", choose_policy
+            ):
+                assert await credential_id() == original_credential_id
+                await check_subscription()
+                await check_next_turn(
+                    "after-notifications-reader-roll", "Read the marker after the Notifications rollout."
+                )
             async with _roll_settings(
                 cluster, "history-service", "history-service-config", "config.yaml", choose_policy
             ):

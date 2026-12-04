@@ -5,7 +5,8 @@ import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, nullcontext
-from uuid import uuid4
+from dataclasses import dataclass
+from uuid import UUID, uuid4
 
 from tenacity import AsyncRetrying, before_sleep_log, retry_if_exception, wait_fixed
 
@@ -28,6 +29,14 @@ _EGRESS_RECONNECT_TIMEOUT = 10
 _LOG = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class LiveWorkloadSession:
+    sandbox_name: str
+    pod_name: str
+    session_id: UUID
+    check_next_turn: Callable[[str, str], Awaitable[None]]
+
+
 @asynccontextmanager
 async def live_workload_session(
     cluster: Cluster,
@@ -38,8 +47,8 @@ async def live_workload_session(
     sandbox_prefix: str,
     reconnect_egress: bool = False,
     reconnect_history: bool = False,
-) -> AsyncIterator[tuple[str, Callable[[str, str], Awaitable[None]]]]:
-    """Complete a turn, then yield the Sandbox name and a checked next-turn operation."""
+) -> AsyncIterator[LiveWorkloadSession]:
+    """Complete a turn, then yield the running workload and a checked next-turn operation."""
     view = await create(f"{sandbox_prefix}-{uuid4().hex[:8]}")
     pod = view.kubernetes_diagnostics.pod
     assert pod.name
@@ -152,7 +161,7 @@ async def live_workload_session(
             assert terminal["event"]["turnCompleted"]["status"] == "TURN_STATUS_COMPLETED"
         command_ids.append(command_id)
 
-    yield view.target.name, check_next_turn
+    yield LiveWorkloadSession(view.target.name, pod.name, session.session_id, check_next_turn)
 
     await check_incarnation()
     async with native_history_client(cluster) if reconnect_history else nullcontext(platform.history) as history:
