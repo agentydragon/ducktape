@@ -26,6 +26,7 @@ from devinfra.pr_visuals.testing.publisher import (
     EmptyBucket,
     FakePublisherGithub,
     PublisherRun,
+    bazel_job,
     forbid,
     publisher_argv,
     single_asset_test,
@@ -35,12 +36,25 @@ pytest_plugins = ("devinfra.pr_visuals.testing.publisher",)
 
 
 @pytest.mark.parametrize("pull_request_head", [None, "pr-owner:topic"])
-@pytest.mark.parametrize("attempt", ["1", "2"])
+@pytest.mark.parametrize(
+    ("attempt", "producer", "bazel_conclusion"),
+    [(1, 1, "failure"), (2, 2, "failure"), (2, 1, "success"), (3, 2, "success")],
+)
 def test_publisher_uses_triggering_run_for_artifacts_and_failures(
-    monkeypatch: pytest.MonkeyPatch, publisher_run: PublisherRun, pull_request_head: str | None, attempt: str
+    monkeypatch: pytest.MonkeyPatch,
+    publisher_run: PublisherRun,
+    pull_request_head: str | None,
+    attempt: int,
+    producer: int,
+    bazel_conclusion: str,
 ) -> None:
-    test_id = str(invocation_id(run_id="33060467222", attempt=attempt, role="test"))
-    build_id = str(invocation_id(run_id="33060467222", attempt=attempt, role="build"))
+    jobs = publisher_run.github.get_repo.return_value.get_workflow_run.return_value.jobs
+    jobs.return_value = [
+        bazel_job(n, executed_in=min(n, producer), conclusion=bazel_conclusion if n >= producer else "success")
+        for n in range(1, attempt + 1)
+    ]
+    test_id = str(invocation_id(run_id="33060467222", attempt=str(producer), role="test"))
+    build_id = str(invocation_id(run_id="33060467222", attempt=str(producer), role="build"))
     commands: list[list[str]] = []
     downloaded: list[list[str]] = []
 
@@ -65,16 +79,37 @@ def test_publisher_uses_triggering_run_for_artifacts_and_failures(
     )
     publisher_run.config = replace(
         publisher_run.config,
-        ci_run_attempt=attempt,
+        ci_run_attempt=str(attempt),
         ci_conclusion="failure",
         pull_request_head=pull_request_head,
-        check_external_id=None,
+        check_external_id=f"pr-visual-review:33060467222:{attempt}" if pull_request_head else None,
     )
 
     publisher_run.publish(EmptyBucket(), run=fake_run)
 
     assert downloaded == [[test_id]]
-    assert [words[2] for words in commands if words[1] == "target"] == [test_id, build_id]
+    jobs.assert_called_once_with(_filter="all")
+    assert [words[2] for words in commands if words[1] == "target"] == (
+        [test_id, build_id] if bazel_conclusion == "failure" else []
+    )
+    assert publisher_run.checks[-1]["external_id"] == publisher_run.config.check_external_id
+    if pull_request_head:
+        update = publisher_run.comments[0]["update"]
+        assert isinstance(update, CommentUpdate)
+        assert update.state.ci_conclusion == bazel_conclusion
+
+
+def test_missing_bazel_job_fails_this_attempt_before_reading_artifacts(
+    monkeypatch: pytest.MonkeyPatch, publisher_run: PublisherRun
+) -> None:
+    publisher_run.config = replace(publisher_run.config, ci_run_attempt="2", pull_request_head=None)
+    forbid(monkeypatch, "wait_for_test_invocations", "collect_visual_tests")
+
+    with pytest.raises(ValueError, match="attempt 2 has no bazel-ci"):
+        publisher_run.publish(EmptyBucket())
+
+    assert [check["conclusion"] for check in publisher_run.checks] == ["failure"]
+    assert "Bazel CI concluded" not in str(publisher_run.checks[0]["summary"])
 
 
 def test_late_invocation_artifacts_are_read_only_after_completion(
@@ -414,6 +449,9 @@ def test_a_superseded_attempt_skips_its_check_and_leaves_the_rerun_comment(
     bucket: object = EmptyBucket()
     if readiness == "complete":
         _, bucket = _publish_one_visual_target(monkeypatch, tmp_path)
+    publisher_run.github.get_repo.return_value.get_workflow_run.return_value.jobs.return_value = [
+        bazel_job(1, executed_in=1, conclusion="failure")
+    ]
     publisher_run.config = replace(publisher_run.config, ci_conclusion="failure")
     publisher_run.superseded_by = 2
 

@@ -130,6 +130,7 @@ py_library(
         ":targets",
         "//devinfra/buildbuddy/ci:invocation_ids",
         "@pypi//boto3",
+        "@pypi//more_itertools",
         "@pypi//pygithub",
         "@pypi//types_boto3_s3",
     ],
