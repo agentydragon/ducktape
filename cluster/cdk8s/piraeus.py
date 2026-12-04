@@ -81,7 +81,12 @@ metadata:
 """
 _HDD_PROPERTIES = [{"name": "ExtCmd/WaitTimeout", "value": "180000"}]
 _SATELLITE_PATCHES = [
-    {"target": {"version": "v1", "kind": "ConfigMap", "name": "reactor-config"}, "patch": _REACTOR_CONFIG_PATCH}
+    {"target": {"version": "v1", "kind": "ConfigMap", "name": "reactor-config"}, "patch": _REACTOR_CONFIG_PATCH},
+    # Stage this fleet-wide pod-template change; replace one satellite at a time after checking DRBD health.
+    {
+        "target": {"group": "apps", "version": "v1", "kind": "DaemonSet", "name": "linstor-satellite"},
+        "patch": "- op: add\n  path: /spec/updateStrategy\n  value: {type: OnDelete}\n",
+    },
 ]
 _TALOS_SATELLITE_POD_TEMPLATE = {
     "spec": {
@@ -158,7 +163,12 @@ def _satellite_configuration(
                             "name": "linstor-satellite",
                             "resources": {"requests": {"cpu": satellite_cpu, "memory": satellite_memory}},
                         },
-                        {"name": "drbd-reactor", "resources": {"requests": {"cpu": "30m", "memory": "64Mi"}}},
+                        {
+                            "name": "drbd-reactor",
+                            # Reactor listens on host loopback; kubelet otherwise probes the node IP.
+                            "livenessProbe": {"httpGet": {"host": "127.0.0.1"}},
+                            "resources": {"requests": {"cpu": "30m", "memory": "64Mi"}},
+                        },
                     ],
                 },
             },
