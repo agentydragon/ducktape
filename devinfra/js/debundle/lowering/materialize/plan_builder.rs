@@ -13,9 +13,6 @@ use analysis::{
     BindingCatalogue, BindingKind, EntryDestination, ImportedSourceTarget, ModuleId, ModuleRole,
 };
 use anyhow::{Context, Result, bail, ensure};
-use frontend_elaboration::MemberClaimProjection;
-use frontend_elaboration::chunk_ast::{TopLevelDecl, binding_declaration};
-use frontend_elaboration::source_ast::RuntimeImportFacts;
 use graph::SourceUnitClass;
 use graph::assignment_assembly::assemble_assignment_with_source_unit_claims;
 use graph::atomic_groups::DependencyGraphAndAtomicGroups;
@@ -28,6 +25,9 @@ use ownership_subset::SelectedModule;
 use selector_outcome::{
     Declaration, Entity, EntityRef, Outcome, ResolvedBy, SelectorOutcome, SelectorOutcomeReport,
 };
+use selector_ownership::MemberClaimProjection;
+use selector_ownership::chunk_ast::{TopLevelDecl, binding_declaration};
+use selector_ownership::source_ast::RuntimeImportFacts;
 use selector_resolve::{EntityIndex, EntityOutcome, MemberSelector, Resolution};
 use source_identity::ChunkId;
 use source_identity::StatementId;
