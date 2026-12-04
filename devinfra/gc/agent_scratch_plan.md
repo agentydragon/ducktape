@@ -24,6 +24,11 @@ and totaled about 33 GiB of logical NAR sizes; 61 were directly referenced by li
 paths may be retained by other roots and can share hard-linked files. `/tmp` is on a separate
 filesystem from `/nix` on this host.
 
+After the owner ran `nix-collect-garbage -d`, they reported it freed roughly 1 GiB. A repeat
+inventory found 63 matching Ducktape source paths (~14.4 GiB logical NAR), of which 61 were
+directly referenced by live temporary `direnv` roots. The drop from 142 illustrates why the
+logical sum does not predict physical space recovered: many source snapshots share files.
+
 The root flake's source-copy behavior and the available alternatives are investigated in
 [devshell activation slowness](../../nix/debug/devshell_activation.md). Tracking issue
 [#21885](https://github.com/agentydragon/ducktape/issues/21885) links that investigation and the
