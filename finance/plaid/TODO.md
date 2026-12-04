@@ -5,3 +5,14 @@
 The Link service can delete local data for a detached account after a preview and revalidation
 check. Plaid may return different account IDs after relinking or account changes; the inventory
 does not infer that two IDs represent the same real-world account or map history between them.
+
+## Dated earmarks in Net Worth
+
+Represent a reserved amount in the reporting currency over an explicit effective interval.
+Specify when the reserve begins and when it is released. Allow an open end for an active
+earmark and use successive intervals when the amount changes.
+
+Evaluate the active earmarks on each balance date. Show linked net worth, the amount
+earmarked on that date, and the amount available for spending. Account for any corresponding
+recorded liability once when calculating available funds. Add tests for the start, release,
+and partial-release dates, including payment of a liability that has already been recorded.
