@@ -163,6 +163,8 @@ def _values() -> dict[str, object]:
         "registry": {
             "hpa": {"minReplicas": 1, "maxReplicas": 1},
             "storage": {"secret": f"{REGISTRY_BUCKET}-connection", "key": "config"},
+            # Spread pods of the same ReplicaSet across eligible hosts.
+            "topologySpreadConstraints": [node_scheduling.hostname_spread(REGISTRY.pods.selector, min_domains=None)],
             "deployment": {
                 "strategy": rollout_strategy,
                 "annotations": _vpa_annotations(
