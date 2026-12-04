@@ -21,6 +21,7 @@ from model_catalog.catalog import (
     RUGGED_LOCAL_CANDIDATE_ROUTES,
     RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
     SERVED_ROUTES,
+    TABBYAPI_QWEN_318,
     TABBYAPI_QWEN_ABLITERATED,
     TABBYAPI_QWEN_STOCK,
     Route,
@@ -77,7 +78,9 @@ KEY_MODEL_LANES = {
     "gemini_client_models": ModelLaneRoutes(allowed=GEMINI_ROUTES, fallbacks=(GEMINI_FLASH_LITE,)),
     "antigravity_client_models": ModelLaneRoutes(allowed=ANTIGRAVITY_ROUTES),
     "ollama_chat_client_models": ModelLaneRoutes(allowed=OLLAMA_CHAT_ROUTES),
-    "tabbyapi_chat_client_models": ModelLaneRoutes(allowed=(TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_ABLITERATED)),
+    "tabbyapi_chat_client_models": ModelLaneRoutes(
+        allowed=(TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED)
+    ),
     "cheap_experiments_models": ModelLaneRoutes(allowed=CHEAP_EXPERIMENTS_ROUTES),
 }
 

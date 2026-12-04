@@ -5,6 +5,7 @@ import functools
 from pathlib import Path
 
 from cdk8s import App
+from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 from python.runfiles import Runfiles
 
 from agentplane.crds.generate import CRD_FILES
@@ -206,7 +207,7 @@ from cluster.cdk8s.litellm import (
     proxy as litellm_proxy,
     secrets as litellm_secrets,
 )
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT, PARKED_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT, PARKED_ROOT
 from cluster.cdk8s.matrix import matrix, user_provisioner as matrix_user_provisioner
 from cluster.cdk8s.monitoring import (
     aiquota_analytics,
@@ -233,7 +234,7 @@ from cluster.cdk8s.monitoring import (
 )
 from cluster.cdk8s.nix_cache import attic as nix_cache_attic
 from cluster.cdk8s.oci_cache import flux_kustomizations as oci_cache_flux_kustomizations, zot as oci_cache_zot
-from cluster.cdk8s.ollama import app as ollama_app
+from cluster.cdk8s.ollama import app as ollama_app, tabby
 from cluster.cdk8s.parked import (
     augur_evidence as parked_augur_evidence,
     flux_kustomizations as parked_flux_kustomizations,
@@ -1108,6 +1109,15 @@ def generate_manifests(root: Path) -> None:
             seaweedfs_operator_kustomization,
         ),
     )
+    checkpoint_artifact = artifact(tabby.STAGING_NAMESPACE, f"{GENERATED_ROOT}/{tabby.STAGING_NAMESPACE}")
+    checkpoints = flux.flux_kustomization(
+        flux_chart,
+        tabby.STAGING_NAMESPACE,
+        write_directory(root, checkpoint_artifact, tabby.checkpoint_chart),
+        timeout="2h",
+        deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
+        depends_on=flux.flux_kustomization_depends_on_many(kyverno_kustomization),
+    )
     ollama_app_artifact = artifact("ollama-app", ollama_app.OUTPUT_DIR, ollama_app.PINS_DIR)
     ollama_kustomization = ollama_app.ollama(
         flux_chart,
@@ -1116,6 +1126,7 @@ def generate_manifests(root: Path) -> None:
         external_secrets_operator_kustomization,
         kyverno_kustomization,
         monitoring_crds_kustomization,
+        checkpoints,
     )
     seaweedfs_cluster_artifact = artifact("seaweedfs-cluster", seaweedfs_cluster.OUTPUT_DIR)
     flux.flux_kustomization(
@@ -2619,6 +2630,7 @@ def generate_manifests(root: Path) -> None:
             monitoring_tempo_artifact,
             node_feature_discovery_artifact,
             oci_cache_artifact,
+            checkpoint_artifact,
             ollama_app_artifact,
             piraeus_operator_artifact,
             piraeus_cluster_artifact,
