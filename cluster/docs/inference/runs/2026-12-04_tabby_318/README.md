@@ -1,9 +1,20 @@
 # Flash-Next EXL3 decode speed on two RTX 5090s
 
-The 3.18 bpw checkpoint completed every request, including three with 261K
-input tokens. Its median output speed ranged from 83 to 124 tok/s across
-the three context sizes. Select `tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw`
-to try it. The `-256k` route still selects 2.68 bpw.
+At 261K input tokens with zero prefix-cache hits, 3.18 bpw decoded at
+**136.6 tok/s** on wyrm2. The [November cluster check](../2026-11-18_dual_5090_exl3/README.md#live-256k-check-after-rebalancing-the-gpus)
+measured **128.0 and 144.8 tok/s** on 2.68 bpw at the same context depth.
+All three rates use native decode timing. November used different prompts
+and generated 1,024 tokens per request, compared with 512 in December.
+The 3.18 result falls within the observed November range.
+
+Select `tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw` for 3.18 bpw.
+The `-256k` route selects 2.68 bpw.
+
+## December matched prompts
+
+The 2.68 pod measured 35–96 tok/s at 261K before the checkpoint download.
+Why it ran slower than in November remains unresolved. The December ratios
+therefore give a poor estimate of the speed change from quantization alone.
 
 | Source prefix | 2.68 bpw, tok/s (tasks 1 / 2 / 3) | 3.18 bpw, tok/s (tasks 1 / 2 / 3) | Median, 2.68 → 3.18 |
 | ------------- | --------------------------------- | --------------------------------- | ------------------- |
@@ -53,8 +64,8 @@ Each request to `/v1/completions` used temperature 0 and
 `usage.completion_tokens_per_sec` and excludes model switching, queueing
 and prompt processing. Prefix-cache hits were allowed. The November
 [host comparison](../2026-11-18_dual_5090_exl3/README.md) used different
-prompts and client-side stream timing. Compare the two checkpoints within
-this run.
+prompts and client-side stream timing. Its separate live 256K check reported
+native decode rates, which are the historical reference above.
 
 [Per-request measurements](samples.csv) include prompt hashes, cached tokens,
 decode time, and accepted and rejected draft tokens. Each pair matched on

@@ -19,12 +19,15 @@ table; a known dead end is a result.
 
 ## December cluster TabbyAPI quant comparison
 
-On matched 512-token source reviews at 32K, 128K and 261K input, median output
-speed was **83, 121 and 124 tok/s** on 3.18 bpw versus **56, 44 and 36 tok/s**
-on 2.68 bpw (`local~`, three prompts per context on the shared desktop).
-A short Chat Completions request measured 111 vs 70 tok/s. The
-[December run](runs/2026-12-04_tabby_318/README.md) gives individual samples,
-server timing, and the limits of this sequential comparison.
+At 261K input tokens with zero cached tokens, 3.18 bpw generated 512 tokens
+at **136.6 tok/s**. November’s 2.68 bpw cluster runs generated 1,024 tokens
+each at **128.0 and 144.8 tok/s** on different prompts at the same depth.
+All three use native decode timing (`local~`).
+[November measurements](runs/2026-11-18_dual_5090_exl3/README.md#live-256k-check-after-rebalancing-the-gpus).
+
+December’s matched-prompt 2.68 samples were unusually slow (35–96 tok/s at
+261K). The cause remains open, which limits what the comparison tells us
+about the effect of changing quants. [December samples and method](runs/2026-12-04_tabby_318/README.md).
 
 ## November cluster Ollama refresh
 
