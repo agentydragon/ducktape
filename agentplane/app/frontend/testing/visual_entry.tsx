@@ -2298,6 +2298,9 @@ function sessionInventoryFrames() {
   ];
 }
 
+// The current WorkloadCredential record is independent of a Sandbox's configured Identity.
+const RETAINED_IDENTITY_RECORDS = new Map<string, string>([["ready-sandbox", "sandbox-policy-identity"]]);
+
 routes.unshift(
   [
     "GET",
@@ -2318,7 +2321,8 @@ routes.unshift(
       const sandbox = SANDBOXES.find((item) => item.target?.name === decodeURIComponent(match[1]));
       if (!sandbox || sandbox.target?.uid !== query.get("target.uid"))
         return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
-      const identity = identities.find((item) => item.identity?.name === sandbox.identityName)?.identity;
+      const identityName = RETAINED_IDENTITY_RECORDS.get(sandbox.target.name);
+      const identity = identityName ? identities.find((item) => item.identity?.name === identityName)?.identity : null;
       return identity ? { identity: { name: identity.name, uid: identity.uid } } : {};
     },
   ],
