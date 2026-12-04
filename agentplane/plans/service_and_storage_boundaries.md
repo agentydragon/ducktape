@@ -857,9 +857,8 @@ from cert-manager and deliver keys through Secrets.
 Egress, inference, Actions, History, Notifications, Session Dispatcher and EnvironmentService
 support `ResolveWorkloadCredential`. Notifications always uses the RPC. The other six
 default to direct Kubernetes reads.
-Central egress, standalone inference, History, Notifications, Actions and Session Dispatcher
-use the RPC in staging. EnvironmentService still reads registrations directly. After
-the egress rollout, an existing Sandbox read its Rules as the same Identity and made a fresh
+All seven receivers use the RPC in staging. After the egress rollout, an existing Sandbox
+read its Rules as the same Identity and made a fresh
 credentialed GitHub request. After both inference replicas rolled, the same Sandbox fetched the
 model catalog at the existing hostname and an existing hosted Session completed its next turn. After both History
 replicas switched, an existing hosted Session accepted a fresh input. History returned its reply
@@ -892,6 +891,13 @@ Restore the registration GET before rolling back to a direct reader.
 [Dispatcher and Environments grants](https://github.com/agentydragon/ducktape/pull/21896) ·
 [Staging Dispatcher switch](https://github.com/agentydragon/ducktape/pull/21899) ·
 [Dispatcher Role cleanup and rollback test](https://github.com/agentydragon/ducktape/pull/21901)
+
+After both EnvironmentService replicas switched, an existing workload opened fresh List and Get
+calls. They returned the same Sandbox and Identity, and Get returned the same running Pod UID.
+The Dispatcher admitted one new input for its hosted Session. History recorded the expected
+reply and the matching completed turn, with the same first event and Session incarnation.
+EnvironmentService still needs Kubernetes access for Sandbox provisioning and lifecycle operations.
+[Staging EnvironmentService switch and rollback test](https://github.com/agentydragon/ducktape/pull/21903)
 
 History presents `spiffe://agentplane/history-ingress` and Notifications
 presents `spiffe://agentplane/notifications`. Each can resolve registrations only in
@@ -984,6 +990,16 @@ transfer and cleanup still need verification.
 [Old issuer drain before import](https://github.com/agentydragon/ducktape/pull/21905) ·
 [Interrupted issuance test](https://github.com/agentydragon/ducktape/pull/21897) ·
 [Leader failover PR](https://github.com/agentydragon/ducktape/pull/21878) · [Handoff and Pod test suites](https://app.buildbuddy.io/invocation/c64c1165-2309-470f-b802-9b3fd5ee2e6e)
+
+**Issuer rollback.** The staging Policy Controller Pods use projected ServiceAccount tokens.
+Kubernetes checks the token's bound Pod UID. Once all API servers observe the old Pods' deletion
+and their authentication caches converge, those tokens can no longer authorize new writes.
+Before import, account for Certificate and Secret operations the API already accepted. A fresh
+Pod running an old image gets a new token. One option for a GitOps-managed cutover is to pin
+the compatible controller image by digest and use that digest for ordinary rollback. Whether
+to enforce compatible images at Pod admission as well is an open decision.
+[Kubernetes bound-token validation](https://github.com/kubernetes/kubernetes/blob/v1.35.1/pkg/serviceaccount/claims.go#L212-L230) ·
+[Staging image pins](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml)
 
 Before deleting a native registration, switch every receiver used by the Session, including
 History ingress. In the isolated test, Actions and Sessions admitted the calls and egress
