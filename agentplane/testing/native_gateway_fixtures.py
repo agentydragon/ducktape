@@ -90,11 +90,17 @@ async def dispatcher(gateway_service: GatewayProcess) -> AsyncIterator[SessionDi
 
 @pytest.fixture
 def control(gateway_service: GatewayProcess, sandbox: SandboxCluster, tmp_path: Path) -> EnvironmentRuntimeControl:
+    return runtime_control(gateway_service, sandbox, tmp_path)
+
+
+def runtime_control(
+    gateway_service: GatewayProcess, sandbox: SandboxCluster, tmp_path: Path
+) -> EnvironmentRuntimeControl:
     return EnvironmentRuntimeControl(
         listen_address="127.0.0.1:9090",
         security=MTLS(
             tls=gateway_service.environment_service.issue_workload_tls(
-                sandbox.environment_runtime_identity_uri, tmp_path / "runtime-tls"
+                sandbox.environment_runtime_identity_uri, tmp_path / f"runtime-tls-{sandbox.pod_uid}"
             )
         ),
     )

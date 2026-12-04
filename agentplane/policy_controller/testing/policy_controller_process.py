@@ -148,8 +148,8 @@ class PolicyControllers:
         reader_namespaces = {reader: frozenset({namespace}) for reader in self._workload_readers | workload_readers}
         for reader, namespaces in self._workload_reader_namespaces.items():
             reader_namespaces[reader] = reader_namespaces.get(reader, frozenset()) | namespaces
-        for reader, namespaces in (workload_reader_namespaces or {}).items():
-            reader_namespaces[reader] = reader_namespaces.get(reader, frozenset()) | frozenset(namespaces)
+        for reader, requested in (workload_reader_namespaces or {}).items():
+            reader_namespaces[reader] = reader_namespaces.get(reader, frozenset()) | frozenset(requested)
         if namespace not in self._serving:
             workload_namespaces = frozenset().union(*reader_namespaces.values())
             self._serving[namespace] = await self._stack.enter_async_context(
