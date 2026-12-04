@@ -61,14 +61,13 @@ tests the services' drain and recovery but not readiness or endpoint switching.
 
 ### O2. Seam first
 
-Consider one direct reader as a pilot. PolicyService already serves `CreateIdentity`,
-`DeleteIdentity` and `WatchIdentities`. Delegated-subject authentication still does a live
-[Identity UID lookup](../identity/auth/delegation.go), and the legacy launcher directly
-[creates an Identity and its grants](../action_service/orchestration_v1/launch.go). Trace who
-reads and writes an Identity, what callers observe on deletion and replacement, and where
-Kubernetes owner references handle cleanup. Compare a PolicyService lookup with the current live
-read for immediate revocation, stale watches and an unavailable authority. Measure the test or
-ownership benefit. A pilot can leave the CR as the single writable authority.
+The Identity and policy service seam is implemented: PolicyService owns those records in
+PostgreSQL, and the Crossplane provider writes declarations through its API. The remaining direct
+Kubernetes integrations concern `WorkloadCredential` authority and Kubernetes-backed Sandbox
+records. Staging's admission receivers and Sandbox writer already use PolicyService; the issuer,
+Action writer, standing Git declarations, launcher admission and resource cleanup retain separate
+Kubernetes dependencies. A pilot for those paths should measure revocation, stale-view and
+unavailable-service behavior. It need not reopen the Identity store decision.
 
 Opaque Environment IDs on Dispatcher, EnvironmentService and CLI calls are a separate proposal
 for O3. Role SVID authentication and independent per-replica Runtime calls already exist
@@ -102,12 +101,14 @@ delegation through the CLI. Pod, VM and egress suites stay on k3s.
 
 ### O4. Move the store
 
-[D4](architecture_overview.md#four-directions): `PolicyService` owns `Identity`, `PolicySet`,
-`PolicyBinding` and `WorkloadCredential` as rows, and Flux writes through a Crossplane provider or a
-git importer. Lost: CEL admission (becomes service validation), owner-reference cleanup (becomes an
-explicit cascade), kubectl and RBAC as the write guard (becomes service authorization and audit),
-and the apiserver watch (becomes a resumable watch). The overview prices it as expensive to build
-and to back out. After O1–O3 it removes only the bare API server from the non-Sandbox tier.
+[D4](architecture_overview.md#four-directions) is partly implemented. PolicyService stores
+Identity, policy, Kubernetes account/grant intent and egress credential definitions in PostgreSQL;
+the Crossplane provider reconciles their declarations through the API. `WorkloadCredential`
+registrations and `Sandbox` records remain native Kubernetes records. Moving those requires service
+validation, replacement of native owner cleanup and a fenced handoff; credential issuance, Secret
+delivery and Sandbox runtime effects still use Kubernetes. The catalog can run without an API server
+when a workflow does not need those native effects. The [registration cutover plan](../docs/workload_registration_cutover.md)
+tracks its remaining authority move.
 
 **Operator direction, not a release (2026-11-17 13:34 UTC):** "it might be a good idea to move a
 bunch of other things from "kubernetes -> agentplane reads kubernetes and acts based on it" to
@@ -119,21 +120,21 @@ Notifications API calls
 That makes the git glue a reconciler per kind, applying CRs through the owning service's API, rather
 than tofu-controller or an importer.
 
-- **Kinds that fit:** `Identity`, `PolicySet`, `PolicyBinding`. The Identity `launch_sandbox` makes
-  for each Sandbox would be a row only, never a CR, which also keeps per-Session records out of
-  etcd; Flux-declared ones arrive through the reconciler.
-- **Kinds the November proposal left in Kubernetes:** those whose output is Kubernetes (`KubernetesRoleSet`,
-  `ServiceAccountGrant`, `ManagedServiceAccount`), `WorkloadCredential`, which is bound to a Pod and
-  feeds cert-manager, and `Sandbox` and `SandboxTemplate`, which the Sandbox Controller turns into
-  Pods.
-- **Where it starts:** `PolicyService` in the Policy Controller already serves `CreateIdentity`,
-  `DeleteIdentity` and `WatchIdentities`, over the CRs and with no database. The Action Service,
-  egress, Environments, the MCP edge, Notifications and the Dispatcher read the CRs through
-  [`policy/reader`](../policy/reader) informers. A pilot in O2 would identify which readers can use
-  the service and which authorization requirements a store change would have to preserve.
+- **Already database-backed:** `Identity`, `PolicySet`, `PolicyBinding`, Kubernetes account and grant
+  intent, and egress credential definitions. Crossplane declarations write them through PolicyService.
+- **Kubernetes outputs:** `KubernetesRoleSet`, `ServiceAccountGrant` and `ManagedServiceAccount` intent
+  is in PostgreSQL, while the Policy Controller realizes native ServiceAccounts and bindings.
+- **Still Kubernetes records:** `WorkloadCredential` registration and issuance state, plus
+  `Sandbox` and `SandboxTemplate`. A Sandbox WorkloadCredential may bind an accepted Pod or VMI;
+  standing registrations can remain unbound. The WorkloadCredential authority cutover is pending;
+  an Agentplane database record for Sandbox is agreed, with its shape under review.
+- **Where it starts:** PolicyService serves Identity and policy records from PostgreSQL, and the
+  Crossplane provider uses that API for declarations. Staging admission receivers use PolicyService
+  for WorkloadCredential resolution, but its native registration authority remains. Remaining
+  issuer, writer and cleanup paths must preserve their own authorization requirements.
 
 ## Recommendation (proposal, not a decision)
 
 Choose one end-to-end workflow to run with no API server. Trace its runtime dependencies, including
-startup and workload authentication. The [test fixture example](service_and_storage_boundaries.md#where-a-test-can-already-omit-the-api-server)
-can be tried independently. An API-server-only fixture (O1) remains useful for Kubernetes semantics.
+startup and workload authentication. An external MCP client already completes an Action against the cluster-free
+[PolicyService catalog](service_and_storage_boundaries.md#where-a-test-can-already-omit-the-api-server). An API-server-only fixture (O1) remains useful for Kubernetes semantics.
