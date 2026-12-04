@@ -41,6 +41,7 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     NOTIFICATIONS_URI,
+    SANDBOX_CONTROLLER_URI,
     TLS,
 )
 from agentplane.sampler.settings import (
@@ -930,9 +931,11 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         workload_reader_namespaces={
             ACTIONS_URI: env.actions.caller_service_account_namespaces,
             EGRESS_PROXY_URI: workload_namespaces,
+            GATEWAY_SESSIONS_URI: {env.namespace},
             HISTORY_SERVICE_URI: {env.namespace},
             LLM_INGRESS_URI: {env.namespace},
             NOTIFICATIONS_URI: {env.namespace},
+            SANDBOX_CONTROLLER_URI: {env.namespace},
         },
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,

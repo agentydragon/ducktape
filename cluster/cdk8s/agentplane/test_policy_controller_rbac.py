@@ -10,9 +10,11 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
+    GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     NOTIFICATIONS_URI,
+    SANDBOX_CONTROLLER_URI,
 )
 from agentplane.policy_controller.settings import Settings
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
@@ -109,9 +111,11 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert settings.workload_reader_namespaces == {
         ACTIONS_URI: {STAGING_NAMESPACE, "haku-sandbox"},
         EGRESS_PROXY_URI: {STAGING_NAMESPACE, "haku-sandbox", "haku-ci"},
+        GATEWAY_SESSIONS_URI: {STAGING_NAMESPACE},
         HISTORY_SERVICE_URI: {STAGING_NAMESPACE},
         LLM_INGRESS_URI: {STAGING_NAMESPACE},
         NOTIFICATIONS_URI: {STAGING_NAMESPACE},
+        SANDBOX_CONTROLLER_URI: {STAGING_NAMESPACE},
     }
     rbac = Rbac(staging_manifests)
     egress_permissions = rbac.identity("ServiceAccount", "egress", STAGING_NAMESPACE)
@@ -184,16 +188,28 @@ def test_notifications_uses_policy_service_without_direct_reads(staging_manifest
 
 
 @pytest.mark.parametrize(
-    ("name", "filename", "section"),
-    [("environments-settings", "config.yaml", "environment_service"), ("sessions-settings", "settings.yaml", None)],
+    ("account", "filename", "section", "client_uri"),
+    [
+        ("environments", "config.yaml", "environment_service", SANDBOX_CONTROLLER_URI),
+        ("sessions", "settings.yaml", None, GATEWAY_SESSIONS_URI),
+    ],
 )
-def test_other_workload_receivers_still_use_direct_registration_reads(
-    staging_manifests: list[dict[str, Any]], name: str, filename: str, section: str | None
+def test_staged_grant_matches_the_outbound_client_and_direct_reads(
+    settings: Settings,
+    staging_manifests: list[dict[str, Any]],
+    account: str,
+    filename: str,
+    section: str | None,
+    client_uri: str,
 ) -> None:
-    config = config_map_yaml(staging_manifests, name, filename)
-    if section is not None:
-        config = config[section]
-    assert config.get("resolve_workloads_via_policy_service", False) is False
+    config = config_map_yaml(staging_manifests, f"{account}-settings", filename)
+    peer = config["policy_service"]
+    assert peer["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
+    assert peer["tls"]["client_uri"] == client_uri
+    receiver = config[section] if section is not None else config
+    assert receiver.get("resolve_workloads_via_policy_service", False) is False
+    permissions = Rbac(staging_manifests).identity("ServiceAccount", account, STAGING_NAMESPACE)
+    assert _allowed(permissions, GROUP, "workloadcredentials", "get") == settings.workload_reader_namespaces[client_uri]
 
 
 def test_binding_expiry_alerts_use_postgresql_metrics(staging_manifests: list[dict[str, Any]]) -> None:
