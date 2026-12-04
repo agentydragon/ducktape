@@ -808,6 +808,14 @@ The [initializer-exchange fixture](fixtures/initializer_exchange/) first moves
 `const answer = scale * 7`. The entry still calls `report(42, 1)` once and
 exports `result = 43`.
 
+The [computed-keys fixture](fixtures/computed_keys/) moves
+`var sizes = { [small]: 100, [large]: 1e3, [2 * 3]: "six", [null]: true }`
+ahead of `report(small, large)`. A computed key may be a primitive literal,
+literal arithmetic, or a read of a binding that holds a primitive other than a
+symbol: as linked, or from its declarer's literal initializer. `ToPropertyKey`
+on an object runs user code, so a key binding holding an object is refused.
+Key reads count as reads, so the crossed units cannot write them.
+
 The [opaque-initializer fixture](fixtures/opaque_initializer/) extracts a call
 to `registry.make(seed)` and a read of `registry.current`. The host records
 the method lookup, receiver, argument and getter order. A retained block
