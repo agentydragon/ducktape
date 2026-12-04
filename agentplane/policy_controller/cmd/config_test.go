@@ -270,33 +270,12 @@ func TestUnknownSettingIsRefused(t *testing.T) {
 	}
 }
 
-func TestIdentityStoreCanBeOmitted(t *testing.T) {
-	settings := requiredSettings()
-	writeSettings(t, settings)
-	c, err := loadConfig()
-	if err != nil || c.IdentityStore != nil {
-		t.Fatalf("omitted identity_store: %+v, %v", c, err)
-	}
-}
-
-func TestUnknownIdentityStoreValuesAreRefused(t *testing.T) {
-	for _, value := range []string{"", "kubernetes", "etcd"} {
-		settings := requiredSettings()
-		settings["identity_store"] = value
-		writeSettings(t, settings)
-		if _, err := loadConfig(); err == nil {
-			t.Fatalf("started with identity_store %q", value)
-		}
-	}
-}
-
-func TestDatabaseIdentityStoreIsAccepted(t *testing.T) {
+func TestRetiredIdentityStoreSettingIsRefused(t *testing.T) {
 	settings := requiredSettings()
 	settings["identity_store"] = "database"
 	writeSettings(t, settings)
-	c, err := loadConfig()
-	if err != nil || c.IdentityStore == nil || *c.IdentityStore != identityStoreDatabase {
-		t.Fatalf("identity_store database: %+v, %v", c, err)
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("started with the retired identity_store setting")
 	}
 }
 
