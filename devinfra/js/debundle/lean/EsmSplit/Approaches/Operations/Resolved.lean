@@ -21,8 +21,6 @@ structure Move where
   chunk : String
   owner : String
   operation : MoveOperation
-  -- TODO(rename op): once the operations CLI has a proven `rename`, emit one per
-  -- `members` entry after the move instead of only reporting them.
   members : List (Nat × List (String × String))
 
 def Move.toJson (move : Move) : Json :=
@@ -32,6 +30,41 @@ def Move.toJson (move : Move) : Json :=
     ("target", .str op.target), ("units", Lean.toJson op.units), ("importOrder", Lean.toJson op.importOrder),
     ("members", Json.mkObj (move.members.map fun (unit, names) =>
       (toString unit, Json.mkObj (names.map fun (source, readable) => (source, .str readable)))))]
+
+/-- A rename of a moved binding to the resolver's readable name. -/
+structure Rename where
+  chunk : String
+  owner : String
+  operation : RenameOperation
+
+def Rename.toJson (rename : Rename) : Json :=
+  let op := rename.operation
+  Json.mkObj [
+    ("op", .str "rename"), ("chunk", .str rename.chunk), ("owner", .str rename.owner),
+    ("module", .str op.module), ("binding", .str op.binding), ("to", .str op.to)]
+
+/-- One rename per `members` entry of each move, in move order, naming the
+binding in the move's target. A member already spelled as its readable name
+needs none. -/
+def renames (moves : List Move) : List Rename :=
+  moves.flatMap fun move => move.members.flatMap fun (_, names) => names.filterMap fun (binding, readable) =>
+    if binding == readable then none
+    else some { chunk := move.chunk, owner := move.owner,
+                operation := { module := move.operation.target, binding, to := readable } }
+
+/-- Refuse every rename whose readable name another rename in `renames` also
+claims in the same chunk. A chunk is one original module, which has one
+display table, so accepting the first claim would make the outcome depend on
+order. -/
+def distinct (renames : List Rename) : Rename → Except RenameRefusal Unit :=
+  let claims := renames.foldl (init := (∅ : Std.HashMap (String × String) (List String))) fun claims r =>
+    claims.alter (r.chunk, r.operation.to) fun names => some ((names.getD []) ++ [r.operation.binding])
+  fun r => do
+    let names := claims.getD (r.chunk, r.operation.to) []
+    if names.length > 1 then
+      throw { category := .duplicateName
+              reason := s!"`{r.operation.to}` is the readable name of {names.length} bindings of chunk {r.chunk}: " ++
+                ", ".intercalate (names.map (s!"`{·}`")) }
 
 /-- The chunk exports in a resolver output: one object, or `{"placements": [...]}` from a batch. -/
 def exports (json : Json) : Except String (List Json) := do

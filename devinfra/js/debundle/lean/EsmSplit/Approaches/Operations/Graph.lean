@@ -237,21 +237,6 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : Lean.
   return (next, deps.toList)).mapError
   fun why => s!"{name}: {why}"
 
-/-- Apply a rename to the part that holds its module. Moves leave `parts` to `checkedGraph`. -/
-private def renameParts (parts : Array GraphPart) : Operation → Except String (Array GraphPart)
-  | .move _ => pure parts
-  | .rename op => do
-    let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
-        pair.1.modules.any (·.name == op.module)) |
-      throw s!"the rename module `{op.module}` does not name a current module"
-    if part.standIn then
-      throw s!"the rename module `{op.module}` was read as an opaque stand-in"
-    let some current := part.modules.find? (·.name == op.module) |
-      throw s!"the rename module `{op.module}` does not name a current module"
-    let identity ← op.check (RenameFacts.ofNodes part.file.nodes) part.renames
-      fun unit => current.body.any (·.1 == part.base + unit)
-    return parts.set! index { part with renames := part.renames.set identity op.to }
-
 structure CheckedGraph where
   program : Program
   parts : List GraphPart
@@ -298,13 +283,31 @@ def GraphState.init (entry : String) (input : GraphInput) : Except String GraphS
   return { entry, nodes, parts, templates := templates.toList, uses, before, installed
            originalLink := checkLink installed }
 
+/-- Apply a rename to the part that holds its module. `facts` gives an
+original module's rename facts, so a caller renaming many bindings can scan
+each module once. -/
+def GraphState.rename (state : GraphState) (facts : GraphModule → RenameFacts) (op : RenameOperation) :
+    Except RenameRefusal GraphState := do
+  let refuse {α : Type} (reason : String) : Except RenameRefusal α := throw { category := .module, reason }
+  let parts := state.parts
+  let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
+      pair.1.modules.any (·.name == op.module)) |
+    refuse s!"the rename module `{op.module}` does not name a current module"
+  if part.standIn then
+    refuse s!"the rename module `{op.module}` was read as an opaque stand-in"
+  let some current := part.modules.find? (·.name == op.module) |
+    refuse s!"the rename module `{op.module}` does not name a current module"
+  let identity ← op.check (facts part.file) part.renames
+    fun unit => current.body.any (·.1 == part.base + unit)
+  return { state with parts := parts.set! index { part with renames := part.renames.set identity op.to } }
+
 /-- Check one operation against `state`. `existing` is as for `checkedGraph`. -/
 def GraphState.apply (state : GraphState) (operation : Operation) (existing : List String) :
     Except String GraphState := do
+  let request ← match operation with
+    | .move request => pure request
+    | .rename op => return ← (state.rename (RenameFacts.ofNodes ·.nodes) op).mapError (·.reason)
   let parts := state.parts
-  let .move request := operation | do
-    let parts ← renameParts parts operation
-    return { state with parts }
   validateModulePaths [request.target]
   unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
   unless ((state.layout parts).find request.target).isNone do

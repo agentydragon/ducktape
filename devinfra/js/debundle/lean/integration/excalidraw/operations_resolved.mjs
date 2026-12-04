@@ -1,7 +1,7 @@
 // Excalidraw pilot for `operations --placements --keep-going`: feed the
-// authored spec's resolved ownership to the operations CLI in one run. A
-// refused owner is a finding; its units stay in their chunk. Writes
-// `report.json` to the undeclared outputs.
+// authored spec's resolved ownership to the operations CLI in one run, then
+// rename the moved members. A refused owner or rename is a finding; the owner's
+// units stay in their chunk. Writes `report.json` to the undeclared outputs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -34,13 +34,26 @@ assert.ifError(result.error);
 assert.equal(result.signal, null, result.stderr);
 const verdict = JSON.parse(result.stdout);
 const owner = ({ chunk, owner, units }) => ({ chunk, owner, units: units.length });
+const isRename = ({ request }) => request.op === "rename";
+const renameRefusals = verdict.refused.filter(isRename);
+const refusedRenames = {};
+for (const { category } of renameRefusals) refusedRenames[category] = (refusedRenames[category] ?? 0) + 1;
 const report = {
   status: verdict.status,
   exitCode: result.status,
   elapsedMs,
   reason: verdict.reason,
   accepted: (verdict.moves ?? []).map(owner),
-  refused: verdict.refused.map(({ operation, request, reason }) => ({ operation, ...owner(request), reason })),
+  refused: verdict.refused
+    .filter((refusal) => !isRename(refusal))
+    .map(({ operation, request, reason }) => ({ operation, ...owner(request), reason })),
+  renames: verdict.renames ?? [],
+  refusedRenames: renameRefusals.map(({ operation, request, reason, category }) => ({
+    operation,
+    ...request,
+    category,
+    reason,
+  })),
 };
 for (const refusal of report.refused) {
   console.log(`refused ${refusal.chunk}::${refusal.owner} (${refusal.units} units): ${refusal.reason}`);
@@ -52,6 +65,8 @@ console.log(
     accepted: report.accepted.length,
     acceptedUnits: report.accepted.reduce((sum, move) => sum + move.units, 0),
     refused: report.refused.length,
+    renamed: report.renames.length,
+    refusedRenames,
   })
 );
 writeFileSync(
