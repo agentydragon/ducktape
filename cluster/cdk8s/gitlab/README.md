@@ -3,8 +3,8 @@
 GitLab serves `gitlab.allegedly.works` (HTTPS and SSH on port 2223) and
 `registry-gitlab.allegedly.works`. `gitlab`, `gitlab-ci` and `gitlab-demo` hold the
 application, project runner and delivery acceptance workload. The Helm release and
-Crossplane Workspace are both named `gitlab`. The Workspace uses schema `gitlab` in the
-shared OpenTofu backend. The SSO providers Workspace owns the separate Authentik client,
+Crossplane Workspace are both named `gitlab`. Its OpenTofu CLI workspace and PostgreSQL
+backend schema are also named `gitlab`. The SSO providers Workspace owns the separate Authentik client,
 application, callback and reflected `gitlab-oidc` Secret.
 
 ## Rollout order

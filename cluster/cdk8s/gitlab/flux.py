@@ -47,6 +47,8 @@ def gitops_chart(app: App) -> Chart:
         "workspace",
         name="gitlab",
         provider_config_name="crossplane-gitlab",
+        # A new named workspace initializes PG state before the provider runs tofu state list.
+        external_name="gitlab",
         management_policies=["Observe", "Create", "Update"],
         kubernetes_identity=KUBERNETES_IDENTITY,
         variables=variables,
