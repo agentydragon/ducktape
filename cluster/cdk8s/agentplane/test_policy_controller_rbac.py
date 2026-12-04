@@ -139,11 +139,16 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert notifications_settings["namespace"] == STAGING_NAMESPACE
 
 
-def test_staging_switches_only_the_granted_sandbox_registration_writer(
+def test_staging_grants_both_registration_writers_but_switches_only_sandboxes(
     settings: Settings, staging_manifests: list[dict[str, Any]], controller_permissions: set[Permission]
 ) -> None:
     assert settings.workload_writer_namespaces is not None
-    assert settings.workload_writer_namespaces.model_dump() == {"sandbox_controller": [STAGING_NAMESPACE]}
+    assert settings.workload_writer_namespaces.model_dump() == {
+        "sandbox_controller": [STAGING_NAMESPACE],
+        "actions": [STAGING_NAMESPACE],
+    }
+    actions = config_map_yaml(staging_manifests, "actions-settings", "settings.yaml")
+    assert not actions.get("policy_service_workload_writer", False)
     config = config_map_yaml(staging_manifests, "environments-settings", "config.yaml")
     assert config["policy_service"]["tls"]["client_uri"] == SANDBOX_CONTROLLER_URI
     assert config["policy_service_workload_writer"] is True

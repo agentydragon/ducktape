@@ -12522,6 +12522,8 @@ data:
     workload_writer_namespaces:
       sandbox_controller:
         - agentplane-staging
+      actions:
+        - agentplane-staging
     workload_issuer: agentplane-workload
     workload_namespaces:
       - agentplane-staging
