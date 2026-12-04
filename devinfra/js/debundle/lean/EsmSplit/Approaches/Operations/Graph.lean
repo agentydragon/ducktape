@@ -33,17 +33,46 @@ def Operation.targets : Operation → List String
   | .rename _ => []
   | .batch moves => moves.map (·.target)
 
+/-- A binding that stays in original module `module` while modules split from
+the graph read it, so `module` would have to export it to them: a back edge
+into the leftover module (the README's "No back edges"). Units are ordinals
+in the source file of the module that holds them. -/
+structure BackEdge where
+  module : String
+  /-- The public name the leftover module would export. -/
+  publicName : String
+  /-- The binding's source spelling. -/
+  binding : String
+  /-- The leftover units of `module` that declare `binding`. -/
+  declaring : List Nat
+  /-- Each module that reads `binding`, with its reading units. -/
+  readers : List (String × List Nat)
+
+def BackEdge.toJson (edge : BackEdge) : Lean.Json :=
+  Lean.Json.mkObj [
+    ("module", .str edge.module), ("publicName", .str edge.publicName), ("binding", .str edge.binding),
+    ("declaringUnits", Lean.toJson edge.declaring),
+    ("readers", .arr (edge.readers.map fun (m, units) =>
+      Lean.Json.mkObj [("module", .str m), ("units", Lean.toJson units)]).toArray)]
+
 /-- Why an operation was refused. `implicated` lists the positions (from 1) of
 the batch moves that select a unit the refusal names; `none` when the
-operation is not a batch or the refusal names no such unit. -/
+operation is not a batch or the refusal names no such unit. `backEdges`
+explains an export mismatch that bindings left behind caused;
+`missingDependencies`, when set, replaces their JSON with a caller's richer
+form (`Resolved.explain`). Neither affects whether the operation is refused. -/
 structure Refusal where
   reason : String
   implicated : Option (List Nat) := none
+  backEdges : List BackEdge := []
+  missingDependencies : Option (List Lean.Json) := none
 
 def Refusal.ofReason (reason : String) : Refusal := { reason }
 
 def Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
-  ("reason", .str r.reason) :: (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD []
+  let dependencies := r.missingDependencies.getD (r.backEdges.map (·.toJson))
+  ("reason", .str r.reason) :: (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
+    (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)])
 
 /-- A refused operation and its number (from 1) in the log. -/
 structure LogRefusal where
@@ -347,7 +376,11 @@ def GraphState.rename (state : GraphState) (facts : GraphModule → RenameFacts)
     fun unit => current.body.any (·.1 == part.base + unit)
   return { state with parts := parts.set! index { part with renames := part.renames.set identity op.to } }
 
-private abbrev Refused := ExactProjectedSwap.ExchangeRefusal
+/-- A layout refusal. `units` are graph-wide (`exportUnits`). -/
+private structure Refused where
+  reason : String
+  units : List Nat := []
+  backEdges : List BackEdge := []
 
 /-- The units an export mismatch of `original` implicates: those declaring a
 public binding whose cell differs, and, for a public name only `after` has
@@ -364,6 +397,27 @@ private def exportUnits (original : CoreJS.Module) (after : Program) (a b : Entr
   readers ++ original.body.filterMap fun (id, stmt) =>
     if stmt.bindings.any (locals.contains ·.1) then some id else none
 
+/-- The back edges behind the public names only `b` has. -/
+private def backEdges (parts : Array GraphPart) (original : CoreJS.Module) (after : Program)
+    (a b : EntryExports.Bindings) : List BackEdge :=
+  let localUnit (module : String) (id : Nat) : Nat :=
+    match parts.find? (·.modules.any (·.name == module)) with
+    | some part => id - part.base
+    | none => id
+  let kept := after.find original.name
+  let exported := (kept.map (·.exports)).getD []
+  (b.filter fun (name, _) => (a.lookup name).isNone).filterMap fun (publicName, _) => do
+    let binding ← exported.lookup publicName
+    let declaring := ((kept.map (·.body)).getD []).filterMap fun (id, stmt) =>
+      if stmt.bindings.any (·.1 == binding) then some (localUnit original.name id) else none
+    let readers := after.modules.filterMap fun m =>
+      if m.name == original.name then none else
+        match m.body.filterMap fun (id, stmt) =>
+            if stmt.free.contains binding then some (localUnit m.name id) else none with
+        | [] => none
+        | units => some (m.name, units)
+    return { module := original.name, publicName, binding, declaring, readers }
+
 private def named (result : Except String α) : Except Refused α :=
   result.mapError fun reason => { reason }
 
@@ -378,12 +432,21 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
   let pair : CheckedProbePair state.installed candidate :=
     ⟨← named (state.originalLink.mapError ("original linker: " ++ ·)),
       ← named ((checkLink candidate).mapError ("candidate linker: " ++ ·))⟩
-  let ⟨_, preserves⟩ ← checkLinkedMoveNaming state.intrinsics pair (allowInitializerSwap := true)
+  -- The schedule check may refuse first while public names also differ.
+  let edges : Unit → List BackEdge := fun _ => state.before.modules.flatMap fun original =>
+    let resolve := (EntryExports.resolve original.name ·)
+    match resolve pair.before.linked, resolve pair.after.linked with
+    | .ok a, .ok b => backEdges parts original after a b
+    | _, _ => []
+  let ⟨_, preserves⟩ ← (checkLinkedMoveNaming state.intrinsics pair (allowInitializerSwap := true)).mapError
+    fun (refused : ExactProjectedSwap.ExchangeRefusal) =>
+      ({ reason := refused.reason, units := refused.units, backEdges := edges () } : Refused)
   for original in state.before.modules do
     let a ← named (EntryExports.resolve original.name pair.before.linked)
     let b ← named (EntryExports.resolve original.name pair.after.linked)
     unless decide (a.Perm b) do
-      throw { reason := s!"{original.name}: {EntryExports.mismatch a b}", units := exportUnits original after a b }
+      throw { reason := s!"{original.name}: {EntryExports.mismatch a b}", units := exportUnits original after a b
+              backEdges := backEdges parts original after a b }
   return { installed := candidate, preserves }
 
 /-- Apply `request` to `parts` without checking the layout. Also returns the
@@ -428,8 +491,8 @@ private def GraphState.batch (state : GraphState) (existing : List String) (move
     | .ok layout => return { state with parts := plain, layout }
     | .error refused =>
       let implicated := (selected.zipIdx.filter fun (units, _) => units.any refused.units.contains).map (·.2 + 1)
-      pure ({ reason := refused.reason, implicated := if implicated.isEmpty then none else some implicated } :
-        Refusal)
+      pure ({ reason := refused.reason, implicated := if implicated.isEmpty then none else some implicated
+              backEdges := refused.backEdges } : Refusal)
   let some (kept, _) := (attempt true).toOption | throw refusal
   if (state.together kept).evalOrder == (state.together plain).evalOrder then throw refusal
   match state.check kept with
@@ -446,18 +509,20 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
   | .rename op => (state.rename (RenameFacts.ofNodes ·.nodes) op).mapError (Refusal.ofReason ·.reason)
   | .batch moves => state.batch existing moves
   | .move request =>
-    let attempt (retainRequests : Bool) : Except String GraphState := do
-      let (next, _) ← state.plan state.parts existing request retainRequests
-      return { state with parts := next, layout := ← (state.check next).mapError (·.reason) }
-    (match attempt false with
-      | .ok next => pure next
-      | .error reason =>
-        -- Keep earlier requests when that gives a different module order.
-        let order (retainRequests : Bool) : Option (List String) :=
-          (state.plan state.parts existing request retainRequests).toOption.map
-            fun (planned : Array GraphPart × List Nat) => (state.together planned.1).evalOrder
-        if order false == order true then throw reason
-        else (attempt true).mapError fun _ => reason).mapError Refusal.ofReason
+    let attempt (retainRequests : Bool) : Except Refusal GraphState := do
+      let (next, _) ← (state.plan state.parts existing request retainRequests).mapError Refusal.ofReason
+      let layout ← (state.check next).mapError fun refused =>
+        ({ reason := refused.reason, backEdges := refused.backEdges } : Refusal)
+      return { state with parts := next, layout }
+    match attempt false with
+    | .ok next => pure next
+    | .error refusal =>
+      -- Keep earlier requests when that gives a different module order.
+      let order (retainRequests : Bool) : Option (List String) :=
+        (state.plan state.parts existing request retainRequests).toOption.map
+          fun (planned : Array GraphPart × List Nat) => (state.together planned.1).evalOrder
+      if order false == order true then throw refusal
+      else (attempt true).mapError fun _ => refusal
 
 def GraphState.checked (state : GraphState) : CheckedGraph :=
   { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }

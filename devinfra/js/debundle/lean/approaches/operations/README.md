@@ -713,6 +713,39 @@ batch refusal's `implicated` positions, or `operation N` with `--sequential`.
 With `--keep-going`, a refused batch is reported as `batchRefusal` and the
 owners are then checked one at a time as below.
 
+### No back edges
+
+A moved owner may not read a binding that stays in its chunk (owner decision,
+2026-12-04). Such a spec misstates the original module DAG: bundlers emit
+dependencies first, and nothing imports from the entry. The check keeps
+refusing these moves; real source cycles may later be admitted, but only
+between extracted modules. A read through a name the chunk already exports
+is not refused today ([facade pattern](#existing-esm-graphs)).
+
+A refusal caused by such a read (the chunk would gain an export) carries
+`missingDependencies`, one row per binding and reading module:
+
+| Field                                        | Meaning                                                                         |
+| -------------------------------------------- | ------------------------------------------------------------------------------- |
+| `readerModule`, `readerChunk`, `readerOwner` | the moved module that reads the binding, and its owner                          |
+| `readerUnits`                                | its units that read it                                                          |
+| `binding`, `readable`                        | source spelling; the resolver's `members` name, when the declaring unit has one |
+| `chunk`, `module`, `declaringUnit`           | where the binding stays: chunk ID, module path and unit ordinal                 |
+| `status`, `owner`, `ownerRefusal`            | why it stays (below)                                                            |
+
+| `status`    | The declaring unit                                                                      |
+| ----------- | --------------------------------------------------------------------------------------- |
+| `unclaimed` | has no owner: a spec gap                                                                |
+| `later`     | belongs to an `owner` later in `import_order`, not yet moved: an order problem          |
+| `refused`   | belongs to an `owner` whose move was refused (`ownerRefusal`): a `--keep-going` cascade |
+| `excluded`  | belongs to an `owner` left in the chunk by `--exclude`                                  |
+| `owned`     | belongs to an `owner` already in the checked layout                                     |
+
+`reason` starts with one sentence per reading owner, then the checker's own
+message in parentheses. Rows without a resolved chunk (request files) carry
+only `module`, `publicName`, `binding`, `declaringUnits` and `readers`. All of
+this is diagnostics: it is computed after the refusal and never changes it.
+
 ### Renaming moved members
 
 With renames on, each accepted move's `members` entry becomes a

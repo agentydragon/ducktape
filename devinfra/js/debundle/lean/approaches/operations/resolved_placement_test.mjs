@@ -186,10 +186,75 @@ test("--keep-going leaves a refused owner in its chunk, as --exclude does", () =
     kept.verdict.moves.map(({ owner }) => owner),
     ["geometry/size"]
   );
+  // Each refusal names the binding left behind, who reads it and why it stayed.
+  const area = {
+    readerModule: "main/text/describe.mjs",
+    readerChunk: "main",
+    readerOwner: "text/describe",
+    readerUnits: [5],
+    binding: "area",
+    readable: "scaledArea",
+    chunk: "main",
+    module: "main.js",
+    declaringUnit: 2,
+    status: "excluded",
+    owner: "geometry/area",
+  };
+  assert.deepEqual(kept.verdict.batchRefusal.missingDependencies, [area], JSON.stringify(kept.verdict));
+  assert.deepEqual(kept.verdict.refused[0].missingDependencies, [area]);
+  assert.match(
+    kept.verdict.refused[0].reason,
+    /^main::text\/describe reads 1 binding\(s\) left in its chunk: `area` \(scaledArea\), unit 2, owned by geometry\/area, excluded \(checker: /
+  );
   const strict = split("keep-going-strict", undefined, [...excluded, "--exclude", "main::text/describe"]);
   assert.equal(strict.status, 0, JSON.stringify(strict.verdict));
   assert.deepEqual(kept.verdict.moves, strict.verdict.moves);
   assert.deepEqual(tree(kept.out), tree(strict.out));
+});
+
+// Owners in this order, each keeping its units.
+const reorder = (order) => (p) => ({ ...p, import_order: order });
+const dependencies = (refusal) =>
+  refusal.missingDependencies.map(({ readerOwner, binding, declaringUnit, status, owner }) => [
+    readerOwner,
+    binding,
+    declaringUnit,
+    status,
+    owner,
+  ]);
+
+test("a back edge to a unit no owner claims is a spec gap", () => {
+  const { status, verdict } = split("unclaimed", (p) => {
+    p.units[2] = { ordinal: 2, owner: null };
+    return reorder(["geometry/size", "text/describe"])(p);
+  });
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.deepEqual(dependencies(verdict.refusal), [["text/describe", "area", 2, "unclaimed", undefined]]);
+  assert.match(verdict.refusal.reason, /`area`, unit 2, unclaimed/);
+});
+
+test("a back edge to an owner later in import order is an order problem, and its refusal cascades", () => {
+  const later = split(
+    "later",
+    reorder(["text/describe", "geometry/size", "geometry/area"]),
+    ["--sequential"],
+    ["--keep-going", "--renames=off"]
+  );
+  assert.equal(later.status, 2, JSON.stringify(later.verdict));
+  assert.deepEqual(later.verdict.refused.map(dependencies), [[["text/describe", "area", 2, "later", "geometry/area"]]]);
+
+  // `area` reads `height` from the later `size` and is refused; `describe` then reads the refused `area`.
+  const cascade = split(
+    "cascade",
+    reorder(["geometry/area", "geometry/size", "text/describe"]),
+    ["--sequential"],
+    ["--keep-going", "--renames=off"]
+  );
+  assert.equal(cascade.status, 2, JSON.stringify(cascade.verdict));
+  const [areaRefusal, describeRefusal] = cascade.verdict.refused;
+  assert.deepEqual(dependencies(areaRefusal), [["geometry/area", "height", 1, "later", "geometry/size"]]);
+  assert.deepEqual(dependencies(describeRefusal), [["text/describe", "area", 2, "refused", "geometry/area"]]);
+  assert.equal(describeRefusal.missingDependencies[0].ownerRefusal, areaRefusal.reason);
 });
 
 test("refuse an export that does not identify the input", () => {
