@@ -3238,6 +3238,7 @@ data:
       auth:
         - mode: spiffe
           ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+    resolve_workloads_via_policy_service: true
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:

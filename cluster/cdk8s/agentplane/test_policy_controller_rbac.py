@@ -125,12 +125,18 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert _allowed(inference_permissions, "", "serviceaccounts", "get") == {STAGING_NAMESPACE}
 
 
+def test_history_uses_policy_service_for_staging_workloads(staging_manifests: list[dict[str, Any]]) -> None:
+    history = config_map_yaml(staging_manifests, "history-service-config", "config.yaml")
+    assert history["resolve_workloads_via_policy_service"] is True
+    assert history["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
+    assert history["ingress"]["writer_namespaces"] == [STAGING_NAMESPACE]
+
+
 @pytest.mark.parametrize(
     ("name", "filename", "section"),
     [
         ("actions-settings", "settings.yaml", None),
         ("environments-settings", "config.yaml", "environment_service"),
-        ("history-service-config", "config.yaml", None),
         ("notifications-settings", "settings.yaml", None),
         ("sessions-settings", "settings.yaml", None),
     ],

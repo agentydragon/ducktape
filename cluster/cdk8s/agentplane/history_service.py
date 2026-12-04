@@ -157,6 +157,7 @@ class HistoryService(Construct):
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=HISTORY_SERVICE_URI),
             ),
+            resolve_workloads_via_policy_service=env.history_resolve_workloads_via_policy_service,
             ingress=ingress_settings,
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
         )

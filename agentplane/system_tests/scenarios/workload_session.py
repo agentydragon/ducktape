@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from uuid import uuid4
 
 from tenacity import AsyncRetrying, before_sleep_log, retry_if_exception, wait_fixed
@@ -14,7 +14,7 @@ from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import sandbox_identity
-from agentplane.system_tests.driver.native_platform import NativePlatformClients
+from agentplane.system_tests.driver.native_platform import NativePlatformClients, native_history_client
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
 from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
@@ -37,6 +37,7 @@ async def live_workload_session(
     *,
     sandbox_prefix: str,
     reconnect_egress: bool = False,
+    reconnect_history: bool = False,
 ) -> AsyncIterator[tuple[str, Callable[[str, str], Awaitable[None]]]]:
     """Complete a turn, then yield the Sandbox name and a checked next-turn operation."""
     view = await create(f"{sandbox_prefix}-{uuid4().hex[:8]}")
@@ -57,22 +58,17 @@ async def live_workload_session(
 
     id_before = await credential_id()
 
+    spec = environment_session_spec(
+        view.target.name, view.target.uid, harness=harness, model=LOCAL_MODEL_MODELS[harness].id, cwd="/state/work"
+    )
     session = await Session.create(
-        platform.dispatcher,
-        platform.history,
-        session_id=uuid4(),
-        identity=subject,
-        spec=environment_session_spec(
-            view.target.name, view.target.uid, harness=harness, model=LOCAL_MODEL_MODELS[harness].id, cwd="/state/work"
-        ),
+        platform.dispatcher, platform.history, session_id=uuid4(), identity=subject, spec=spec
     )
 
-    async def probe_workload_routes(*, after_roll: bool = False) -> None:
-        async def cli(*args: str) -> object:
-            return json.loads(
-                await cluster.exec(pod.name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER)
-            )
+    async def cli(*args: str) -> object:
+        return json.loads(await cluster.exec(pod.name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER))
 
+    async def probe_workload_routes(*, after_roll: bool = False) -> None:
         rules: object
         if after_roll and reconnect_egress:
             # Retry only a transient read failure while the existing sidecar reconnects.
@@ -115,26 +111,52 @@ async def live_workload_session(
         assert await credential_id() == id_before
 
     async def check_next_turn(command_id: str, prompt: str) -> None:
+        nonlocal session
         await check_incarnation()
         await probe_workload_routes(after_roll=True)
-        turn, _ = await drive_scripted_turn(
-            session,
-            command_id=command_id,
-            prompt=prompt,
-            model=model,
-            shell_command="test $(wc -l < migration-marker) -eq 1 && cat migration-marker",
-            shell_call_id=f"read-marker-{command_id}",
-            response="Read the marker.",
-        )
-        assert turn.input_confirmed
-        assert "once" in turn.tool_outputs[-1].splitlines()
-        await session.assert_completed_summary()
+        previous_cursor = session.cursor
+        async with native_history_client(cluster) if reconnect_history else nullcontext(platform.history) as history:
+            if reconnect_history:
+                # The old fixture port-forward is pinned to its deleted History Pod.
+                session = Session(
+                    platform.dispatcher,
+                    history,
+                    session_id=session.session_id,
+                    environment=spec.placement.environment_hosted.environment,
+                    cursor=previous_cursor,
+                )
+            turn, _ = await drive_scripted_turn(
+                session,
+                command_id=command_id,
+                prompt=prompt,
+                model=model,
+                shell_command="test $(wc -l < migration-marker) -eq 1 && cat migration-marker",
+                shell_call_id=f"read-marker-{command_id}",
+                response="Read the marker.",
+            )
+            assert turn.input_confirmed
+            assert "once" in turn.tool_outputs[-1].splitlines()
+            await session.assert_completed_summary()
+        if reconnect_history:
+            archive = await cli(
+                "history",
+                "read-session-events",
+                str(session.session_id),
+                "--after",
+                str(previous_cursor),
+                "--limit",
+                "1000",
+            )
+            assert isinstance(archive, dict)
+            (terminal,) = [entry for entry in archive["entries"] if int(entry["cursor"]) == session.cursor]
+            assert terminal["event"]["turnCompleted"]["status"] == "TURN_STATUS_COMPLETED"
         command_ids.append(command_id)
 
     yield view.target.name, check_next_turn
 
     await check_incarnation()
-    retained = await platform.history.read_session_events(str(session.session_id), limit=1000)
+    async with native_history_client(cluster) if reconnect_history else nullcontext(platform.history) as history:
+        retained = await history.read_session_events(str(session.session_id), limit=1000)
     assert list(retained.entries[: len(prefix.entries)]) == list(prefix.entries)
     admitted = [
         row.event.command_admitted.command.command_id

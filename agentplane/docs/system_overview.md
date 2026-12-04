@@ -141,6 +141,7 @@ flowchart LR
     actions -->|Action Pods and launched Sandboxes| k8s
     actions -->|policy watches and launcher grants: Actions SVID mTLS| policy
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
+    hs -->|Identity watches and workload credential resolution: History SVID mTLS| policy
     gw -->|policy watches and mailbox / environment readiness: Sessions SVID mTLS| policy
     sandboxctl -->|policy watches and EnvironmentReady: Sandbox Controller SVID mTLS| policy
     policy -->|workload registrations, native account resources and RBAC reconciliation| k8s
@@ -625,6 +626,7 @@ flowchart LR
     history[History Service]
     dispatcher[Session Dispatcher]
     probe[Opt-in packing probe]
+    policy[Policy Controller]
     history_db[(History PostgreSQL)]
     electric[Electric]
     subgraph pod[Sandbox Pod]
@@ -652,6 +654,7 @@ flowchart LR
     guest -.->|opens SessionJournalIngress.Push| relay
     relay -.->|outbound platform route| history
     probe -->|sampler SVID journal push + reader service SVID reads: mTLS| history
+    history -->|live workload credential resolution: History SVID mTLS| policy
     history -->|archive and fold reads / writes| history_db
     history_db -->|logical replication data| electric
 ```
