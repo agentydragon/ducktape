@@ -101,7 +101,7 @@ CONNECT_HANDSHAKE_TIMEOUT_SECONDS = 10
 MAX_CONNECT_REFUSAL_BODY_BYTES = 64 * 1024
 PROXY_MTLS_SECRET = "agentplane-egress-proxy-tls"
 # The health service whose verdict is "the process answers", whatever the index says; keep equal to
-# `LivenessService` in agentplane/egress/internal/admin/grpc_health.go.
+# `LivenessService` in agentplane/postgres/probes/probes.go.
 _LIVENESS_HEALTH_SERVICE = "livez"
 # Where a sandbox's kubectl sends everything. Cluster-internal by definition, hence the rule below.
 # Must equal localAPIServerHost in agentplane/policy_controller/internal/controller/account_use.go; the managed account

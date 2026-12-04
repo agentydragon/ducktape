@@ -8,9 +8,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
-	"google.golang.org/grpc/codes"
-	healthpb "google.golang.org/grpc/health/grpc_health_v1"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -61,41 +58,6 @@ func TestGetHealthCarriesTheVerdictAndItsFacts(t *testing.T) {
 				t.Errorf("got %v, want %v", response, test.want)
 			}
 		})
-	}
-}
-
-func TestProbesReportReadinessAndLivenessSeparately(t *testing.T) {
-	serving, notServing := healthpb.HealthCheckResponse_SERVING, healthpb.HealthCheckResponse_NOT_SERVING
-	for _, test := range []struct {
-		name           string
-		index          fakeIndex
-		history        fakeHistory
-		healthz, livez healthpb.HealthCheckResponse_ServingStatus
-	}{
-		{"healthy", healthyIndex(), fakeHistory{Available: proto.Bool(true)}, serving, serving},
-		{"failing", failingIndex(), fakeHistory{Available: proto.Bool(true)}, notServing, serving},
-		{"draining", drainingIndex(), fakeHistory{Available: proto.Bool(true)}, notServing, serving},
-		{"history unavailable", healthyIndex(), fakeHistory{Available: proto.Bool(false)}, notServing, serving},
-		{"no write attempted", healthyIndex(), fakeHistory{}, notServing, serving},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			probes := NewProbes(test.index, test.history)
-
-			for service, want := range map[string]healthpb.HealthCheckResponse_ServingStatus{"": test.healthz, LivenessService: test.livez} {
-				response, err := probes.Check(context.Background(), &healthpb.HealthCheckRequest{Service: service})
-				if err != nil || response.GetStatus() != want {
-					t.Errorf("service %q: %v, %v; want %v", service, response, err, want)
-				}
-			}
-		})
-	}
-}
-
-func TestProbesRefuseAServiceTheyDoNotKnow(t *testing.T) {
-	_, err := NewProbes(healthyIndex(), fakeHistory{}).Check(context.Background(), &healthpb.HealthCheckRequest{Service: "test-unknown"})
-
-	if status.Code(err) != codes.NotFound {
-		t.Fatalf("got %v, want NotFound", err)
 	}
 }
 

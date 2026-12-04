@@ -35,6 +35,7 @@ go_library(
         "//agentplane/policy/identitycache",
         "//agentplane/policy/workloadclient/policyservice",
         "//agentplane/postgres/migrate",
+        "//agentplane/postgres/probes",
         "@io_k8s_client_go//rest",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//credentials",
