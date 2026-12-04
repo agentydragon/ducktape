@@ -21,7 +21,6 @@ import (
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -30,8 +29,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
+	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -40,7 +38,7 @@ const integrationNamespace = "test-delegation-sandboxes"
 // identitySandbox is one live Sandbox naming an Identity.
 type identitySandbox struct {
 	sandbox     dispatcher.SandboxSnapshot
-	environment *sandboxapi.Sandbox
+	environment *environmentpb.EnvironmentDescriptor
 	identity    *identitypb.Identity
 }
 
@@ -51,7 +49,7 @@ func (s identitySandboxes) GetSandbox(_ context.Context, name string) (dispatche
 	return target.sandbox, found, nil
 }
 
-func (s identitySandboxes) GetEnvironment(_ context.Context, target dispatcher.SandboxSnapshot) (*sandboxapi.Sandbox, bool, error) {
+func (s identitySandboxes) GetEnvironment(_ context.Context, target dispatcher.SandboxSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
 	item, found := s[target.Name]
 	if !found || target.Namespace != item.sandbox.Namespace || target.UID != item.sandbox.UID {
 		return nil, false, nil
@@ -109,9 +107,11 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	for _, workload := range []workloadauthtesting.IdentityWorkload{owner, other} {
 		sandbox := dispatcher.SandboxSnapshot{Name: workload.Sandbox.Name, Namespace: workload.Sandbox.Namespace, UID: string(workload.Sandbox.UID)}
 		identity := &identitypb.Identity{Name: workload.Identity.Name, Uid: string(workload.Identity.UID)}
-		environment := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{
-			Namespace: sandbox.Namespace, Name: sandbox.Name, UID: types.UID(sandbox.UID),
-		}, Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: identity.GetName()}, Running: true}}
+		environment := &environmentpb.EnvironmentDescriptor{
+			Target:        &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: sandbox.UID},
+			IdentityName:  proto.String(identity.GetName()),
+			Configuration: &environmentpb.EnvironmentConfiguration{Running: true},
+		}
 		inventory[sandbox.Name] = identitySandbox{sandbox: sandbox, environment: environment, identity: identity}
 		environmentRules.PutIdentity(workload.Identity)
 	}
