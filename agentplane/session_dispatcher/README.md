@@ -11,7 +11,8 @@ The listener verifies workload certificates locally and resolves registrations t
 using the Sessions service SVID, scoped to the Sandbox namespace. The Dispatcher reads Sandboxes
 through EnvironmentService as a service reader: a `WatchEnvironments` inventory for delivery and
 uncached `GetEnvironment` and `ListEnvironments` reads for authorization, execution Identity and
-cleanup. Its Kubernetes client remains only for automatic wake.
+cleanup. It requests automatic wake there too, as a `WakeEnvironment` executor, and has no
+Kubernetes client.
 
 To roll back across the workload reader migration, first deploy the preceding PolicyService-only
 image with the current settings. After it is serving, restore
@@ -24,21 +25,19 @@ Controller SVID. Central delivery calls the sampler. Both paths use the same Har
 for creation and commands, selecting the destination and routing metadata. The client uses the
 original command ID and its own credentials. Environments owns the Runtime connections and watches.
 
-Dispatcher automatic wake retains each row's attribution and applies `wakeOnSend`, caller policy or
-configured service-broker grants, and the shared budget. Action-attributed rows use the Actions
-service's Dispatcher broker grant while keeping the effective Identity in attribution. Its
-Kubernetes Role reads workload and policy state and patches existing Sandboxes for automatic wake.
-Every Identity read goes through the required `policy_service` (a `WatchIdentities`-fed cache with
+Dispatcher automatic wake retains each row's attribution, reserves that requester's shared budget,
+and asks `WakeEnvironment` to wake the Sandbox at the generation it observed. Environments applies
+`wakeOnSend`, the requester's policy or its own service-broker grants (`wake_service_callers`).
+Action-attributed rows request as the Actions service while keeping the effective Identity in
+attribution. Every Identity read goes through the required `policy_service` (a `WatchIdentities`-fed cache with
 read-through `GetIdentity`); the Dispatcher does not read Identity objects from the Kubernetes API.
-Delivery uses per-Session PostgreSQL leases. The Role cannot create or delete Sandboxes or read
-SandboxTemplates. The Controller owns `Sandbox.status`; its leader election and Runtime observation
+Delivery uses per-Session PostgreSQL leases. The Controller owns `Sandbox.status`; its leader election and Runtime observation
 are independent of Dispatcher scheduling ownership. See the
 [Dispatcher contract](dispatcher/SPEC.md) and [Runtime proxy contract](../environments/runtimeproxy/SPEC.md).
 
 The required `rpc` block configures TLS and SPIFFE trust. `gateway_tls` and
 `runner_control_target_template` configure the Sessions client's Environments connection; their
-historical setting names remain. The Sessions Role covers Dispatcher inventory, admission and
-automatic wake. Sessions calls Runtime through the Environments proxy over its dedicated network
+historical setting names remain. Sessions calls Runtime through the Environments proxy over its dedicated network
 path and exact method grant.
 
 ## Replica ownership decision

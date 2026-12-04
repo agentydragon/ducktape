@@ -93,7 +93,8 @@ func run() error {
 			Auth:          []*listener.SPIFFEAuth{{CAFile: os.Getenv("ENVIRONMENTS_TEST_CA")}},
 		},
 		ServiceReaders: split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
-		RuntimeProxy: runtimeProxy,
+		WakeExecutors: split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
+		RuntimeProxy:  runtimeProxy,
 	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), nil)
 	if err != nil {
 		return err

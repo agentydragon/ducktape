@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -21,7 +21,7 @@ import (
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -84,7 +84,7 @@ func (r *deliveryRuntime) SubmitInput(_ context.Context, request *harnesshostpb.
 
 type noWake struct{}
 
-func (noWake) RequestWake(context.Context, *lifecycle.Target, lifecycle.WakeCaller) (*environmentpb.WakeAssessment, error) {
+func (noWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
 	return nil, errors.New("test Sandbox should not need wake")
 }
 
@@ -128,7 +128,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	if err := objects.Status().Update(ctx, sandbox); err != nil {
 		t.Fatal(err)
 	}
-	catalog, err := New(servicetest.Reader(t, namespace, objects, policy), namespace, policy.View())
+	catalog, err := New(servicetest.Sessions(t, namespace, objects, policy, nil), namespace, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}

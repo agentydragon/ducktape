@@ -175,6 +175,8 @@ async def run_environment_service(
             "ENVIRONMENTS_TEST_POLICY_KEY": str(policy_service.tls.key_file),
             "ENVIRONMENTS_TEST_CALLERS": ",".join(service_callers),
             "ENVIRONMENTS_TEST_READERS": ",".join(service_readers),
+            # The Session Dispatcher executes automatic wake through WakeEnvironment, as in deployment.
+            "ENVIRONMENTS_TEST_WAKE_EXECUTORS": GATEWAY_SESSIONS_URI,
             "ENVIRONMENTS_TEST_LISTEN_ADDRESS": f"fd:{listener.socket.fileno()}",
             "ENVIRONMENTS_TEST_CERT": str(cert),
             "ENVIRONMENTS_TEST_KEY": str(key),

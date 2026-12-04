@@ -3,10 +3,11 @@ package dispatcher
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -75,12 +76,11 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			}
 
 			queueStore := testStore(t, 3)
-			identities := policy.View()
-			managerOptions := wake.Options{Namespace: namespace, Objects: objects, Identities: identities, WakeBudget: queueStore}
+			var wakeServiceCallers []string
 			if tc.broker {
-				managerOptions.WakeServiceCallers = []string{peertls.ActionsURI}
+				wakeServiceCallers = []string{peertls.ActionsURI}
 			}
-			manager, err := wake.NewManager(managerOptions)
+			manager, err := wake.NewManager(servicetest.Sessions(t, namespace, objects, policy, wakeServiceCallers), namespace, queueStore)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -126,15 +126,15 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 				t.Fatal(err)
 			}
 			if tc.wantWake {
-				if stored.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_REQUESTED ||
+				if stored.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED ||
 					current.Spec.WakeGeneration != generation+1 || !current.Spec.Running {
 					t.Fatalf("Action broker did not wake Sandbox: assessment=%+v spec=%+v", stored.WakeAssessment, current.Spec)
 				}
-				if stored.WakeAssessment.GetReason() != environmentpb.WakeReason_WAKE_REASON_ALLOWED_WAKE_BROKER {
+				if stored.WakeAssessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_ALLOWED_WAKE_BROKER {
 					t.Fatalf("Action broker assessment reason = %v, want allowed broker", stored.WakeAssessment.GetReason())
 				}
-			} else if stored.WakeAssessment.GetState() != environmentpb.WakeState_WAKE_STATE_DENIED ||
-				stored.WakeAssessment.GetReason() != environmentpb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED ||
+			} else if stored.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED ||
+				stored.WakeAssessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED ||
 				current.Spec.WakeGeneration != generation {
 				t.Fatalf("unconfigured Action broker was not denied: assessment=%+v spec=%+v", stored.WakeAssessment, current.Spec)
 			}

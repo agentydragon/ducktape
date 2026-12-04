@@ -81,7 +81,9 @@ class Settings(BaseModel):
     runner_token_file: Path | None = Field(
         default=None, description="Projected caller token; omit when gateway_tls uses the Sessions role SVID."
     )
-    kubeconfig: Path | None = Field(default=None, description="Kubeconfig to use; omit for in-cluster.")
+    # CLEANUP(added 2026-12-04): The Sessions binary reads neither kubernetes_client_qps nor wake_service_callers
+    #   since automatic wake moved to EnvironmentService's WakeEnvironment; they render only for the previous image.
+    #   Remove both, here and in internal/app/config.go, once a Sessions image from that change is pinned.
     kubernetes_client_qps: float = Field(
         default=0.0,
         allow_inf_nan=False,

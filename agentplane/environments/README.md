@@ -6,9 +6,10 @@ See [the serving contract](SPEC.md#environmentservice-listener). App, Actions an
 receiver with service SVIDs; Sessions reads its Sandbox inventory here as a service reader. Actions preserves effective-Identity delegation for list/get/resume and the separate
 launcher grant for reviewed orchestration. Managed Sandbox CLIs use the dedicated local EnvironmentService route.
 Explicit resume and `WakeEnvironment` are implemented in `internal/resume` without a wake-budget
-dependency. Dispatcher owns automatic wake budgeting and still executes automatic wake in-process;
-both share `environments/lifecycle` policy and guarded writes, with independent policy views and no
-Environments-to-Sessions call. `wake_executors` grants `WakeEnvironment` to exact service SVIDs.
+dependency, over `environments/lifecycle` policy and guarded writes. Sessions owns automatic wake
+budgeting and requests each automatic wake through `WakeEnvironment`; there is no
+Environments-to-Sessions call. `wake_executors` grants `WakeEnvironment` to exact service SVIDs, and
+`wake_service_callers` names the service requesters whose automatic wake it accepts.
 Enabling `environment_service` requires the accepting Controller image to be pinned first; remove
 that configuration before rolling back to an image that cannot decode it.
 

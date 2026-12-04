@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
-	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -99,8 +98,8 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 	if !ok || attribution.ActorSPIFFEID != peertls.ActionsURI || !store.SameIdentity(attribution.Identity, owner) || attribution.Action.RequestID != action.RequestId {
 		t.Fatalf("delegated service proof: %#v", queued.Attribution)
 	}
-	if wake, ok := store.WakeCaller(queued.Attribution).(lifecycle.ServiceWakeCaller); !ok || wake.SPIFFEID != peertls.ActionsURI {
-		t.Fatalf("Action attribution did not use the Actions wake broker: %#v", store.WakeCaller(queued.Attribution))
+	if wake := store.WakeRequest(queued.Attribution); wake.GetServiceSpiffeId() != peertls.ActionsURI {
+		t.Fatalf("Action attribution did not use the Actions wake broker: %v", wake)
 	}
 	if _, err := actions.GetSession(delegated, &dispatcherpb.GetSessionRequest{SessionId: foreign}); status.Code(err) != codes.NotFound {
 		t.Fatalf("delegator inherited component authority: %v", err)

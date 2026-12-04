@@ -26,7 +26,6 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/wake"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/grpc"
@@ -52,26 +51,6 @@ const (
 
 func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
 
-type testWakeBudget struct {
-	mu    sync.Mutex
-	delay time.Duration
-	err   error
-	calls []budgetCall
-}
-
-type budgetCall struct {
-	caller wake.WakeBudgetKey
-	target string
-	gen    int64
-}
-
-func (b *testWakeBudget) ReserveWakeAttempt(_ context.Context, caller wake.WakeBudgetKey, target string, generation int64) (time.Duration, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.calls = append(b.calls, budgetCall{caller: caller, target: target, gen: generation})
-	return b.delay, b.err
-}
-
 type testPatchClient struct {
 	client.WithWatch
 	patch func(context.Context, client.Object, client.Patch, ...client.PatchOption) error
@@ -87,8 +66,6 @@ func (c testPatchClient) Patch(ctx context.Context, object client.Object, patch 
 type lifecycleHarness struct {
 	client  client.WithWatch
 	service *resume.Manager
-	wake    *wake.Manager
-	budget  *testWakeBudget
 	conn    grpc.ClientConnInterface
 }
 
@@ -127,7 +104,6 @@ func newConfiguredHarness(
 	identityDelegation bool,
 ) lifecycleHarness {
 	t.Helper()
-	budget := &testWakeBudget{}
 	identities := policy.View()
 	service, err := resume.NewManager(lifecycle.Options{
 		Namespace: testNamespace, Objects: object, Identities: identities,
@@ -138,15 +114,8 @@ func newConfiguredHarness(
 	if err != nil {
 		t.Fatal(err)
 	}
-	automatic, err := wake.NewManager(wake.Options{
-		Namespace: testNamespace, Objects: object, Identities: identities, WakeBudget: budget,
-		WakeServiceCallers: []string{peertls.NotificationsURI},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	connection := serveEnvironmentService(t, object, service, identities, identityDelegation)
-	return lifecycleHarness{client: object, service: service, wake: automatic, budget: budget, conn: connection}
+	return lifecycleHarness{client: object, service: service, conn: connection}
 }
 
 func serveEnvironmentService(
@@ -304,7 +273,7 @@ func TestServiceWithoutOperatorRoleCannotResumeIdleSuspendedSandbox(t *testing.T
 	}
 }
 
-func TestIdentityGrantCanResumeForeignSandboxWithoutWakeBudget(t *testing.T) {
+func TestIdentityGrantCanResumeForeignSandbox(t *testing.T) {
 	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 4)
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "target-agent"}
 	objects := testObjects(t, sandbox, executionUID)
@@ -318,9 +287,6 @@ func TestIdentityGrantCanResumeForeignSandboxWithoutWakeBudget(t *testing.T) {
 	if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED ||
 		response.GetEligibility().GetReason() != environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_ALLOWED_IDENTITY_GRANT {
 		t.Fatalf("granted foreign resume = %+v, %v", response, err)
-	}
-	if len(h.budget.calls) != 0 {
-		t.Fatalf("explicit Identity resume reserved wake budget: %+v", h.budget.calls)
 	}
 }
 
@@ -374,8 +340,8 @@ func TestIdentityGrantNeverOverridesRequestedStop(t *testing.T) {
 	rules := selfResumeRules(caller, nil)
 	h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
 	err := h.delegatedResume(t, caller, 6)
-	if status.Code(err) != codes.PermissionDenied || len(h.budget.calls) != 0 {
-		t.Fatalf("requested-stop resume = %v, budget %+v; want PermissionDenied without reservation", err, h.budget.calls)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("requested-stop resume = %v; want PermissionDenied", err)
 	}
 	requireRequestedStopDetails(t, err)
 }
@@ -387,8 +353,8 @@ func TestIdentityResumeFailsClosedWithoutPolicyReadiness(t *testing.T) {
 	rules := selfResumeRules(caller, nil)
 	h := newIdentityHarness(t, policy, objects, nil, rules, nil)
 	err := h.delegatedResume(t, caller, 6)
-	if status.Code(err) != codes.Unavailable || len(h.budget.calls) != 0 {
-		t.Fatalf("resume without policy readiness = %v, budget %+v; want Unavailable without reservation", err, h.budget.calls)
+	if status.Code(err) != codes.Unavailable {
+		t.Fatalf("resume without policy readiness = %v; want Unavailable", err)
 	}
 }
 
@@ -398,8 +364,8 @@ func TestDelegatedActorDoesNotAuthorizeIdentityResume(t *testing.T) {
 	policy, caller := newExecutionIdentity(t, objects)
 	h := newIdentityHarness(t, policy, objects, []string{peertls.ActionsURI}, access.NewIndex(), func() error { return nil })
 	err := h.delegatedResume(t, caller, 2)
-	if status.Code(err) != codes.PermissionDenied || len(h.budget.calls) != 0 {
-		t.Fatalf("delegated actor authorization = %v, budget %+v; want effective Identity denial", err, h.budget.calls)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("delegated actor authorization = %v; want effective Identity denial", err)
 	}
 }
 
@@ -583,77 +549,6 @@ func TestDirectServiceOperatorCanResumeRequestedStopWithoutToken(t *testing.T) {
 	}
 }
 
-func TestExplicitResumeDoesNotReserveWakeBudget(t *testing.T) {
-	for _, operator := range []bool{true, false} {
-		for _, unavailable := range []bool{false, true} {
-			t.Run(fmt.Sprintf("operator=%t/budgetUnavailable=%t", operator, unavailable), func(t *testing.T) {
-				objects := testIdentityObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 4), executionUID)
-				policy, caller := newExecutionIdentity(t, objects)
-				rules := selfResumeRules(caller, nil)
-				h := newIdentityHarness(t, policy, objects, []string{peertls.AppURI}, rules, func() error { return nil })
-				if unavailable {
-					h.budget.err = errors.New("budget storage unavailable")
-				} else {
-					h.budget.delay = 30 * time.Second
-				}
-				ctx := delegatedContextFor(t, caller)
-				if operator {
-					ctx = directContext(t, peertls.AppURI)
-				}
-				response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(ctx, resumeRequest(testSandboxUID, 4))
-				if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED || response.GetWakeGeneration() != 5 {
-					t.Fatalf("explicit resume with exhausted/unavailable budget = %+v, %v", response, err)
-				}
-				if len(h.budget.calls) != 0 {
-					t.Fatalf("explicit resume reserved wake budget: %+v", h.budget.calls)
-				}
-			})
-		}
-	}
-}
-
-func TestNewManagerRequiresWakeBudget(t *testing.T) {
-	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 4), executionUID)
-	if _, err := wake.NewManager(wake.Options{
-		Namespace: testNamespace, Objects: objects, Identities: newPolicy(t, objects).View(),
-	}); err == nil {
-		t.Fatal("automatic-wake manager was constructed without a shared wake budget")
-	}
-}
-
-func TestEnvironmentServiceManagerResumesWithoutWakeBudget(t *testing.T) {
-	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 4), executionUID)
-	identities := newPolicy(t, objects).View()
-	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: testNamespace, Objects: objects, Identities: identities,
-		WakeServiceCallers:     []string{peertls.NotificationsURI},
-		OperatorServiceCallers: []string{peertls.AppURI},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	target := &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}
-	assessment, err := manager.AssessAutomaticWake(t.Context(), target, lifecycle.ServiceWakeCaller{SPIFFEID: peertls.NotificationsURI})
-	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE || assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_ALLOWED_WAKE_BROKER {
-		t.Fatalf("budgetless manager automatic-wake assessment = %+v, %v", assessment, err)
-	}
-
-	connection := serveEnvironmentService(t, objects, manager, identities, false)
-	response, err := environmentpb.NewEnvironmentServiceClient(connection).ResumeEnvironment(
-		directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 4),
-	)
-	if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED || response.GetWakeGeneration() != 5 {
-		t.Fatalf("budgetless manager guarded resume = %+v, %v", response, err)
-	}
-	var current sandboxapi.Sandbox
-	if err := objects.Get(t.Context(), client.ObjectKey{Namespace: testNamespace, Name: testSandbox}, &current); err != nil {
-		t.Fatal(err)
-	}
-	if !current.Spec.Running || current.Spec.WakeGeneration != 5 {
-		t.Fatalf("guarded resume wrote running=%t generation=%d, want true and 5", current.Spec.Running, current.Spec.WakeGeneration)
-	}
-}
-
 func TestIncompleteCurrentGenerationIdleSuspensionIsStillStopping(t *testing.T) {
 	t.Run("current generation is still stopping", func(t *testing.T) {
 		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 4)
@@ -679,8 +574,8 @@ func TestIncompleteCurrentGenerationIdleSuspensionIsStillStopping(t *testing.T) 
 		if err := objects.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: testSandbox}, &current); err != nil {
 			t.Fatal(err)
 		}
-		if !current.Spec.Running || current.Spec.WakeGeneration != 4 || len(h.budget.calls) != 0 {
-			t.Fatalf("incomplete idle resume mutated state or reserved budget: spec=%+v calls=%+v", current.Spec, h.budget.calls)
+		if !current.Spec.Running || current.Spec.WakeGeneration != 4 {
+			t.Fatalf("incomplete idle resume mutated state: spec=%+v", current.Spec)
 		}
 	})
 	t.Run("stale idle marker after an accepted wake is not blocking", func(t *testing.T) {
@@ -694,9 +589,6 @@ func TestIncompleteCurrentGenerationIdleSuspensionIsStillStopping(t *testing.T) 
 		)
 		if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_ALREADY_RUNNING || response.GetWakeGeneration() != 5 {
 			t.Fatalf("resume after wake generation advanced = %+v, %v; want ALREADY_RUNNING at generation 5", response, err)
-		}
-		if len(h.budget.calls) != 0 {
-			t.Fatalf("stale idle marker reserved wake budget: %+v", h.budget.calls)
 		}
 	})
 }
@@ -713,9 +605,6 @@ func TestOldGenerationDoesNotAdvanceASecondWakeAndConcurrentConflictRereads(t *t
 		second, err := client.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 3))
 		if err != nil || second.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_STATE_CHANGED || second.GetWakeGeneration() != 4 {
 			t.Fatalf("stale resume = %+v, %v", second, err)
-		}
-		if len(h.budget.calls) != 0 {
-			t.Fatalf("explicit resume reserved wake budget: %+v", h.budget.calls)
 		}
 	})
 	t.Run("two simultaneous requests converge on one generation", func(t *testing.T) {
@@ -786,8 +675,8 @@ func TestOldGenerationDoesNotAdvanceASecondWakeAndConcurrentConflictRereads(t *t
 		if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED || response.GetWakeGeneration() != 6 {
 			t.Fatalf("resume after conflict = %+v, %v", response, err)
 		}
-		if conflicts != 1 || len(h.budget.calls) != 0 {
-			t.Fatalf("conflict retries=%d, budget calls=%+v; want one conflict and no reservations", conflicts, h.budget.calls)
+		if conflicts != 1 {
+			t.Fatalf("conflict retries=%d; want one conflict", conflicts)
 		}
 	})
 }
@@ -822,75 +711,21 @@ func TestLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
 	}
 }
 
-func TestAutomaticWakeSharesPolicyBudgetAndReportsRetryFacts(t *testing.T) {
+func TestSameNameServiceAccountSelfWakeIsRetired(t *testing.T) {
 	caller := &lifecycle.ServiceAccountIdentity{Account: &identitypb.ServiceAccount{Namespace: testNamespace, Name: testSandbox}, Uid: executionUID}
-	t.Run("same-name ServiceAccount self-wake is retired", func(t *testing.T) {
-		objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 1), executionUID)
-		h := newHarness(t, objects, nil)
-		assessment, err := h.service.AssessAutomaticWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, lifecycle.AccountWakeCaller{Account: caller})
-		if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED {
-			t.Fatalf("AssessAutomaticWake = %+v, %v", assessment, err)
-		}
-		assessment, err = h.wake.RequestWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, lifecycle.AccountWakeCaller{Account: caller})
-		if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED || len(h.budget.calls) != 0 {
-			t.Fatalf("RequestWake = %+v, %v, budget %+v; want denied without reservation", assessment, err, h.budget.calls)
-		}
-	})
-	wakeIdentity := func(identity auth.Identity) lifecycle.IdentityWakeCaller {
-		return lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
-	}
-	t.Run("budget exhausted", func(t *testing.T) {
-		objects := testIdentityObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 2), executionUID)
-		policy, identity := newExecutionIdentity(t, objects)
-		h := newPolicyHarness(t, policy, objects, nil)
-		h.budget.delay = 30 * time.Second
-		assessment, err := h.wake.RequestWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, wakeIdentity(identity))
-		if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED || assessment.GetRetryAt() == nil {
-			t.Fatalf("rate limited RequestWake = %+v, %v", assessment, err)
-		}
-	})
-	t.Run("budget backend error", func(t *testing.T) {
-		objects := testIdentityObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 2), executionUID)
-		policy, identity := newExecutionIdentity(t, objects)
-		h := newPolicyHarness(t, policy, objects, nil)
-		h.budget.err = errors.New("storage unavailable")
-		assessment, err := h.wake.RequestWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, wakeIdentity(identity))
-		if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_FAILED || assessment.GetError().GetCode() != int32(codes.Unavailable) {
-			t.Fatalf("budget error RequestWake = %+v, %v", assessment, err)
-		}
-	})
-}
-
-func TestConfiguredServiceWakeUsesItsSPIFFEIDBudget(t *testing.T) {
-	serviceID := "spiffe://agentplane/notifications"
-	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 7), executionUID)
-	budget := &testWakeBudget{}
-	manager, err := wake.NewManager(wake.Options{
-		Namespace: testNamespace, Objects: objects, Identities: newPolicy(t, objects).View(),
-		WakeBudget: budget, WakeServiceCallers: []string{serviceID},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	target := &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}
-	assessment, err := manager.RequestWake(t.Context(), target, lifecycle.ServiceWakeCaller{SPIFFEID: serviceID})
-	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED {
-		t.Fatalf("configured service RequestWake = %+v, %v", assessment, err)
-	}
-	if len(budget.calls) != 1 || budget.calls[0].caller != (wake.WakeBudgetKey{ServiceSPIFFEID: serviceID}) {
-		t.Fatalf("service wake budget keys = %+v, want exact SPIFFE caller", budget.calls)
-	}
-	assessment, err = manager.RequestWake(t.Context(), target, lifecycle.ServiceWakeCaller{SPIFFEID: "spiffe://agentplane/actions"})
-	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED || len(budget.calls) != 1 {
-		t.Fatalf("unlisted service wake = %+v, %v, budget calls=%+v", assessment, err, budget.calls)
+	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 1), executionUID)
+	h := newHarness(t, objects, nil)
+	assessment, err := h.service.AssessAutomaticWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, lifecycle.AccountWakeCaller{Account: caller})
+	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED {
+		t.Fatalf("AssessAutomaticWake = %+v, %v", assessment, err)
 	}
 }
-
 func TestAutomaticWakeBrokerDoesNotOverrideRequestedStop(t *testing.T) {
 	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, false, sandboxapi.SuspendedByRequested, 1)
 	objects := testObjects(t, sandbox, executionUID)
 	h := newHarness(t, objects, nil)
-	assessment, err := h.wake.RequestWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, lifecycle.ServiceWakeCaller{SPIFFEID: peertls.NotificationsURI})
+	response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(1, serviceRequester(peertls.NotificationsURI)))
+	assessment := response.GetWake()
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED || assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP {
 		t.Fatalf("broker wake of requested stop = %+v, %v", assessment, err)
 	}
@@ -928,8 +763,8 @@ func TestAutomaticWakeDeletionRacesGuardedPatch(t *testing.T) {
 	patches := 0
 	objects := testPatchClient{WithWatch: base, patch: func(ctx context.Context, object client.Object, patch client.Patch, options ...client.PatchOption) error {
 		patches++
-		// All policy checks and the budget reservation have completed. Deletion
-		// advances resourceVersion before the wake's optimistic-lock patch.
+		// All policy checks have completed. Deletion advances resourceVersion before the wake's
+		// optimistic-lock patch.
 		var current sandboxapi.Sandbox
 		if err := base.Get(ctx, client.ObjectKeyFromObject(object), &current); err != nil {
 			return err
@@ -940,8 +775,8 @@ func TestAutomaticWakeDeletionRacesGuardedPatch(t *testing.T) {
 		return base.Patch(ctx, object, patch, options...)
 	}}
 	h := newPolicyHarness(t, policy, objects, nil)
-	caller := lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
-	assessment, err := h.wake.RequestWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, caller)
+	response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(5, identityRequester(identity.Name, identity.UID)))
+	assessment := response.GetWake()
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_FAILED || assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED {
 		t.Fatalf("wake racing deletion = %+v, %v", assessment, err)
 	}
@@ -995,19 +830,21 @@ func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
 			if err != nil || assessment.GetState() != tc.state || assessment.GetReason() != tc.reason {
 				t.Fatalf("AssessAutomaticWake = %+v, %v; want %v %v", assessment, err, tc.state, tc.reason)
 			}
-			assessment, err = h.wake.RequestWake(t.Context(), target, caller)
+			response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(1, &environmentpb.WakeEnvironmentRequest{
+				Requester: &environmentpb.WakeEnvironmentRequest_Identity{Identity: caller.Identity},
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			wake := response.GetWake()
 			if tc.state != environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE {
-				if err != nil || assessment.GetState() != tc.state || assessment.GetReason() != tc.reason || len(h.budget.calls) != 0 {
-					t.Fatalf("RequestWake = %+v, %v, budget %+v; want the same refusal and no reservation", assessment, err, h.budget.calls)
+				if wake.GetState() != tc.state || wake.GetReason() != tc.reason {
+					t.Fatalf("WakeEnvironment = %+v; want the same refusal", wake)
 				}
 				return
 			}
-			if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED || assessment.GetTargetGeneration() != 2 {
-				t.Fatalf("RequestWake = %+v, %v", assessment, err)
-			}
-			want := wake.WakeBudgetKey{Namespace: testNamespace, Name: "agent", UID: agent.UID}
-			if len(h.budget.calls) != 1 || h.budget.calls[0].caller != want || h.budget.calls[0].target != testSandboxUID || h.budget.calls[0].gen != 2 {
-				t.Fatalf("wake budget calls = %+v, want one for %+v", h.budget.calls, want)
+			if wake.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED || wake.GetTargetGeneration() != 2 {
+				t.Fatalf("WakeEnvironment = %+v", wake)
 			}
 		})
 	}
@@ -1020,8 +857,8 @@ func TestAutomaticWakeConflictWithExplicitResumeAdvancesOneGeneration(t *testing
 	objects := testPatchClient{WithWatch: base, patch: func(ctx context.Context, object client.Object, patch client.Patch, options ...client.PatchOption) error {
 		patches++
 		if patches == 1 {
-			// The automatic path has authorized and reserved generation 10. Let the separately
-			// constructed explicit owner win before its patch reaches the API server.
+			// The automatic path has authorized generation 10. Let the explicit owner win before
+			// its patch reaches the API server.
 			response, err := rpc.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 9))
 			if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED {
 				return fmt.Errorf("explicit contender = %+v, %v", response, err)
@@ -1031,13 +868,15 @@ func TestAutomaticWakeConflictWithExplicitResumeAdvancesOneGeneration(t *testing
 	}}
 	h := newHarness(t, objects, []string{peertls.AppURI})
 	rpc = environmentpb.NewEnvironmentServiceClient(h.conn)
-	caller := lifecycle.ServiceWakeCaller{SPIFFEID: peertls.NotificationsURI}
-	assessment, err := h.wake.RequestWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, caller)
-	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED || assessment.GetTargetGeneration() != 10 {
+	response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(9, serviceRequester(peertls.NotificationsURI)))
+	assessment := response.GetWake()
+	// The explicit resume advanced the generation the automatic wake expected, so it writes nothing.
+	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_NOT_EVALUATED ||
+		assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED || assessment.GetTargetGeneration() != 10 {
 		t.Fatalf("automatic contender = %+v, %v", assessment, err)
 	}
-	if patches != 2 || len(h.budget.calls) != 1 || h.budget.calls[0].gen != 10 {
-		t.Fatalf("patches=%d budget=%+v, want one patch per owner and one automatic reservation", patches, h.budget.calls)
+	if patches != 2 {
+		t.Fatalf("patches=%d, want one patch per owner", patches)
 	}
 }
 
@@ -1052,8 +891,8 @@ func TestAutomaticWakeLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
 		return errors.New("reply lost after automatic patch committed")
 	}}
 	h := newHarness(t, objects, nil)
-	caller := lifecycle.ServiceWakeCaller{SPIFFEID: peertls.NotificationsURI}
-	assessment, err := h.wake.RequestWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, caller)
+	response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(9, serviceRequester(peertls.NotificationsURI)))
+	assessment := response.GetWake()
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN || assessment.GetTargetGeneration() != 9 {
 		t.Fatalf("lost automatic reply = %+v, %v", assessment, err)
 	}
@@ -1061,7 +900,7 @@ func TestAutomaticWakeLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
 	if err := base.Get(t.Context(), client.ObjectKey{Namespace: testNamespace, Name: testSandbox}, &current); err != nil {
 		t.Fatal(err)
 	}
-	if patches != 1 || len(h.budget.calls) != 1 || current.Spec.WakeGeneration != 10 {
-		t.Fatalf("patches=%d budget=%+v generation=%d, want one attempt with committed generation 10", patches, h.budget.calls, current.Spec.WakeGeneration)
+	if patches != 1 || current.Spec.WakeGeneration != 10 {
+		t.Fatalf("patches=%d generation=%d, want one attempt with committed generation 10", patches, current.Spec.WakeGeneration)
 	}
 }
