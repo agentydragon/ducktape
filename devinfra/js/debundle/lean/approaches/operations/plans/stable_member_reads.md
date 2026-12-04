@@ -6,7 +6,7 @@ Paths are relative to `devinfra/js/debundle/lean/`.
 
 ## Where it stops today
 
-- Excalidraw `operations_resolved_selected` at `lean-computed-keys` (#22018) head `10152f9eaa`, no host profile (bbr `ebf91873-6598-43aa-810e-6ffa61002da3`): `constants` (82 units) refused by the pre-filter, `unit 2027 may throw ahead of units it follows in the source`. With `--host-profile browser-page`, #22018 reports the stop at `An=Ae.Excalifont`, the first non-host member read.
+- Excalidraw `operations_resolved_selected --host-profile browser-page` at `lean-computed-keys` (#22018) head (bbr `2f2d7f0e-e8ad-4c22-a7cc-5d554646b90e`): `constants` (82 units) refused with `unit 2044 may throw ahead of units it follows in the source`. Unit 2044 is `An=Ae.Excalifont`. Without a host profile (bbr `ebf91873-6598-43aa-810e-6ffa61002da3`) the same filter stops earlier, at unit 2027 (a `navigator`/`window` read).
 - The refusal comes from `throwingAdvance?` ([`Hoisted.lean`](../../../EsmSplit/Approaches/Operations/Hoisted.lean)). It runs before `checkLinkedSchedules` and admits only `quietAhead`, `allocs` and `pureInitializer?` units, so a member read never reaches the proof.
 
 ## The invariant already exists
@@ -19,9 +19,9 @@ Paths are relative to `devinfra/js/debundle/lean/`.
 - **Read**: `.get (.var x) (.str k)` with a fact → stand-in `.seq .undef (.num x)`, equal at every fuel (`getProp_ownData`, own data property, so no prototype walk or getter). The stand-in is pure (`pureInitializer?`, [`LinkedPivotCheck.lean`](../../../EsmSplit/CoreJS/LinkedPivotCheck.lean)), so the ordinary local-pivot proof moves it.
 - **Plugged in** at `checkLinkedSchedules` ([`LinkedPivotCertificate.lean`](../../../EsmSplit/CoreJS/LinkedPivotCertificate.lean)): when `checkRuns` refuses and the source holds such a read, both unit lists are projected (`prepareExact`, exact `runUnits` equality for every world and fuel) and `checkRuns` runs on the projections. Normal completion and `ThrowsAt` carry over through `RunsAgree.of_runs`.
 
-`FONT_FAMILY` is all-numeric with distinct keys, and the units between it and `An` in both orders (`bi`, `Z0`, `ta`, `We`, `kl`, `Si`) are allocation-only, so the fact should survive. Unverified until step 1 runs.
+`FONT_FAMILY` is all-numeric with distinct keys, and the units between it and `An` in both orders (2038–2043: `bi={[ui]:100,[pn]:1e3}`, `Z0=e=>{…case Ae.Excalifont:…}`, `ta`/`We` literal records, `kl=1`, `Si=20`; all `var` declarators of one statement) are allocation-only, so the fact should survive. Unverified until step 1 runs.
 
-**Rejected: a per-move stable-read pivot** (OwnData through `CheckedRegion` of the read binding's region, the shape of `prefix_key`). `checkRegion` requires every pre unit to be isolated from that region or its owner. `ta` (`getFontFamilyFallbacks`, `case Ae.Excalifont:`) sits between `Ae` and `An` and captures `Ae`'s cell, so the pivot would still be refused. Projection crosses `ta` through `Extends` without any region condition.
+**Rejected: a per-move stable-read pivot** (OwnData through `CheckedRegion` of the read binding's region, the shape of `prefix_key`). `checkRegion` requires every pre unit to be isolated from that region or its owner. `Z0` (2039, `getFontFamilyFallbacks`, `case Ae.Excalifont:`) sits between `Ae` and `An` and captures `Ae`'s cell, so the pivot would still be refused. Projection crosses `Z0` through `Extends` without any region condition.
 
 ## (a) Invariant and lemmas
 
@@ -93,7 +93,7 @@ Admitted:
 Refused (fact never made, or forgotten):
 
 - **Writes** `o.k = v`, `o = …`, `delete o.k`, `Object.defineProperty(o, …)`, `Object.freeze(o)`: the unit is not allocation-only; it captures `o`'s cell, so it is not isolated (step 4) and the facts go.
-- **Escapes** `f(o)`, `window.x = o`: as writes. An allocation-only escape (`x = {o}`, `ta = () => o.k`) keeps facts (`Extends`) but ends closedness, so a later unrecognized unit forgets them.
+- **Escapes** `f(o)`, `window.x = o`: as writes. An allocation-only escape (`x = {o}`, `Z0 = () => o.k`) keeps facts (`Extends`) but ends closedness, so a later unrecognized unit forgets them.
 - **Getters/setters/methods**: `get k(){}` is not `allocOnlyProps`; a method value is not primitive, so no fact for that key.
 - **Proxies/exotic objects**: the fact ties the cell to the address the literal allocated; nothing else gets one.
 - **`__proto__: x`** lowers to `.proto` (`FromESTree.lean:350`) → not a record. Computed `["__proto__"]`, spreads, other computed keys → no record fact (a computed key may equal `k`).
@@ -117,7 +117,7 @@ Other `constants` blockers after `An`, from upstream `constants.ts` (order in th
 
 - **The projection may not fire on Excalidraw.** Any unrecognized unit between `Ae` and `An` in either order forgets the fact. Step 1 measures this first.
 - **Fact limit** (`defaultFactLimit = 32`): newer facts evict older ones; a far read refuses. Step 4 may need a larger limit or region-keyed eviction. Measure before changing it.
-- **Closedness is fragile**: any reader closure (`ta`) ends it. Lifting that needs frames over a region _set_ (`Outside Q`), i.e. generalizing `evaluatorFrames` beyond `Unprotected r R`. That is large and not planned.
+- **Closedness is fragile**: any reader closure (`Z0`) ends it. Lifting that needs frames over a region _set_ (`Outside Q`), i.e. generalizing `evaluatorFrames` beyond `Unprotected r R`. That is large and not planned.
 - **Cost**: step 4 adds a capture check per unit per closed region on both lists, and an `accessOk` per candidate region. Keep the candidate set bounded and profile against the 30 s budget.
 - **Fuel**: stand-ins must cost exactly what they replace (`padded`), or `RunsAgree.1` (∀ fuel) fails.
 - **Duplicate/computed keys**: `literalRecord_origin` needs distinct static keys. Lifting it needs the last-definition rule (`keyedProps`).
