@@ -16,7 +16,11 @@ from agentplane.env.e2e.testing.gateway import bind_incarnation
 from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.env.e2e.testing.model_config import model_config
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess, pid1_container
-from agentplane.history_service.testing.fixtures import service_database_template, service_history_db_url
+from agentplane.history_service.testing.fixtures import (
+    history_certificate_crd,
+    service_database_template,
+    service_history_db_url,
+)
 from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
@@ -50,6 +54,7 @@ __all__ = [
     "dispatcher_database_url",
     "endpoint",
     "gateway_service",
+    "history_certificate_crd",
     "history_service",
     "ingress",
     "kubeconfig",
@@ -81,6 +86,7 @@ async def history_service(
     api_server: KubernetesApiServer,
     sandbox: SandboxCluster,
     gateway_service: GatewayProcess,
+    history_certificate_crd: None,
     tmp_path: Path,
 ) -> AsyncIterator[GoHistoryService]:
     async with go_history_service(

@@ -53,6 +53,7 @@ py_library(
         "//agentplane/app/testing:__pkg__",
         "//agentplane/env/e2e:__pkg__",
         "//agentplane/history_service/fold:__pkg__",
+        "//agentplane/sampler:__pkg__",
         "//agentplane/session_dispatcher:__pkg__",
         "//agentplane/testing:__pkg__",
         "//agentplane/x/runner_layering:__pkg__",
@@ -60,11 +61,16 @@ py_library(
     deps = [
         ":go_service",
         ":history",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:fixtures",
         "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/testing:certificate_crd",
         "//agentplane/testing:electric_role",
         "//agentplane/testing:kubernetes_apiserver",
         "//testing:postgres",
         "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pyyaml",
     ],
 )
 
@@ -80,6 +86,7 @@ py_library(
         "//agentplane/history_service:channels",
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/history_service/fold:models",
+        "//agentplane/net/peertls:config",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:session_pb2",

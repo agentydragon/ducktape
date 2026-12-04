@@ -1,13 +1,15 @@
 """A running Sandbox and its runner Pod on a real Kubernetes API server, recorded as the Sandbox
 Controller records them.
 
-No kubelet or controller runs: the Pod's and the Sandbox's statuses are whatever this module and
-the test write.
+This fixture writes Pod and Sandbox status in place of the kubelet and Sandbox Controller.
 """
 
+from __future__ import annotations
+
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 from uuid import uuid4
 
@@ -44,6 +46,7 @@ class SandboxCluster:
     # The exact Policy Identity attached to this Sandbox's WorkloadCredential.
     execution_identity_name: str
     execution_identity_uid: str
+    credential_id: str = _RUNNER_CREDENTIAL_ID
 
     @property
     def identity(self) -> SandboxIdentity:
@@ -62,7 +65,7 @@ class SandboxCluster:
 
     @property
     def environment_runtime_identity_uri(self) -> str:
-        return workload_uri(self.namespace, self.name, _RUNNER_CREDENTIAL_ID)
+        return workload_uri(self.namespace, self.name, self.credential_id)
 
     async def pod_token(self, audience: str) -> str:
         """A token bound to the runner Pod, as its runner container holds one."""
@@ -90,16 +93,34 @@ class SandboxCluster:
             _content_type=_MERGE_PATCH,
         )
 
-    async def replace_runner_pod(self) -> str:
-        """Author a new runner Pod and its Controller-owned credential binding."""
+    async def _set_runner_binding(self, pod_uid: str | None) -> str:
+        """Wait for the workload issuer to reconcile this binding and return its credential ID."""
+        binding = {"podUID": pod_uid} if pod_uid else None
+        pod = {"name": self.name, "uid": pod_uid} if pod_uid else None
+        key = (GROUP, VERSION, self.namespace, _WORKLOAD_CREDENTIALS_PLURAL, self.name)
+        record = await self.custom_objects.patch_namespaced_custom_object(
+            *key, {"spec": {"binding": binding, "pod": pod}}, _content_type=_MERGE_PATCH
+        )
+        generation = cast(dict[str, Any], record)["metadata"]["generation"]
+        async with asyncio.timeout(15):
+            while True:
+                status = (await self.custom_objects.get_namespaced_custom_object(*key))["status"]
+                if status.get("observedGeneration") == generation and status.get("acceptedBinding") == binding:
+                    return str(status["credentialID"])
+                await asyncio.sleep(0.05)
+
+    async def replace_runner_pod(self) -> SandboxCluster:
+        """Start a successor with the fresh credential the issuer assigns after unbinding its predecessor."""
         core = k8s_client.CoreV1Api(self.server.api)
         await core.delete_namespaced_pod(self.name, self.namespace)
+        credential_id = await self._set_runner_binding(None)
+        assert credential_id != self.credential_id
         pod = await core.create_namespaced_pod(
             self.namespace,
             k8s_client.V1Pod(
                 metadata=k8s_client.V1ObjectMeta(
                     name=self.name,
-                    labels={_RUNNER_CREDENTIAL_LABEL: _RUNNER_CREDENTIAL_ID},
+                    labels={_RUNNER_CREDENTIAL_LABEL: credential_id},
                     owner_references=[
                         k8s_client.V1OwnerReference(
                             api_version=sandbox_resource.SANDBOX_API_VERSION,
@@ -125,27 +146,10 @@ class SandboxCluster:
             self.namespace,
             {"status": {"phase": "Running", "podIP": "127.0.0.1", "conditions": [{"type": "Ready", "status": "True"}]}},
         )
-        credential = await self.custom_objects.patch_namespaced_custom_object(
-            GROUP,
-            VERSION,
-            self.namespace,
-            _WORKLOAD_CREDENTIALS_PLURAL,
-            self.name,
-            {"spec": {"binding": {"podUID": pod_uid}, "pod": {"name": self.name, "uid": pod_uid}}},
-            _content_type=_MERGE_PATCH,
-        )
-        generation = cast(dict[str, Any], credential)["metadata"]["generation"]
-        await self.custom_objects.patch_namespaced_custom_object_status(
-            GROUP,
-            VERSION,
-            self.namespace,
-            _WORKLOAD_CREDENTIALS_PLURAL,
-            self.name,
-            {"status": {"observedGeneration": generation, "acceptedBinding": {"podUID": pod_uid}}},
-            _content_type=_MERGE_PATCH,
-        )
+        accepted_id = await self._set_runner_binding(pod_uid)
+        assert accepted_id == credential_id
         await self.patch_sandbox_status({"status": {"incarnation": {"name": self.name, "uid": pod_uid}}})
-        return pod_uid
+        return replace(self, pod_uid=pod_uid, credential_id=credential_id)
 
 
 @asynccontextmanager

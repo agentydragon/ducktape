@@ -22,6 +22,7 @@ from agentplane.history_service.channels import Channel
 from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntity
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
 from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_json
+from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
@@ -235,7 +236,9 @@ async def scripted_history(
         go_history_service(
             database_url,
             api=api,
-            policy_controller=await policy_controllers.serving(WRITER.namespace),
+            policy_controller=await policy_controllers.serving(
+                WRITER.namespace, workload_readers=frozenset({HISTORY_SERVICE_URI})
+            ),
             directory=directory,
         ) as service,
         History(service) as history,

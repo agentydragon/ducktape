@@ -35,8 +35,9 @@ type config struct {
 	// RequestTimeoutSeconds bounds a call's backend work and each write to a watch stream.
 	RequestTimeoutSeconds float64         `mapstructure:"request_timeout_s"`
 	RPC                   listener.Config `mapstructure:"rpc"`
-	Kubeconfig            string          `mapstructure:"kubeconfig"`
-	// PolicyService serves every Identity this service resolves.
+	// Kubeconfig and the selector remain decoded for older manifests during a rollout. History ignores both:
+	// it does not construct a Kubernetes client and always resolves workload SVIDs through PolicyService.
+	Kubeconfig                       string             `mapstructure:"kubeconfig"`
 	PolicyService                    identitycache.Peer `mapstructure:"policy_service"`
 	ResolveWorkloadsViaPolicyService bool               `mapstructure:"resolve_workloads_via_policy_service"`
 	Ingress                          ingressConfig      `mapstructure:"ingress"`

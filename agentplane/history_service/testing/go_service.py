@@ -42,7 +42,7 @@ from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.go_process import GoProcess, GrpcHealth, go_process
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
-from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, workload_uri, write_ca
+from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.postgres import PostgresDatabaseTemplate
 from util.db_url import render_postgresql_url
@@ -56,6 +56,8 @@ _CONFIG_FILE_ENV = "AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE"
 _GRACE_SECONDS = 10
 # Bounds only a push or fold that stopped making progress.
 _PROGRESS_BOUND_SECONDS = 30
+# A fixture Policy Controller may not hold its issuer lease until its Kubernetes API is responsive.
+_WRITER_CREDENTIAL_TIMEOUT_SECONDS = 45
 # The ingress stores an announced snapshot only once history covers it, so a push meant to leave the feed state alone
 # announces one beyond any history a test writes.
 _UNCOVERED_CURSOR = 2**62
@@ -143,7 +145,6 @@ class GoHistoryService:
             return self._writer_credentials[key]
 
         writer_id = uuid4().hex
-        credential_id = uuid4().hex
         workload_name = f"history-{writer_id}"
         identity_name = identity_name or f"history-{writer_id}"
         pod_uid = str(uuid4())
@@ -179,9 +180,8 @@ class GoHistoryService:
             identity = existing
         if identity_uid is not None and identity.identity.uid != identity_uid:
             raise ValueError(f"History writer Identity {identity_name!r} is not the attached incarnation")
-        uri = workload_uri(writer.namespace, workload_name, credential_id)
         binding = {"podUID": pod_uid}
-        record = await custom.create_namespaced_custom_object(
+        await custom.create_namespaced_custom_object(
             "agentplane.allegedly.works",
             "v1alpha1",
             writer.namespace,
@@ -208,16 +208,34 @@ class GoHistoryService:
                 },
             },
         )
-        record["status"] = {
-            "observedGeneration": record["metadata"].get("generation", 1),
-            "credentialID": credential_id,
-            "uri": uri,
-            "secretName": f"history-{writer_id}",
-            "acceptedBinding": binding,
-        }
-        await custom.replace_namespaced_custom_object_status(
-            "agentplane.allegedly.works", "v1alpha1", writer.namespace, "workloadcredentials", workload_name, record
-        )
+
+        uri: str | None = None
+        last_observed: dict[str, object] | None = None
+        try:
+            async with asyncio.timeout(_WRITER_CREDENTIAL_TIMEOUT_SECONDS):
+                while uri is None:
+                    record = await custom.get_namespaced_custom_object(
+                        "agentplane.allegedly.works", "v1alpha1", writer.namespace, "workloadcredentials", workload_name
+                    )
+                    status = record.get("status", {})
+                    last_observed = {"generation": record["metadata"].get("generation"), "status": status}
+                    credential_id = status.get("credentialID")
+                    credential_uri = status.get("uri")
+                    if (
+                        status.get("observedGeneration") == record["metadata"]["generation"]
+                        and status.get("acceptedBinding") == binding
+                        and isinstance(credential_id, str)
+                        and isinstance(credential_uri, str)
+                    ):
+                        uri = credential_uri
+                        break
+                    await asyncio.sleep(0.05)
+        except TimeoutError as error:
+            raise TimeoutError(
+                f"timed out after {_WRITER_CREDENTIAL_TIMEOUT_SECONDS}s waiting for issuer to issue "
+                f"WorkloadCredential {writer.namespace}/{workload_name}; last observed state: {last_observed!r}"
+            ) from error
+        assert uri is not None
 
         leaf_directory = self.directory / "history-writers" / writer_id
         leaf_directory.mkdir(parents=True, exist_ok=True)
@@ -406,7 +424,6 @@ async def go_history_service(
             policy_service=policy_service,
             request_timeout_s=10,
             rpc=rpc,
-            kubeconfig=api.kubeconfig,
             ingress=IngressSettings(
                 writer_namespaces=frozenset(writer_namespaces),
                 sampler_service_actor=sampler_service_actor,

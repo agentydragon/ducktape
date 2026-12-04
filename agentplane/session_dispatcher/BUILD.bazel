@@ -108,12 +108,9 @@ py_test(
     srcs = ["test_grpc_native.py"],
     data = [
         "@agentplane_codex_cli_linux_x64//:files",  # keep: both pinned native harnesses
-        "@cert_manager_certificate_crd//file",
         "@claude_code_cli_linux_x64//:claude",  # keep: both pinned native harnesses
     ],
-    env = NATIVE_RUNNER_DOCKER_ENV | {
-        "CERT_MANAGER_CERTIFICATE_CRD": "$(rlocationpath @cert_manager_certificate_crd//file)",
-    },
+    env = NATIVE_RUNNER_DOCKER_ENV,
     exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
     requires_docker = True,
     target_compatible_with = [
@@ -153,11 +150,8 @@ py_test(
         "@pypi//more_itertools",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
         "@pypi//tenacity",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -166,7 +160,9 @@ py_test(
     name = "test_gateway_continuity",
     size = "large",
     srcs = ["test_gateway_continuity.py"],
-    data = ["@agentplane_codex_cli_linux_x64//:files"],
+    data = [
+        "@agentplane_codex_cli_linux_x64//:files",
+    ],
     env = NATIVE_RUNNER_DOCKER_ENV,
     exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
     requires_docker = True,

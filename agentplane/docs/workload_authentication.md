@@ -212,14 +212,20 @@ either error. A service with no grant or a grant that does not cover a served na
 `PERMISSION_DENIED`. An unserved namespace receives `NOT_FOUND` and incurs no lookup. Both reader
 settings default to empty.
 
-All seven staging receivers resolve caller workload credentials through PolicyService.
-Egress, EnvironmentService, Actions, Notifications and Session Dispatcher have removed their
-authentication reader selector. Standalone inference also uses only PolicyService, but its decoder
-still accepts the legacy selector. History selects its reader at startup. With PolicyService
-selected, a failed lookup denies the request. Notifications has removed its direct-reader Role
+All seven staging receivers resolve caller workload credentials through PolicyService. A failed
+lookup denies the request. Egress, EnvironmentService, Actions, Notifications and Session Dispatcher
+have removed their authentication reader selector. Standalone inference also uses only PolicyService,
+but its decoder still accepts the legacy selector. Notifications has removed its direct-reader Role
 and API-server egress. Actions uses its `ACTIONS_URI` namespace grant for authentication. Box
-lifecycle operations still require native registration access in `agentplane-staging`. Embedded
-inference uses the egress process's PolicyService client when both listeners run together. Standalone
+lifecycle operations still require native registration access in `agentplane-staging`.
+
+History uses only PolicyService. Its decoder still accepts the selector and kubeconfig fields during
+rollout, and staging keeps the selector enabled for the previous image. After the new image is
+serving, verify journal writes from an active Session before removing the selector, decoder fields,
+token mount and obsolete direct-reader access. The disposable rollout test exercises History
+availability and recovery during an active Session.
+
+Embedded inference uses the egress process's PolicyService client when both listeners run together. Standalone
 inference uses the inference service client. Authorize the actual calling service in
 `workload_reader_namespaces`.
 

@@ -133,7 +133,9 @@ py_test(
     name = "test_native_facades",
     size = "medium",
     srcs = ["test_native_facades.py"],
-    env = {"OTEL_SDK_DISABLED": "true"},
+    env = {
+        "OTEL_SDK_DISABLED": "true",
+    },
     requires_docker = True,
     deps = [
         "//:conftest",
@@ -172,7 +174,10 @@ py_test(
         "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
         "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
     ],
-    env = NATIVE_RUNNER_DOCKER_ENV | {"OTEL_SDK_DISABLED": "true"},
+    env = NATIVE_RUNNER_DOCKER_ENV |
+          {
+              "OTEL_SDK_DISABLED": "true",
+          },
     exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES | POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     # The recovery cases run serially within a shard. Measured 2026-11-03: four shards cut the

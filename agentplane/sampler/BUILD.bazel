@@ -185,6 +185,7 @@ py_test(
         "//agentplane/env/runtime/execution/testing:executor_companion",
         "//agentplane/grpc:calls",
         "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/history_service/testing:fixtures",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/native/codex/testing:responses_sse",
         "//agentplane/net/peertls:config",

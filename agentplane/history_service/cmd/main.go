@@ -30,13 +30,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient"
+	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
@@ -44,7 +43,6 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
-	"k8s.io/client-go/rest"
 )
 
 const (
@@ -55,16 +53,6 @@ const (
 	ingressIdleAck      = 10 * time.Second
 	ingressSilenceLimit = 30 * time.Second
 )
-
-func kubernetesConfig(c config) (*rest.Config, error) {
-	kubeConfig, err := kubeclient.Config(c.Kubeconfig)
-	if err != nil {
-		return nil, err
-	}
-	// Subject records are read live for each request; don't queue them behind client-go's small default burst.
-	kubeConfig.QPS = -1
-	return kubeConfig, nil
-}
 
 // readOnly is the database URL with sessions that refuse writes, so the read API cannot write.
 func readOnly(databaseURL string) (string, error) {
@@ -100,7 +88,7 @@ func openDatabaseWithApplicationName(ctx context.Context, databaseURL string, co
 	return openDatabase(ctx, target.String(), connections)
 }
 
-// run serves on the configured addresses, authenticating workload certificates against live Kubernetes records.
+// run serves on the configured addresses, authenticating workload certificates through PolicyService.
 func run(ctx context.Context, c config) error {
 	if err := migrate.Run(ctx, c.DatabaseURL, migrations.Up, migrate.WithMigrationTimeout(seconds(c.MigrationTimeoutSeconds))); err != nil {
 		return err
@@ -127,11 +115,7 @@ type identityView interface {
 // serve answers the read API and journal ingress on one native gRPC listener until ctx ends. It reports SERVING only
 // once identities can answer: a workload that connected earlier would be refused as UNAVAILABLE.
 func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient policypb.PolicyServiceClient, identities identityView) error {
-	base, err := kubernetesConfig(c)
-	if err != nil {
-		return err
-	}
-	svids, err := workloadclient.SVIDResolver(c.ResolveWorkloadsViaPolicyService, policyClient, base, c.Ingress.WriterNamespaces, identities)
+	svids, err := policyservice.SVIDResolver(policyClient, c.Ingress.WriterNamespaces)
 	if err != nil {
 		return err
 	}

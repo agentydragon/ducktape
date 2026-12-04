@@ -14,6 +14,7 @@ from agentplane.testing.native_service_fixtures import (
     dispatcher_database_url,
     endpoint,
     gateway_service,
+    history_certificate_crd,
     history_service,
     ingress,
     kubeconfig,

@@ -61,6 +61,16 @@ func TestSettingsLoadFromTheFileAndRuntimeSecretWithTheirDefaults(t *testing.T) 
 	}
 }
 
+func TestLegacyWorkloadReaderSettingsRemainDecodableDuringRollout(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile+"kubeconfig: /run/legacy/kubeconfig\nresolve_workloads_via_policy_service: true\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Kubeconfig != "/run/legacy/kubeconfig" || !c.ResolveWorkloadsViaPolicyService {
+		t.Fatalf("legacy workload reader settings were not decoded: kubeconfig=%q policy=%t", c.Kubeconfig, c.ResolveWorkloadsViaPolicyService)
+	}
+}
+
 func TestServiceReaderAndDelegationTrustRequireExactSPIFFECallers(t *testing.T) {
 	const spiffe = `rpc:
   listen_address: 0.0.0.0:8080
