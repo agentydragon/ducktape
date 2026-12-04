@@ -181,4 +181,10 @@ export default [
     files: ["**/*.mjs"],
     languageOptions: { globals: globals.node },
   },
+
+  // Debundle Lean fixtures: input bundles and expected outputs that the tests load in Node.
+  {
+    files: ["devinfra/js/debundle/lean/**/fixtures/**/*.js"],
+    languageOptions: { globals: globals.node },
+  },
 ];
