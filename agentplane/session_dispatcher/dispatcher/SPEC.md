@@ -308,7 +308,7 @@ notifications remain in the cleanup transaction. This fence neither cancels alre
 effects nor replays them, and it does not delete native stores, sampler Sessions or retained History.
 
 Cleanup collects candidate UIDs from stored work absent from the synchronized inventory. It then
-confirms absence with a complete uncached Kubernetes API read, after fixing the candidate set: a
+confirms absence with a complete uncached EnvironmentService list, after fixing the candidate set: a
 new live environment omitted by the earlier snapshot cannot be permanently fenced. Failure to
 confirm absence aborts cleanup. This is not an atomic commit with Kubernetes deletion: if a removed environment has no stored work, a first admission
 using stale inventory can still commit before cleanup observes its row. The next reconciliation
@@ -561,9 +561,11 @@ lease expiry. It rechecks the lease then, rescheduling if renewed, or recovering
 in-flight work under a fresh holder. A crashed holder therefore needs no inventory sweep: other
 replicas already saw the same committed work notification, or seed it on startup/reconnect.
 
-Sandbox informer adds, updates and deletes enqueue the exact Sandbox UID. Relisting after a watch
-gap retains deletion detection. Reconciliation reads only that UID's Sessions and enqueues them;
-API-confirmed absence runs `EndSandbox` for that UID. Cached absence and a same-name replacement
+Sandbox inventory adds, updates and removals enqueue the exact Sandbox UID. The inventory follows
+`WatchEnvironments`; the snapshot after a reconnect replaces the view and enqueues every Sandbox it
+changed or no longer lists, so a watch gap retains deletion detection. Reconciliation reads only that
+UID's Sessions and enqueues them; absence confirmed by an uncached `GetEnvironment` (only its
+`NotFound`) runs `EndSandbox` for that UID. Cached absence and a same-name replacement
 cannot authorize delivery or bypass the deletion fence. Database and API failures retry the affected
 Sandbox key.
 
@@ -612,7 +614,7 @@ Activity updates use the same transactional Session versions and authorized publ
 ## HarnessHost activity observation
 
 Each Dispatcher replica runs a HostActivityObserver independently of delivery workers. Sandbox
-informer events and committed Session versions identify exact Sandbox UIDs with hosted Sessions.
+inventory events and committed Session versions identify exact Sandbox UIDs with hosted Sessions.
 Listener reconnect rescans committed rows. A PostgreSQL `sandbox_activity_watch` lease grants one
 replica authoritative observation per Sandbox; contenders retry at its database-reported expiry.
 Replica loss permits takeover after expiry. Lease renewal failure cancels the stream.
@@ -632,13 +634,13 @@ Reads project Observed or SUSPENDED without a matching live lease/epoch as Unkno
 before takeover publishes the invalidation. Every stored activity update uses the existing
 transactional Session versions and authorized WatchSessions publication.
 
-EnvironmentDown is written only after an uncached exact-UID API check confirms suspension
-(`OperatingModeSuspended` and `StopStageStopped`) or deletion; the lease-fenced transaction repeats
+EnvironmentDown is written only after an uncached exact-UID `GetEnvironment` confirms suspension
+(operating mode suspended and stop stage `Stopped`) or deletion; the lease-fenced transaction repeats
 that check. Unready, unreachable and absent cached objects never prove a stopped Environment.
 Sandbox observations do not write activity for central Sessions, even when they share an executor Sandbox.
 
-A suspended Environment keeps the observer lease while the informer watches for lifecycle changes.
-Lease renewal revalidates suspension against the uncached API; uncertainty ends the observation.
+A suspended Environment keeps the observer lease while the inventory watches for lifecycle changes.
+Lease renewal revalidates suspension with an uncached `GetEnvironment`; uncertainty ends the observation.
 DELETED is permanent for the exact UID and survives observer loss.
 
 Central observation reuses the same stream processing, wire-version guard, lease renewal and epoch

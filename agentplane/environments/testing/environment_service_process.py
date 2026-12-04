@@ -141,6 +141,8 @@ async def run_environment_service(
         cert, key = issue_workload_leaf(ca, SANDBOX_CONTROLLER_URI, server_dir, dns_name="localhost")
 
         service_callers = (caller_uri,)
+        # The Session Dispatcher reads its Sandbox inventory here, as in deployment.
+        service_readers = tuple(dict.fromkeys((*service_callers, GATEWAY_SESSIONS_URI)))
         runtime_proxy_readers = (APP_URI, GATEWAY_SESSIONS_URI)
         runtime_callers = tuple(
             dict.fromkeys(
@@ -172,6 +174,7 @@ async def run_environment_service(
             "ENVIRONMENTS_TEST_POLICY_CERT": str(policy_service.tls.cert_file),
             "ENVIRONMENTS_TEST_POLICY_KEY": str(policy_service.tls.key_file),
             "ENVIRONMENTS_TEST_CALLERS": ",".join(service_callers),
+            "ENVIRONMENTS_TEST_READERS": ",".join(service_readers),
             "ENVIRONMENTS_TEST_LISTEN_ADDRESS": f"fd:{listener.socket.fileno()}",
             "ENVIRONMENTS_TEST_CERT": str(cert),
             "ENVIRONMENTS_TEST_KEY": str(key),

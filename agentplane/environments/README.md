@@ -2,8 +2,8 @@
 
 Environments serves EnvironmentService on every replica at `environments:8082`, using the
 existing Sandbox Controller service SVID; reconcilers and lifecycle-fact observation stay leader-only.
-See [the serving contract](SPEC.md#environmentservice-listener). App and Actions use this receiver with
-service SVIDs. Actions preserves effective-Identity delegation for list/get/resume and the separate
+See [the serving contract](SPEC.md#environmentservice-listener). App, Actions and Sessions use this
+receiver with service SVIDs; Sessions reads its Sandbox inventory here as a service reader. Actions preserves effective-Identity delegation for list/get/resume and the separate
 launcher grant for reviewed orchestration. Managed Sandbox CLIs use the dedicated local EnvironmentService route.
 Explicit resume and `WakeEnvironment` are implemented in `internal/resume` without a wake-budget
 dependency. Dispatcher owns automatic wake budgeting and still executes automatic wake in-process;

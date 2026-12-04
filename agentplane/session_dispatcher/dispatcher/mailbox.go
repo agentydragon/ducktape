@@ -219,11 +219,15 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	if err != nil {
 		return status.Error(codes.Unavailable, "sandbox environment unavailable")
 	}
-	if !found || snapshot.UID != session.SandboxUID || string(environment.UID) != session.SandboxUID {
+	target := environment.GetTarget()
+	if !found || snapshot.UID != session.SandboxUID || target.GetUid() != session.SandboxUID {
 		return store.ErrNotFound
 	}
 	grantee := reader.Identity{Name: sender.GetName(), UID: types.UID(sender.GetUid())}
-	if !inboxaccess.Permits(s.SendRules, grantee, environment) {
+	recipient := inboxaccess.Recipient{
+		Name: target.GetName(), UID: types.UID(target.GetUid()), InboxTags: environment.GetConfiguration().GetInboxTags(),
+	}
+	if !inboxaccess.Permits(s.SendRules, grantee, recipient) {
 		return status.Error(codes.PermissionDenied, "caller may not message this Session")
 	}
 	return nil

@@ -7293,6 +7293,7 @@ data:
       service_readers:
         - spiffe://agentplane/actions
         - spiffe://agentplane/app
+        - spiffe://agentplane/sessions
       service_managers:
         - spiffe://agentplane/app
       service_launchers:

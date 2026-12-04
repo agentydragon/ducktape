@@ -169,7 +169,7 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   while the execution environment is suspended.
 
 Delivery enqueues the affected Session on a committed command or Session change (keyed PostgreSQL
-`NOTIFY`), a Sandbox informer event, or a per-Session retry deadline. Startup and listener reconnect
+`NOTIFY`), a Sandbox inventory event, or a per-Session retry deadline. Startup and listener reconnect
 resync pending and in-flight Sessions; there is no periodic delivery rescan. A held lease schedules
 that Session at expiry; transient claim errors use exponential backoff. Active steps renew their
 Session lease every ten seconds; a lease lasts thirty seconds. See the

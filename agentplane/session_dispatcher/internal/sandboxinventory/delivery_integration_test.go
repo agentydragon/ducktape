@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -39,7 +40,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/wait"
-	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -57,13 +57,13 @@ func TestMain(m *testing.M) {
 }
 
 type observedCatalog struct {
-	*KubernetesSandboxes
+	*Inventory
 	scans atomic.Int32
 }
 
 func (c *observedCatalog) ListSandboxes(ctx context.Context) ([]dispatcher.SandboxSnapshot, error) {
 	c.scans.Add(1)
-	return c.KubernetesSandboxes.ListSandboxes(ctx)
+	return c.Inventory.ListSandboxes(ctx)
 }
 
 type deliveryRuntime struct {
@@ -128,21 +128,16 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	if err := objects.Status().Update(ctx, sandbox); err != nil {
 		t.Fatal(err)
 	}
-	inventory, err := cache.New(deliveryAPI.Config, cache.Options{Scheme: scheme, DefaultNamespaces: map[string]cache.Config{namespace: {}}})
+	catalog, err := New(servicetest.Reader(t, namespace, objects, policy), namespace, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
-	identities := policy.View()
-	catalog, err := NewKubernetesSandboxes(inventory, objects, namespace, identities)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cacheCtx, stopCache := context.WithCancel(ctx)
-	cacheDone := make(chan error, 1)
-	go func() { cacheDone <- inventory.Start(cacheCtx) }()
+	runCtx, stopRun := context.WithCancel(ctx)
+	runDone := make(chan error, 1)
+	go func() { runDone <- catalog.Run(runCtx) }()
 	t.Cleanup(func() {
-		stopCache()
-		if err := <-cacheDone; err != nil {
+		stopRun()
+		if err := <-runDone; !errors.Is(err, context.Canceled) {
 			t.Error(err)
 		}
 	})
@@ -164,7 +159,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	return &deliveryFixture{
 		ctx: ctx, queueStore: store.NewStore(postgres.Open(t, dsn), 256), dsn: dsn, objects: objects, sandbox: sandbox,
 		identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, runtime: receiver,
-		catalog: &observedCatalog{KubernetesSandboxes: catalog}, sender: &dispatcher.HarnessHostClient{Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target, GatewayTLS: &peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.SessionDispatcherURI, ClientURI: peertls.SessionsURI, CertFile: senderCertificate.CertFile, KeyFile: senderCertificate.KeyFile}},
+		catalog: &observedCatalog{Inventory: catalog}, sender: &dispatcher.HarnessHostClient{Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target, GatewayTLS: &peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.SessionDispatcherURI, ClientURI: peertls.SessionsURI, CertFile: senderCertificate.CertFile, KeyFile: senderCertificate.KeyFile}},
 	}
 }
 

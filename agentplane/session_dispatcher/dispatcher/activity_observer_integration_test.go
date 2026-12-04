@@ -7,15 +7,15 @@ import (
 	"testing"
 	"time"
 
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 type activityCatalog struct {
@@ -26,18 +26,21 @@ type activityCatalog struct {
 	next     int
 }
 
-func (c *activityCatalog) GetEnvironment(context.Context, SandboxSnapshot) (*sandboxapi.Sandbox, bool, error) {
+func (c *activityCatalog) GetEnvironment(context.Context, SandboxSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.down == dispatcherpb.SessionActivity_EnvironmentDown_DELETED {
 		return nil, false, nil
 	}
-	object := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: c.sandbox.Name, Namespace: c.sandbox.Namespace, UID: types.UID(c.sandbox.UID)}}
-	if c.down == dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED {
-		object.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-		object.Status.StopStage = sandboxapi.StopStageStopped
+	environment := &environmentpb.EnvironmentDescriptor{
+		Target:        &identitypb.EnvironmentTarget{Namespace: c.sandbox.Namespace, Name: c.sandbox.Name, Uid: c.sandbox.UID},
+		ObservedState: &environmentpb.EnvironmentObservedState{OperatingMode: environmentpb.OperatingMode_OPERATING_MODE_RUNNING},
 	}
-	return object, true, nil
+	if c.down == dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED {
+		environment.ObservedState.OperatingMode = environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED
+		environment.ObservedState.StopStage = string(sandboxapi.StopStageStopped)
+	}
+	return environment, true, nil
 }
 
 func (c *activityCatalog) WatchSandboxes(enqueue func(SandboxKey)) (func(), error) {

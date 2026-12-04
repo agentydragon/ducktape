@@ -102,7 +102,8 @@ def environment_service_authority(
         else frozenset()
     )
     return EnvironmentServiceAuthority(
-        service_readers=frozenset({APP_URI}) | orchestration,
+        # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here.
+        service_readers=frozenset({APP_URI, GATEWAY_SESSIONS_URI}) | orchestration,
         service_managers=frozenset({APP_URI}),
         service_launchers=orchestration,
         service_operators=operator_service_callers,

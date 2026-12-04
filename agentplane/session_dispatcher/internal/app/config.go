@@ -32,14 +32,17 @@ type config struct {
 	// PolicyNamespace is the namespace of the PolicyService records this Dispatcher enforces.
 	PolicyNamespace string `mapstructure:"policy_namespace"`
 	// PolicyService serves Identity reads and workload authentication.
-	PolicyService               *identitycache.Peer           `mapstructure:"policy_service"`
-	DispatcherDatabaseURL       string                        `mapstructure:"-"`
-	RunnerTokenFile             string                        `mapstructure:"runner_token_file"`
-	Kubeconfig                  string                        `mapstructure:"kubeconfig"`
-	KubernetesClientQPS         float32                       `mapstructure:"kubernetes_client_qps"`
-	RPC                         listener.Config               `mapstructure:"rpc"`
-	GatewayTLS                  *peertls.ClientTLS            `mapstructure:"gateway_tls"`
-	RunnerControlTargetTemplate string                        `mapstructure:"runner_control_target_template"`
+	PolicyService               *identitycache.Peer `mapstructure:"policy_service"`
+	DispatcherDatabaseURL       string              `mapstructure:"-"`
+	RunnerTokenFile             string              `mapstructure:"runner_token_file"`
+	Kubeconfig                  string              `mapstructure:"kubeconfig"`
+	KubernetesClientQPS         float32             `mapstructure:"kubernetes_client_qps"`
+	RPC                         listener.Config     `mapstructure:"rpc"`
+	GatewayTLS                  *peertls.ClientTLS  `mapstructure:"gateway_tls"`
+	RunnerControlTargetTemplate string              `mapstructure:"runner_control_target_template"`
+	// EnvironmentServiceTarget is the EnvironmentService target, or a template naming {namespace}, dialed with
+	// gateway_tls. It supplies the Sandbox inventory and the uncached reads behind authorization and cleanup.
+	EnvironmentServiceTarget    string                        `mapstructure:"environment_service_target"`
 	WakeServiceCallers          []string                      `mapstructure:"wake_service_callers"`
 	DispatcherServiceCallers    []string                      `mapstructure:"dispatcher_service_callers"`
 	DispatcherServiceDelegation *auth.ServiceDelegationConfig `mapstructure:"dispatcher_service_delegation"`
@@ -64,7 +67,9 @@ type config struct {
 func defaultConfig() config {
 	return config{
 		RunnerControlTargetTemplate: sandboxapi.RuntimeProxyTargetTemplate(),
-		QueueCap:                    1000, WatchLeaseSeconds: 300, RunnerTimeoutSeconds: 10,
+		// Omitted, the Environments Service in the Sandbox namespace, which also serves the Runtime proxy.
+		EnvironmentServiceTarget: sandboxapi.RuntimeProxyTargetTemplate(),
+		QueueCap:                 1000, WatchLeaseSeconds: 300, RunnerTimeoutSeconds: 10,
 		MailboxMessageBodyBytes: 32 * 1024, MailboxMessagesPerSender: 128,
 		MailboxNoticeQuietSeconds: 2, MailboxNoticeMaxWaitSeconds: 10,
 	}
@@ -118,10 +123,14 @@ func (c *config) validate() error {
 		{"policy_namespace", c.PolicyNamespace},
 		{"dispatcher_database_url", c.DispatcherDatabaseURL},
 		{"runner_control_target_template", c.RunnerControlTargetTemplate},
+		{"environment_service_target", c.EnvironmentServiceTarget},
 	} {
 		if required.value == "" {
 			return fmt.Errorf("%s is required", required.name)
 		}
+	}
+	if strings.Contains(c.EnvironmentServiceTarget, "{sandbox}") {
+		return errors.New("environment_service_target names one service for every Sandbox and cannot name {sandbox}")
 	}
 	databaseURL, err := url.Parse(c.DispatcherDatabaseURL)
 	if err != nil || (databaseURL.Scheme != "postgres" && databaseURL.Scheme != "postgresql") {
@@ -230,4 +239,8 @@ func (c *config) validateIdentityClaims() error {
 		return errors.New("identity_claims must be enabled or disabled")
 	}
 	return nil
+}
+
+func (c *config) environmentServiceTarget() string {
+	return strings.ReplaceAll(c.EnvironmentServiceTarget, "{namespace}", c.Namespace)
 }

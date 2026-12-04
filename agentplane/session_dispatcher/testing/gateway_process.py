@@ -198,6 +198,7 @@ async def run_gateway(
                 rpc=rpc_settings,
                 gateway_tls=environment_service.tls_for(runtime_transport.GATEWAY_SESSIONS_URI),
                 runner_control_target_template=environment_service.target,
+                environment_service_target=environment_service.target,
                 dispatcher_service_callers={runtime_transport.APP_URI},
             )
             settings = effective_settings.model_dump(mode="json", exclude_none=True)
