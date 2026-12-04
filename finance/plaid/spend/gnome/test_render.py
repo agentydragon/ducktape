@@ -282,6 +282,7 @@ def _card_view(amount_minor_units: int) -> str:
         {
             "generated_at": "2026-10-15T12:00:00Z",
             "cards": [{"spend_minor_units": amount_minor_units, "currency": "USD"}],
+            "spending": {"status": "unconfigured"},
         }
     )
 

@@ -11,6 +11,7 @@ const daemon = new FakeViewDaemon({
   controlPath,
   initialView: JSON.stringify({
     generated_at: "2026-10-15T12:00:00Z",
+    spending: { status: "unconfigured" },
     cards: [{ spend_minor_units: 1000, currency: "USD" }],
   }),
 });
