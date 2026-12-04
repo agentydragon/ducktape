@@ -342,6 +342,9 @@ spec:
         token    = data.kubernetes_secret_v1.bootstrap_token.data["token"]
       }
 
+      # The retirement plan needs the random provider for its existing state entries.
+      provider "random" {}
+
 
       terraform {
         required_version = ">= 1.0"

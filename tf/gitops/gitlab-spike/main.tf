@@ -23,3 +23,6 @@ provider "gitlab" {
   base_url = "http://gitlab-spike-webservice-default.gitlab-spike.svc:8181/api/v4/"
   token    = data.kubernetes_secret_v1.bootstrap_token.data["token"]
 }
+
+# The retirement plan needs the random provider for its existing state entries.
+provider "random" {}
