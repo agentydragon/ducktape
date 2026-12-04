@@ -623,6 +623,25 @@ spec:
           reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: claude-sandbox
       type: Opaque
 ---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: forgejo-images-creds
+  namespace: ollama
+spec:
+  dataFrom:
+    - extract:
+        key: forgejo-images-creds
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-forgejo-images-secret-store
+  target:
+    name: forgejo-images-creds
+    template:
+      mergePolicy: Merge
+      type: kubernetes.io/dockerconfigjson
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -816,9 +835,11 @@ data:
       model_dir: /models
       model_name: qwen38-exl3-268
       inline_model_loading: true
-      # Keep the same budgets on startup and when a request switches checkpoints.
+      constrain_tool_calls: true
+      # Apply these settings on startup and when a request switches checkpoints.
       use_as_default:
         - backend
+        - constrain_tool_calls
         - max_seq_len
         - cache_size
         - cache_mode
@@ -1002,7 +1023,7 @@ spec:
         - env:
             - name: CUDA_DEVICE_ORDER
               value: PCI_BUS_ID
-          image: ghcr.io/theroyallab/tabbyapi@sha256:d75555f74cb62d02284df00b5c82c72e5e18673623dc4da3f712ac334748ea9b
+          image: git.allegedly.works/ducktape-ci/tabbyapi:unset
           name: tabbyapi
           ports:
             - containerPort: 5000
@@ -1057,6 +1078,8 @@ spec:
               name: tabbyapi-prefix-cache
             - mountPath: /dev/shm
               name: shm
+      imagePullSecrets:
+        - name: forgejo-images-creds
       nodeSelector:
         kubernetes.io/hostname: wyrm2
       runtimeClassName: nvidia

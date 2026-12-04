@@ -22,7 +22,7 @@ from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.ollama import tabby
 from cluster.cdk8s.ollama.tabby_endpoint import NAMESPACE
@@ -35,6 +35,7 @@ from cluster.cdk8s.volume_claim import volume_claim
 from model_catalog import ollama as models
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/ollama"
+PINS_DIR = f"{HAND_WRITTEN_ROOT}/ollama/image-pins"
 _SOURCE_DIR = "ducktape/cluster/cdk8s/ollama"
 _NAME = "ollama"
 _PODS = Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),))

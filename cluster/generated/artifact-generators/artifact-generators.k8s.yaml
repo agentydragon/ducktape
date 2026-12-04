@@ -820,6 +820,8 @@ spec:
     - copy:
         - from: "@repo/cluster/generated/ollama/**"
           to: "@artifact/cluster/generated/ollama/"
+        - from: "@repo/cluster/k8s/ollama/image-pins/**"
+          to: "@artifact/cluster/k8s/ollama/image-pins/"
       name: ollama-app
       originRevision: "@repo"
     - copy:
