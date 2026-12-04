@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
+from uuid import uuid4
 
 import pytest
 import pytest_bazel
@@ -795,6 +796,335 @@ async def _hold_box_delete(cluster: Cluster, pod_name: str, pod_uid: str) -> Asy
         raise
     else:
         await remove()
+async def _assert_actions_writer_mode(cluster: Cluster, config_map: str, *, policy_service: bool) -> None:
+    settings = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))
+    assert yaml.safe_load(settings["data"]["settings.yaml"])["policy_service_workload_writer"] is policy_service
+    deployment = json.loads(await cluster.kubectl("get", "deployment/actions", "-o", "json"))
+    desired = deployment["spec"]["replicas"]
+    assert deployment["status"]["observedGeneration"] == deployment["metadata"]["generation"]
+    assert deployment["status"]["updatedReplicas"] == desired
+    assert deployment["status"]["readyReplicas"] == desired
+    assert deployment["status"]["availableReplicas"] == desired
+
+    pods = json.loads(await cluster.kubectl("get", "pods", "-l", "app.kubernetes.io/name=actions", "-o", "json"))[
+        "items"
+    ]
+    ready = [
+        pod
+        for pod in pods
+        if not pod["metadata"].get("deletionTimestamp")
+        and any(c["type"] == "Ready" and c["status"] == "True" for c in pod["status"].get("conditions", []))
+    ]
+    assert len(ready) == desired
+    for pod in ready:
+        assert any(
+            volume.get("configMap", {}).get("name") == config_map for volume in pod["spec"].get("volumes", [])
+        ), pod["metadata"]["name"]
+
+    slices = json.loads(
+        await cluster.kubectl(
+            "get", "endpointslices.discovery.k8s.io", "-l", "kubernetes.io/service-name=actions", "-o", "json"
+        )
+    )["items"]
+    targets = {
+        endpoint["targetRef"]["name"]
+        for slice_ in slices
+        for endpoint in slice_["endpoints"]
+        if endpoint.get("conditions", {}).get("ready") is True
+    }
+    assert targets == {pod["metadata"]["name"] for pod in ready}
+
+
+@asynccontextmanager
+async def _roll_actions_writer(cluster: Cluster, *, policy_service: bool) -> AsyncIterator[None]:
+    deployment = json.loads(await cluster.kubectl("get", "deployment/actions", "-o", "json"))
+    (slot,) = [
+        index
+        for index, volume in enumerate(deployment["spec"]["template"]["spec"]["volumes"])
+        if volume.get("configMap", {}).get("name") == "actions-settings"
+        or volume.get("configMap", {}).get("name", "").startswith("actions-settings-roll-")
+    ]
+    original_name = deployment["spec"]["template"]["spec"]["volumes"][slot]["configMap"]["name"]
+    original = json.loads(await cluster.kubectl("get", "configmap", original_name, "-o", "json"))
+    settings = yaml.safe_load(original["data"]["settings.yaml"])
+    settings["policy_service_workload_writer"] = policy_service
+    replacement = f"actions-settings-roll-{uuid4().hex[:8]}"
+    await cluster.kubectl(
+        "create",
+        "-f",
+        "-",
+        body={
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {"name": replacement},
+            "immutable": True,
+            "data": {**original["data"], "settings.yaml": yaml.safe_dump(settings)},
+        },
+    )
+
+    async def apply(name: str, mode: bool) -> None:
+        await cluster.kubectl(
+            "patch",
+            "deployment/actions",
+            "--type=json",
+            "-p",
+            json.dumps(
+                [{"op": "replace", "path": f"/spec/template/spec/volumes/{slot}/configMap/name", "value": name}]
+            ),
+        )
+        await cluster.wait_for_rollout("deployment/actions")
+        await _assert_actions_writer_mode(cluster, name, policy_service=mode)
+
+    async def restore() -> None:
+        original_mode = yaml.safe_load(original["data"]["settings.yaml"])["policy_service_workload_writer"]
+        await apply(original_name, original_mode)
+        await cluster.kubectl("delete", "configmap", replacement, "--ignore-not-found")
+
+    try:
+        await apply(replacement, policy_service)
+        yield
+    except BaseException as error:
+        await cleanup_without_masking(error, restore)
+        raise
+    else:
+        await restore()
+
+
+async def _set_actions_registration_writes(cluster: Cluster, *, allow: bool) -> None:
+    role = json.loads(await cluster.kubectl("get", "role", "actions", "-o", "json"))
+    (rule,) = (
+        rule for rule in role["rules"] if rule["apiGroups"] == [GROUP] and rule["resources"] == ["workloadcredentials"]
+    )
+    mutation = {"create", "update", "delete"}
+    rule["verbs"] = [verb for verb in rule["verbs"] if verb not in mutation]
+    if allow:
+        rule["verbs"].extend(sorted(mutation))
+    await cluster.kubectl("replace", "-f", "-", body=role)
+
+
+async def _service_account_can(cluster: Cluster, account: str, verb: str, resource: str) -> str:
+    process = await asyncio.create_subprocess_exec(
+        *cluster.command("auth", "can-i", verb, resource, f"--as={account}"),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await process.communicate()
+    answer = stdout.decode().strip()
+    assert (process.returncode, answer) in {(0, "yes"), (1, "no")}, stderr.decode()
+    return answer
+
+
+async def _assert_actions_registration_writes(cluster: Cluster, *, allowed: bool) -> None:
+    account = f"system:serviceaccount:{cluster.namespace}:actions"
+    resource = f"workloadcredentials.{GROUP}"
+    expected = "yes" if allowed else "no"
+    for verb in ("create", "update", "delete"):
+        assert await _service_account_can(cluster, account, verb, resource) == expected
+
+
+async def _create_action_box(
+    cluster: Cluster, submit: Any, identity: dict[str, str], name: str, *, policy_service: bool
+) -> tuple[str, str]:
+    pod_name = f"{identity['name']}-{name}"[:63].rstrip("-")
+    await submit("create", {"name": name, "template": svid_box.TEMPLATE})
+    try:
+        await cluster.kubectl("wait", "--for=condition=Ready", f"pod/{pod_name}", "--timeout=120s")
+    except RuntimeError as error:
+        pod_json = await cluster.kubectl("get", "pod", pod_name, "-o", "json", "--ignore-not-found")
+        events = json.loads(await cluster.kubectl("get", "events", "-o", "json"))["items"]
+        diagnostics = {
+            "pod_status": json.loads(pod_json).get("status") if pod_json else None,
+            "events": [event for event in events if pod_name in event.get("involvedObject", {}).get("name", "")],
+        }
+        path = undeclared_outputs_dir() / f"action-box-{name}-readiness.json"
+        path.write_text(json.dumps(diagnostics, indent=2) + "\n")
+        raise RuntimeError(f"{error}; readiness details: {path}") from error
+    pod = json.loads(await cluster.kubectl("get", "pod", pod_name, "-o", "json"))
+    registration = json.loads(await cluster.kubectl("get", "workloadcredential", pod_name, "-o", "json"))
+    pod_uid = pod["metadata"]["uid"]
+    registration_uid = registration["metadata"]["uid"]
+    binding = {"podUID": pod_uid}
+    assert pod["metadata"]["labels"]["sandbox-actions.agentplane.allegedly.works/caller-identity"] == identity["name"]
+    assert (
+        pod["metadata"]["labels"]["sandbox-actions.agentplane.allegedly.works/caller-identity-uid"] == identity["uid"]
+    )
+    assert registration["spec"]["subject"]["identity"] == identity
+    assert registration["spec"]["binding"] == binding
+    assert registration["status"]["acceptedBinding"] == binding
+    assert (
+        registration["status"]["credentialID"]
+        == pod["metadata"]["labels"]["sandbox-actions.agentplane.allegedly.works/credential"]
+    )
+    assert not registration["metadata"].get("ownerReferences")
+    if policy_service:
+        assert not pod["metadata"].get("ownerReferences")
+        assert pod["metadata"]["annotations"][_ACTION_BOX_REGISTRATION_UID] == registration_uid
+    else:
+        (owner,) = pod["metadata"]["ownerReferences"]
+        assert owner["apiVersion"] == f"{GROUP}/v1alpha1"
+        assert owner["kind"] == "WorkloadCredential"
+        assert owner["name"] == pod_name
+        assert owner["uid"] == registration_uid
+        assert owner["controller"] is True
+        assert _ACTION_BOX_REGISTRATION_UID not in pod["metadata"].get("annotations", {})
+    return pod_name, registration_uid
+
+
+async def _assert_action_box_authenticated(submit: Any, name: str) -> None:
+    script = (
+        f"{CLI} egress rules --json >/dev/null && "
+        "status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 15 "
+        'http://unlisted.test/) && test "$status" = 403 && '
+        "test ! -e /run/agentplane/workload-svid && "
+        "test ! -e /run/agentplane/environment-runtime-tls/tls.key && printf 'authenticated\\n'"
+    )
+    receipt = await submit("exec", {"name": name, "script": script, "timeout_seconds": 60, "max_output_bytes": 128})
+    result = receipt.execution.result.struct_value
+    exit_status = result.fields["exit"].struct_value
+    assert exit_status.fields["kind"].string_value == "exited"
+    assert exit_status.fields["exit_code"].number_value == 0
+    assert result.fields["stdout"].string_value == "authenticated\n"
+
+
+async def _dispose_action_box(
+    cluster: Cluster, submit: Any, box_name: str, pod_name: str, registration_uid: str
+) -> None:
+    finalizer = "systest.agentplane.allegedly.works/action-box-disposal"
+    installed = False
+    error: BaseException | None = None
+    try:
+        await cluster.kubectl(
+            "patch", "pod", pod_name, "--type=merge", "-p", json.dumps({"metadata": {"finalizers": [finalizer]}})
+        )
+        installed = True
+        receipt = await submit("dispose", {"name": box_name})
+        assert receipt.execution.result.struct_value.fields["existed"].bool_value
+        deleting = json.loads(await cluster.kubectl("get", "pod", pod_name, "-o", "json"))
+        assert deleting["metadata"].get("deletionTimestamp")
+        assert not await cluster.kubectl("get", "workloadcredential", pod_name, "--ignore-not-found")
+        assert registration_uid
+        await cluster.exec(
+            pod_name, "/bin/bash", "-c", f"! {CLI} egress rules --json >/dev/null 2>&1", container="sandbox"
+        )
+    except BaseException as caught:
+        error = caught
+        raise
+    finally:
+
+        async def release() -> None:
+            if not installed:
+                return
+            pod_json = await cluster.kubectl("get", "pod", pod_name, "-o", "json", "--ignore-not-found")
+            if pod_json:
+                await cluster.kubectl(
+                    "patch", "pod", pod_name, "--type=merge", "-p", json.dumps({"metadata": {"finalizers": []}})
+                )
+                await cluster.kubectl("wait", "--for=delete", f"pod/{pod_name}", "--timeout=60s")
+
+        await cleanup_without_masking(error, release)
+
+
+async def _action_box_writer_cutover(cluster: Cluster, running: LiveWorkloadSession) -> None:
+    assert (
+        await _policy_sql(cluster, "SELECT phase || ':' || epoch FROM workload_registration_authority")
+        == "kubernetes:1"
+    )
+    policy_config = json.loads(await cluster.kubectl("get", "configmap", "policy-controller-settings", "-o", "json"))
+    policy_settings = yaml.safe_load(policy_config["data"]["config.yaml"])
+    assert policy_settings["workload_writer_namespaces"]["actions"] == [cluster.namespace]
+
+    async def cli(*args: str) -> str:
+        return await cluster.exec(running.pod_name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER)
+
+    async def submit(action: str, arguments: dict[str, Any]) -> action_service_pb2.ActionRequest:
+        output = await cli(*submission("sandbox", action, arguments, title=f"Exercise sandbox {action}", wait=True))
+        receipt = Parse(output, action_service_pb2.ActionRequest())
+        assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, output
+        return receipt
+
+    boxes: dict[str, str] = {}
+    error: BaseException | None = None
+    async with PolicyObjects(cluster) as policies:
+        try:
+            policy = Parse(await cli("actions", "policy"), action_service_pb2.CallerActionPolicy())
+            identity = {"name": policy.identity.name, "uid": policy.identity.uid}
+            suffix = identity["uid"].replace("-", "")[:8]
+            policy_set = f"{running.sandbox_name}-writer-cutover-{suffix}"
+            binding = f"{running.sandbox_name}-writer-cutover-grant-{suffix}"
+            await policies.create_policy_set(
+                policy_set, [{"type": "exact_actions", "actions": {"sandbox": ["create", "exec", "list", "dispose"]}}]
+            )
+            await policies.create_identity_binding(binding, identity_name=identity["name"], policy_sets=[policy_set])
+
+            async def read_policy() -> action_service_pb2.CallerActionPolicy:
+                return Parse(await cli("actions", "policy"), action_service_pb2.CallerActionPolicy())
+
+            await policies.wait_for_effective_policy(
+                read_policy, identity_name=identity["name"], binding_sets={binding: {policy_set}}
+            )
+            await _set_actions_registration_writes(cluster, allow=True)
+            async with _roll_actions_writer(cluster, policy_service=False):
+                await _assert_actions_registration_writes(cluster, allowed=True)
+                await running.check_next_turn(
+                    "after-actions-native-writer", "Read the marker after the native writer roll."
+                )
+                native_box = "before-writer-switch"
+                native_pod, native_registration = await _create_action_box(
+                    cluster, submit, identity, native_box, policy_service=False
+                )
+                boxes[native_box] = native_pod
+                await _assert_action_box_authenticated(submit, native_box)
+
+                async with _roll_actions_writer(cluster, policy_service=True):
+                    await _set_actions_registration_writes(cluster, allow=False)
+                    await _assert_actions_registration_writes(cluster, allowed=False)
+                    await running.check_next_turn(
+                        "after-actions-policy-writer", "Read the marker after the PolicyService writer roll."
+                    )
+                    await _assert_action_box_authenticated(submit, native_box)
+                    await _dispose_action_box(cluster, submit, native_box, native_pod, native_registration)
+                    del boxes[native_box]
+
+                    policy_box = "through-policy-writer"
+                    policy_pod, policy_registration = await _create_action_box(
+                        cluster, submit, identity, policy_box, policy_service=True
+                    )
+                    boxes[policy_box] = policy_pod
+                    await _assert_action_box_authenticated(submit, policy_box)
+
+                    await _set_actions_registration_writes(cluster, allow=True)
+                    async with _roll_actions_writer(cluster, policy_service=False):
+                        await _assert_actions_registration_writes(cluster, allowed=True)
+                        await running.check_next_turn(
+                            "after-actions-writer-rollback", "Read the marker after rolling Actions back to native."
+                        )
+                        await _assert_action_box_authenticated(submit, policy_box)
+                        await _dispose_action_box(cluster, submit, policy_box, policy_pod, policy_registration)
+                        del boxes[policy_box]
+                        listed = await submit("list", {})
+                        assert not listed.execution.result.struct_value.fields["sandboxes"].list_value.values
+                    await _set_actions_registration_writes(cluster, allow=False)
+            await running.check_next_turn(
+                "after-actions-writer-test-restore", "Read the marker after restoring the fixture's Actions settings."
+            )
+        except BaseException as caught:
+            error = caught
+            raise
+        finally:
+
+            async def cleanup() -> None:
+                # All writer-mode contexts restore the fixture's PolicyService writer before this cleanup runs.
+                await _set_actions_registration_writes(cluster, allow=True)
+                for name, pod_name in tuple(boxes.items()):
+                    await submit("dispose", {"name": name})
+                    pod_json = await cluster.kubectl("get", "pod", pod_name, "-o", "json", "--ignore-not-found")
+                    if pod_json and json.loads(pod_json)["metadata"].get("finalizers"):
+                        await cluster.kubectl(
+                            "patch", "pod", pod_name, "--type=merge", "-p", json.dumps({"metadata": {"finalizers": []}})
+                        )
+                await _set_actions_registration_writes(cluster, allow=False)
+
+            await cleanup_without_masking(error, cleanup)
 
 
 async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSession) -> None:
@@ -1280,6 +1610,10 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         original_credential = await _secret_certificate(cluster, secret_name)
         assert registration["status"]["acceptedBinding"] == registration["spec"]["binding"]
         assert _ready(registration["status"])
+
+        # Exercise the real Action lifecycle while PolicyService still stores registrations in Kubernetes. This is
+        # deliberately before the later PostgreSQL handoff in this fixture.
+        await _action_box_writer_cutover(cluster, running)
 
         # The existing Session starts on the direct writer. Deny direct writes after the
         # rollout so the new Sandbox's lifecycle proves the scoped PolicyService path.

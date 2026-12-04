@@ -526,14 +526,15 @@ func (i *Inventory) revoke(ctx context.Context, caller Identity, pod *corev1.Pod
 	return i.credentials.Revoke(ctx, owner)
 }
 
-// The native Pod controller reference or PolicyService-only UID annotation pins the registration. The annotation is
-// read only when this replica is using PolicyService, where no native owner object exists for Kubernetes GC to follow.
+// The native Pod controller reference or the PolicyService UID annotation pins the registration. Keeping the
+// annotation readable in native mode lets a rollback revoke a Kubernetes-backed PolicyService registration by its
+// original UID instead of leaving it live after deleting the Pod.
 func (i *Inventory) boxRecordUID(pod *corev1.Pod) types.UID {
 	owner := metav1.GetControllerOfNoCopy(pod)
-	if owner != nil && owner.APIVersion == workloadapi.SchemeGroupVersion.String() && owner.Kind == workloadapi.Kind && owner.Name == pod.Name {
-		return owner.UID
-	}
-	if i.records != nil {
+	if owner != nil {
+		if owner.APIVersion == workloadapi.SchemeGroupVersion.String() && owner.Kind == workloadapi.Kind && owner.Name == pod.Name && owner.UID != "" {
+			return owner.UID
+		}
 		return ""
 	}
 	value := pod.Annotations[registrationUIDAnnotation]
