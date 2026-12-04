@@ -37,6 +37,8 @@ DEMO_NAMESPACE = "gitlab-spike-demo"
 OUTPUT_DIR = f"{GENERATED_ROOT}/gitlab-spike/app"
 HOSTNAME = "gitlab-spike.allegedly.works"
 REGISTRY_HOSTNAME = "registry-gitlab-spike.allegedly.works"
+PRODUCTION_HOSTNAME = "gitlab.allegedly.works"
+PRODUCTION_REGISTRY_HOSTNAME = "registry-gitlab.allegedly.works"
 CHART_VERSION = "10.6.3"  # GitLab 19.6.2.
 _SHELL_CPU_REQUEST = "23m"  # Current admitted request on both GitLab Shell replicas.
 
@@ -308,7 +310,7 @@ def chart(app: App) -> Chart:
         chart,
         "web-route",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
-        hostnames=[HOSTNAME],
+        hostnames=[HOSTNAME, PRODUCTION_HOSTNAME],
         backend=WEB,
         listener=None,
         timeout="900s",
@@ -317,7 +319,7 @@ def chart(app: App) -> Chart:
         chart,
         "registry-route",
         metadata=ApiObjectMetadata(name=f"{NAME}-registry", namespace=NAMESPACE),
-        hostnames=[REGISTRY_HOSTNAME],
+        hostnames=[REGISTRY_HOSTNAME, PRODUCTION_REGISTRY_HOSTNAME],
         backend=REGISTRY,
         listener=None,
         timeout="900s",

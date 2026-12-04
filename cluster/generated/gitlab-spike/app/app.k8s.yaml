@@ -283,6 +283,7 @@ metadata:
 spec:
   hostnames:
     - gitlab-spike.allegedly.works
+    - gitlab.allegedly.works
   parentRefs:
     - name: cluster-gateway
       namespace: gateway-system
@@ -308,6 +309,7 @@ metadata:
 spec:
   hostnames:
     - registry-gitlab-spike.allegedly.works
+    - registry-gitlab.allegedly.works
   parentRefs:
     - name: cluster-gateway
       namespace: gateway-system

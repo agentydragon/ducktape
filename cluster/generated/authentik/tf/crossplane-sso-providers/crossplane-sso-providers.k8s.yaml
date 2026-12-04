@@ -1565,7 +1565,10 @@ spec:
             client_id     = "gitlab-spike"
             grant_types   = ["authorization_code"]
             sub_mode      = "hashed_user_id"
-            callback_urls = ["https://gitlab-spike.allegedly.works/users/auth/openid_connect/callback"]
+            callback_urls = [
+              "https://gitlab-spike.allegedly.works/users/auth/openid_connect/callback",
+              "https://gitlab.allegedly.works/users/auth/openid_connect/callback",
+            ]
           }
           headlamp = {
             name      = "headlamp"
