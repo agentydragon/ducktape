@@ -107,6 +107,23 @@ async def native_dispatcher_client(
 
 
 @asynccontextmanager
+async def native_environment_client(
+    cluster: Cluster, credentials: grpc.ChannelCredentials | None = None
+) -> AsyncIterator[EnvironmentServiceClient]:
+    if credentials is None:
+        credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
+    async with (
+        forward(cluster, f"service/{ENVIRONMENT_SERVICE}", remote_port=ENVIRONMENT_PORT) as target,
+        EnvironmentServiceClient.connect(
+            target,
+            channel_credentials=credentials,
+            server_name=f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local",
+        ) as environment,
+    ):
+        yield environment
+
+
+@asynccontextmanager
 async def native_platform_clients(cluster: Cluster) -> AsyncIterator[NativePlatformClients]:
     """Open native Environment, Dispatcher, History, and Runner-control clients once."""
     async with AsyncExitStack() as opened:

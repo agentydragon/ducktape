@@ -490,11 +490,9 @@ calls are refused, while service SVID authentication and the MCP edge's Connecti
 available. When workload namespaces are configured, every workload SVID is resolved through
 PolicyService and those namespaces bound the lookup. Pod and `orchestration_v1` groups still require
 Kubernetes at startup for execution, inventory and provisioning. The namespace setting defaults to
-an empty list and should be omitted in service-only mode. The staging settings still carry the legacy
-`resolve_workloads_via_policy_service` selector during rollout; it no longer changes the resolver.
-After the updated image is deployed, remove that selector from generated settings, then remove its Go
-decoder field and the conditional direct-reader RBAC in a later cleanup. Keep the PolicyService reader
-grant through rollback to the previous image, which still uses the selector to choose that reader.
+an empty list and should be omitted in service-only mode. Generated Actions settings omit
+`resolve_workloads_via_policy_service`. Before rolling back to an image that selects its reader,
+restore the selector to `true` in the deployed settings and keep the scoped PolicyService grant.
 
 Operator/BFF calls use the separate `/v1/operator/...` surface, gated by the configured OIDC
 verifier. Without `operator_oidc`, operator requests are refused.

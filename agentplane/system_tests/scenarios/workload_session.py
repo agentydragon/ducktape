@@ -18,6 +18,7 @@ from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import (
     NativePlatformClients,
     native_dispatcher_client,
+    native_environment_client,
     native_history_client,
 )
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
@@ -52,6 +53,7 @@ async def live_workload_session(
     sandbox_prefix: str,
     reconnect_egress: bool = False,
     reconnect_history: bool = False,
+    reconnect_environment: bool = False,
     reconnect_dispatcher: bool = False,
     probe_environment: bool = False,
 ) -> AsyncIterator[LiveWorkloadSession]:
@@ -100,13 +102,18 @@ async def live_workload_session(
         read_rules = read_after_roll if after_roll and reconnect_egress else cli
         rules = await read_rules("egress", "rules")
         assert isinstance(rules, dict)
-        assert rules["identity"] == {"name": subject.name, "uid": subject.uid}
-        await cluster.exec(pod.name, CLI, "actions", "list", container=ENVIRONMENT_RUNTIME_CONTAINER)
+        expected_identity = {"name": subject.name, "uid": subject.uid}
+        assert rules["identity"] == expected_identity
+        # Actions resolves the caller through PolicyService, which rolls during both handoff scenarios.
+        read_actions = read_after_roll if after_roll else cli
+        policy = await read_actions("actions", "policy")
+        assert isinstance(policy, dict)
+        assert policy["identity"] == expected_identity
         read_sessions = read_after_roll if after_roll and reconnect_dispatcher else cli
         sessions = await read_sessions("session-dispatcher", "list")
         assert isinstance(sessions, dict)
         (current,) = [row for row in sessions["sessions"] if row["sessionId"] == str(session.session_id)]
-        assert current["identity"] == {"name": subject.name, "uid": subject.uid}
+        assert current["identity"] == expected_identity
 
     async def check_incarnation(*, after_roll: bool = False) -> None:
         if probe_environment:
@@ -128,7 +135,12 @@ async def live_workload_session(
             assert current["identity_name"] == subject.name
             assert current["kubernetes_diagnostics"]["pod"]["uid"] == pod.uid
         else:
-            descriptor = await platform.environment.get_environment(view.target)
+            async with (
+                native_environment_client(cluster)
+                if after_roll and reconnect_environment
+                else nullcontext(platform.environment)
+            ) as environment:
+                descriptor = await environment.get_environment(view.target)
             assert descriptor.kubernetes_diagnostics.pod.uid == pod.uid
         assert await credential_id() == id_before
 

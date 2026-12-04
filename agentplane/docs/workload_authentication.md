@@ -216,13 +216,15 @@ Receivers that still support the migration selector choose their reader at start
 `resolve_workloads_via_policy_service`, those receivers use the direct Kubernetes reader. With the
 setting enabled, a failed lookup denies the request even when the receiver still has Kubernetes read
 permissions. Actions, Notifications, Session Dispatcher and EnvironmentService always resolve
-caller workload credentials through PolicyService. Staging still emits the old selector for Actions
-and EnvironmentService. For each receiver, remove it from generated settings after the required-reader
-image has rolled, then remove decoder support after the settings rollout. Remove obsolete caller
-registration permissions only if no other operation needs them. Notifications and Session Dispatcher
-deployment settings omit the selector. Notifications still accepts it in older settings files;
-the Dispatcher rejects it as an unknown key. Embedded inference uses the egress
-process's PolicyService client when both listeners run together. Standalone inference uses the inference service client.
+caller workload credentials through PolicyService. Staging still emits the old selector for
+EnvironmentService; its generated setting can be removed after the required-reader image has rolled,
+then decoder support can be removed after the settings rollout. Actions, Notifications and Session
+Dispatcher omit the selector from generated settings. Actions and Notifications still accept it in
+older settings files; the Dispatcher rejects it as an unknown key. Once every Actions replica uses
+the new settings, retire its decoder field and conditional direct-reader RBAC. Remove obsolete caller
+registration permissions only if no other operation needs them. Embedded inference uses the egress
+process's PolicyService client when both listeners run together. Standalone inference uses the
+inference service client.
 Authorize the actual calling service in `workload_reader_namespaces`.
 The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
 
@@ -245,8 +247,8 @@ address. Check the running Session's next turn as well as egress authorization b
 For receivers that still support both readers, remove the receiver setting while it still runs an
 image that understands the setting. Restore any direct registration permissions before the receiver
 starts on the direct reader. Remove the PolicyService grant after all replicas have switched back.
-Actions no longer has a direct caller-registration reader: rollback to its previous staging image
-must keep the deployed PolicyService selector enabled and the Actions reader grant in place.
+Before rolling Actions back to an image that selects its reader, restore and verify the deployed
+`resolve_workloads_via_policy_service: true` setting. Keep the Actions reader grant in place.
 
 ### Receiver proof and WorkloadCredential access
 

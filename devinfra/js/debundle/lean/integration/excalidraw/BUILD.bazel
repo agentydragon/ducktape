@@ -1,0 +1,448 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_run_binary", "js_test")
+load("//devinfra/lint:linters.bzl", "eslint_test")
+load("//devinfra/python:defs.bzl", "py_test")
+
+# Browser targets select different cases from the shared test source.
+# gazelle:exclude browser_smoke_test.py
+
+_SPLIT_DIAGNOSTIC = "//devinfra/js/debundle/lean:split_diagnostic"
+
+_SPLIT_DIAGNOSTIC_ENV = {"SPLIT_DIAGNOSTIC": "$(rootpath " + _SPLIT_DIAGNOSTIC + ")"}
+
+_DUMP_DATA = [
+    _SPLIT_DIAGNOSTIC,
+    "//devinfra/js/debundle/lean/translation:split_dump",
+]
+
+_SOURCE_AST_DATA = [
+    "//devinfra/js/debundle/lean:lowersplit",
+    "//devinfra/js/debundle/lean/translation:annotated_estree",
+    "//devinfra/js/debundle/lean/translation:parser",
+    "//devinfra/js/debundle/lean/translation:scope_metadata",
+]
+
+_LOWERSPLIT_ENV = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/lean:lowersplit)"}
+
+js_test(
+    name = "operations_browser_entry_test",
+    size = "medium",
+    data = [
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/translation:scope_metadata",
+    ],
+    entry_point = "operations_browser_entry_test.mjs",
+    env = {
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
+js_test(
+    name = "identity_baseline",
+    size = "medium",
+    data = [
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean:lowersplit",
+        "//devinfra/js/debundle/lean/approaches/ordered_plan/testing:split",
+        "//devinfra/js/debundle/lean/integration/library_splits:prepare",
+        "//devinfra/js/debundle/lean/integration/library_splits:zod_package",
+        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/translation:scope_metadata",
+    ],
+    entry_point = "identity_baseline.mjs",
+    env = dict(
+        _LOWERSPLIT_ENV,
+        EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        LIBRARY_PREPARE = "$(rootpath //devinfra/js/debundle/lean/integration/library_splits:prepare)",
+        ZOD_PACKAGE = "$(rootpath //devinfra/js/debundle/lean/integration/library_splits:zod_package)",
+    ),
+)
+
+js_test(
+    name = "lowering_census",
+    data = [
+        "//devinfra/js/debundle/e2e:corpus_files",
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean:ordered_plan_move_census",
+        "//devinfra/js/debundle/lean/integration/library_splits:prepare",
+        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/translation:scope_metadata",
+    ],
+    entry_point = "lowering_census.mjs",
+    env = {
+        "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
+        "CORPUS_MANIFEST": "$(rootpath //devinfra/js/debundle/e2e:corpus_files)",
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        "LIBRARY_PREPARE": "$(rootpath //devinfra/js/debundle/lean/integration/library_splits:prepare)",
+        "MOVE_CENSUS": "$(rootpath //devinfra/js/debundle/lean:ordered_plan_move_census)",
+    },
+    shard_count = 4,
+    tags = [
+        "bench",
+        "manual",
+    ],
+)
+
+# Bounded public-workload investigation; reports refusals without treating them as proof failures.
+js_test(
+    name = "excalidraw_certificate_census",
+    size = "large",
+    timeout = "long",
+    data = _DUMP_DATA + [
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean:lower",
+        "//devinfra/js/debundle/lean/approaches/ordered_plan/testing:deployment_manifest",
+    ],
+    entry_point = "run.mjs",
+    env = dict(
+        _SPLIT_DIAGNOSTIC_ENV,
+        EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        LOWER = "$(rootpath //devinfra/js/debundle/lean:lower)",
+    ),
+    tags = ["manual"],
+)
+
+js_test(
+    name = "roughjs_heritage_test",
+    size = "medium",
+    data = [
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean:linked_input_test_runner",
+        "//devinfra/js/debundle/lean/translation:annotated_estree",
+        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/translation:scope_metadata",
+    ],
+    entry_point = "roughjs_heritage_test.mjs",
+    env = dict(
+        EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        LINKED_INPUT_CHECKER = "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)",
+    ),
+)
+
+js_test(
+    name = "roughjs_terminal_exports_test",
+    size = "medium",
+    data = [
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/translation:scope_metadata",
+    ],
+    entry_point = "roughjs_terminal_exports_test.mjs",
+    env = dict(
+        EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        NODE_OPTIONS = "--experimental-vm-modules",
+    ),
+)
+
+_EXCALIDRAW_GRAPHS = "//devinfra/js/debundle/excalidraw:spec_graphs"
+
+_EXCALIDRAW_SPEC_DIR = "excalidraw_lean_specs"
+
+_EXCALIDRAW_EDITOR_SPEC = _EXCALIDRAW_SPEC_DIR + "/editor.json"
+
+_EXCALIDRAW_MAIN_SPEC = _EXCALIDRAW_SPEC_DIR + "/main.json"
+
+js_binary(
+    name = "generate_excalidraw_lean_specs",
+    entry_point = "generate_specs.mjs",
+)
+
+js_run_binary(
+    name = "excalidraw_lean_specs",
+    testonly = True,
+    srcs = [_EXCALIDRAW_GRAPHS],
+    outs = [
+        _EXCALIDRAW_EDITOR_SPEC,
+        _EXCALIDRAW_MAIN_SPEC,
+    ],
+    args = [
+        "$(execpath " + _EXCALIDRAW_GRAPHS + ")",
+        "$(RULEDIR)/" + _EXCALIDRAW_SPEC_DIR,
+        "editor",
+        "main",
+    ],
+    tool = ":generate_excalidraw_lean_specs",
+)
+
+js_test(
+    name = "excalidraw_lean_specs_test",
+    data = [":generate_specs"],
+    entry_point = "generate_specs_test.mjs",
+)
+
+js_test(
+    name = "excalidraw_authored_placements",
+    size = "large",
+    data = _SOURCE_AST_DATA + [
+        _SPLIT_DIAGNOSTIC,
+        ":" + _EXCALIDRAW_EDITOR_SPEC,
+        ":" + _EXCALIDRAW_MAIN_SPEC,
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/excalidraw:canonical_deployment_placements",
+        "//devinfra/js/debundle/excalidraw:inputs",
+        "//devinfra/js/debundle/excalidraw:selected_deployment_placements",
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean:linked_input_test_runner",
+        "//devinfra/js/debundle/lean:ordered_plan_move_census",
+        _EXCALIDRAW_GRAPHS,
+        "//devinfra/js/debundle/lean/approaches/ordered_plan/testing:deployment_manifest",
+        "//devinfra/js/debundle/lean/approaches/ordered_plan/testing:split",
+        "//devinfra/js/debundle/lean/translation:syntax_inventory",
+    ],
+    entry_point = "authored.mjs",
+    env = dict(
+        _SPLIT_DIAGNOSTIC_ENV,
+        CANONICAL_PLACEMENTS = "$(rootpath //devinfra/js/debundle/excalidraw:canonical_deployment_placements)",
+        COREJS = "$(rootpath //devinfra/js/debundle/lean:corejs)",
+        EDITOR_LEAN_SPEC = "$(rootpath :" + _EXCALIDRAW_EDITOR_SPEC + ")",
+        EXCALIDRAW_INPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
+        EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        LINKED_INPUT_CHECKER = "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)",
+        LOWERSPLIT = _LOWERSPLIT_ENV["LOWERSPLIT"],
+        MAIN_LEAN_SPEC = "$(rootpath :" + _EXCALIDRAW_MAIN_SPEC + ")",
+        MOVE_CENSUS = "$(rootpath //devinfra/js/debundle/lean:ordered_plan_move_census)",
+        SELECTED_PLACEMENTS = "$(rootpath //devinfra/js/debundle/excalidraw:selected_deployment_placements)",
+        SPEC_GRAPHS = "$(rootpath " + _EXCALIDRAW_GRAPHS + ")",
+    ),
+    tags = ["manual"],
+)
+
+_EXCALIDRAW_SCROLL_DATA = [
+    _SPLIT_DIAGNOSTIC,
+    "//devinfra/js/debundle/lean/approaches/ordered_plan/testing:split",
+    "//devinfra/js/debundle/lean/approaches/ordered_plan/testing:deployment_manifest",
+    ":" + _EXCALIDRAW_EDITOR_SPEC,
+    "//devinfra/js/debundle/lean/translation:parser",
+    "//devinfra/js/debundle/lean/translation:scope_metadata",
+    "//devinfra/js/debundle/lean/translation:syntax_inventory",
+    "//devinfra/js/debundle/excalidraw:bundle",
+    "//devinfra/js/debundle/excalidraw:inputs",
+    "//devinfra/js/debundle/lean/translation:annotated_estree",
+    "//devinfra/js/debundle/lean:lowersplit",
+]
+
+_EXCALIDRAW_SCROLL_ENV = dict(
+    _SPLIT_DIAGNOSTIC_ENV,
+    EDITOR_LEAN_SPEC = "$(rootpath :" + _EXCALIDRAW_EDITOR_SPEC + ")",
+    EXCALIDRAW_INPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
+    EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+    LOWERSPLIT = "$(rootpath //devinfra/js/debundle/lean:lowersplit)",
+)
+
+js_test(
+    name = "local_export_decode_test",
+    data = [
+        "//devinfra/js/debundle/lean:local_export_decode_test_runner",
+        "//devinfra/js/debundle/lean/approaches/ordered_plan/linked:module_graph_fixture",
+        "//devinfra/js/debundle/lean/translation:parser",
+    ],
+    entry_point = "local_export_decode_test.mjs",
+    env = {"LOCAL_EXPORT_DECODE_TEST": "$(rootpath //devinfra/js/debundle/lean:local_export_decode_test_runner)"},
+)
+
+js_test(
+    name = "excalidraw_scroll_certificate",
+    size = "medium",
+    timeout = "long",
+    data = _EXCALIDRAW_SCROLL_DATA,
+    entry_point = "scroll.mjs",
+    env = _EXCALIDRAW_SCROLL_ENV,
+)
+
+js_test(
+    name = "excalidraw_scroll_single_certificate",
+    size = "medium",
+    args = ["--strict-single"],
+    data = _EXCALIDRAW_SCROLL_DATA,
+    entry_point = "scroll.mjs",
+    env = _EXCALIDRAW_SCROLL_ENV,
+    tags = ["manual"],
+)
+
+js_test(
+    name = "scroll_slice",
+    size = "medium",
+    data = [
+        _SPLIT_DIAGNOSTIC,
+        "main_static_sha256.json",
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean:linked_input_test_runner",
+        "//devinfra/js/debundle/lean/approaches/ordered_plan/testing:deployment_manifest",
+        "//devinfra/js/debundle/lean/translation:module_io",
+        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/translation:syntax_inventory",
+    ],
+    entry_point = "scroll_slice.mjs",
+    env = dict(
+        _SPLIT_DIAGNOSTIC_ENV,
+        COREJS = "$(rootpath //devinfra/js/debundle/lean:corejs)",
+        EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        LINKED_INPUT_CHECKER = "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)",
+        MODULE_IO = "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+    ),
+    tags = ["manual"],
+)
+
+js_test(
+    name = "visible_elements_region",
+    size = "medium",
+    data = [
+        _SPLIT_DIAGNOSTIC,
+        "main_static_sha256.json",
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/lean:linked_input_test_runner",
+        "//devinfra/js/debundle/lean:visible_elements_model_test_runner",
+        "//devinfra/js/debundle/lean/approaches/ordered_plan/testing:deployment_manifest",
+        "//devinfra/js/debundle/lean/translation:module_io",
+        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/translation:syntax_inventory",
+    ],
+    entry_point = "visible_elements_region.mjs",
+    env = dict(
+        _SPLIT_DIAGNOSTIC_ENV,
+        EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        LINKED_INPUT_CHECKER = "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)",
+        MODULE_IO = "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        SPLIT_PROOF_MODULE_IO = "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        VISIBLE_ELEMENTS_MODEL = "$(rootpath //devinfra/js/debundle/lean:visible_elements_model_test_runner)",
+    ),
+    tags = ["manual"],
+)
+
+_EXCALIDRAW_BROWSER_PY = "browser_smoke_test.py"
+
+_EXCALIDRAW_BROWSER_DATA = [
+    "//devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir",
+    "//devinfra/js/debundle/excalidraw:bundle",
+    "//devinfra/js/debundle/excalidraw:inputs",
+]
+
+_EXCALIDRAW_BROWSER_ENV = {
+    "EXCALIDRAW_INPUTS": "$(rlocationpaths //devinfra/js/debundle/excalidraw:inputs)",
+    "EXCALIDRAW_OUTPUTS": "$(rlocationpaths //devinfra/js/debundle/excalidraw:bundle)",
+    "EXCALIDRAW_PACKAGE": "$(rlocationpath //devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir)",
+}
+
+_EXCALIDRAW_BROWSER_DEPS = [
+    "//:conftest",
+    "//testing:asgi",
+    "//testing/frontend_visual:context",
+    "//testing/frontend_visual:fixtures",
+    "@pypi//httpx",
+    "@pypi//playwright",
+    "@pypi//pytest",
+    "@pypi//pytest_bazel",
+    "@pypi//starlette",
+    "@rules_python//python/runfiles",
+]
+
+py_test(
+    name = "excalidraw_original_editor_browser_smoke",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_original_editor",
+    ],
+    data = _EXCALIDRAW_BROWSER_DATA,
+    env = _EXCALIDRAW_BROWSER_ENV,
+    main = _EXCALIDRAW_BROWSER_PY,
+    tags = ["manual"],
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+py_test(
+    name = "native_metadata_browser_test",
+    size = "medium",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_native_metadata_preset",
+    ],
+    data = _EXCALIDRAW_BROWSER_DATA,
+    env = _EXCALIDRAW_BROWSER_ENV,
+    main = _EXCALIDRAW_BROWSER_PY,
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+py_test(
+    name = "bare_import_browser_test",
+    size = "medium",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_bare_import",
+    ],
+    data = _EXCALIDRAW_BROWSER_DATA,
+    env = _EXCALIDRAW_BROWSER_ENV,
+    main = _EXCALIDRAW_BROWSER_PY,
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+js_library(
+    name = "generate_specs",
+    srcs = ["generate_specs.mjs"],
+)
+
+js_library(
+    name = "lint_sources",
+    testonly = True,
+    srcs = glob(["*.mjs"]),
+)
+
+eslint_test(
+    name = "eslint_test",
+    srcs = [":lint_sources"],
+)
+
+js_binary(
+    name = "mapped_bindings",
+    data = ["//devinfra/js/debundle/lean/translation:parser"],
+    entry_point = "mapped_bindings.mjs",
+)
+
+js_test(
+    name = "mapped_bindings_test",
+    data = [
+        "mapped_bindings.mjs",
+        "//devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir",
+        "//devinfra/js/debundle/lean/translation:parser",
+    ],
+    entry_point = "mapped_bindings_test.mjs",
+    env = {"EXCALIDRAW_PACKAGE": "$(rootpath //devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir)"},
+    tags = ["manual"],
+)
+
+_FONT_SUBSET_DATA = [
+    "font_subset_operations.json",
+    "mapped_bindings.mjs",
+    "//devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir",
+    "//devinfra/js/debundle/lean:operations",
+    "//devinfra/js/debundle/lean/translation:parser",
+    "//devinfra/js/debundle/lean/translation:scope_metadata",
+]
+
+_FONT_SUBSET_ENV = {
+    "EXCALIDRAW_PACKAGE": "$(rootpath //devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir)",
+    "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+}
+
+js_binary(
+    name = "operations_font_subset",
+    testonly = True,
+    data = _FONT_SUBSET_DATA,
+    entry_point = "operations_font_subset.mjs",
+    env = _FONT_SUBSET_ENV,
+)
+
+js_test(
+    name = "operations_font_subset_test",
+    data = _FONT_SUBSET_DATA,
+    entry_point = "operations_font_subset.mjs",
+    env = _FONT_SUBSET_ENV,
+)

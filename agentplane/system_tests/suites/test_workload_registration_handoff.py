@@ -68,9 +68,7 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
                 "binding_sweep_interval_seconds": 2,
             },
         ),
-        ("actions-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
         ("egress-go-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
-        ("environments-settings", "config.yaml", {"policy_service_workload_writer": True}),
         ("history-service-config", "config.yaml", {"resolve_workloads_via_policy_service": True}),
         ("llm-ingress-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
     ]
@@ -89,16 +87,6 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
             {"apiGroups": [GROUP], "resources": ["sandboxes/finalizers"], "verbs": ["update"]},
         ]
     )
-    # A successful lifecycle must use the authenticated RPC, with no native write fallback.
-    (sandbox_role,) = (
-        item
-        for item in inputs.fixture.objects
-        if item["kind"] == "Role"
-        and item["metadata"].get("namespace") == inputs.fixture.namespace
-        and item["metadata"]["name"] == "environments"
-    )
-    (registration_rule,) = (rule for rule in sandbox_role["rules"] if rule["resources"] == ["workloadcredentials"])
-    registration_rule["verbs"] = ["get", "list", "watch"]
     for name, filename, patch in settings_patches:
         (config,) = (
             item
@@ -485,10 +473,52 @@ async def _assert_new_issuance(cluster: Cluster, sandbox_name: str, pod_name: st
     )
 
 
-async def _assert_native_registration_lifecycle(
-    cluster: Cluster, platform: NativePlatformClients, create: Sandboxes
+async def _set_direct_registration_writes(cluster: Cluster, *, allow: bool) -> None:
+    obj = json.loads(await cluster.kubectl("get", "role", "environments", "-o", "json"))
+    (rule,) = (rule for rule in obj["rules"] if rule["resources"] == ["workloadcredentials"])
+    reads = ["get", "list", "watch"]
+    rule["verbs"] = [*reads, "create", "update", "delete"] if allow else reads
+    await cluster.kubectl("replace", "-f", "-", body=obj)
+
+
+async def _set_policy_registration_writes(cluster: Cluster, *, allow: bool) -> None:
+    # Leave issuer reads and status intact while proving the rollback is independent of the RPC writer.
+    role = "policy-controller-workload-credentials"
+    obj = json.loads(await cluster.kubectl("get", "role", role, "-o", "json"))
+    rule = {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["create", "update", "delete"]}
+    assert (rule in obj["rules"]) != allow
+    if allow:
+        obj["rules"].append(rule)
+    else:
+        obj["rules"].remove(rule)
+    await cluster.kubectl("replace", "-f", "-", body=obj)
+
+
+async def _roll_registration_writer(cluster: Cluster, *, policy_service: bool) -> None:
+    config_map = "environments-settings"
+    obj = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))
+    config = yaml.safe_load(obj["data"]["config.yaml"])
+    config["policy_service_workload_writer"] = policy_service
+    await cluster.kubectl(
+        "patch",
+        "configmap",
+        config_map,
+        "--type=merge",
+        "-p",
+        json.dumps({"data": {"config.yaml": yaml.safe_dump(config)}}),
+    )
+    await cluster.kubectl("rollout", "restart", "deployment/environments")
+    await cluster.wait_for_rollout("deployment/environments")
+
+
+async def _assert_native_registration_lifecycle(cluster: Cluster, platform: NativePlatformClients, name: str) -> None:
+    async with native_sandbox_scope(cluster, platform) as create:
+        await _check_native_registration_lifecycle(cluster, platform, create, name)
+
+
+async def _check_native_registration_lifecycle(
+    cluster: Cluster, platform: NativePlatformClients, create: Sandboxes, name: str
 ) -> None:
-    name = "systest-native-registration-lifecycle"
     view = await create(name)
     identity = await sandbox_identity(cluster, view)
     registration = json.loads(await cluster.kubectl("get", "workloadcredential", name, "-o", "json"))
@@ -902,7 +932,13 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         native_sandbox_scope(cluster, platform, retain_identities=True) as create,
         AsyncExitStack() as fence_scope,
         live_workload_session(
-            cluster, platform, create, scripted, sandbox_prefix="systest-registration", reconnect_egress=True
+            cluster,
+            platform,
+            create,
+            scripted,
+            sandbox_prefix="systest-registration",
+            reconnect_egress=True,
+            reconnect_environment=True,
         ) as running,
     ):
         sandbox_name = running.sandbox_name
@@ -912,8 +948,33 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         secret_name = registration["status"]["secretName"]
         original_credential = await _secret_certificate(cluster, secret_name)
         assert registration["status"]["acceptedBinding"] == registration["spec"]["binding"]
-        await _assert_native_registration_lifecycle(cluster, platform, create)
         assert _ready(registration["status"])
+
+        # The existing Session starts on the direct writer. Deny direct writes after the
+        # rollout so the new Sandbox's lifecycle proves the scoped PolicyService path.
+        await _roll_registration_writer(cluster, policy_service=True)
+        await _set_direct_registration_writes(cluster, allow=False)
+        async with native_platform_clients(cluster) as rpc_platform:
+            await _assert_native_registration_lifecycle(cluster, rpc_platform, "systest-registration-rpc")
+        await next_turn("after-writer-switch", "Read the marker after the Sandbox writer switches to PolicyService.")
+
+        await _set_direct_registration_writes(cluster, allow=True)
+        await _roll_registration_writer(cluster, policy_service=False)
+        await _set_policy_registration_writes(cluster, allow=False)
+        async with native_platform_clients(cluster) as direct_platform:
+            await _assert_native_registration_lifecycle(cluster, direct_platform, "systest-registration-rollback")
+        await next_turn("after-writer-rollback", "Read the marker after the Sandbox writer returns to Kubernetes.")
+
+        await _set_policy_registration_writes(cluster, allow=True)
+        await _roll_registration_writer(cluster, policy_service=True)
+        await _set_direct_registration_writes(cluster, allow=False)
+        current_platform = await fence_scope.enter_async_context(native_platform_clients(cluster))
+        create_after_roll = await fence_scope.enter_async_context(
+            native_sandbox_scope(cluster, current_platform, retain_identities=True)
+        )
+        still_native = json.loads(await cluster.kubectl("get", "workloadcredential", sandbox_name, "-o", "json"))
+        assert still_native["metadata"]["uid"] == registration["metadata"]["uid"]
+        assert still_native["status"]["credentialID"] == registration["status"]["credentialID"]
         await _drain_native_issuer(cluster, legacy_leader)
         assert await _secret_certificate(cluster, secret_name) == original_credential
         await _fresh_egress_connect(cluster, pod_name, original_credential[1])
@@ -930,11 +991,11 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         )
         assert await _secret_certificate(cluster, secret_name) == original_credential
         await _fresh_egress_connect(cluster, pod_name, original_credential[1])
-        new_sandbox = await create(f"{sandbox_name}-new")
+        new_sandbox = await create_after_roll(f"{sandbox_name}-new")
         await _assert_new_issuance(cluster, new_sandbox.target.name, new_sandbox.kubernetes_diagnostics.pod.name)
         try:
-            await _interrupt_issuance(cluster, create, f"{sandbox_name}-during-roll")
-            replacement_probe = await create(f"{sandbox_name}-after-roll")
+            await _interrupt_issuance(cluster, create_after_roll, f"{sandbox_name}-during-roll")
+            replacement_probe = await create_after_roll(f"{sandbox_name}-after-roll")
             await _assert_new_issuance(
                 cluster, replacement_probe.target.name, replacement_probe.kubernetes_diagnostics.pod.name
             )

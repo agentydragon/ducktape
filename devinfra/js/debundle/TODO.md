@@ -110,7 +110,7 @@ destination modules and authored import priority) and report missing or
 ambiguous selectors without a gate run
 (<docs/selector_resolution.md> § Exporting resolved ownership).
 
-The gate binary and the [Lean splitter](x/split_proof/PLAN.md) must consume the
+The gate binary and the [Lean splitter](lean/PLAN.md) must consume the
 same versioned placement interface. Write one resolved plan
 to disk and pass that very file to each binary with the pinned source and its
 checker-specific assumptions. Keep selectors and checker verdicts out of this
