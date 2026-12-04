@@ -75,6 +75,33 @@ def secret_env(name: str, key: SecretKey) -> WorkspaceSpecForProviderEnv:
     )
 
 
+def gitops_provider_config(
+    scope: Construct,
+    id: str,
+    *,
+    name: str,
+    module_name: str,
+    schema: str | None = None,
+    kubernetes_identity: str | None = None,
+) -> ProviderConfig:
+    if schema is None:
+        schema = tofu_state.gitops_state_schema(module_name)
+    configuration = 'terraform {\n  backend "pg" {}\n}\n'
+    if kubernetes_identity is not None:
+        configuration += (
+            f'provider "kubernetes" {{\n  config_path = "{KUBECONFIG_DIRECTORY}/{kubernetes_identity}"\n}}\n'
+        )
+    return ProviderConfig(
+        scope,
+        id,
+        metadata=ApiObjectMetadata(name=name),
+        spec=ProviderConfigSpec(
+            configuration=configuration,
+            backend_file=f'conn_str = "{tofu_state.STATE_CONNECTION_STRING}"\nschema_name = "{schema}"\n',
+        ),
+    )
+
+
 def gitops_workspace(
     scope: Construct,
     id: str,
@@ -89,21 +116,13 @@ def gitops_workspace(
     env: Sequence[WorkspaceSpecForProviderEnv] = (),
 ) -> Workspace:
     """Use PostgreSQL state; callers choose the workspace, lifecycle and Kubernetes identity."""
-    if schema is None:
-        schema = tofu_state.gitops_state_schema(name)
-    configuration = 'terraform {\n  backend "pg" {}\n}\n'
-    if kubernetes_identity is not None:
-        configuration += (
-            f'provider "kubernetes" {{\n  config_path = "{KUBECONFIG_DIRECTORY}/{kubernetes_identity}"\n}}\n'
-        )
-    ProviderConfig(
+    gitops_provider_config(
         scope,
         f"{id}-provider-config",
-        metadata=ApiObjectMetadata(name=provider_config_name),
-        spec=ProviderConfigSpec(
-            configuration=configuration,
-            backend_file=f'conn_str = "{tofu_state.STATE_CONNECTION_STRING}"\nschema_name = "{schema}"\n',
-        ),
+        name=provider_config_name,
+        module_name=name,
+        schema=schema,
+        kubernetes_identity=kubernetes_identity,
     )
     return Workspace(
         scope,
