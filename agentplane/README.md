@@ -13,10 +13,10 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
   upstream MCP execution and the gRPC/HTTP APIs used by the MCP edge.
 - [MCP edge](mcp_edge/README.md): external Connection/OAuth authority and `/mcp`; forwards authenticated Actions calls over gRPC.
 - [Sessions](session_dispatcher/README.md) durably admits and delivers Session commands, serves
-  activity watches, and applies automatic wake policy for delivery. See
+  activity watches and Session mailboxes, and applies automatic wake policy for delivery. See
   [deployment and schema migrations](session_dispatcher/README.md#deployment).
 - [History Service](history_service/README.md): retained Session history, read by the
-  integration app and the Notification service.
+  integration app and other authorized clients.
 - [Environment Runtime](env/README.md) and [native drivers](native/README.md): manage the Sandbox
   environment and run Claude Code or Codex through Runtime, which journals Session activity;
   Runtime delivers those journals to History.
@@ -30,7 +30,8 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
   creation, management, and explicit resume on every replica. See
   [deployment and runtime settings](environments/README.md#running).
 - [LLM ingress](llm_ingress/README.md): authenticated hop in front of LiteLLM.
-- [Notification service](notification_service/README.md): subscriptions and session inboxes.
+- [Notification service](notification_service/README.md): provider subscriptions, source
+  processing and event appends to Session mailboxes.
 - [Indexing](x/indexing/README.md): Git semantic search.
 - [Integration app](app/README.md): the human-facing frontend over the services above, and a
   client of them. Its static browser shell has a separate [frontend image](app/frontend/serving/README.md).
