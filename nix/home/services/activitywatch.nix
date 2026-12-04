@@ -109,6 +109,8 @@ in
             PartOf = [ "graphical-session.target" ];
           };
           Service = {
+            # The local server also pulls this unit in on start, even if no one is logged in graphically.
+            ExecCondition = "${pkgs.systemd}/bin/systemctl --user --quiet is-active graphical-session.target";
             ExecStart = "${pkgs.awatcher}/bin/awatcher";
             # awatcher exits 0 (not a failure) when the focused-window-d-bus extension
             # isn't loaded yet (e.g. shell started before the install).
@@ -118,7 +120,11 @@ in
             RestartSec = 5;
           };
           Install = {
-            WantedBy = [ "graphical-session.target" ];
+            # Requires stops the watcher when the server stops. Want it again when the server starts.
+            WantedBy = [
+              "graphical-session.target"
+              "activitywatch-server.service"
+            ];
           };
         };
 
@@ -136,7 +142,10 @@ in
             Restart = "on-failure";
             RestartSec = 5;
           };
-          Install.WantedBy = [ "default.target" ];
+          Install.WantedBy = [
+            "default.target"
+            "activitywatch-server.service"
+          ];
         };
 
         xdg.configFile."activitywatch/aw-client/aw-client.toml".source = toTOML "aw-client.toml" {
