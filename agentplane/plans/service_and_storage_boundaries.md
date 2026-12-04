@@ -928,10 +928,16 @@ In isolated k3s, the same Pod and Session completed a turn after import with the
 credential. A follow-up test transferred the Certificate to the PostgreSQL-backed provisioner,
 deleted the native registration, and renewed the leaf in place with stable Certificate and
 Secret UIDs. The Pod opened a fresh authenticated CONNECT, the Session completed its next turn,
-and History retained its earlier events. The test invoked the provisioner explicitly between
-turns. A continuously running provisioner, a multi-replica cutover and in-flight turns still
-need coverage.
+and History retained its earlier events.
 [Handoff test](https://github.com/agentydragon/ducktape/pull/21840) · [Certificate transfer and renewal run](https://app.buildbuddy.io/invocation/68f101e3-1853-431a-ac6d-4eb09bb941b4)
+
+The fixture now runs the PostgreSQL provisioner on the elected Policy Controller leader.
+After issuance, the test rolled the controller and observed a different Ready Pod acquire the
+same Lease. The new leader issued a credential for a fresh Sandbox. The original Session
+authenticated with its existing credential, completed another turn and retained its History.
+Staging still issues from Kubernetes. Fencing old replicas during cutover, failover during a
+write, and production ownership transfer and cleanup still need verification.
+[Leader failover PR](https://github.com/agentydragon/ducktape/pull/21878) · [Handoff and Pod test suites](https://app.buildbuddy.io/invocation/c64c1165-2309-470f-b802-9b3fd5ee2e6e)
 
 Before deleting a native registration, switch every receiver used by the Session, including
 History ingress. In the isolated test, Actions and Sessions admitted the calls and egress
