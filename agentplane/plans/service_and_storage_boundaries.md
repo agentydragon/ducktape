@@ -925,9 +925,11 @@ to Kubernetes as its granted ServiceAccount. The Dispatcher admitted one new com
 existing hosted Session. After all three replicas rolled to settings without the reader selector,
 a fresh Rules call returned the same Identity and an existing Session completed a turn with its
 earlier History intact. All three serving replicas now run the decoder that rejects the old
-key. A fresh Rules call and another completed turn on the same Session verified the image
-rollout. Removal of Egress's direct registration GET grants is pending. Egress still watches
-Kubernetes Secrets for credential substitution.
+key. Flux removed the direct registration grants. Kubernetes now denies the Egress
+ServiceAccount `get workloadcredentials` in `agentplane-staging`, `haku-ci` and
+`haku-sandbox`. A fresh Rules call returned the original Identity, and the same Session
+completed a turn started after pruning. Its earlier History was still readable. Egress
+can still look up ServiceAccounts and watch credential Secrets.
 [Egress reader removal](https://github.com/agentydragon/ducktape/pull/21929) ·
 [Settings rollout](https://github.com/agentydragon/ducktape/pull/21949) ·
 [Decoder cleanup](https://github.com/agentydragon/ducktape/pull/21958) ·
@@ -1065,9 +1067,11 @@ write permissions. Action boxes and standing workloads have separate writers.
 registration, the box authenticated to Egress, and disposal revoked the same registration.
 The Pod carries the registration UID in an annotation because Kubernetes garbage-collects
 Pods whose owner reference names a missing registration CR. Staging still uses the native
-writer. The switch requires the new Actions image on every serving replica and a PolicyService
-writer grant for the Action-box namespace.
-[Action-box registration and lifecycle test](https://github.com/agentydragon/ducktape/pull/21966)
+writer. Before switching, verify that every Actions replica serves the compatible image
+and every PolicyService replica has loaded the staging grant. Test the switch against
+Kubernetes-backed registrations, including existing boxes, revocation and rollback.
+[Action-box registration and lifecycle test](https://github.com/agentydragon/ducktape/pull/21966) ·
+[Staging writer grant](https://github.com/agentydragon/ducktape/pull/21983)
 
 **Migration sequence**
 
