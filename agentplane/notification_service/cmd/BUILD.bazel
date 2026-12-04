@@ -136,3 +136,24 @@ go_test(
         "@org_golang_google_protobuf//types/known/timestamppb",
     ],
 )
+
+go_test(
+    name = "no_kube_startup_test",
+    size = "medium",
+    srcs = ["no_kube_startup_test.go"],
+    embed = [":main_lib"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/identity/auth/listener",
+        "//agentplane/net/peertls",
+        "//agentplane/net/peertls/testing",
+        "//agentplane/notification_service/api/notifications:notifications_go_proto",
+        "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/testing/grpcserver",
+        "//agentplane/testing/postgres",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//health/grpc_health_v1",
+    ],
+)

@@ -84,9 +84,12 @@ func run(ctx context.Context, c config) error {
 	if err := migrate.Run(ctx, c.DatabaseURL, migrations.Up); err != nil {
 		return fmt.Errorf("migrate Notification Service database: %w", err)
 	}
-	deps, err := inClusterDeps()
-	if err != nil {
-		return err
+	var deps kubeDeps
+	if !c.ResolveWorkloadsViaPolicyService {
+		deps, err = inClusterDeps()
+		if err != nil {
+			return err
+		}
 	}
 	grpcListener, err := netlistener.Open(c.RPC.ListenAddress)
 	if err != nil {
