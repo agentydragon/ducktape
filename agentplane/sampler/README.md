@@ -458,7 +458,9 @@ This includes model routes removed from configuration when retained provider req
 the matching contract. The sampler replays the active conversation window, including any opaque
 compaction, and leaves the provider to handle incompatible reasoning.
 If a Chat Completions route is removed, an idle, settled Session can switch to another Chat
-Completions route and replay its retained messages and tool calls. Other switches require the
+Completions route and replay its retained messages and tool calls. Configured Chat Completions
+routes can opt into cross-model replay with the same `chat_continuation_group` and matching
+connection, tool encoding and compaction settings. Other switches require the
 original route contract. See [the continuation rules](SPEC.md#model-changes). Standard routes
 reject manual compaction at admission and automatic compaction settings at startup.
 Portable compaction is not implemented. Provider compatibility still needs live validation;

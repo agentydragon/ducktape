@@ -782,6 +782,32 @@ func TestModelConfigCompatibilityTracksContinuationSemantics(t *testing.T) {
 	}
 }
 
+func TestChatContinuationGroup(t *testing.T) {
+	old := ModelConfig{API: protocol.APIStyleChatCompletions, Connection: "tabby", ProviderModel: "old", ChatContinuationGroup: "qwen", ExecEncoding: protocol.ExecEncodingJSON}
+	next := old
+	next.ProviderModel = "new"
+	if !old.Compatible(next) || !next.Compatible(old) {
+		t.Fatal("group members should be compatible in both directions")
+	}
+	for name, change := range map[string]func(*ModelConfig){
+		"outside group":        func(c *ModelConfig) { c.ChatContinuationGroup = "" },
+		"different group":      func(c *ModelConfig) { c.ChatContinuationGroup = "other" },
+		"different connection": func(c *ModelConfig) { c.Connection = "other" },
+		"different encoding":   func(c *ModelConfig) { c.ExecEncoding = protocol.ExecEncodingFreeform },
+		"different API":        func(c *ModelConfig) { c.API = protocol.APIStyleResponses },
+	} {
+		target := next
+		change(&target)
+		if old.Compatible(target) {
+			t.Errorf("allowed switch: %s", name)
+		}
+	}
+	old.ChatContinuationGroup, next.ChatContinuationGroup = "", ""
+	if old.Compatible(next) {
+		t.Error("ungrouped routes must still require the same provider model")
+	}
+}
+
 func TestSettingsRejectPartialAndUnknownConfiguration(t *testing.T) {
 	for name, edit := range map[string]func(*Settings){
 		"history token missing": func(s *Settings) { s.HistoryTarget = "history.invalid:8080" },

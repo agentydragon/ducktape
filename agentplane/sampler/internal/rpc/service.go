@@ -249,6 +249,12 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, current
 		return errModelIncompatible
 	}
 	if currentConfigured && current.Compatible(target) {
+		if current.ProviderModel != target.ProviderModel {
+			if state.HasQueuedCommands {
+				return errModelChangeUnsettled
+			}
+			return checkModelChangeSettled(state)
+		}
 		return nil
 	}
 	// A removed Chat Completions route can be replaced without reconstructing its wire

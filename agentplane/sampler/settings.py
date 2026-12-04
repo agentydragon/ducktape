@@ -207,6 +207,7 @@ class ModelConfig(BaseModel):
     api: Literal["responses", "anthropic_messages", "chat_completions"]
     responses: ResponsesConfig | None = None
     anthropic_messages: AnthropicMessagesConfig | None = None
+    chat_continuation_group: str | None = None
     chat_compaction: ChatCompactionConfig | None = None
     exec_encoding: Literal["freeform", "json"]
     reasoning_efforts: set[str] = Field(min_length=1)
@@ -221,6 +222,12 @@ class ModelConfig(BaseModel):
             raise ValueError("model connection must not be empty")
         if self.provider_model == "":
             raise ValueError("model provider_model must not be empty")
+        if self.chat_continuation_group is not None and (
+            self.api != "chat_completions"
+            or not self.chat_continuation_group
+            or self.chat_continuation_group.strip() != self.chat_continuation_group
+        ):
+            raise ValueError("chat_continuation_group requires a Chat Completions route and a nonblank, trimmed name")
         if self.chat_compaction is not None and self.api != "chat_completions":
             raise ValueError("chat_compaction requires the chat_completions API")
         if self.api == "responses":

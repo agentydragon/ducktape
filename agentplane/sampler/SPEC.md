@@ -384,6 +384,13 @@ unchanged, including any opaque compaction, and preserves the full transcript. T
 omit incompatible reasoning, as documented in
 [OpenAI's Responses reasoning guide](https://developers.openai.com/api/docs/guides/reasoning#reasoning-item-removal-across-requests).
 
+For Chat Completions, an operator can assign routes the same optional
+`chat_continuation_group` to allow switching provider models within a settled Session.
+Membership asserts that either model can consume the other's retained messages, reasoning,
+tool calls and results, and compaction handoffs. Both routes must also share their connection,
+exec encoding and chat compaction settings. The switch requires no active or queued work.
+A subsequent input uses the replacement model and the existing conversation window.
+
 A removed Chat Completions route can still be replaced by another Chat Completions route in an idle,
 settled Session. The sampler replays the retained messages and tool calls. Other route changes
 require the original continuation contract. The sampler declines incompatible switches with
