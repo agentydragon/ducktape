@@ -64,7 +64,6 @@ def sample_card() -> CardView:
 def sample_allowance() -> AllowanceView:
     return AllowanceView(
         time_zone="UTC",
-        status=Status.ACTIVE,
         currency="USD",
         monthly_minor_units=10000,
         # Deliberately differs from the monthly-derived rate to prove the CLI displays the server field.

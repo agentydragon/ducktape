@@ -18,7 +18,7 @@ from dbus_fast.constants import MessageType
 from dbus_fast.errors import DBusError
 from sparklines import sparklines
 
-from finance.plaid.spend.allowance import ActiveAllowance, Status
+from finance.plaid.spend.allowance import ActiveAllowance
 from finance.plaid.spend.models import CardView, RecentSpending, SpendingView, SpendView
 from finance.plaid.spend.pace_history_models import PaceHistory
 
@@ -177,7 +177,7 @@ def _format_view(view: SpendView, status: str, last_error: str) -> str:
     lines: list[str] = []
     cards = view.cards
     spending = view.spending
-    if spending.status == "complete" and spending.allowance.status == Status.ACTIVE:
+    if spending.status == "complete" and spending.allowance.status == "active":
         lines.append(_format_allowance(spending.allowance, spending.recent))
     else:
         lines.extend(_nonactive_spending(spending))
@@ -339,7 +339,7 @@ def _allowance_summary(
 def _format_summary(view: SpendView, status: str, last_error: str, window: str, history_line: str | None) -> str:
     lines = ["Plaid Spend"]
     spending = view.spending
-    if spending.status == "complete" and spending.allowance.status == Status.ACTIVE:
+    if spending.status == "complete" and spending.allowance.status == "active":
         lines.extend(_allowance_summary(spending.allowance, spending.recent, window, history_line))
     else:
         lines.extend(_nonactive_spending(spending))
@@ -440,7 +440,7 @@ async def _run(
             show_sparkline
             and status == "ready"
             and spending.status == "complete"
-            and spending.allowance.status == Status.ACTIVE
+            and spending.allowance.status == "active"
         ):
             history_line = await _history_line(bus, window, history_days, scale, color)
         print(_format_summary(parsed, status, last_error, window, history_line))

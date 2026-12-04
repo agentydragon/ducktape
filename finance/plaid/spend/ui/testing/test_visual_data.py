@@ -7,7 +7,7 @@ from typing import cast
 import pytest
 import pytest_bazel
 
-from finance.plaid.spend.allowance import Disposition, PeriodId, Status, TransactionPeriodId, matching_rule
+from finance.plaid.spend.allowance import Disposition, PeriodId, TransactionPeriodId, matching_rule
 from finance.plaid.spend.models import StatementReason
 from finance.plaid.spend.rules import Kind
 from finance.plaid.spend.sustainability import SustainabilityView
@@ -134,7 +134,7 @@ def test_allowance_matches_transaction_ledger(period: TransactionPeriodId) -> No
     view = transactions.view(period)
     assert view.spending.status == "complete"
     allowance = view.spending.allowance
-    assert allowance.status == Status.ACTIVE
+    assert allowance.status == "active"
     spend = next(entry for entry in allowance.spend_periods if entry.period.id == period)
     assert spend.spend_minor_units == view.summary.net_allowance_spend_minor_units
     assert spend.counted_from == max(spend.period.start, allowance.activation_at)
@@ -156,7 +156,7 @@ def test_allowance_balance_matches_current_cycle() -> None:
     view = transactions.view(PeriodId.CREDIT_CYCLE)
     assert view.spending.status == "complete"
     allowance = view.spending.allowance
-    assert allowance.status == Status.ACTIVE
+    assert allowance.status == "active"
     assert allowance.posted_minor_units == sum(
         row.allowance.amount_minor_units for row in view.rows if not row.transaction.pending
     )
@@ -174,8 +174,8 @@ def test_allowance_scenarios_are_calculated_from_valid_inputs() -> None:
     warming = dashboard.spend_view(warmup=True).spending
     exhausted = dashboard.spend_view(monthly_minor_units=49999).spending
     assert warming.status == exhausted.status == "complete"
-    assert warming.allowance.status == Status.ACTIVE
-    assert exhausted.allowance.status == Status.ACTIVE
+    assert warming.allowance.status == "active"
+    assert exhausted.allowance.status == "active"
     assert warming.allowance.available_minor_units == 70000
     assert all(period.observed_daily_minor_units is None for period in warming.recent.periods)
     assert exhausted.allowance.available_minor_units == -1

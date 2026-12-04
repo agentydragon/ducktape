@@ -266,7 +266,7 @@ class TransactionDecision:
 
 
 class ActiveAllowance(AllowanceModel):
-    status: Literal[Status.ACTIVE] = Status.ACTIVE
+    status: Literal["active"] = "active"
     currency: str
     monthly_minor_units: int
     daily_reference_minor_units: int
@@ -792,7 +792,6 @@ def calculate(
         start=min(start.date(), PeriodId.ROLLING_30D.start(today)), end=today
     )
     view = AllowanceView(
-        status=Status.ACTIVE,
         currency=policy.currency,
         monthly_minor_units=policy.monthly_minor_units,
         daily_reference_minor_units=round_minor_units(reference_rate, precision=0),

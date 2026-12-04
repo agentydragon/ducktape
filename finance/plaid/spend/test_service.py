@@ -315,7 +315,7 @@ async def test_purchase_days_match_allowance_and_list_without_changing_statement
         transactions = await service.read_transactions(period=PeriodId.CREDIT_CYCLE)
         rolling = await service.read_transactions(period=PeriodId.ROLLING_30D)
     assert view.spending.status == "complete"
-    assert view.spending.allowance.status == Status.ACTIVE
+    assert view.spending.allowance.status == "active"
     assert history is not None
     assert history.status == Status.ACTIVE
     history_7d = next(window for window in history.windows if window.period_id == PeriodId.ROLLING_7D)
@@ -549,7 +549,7 @@ async def test_allowance_account_coverage_and_freshness_gate(connection: asyncpg
     async with service.lifespan():
         result = await service.read_view()
         assert result.spending.status == "complete"
-        assert result.spending.allowance.status == Status.ACTIVE
+        assert result.spending.allowance.status == "active"
         assert result.spending.allowance.available_minor_units == 8_800
         assert result.spending.allowance.daily_reference_minor_units == 329
         history = await service.read_pace_history(history_days=30)
@@ -599,7 +599,7 @@ async def test_prior_purchases_are_queried_for_pace_but_not_balance(
         transactions = await service.read_transactions(period=PeriodId.ROLLING_30D)
     assert spending.status == "complete"
     allowance = spending.allowance
-    assert allowance.status == Status.ACTIVE
+    assert allowance.status == "active"
     assert transactions.rows
     assert all(row.statement.amount_minor_units is None and row.statement.reason is None for row in transactions.rows)
     assert allowance.available_minor_units == 10_000
@@ -662,7 +662,7 @@ async def test_reversal_uses_old_retained_original_and_preserves_card_statement(
         view = await spend_service.read_view()
         transactions = await spend_service.read_transactions(period=PeriodId.ROLLING_30D)
     assert view.spending.status == "complete"
-    assert view.spending.allowance.status == Status.ACTIVE
+    assert view.spending.allowance.status == "active"
     assert view.spending.allowance.posted_minor_units == 9_000
     assert view.spending.allowance.unmatched_refunds_minor_units == 0
     assert view.spending.allowance.note is None
