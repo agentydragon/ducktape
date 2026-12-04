@@ -3,7 +3,6 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pytest
-import pytest_bazel
 from more_itertools import one
 
 from finance.augur.api.config import Config
@@ -280,7 +279,3 @@ def test_a_managed_sleeve_weight_lowers_to_its_portfolio_and_draws_on_its_accoun
     assert isinstance(
         lowered(SecuritySleeveWeight(symbol=SecuritySymbol("test-index"), weight=1)).household(), ClaimPayer
     )
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

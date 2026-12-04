@@ -3,7 +3,6 @@
 from typing import Any
 
 import pytest
-import pytest_bazel
 import yaml
 from kubernetes_asyncio import client as k8s
 from kubernetes_asyncio.client.exceptions import ApiException
@@ -293,7 +292,3 @@ async def _check_policy_bindings(api: k8s.CustomObjectsApi) -> None:
         await rejects_create(spec)
     for policy_sets in ([], [""]):
         await rejects_create({"subject": service_account, "policySets": policy_sets})
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

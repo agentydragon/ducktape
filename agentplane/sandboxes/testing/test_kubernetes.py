@@ -3,7 +3,6 @@
 from collections.abc import AsyncIterator
 
 import pytest
-import pytest_bazel
 
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.sandboxes.testing.kubernetes import sandbox_cluster
@@ -25,7 +24,3 @@ async def test_execution_identity_is_served(
         )
         assert served is not None
         assert served.identity.uid == sandbox.execution_identity_uid != ""
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

@@ -2,7 +2,6 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
-import pytest_bazel
 from kubernetes import client, config
 
 from devinfra.x.firecracker.manager.config import StorageConfig
@@ -76,7 +75,3 @@ def test_vm_pod_and_pvc_wire_format(monkeypatch: pytest.MonkeyPatch, restored: b
             "name": "firecracker-snapshot-saved",
         }
     assert "dataSource" not in claims[-1]["spec"]
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

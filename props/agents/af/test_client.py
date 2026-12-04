@@ -10,7 +10,6 @@ and 404'd. These tests pin the URL handling and drive a real MAF agent turn buil
 from __future__ import annotations
 
 import pytest
-import pytest_bazel
 from agent_framework import Agent
 from fastapi import FastAPI, Request
 
@@ -73,7 +72,3 @@ async def test_anthropic_agent_turn_hits_v1_messages(monkeypatch: pytest.MonkeyP
         result = await agent.run("hi")
 
     assert "hello from glm" in result.text
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

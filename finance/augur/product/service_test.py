@@ -7,7 +7,6 @@ from typing import get_args
 
 import numpy as np
 import pytest
-import pytest_bazel
 from more_itertools import one
 
 from finance.augur.api.config import Config
@@ -418,7 +417,3 @@ def test_a_caller_cannot_corrupt_a_cached_projection(
     first.metric_fan.monthly_metric_fan["value_quanta"][0] = "999"
 
     assert product.projection_summary(request).metric_fan.monthly_metric_fan["value_quanta"][0] == simulated
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

@@ -9,7 +9,6 @@ from threading import Event, Lock, Thread
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
-import pytest_bazel
 from botocore.exceptions import ClientError
 from PIL import Image
 
@@ -820,7 +819,3 @@ def test_diff_check_conclusions() -> None:
     removed_only = diff_check([compared("removed")])
     assert removed_only is not None
     assert removed_only[0] == "neutral"
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

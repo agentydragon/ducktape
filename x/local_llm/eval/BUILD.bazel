@@ -56,7 +56,6 @@ py_test(
         ":frozen_inputs",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 

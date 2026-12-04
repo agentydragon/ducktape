@@ -90,7 +90,6 @@ py_test(
         "//gmail_api:messages",
         "@pypi//fastmcp_slim",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -105,7 +104,6 @@ py_test(
         "//gmail_api:messages",
         "@pypi//pydantic",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -117,7 +115,6 @@ py_test(
         ":google_calendar_client",
         "//:conftest",
         "@pypi//fastmcp_slim",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -128,7 +125,6 @@ py_test(
         ":google_calendar_client",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -139,7 +135,6 @@ py_test(
         ":google_discovery",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -168,7 +163,6 @@ py_test(
         ":server",
         "//:conftest",
         "@pypi//httpx",
-        "@pypi//pytest_bazel",
     ],
 )
 

@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import pytest_bazel
 
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.system_tests.driver import policy_objects
@@ -131,7 +130,3 @@ async def test_policy_scope_attempts_all_deletions_and_aggregates_failures(monke
         ("delete", "test-policy-a", "test-policy-a-uid"),
     ]
     assert [str(error) for error in raised.value.exceptions] == ["test-policy-c", "test-policy-a"]
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

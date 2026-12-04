@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import pytest_bazel
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 from playwright.async_api import ConsoleMessage, Page, Request, Route
 from python.runfiles import Runfiles
@@ -103,7 +102,3 @@ async def test_browser_tracing_export_and_headers(page: Page) -> None:
                 assert attributes["server.port"].int_value == 0
                 return
     raise AssertionError("Probe span not found in OTLP payload")
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

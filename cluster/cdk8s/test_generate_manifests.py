@@ -14,7 +14,6 @@ from typing import Any
 
 import pygohcl
 import pytest
-import pytest_bazel
 import yaml
 from python.runfiles import Runfiles
 
@@ -431,7 +430,3 @@ def test_goldilocks_explicit_decision(active_manifests_by_path: ManifestsByPath)
         and labels.get(enabled) != "false"
     )
     assert not missing, "Generated Namespaces must label their Goldilocks decision:\n" + "\n".join(missing)
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

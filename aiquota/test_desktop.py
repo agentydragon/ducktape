@@ -10,7 +10,6 @@ from typing import cast
 
 import httpx
 import pytest
-import pytest_bazel
 from dbus_fast import Variant
 from dbus_fast.aio import MessageBus
 from dbus_fast.service import ServiceInterface
@@ -404,7 +403,3 @@ def test_error_text_redacts_token_before_applying_bound() -> None:
     assert _bounded_error(httpx.ReadTimeout(""), token) == "ReadTimeout"
     long_message = _bounded_error(RuntimeError(f"{'x' * 380}{token}{'x' * 100}"), token)
     assert long_message == f"RuntimeError: {'x' * 380}[redacted]{'x' * 100}"[:400]
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

@@ -79,7 +79,6 @@ py_test(
         "//testing:postgres",
         "@pypi//grpcio",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
-        "@pypi//pytest_bazel",
     ],
 )
 

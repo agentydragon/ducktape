@@ -37,6 +37,5 @@ py_test(
         "@pypi//httpx2",
         "@pypi//openai",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )

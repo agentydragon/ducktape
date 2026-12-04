@@ -16,7 +16,6 @@ py_test(
         "@pypi//agent_framework_openai",  # keep: core's stub __init__ chains into it; mypy needs it present
         "@pypi//fastapi",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 

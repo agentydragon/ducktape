@@ -108,6 +108,5 @@ py_test(
         ":materialize_searches",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )

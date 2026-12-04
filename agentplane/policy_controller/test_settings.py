@@ -2,7 +2,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import pytest_bazel
 from pydantic import ValidationError
 
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, LLM_INGRESS_URI, ServerTLSListener
@@ -81,7 +80,3 @@ def test_connection_limit_is_bounded(connections: int) -> None:
 def test_sweep_interval_is_bounded(seconds: int) -> None:
     with pytest.raises(ValidationError):
         Settings(**values(binding_sweep_interval_seconds=seconds))
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

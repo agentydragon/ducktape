@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, NoReturn
 from unittest.mock import Mock
 
 import pytest
-import pytest_bazel
 
 from devinfra.buildbuddy.ci.invocation_ids import invocation_id
 from devinfra.pr_visuals.collected import CollectedVisualTest
@@ -549,7 +548,3 @@ def test_processing_error_survives_comment_and_check_failures(
     assert attempts == ["comment", "check"]
     assert isinstance(raised.value.__cause__, ExceptionGroup)
     assert [type(error) for error in raised.value.__cause__.exceptions] == [OSError, ConnectionError]
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

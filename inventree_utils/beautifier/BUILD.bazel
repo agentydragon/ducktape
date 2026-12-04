@@ -99,7 +99,6 @@ py_test(
         ":assign_jellybean",
         "//:conftest",
         "@pypi//inventree",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -110,7 +109,6 @@ py_test(
         ":fix_lcsc_links",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -121,7 +119,6 @@ py_test(
         ":lcsc_util",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -133,7 +130,6 @@ py_test(
         "//:conftest",
         "@pypi//inventree",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//requests",
     ],
 )

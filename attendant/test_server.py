@@ -9,7 +9,6 @@ from typing import cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-import pytest_bazel
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
@@ -292,7 +291,3 @@ def test_configuration_requires_separate_tokens(host: FakeHost) -> None:
         create_app(cast(Host, host), _OWNER, {**_ROUTES, "one": _OWNER})
     with pytest.raises(ValueError, match="distinct"):
         create_app(cast(Host, host), _OWNER, {"one": _ROUTES["one"]})
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

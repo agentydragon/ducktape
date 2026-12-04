@@ -5,7 +5,6 @@ from html.parser import HTMLParser
 from typing import TYPE_CHECKING, ClassVar, cast
 
 import pytest
-import pytest_bazel
 
 from devinfra.pr_visuals.bundle import target_slug
 from devinfra.pr_visuals.comment_publishing import CommentUpdate, publish_pull_request_comment
@@ -430,7 +429,3 @@ def test_new_assets_get_previews_without_modified_assets() -> None:
     assert "tests/ex-visuals-abcdef/a.png" in body
     assert "tests/ex-visuals-abcdef/b.png" in body
     assert body.count("<img ") == 2
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

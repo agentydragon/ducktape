@@ -13,7 +13,6 @@ from typing import Any, cast
 import httpx
 import openai
 import pytest
-import pytest_bazel
 from anthropic import APIStatusError, AsyncAnthropic
 from anthropic.types import MessageParam, TextBlockParam, ToolParam, ToolUseBlockParam
 from fastapi import FastAPI, Request
@@ -458,7 +457,3 @@ async def test_chat_completions_stream_tool_roundtrip_without_usage(
     assert continuation[-1]["content"][0]["toolCallId"] == "call_test"
     assert continuation[-1]["content"][0]["output"]["value"] == "A fact about Tana."
     assert continuation[0]["providerOptions"]["anthropic"]["cacheControl"] == {"type": "ephemeral"}
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

@@ -4,7 +4,6 @@ from pathlib import Path
 from unittest.mock import Mock, call
 
 import pytest
-import pytest_bazel
 from typer.testing import CliRunner
 
 from gmail_archiver.cli import filters
@@ -115,7 +114,3 @@ def test_apply_batches_only_changed_messages_after_approval(
     else:
         client.modify_labels_batch.assert_not_called()
         assert ("DRY RUN" if flags else "Cancelled") in result.output
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

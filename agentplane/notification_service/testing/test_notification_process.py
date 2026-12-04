@@ -4,7 +4,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import grpc
-import pytest_bazel
 
 from agentplane.notification_service.api.notifications import notifications_pb2, notifications_pb2_grpc
 from agentplane.notification_service.testing.notification_process import PROCESS_NAMESPACE, notification_process
@@ -32,7 +31,3 @@ async def test_python_process_reads_owned_seed_and_stops(postgres_admin_url: str
             assert row.idempotency_key == notification.idempotency_key
             assert row.source.actions.request_id == str(notification.request_id)
         assert notification.process.returncode == 0
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

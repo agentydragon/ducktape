@@ -48,7 +48,6 @@ py_test(
         ":isolated_edit",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//pyyaml",
     ],
 )
@@ -83,7 +82,6 @@ py_test(
         "//:conftest",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//pyyaml",
     ],
 )
@@ -96,6 +94,5 @@ py_test(
     deps = [
         ":conftest",
         "//:conftest",
-        "@pypi//pytest_bazel",
     ],
 )

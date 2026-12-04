@@ -6,7 +6,6 @@ import asyncio
 from typing import Literal
 
 import pytest
-import pytest_bazel
 from playwright.async_api import Page, Route, expect
 
 from finance.plaid.spend.reconciliation import ReportStatus
@@ -679,7 +678,3 @@ async def test_sustainability_stale_and_unavailable_render(
         full_page=True,
         animations="disabled",
     )
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

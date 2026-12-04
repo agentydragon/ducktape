@@ -3,7 +3,6 @@ import zipfile
 from pathlib import Path
 
 import pytest
-import pytest_bazel
 from python.runfiles import Runfiles
 
 
@@ -26,7 +25,3 @@ def test_both_skill_archives_include_the_canonical_shared_reference(
         with zipfile.ZipFile(archive_path) as archive:
             packaged = archive.read(f"{skill_name}/references/{reference}")
         assert packaged == source, f"{skill_name} ships a stale shared {reference}"
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

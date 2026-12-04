@@ -64,6 +64,5 @@ py_test(
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/testing:kubernetes_apiserver",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )

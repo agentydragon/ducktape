@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 
-import pytest_bazel
 from python.runfiles import Runfiles
 
 
@@ -42,7 +41,3 @@ def test_proposal_fragments(runfiles: Runfiles) -> None:
         if retained["owner"] is not None:
             assert retained["owner"] == full["owner"]
             assert retained.get("members", {}).items() <= full.get("members", {}).items()
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

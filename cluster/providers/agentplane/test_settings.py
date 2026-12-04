@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-import pytest_bazel
 from pydantic import ValidationError
 
 from agentplane.net.peertls.config import (
@@ -34,7 +33,3 @@ def test_settings_accept_the_providers_own_service_identity() -> None:
 def test_settings_reject_another_service_identity() -> None:
     with pytest.raises(ValidationError):
         Settings(policy_service=_peer(ACTIONS_URI))
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

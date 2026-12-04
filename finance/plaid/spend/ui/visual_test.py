@@ -10,7 +10,6 @@ import asyncio
 from datetime import date, timedelta
 
 import pytest
-import pytest_bazel
 from playwright.async_api import Page, Route, expect
 from python.runfiles import Runfiles
 
@@ -531,7 +530,3 @@ async def test_accordion_readiness_ignores_unrelated_animations(page: Page, runf
     await expand_accordion(page.get_by_role("button", name="Expand"))
     await expect(page.locator("#panel")).to_have_css("height", "120px")
     assert await page.locator("#spinner").evaluate("element => element.getAnimations().length") == 1
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

@@ -5,7 +5,6 @@ from __future__ import annotations
 from uuid import UUID, uuid4
 
 import pytest
-import pytest_bazel
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -119,7 +118,3 @@ def test_active_runs_returns_only_active_run_details(synced_db: Database, parent
     assert active["model"] == BUDGET_TEST_MODEL
     assert active["status"] == "in_progress"
     assert active["created_at"]
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

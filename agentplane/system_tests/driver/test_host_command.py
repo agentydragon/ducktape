@@ -5,7 +5,6 @@ import os
 import sys
 
 import pytest
-import pytest_bazel
 
 from agentplane.system_tests.driver.host_command import run_host_command
 
@@ -28,7 +27,3 @@ async def test_cancellation_kills_and_reaps_the_command(tmp_path) -> None:
 async def test_failed_command_raises() -> None:
     with pytest.raises(RuntimeError, match="exited 3"):
         await run_host_command((sys.executable, "-c", "raise SystemExit(3)"), timeout_s=60)
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

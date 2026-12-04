@@ -3,7 +3,6 @@
 from pathlib import Path
 
 import pytest
-import pytest_bazel
 from pydantic import ValidationError
 
 from agentplane.egress.settings import Settings
@@ -87,7 +86,3 @@ def test_proxy_timeouts_serialize_to_the_go_settings_file() -> None:
     data = settings.model_dump(mode="json")
     assert data["idle_timeout_seconds"] == 173
     assert data["read_header_timeout_seconds"] == 19
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

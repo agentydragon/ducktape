@@ -2,8 +2,6 @@
 
 import subprocess
 
-import pytest_bazel
-
 from devinfra.oci.oci import load_oci_image
 from inventree_utils.rai_plugin import test_image_layout
 
@@ -48,7 +46,3 @@ def test_image_discovers_rai_plugin() -> None:
         timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

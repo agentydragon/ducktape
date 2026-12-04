@@ -46,7 +46,6 @@ py_test(
         ":conftest",
         "//:conftest",
         "@pypi//certifi",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -57,7 +56,6 @@ py_test(
         ":conftest",
         ":products",
         "//:conftest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -107,7 +105,6 @@ py_test(
         "//util:db_url",
         "@pypi//asyncpg",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],
 )
@@ -125,7 +122,6 @@ py_test(
         ":read_model",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],
 )
@@ -142,7 +138,6 @@ py_test(
         "//finance/plaid:payloads",
         "@pypi//plaid_python",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//urllib3",
     ],
 )
@@ -252,7 +247,6 @@ py_test(
         "//util:alembic_upgrade",
         "//util:db_url",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],
 )

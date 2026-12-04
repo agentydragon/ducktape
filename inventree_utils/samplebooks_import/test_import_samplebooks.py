@@ -3,7 +3,6 @@ from itertools import count
 from unittest.mock import Mock, call
 
 import pytest
-import pytest_bazel
 from inventree.api import InvenTreeAPI
 from inventree.base import ParameterTemplate
 from inventree.part import Part
@@ -84,7 +83,3 @@ def test_import_creates_only_approved_stock(monkeypatch, answer, quantities):
     if not quantities:
         api.post.assert_not_called()
     api.patch.assert_not_called()
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

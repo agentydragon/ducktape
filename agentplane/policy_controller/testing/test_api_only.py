@@ -7,7 +7,6 @@ from uuid import uuid4
 
 import grpc
 import pytest
-import pytest_bazel
 
 from agentplane.net.peertls.config import ACTIONS_URI, EGRESS_PROXY_URI
 from agentplane.policy.v1 import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
@@ -168,7 +167,3 @@ async def test_workload_lookup_requires_an_explicit_reader_scope(catalog: Policy
                 timeout=_TIMEOUT,
             )
         assert denied.value.code() == grpc.StatusCode.PERMISSION_DENIED
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

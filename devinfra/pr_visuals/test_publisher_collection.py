@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-import pytest_bazel
 
 from devinfra.pr_visuals.artifacts import BESTestSummary, BuildBuddyArtifact
 from devinfra.pr_visuals.bundle import build_bundle, collect_visual_tests, materialize_visual_tests, target_slug
@@ -523,7 +522,3 @@ def test_list_ci_failures_is_best_effort_and_deduplicates_labels() -> None:
         "//a:test",
         "//z:test",
     ]
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

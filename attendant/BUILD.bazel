@@ -51,7 +51,6 @@ py_test(
         "//testing/browser:launcher",
         "@pypi//playwright",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -66,7 +65,6 @@ py_test(
         "@pypi//fastapi",
         "@pypi//httpx",  # keep: Starlette TestClient requires httpx
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//starlette",
     ],
 )

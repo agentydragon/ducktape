@@ -36,6 +36,5 @@ py_test(
         "//skills/info_gathering/evals/twenty_questions:conftest",
         "//skills/info_gathering/evals/twenty_questions:result_types",
         "@pypi//pydantic_ai_slim",
-        "@pypi//pytest_bazel",
     ],
 )

@@ -6,7 +6,6 @@ import time
 from pathlib import Path
 
 import pytest
-import pytest_bazel
 from fastapi.testclient import TestClient
 
 from study_casino.app import create_app
@@ -354,7 +353,3 @@ def test_ws_broadcasts_state_changed_after_action(tmp_path: Path, db_url: str) -
         for ws in (ws1, ws2):
             msg = ws.receive_json()
             assert msg == {"type": "state_changed"}
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

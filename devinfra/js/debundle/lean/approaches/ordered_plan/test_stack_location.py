@@ -5,7 +5,6 @@ import os
 import subprocess
 from pathlib import Path
 
-import pytest_bazel
 from python.runfiles import Runfiles
 
 ENTRY = "main.mjs"
@@ -50,7 +49,3 @@ def test_relocated_stack_key_is_refused(tmp_path: Path) -> None:
     assert verdict["reason"], checked.stdout
     assert verdict["reasonCode"] == "certificate_rejected", checked.stdout
     assert not out.exists(), "a refused stack observation must not emit modules"
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

@@ -11,7 +11,6 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-import pytest_bazel
 
 from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.cluster import Cluster
@@ -120,7 +119,3 @@ async def test_a_live_session_continues_after_the_workload_reader_roll(
     await workload_reader_roll.live_session_continues_after_the_reader_roll(
         cluster, native_platform, native_sandbox, platform_scripted_model
     )
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

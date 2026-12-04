@@ -32,7 +32,6 @@ py_test(
         "//agentplane/net/peertls:config",
         "@pypi//pydantic",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 

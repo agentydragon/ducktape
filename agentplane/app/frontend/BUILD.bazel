@@ -243,7 +243,6 @@ py_test(
         "//util:playwright",
         "@pypi//opentelemetry_proto",
         "@pypi//playwright",
-        "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
 )

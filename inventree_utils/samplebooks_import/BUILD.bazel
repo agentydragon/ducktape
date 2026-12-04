@@ -29,6 +29,5 @@ py_test(
         "//:conftest",
         "@pypi//inventree",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )

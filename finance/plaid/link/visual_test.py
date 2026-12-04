@@ -3,7 +3,6 @@
 from urllib.parse import urlsplit
 
 import pytest
-import pytest_bazel
 from playwright.async_api import Playwright, Route, expect
 from python.runfiles import Runfiles
 
@@ -205,7 +204,3 @@ async def test_short_identifiers_copy_the_full_values(playwright: Playwright) ->
             await scope.get_by_role("button", name=f"Copy {label}").click()
             await expect(scope.get_by_role("button", name=f"{label} copied")).to_be_visible()
             assert await page.evaluate("navigator.clipboard.readText()") == value
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

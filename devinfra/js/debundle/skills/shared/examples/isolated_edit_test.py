@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-import pytest_bazel
 import yaml
 
 from devinfra.js.debundle.skills.shared.examples.contract_examples import tree_run_argv
@@ -172,7 +171,3 @@ def test_worker_patch_is_integrated_only_after_baseline_verification(
     ).read_bytes()
     shutil.copyfile(worker_manifest, evidence / "worker-baseline.json")
     shutil.copyfile(integration_manifest, evidence / "integration-baseline.json")
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

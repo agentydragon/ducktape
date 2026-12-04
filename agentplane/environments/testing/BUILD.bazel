@@ -47,6 +47,5 @@ py_test(
         "//agentplane/proto:identity_pb2",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )

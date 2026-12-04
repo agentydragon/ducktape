@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 
-import pytest_bazel
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -144,7 +143,3 @@ def test_admin_unknown_user_returns_404_without_seeding(admin_app: tuple[TestCli
 
     # The 404 path must not have seeded 'ghost'.
     assert "ghost" not in c.get("/admin/users").json()["users"]
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

@@ -9,7 +9,6 @@ import sys
 from pathlib import Path
 
 import pytest
-import pytest_bazel
 import yaml
 
 from devinfra.js.debundle.skills.shared.examples.contract_examples import tree_run_argv
@@ -102,7 +101,3 @@ def test_shipped_recipe_reduces_residual_and_emits_the_expected_behavior(
     )
     assert behavior.returncode == 0, behavior.stderr
     assert behavior.stdout == "7\n"
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

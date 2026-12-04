@@ -81,6 +81,5 @@ py_test(
     deps = [
         ":test_image_layout",
         "//devinfra/oci",
-        "@pypi//pytest_bazel",
     ],
 )

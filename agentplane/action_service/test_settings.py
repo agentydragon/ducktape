@@ -1,7 +1,6 @@
 """The Python deployment contract accepts the current service identity settings."""
 
 import pytest
-import pytest_bazel
 from pydantic import ValidationError
 
 from agentplane.action_service.settings import EnvironmentServicePeer, ServicePeer, Settings
@@ -191,7 +190,3 @@ def test_workload_caller_namespaces_may_be_empty_for_service_only_installations(
 def test_policy_service_rejects_incomplete_or_wrong_peers(peer: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         Settings.model_validate(_settings_source() | {"policy_service": peer})
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

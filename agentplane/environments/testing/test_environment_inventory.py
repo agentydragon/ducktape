@@ -1,7 +1,6 @@
 """The WatchEnvironments fold yields complete inventories and ignores stale removals."""
 
 import pytest
-import pytest_bazel
 from google.protobuf.empty_pb2 import Empty
 
 from agentplane.environments.testing.environment_inventory import EnvironmentInventory
@@ -54,7 +53,3 @@ def test_changes_before_snapshot_completion_are_rejected(
 ) -> None:
     with pytest.raises(RuntimeError, match="before snapshot completion"):
         EnvironmentInventory().apply(frame)
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

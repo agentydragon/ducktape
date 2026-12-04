@@ -3,7 +3,6 @@
 from typing import Any
 
 import pytest
-import pytest_bazel
 
 from agentplane.crd_group import GROUP, VERSION
 from agentplane.net.peertls.config import (
@@ -251,7 +250,3 @@ def test_binding_expiry_alerts_use_postgresql_metrics(staging_manifests: list[di
     metric = f'agentplane_policy_binding_expiry_overdue_seconds{{namespace="{STAGING_NAMESPACE}"}}'
     assert expressions["AgentplanePolicyBindingExpiryOverdue"] == f"max({metric}) > 300"
     assert expressions["AgentplanePolicyBindingExpiryUnobserved"] == f"absent_over_time({metric}[5m])"
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

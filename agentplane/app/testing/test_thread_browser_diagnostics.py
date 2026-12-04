@@ -5,7 +5,6 @@ import time
 from pathlib import Path
 
 import pytest
-import pytest_bazel
 
 from agentplane.app.testing import thread_browser
 
@@ -76,7 +75,3 @@ def test_browser_startup_preserves_the_pytest_faulthandler_timer(
             pass
 
     assert not timer_changes, "startup diagnostics modified the pytest faulthandler timer"
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

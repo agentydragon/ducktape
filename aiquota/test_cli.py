@@ -3,7 +3,6 @@ from pathlib import Path
 
 import httpx
 import pytest
-import pytest_bazel
 from typer.testing import CliRunner
 
 from aiquota import cli
@@ -82,7 +81,3 @@ def test_cli_shows_reason_for_failed_cached_request(tmp_path: Path, monkeypatch:
     assert "Offline · cached snapshot from 3m ago" in result.output
     assert "connection error: ReadTimeout" in result.output
     assert "Stale data" not in result.output
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

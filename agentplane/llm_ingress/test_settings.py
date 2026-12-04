@@ -1,7 +1,6 @@
 """The `policy_service` block accepts only the LLM ingress SVID calling the Policy Controller."""
 
 import pytest
-import pytest_bazel
 from pydantic import ValidationError
 
 from agentplane.llm_ingress.settings import Settings
@@ -41,7 +40,3 @@ def test_policy_service_rejects_another_caller() -> None:
     peer = {**_POLICY_SERVICE, "tls": {**_TLS, "client_uri": MCP_EDGE_URI}}
     with pytest.raises(ValidationError):
         Settings.model_validate({**_BASE, "policy_service": peer})
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

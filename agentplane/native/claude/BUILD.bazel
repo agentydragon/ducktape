@@ -49,7 +49,6 @@ py_test(
         "//agentplane/native:conftest",
         "@pypi//pydantic",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -84,7 +83,6 @@ py_test(
         "//agentplane/native/claude/testing:harness",
         "//agentplane/native/claude/testing:messages",
         "//agentplane/native/claude/testing:model",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -106,7 +104,6 @@ py_test(
         "//agentplane/native/claude/testing:harness",
         "//agentplane/native/claude/testing:messages",
         "//agentplane/native/claude/testing:model",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -131,7 +128,6 @@ py_test(
         "//agentplane/native/claude/testing:model",
         "//agentplane/native/testing:model_endpoint",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -155,7 +151,6 @@ py_test(
         "//agentplane/native/claude/testing:messages",
         "//agentplane/native/claude/testing:model",
         "@pypi//fastmcp_slim",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -179,7 +174,6 @@ py_test(
         "//agentplane/native/claude/testing:messages",
         "//agentplane/native/claude/testing:model",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -201,7 +195,6 @@ py_test(
         "//agentplane/native/claude/testing:messages",
         "//agentplane/native/claude/testing:model",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -224,7 +217,6 @@ py_test(
         "//agentplane/native/claude/testing:messages",
         "//agentplane/native/claude/testing:model",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -249,7 +241,6 @@ py_test(
         "//agentplane/native/claude/testing:model",
         "//agentplane/native/testing:async_process",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -278,7 +269,6 @@ py_test(
         "//agentplane/native/claude/testing:requests",
         "//agentplane/native/testing:async_process",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//tenacity",
     ],
 )
@@ -300,6 +290,5 @@ py_test(
         "//agentplane/native/claude/testing:harness",
         "//agentplane/native/claude/testing:messages",
         "//agentplane/native/claude/testing:model",
-        "@pypi//pytest_bazel",
     ],
 )

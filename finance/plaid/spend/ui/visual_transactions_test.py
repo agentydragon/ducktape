@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Literal
 
 import pytest
-import pytest_bazel
 from playwright.async_api import Locator, Page, Route, expect
 
 from finance.plaid.spend.ui.testing.spend_page import expand_accordion, select_spend_page
@@ -337,7 +336,3 @@ async def test_transaction_explanations_dark_theme(page: Page, view: VisualPage,
     image = "transactions-dark-390.png"
     await view.capture(image.removesuffix(".png"), label="390px dark theme", full_page=True, animations="disabled")
     await _capture_pending_empty_plaid_fields(page, view, theme="dark")
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

@@ -26,6 +26,5 @@ py_test(
         ":tg_backup",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )

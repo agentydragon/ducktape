@@ -9,7 +9,6 @@ from typing import Any, Protocol, cast
 import httpx
 import litellm
 import pytest
-import pytest_bazel
 from litellm.types.utils import ChatCompletionMessageToolCall, Choices, GenericStreamingChunk, Usage
 
 from tana.litellm_proxy.provider import _CredentialAwareChatClient, register_litellm_provider
@@ -348,7 +347,3 @@ async def test_429_surfaces_through_litellm_acompletion_as_rate_limit_error(isol
                 num_retries=0,
             )
     assert exc_info.value.status_code == 429
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

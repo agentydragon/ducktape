@@ -1,5 +1,4 @@
 import pytest
-import pytest_bazel
 
 # gazelle:include_dep //devinfra/testing:sharding
 
@@ -38,7 +37,3 @@ def test_passes_a_shard_that_was_assigned_no_cases(pytester: pytest.Pytester) ->
     result = pytester.inline_run("-p", "devinfra.testing.sharding", "-k", "test_case_on_another_shard")
 
     assert result.ret == pytest.ExitCode.OK
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

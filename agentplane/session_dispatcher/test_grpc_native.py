@@ -11,7 +11,6 @@ from uuid import UUID, uuid4
 import grpc
 import pytest
 import pytest_asyncio
-import pytest_bazel
 import yaml
 from more_itertools import one
 from python.runfiles import Runfiles
@@ -557,7 +556,3 @@ async def test_failed_bootstrap_reports_failure_when_input_arrives(
     assert command_failure.event.command_failed.command_id == "after-failed-bootstrap"
     assert not (await destination.status()).processes
     assert {row.session_id for row in await destination.list_sessions()} == {opened.session_id}
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

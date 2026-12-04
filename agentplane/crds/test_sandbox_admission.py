@@ -2,8 +2,6 @@
 
 from typing import Any
 
-import pytest_bazel
-
 from agentplane.testing.crd_admission import CrdAdmission, crd_namespace
 
 NAMESPACE = "sandbox-admission"
@@ -216,7 +214,3 @@ async def test_identity_changes_only_while_nothing_runs() -> None:
         sandbox = await sandboxes.replace_spec(sandbox, second)
         assert sandbox["spec"]["identity"] == second["identity"]
         assert "identity" not in (await sandboxes.replace_spec(sandbox, unbound))["spec"]
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-import pytest_bazel
 
 from agentplane.native.claude.scenarios import MAX_RETRIES
 from agentplane.native.claude.testing import anthropic_sse, frames
@@ -89,7 +88,3 @@ async def test_retry_exhaustion_fails_the_turn_and_the_process_accepts_the_next_
         frames.assert_failure(frames.terminals(captured)[0], result_fragment="API Error", terminal_reason="api_error")
         assert len(frames.retry_notices(captured)) == MAX_RETRIES
         frames.assert_success(captured, expected)
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

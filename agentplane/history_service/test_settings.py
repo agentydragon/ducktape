@@ -3,7 +3,6 @@
 from typing import Any
 
 import pytest
-import pytest_bazel
 from pydantic import ValidationError
 
 from agentplane.history_service.settings import Settings
@@ -101,7 +100,3 @@ def test_file_settings_do_not_read_static_environment_overrides(monkeypatch: pyt
     monkeypatch.setenv("AGENTPLANE_HISTORY_SERVICE_WATCH_LEASE_S", "1")
     settings = Settings.model_validate(_settings_source())
     assert settings.watch_lease_s == 300
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

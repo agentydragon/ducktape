@@ -1,6 +1,5 @@
 from unittest.mock import Mock
 
-import pytest_bazel
 from inventree.api import InvenTreeAPI
 from inventree.base import ParameterTemplate
 
@@ -28,7 +27,3 @@ def test_only_assigned_parts_are_excluded():
 
     api.get.side_effect = get
     assert [part.pk for part in get_parts_without_parameter(api, template)] == [2]
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

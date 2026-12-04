@@ -4,7 +4,6 @@ from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 import pytest
-import pytest_bazel
 from cdk8s import Chart
 from kubernetes_asyncio import client as k8s_client
 from more_itertools import one
@@ -90,7 +89,3 @@ async def test_registration_fence(scratch_chart: Chart) -> None:
                 dry_run="All",
             )
         )
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

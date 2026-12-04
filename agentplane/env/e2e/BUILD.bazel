@@ -45,7 +45,6 @@ runtime_integration_test(
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -73,7 +72,6 @@ runtime_integration_test(
         "//devinfra/testing:undeclared_outputs",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -104,7 +102,6 @@ runtime_integration_test(
         "//agentplane/testing:scripted_model",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -129,7 +126,6 @@ runtime_integration_test(
         "//agentplane/testing:scripted_model",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -152,7 +148,6 @@ runtime_integration_test(
         "//agentplane/testing:scripted_model",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -176,7 +171,6 @@ runtime_integration_test(
         "//agentplane/testing:scripted_model",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -201,7 +195,6 @@ runtime_integration_test(
         "//agentplane/testing:scripted_model",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -224,7 +217,6 @@ runtime_integration_test(
         "//agentplane/history_service/testing:go_service",
         "//agentplane/proto:session_pb2",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -252,7 +244,6 @@ runtime_integration_test(
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -278,7 +269,6 @@ runtime_integration_test(
         "//agentplane/proto:session_pb2",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -317,7 +307,6 @@ runtime_integration_test(
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//tenacity",
         "@rules_python//python/runfiles",
     ],
@@ -358,7 +347,6 @@ runtime_integration_test(
         "@pypi//grpcio",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//tenacity",
         "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
         "@rules_python//python/runfiles",

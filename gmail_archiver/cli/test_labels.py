@@ -3,7 +3,6 @@
 from unittest.mock import Mock, call
 
 import pytest
-import pytest_bazel
 from typer.testing import CliRunner
 
 from gmail_api.labels import GmailLabel, LabelType
@@ -58,7 +57,3 @@ def test_prune_only_deletes_unreferenced_user_labels(
     else:
         assert ("DRY RUN" if flags else "Cancelled") in result.output
     assert client.mock_calls == expected
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

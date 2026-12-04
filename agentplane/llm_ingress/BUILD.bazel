@@ -68,7 +68,6 @@ py_test(
     deps = [
         ":models",
         "//:conftest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -81,6 +80,5 @@ py_test(
         "//agentplane/net/peertls:config",
         "@pypi//pydantic",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )

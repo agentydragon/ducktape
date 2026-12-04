@@ -4,7 +4,6 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-import pytest_bazel
 from pydantic import ValidationError
 
 from agentplane.net.peertls.config import (
@@ -277,7 +276,3 @@ def test_policy_service_requires_mutual_tls_as_notifications(block: dict[str, ob
     values["policy_service"] = block
     with pytest.raises(ValidationError):
         Settings.model_validate(values)
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

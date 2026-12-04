@@ -4,7 +4,6 @@ import hashlib
 from pathlib import Path
 
 import pytest
-import pytest_bazel
 
 from x.local_llm.eval import frozen_inputs
 
@@ -37,7 +36,3 @@ def test_cohort_digest_uses_the_parsed_snapshot(tmp_path: Path, monkeypatch: pyt
     monkeypatch.setattr(Path, "read_bytes", replace_after_read)
 
     assert frozen_inputs.read_frozen_cohort(path) == ({"task_ids": ["test/1"]}, hashlib.sha256(original).hexdigest())
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

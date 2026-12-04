@@ -60,7 +60,6 @@ py_test(
         ":loki",
         "//:conftest",
         "//props:conftest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -146,7 +145,6 @@ py_test(
         "//props/db:models",
         "@pypi//fastapi",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -163,7 +161,6 @@ py_test(
         "//props/core:oci_utils",
         "@pypi//httpx",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -179,7 +176,6 @@ py_test(
         "@pypi//fastapi",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",  # keep
-        "@pypi//pytest_bazel",
         "@pypi//uvicorn",
     ],
 )
@@ -205,7 +201,6 @@ py_test(
         "//props/testing/fixtures:runs",
         "//testing:postgres_fixtures",
         "@pypi//pytest_asyncio",  # keep
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -348,6 +343,5 @@ py_test(
         "@pypi//fastapi",
         "@pypi//httpx",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )

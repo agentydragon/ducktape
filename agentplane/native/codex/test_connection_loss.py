@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-import pytest_bazel
 
 from agentplane.native.codex import scenarios, wire
 from agentplane.native.codex.scenarios import MAX_RETRIES
@@ -98,7 +97,3 @@ async def test_retry_exhaustion_fails_the_turn_and_the_thread_accepts_the_next_i
     if not http_502:
         assert [error.will_retry for error in frames.errors(captured)] == [True] * MAX_RETRIES + [False]
         frames.assert_success(captured, expected)
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

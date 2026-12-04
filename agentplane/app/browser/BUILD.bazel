@@ -29,7 +29,6 @@ py_test(
         "//agentplane/sandboxes/testing:kubernetes",
         "//testing/frontend_visual:capture",
         "@pypi//playwright",
-        "@pypi//pytest_bazel",
         "@pypi//types_grpcio",  # keep: mypy follows the generated PolicyService gRPC servicer
     ],
 )
@@ -83,7 +82,6 @@ py_test(
         "@pypi//playwright",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],
 )
@@ -108,7 +106,6 @@ py_test(
         "@pypi//playwright",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 

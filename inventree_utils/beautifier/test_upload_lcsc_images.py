@@ -3,7 +3,6 @@ from email import policy
 from email.parser import BytesParser
 
 import pytest
-import pytest_bazel
 import requests
 from inventree.api import InvenTreeAPI
 
@@ -68,7 +67,3 @@ def test_upload_confirmed_lcsc_image_as_multipart(monkeypatch: pytest.MonkeyPatc
     upload_lcsc_images(InvenTreeAPI(host, token="test-token"))
 
     assert uploads == [("lcsc.jpg", image_bytes)]
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

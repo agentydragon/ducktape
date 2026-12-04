@@ -347,7 +347,6 @@ py_test(
         "//util:playwright",
         "@pypi//playwright",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
 )
@@ -369,7 +368,6 @@ py_test(
         "//util:playwright",
         "@pypi//playwright",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -392,7 +390,6 @@ py_test(
         "//util:playwright",
         "@pypi//playwright",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 

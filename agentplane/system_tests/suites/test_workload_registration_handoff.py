@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
-import pytest_bazel
 import yaml
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
@@ -1015,7 +1014,3 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         except Exception as error:
             await cleanup_without_masking(error, lambda: _capture_turn_logs(cluster, pod_name))
             raise
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

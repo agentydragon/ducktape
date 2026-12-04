@@ -3,7 +3,6 @@
 from pathlib import Path
 
 import pytest
-import pytest_bazel
 from pydantic import ValidationError
 
 from agentplane.mcp_edge.settings import Settings
@@ -194,7 +193,3 @@ def test_policy_service_is_an_exact_mutual_tls_caller_as_the_edge() -> None:
     ):
         with pytest.raises(ValidationError):
             Settings.model_validate({**_settings_source(), "policy_service": invalid})
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

@@ -142,7 +142,6 @@ py_test(
         ":removal",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -157,7 +156,6 @@ py_test(
         ":worktree_gc",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -174,7 +172,6 @@ py_test(
         "//:conftest",
         "@pypi//pygit2",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -190,7 +187,6 @@ py_test(
         ":worktree_gc",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -207,7 +203,6 @@ py_test(
         ":workspace_scan",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//rich",
     ],
 )
@@ -254,7 +249,6 @@ py_test(
         "//:conftest",
         "@pypi//pygit2",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -267,7 +261,6 @@ py_test(
         "//:conftest",
         "@pypi//pygit2",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -296,7 +289,6 @@ py_test(
         ":repo_contents_cache_gc",
         "//:conftest",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -325,7 +317,6 @@ py_test(
         "//:conftest",
         "@pypi//httpx",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//respx",
     ],
 )

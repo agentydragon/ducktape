@@ -2,7 +2,6 @@
 
 from typing import cast
 
-import pytest_bazel
 from playwright.async_api import expect
 
 from agentplane.app.testing.browser_certificate import BrowserCertificate
@@ -77,7 +76,3 @@ async def test_environment_identity_change_obeys_real_gateway_and_kubernetes_adm
         await panel.get_by_role("button", name="Change identity").click()
         await expect(panel.get_by_text("Current: browser-identity")).to_be_visible()
         assert (await sandbox.sandbox())["spec"]["identity"] == {"name": "browser-identity"}
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

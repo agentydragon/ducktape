@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-import pytest_bazel
 
 from tgarchive.tg_backup import _is_downloaded
 
@@ -20,7 +19,3 @@ def test_is_downloaded(tmp_path: Path, content: bytes | None, expected_size: int
     if content is not None:
         dest.write_bytes(content)
     assert _is_downloaded(dest, expected_size) is downloaded
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

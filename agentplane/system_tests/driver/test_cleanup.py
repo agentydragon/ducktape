@@ -3,7 +3,6 @@
 import asyncio
 
 import pytest
-import pytest_bazel
 
 from agentplane.system_tests.driver.cleanup import CleanupResult, finish_cleanup
 
@@ -94,7 +93,3 @@ def test_cleanup_that_reraised_the_caller_cancellation_is_not_chained_to_itself(
         CleanupResult(failure=cancellation, cancellation=cancellation).raise_outcome()
 
     assert raised.value.__cause__ is None
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

@@ -10,7 +10,6 @@ from urllib.parse import parse_qs
 import httpx
 import litellm
 import pytest
-import pytest_bazel
 
 from tana.litellm_proxy.config import TanaProxyConfig
 from tana.litellm_proxy.credentials import read_refresh_token_from_config
@@ -581,7 +580,3 @@ async def test_astream_completion_raises_rate_limit_error_on_429() -> None:
     with pytest.raises(litellm.RateLimitError) as exc_info:
         await run()
     assert exc_info.value.status_code == 429
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

@@ -9,7 +9,6 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, create_autospec
 
 import pytest
-import pytest_bazel
 
 from agentplane.native.codex.testing.requests import ResponsesRequest
 from agentplane.native.testing.model_endpoint import ModelExchange
@@ -165,7 +164,3 @@ async def test_gateway_process_start_requires_successful_live_handle(success: bo
     else:
         with pytest.raises(AssertionError, match="STATE_NOT_READY"):
             await start
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

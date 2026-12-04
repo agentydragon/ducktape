@@ -13,7 +13,6 @@ from urllib.parse import parse_qs
 from uuid import uuid4
 
 import pytest
-import pytest_bazel
 from playwright.sync_api import BrowserContext, Page, expect, sync_playwright
 
 from attendant.host import Session
@@ -209,7 +208,3 @@ def test_browser_sign_in_expiry_restart_and_account_switch(tmp_path: Path) -> No
             assert session.status(provider.name) == "challenge_required"
             assert not new_pages
             assert site.requests == requests_before
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

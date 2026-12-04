@@ -3,7 +3,6 @@
 from pathlib import Path
 
 import pytest
-import pytest_bazel
 from pydantic import ValidationError
 
 from agentplane.net.peertls.config import ACTIONS_URI, MCP_EDGE_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
@@ -35,7 +34,3 @@ def test_policy_service_peer_accepts_an_svid_caller() -> None:
 def test_policy_service_peer_rejects_incomplete_or_wrong_peers(peer: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         PolicyServicePeer.model_validate(peer)
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()
