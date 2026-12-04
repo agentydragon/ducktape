@@ -1055,6 +1055,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
             ACTIONS_URI: {NAMESPACE},
             GATEWAY_SESSIONS_URI: {NAMESPACE},
             NOTIFICATIONS_URI: {NAMESPACE},
+            SANDBOX_CONTROLLER_URI: {NAMESPACE},
         },
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},

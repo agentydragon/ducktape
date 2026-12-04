@@ -86,6 +86,9 @@ def test_fixture_exposes_environments(mcp_fixture: rendered_fixture.RenderedFixt
     certificate = _resource(docs, "Certificate", "environments-client-workload")["spec"]
     assert certificate["dnsNames"] == [f"environments.{NAMESPACE}.svc.cluster.local"]
     assert certificate["uris"] == [SANDBOX_CONTROLLER_URI]
+    environments = yaml.safe_load(_resource(docs, "ConfigMap", "environments-settings")["data"]["config.yaml"])
+    assert "resolve_workloads_via_policy_service" not in environments["environment_service"]
+    assert environments["policy_service"]["tls"]["client_uri"] == SANDBOX_CONTROLLER_URI
 
 
 def _host_port(address: str) -> tuple[str, int]:
@@ -612,6 +615,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
         ACTIONS_URI: [NAMESPACE],
         GATEWAY_SESSIONS_URI: [NAMESPACE],
         NOTIFICATIONS_URI: [NAMESPACE],
+        SANDBOX_CONTROLLER_URI: [NAMESPACE],
     }
     policy = _resource(docs, "PolicySet", "mcp-edge-test-caller-session-delegation")
     assert policy["spec"]["forProvider"]["rules"] == [

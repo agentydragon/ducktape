@@ -17,8 +17,9 @@ Environments serves EnvironmentService, Runtime proxy, HarnessHost and Executor 
 `environments:8082`. Each replica owns its routing watches. The elected Sandbox Controller
 independently watches Runtime lifecycle facts and uses the `agentplane-sandbox-controller`
 leader-election Lease. EnvironmentService uses uncached Kubernetes reads for Sandbox inventory
-and ownership, and applies exact service roles. In staging, it resolves caller workload credentials
-through PolicyService with the Sandbox Controller SVID.
+and ownership, and applies exact service roles. It always resolves caller workload credentials
+through PolicyService using the Sandbox Controller SVID scoped to its own namespace. Native
+registration reads still serve Sandbox provisioning and the Environment identity-record RPC.
 Actions retains typed delegation. The App-only `GetRuntimeDiagnostics` reads through the
 replica-local Runtime transport with incarnation and boot fences and never wakes an environment.
 
@@ -144,7 +145,7 @@ flowchart LR
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
     hs -->|Identity watches and workload credential resolution: History SVID mTLS| policy
     gw -->|workload resolution, policy watches, mailbox and environment readiness: Sessions SVID mTLS| policy
-    sandboxctl -->|policy watches, EnvironmentReady and staging workload resolution: Sandbox Controller SVID mTLS| policy
+    sandboxctl -->|policy watches, EnvironmentReady and workload resolution: Sandbox Controller SVID mTLS| policy
     policy -->|workload registrations, native account resources and RBAC reconciliation| k8s
     policy -->|PolicySets, PolicyBindings, Identities and claims| policydb
     sandboxctl --> k8s
@@ -323,7 +324,7 @@ flowchart LR
     sandboxctl -->|every-replica proxy: runtime-proxy SVID; independent watches and fenced calls| runtime
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
     dispatcher -->|resolve workload credential: Sessions SVID mTLS| policy[PolicyService]
-    sandboxctl -->|staging workload resolution: Sandbox Controller SVID mTLS| policy
+    sandboxctl -->|workload resolution: Sandbox Controller SVID mTLS| policy
     policy -->|native registration lookup| k8s
     dispatcher -->|Sandbox + independent environment-policy watches| k8s
     dispatcher -->|automatic wake: budget + guarded running/generation update| k8s

@@ -31,6 +31,7 @@ from agentplane.system_tests.driver.session_spec import environment_session_spec
 
 _RUNTIME_CREDENTIAL_LABEL = "agentplane.allegedly.works/environment-runtime-credential"
 _READ_RECONNECT_TIMEOUT = 10
+_ENVIRONMENT_READ_RECONNECT_TIMEOUT = 60
 _LOG = logging.getLogger(__name__)
 
 
@@ -85,9 +86,9 @@ async def live_workload_session(
     async def cli(*args: str) -> object:
         return json.loads(await cluster.exec(pod.name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER))
 
-    async def read_after_roll(*args: str) -> object:
+    async def read_after_roll(*args: str, timeout_s: int = _READ_RECONNECT_TIMEOUT) -> object:
         # Only retry reads while the existing sidecar reconnects; a submitted turn is not replayed.
-        async with asyncio.timeout(_READ_RECONNECT_TIMEOUT):
+        async with asyncio.timeout(timeout_s):
             return await AsyncRetrying(
                 retry=retry_if_exception(
                     lambda error: isinstance(error, RuntimeError) and '"code":"UNAVAILABLE"' in str(error)
@@ -118,7 +119,12 @@ async def live_workload_session(
         if probe_environment:
             # A new CLI channel exercises the workload SVID after the serving Pod is replaced.
             # The fixture's service-authenticated port-forward remains pinned to the original Pod.
-            read_environment = read_after_roll if after_roll else cli
+            async def read_environment(*args: str) -> object:
+                if after_roll:
+                    # PolicyService can need a leader election before the Environments watches recover.
+                    return await read_after_roll(*args, timeout_s=_ENVIRONMENT_READ_RECONNECT_TIMEOUT)
+                return await cli(*args)
+
             target = {"namespace": view.target.namespace, "name": view.target.name, "uid": view.target.uid}
             page = await read_environment("environments", "list")
             assert isinstance(page, dict)
