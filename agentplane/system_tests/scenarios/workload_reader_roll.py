@@ -76,7 +76,13 @@ async def _roll_settings(
     resource = f"deployment/{deployment}"
     original = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))
     settings = yaml.safe_load(original["data"][filename])
-    assert updates.keys().isdisjoint(settings), "this test needs the initial direct reader configuration"
+    overlapping = settings.keys() & updates.keys()
+    assert overlapping <= {"workload_reader_namespaces"}, "only workload-reader scopes may extend fixture defaults"
+    replacement_settings = settings | updates
+    if "workload_reader_namespaces" in updates:
+        replacement_settings["workload_reader_namespaces"] = (
+            settings.get("workload_reader_namespaces", {}) | updates["workload_reader_namespaces"]
+        )
     volumes = json.loads(await cluster.kubectl("get", resource, "-o", "json"))["spec"]["template"]["spec"]["volumes"]
     (slot,) = [i for i, volume in enumerate(volumes) if volume.get("configMap", {}).get("name") == config_map]
     # Each replacement must start with these settings. An in-place ConfigMap edit could leave the
@@ -91,7 +97,7 @@ async def _roll_settings(
             "kind": "ConfigMap",
             "metadata": {"name": replacement},
             "immutable": True,
-            "data": {**original["data"], filename: yaml.safe_dump(settings | updates)},
+            "data": {**original["data"], filename: yaml.safe_dump(replacement_settings)},
         },
     )
 

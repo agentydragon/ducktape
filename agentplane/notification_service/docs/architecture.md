@@ -114,9 +114,9 @@ propagation time or assert that Dispatcher acceptance alone proves harness confi
 Workers use the Notifications service SVID for Actions, Dispatcher and History Service.
 Dispatcher owns Session lookup for notification subscriptions.
 Actions service-reader access does not confer operator or execution rights. The receiver verifies workload
-SVIDs against live WorkloadCredentials and Identities and admits exact service SVID diagnostic grants.
-It performs no TokenReview. Identities come from PolicyService; Kubernetes reads cover WorkloadCredentials, the Sandboxes used for existing message
-authorization, and the watched PolicySets/PolicyBindings used for send authorization. The listener
+SVIDs through PolicyService and admits exact service SVID diagnostic grants. It performs no TokenReview
+or Kubernetes API reads. The Dispatcher's Session and mailbox checks own Session and message
+authorization. The listener
 schema has no bearer mode, so a settings file naming one fails startup. This Deployment projects only its
 workload certificate and the workload CA bundle, sets no peer `token_file`, and its Role grants no
 TokenReview. Network and reader allowlists are owned by

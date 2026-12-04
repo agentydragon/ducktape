@@ -136,7 +136,7 @@ flowchart LR
     sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|direct Anthropic Messages API| anthropic
     gw --> k8s
-    notif -->|Identity watches and workload credential resolution: Notifications SVID mTLS| policy
+    notif -->|Workload credential resolution: Notifications SVID mTLS| policy
     actions -->|Action Pods and launched Sandboxes| k8s
     actions -->|policy watches, launcher grants, workload credential resolution: Actions SVID mTLS| policy
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
@@ -694,7 +694,7 @@ flowchart LR
     github --> notifications
     notifications --> github
     notifications -->|Action history: gRPC mTLS, Notifications SVID| actions
-    notifications -->|Identity watches and workload credential resolution: Notifications SVID mTLS| policy[PolicyService]
+    notifications -->|Workload credential resolution: Notifications SVID mTLS| policy[PolicyService]
     dispatcher -->|watch send grants: Sessions SVID mTLS| policy
     notifications -->|Session validation + SubmitInput via sessions:8080: Notifications SVID mTLS| dispatcher
     notifications -->|command receipts: mTLS, Notifications SVID| history

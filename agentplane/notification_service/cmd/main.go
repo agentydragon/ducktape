@@ -39,6 +39,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
@@ -100,13 +101,13 @@ func newRoutes(webhookHandler http.Handler) http.Handler {
 
 // serve answers until ctx ends or a worker or a listener fails: the gRPC servicers and signed webhook.
 func serve(ctx context.Context, c config, grpcListener, httpListener net.Listener) error {
-	policyClient, _, stopIdentities, err := startIdentities(ctx, c)
+	policyConnection, err := c.PolicyService.Dial()
 	if err != nil {
-		return err
+		return fmt.Errorf("connect to PolicyService: %w", err)
 	}
-	defer stopIdentities()
+	defer policyConnection.Close()
 	// Notifications always resolves workload credentials through PolicyService.
-	callers, err := policyworkload.SVIDResolver(policyClient, []string{c.Namespace})
+	callers, err := policyworkload.SVIDResolver(policypb.NewPolicyServiceClient(policyConnection), []string{c.Namespace})
 	if err != nil {
 		return err
 	}
