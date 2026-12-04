@@ -246,6 +246,8 @@ structure CheckedGraph where
 `parts`, with the original one, `before` (`installed` with template objects),
 so a state depends only on the operations that were applied to it. -/
 structure GraphState where
+  /-- The host profile's stable intrinsics that every move check assumes (`checkLinkedMove`). -/
+  intrinsics : List StableIntrinsic
   entry : String
   nodes : Array ESTree.TopLevel
   parts : Array GraphPart
@@ -259,7 +261,8 @@ structure GraphState where
 private def GraphState.layout (state : GraphState) (parts : Array GraphPart) : Program :=
   ⟨state.entry, parts.toList.flatMap (·.modules)⟩
 
-def GraphState.init (entry : String) (input : GraphInput) : Except String GraphState := do
+def GraphState.init (intrinsics : List StableIntrinsic) (entry : String) (input : GraphInput) :
+    Except String GraphState := do
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
   let mut templates := #[]
@@ -280,7 +283,7 @@ def GraphState.init (entry : String) (input : GraphInput) : Except String GraphS
   -- A site keeps its binding wherever its unit moves, so both layouts read the
   -- one template object the registry allocates for it.
   let installed ← LinkedInput.installTemplates before templates.toList
-  return { entry, nodes, parts, templates := templates.toList, uses, before, installed
+  return { intrinsics, entry, nodes, parts, templates := templates.toList, uses, before, installed
            originalLink := checkLink installed }
 
 /-- Apply a rename to the part that holds its module. `facts` gives an
@@ -328,7 +331,7 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
     let pair : CheckedProbePair state.installed candidate :=
       ⟨← state.originalLink.mapError ("original linker: " ++ ·),
         ← (checkLink candidate).mapError ("candidate linker: " ++ ·)⟩
-    let _ ← checkLinkedMove pair (allowInitializerSwap := true)
+    let _ ← checkLinkedMove state.intrinsics pair (allowInitializerSwap := true)
     for original in state.before.modules do
       let a ← EntryExports.resolve original.name pair.before.linked
       let b ← EntryExports.resolve original.name pair.after.linked
@@ -370,9 +373,9 @@ def applyKeepGoing {σ α : Type} (step : σ → α → Except String σ) (init 
 /-- `existing` lists the requested targets that already exist next to the
 input. A graph that uses `import()` or `import.meta` may request them at run
 time, so it refuses those targets and the targets of its literal requests. -/
-def checkedGraph (entry : String) (input : GraphInput)
+def checkedGraph (intrinsics : List StableIntrinsic) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String := []) : Except String CheckedGraph := do
-  let state ← GraphState.init entry input
+  let state ← GraphState.init intrinsics entry input
   return (← applyAll (·.apply · existing) state requests).checked
 
 end EsmSplit.Approaches.Operations

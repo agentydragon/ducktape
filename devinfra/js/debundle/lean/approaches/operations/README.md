@@ -832,6 +832,36 @@ Initializers outside the completion fragment keep their order when they would
 cross a unit, for example `!binding`, an object literal with duplicate keys, or
 a class whose static field reads a binding.
 
+## Host profiles
+
+Without a profile, every guarantee holds in every modeled host: ambient names
+such as `Math` lower as reads from the world, which may return anything and
+have effects. `--host-profile NAME` (a leading flag in every mode) adds named
+premises about the host. Each accepted move then preserves normal completion
+**and** uncaught exceptions ([Uncaught exceptions](#uncaught-exceptions)) in
+every host that satisfies them (`StableIntrinsic.Worlds` in
+[`Hoisted.lean`](../../EsmSplit/Approaches/Operations/Hoisted.lean)). Neither
+guarantee is weakened.
+
+| Profile        | Premise                                                                                                                                                                                                                                         | What it admits                                                                                                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `browser-page` | `Math.PI@1`: throughout initialization, reading the ambient binding `Math` returns one host object, and reading its own data property `PI` returns the Number with binary64 bits `0x400921fb54442d18` (π). Neither read has observable effects. | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
+
+The premise is the ordered-plan route's `browser-page` stable intrinsic
+(`StableIntrinsic.presets`). The profile adds nothing else. Lowering is
+unchanged. It assumes no identities or `typeof` results for other browser
+globals, and no other `Math` member. The ordered-plan route's native-metadata
+and empty-import-map premises are not part of it: this route's
+[dynamic import premises](#dynamic-imports-and-importmeta) apply with or
+without a profile.
+
+The verdict adds `hostProfile`: `name`, `stableIntrinsics` (descriptor IDs) and
+`premises` (their text). It lists the premises offered to every move, not
+which moves needed them. The [host profile test](host_profile_test.mjs) moves
+`const ANGLE = Math.PI / 12` and `var HALF = Math.PI / 2` ahead of a logging
+prologue: each is refused without the profile, accepted with it, and the
+consumer prints the same output.
+
 ## Import order
 
 `importOrder` lists the target's direct dependencies, once each, in static

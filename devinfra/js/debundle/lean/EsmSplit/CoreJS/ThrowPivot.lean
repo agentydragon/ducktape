@@ -222,7 +222,7 @@ def completionChecked (intrinsics : List StableIntrinsic) (ready : State World.p
     | .decl kind x e =>
       declChecked ready pivot kind x &&
         ((e.total && e.allocOnly && readsChecked ready pivot reads e) ||
-          (kind != .var && (pureInitializer? intrinsics e).isSome))
+          (pureInitializer? intrinsics e).isSome)
     | .opaque _ decls _ _ (.closures fns) =>
       decls.length == fns.length && decls.all fun (x, kind) => declChecked ready pivot kind x
     | .funDecl _ | .varDecl _ => true
@@ -245,7 +245,7 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
   split at h
   · rename_i kind x e hs
     simp only [Bool.and_eq_true, Bool.or_eq_true] at h
-    obtain ⟨decl, total | pure⟩ := h
+    obtain ⟨decl, total | found⟩ := h
     · obtain ⟨⟨hr, ha⟩, readsOk⟩ := total
       refine ⟨e.need + 1, fun w hw n hn t ht => ?_⟩
       have initialized : Initialized { t with region := pivot.id + 1 } pivot.env e.readsNow := by
@@ -274,21 +274,27 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
         (declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1)
       rw [hs]
       exact ⟨f, u, run⟩
-    · simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at pure
-      obtain ⟨notVar, found⟩ := pure
-      obtain ⟨⟨evaluate⟩⟩ := Option.isSome_iff_exists.mp found
+    · obtain ⟨⟨evaluate⟩⟩ := Option.isSome_iff_exists.mp found
       obtain ⟨bound, eventually⟩ := evaluate.2
       refine ⟨bound + 1, fun w hw n hn t ht => ?_⟩
       obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-      obtain ⟨a, hl, _⟩ := declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1
+      obtain ⟨a, hl, writable⟩ :=
+        declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1
       obtain ⟨v, hv⟩ := eventually w hw n pivot.env (by omega)
-      obtain ⟨_, u, hu, _, _⟩ := total_initVar (W := w) (env := pivot.env) (x := x)
-        (by simp [hl]) v { t with region := pivot.id + 1 } (sized t ht)
-      refine ⟨.normal, u, ?_⟩
       rw [hs]
       cases kind
-      case var => exact (notVar rfl).elim
+      case var =>
+        -- The initializer leaves the state as it was, so the binding is still writable.
+        obtain ⟨u, run, _⟩ := writeVar_ok v hl (writable rfl) (sized t ht)
+        refine ⟨.normal, u, ?_⟩
+        rw [show execStmt (n + 1) pivot.env (.decl .var x e) { t with region := pivot.id + 1 } =
+          (evalExpr n pivot.env e >>= fun v => writeVar pivot.env x v >>= fun _ => pure Flow.normal)
+            { t with region := pivot.id + 1 } from rfl, hv, M.pure_bind, M.bind_apply, run]
+        rfl
       all_goals
+        obtain ⟨_, u, hu, _, _⟩ := total_initVar (W := w) (env := pivot.env) (x := x)
+          (by simp [hl]) v { t with region := pivot.id + 1 } (sized t ht)
+        refine ⟨.normal, u, ?_⟩
         rw [show execStmt (n + 1) pivot.env (.decl _ x e) { t with region := pivot.id + 1 } =
           (evalExpr n pivot.env e >>= fun v => initVar pivot.env x v >>= fun _ => pure Flow.normal)
             { t with region := pivot.id + 1 } from rfl, hv, M.pure_bind, M.bind_apply, hu]

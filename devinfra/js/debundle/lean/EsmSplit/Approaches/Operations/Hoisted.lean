@@ -82,21 +82,26 @@ private def describeUnits (source candidate : Program) (before after : List Link
   s!"{"; ".intercalate (ids.eraseDups.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
 
 /-- The first executable unit that runs ahead of a unit it followed in the
-source and is not an allocation-only declaration or statement. The pivot proof
-relates normal completions only, so a unit run ahead must not throw: that
-would suppress output the source produces before an uncaught exception. This
-is only a fast pre-filter. Every unit run ahead is proven not to throw there
-by the linked pivot check (`quietAhead_noThrow`, `pureDecl_noThrow`,
-`checkedVar_noThrow`, `checkedInit_noThrow`), which refuses the move
+source and is neither an allocation-only declaration or statement nor a
+declaration whose initializer `intrinsics` prove pure (`pureInitializer?`).
+The pivot proof relates normal completions only, so a unit run ahead must not
+throw: that would suppress output the source produces before an uncaught
+exception. This is only a fast pre-filter. Every unit run ahead is proven not to throw there by the linked
+pivot check (`quietAhead_noThrow`, `pureDecl_noThrow`, `checkedVar_noThrow`,
+`checkedInit_noThrow`, `completionChecked_sound`), which refuses the move
 otherwise. -/
-private def throwingAdvance? (source candidate : List LinkedUnit) : Option Nat := Id.run do
+private def throwingAdvance? (intrinsics : List StableIntrinsic) (source candidate : List LinkedUnit) :
+    Option Nat := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
   let mut seen : Std.HashSet Nat := {}
   -- Every source unit before `done` has already run in the candidate.
   let mut done := 0
   for u in candidate do
     let i := position.getD u.id 0
-    if done < i && !u.stmt.quietAhead && u.stmt.allocs.isNone then
+    let pure := match u.stmt with
+      | .decl _ _ e => (pureInitializer? intrinsics e).isSome
+      | _ => false
+    if done < i && !u.stmt.quietAhead && u.stmt.allocs.isNone && !pure then
       return some u.id
     seen := seen.insert i
     while seen.contains done do
@@ -110,11 +115,16 @@ pointer into that region, and no crossed unit captures a cell there. So a
 crossed unit cannot read the declared binding (TDZ), observe its objects, or
 call code that does. A binding the initializer reads in another region gets
 the same protection, except from that region's own local declaration, so no
-crossed unit writes it. -/
-def checkLinkedMove {source candidate : Program} (pair : CheckedProbePair source candidate)
-    (allowInitializerSwap := false) :
+crossed unit writes it.
+
+The result holds in every world that satisfies `intrinsics` (a host profile's
+stable intrinsics, `StableIntrinsic.Worlds`); with none, in every world. Only
+the pivot proof uses them, to show that an initializer reading one completes
+normally wherever it runs. -/
+def checkLinkedMove (intrinsics : List StableIntrinsic) {source candidate : Program}
+    (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :
     Except String (PLift (SameExports source candidate ∧
-      Preserves (fun _ => True) source candidate)) :=
+      Preserves (StableIntrinsic.Worlds intrinsics) source candidate)) :=
   match checkExactMove pair allowInitializerSwap with
   | .ok ⟨exports, runs⟩ =>
     return ⟨exports, preserves_of_runs fun w _ n => runs w n⟩
@@ -126,22 +136,21 @@ def checkLinkedMove {source candidate : Program} (pair : CheckedProbePair source
     let located (ids : List Nat) (why : String) :=
       if ids.isEmpty then why else s!"{why} ({describeUnits source candidate before after ids})"
     unless allowInitializerSwap do throw (located refusal.units exact)
-    if let some id := throwingAdvance? before after then
+    if let some id := throwingAdvance? intrinsics before after then
       throw (located (refusal.units ++ [id]) s!"{exact}; unit {id} may throw ahead of units it follows in the source")
-    match checkLinkedSchedules [] pair.before pair.after {} with
+    match checkLinkedSchedules intrinsics pair.before pair.after {} with
     | .ok ⟨level, _, ⟨equivalent, exports, throws⟩⟩ =>
-      have anyWorld (w : World) : StableIntrinsic.Worlds [] w := by simp [StableIntrinsic.Worlds]
       match level, equivalent with
       | .allOutcomes, runs =>
-        return ⟨exports, preserves_of_runs fun w _ n => runs w (anyWorld w) n⟩
+        return ⟨exports, preserves_of_runs runs⟩
       | .normalCompletion, normal =>
-        return ⟨exports, fun w _ final => normal w (anyWorld w) final,
-          fun w _ v out world view => throws w (anyWorld w) v out world view⟩
+        return ⟨exports, normal, throws⟩
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}")
 
-def checkHoistedMove (source candidate : Program) (allowInitializerSwap := false) :
+def checkHoistedMove (intrinsics : List StableIntrinsic) (source candidate : Program)
+    (allowInitializerSwap := false) :
     Except String (PLift (SameExports source candidate ∧
-      Preserves (fun _ => True) source candidate)) := do
-  checkLinkedMove (← checkProbePair source candidate) allowInitializerSwap
+      Preserves (StableIntrinsic.Worlds intrinsics) source candidate)) := do
+  checkLinkedMove intrinsics (← checkProbePair source candidate) allowInitializerSwap
 
 end EsmSplit.Approaches.Operations

@@ -74,12 +74,13 @@ private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : 
     let identity ← (op.check facts state.2 fun unit => current.body.any (·.1 == unit)).mapError (·.reason)
     return (state.1, state.2.set identity op.to)
 
-private def checked (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
+private def checked (intrinsics : List CoreJS.StableIntrinsic)
+    (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) :
     Except String ((CoreJS.Program × Renames) × List (Nat × String)) := do
   let (source, uses) := source
   let ((state, renames), refused) ← applyOperations keepGoing
-    (checkedStep uses (RenameFacts.ofNodes source.nodes) existing) (← initialDecoded source, []) requests
+    (checkedStep uses (RenameFacts.ofNodes source.nodes) existing) (← initialDecoded intrinsics source, []) requests
   return ((state.program, renames), refused)
 
 /-- `pinned` names the original modules, which keep their paths and may hold
@@ -186,8 +187,9 @@ private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) : I
 
 /-- `record` receives the refused operations once all are checked, before
 anything is published. -/
-private def runSource (path out work : System.FilePath) (requests : List Operation) (standIns keepGoing : Bool)
-    (record : List (Nat × String) → IO Unit) : IO CoreJS.Program := do
+private def runSource (intrinsics : List CoreJS.StableIntrinsic) (path out work : System.FilePath)
+    (requests : List Operation) (standIns keepGoing : Bool) (record : List (Nat × String) → IO Unit) :
+    IO CoreJS.Program := do
   let source ← IO.FS.readFile path
   let input := work / "input.mjs"
   IO.FS.writeFile input source
@@ -200,7 +202,7 @@ private def runSource (path out work : System.FilePath) (requests : List Operati
   let existing ← targets.filterM fun (target : String) => (root / target).pathExists
   if deps.isEmpty then
     if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests) then
-      let ((program, renames), refused) ← IO.ofExcept (checked decoded requests existing keepGoing)
+      let ((program, renames), refused) ← IO.ofExcept (checked intrinsics decoded requests existing keepGoing)
       record refused
       let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source (some name) renames.display)
       let worker (module : String) := module != name && (program.find module).isSome
@@ -210,7 +212,7 @@ private def runSource (path out work : System.FilePath) (requests : List Operati
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root work standIns (requests.map (·.module)) []
   let (state, refused) ← IO.ofExcept (applyOperations keepGoing (·.apply · existing)
-    (← IO.ofExcept (GraphState.init name files)) requests)
+    (← IO.ofExcept (GraphState.init intrinsics name files)) requests)
   record refused
   publishGraph state.checked out work
 
@@ -237,7 +239,8 @@ checked. With it, each move is converted after the previous one is checked
 with `--exclude`; `moves` and `renamed` receive the accepted operations and
 `report` the operation numbers and refusals. With `renameMembers`, the members of
 the accepted moves are renamed after the last move (`Resolved.renames`). -/
-private def runResolved (path out work : System.FilePath) (chunks : List (String × Json))
+private def runResolved (intrinsics : List CoreJS.StableIntrinsic) (path out work : System.FilePath)
+    (chunks : List (String × Json))
     (excluded : List (String × String)) (standIns keepGoing renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move))
     (renamed : IO.Ref (List Resolved.Rename)) (report : IO.Ref KeepGoingReport) : IO CoreJS.Program := do
@@ -256,7 +259,7 @@ private def runResolved (path out work : System.FilePath) (chunks : List (String
   let resolved ← IO.ofExcept (Resolved.moves files chunks excluded)
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
-  let init ← IO.ofExcept (GraphState.init name files)
+  let init ← IO.ofExcept (GraphState.init intrinsics name files)
   -- Every rename names a chunk's binding, so scan each chunk once.
   let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
     fun (file, _, _) => if chunks.any (·.2.1 == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
@@ -330,9 +333,30 @@ private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except S
   | rest => pure (acc, rest)
 
 private def usage : String :=
-  "usage: operations [--lower-all] [--keep-going] SOURCE.js OPERATION.json OUT, " ++
-    "operations AST.json OPERATION.json, or operations [--lower-all] [--keep-going] [--renames=on|off] " ++
-    "(--placements RESOLVED.json)+ (--chunk ID=MODULE)+ (--exclude ID::OWNER)* ENTRY.js OUT"
+  "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
+    "operations [--host-profile NAME] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
+    "(--placements RESOLVED.json)+ (--chunk ID=MODULE)+ (--exclude ID::OWNER)* ENTRY.js OUT; " ++
+    "FLAGS are --lower-all, --keep-going and --host-profile browser-page"
+
+/-- A named host premise (`--host-profile`): its stable intrinsics enter every
+move check as the hypothesis `StableIntrinsic.Worlds`. -/
+private structure HostProfileArg where
+  profile : CoreJS.HostProfile
+  intrinsics : List CoreJS.StableIntrinsic
+
+/-- Only `browser-page` is offered, with the ordered-plan route's stable intrinsic for it. -/
+private def hostProfile (name : String) : Except String HostProfileArg := do
+  unless name == CoreJS.HostProfile.browserPage.label do
+    throw s!"unsupported host profile `{name}` (expected {CoreJS.HostProfile.browserPage.label})"
+  return { profile := .browserPage
+           intrinsics := (CoreJS.StableIntrinsic.presets.filter (·.1 == .browserPage)).map (·.2) }
+
+/-- The verdict field recording a host profile and the premises it adds. -/
+private def HostProfileArg.toJson (arg : HostProfileArg) : Json :=
+  Json.mkObj [
+    ("name", .str arg.profile.label),
+    ("stableIntrinsics", Lean.toJson (arg.intrinsics.map (·.id))),
+    ("premises", Lean.toJson (arg.intrinsics.map (·.assumption)))]
 
 /-- Leading flags. -/
 private structure Flags where
@@ -340,13 +364,18 @@ private structure Flags where
   keepGoing : Bool := false
   /-- `--renames=on|off`, for `--placements` only. -/
   renames : Option Bool := none
+  hostProfile : Option HostProfileArg := none
 
-/-- Leading `--lower-all`, `--keep-going` and `--renames=on|off`, in any order. -/
+/-- Leading `--lower-all`, `--keep-going`, `--renames=on|off` and
+`--host-profile NAME`, in any order. -/
 private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
   | "--lower-all" :: rest => flags { acc with standIns := false } rest
   | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
   | "--renames=on" :: rest => flags { acc with renames := some true } rest
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
+  | "--host-profile" :: name :: rest => do
+    if acc.hostProfile.isSome then throw "--host-profile is given twice"
+    flags { acc with hostProfile := some (← hostProfile name) } rest
   | arg :: rest =>
     if arg.startsWith "--renames" then throw s!"expected --renames=on or --renames=off, got {arg}"
     else pure (acc, arg :: rest)
@@ -366,8 +395,12 @@ def main (args : List String) : IO UInt32 := do
     | .error why =>
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
-  let { standIns, keepGoing, .. } := flagged
+  let { standIns, keepGoing, hostProfile := profile, .. } := flagged
+  let intrinsics := (profile.map (·.intrinsics)).getD []
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
+    let fields := match profile with
+      | some arg => fields ++ [("hostProfile", arg.toJson)]
+      | none => fields
     let converted ← moves.get
     let fields := if converted.isEmpty then fields else fields ++ [("moves", .arr (converted.map (·.toJson)).toArray)]
     let renames ← renamed.get
@@ -403,7 +436,7 @@ def main (args : List String) : IO UInt32 := do
       -- function and class names, which resolver members routinely include.
       let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work =>
-        runResolved entry outDir work chunks.toList options.excluded.toList standIns keepGoing renameMembers
+        runResolved intrinsics entry outDir work chunks.toList options.excluded.toList standIns keepGoing renameMembers
           moves renamed kept
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
     if flagged.renames.isSome then throw (IO.userError "--renames applies only to --placements")
@@ -433,14 +466,14 @@ def main (args : List String) : IO UInt32 := do
         let some first := requests.head? | throw (IO.userError "expected at least one operation")
         -- Without a deployment, the first operation's module names the input.
         match ← IO.ofExcept (standalone? first.module nodes requests) with
-        | some decoded => return (← IO.ofExcept (checked decoded requests [] false)).1.1
+        | some decoded => return (← IO.ofExcept (checked intrinsics decoded requests [] false)).1.1
         | none =>
           let file ← IO.ofExcept (GraphModule.fromAST first.module ast)
           let input ← IO.ofExcept (({} : GraphInput).push file)
-          return (← IO.ofExcept (checkedGraph first.module input requests)).program
+          return (← IO.ofExcept (checkedGraph intrinsics first.module input requests)).program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
-        runSource sourcePath out work requests standIns keepGoing record
+        runSource intrinsics sourcePath out work requests standIns keepGoing record
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
       | _ => []

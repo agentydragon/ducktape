@@ -462,6 +462,18 @@ js_test(
 )
 
 js_test(
+    name = "host_profile_test",
+    data = [
+        "fixtures/host_profile/consumer.mjs",
+        "fixtures/host_profile/entry.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "host_profile_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "var_binding_test",
     data = [
         "fixtures/var_binding/consumer.mjs",
