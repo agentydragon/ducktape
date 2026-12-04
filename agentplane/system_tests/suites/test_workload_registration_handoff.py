@@ -15,7 +15,7 @@ import pytest_bazel
 import yaml
 from google.protobuf.json_format import Parse
 from python.runfiles import Runfiles
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
+from tenacity import AsyncRetrying, retry_if_exception_type, retry_if_result, stop_after_delay, wait_fixed
 
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.crd_group import GROUP
@@ -935,17 +935,28 @@ async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSessi
                 raise RuntimeError(f"{wait_error}; readiness details: {path}") from wait_error
             pod = json.loads(await cluster.kubectl("get", "pod", box_pod, "-o", "json"))
             pod_uid = pod["metadata"]["uid"]
-            (registration,) = await _registration_rows(cluster, box_pod)
+            registration_uid = pod["metadata"]["annotations"][_ACTION_BOX_REGISTRATION_UID]
+
+            async def read_registration() -> dict[str, Any]:
+                (current,) = await _registration_rows(cluster, box_pod)
+                assert current["uid"] == registration_uid
+                assert not current["revoked"]
+                return current
+
+            # Pod readiness can precede the issuer's acknowledgement of the exact binding.
+            registration = await AsyncRetrying(
+                stop=stop_after_delay(30),
+                wait=wait_fixed(0.25),
+                retry=retry_if_result(lambda row: "acceptedBinding" not in row["object"].get("status", {})),
+            )(read_registration)
             record = registration["object"]
             record_spec = record["spec"]
             binding_spec = {"podUID": pod_uid}
-            assert not registration["revoked"]
             assert record_spec["subject"]["identity"] == requester_identity
             assert record["metadata"]["name"] == box_pod
             assert record_spec["binding"] == binding_spec
             assert record["status"]["acceptedBinding"] == binding_spec
             assert record["status"]["uri"] in registration["issued_uris"]
-            assert pod["metadata"]["annotations"][_ACTION_BOX_REGISTRATION_UID] == registration["uid"]
             # This PolicyService record has no native object for Kubernetes garbage collection to follow.
             assert not pod["metadata"].get("ownerReferences")
 
