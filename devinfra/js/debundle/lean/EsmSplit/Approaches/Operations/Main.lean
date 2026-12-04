@@ -88,8 +88,9 @@ private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : 
     | .rename op => do
       let some current := state.1.program.find op.module |
         throw s!"the rename module `{op.module}` does not name a current module"
-      let identity ← (op.check facts state.2 fun unit => current.body.any (·.1 == unit)).mapError
-        RenameRefusal.reason
+      let identity ←
+        (op.check facts state.2 (fun unit => current.body.any (·.1 == unit))
+          (opaqueMeans state.1.program.modules)).mapError RenameRefusal.reason
       return (state.1, state.2.set identity op.to)
     | .batch _ => throw "a batch takes the graph route").mapError Refusal.ofReason
 

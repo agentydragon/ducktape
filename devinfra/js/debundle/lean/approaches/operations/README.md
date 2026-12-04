@@ -770,8 +770,7 @@ this equals renaming after each owner's move. A refused move's members are not
 renamed. Accepted renames appear in the verdict's `renames`.
 
 `--renames=on|off` defaults to `on` with `--keep-going` and `off` without.
-The rename check refuses function and class names, which resolver members
-routinely include. A strict run would then refuse the whole placement. With
+A strict run refuses the whole placement on the first refused rename. With
 `--keep-going`, each refused rename is reported and the rest are published.
 `--renames=on` without `--keep-going` refuses the run on the first refused
 rename. `--renames` is accepted only with `--placements`.
@@ -781,7 +780,7 @@ by kind:
 
 | `category`                            | The rename check refused because                                  |
 | ------------------------------------- | ----------------------------------------------------------------- |
-| `function-or-class-name`              | the binding names a function or class                             |
+| `opaque-name`                         | opaque code may name a function or class after the binding        |
 | `collision`                           | the readable name already names a binding or global of the module |
 | `duplicate-name`                      | another member of the same chunk claims the readable name         |
 | `inline-export`                       | an inline export publishes the binding                            |
@@ -1011,16 +1010,25 @@ function that writes it. Its consumer sees the same values in both trees.
 
 JavaScript exposes a binding's spelling as the `name` of a function or class
 named after it, in `Function.prototype.toString`, and in engine error text.
-CoreJS does not read names from the display table yet, so the check refuses a
-binding whose spelling a `name` would show. A function's source text shows the
-new spelling, like a rewritten `import()` specifier; CoreJS ends a run that
-calls `Function.prototype.toString` as `unknown`, outside the guarantee. A
-refusal names the operation. The check refuses a binding when:
+CoreJS reads such a `name` from the display table (`State.display`), and every
+certificate holds under every table. A rename therefore changes the `name`
+in the model as in JavaScript: the guarantee compares the output with the
+input under the output's display table. It equals the input as spelled only
+if the input does not depend on those names (`DisplayIndependent`,
+`PresentationDesign.lean`). The
+[named rename fixture](fixtures/rename_named/) renames a function, a class, an
+arrow and an assigned function; its consumer sees the new `name`s. A
+function's source text shows the new spelling, like a rewritten `import()`
+specifier; CoreJS ends a run that calls `Function.prototype.toString` as
+`unknown`, outside the guarantee. A refusal names the operation. The check
+refuses a binding when:
 
 - it is not a module-scope declaration of the module, such as an import or a
   parameter;
-- it names a function or class: a declaration, or an anonymous function,
-  arrow or class assigned to it, whose `name` would change;
+- opaque code may name a function or class after it: it names a function or
+  class and an opaque statement can mean it, or a function or class body
+  assigns an anonymous function or class to it. Opaque code names functions
+  by their spelling;
 - an inline export publishes it, so its public name would change;
 - it appears in a shorthand property or pattern, whose key would change;
 - `to` is not a valid binding name or is a reserved word;

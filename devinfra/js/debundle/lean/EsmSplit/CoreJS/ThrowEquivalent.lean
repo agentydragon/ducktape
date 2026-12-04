@@ -42,7 +42,9 @@ def ThrowsWith (w : World) (display : Display) (P : Program) (v : Val) (out : Ar
     (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
   ∃ n t, runProgram w display n P = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view
 
-/-- Both programs can end with the same uncaught exceptions, as the host sees them. -/
+/-- Both programs can end with the same uncaught exceptions, as the host sees them. An engine error's message is
+model text that names a binding by its identity, not by the presentation's display name, so it is not JavaScript's
+message; no program can read it (inspecting it ends `unknown`). -/
 def ThrowEquivalent (worlds : World → Prop) (source candidate : Program) : Prop :=
   ∀ w, worlds w → ∀ display v out (world : Host w) view,
     ThrowsWith w display source v out world view ↔ ThrowsWith w display candidate v out world view
