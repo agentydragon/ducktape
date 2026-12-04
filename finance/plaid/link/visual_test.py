@@ -15,8 +15,9 @@ from testing.frontend_visual.context import FROZEN_NOW_MS, deterministic_browser
 # gazelle:include_dep //testing/frontend_visual:fixtures
 pytest_plugins = ("util.playwright", "testing.frontend_visual.fixtures")
 
-_ASSETS = Runfiles.CreateOrRaise().root() / "ducktape/finance/plaid/link"
+_ASSETS = Runfiles.CreateOrRaise().root() / "ducktape/finance/plaid/link/ui/dist"
 _ORIGIN = "https://plaid-link.example.test"
+_PLAID_SCRIPT = "https://cdn.plaid.com/link/v2/stable/link-initialize.js"
 _LAST_SYNC = "2025-02-01T11:37:15Z"
 _PRODUCTS = ["transactions", "investments", "liabilities"]
 # Keep the length and mixed-case shape of real identifiers while using synthetic values.
@@ -88,15 +89,15 @@ _RESPONSES = {
     ],
 }
 _STATIC_ROUTES = {
-    "/link": ("link.html", "text/html"),
-    "/static/link.css": ("link.css", "text/css"),
-    "/static/link.js": ("link.js", "text/javascript"),
+    "/link": ("index.html", "text/html"),
+    "/static/main.css": ("main.css", "text/css"),
+    "/static/main.js": ("main.js", "text/javascript"),
 }
 
 
 async def _serve_page(route: Route) -> None:
     url = route.request.url
-    if url == "https://cdn.plaid.com/link/v2/stable/link-initialize.js":
+    if url == _PLAID_SCRIPT:
         # The layout is visible before the user opens Plaid's hosted flow.
         await route.fulfill(content_type="text/javascript", body="")
         return
@@ -125,14 +126,50 @@ async def test_plaid_link_page_fits_viewport(
         await expect(page.get_by_role("button", name="Manage shared accounts")).to_be_visible()
         await expect(page.get_by_text("Rewards Visa", exact=False).first).to_be_visible()
         await view.capture("whole-page", full_page=True)
-        overflow = await page.locator("html, .table-wrap").evaluate_all(
+        overflow = await page.locator("html, main, article").evaluate_all(
             "(elements) => elements.map(el => el.scrollWidth - el.clientWidth)"
         )
-        assert all(pixels <= 1 for pixels in overflow), f"Horizontal overflow (page, links, inventory): {overflow}"
-        action_rows = await page.locator("#links .actions button").evaluate_all(
-            "(buttons) => new Set(buttons.map(button => button.offsetTop)).size"
+        assert all(pixels <= 1 for pixels in overflow), f"Horizontal overflow: {overflow}"
+        action_rows = await page.locator('[aria-label="Link actions"] button').evaluate_all(
+            "(buttons) => new Set(buttons.map(button => button.getBoundingClientRect().top)).size"
         )
         assert action_rows > 1
+
+
+async def test_manage_shared_accounts_completes_on_the_existing_link(playwright: Playwright) -> None:
+    async def serve_flow(route: Route) -> None:
+        if route.request.url == _PLAID_SCRIPT:
+            await route.fulfill(
+                content_type="text/javascript",
+                body="""window.Plaid = { create(options) { return { open() {
+                    window.finishPlaidForTest = () => options.onSuccess("fixture-public-token", {
+                      institution: {name: "Example Community Bank"}
+                    });
+                }}; }};""",
+            )
+            return
+        path = urlsplit(route.request.url).path
+        if path == f"/api/links/{_ITEM_ID}/update-link-token":
+            await route.fulfill(json={"link_token": "fixture-link-token", "products": ["transactions"]})
+        elif path == f"/api/links/{_ITEM_ID}/complete-update":
+            await route.fulfill(json=_LINK)
+        else:
+            await _serve_page(route)
+
+    async with deterministic_browser_context(
+        playwright, viewport={"width": 900, "height": 900}, frozen_now_ms=FROZEN_NOW_MS
+    ) as context:
+        await context.route("**/*", serve_flow)
+        page = await context.new_page()
+        await page.goto(f"{_ORIGIN}/link")
+        async with page.expect_request(f"{_ORIGIN}/api/links/{_ITEM_ID}/update-link-token") as create:
+            await page.get_by_role("button", name="Manage shared accounts").click()
+        assert (await create.value).post_data_json == {"reason": "select_accounts"}
+        await page.wait_for_function("typeof window.finishPlaidForTest === 'function'")
+        async with page.expect_request(f"{_ORIGIN}/api/links/{_ITEM_ID}/complete-update") as complete:
+            await page.evaluate("window.finishPlaidForTest()")
+        assert (await complete.value).post_data_json == {"products": ["transactions"], "sync": True}
+        await expect(page.get_by_role("status")).to_have_text("Updated Example Community Bank.")
 
 
 if __name__ == "__main__":
