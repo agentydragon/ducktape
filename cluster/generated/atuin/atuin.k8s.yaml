@@ -179,7 +179,7 @@ spec:
                   name: atuin-db-app
             - name: RUST_LOG
               value: info
-          image: ghcr.io/atuinsh/atuin:18.22.0
+          image: ghcr.io/atuinsh/atuin:18.25.1
           livenessProbe:
             httpGet:
               path: /

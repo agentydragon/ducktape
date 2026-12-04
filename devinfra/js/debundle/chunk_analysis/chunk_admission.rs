@@ -16,7 +16,7 @@
 //!
 //! - **A1**: a direct `eval` in a lazy body is refused only once the
 //!   assignment splits, reorders or renames the chunk
-//!   ([`enforce_split_admission`]); an indirect
+//!   ([`check_transformed_chunk_admission`]); an indirect
 //!   `(0, eval)(...)` only at module top level: in a lazy body it runs in
 //!   global scope, where module bindings are invisible. Aliased eval
 //!   (`const e = eval; e(...)`) is unchecked.
@@ -48,7 +48,7 @@ use swc_ecma_visit::{Visit, VisitWith};
 use binding_targets::callee_base_expr;
 use spec::{AdmissionCheck, AdmissionOverrides};
 
-use analysis::facts::top_level_item_views;
+use analysis_domain::item_views::top_level_item_views;
 
 /// Where a dynamic-import specifier resolves, from the caller chunk's
 /// perspective. Produced by the artifact-aware resolver the lowering
@@ -132,8 +132,9 @@ pub(super) fn enforce_chunk_admission(
 /// The admission violations that are benign only while the emitted tree is
 /// the source unchanged: a lazy direct `eval` reads and writes bindings by
 /// name, so it breaks once the chunk is split across modules, reordered or
-/// renamed. Refuses them when `transformed`, unless overridden.
-pub(super) fn enforce_split_admission(
+/// renamed. Run once the chunk's assignment is known; refuses them when
+/// `transformed` (the emitted tree differs from the source), unless overridden.
+pub fn check_transformed_chunk_admission(
     chunk_id: &str,
     module: &Module,
     overrides: AdmissionOverrides,
@@ -214,6 +215,26 @@ impl AdmissionScan<'_> {
         self.violations.push(AdmissionViolation {
             shape,
             ordinal: self.ordinal,
+        });
+    }
+
+    /// A property initializer: a static value runs when the class is built,
+    /// so it is scanned eagerly; an instance value runs only per instance, so
+    /// it is scanned lazily.
+    fn visit_property_value(&mut self, value: &Expr, is_static: bool) {
+        if is_static {
+            value.visit_with(self);
+        } else {
+            self.descend_lazy(|scan| value.visit_with(scan));
+        }
+    }
+
+    /// A getter or setter body, scanned lazily: it runs per call, not per parse.
+    fn descend_function_body(&mut self, function: &Function) {
+        self.descend_lazy(|scan| {
+            if let Some(body) = &function.body {
+                body.visit_with(scan);
+            }
         });
     }
 
@@ -339,11 +360,7 @@ impl Visit for AdmissionScan<'_> {
 
     fn visit_getter_prop(&mut self, node: &GetterProp) {
         node.key.visit_with(self);
-        self.descend_lazy(|scan| {
-            if let Some(body) = &node.function.body {
-                body.visit_with(scan);
-            }
-        });
+        self.descend_function_body(&node.function);
     }
 
     fn visit_setter_prop(&mut self, node: &SetterProp) {
@@ -351,11 +368,7 @@ impl Visit for AdmissionScan<'_> {
         for param in &node.function.params {
             param.pat.visit_with(self);
         }
-        self.descend_lazy(|scan| {
-            if let Some(body) = &node.function.body {
-                body.visit_with(scan);
-            }
-        });
+        self.descend_function_body(&node.function);
     }
 
     fn visit_class(&mut self, node: &Class) {
@@ -386,20 +399,12 @@ impl Visit for AdmissionScan<'_> {
             ClassMember::ClassProp(prop) => {
                 visit_computed_prop_name(self, &prop.key);
                 if let Some(value) = &prop.value {
-                    if prop.is_static {
-                        value.visit_with(self);
-                    } else {
-                        self.descend_lazy(|scan| value.visit_with(scan));
-                    }
+                    self.visit_property_value(value, prop.is_static);
                 }
             }
             ClassMember::PrivateProp(prop) => {
                 if let Some(value) = &prop.value {
-                    if prop.is_static {
-                        value.visit_with(self);
-                    } else {
-                        self.descend_lazy(|scan| value.visit_with(scan));
-                    }
+                    self.visit_property_value(value, prop.is_static);
                 }
             }
             ClassMember::StaticBlock(block) => {
@@ -410,11 +415,7 @@ impl Visit for AdmissionScan<'_> {
                     visit_computed_prop_name(self, name);
                 }
                 if let Some(value) = &accessor.value {
-                    if accessor.is_static {
-                        value.visit_with(self);
-                    } else {
-                        self.descend_lazy(|scan| value.visit_with(scan));
-                    }
+                    self.visit_property_value(value, accessor.is_static);
                 }
             }
             ClassMember::TsIndexSignature(_) | ClassMember::Empty(_) => {}

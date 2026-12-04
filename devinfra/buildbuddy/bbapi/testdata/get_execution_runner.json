@@ -1,0 +1,468 @@
+{
+  "execution": [
+    {
+      "executionId": "/uploads/9714e985-a680-4770-80e8-c5553990079f/blobs/db643fad63c9a132d15af7d5946f06ad4c9a2a1355d21b29ea7381537f102ed8/494",
+      "targetLabel": "//devinfra/js/debundle/x/split_proof:corejs_linked_input",
+      "actionMnemonic": "LeanCompile",
+      "stage": "COMPLETED",
+      "status": {},
+      "invocationLinkType": 1,
+      "executedActionMetadata": {
+        "worker": "0444d92d-edfe-473a-ba00-2c762c557973",
+        "queuedTimestamp": "2026-12-01T04:39:28.398667Z",
+        "workerStartTimestamp": "2026-12-01T04:39:28.458095Z",
+        "workerCompletedTimestamp": "2026-12-01T04:40:28.990435Z",
+        "inputFetchStartTimestamp": "2026-12-01T04:39:28.604065Z",
+        "inputFetchCompletedTimestamp": "2026-12-01T04:39:29.058551Z",
+        "executionStartTimestamp": "2026-12-01T04:39:29.058551Z",
+        "executionCompletedTimestamp": "2026-12-01T04:40:28.472999Z",
+        "outputUploadStartTimestamp": "2026-12-01T04:40:28.472999Z",
+        "outputUploadCompletedTimestamp": "2026-12-01T04:40:28.990434Z",
+        "ioStats": {
+          "fileDownloadCount": "1",
+          "fileDownloadSizeBytes": "57260",
+          "fileDownloadDurationUsec": "59745263",
+          "fileUploadCount": "7",
+          "fileUploadSizeBytes": "5905897",
+          "fileUploadDurationUsec": "517206"
+        },
+        "usageStats": {
+          "cpuNanos": "19560269000",
+          "peakMemoryBytes": "575262720"
+        }
+      },
+      "executeResponse": {
+        "result": {
+          "executionMetadata": {
+            "worker": "0444d92d-edfe-473a-ba00-2c762c557973",
+            "queuedTimestamp": "2026-12-01T04:39:28.398667008Z",
+            "workerStartTimestamp": "2026-12-01T04:39:28.458095443Z",
+            "workerCompletedTimestamp": "2026-12-01T04:40:28.990435162Z",
+            "inputFetchStartTimestamp": "2026-12-01T04:39:28.604065923Z",
+            "inputFetchCompletedTimestamp": "2026-12-01T04:39:29.058551692Z",
+            "executionStartTimestamp": "2026-12-01T04:39:29.058551972Z",
+            "executionCompletedTimestamp": "2026-12-01T04:40:28.472999294Z",
+            "outputUploadStartTimestamp": "2026-12-01T04:40:28.472999664Z",
+            "outputUploadCompletedTimestamp": "2026-12-01T04:40:28.990434772Z",
+            "auxiliaryMetadata": [
+              {
+                "@type": "type.googleapis.com/firecracker.VMMetadata",
+                "vmId": "1f2ce42e-cf24-4e9c-867f-6d613816620f",
+                "lastExecutedTask": {
+                  "invocationId": "5eab302c-6822-45f6-b6a4-dfa76b0cd2b2",
+                  "executionId": "/uploads/3b5cef8e-041d-426d-9a42-662da39e4c14/blobs/27b29ab31bd52d3d36d2d1803fe3cb4f98f4c3f3f44c52073bc6d8b9430cb3ff/494",
+                  "actionDigest": {
+                    "hash": "27b29ab31bd52d3d36d2d1803fe3cb4f98f4c3f3f44c52073bc6d8b9430cb3ff",
+                    "sizeBytes": "494"
+                  },
+                  "executeResponseDigest": {
+                    "hash": "98553dbe519b78bd5f2135acf952dcf2f295bcb2439982e5a9e4d90afebd6353",
+                    "sizeBytes": "120"
+                  },
+                  "snapshotId": "81a6fe09-d1e3-4f3f-a2e7-597f27b92d85",
+                  "completedTimestamp": "2026-11-30T22:04:52.624156364Z"
+                },
+                "snapshotId": "337487ed-5376-4744-b9ba-980fb6ec308e",
+                "snapshotKey": {
+                  "platformHash": "a5b367f4ec8a54d004af666d5c919d4ddaafaeb0eb01735514a243cd39ad0274",
+                  "configurationHash": "ad6b18eb4fc33199a453a04340360d236f4df8c55c3385a95bd58170ff18f3e2",
+                  "versionId": "YIe0s2MT7P"
+                },
+                "createdTimestamp": "2026-11-30T22:04:10.142792075Z",
+                "savedSnapshotVersionNumber": "1"
+              },
+              {
+                "@type": "type.googleapis.com/execution_stats.ExecutionAuxiliaryMetadata",
+                "platformOverrides": {
+                  "properties": [
+                    {
+                      "name": "use-oci-fetcher",
+                      "value": "true"
+                    }
+                  ]
+                },
+                "isolationType": "firecracker",
+                "executeRequest": {
+                  "actionDigest": {
+                    "hash": "db643fad63c9a132d15af7d5946f06ad4c9a2a1355d21b29ea7381537f102ed8",
+                    "sizeBytes": "494"
+                  },
+                  "digestFunction": "SHA256"
+                },
+                "schedulingMetadata": {
+                  "taskSize": {
+                    "estimatedMemoryBytes": "7500000000",
+                    "estimatedMilliCpu": "3000",
+                    "estimatedFreeDiskBytes": "10737418240"
+                  },
+                  "defaultTaskSize": {
+                    "estimatedMemoryBytes": "1400000000",
+                    "estimatedMilliCpu": "600",
+                    "estimatedFreeDiskBytes": "12100000000"
+                  },
+                  "requestedTaskSize": {
+                    "estimatedMemoryBytes": "7500000000",
+                    "estimatedMilliCpu": "3000",
+                    "estimatedFreeDiskBytes": "10737418240"
+                  },
+                  "os": "linux",
+                  "arch": "amd64",
+                  "executorGroupId": "GR2285257076483062166",
+                  "taskGroupId": "GR7963402054611859571",
+                  "cgroupSettings": {
+                    "cpuWeight": "118",
+                    "cpuQuotaLimitUsec": "3000000",
+                    "cpuQuotaPeriodUsec": "100000",
+                    "pidsMax": "16384",
+                    "memoryOomGroup": true,
+                    "cpusetCpus": [0, 1, 9, 10, 11, 23],
+                    "numaNode": 0
+                  },
+                  "queuedTimestamp": "2026-12-01T04:39:28.398667008Z",
+                  "requestedIsolationType": "firecracker"
+                },
+                "timeout": "28800s",
+                "executorHostname": "sjc-prod-r2207m05vm4xpa",
+                "experiments": [
+                  "remote_execution.task_size_overrides:default",
+                  "remote_execution.disable_oci_fetcher:false",
+                  "executor.upload_outputs_chunked",
+                  "splice-without-validation",
+                  "executor.download_inputs_chunked",
+                  "remote_execution.publish_post_completion_stats",
+                  "executor.remote_container_image_reads_enabled",
+                  "executor.remote_container_image_writes_enabled"
+                ],
+                "workerQueuedTimestamp": "2026-12-01T04:39:28.417815689Z",
+                "runnerMetadata": {
+                  "runnerId": "377d9fa6-8d63-491b-9419-c826f6941408",
+                  "taskNumber": "1",
+                  "platformHash": "a5b367f4ec8a54d004af666d5c919d4ddaafaeb0eb01735514a243cd39ad0274"
+                },
+                "vmMetrics": {
+                  "vmExecDialDurationUsec": "4466150",
+                  "vmExecTransportDialDurationUsec": "4466123",
+                  "vmExecDialAttempts": "1",
+                  "vmExecReadySignalReceived": true
+                }
+              }
+            ],
+            "executorId": "9dbe2959-e62a-4ca7-b806-de0fdc3db555",
+            "ioStats": {
+              "fileDownloadCount": "1",
+              "fileDownloadSizeBytes": "57260",
+              "fileDownloadDurationUsec": "59745263",
+              "localCacheHits": "15351",
+              "localCacheLinkDuration": "0.108444133s",
+              "fileUploadCount": "7",
+              "fileUploadSizeBytes": "5905897",
+              "fileUploadDurationUsec": "517206"
+            },
+            "usageStats": {
+              "cpuNanos": "19560269000",
+              "peakMemoryBytes": "575262720"
+            },
+            "estimatedTaskSize": {
+              "estimatedMemoryBytes": "7500000000",
+              "estimatedMilliCpu": "3000",
+              "estimatedFreeDiskBytes": "10737418240"
+            }
+          }
+        }
+      }
+    },
+    {
+      "executionId": "/uploads/c9e83342-f74d-496d-82ae-e5c9e82bade3/blobs/1c88283cc22644827905fadbef851d29128bcf14946f78a195768b75347df50a/499",
+      "targetLabel": "//devinfra/js/debundle/x/split_proof/approaches/operations:lazy_factory_test",
+      "actionMnemonic": "TestRunner",
+      "stage": "COMPLETED",
+      "status": {},
+      "invocationLinkType": 1,
+      "executedActionMetadata": {
+        "worker": "57a1c20c-813a-47e0-b389-25d5d31fe1e6",
+        "queuedTimestamp": "2026-12-01T04:53:01.733768Z",
+        "workerStartTimestamp": "2026-12-01T04:53:01.819935Z",
+        "workerCompletedTimestamp": "2026-12-01T04:53:10.832811Z",
+        "inputFetchStartTimestamp": "2026-12-01T04:53:02.164640Z",
+        "inputFetchCompletedTimestamp": "2026-12-01T04:53:04.513318Z",
+        "executionStartTimestamp": "2026-12-01T04:53:04.513319Z",
+        "executionCompletedTimestamp": "2026-12-01T04:53:10.792909Z",
+        "outputUploadStartTimestamp": "2026-12-01T04:53:10.792909Z",
+        "outputUploadCompletedTimestamp": "2026-12-01T04:53:10.832810Z",
+        "ioStats": {
+          "fileDownloadCount": "67",
+          "fileDownloadSizeBytes": "247051153",
+          "fileDownloadDurationUsec": "8528681",
+          "fileUploadCount": "4",
+          "fileUploadSizeBytes": "30805",
+          "fileUploadDurationUsec": "30820"
+        },
+        "usageStats": {
+          "cpuNanos": "7765391000",
+          "peakMemoryBytes": "422551552"
+        }
+      },
+      "executeResponse": {
+        "result": {
+          "executionMetadata": {
+            "worker": "57a1c20c-813a-47e0-b389-25d5d31fe1e6",
+            "queuedTimestamp": "2026-12-01T04:53:01.733768422Z",
+            "workerStartTimestamp": "2026-12-01T04:53:01.819935896Z",
+            "workerCompletedTimestamp": "2026-12-01T04:53:10.832811571Z",
+            "inputFetchStartTimestamp": "2026-12-01T04:53:02.164640871Z",
+            "inputFetchCompletedTimestamp": "2026-12-01T04:53:04.513318903Z",
+            "executionStartTimestamp": "2026-12-01T04:53:04.513319222Z",
+            "executionCompletedTimestamp": "2026-12-01T04:53:10.792909098Z",
+            "outputUploadStartTimestamp": "2026-12-01T04:53:10.792909305Z",
+            "outputUploadCompletedTimestamp": "2026-12-01T04:53:10.832810803Z",
+            "auxiliaryMetadata": [
+              {
+                "@type": "type.googleapis.com/firecracker.VMMetadata",
+                "vmId": "874227c4-177b-4398-81f6-80d275fe8b09",
+                "snapshotId": "386e0d08-7320-4253-9e67-3c4fd233ca4c",
+                "snapshotKey": {
+                  "platformHash": "a5b367f4ec8a54d004af666d5c919d4ddaafaeb0eb01735514a243cd39ad0274",
+                  "configurationHash": "5bbb6bcdc038c14d0f888b8100c053d4b4bea09bd1760b46aab3f2274ed9c31b",
+                  "versionId": "NOCwIUEy9o"
+                },
+                "createdTimestamp": "2026-12-01T04:53:04.513554373Z",
+                "savedLocalSnapshot": true
+              },
+              {
+                "@type": "type.googleapis.com/execution_stats.ExecutionAuxiliaryMetadata",
+                "platformOverrides": {
+                  "properties": [
+                    {
+                      "name": "use-oci-fetcher",
+                      "value": "true"
+                    }
+                  ]
+                },
+                "isolationType": "firecracker",
+                "executeRequest": {
+                  "actionDigest": {
+                    "hash": "1c88283cc22644827905fadbef851d29128bcf14946f78a195768b75347df50a",
+                    "sizeBytes": "499"
+                  },
+                  "digestFunction": "SHA256"
+                },
+                "schedulingMetadata": {
+                  "taskSize": {
+                    "estimatedMemoryBytes": "7500000000",
+                    "estimatedMilliCpu": "3000",
+                    "estimatedFreeDiskBytes": "10737418240"
+                  },
+                  "defaultTaskSize": {
+                    "estimatedMemoryBytes": "1100000000",
+                    "estimatedMilliCpu": "1000",
+                    "estimatedFreeDiskBytes": "12100000000"
+                  },
+                  "requestedTaskSize": {
+                    "estimatedMemoryBytes": "7500000000",
+                    "estimatedMilliCpu": "3000",
+                    "estimatedFreeDiskBytes": "10737418240"
+                  },
+                  "os": "linux",
+                  "arch": "amd64",
+                  "executorGroupId": "GR2285257076483062166",
+                  "taskGroupId": "GR7963402054611859571",
+                  "cgroupSettings": {
+                    "cpuWeight": "118",
+                    "cpuQuotaLimitUsec": "3000000",
+                    "cpuQuotaPeriodUsec": "100000",
+                    "pidsMax": "16384",
+                    "memoryOomGroup": true,
+                    "cpusetCpus": [7, 11, 12, 22, 23, 26],
+                    "numaNode": 0
+                  },
+                  "queuedTimestamp": "2026-12-01T04:53:01.733768422Z",
+                  "requestedIsolationType": "firecracker"
+                },
+                "timeout": "300s",
+                "executorHostname": "gke-prod-dtib7-spot-executor-c2-001d2ca7-jhcq",
+                "experiments": [
+                  "remote_execution.task_size_overrides:default",
+                  "remote_execution.disable_oci_fetcher:false",
+                  "executor.upload_outputs_chunked",
+                  "splice-without-validation",
+                  "executor.download_inputs_chunked",
+                  "remote_execution.publish_post_completion_stats",
+                  "executor.remote_container_image_reads_enabled",
+                  "executor.remote_container_image_writes_enabled"
+                ],
+                "workerQueuedTimestamp": "2026-12-01T04:53:01.788831993Z",
+                "runnerMetadata": {
+                  "runnerId": "7231516f-5b52-4a28-a36e-88c38c783239",
+                  "taskNumber": "1",
+                  "platformHash": "a5b367f4ec8a54d004af666d5c919d4ddaafaeb0eb01735514a243cd39ad0274"
+                },
+                "vmMetrics": {
+                  "dockerdWaitDurationUsec": "1735769",
+                  "vmExecInitDurationUsec": "1775617",
+                  "vmExecDialDurationUsec": "3528180",
+                  "vmExecTransportDialDurationUsec": "2528062",
+                  "vmExecDialAttempts": "23"
+                }
+              }
+            ],
+            "executorId": "05e7dc7d-948e-4c21-abcd-0a9a2dfc17c5",
+            "ioStats": {
+              "fileDownloadCount": "67",
+              "fileDownloadSizeBytes": "247051153",
+              "fileDownloadDurationUsec": "8528681",
+              "localCacheLinkDuration": "0.000252506s",
+              "fileUploadCount": "4",
+              "fileUploadSizeBytes": "30805",
+              "fileUploadDurationUsec": "30820"
+            },
+            "usageStats": {
+              "cpuNanos": "7765391000",
+              "peakMemoryBytes": "422551552"
+            },
+            "estimatedTaskSize": {
+              "estimatedMemoryBytes": "7500000000",
+              "estimatedMilliCpu": "3000",
+              "estimatedFreeDiskBytes": "10737418240"
+            }
+          }
+        }
+      }
+    },
+    {
+      "executionId": "/uploads/59972eb9-9b9a-4469-a07e-ffe1b6a436e0/blobs/708e5f6e333f7488760603ffd62d5661a154c9896c8df687d14141af3027a9c0/494",
+      "targetLabel": "//devinfra/js/debundle/x/split_proof/model:linked_async_method_test_runner_modules",
+      "actionMnemonic": "LeanCompile",
+      "stage": "COMPLETED",
+      "status": {
+        "code": 14,
+        "message": "start machine: Firecracker did not create API socket /buildbuddy/remotebuilds/firecracker/6902a758-6743-4933-8d93-4ec074f0faf0/root/run/fc.sock: context deadline exceeded. vmlog: "
+      },
+      "invocationLinkType": 1,
+      "executedActionMetadata": {
+        "worker": "7ea4c7ac-8171-459c-95e1-cbb5afed4ab6",
+        "queuedTimestamp": "2026-12-01T04:42:45.970741Z",
+        "workerStartTimestamp": "2026-12-01T04:42:46.031006Z",
+        "workerCompletedTimestamp": "2026-12-01T04:42:57.740133Z",
+        "inputFetchStartTimestamp": "2026-12-01T04:42:46.160465Z",
+        "inputFetchCompletedTimestamp": "2026-12-01T04:42:54.636392Z",
+        "executionStartTimestamp": "2026-12-01T04:42:54.636392Z",
+        "executionCompletedTimestamp": "2026-12-01T04:42:57.737366Z",
+        "outputUploadStartTimestamp": "2026-12-01T04:42:57.737367Z",
+        "outputUploadCompletedTimestamp": "2026-12-01T04:42:57.740132Z",
+        "ioStats": {
+          "fileDownloadCount": "2",
+          "fileDownloadSizeBytes": "4432374",
+          "fileDownloadDurationUsec": "11473892",
+          "fileUploadCount": "2",
+          "fileUploadDurationUsec": "2635"
+        },
+        "usageStats": {
+          "cpuNanos": null,
+          "peakMemoryBytes": null
+        }
+      },
+      "executeResponse": {
+        "result": {
+          "executionMetadata": {
+            "worker": "7ea4c7ac-8171-459c-95e1-cbb5afed4ab6",
+            "queuedTimestamp": "2026-12-01T04:42:45.970741152Z",
+            "workerStartTimestamp": "2026-12-01T04:42:46.031006412Z",
+            "workerCompletedTimestamp": "2026-12-01T04:42:57.740133229Z",
+            "inputFetchStartTimestamp": "2026-12-01T04:42:46.160465469Z",
+            "inputFetchCompletedTimestamp": "2026-12-01T04:42:54.636392176Z",
+            "executionStartTimestamp": "2026-12-01T04:42:54.636392687Z",
+            "executionCompletedTimestamp": "2026-12-01T04:42:57.737366827Z",
+            "outputUploadStartTimestamp": "2026-12-01T04:42:57.737367067Z",
+            "outputUploadCompletedTimestamp": "2026-12-01T04:42:57.740132678Z",
+            "auxiliaryMetadata": [
+              {
+                "@type": "type.googleapis.com/execution_stats.ExecutionAuxiliaryMetadata",
+                "platformOverrides": {
+                  "properties": [
+                    {
+                      "name": "use-oci-fetcher",
+                      "value": "true"
+                    }
+                  ]
+                },
+                "isolationType": "firecracker",
+                "executeRequest": {
+                  "actionDigest": {
+                    "hash": "708e5f6e333f7488760603ffd62d5661a154c9896c8df687d14141af3027a9c0",
+                    "sizeBytes": "494"
+                  },
+                  "digestFunction": "SHA256"
+                },
+                "schedulingMetadata": {
+                  "taskSize": {
+                    "estimatedMemoryBytes": "7500000000",
+                    "estimatedMilliCpu": "3000",
+                    "estimatedFreeDiskBytes": "10737418240"
+                  },
+                  "defaultTaskSize": {
+                    "estimatedMemoryBytes": "1400000000",
+                    "estimatedMilliCpu": "600",
+                    "estimatedFreeDiskBytes": "12100000000"
+                  },
+                  "requestedTaskSize": {
+                    "estimatedMemoryBytes": "7500000000",
+                    "estimatedMilliCpu": "3000",
+                    "estimatedFreeDiskBytes": "10737418240"
+                  },
+                  "os": "linux",
+                  "arch": "amd64",
+                  "executorGroupId": "GR2285257076483062166",
+                  "taskGroupId": "GR7963402054611859571",
+                  "cgroupSettings": {
+                    "cpuWeight": "118",
+                    "cpuQuotaLimitUsec": "3000000",
+                    "cpuQuotaPeriodUsec": "100000",
+                    "pidsMax": "16384",
+                    "memoryOomGroup": true,
+                    "cpusetCpus": [18, 21, 22, 23, 24, 25],
+                    "numaNode": 0
+                  },
+                  "queuedTimestamp": "2026-12-01T04:42:45.970741152Z",
+                  "requestedIsolationType": "firecracker"
+                },
+                "timeout": "28800s",
+                "executorHostname": "sjc-prod-r2204m05vm0keb",
+                "experiments": [
+                  "remote_execution.task_size_overrides:default",
+                  "remote_execution.disable_oci_fetcher:false",
+                  "executor.upload_outputs_chunked",
+                  "splice-without-validation",
+                  "executor.download_inputs_chunked",
+                  "remote_execution.publish_post_completion_stats",
+                  "executor.remote_container_image_reads_enabled",
+                  "executor.remote_container_image_writes_enabled"
+                ],
+                "workerQueuedTimestamp": "2026-12-01T04:42:45.993238167Z",
+                "runnerMetadata": {
+                  "runnerId": "794acbc0-9f26-4eaf-a877-54e0570c1bd3",
+                  "taskNumber": "1",
+                  "platformHash": "a5b367f4ec8a54d004af666d5c919d4ddaafaeb0eb01735514a243cd39ad0274"
+                }
+              }
+            ],
+            "executorId": "1b845755-cf4b-43ad-bef2-9f8320917ed8",
+            "ioStats": {
+              "fileDownloadCount": "2",
+              "fileDownloadSizeBytes": "4432374",
+              "fileDownloadDurationUsec": "11473892",
+              "localCacheHits": "15374",
+              "localCacheLinkDuration": "0.167199831s",
+              "fileUploadCount": "2",
+              "fileUploadDurationUsec": "2635"
+            },
+            "estimatedTaskSize": {
+              "estimatedMemoryBytes": "7500000000",
+              "estimatedMilliCpu": "3000",
+              "estimatedFreeDiskBytes": "10737418240"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -9,30 +9,18 @@ stage dependencies. This file burns down as slices land and is deleted with the 
 
 ## Where the work is
 
-Draft [#14552](https://github.com/agentydragon/ducktape/pull/14552) is a
-**reference implementation, not a merge candidate**. It carries the whole flipped
-design as one squashed commit above `devel`: +113k/-21k lines across 231 files,
-with the effect-based relocation verdict authoritative from its first commit.
-Its hosted history: the best full-suite result was 201 passing / 51 failing test
-targets (run `42382520793`, 2026-11-07); the last run that reached tests was
-63 / 193 with a shared resolver assertion in 192 of the 193 failures (run
-`42510569601`); every later head, including `ee4eb4ab`, fails to build. No head
-of the branch has ever been green.
+Use `devel` as the base. The legacy realizability gate decides acceptance and the
+effect assessment is report-only. [Closed PR #14552](https://github.com/agentydragon/ducktape/pull/14552)
+is reference code for individual gaps. It flipped gate authority immediately
+and never passed the full suite. The wave inventory below identifies its
+test failures and the slices that can reuse its work. For reproducing the
+reference branch's failures, its best full run was `42382520793` (201 targets
+passed, 51 failed). Its last run to reach tests was `42510569601` (192 targets
+hit one resolver assertion). Subsequent heads through `ee4eb4ab` failed to build.
 
-`devel` is the integration branch. It is green, keeps the legacy realizability
-gate authoritative, computes the effect assessment as a report, and already holds
-roughly 160 slices peeled from this work during 2026-11-04 to 2026-11-08.
-
-Rules that follow from this:
-
-- Nothing else is squashed into #14552. New work branches from `devel` and
-  lands as its own PR. Candidate reference code is judged by the current gap
-  and the decision path it replaces; porting #14552 is not a prerequisite.
-- The flip (effect verdict decides, legacy gate becomes a diagnostic) is one
-  small PR near the end (<translation_validation_gate.md> § Migration step 3),
-  not the base of a stack.
-- Local `bbr`/`bazelisk` runs are the normal iteration loop. Hosted CI is the
-  landing check, not the only compiler.
+Branch each slice from `devel`. Run the gate-authority flip as its own PR after
+the [migration checks](translation_validation_gate.md). Iterate with `bbr` or
+`bazelisk` and use hosted CI for landing.
 
 ## Replan (2026-11-10)
 
@@ -277,19 +265,23 @@ when their disposition has landed on `devel`.
 
 `facts/sync_effects/` becomes, in this order of extraction:
 
-| Module                                | Owns                                                                                                                        |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `kernel/{continuation,completion}.rs` | `LocalContinuation`, `Step`, `Completion`, `TransferLedger`; the five narrow context traits.                                |
-| `alternatives/`                       | `Family`, the leaves of a forked body, and the join of their path states; refusal is a conservative outcome.                |
-| `world/`                              | `SemanticWorldData`, `ObjectSurfaceStore`, `DescriptorHeap`, lexical cells; `World::join`; no literal-heap flags.           |
-| `adapters/{application,provider}.rs`  | The two execution modes, implementing only the narrow traits; strict-provider private heap is the provider adapter's world. |
-| `native/`                             | Builtin table rows → one `plan`/`commit` path.                                                                              |
-| `roots/`                              | `execute_owner` as named phases: operands, body, assignment/export, owner finalization.                                     |
-| `legacy/`                             | Whatever is not yet deleted, each item with a `CLEANUP` tombstone naming its last caller.                                   |
+| Module                     | Owns                                                                                                                                                        |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kernel/continuation.rs`   | `LocalContinuation`, `Step`; the five narrow context traits.                                                                                                |
+| `alternatives/`            | `Family`, the leaves of a forked body, and the join of their path states; refusal is a conservative outcome.                                                |
+| `world/` (crate)           | `SemanticWorldData`, `ObjectSurfaceStore`, `DescriptorHeap`, lexical cells; `World::join`; no literal-heap flags.                                           |
+| `world/completion.rs`      | `Completion`, `TransferLedger`.                                                                                                                             |
+| `execution_index/` (crate) | `ExecutionIndex` and its build; the provider adapter (`provider.rs`) and `strict_provider.rs`, since sealing provider bodies is part of building the index. |
+| `adapters/application.rs`  | The application execution mode, implementing only the narrow traits.                                                                                        |
+| `native/`                  | Builtin table rows → one `plan`/`commit` path.                                                                                                              |
+| `roots/`                   | `execute_owner` as named phases: operands, body, assignment/export, owner finalization.                                                                     |
+| `legacy/`                  | Whatever is not yet deleted, each item with a `CLEANUP` tombstone naming its last caller.                                                                   |
 
-`execution_index.rs` stops nesting the interpreter module (AR4). Whether
-`kernel`/`world` become separate Bazel crates is decided after the moves, when the
-dependency direction is visible.
+AR4 tracks the remaining execution-index interface in [the work queue](../TODO.md#architecture-review-follow-ups).
+`value_model/`, `world/` (with the allocation, array and effect-coverage
+transfers), `kernel/` (with `Family`; it reads `ExecutionIndex` through
+`kernel::context::IndexReads`) and `execution_index/` are Bazel crates below
+`sync_effects`.
 
 ## Dependency graph and waves
 
@@ -297,63 +289,22 @@ Slices are independent within a wave unless a `needs` is stated. `src` names
 the #14552 code to port by reference (tag `debundle-reference-14552`; the PR
 is closed, never merged).
 
-**Waves 0 and 1: landed** on `devel` 2026-11-09 as #15046 (ownership-edit
-assessment vocabulary), #15047 (typed completion), #15048 (explicit claims
-replace rebind folding; companion spec change gaffer-private#1070), #15049
-(e2e split by capability), #15050 (preflight and emission draft without
-authority change), #15051 (report-only final global resolution), #15052
-(own-property surface, descriptor heap, one native plan/commit path).
-Withdrawn: L0a (the reference head's `lowering/` is a half-applied refactor;
-Wave 3 is ordered from the hosted inventory below instead) and L1e (devel has
-no module-cell identities yet; the saved identities land with Wave 3 slice 6).
-Cleanups landed alongside: #15055,
-#15056, #15058, #15060, #15061, #15062, #15063, #15066, #15071, #15074.
+Waves 0–2 are on `devel`. The [synchronous execution kernel](../docs/design.md#the-synchronous-execution-kernel)
+owns the context traits, world state, observations and fork/join contracts.
+[kernel_design.md](kernel_design.md) tracks the remaining fork and provider work.
+The dependencies carried into the later waves are:
 
-**Wave 2: the kernel.** Large by nature. Its landed contracts (five context
-traits, returned observations, one `World`, forks and their join) are in
-<../docs/design.md> § The synchronous execution kernel; what the fork leaves
-out and the provider adapter remain in <kernel_design.md>.
-`World` is the per-prefix execution state the interpreter already carries
-(today one 44-field struct plus the strict provider's private copy), not a
-new analysis; precision stays bounded by the existing finite-height widening
-and budgets. Each Wave 2 slice adds a cost gate to its canonical-spec check:
-Tana Web (`//tana/re/web/78d928dca7:debundle_passing`) analysis wall time and
-peak RSS from the override build, branch versus base. The reference head's
-cold Tana analysis was about 320 seconds; a slice that regresses wall time or
-RSS by more than 10 percent is profiled with `perf` before it lands, and a
-persistent regression means the structure, not a budget knob, is wrong.
-
-- L2a. **Landed as #15069** (2026-11-09): `kernel/{context,continuation,
-driver,frame}.rs`, both adapters on the five traits, `local_transfer.rs`
-  deleted. Tana cost gate: +3.3 % wall, +0.4 % RSS. Kept with tombstones gated
-  on L2b: the cell-owning `BindingContext` methods, `settled_dependencies`,
-  closure creation, the effect sink; gated on L2c, now on L4e: `AllocationContext` and the
-  value bridge; the `invoke_with_cells` flat lane with its four gates
-  (`requires_keyed_collection_new` needs an application keyed-collection lane).
-  `Fork`/`ForkPolicy` landed with the conditional/logical IR slice (§ IR
-  growth).
-- L2b. **PR 1 landed as #15090**: `world/` (one `World` for both adapters,
-  no `Deref`, copy-on-write), the `RefCell` ledgers as the threaded
-  `Observations` struct, the L2a sink methods deleted. `World::join` landed
-  staged as #15091; `alternatives/` calls it since the conditional/logical
-  IR slice (§ IR growth). PR 2 closes L2a's L2b-gated
-  tombstones: lexical cells and closure creation are kernel rules
-  (`kernel/{cells,closure}.rs`; adapters supply `cell_policy`/`cell_effect`,
-  `capture_policy` and `admit_closure`), closures are
-  `AbstractValue::Closure(HeapAddress, CapturedContext)` in both adapters, and
-  the prefix prerequisites live in `World.prerequisites`. needs L2a.
-- L2c. **Landed** as #15116 (`adapters/application.rs`), the provider-adapter
-  move (`adapters/provider.rs`), #15125
-  (`execute_owner` as `roots/` phases) and the call-transfer PR, which split
-  `execute_call_transfer` by mode: the operands-supplied mode is in
-  `roots/call_operands.rs`, and the self-evaluating mode and the evaluator are
-  in `legacy/`. The `AllocationContext`/`LocalValueContext` tombstones now
-  wait for L4e, which deletes their last non-kernel implementor. Deleting
-  `complete: bool` moved to L4d (below): it is legacy-gate authority, and
-  swapping its readers is the authority flip.
-- L2d. **Landed as #15073** (2026-11-09): the six `#[path]` children of
-  `execution_index.rs` are sibling modules; `ExecutionIndex` fields the
-  interpreter reads are `pub(super)`; devel had no provider program registry.
+- Use the hosted coverage inventory below to order the remaining ports. The
+  reference head's partial `lowering/` refactor is unsuitable as a base.
+- Saved module-cell identities (withdrawn L1e) land with Wave 3 slice 6.
+- Keep `Outcome.complete` until L4d changes gate authority. The allocation
+  and local-value bridges lose their last non-kernel implementor at L4e.
+  The flat `invoke_with_cells` guards name the missing kernel operations in
+  `interpreter.rs`.
+- For the root-attempt cost gate, compare Tana Web
+  (`//tana/re/web/78d928dca7:debundle_passing`) analysis wall time and peak RSS
+  on the override build against its base. Profile a regression above 10%
+  with `perf`. A persistent regression requires a structural change.
 
 **IR growth.** Devel's ordered `LocalBody` IR covers fewer constructs than the
 reference's (no regions, `if`/`try`/`catch` bindings, argument spread,
@@ -365,11 +316,8 @@ Wave 3, ordered with the coverage producer that needs it: lowering in
 `local_operations.rs`, the kernel rule, the e2e positive with Node parity, and
 the deletion of whatever recognizer or flat-lane gate the construct retires.
 
-Landed: conditional (`?:`) and logical (`&&`, `||`, `??`) operators, the
-first fork producer, with `ForkPolicy`, `LocalSuspension::Fork` and
-`alternatives/`; the flat value lane's result-only conditional arm
-(`allocation_transfer`) is deleted. What the fork still leaves out is in
-<kernel_design.md> § Forks and joins: what is left.
+Conditional and logical operators already fork. See the [remaining join and
+root-admission work](kernel_design.md#forks-and-joins-what-is-left).
 
 **Wave 3: coverage producers.** Each one capability, each deleting its
 recognizer, each with a positive relocation, its opposing controls and the
@@ -381,16 +329,16 @@ controls it accepted, and 11 are report-shape assertions; none panicked. The
 group assignment comes from test contracts, not observed root causes, so a
 slice may recover more or fewer cases than its row says.
 
-| Order | Slice                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Cases | Targets owned / touched | Needs                                   |
-| ----: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----: | ----------------------: | --------------------------------------- |
-|     1 | **Landed**: descriptor and native rows, frozen-namespace recognizer deleted. Left: descriptor carriers escaping to later calls (L4c)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |    38 |                 10 / 11 | L1b, L2a                                |
-|     2 | **Iteration rows landed** (`native/array_iteration.rs`: `forEach`, `map`, `filter`, `reduce` with an initial value, non-capturing callbacks; legacy executor tombstoned for L4e; top-level roots attempted and rewound unless they seal; record-element roots wait on rows 13 and 14 and on own-data reads covering the initialization domains); array spread landed (`IterateSpread`). Left: `new Set(iterable)` (`set_iterable_reentry`), deferred: it needs a primitive-only Set-contents `World` owner, the constructor's `Set.prototype.add` and Array-iterator slots that the recognizer's premise supplies today, and a native-identity proof for the open `Set` callee read (<kernel_design.md> § Native `Set` construction); the multi-declarator `stable_array_spread` owner; both recognizers are tombstoned only once a kernel rule covers their top-level shapes (§ Slice contract item 1); the early-exit rows and `flatMap`, which need a kernel-issued callback call so each result forks; capturing callbacks (row 12) |    23 |                   7 / 7 | L1b, L2a; forks for the early-exit rows |
-|     3 | **Landed** (PR 1, PR 2): the provider adapter runs every provider body; summarized imported calls, roots mixing them with local calls, callbacks passed to them and retaining callback factories are substituted with an effect receipt. Left: unsummarized provider bodies in the caller transfer, including invoking a retained result (needs the provider program registry, slice 6), imported construction (class TDZ, slice 6), callbacks with live captures (row 12)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |    77 |                 11 / 16 | L2a, L2b, L2d                           |
-|     4 | Host timing and reentry (`bundle_owned_globals_test` carries six accepted controls that must stay refusals)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |    26 |                   2 / 5 | L2b, L1f                                |
-|     5 | **Root `new` landed** (`kernel/construct.rs`). Left: `new` in callable bodies, constructors reading argument properties, class definitions with static members                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |    15 |                   2 / 5 | L2a; parallel to 4                      |
-|     6 | Qualified module cells and provider initialization, with the withdrawn L1e saved identities                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |     7 |                   1 / 1 | L2a, L2b; required by L4a               |
-|     7 | Purity-annotation authority (`purity_test`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |    16 |                   1 / 1 | L2c                                     |
-|     8 | Downstream naming, CLI and audit fixtures that fail at the gate before their feature runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |    26 |                   8 / 8 | re-measure after 1–5; not a slice       |
+| Order | Slice                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Cases | Targets owned / touched | Needs                                   |
+| ----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----: | ----------------------: | --------------------------------------- |
+|     1 | **Landed**: descriptor and native rows, frozen-namespace recognizer deleted. Left: descriptor carriers escaping to later calls (L4c)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |    38 |                 10 / 11 | L1b, L2a                                |
+|     2 | **Iteration rows landed** (`native/array_iteration.rs`: `forEach`, `map`, `filter`, `reduce` with an initial value, non-capturing callbacks; legacy executor tombstoned for L4e; top-level roots attempted and rewound unless they seal; record-element roots wait on row 14 and on own-data reads covering the initialization domains); array spread landed (`IterateSpread`). Left: `new Set(iterable)` (`set_iterable_reentry`), deferred: it needs a primitive-only Set-contents `World` owner, the constructor's `Set.prototype.add` and Array-iterator slots that the recognizer's premise supplies today, and a native-identity proof for the open `Set` callee read (<kernel_design.md> § Native `Set` construction); the multi-declarator `stable_array_spread` owner; both recognizers are tombstoned only once a kernel rule covers their top-level shapes (§ Slice contract item 1); the early-exit rows and `flatMap`, which need a kernel-issued callback call so each result forks; capturing callbacks (row 12) |    23 |                   7 / 7 | L1b, L2a; forks for the early-exit rows |
+|     3 | **Landed** (PR 1, PR 2): the provider adapter runs every provider body; summarized imported calls, roots mixing them with local calls, callbacks passed to them and retaining callback factories are substituted with an effect receipt. Left: unsummarized provider bodies in the caller transfer, including invoking a retained result (needs the provider program registry, slice 6), imported construction (class TDZ, slice 6), callbacks with live captures (row 12)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |    77 |                 11 / 16 | L2a, L2b, L2d                           |
+|     4 | Host timing and reentry (`bundle_owned_globals_test` carries six accepted controls that must stay refusals)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |    26 |                   2 / 5 | L2b, L1f                                |
+|     5 | **Root `new` landed** (`kernel/construct.rs`). Left: `new` in callable bodies, constructors reading argument properties, class definitions with static members                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |    15 |                   2 / 5 | L2a; parallel to 4                      |
+|     6 | Qualified module cells and provider initialization, with the withdrawn L1e saved identities                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |     7 |                   1 / 1 | L2a, L2b; required by L4a               |
+|     7 | Purity-annotation authority (`purity_test`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |    16 |                   1 / 1 | L2c                                     |
+|     8 | Downstream naming, CLI and audit fixtures that fail at the gate before their feature runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |    26 |                   8 / 8 | re-measure after 1–5; not a slice       |
 
 Rows 9–12 have no red target at the reference head. They come from the L4c
 audit's missing-coverage classes (<../debug/2026_11_09_l4c_discrepancy_audit.md>
@@ -398,14 +346,13 @@ audit's missing-coverage classes (<../debug/2026_11_09_l4c_discrepancy_audit.md>
 the flip as much as rows 2–7 do. "Evaluations" is the audit's e2e count
 touching the rule.
 
-| Order | Slice                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Evaluations | Needs                  |
-| ----: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------: | ---------------------- |
-|     9 | **Landed** for root stores: `receiver.property = value` on a writable module-record slot (PR 1) and `binding = value` to an initialized, mutable, unexported, uncaptured module binding (PR 2, `BindingContext::store_module_binding`), each a kernel attempt rewound to the flat lane unless it seals. Left: stores that add a property (prototype-chain setter absence, extensibility, an `ObjectShape` write); bare call statements (the ordered-initializer call admission for a statement root); stores in call-free compound initializers (an ordered lane for them); captured and exported binding stores (the closure's and the importer's view). Global publications stay with row 4 |         110 | none                   |
-|    10 | **Landed** for local calls with arguments, IIFEs and comma initializers: an unsealed kernel attempt rewinds to the flat lane. Left: destructured call results (pattern initialization in the kernel)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |          75 | none                   |
-|    11 | Non-invoking literal coverage                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |  unmeasured | measure in next audit  |
-|    12 | Call-effect coverage for callees with live captures (`(x) => out.push(x)` with `out` local gets open coverage today), which rows 2 and 3 need for callbacks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |  unmeasured | forks                  |
-|    13 | **Landed**: field reads on element records inside a callback, as reads of prefix-tracked receivers (`entries.reduce((t, e) => t + e.size, 0)` seals; a store through another name rewinds)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |          11 | row 2, row 9 read rule |
-|    14 | Object spread inside a callback (`tools.map((tool) => ({ ...tool }))`): the other gate for record-element roots (<kernel_design.md> § Root admission)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |  unmeasured | row 2                  |
+| Order | Slice                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Evaluations | Needs                 |
+| ----: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------: | --------------------- |
+|     9 | **Landed** for root stores: `receiver.property = value` on a writable module-record slot (PR 1) and `binding = value` to an initialized, mutable, unexported, uncaptured module binding (PR 2, `BindingContext::store_module_binding`), each a kernel attempt rewound to the flat lane unless it seals. Left: stores that add a property (prototype-chain setter absence, extensibility, an `ObjectShape` write); bare call statements (the ordered-initializer call admission for a statement root); stores in call-free compound initializers (an ordered lane for them); captured and exported binding stores (the closure's and the importer's view). Global publications stay with row 4 |         110 | none                  |
+|    10 | **Landed** for local calls with arguments, IIFEs and comma initializers: an unsealed kernel attempt rewinds to the flat lane. Left: destructured call results (pattern initialization in the kernel)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |          75 | none                  |
+|    11 | Non-invoking literal coverage                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |  unmeasured | measure in next audit |
+|    12 | Call-effect coverage for callees with live captures (`(x) => out.push(x)` with `out` local gets open coverage today), which rows 2 and 3 need for callbacks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |  unmeasured | forks                 |
+|    14 | Object spread inside a callback (`tools.map((tool) => ({ ...tool }))`): the other gate for record-element roots ([root admission](#root-admission))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |  unmeasured | row 2                 |
 
 **Order from here.** After resumption, use <analysis_consolidation.md> for analysis
 structure and rank coverage rows by the module boundaries they unblock. Each row
@@ -464,7 +411,7 @@ parity tests green.
 
   Premise attribution is a deliverable of the flip. The legacy graph carries
   no attribution (edges come from purity and effect summaries; proof
-  dependencies never reach `graph/`, `atomic_groups.rs` or `gate.rs`), so
+  dependencies never reach `graph/` or `gate.rs`), so
   "was this annotation needed for this acceptance" has no answer today beyond
   recorded uses (<../docs/premise_provenance.md>). The effect verdict already
   records `covered_owner_dependencies` and `relocation_dependencies`; once it
@@ -483,14 +430,17 @@ parity tests green.
   `CallableSummary` to a DTO; graduate contracts into `SPEC.md` and
   `docs/design.md`; delete this plan and the burned-down parts of the others.
 
-**Interpreter split (parallel to Waves 3 and 4).** `interpreter.rs` is 12.5k
-lines against the exit gate's 3k and grows with each slice that adds a rule
-beside a legacy path. Mechanical moves only, one owner per PR, into the
-§ Target code shape modules; no behavior change, so no canonical-spec check.
-A slice never adds a new rule to `interpreter.rs`: it goes in `kernel/`,
+**Interpreter split (parallel to Waves 3 and 4).** `interpreter.rs` is 2.2k
+lines, under the exit gate's 3k; its `interpreter/` children hold 12k. Legacy `Executor` method groups that read
+interpreter-private state live in `interpreter/` child modules
+(`native_calls`, `dense_arrays`, `factory_results`, `local_construction`,
+`callback_promotion`); moving one into a § Target code shape module first needs
+an explicit interface instead of `use super::*`. Mechanical moves only, one
+owner per PR; no behavior change, so no canonical-spec check. A slice never adds
+a new rule to `interpreter.rs` or `interpreter/`: it goes in `kernel/`,
 `native/`, `roots/` or `alternatives/`.
 
-**Wave 5.** Crate split if the dependency direction warrants it; real-profiler
+**Wave 5.** Further crate splits per § Target code shape; real-profiler
 performance pass on representative inputs (<analysis_performance.md>).
 
 ## Test debt
@@ -580,7 +530,7 @@ graph-only `modules_*`/`bindings_*` acceptances that became
 **Headline witnesses.** Only two tests show `legacy_gate_accepts == false`
 together with an accepted effect verdict and Node parity
 (`translation_validation_differential_test.rs` error-preserving swap,
-`native_operation_input_test.rs` seven-swap case). Each Wave 3 slice that
+`native_operation_input/` seven-swap case). Each Wave 3 slice that
 claims recovered acceptance adds one such witness for its family.
 
 ## Exit gates

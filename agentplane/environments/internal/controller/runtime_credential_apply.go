@@ -6,22 +6,30 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// runtimeCredentialRequests loads the live Identity and an uncached credential record. The
+// runtimeCredentialRequests loads the Identity view's answer and an uncached credential record. The
 // decision package receives these objects and has no Kubernetes reader or writer of its own.
 func (r *Reconciler) runtimeCredentialRequests(ctx context.Context, sandbox *sandboxapi.Sandbox) (runtimecredentials.Requests, error) {
-	identity, err := r.readIdentity(ctx, sandbox)
+	identity, err := r.readIdentity(sandbox)
 	if err != nil {
 		return runtimecredentials.Requests{}, err
 	}
+	requests := runtimecredentials.Requests{Requester: r.Credentials, Identity: identity}
+	owner := runtimecredentials.Owner(sandbox)
+	if inspector, ok := r.Credentials.(requester.Inspector); ok {
+		requests.Record, err = inspector.Inspect(ctx, owner)
+		return requests, err
+	}
 	var record workloadapi.WorkloadCredential
 	if err := r.Objects.Get(ctx, client.ObjectKeyFromObject(sandbox), &record); err != nil {
-		return runtimecredentials.Requests{Requester: r.Credentials, Identity: identity}, client.IgnoreNotFound(err)
+		return requests, client.IgnoreNotFound(err)
 	}
-	return runtimecredentials.Requests{Requester: r.Credentials, Identity: identity, Record: &record}, nil
+	requests.Record = requester.InspectRecord(&record, owner)
+	return requests, nil
 }
 
 func credentialGate(gate *runtimecredentials.Gate) *unready {

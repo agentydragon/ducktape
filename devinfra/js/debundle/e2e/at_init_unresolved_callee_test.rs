@@ -1,6 +1,6 @@
 //! Soundness: at-init calls whose callee can't be resolved to a
 //! chunk-declared function must not be skipped by at-init call promotion
-//! (`graph.rs::promote_at_init_calls`). An at-init call routed through a
+//! (`graph/build/at_init.rs::promote_at_init_calls`). An at-init call routed through a
 //! single-assignment alias (`const g = readB; g();`) or an object-literal
 //! method (`api.read()`) fires its body's TDZ-locked cross-module reads at
 //! runtime, so such a statement conservatively depends eagerly on the
@@ -8,10 +8,10 @@
 //! (following initializer read chains); the gate-accepted-but-TDZ shapes
 //! below close a constraining cycle and are rejected.
 
-use analysis::EdgeRoleReport;
 use analysis_model::DepKind;
 use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
 use debundle_e2e_support::*;
+use graph::report::EdgeRoleReport;
 
 /// `const g = readB; const r = g();` — the alias `g` is a VarDecl, not a
 /// function declaration. `readB`'s body reads `B` (mod_b), and mod_b

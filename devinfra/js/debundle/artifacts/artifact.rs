@@ -12,8 +12,8 @@ use swc_common::{BytePos, SourceFile, sync::Lrc};
 
 use js_ast::{ParsedJsModule, emit_js_module_with_comments};
 use paths::{
-    chunk_id_for_js_path, join_module_path, module_path_dirname, normalize_module_path,
-    parse_js_list, resolve_chunk_source_path_reference,
+    chunk_id_for_js_path, is_path_specifier, join_module_path, module_path_dirname,
+    normalize_module_path, parse_js_list, resolve_chunk_source_path_reference,
 };
 use reports::{ChunkAnalysisReport, ImportRecord, ImportSpecifierKind};
 
@@ -27,7 +27,8 @@ pub mod runtime_resources;
 mod source_program;
 pub use emission_files::EmissionFiles;
 pub use source_program::{
-    SourceProgram, chunk_runtime_entry, normalized_chunk_ids, prune_artifact_to_chunk_ids,
+    SourceProgram, chunk_runtime_entry, chunk_unassigned_mode,
+    ensure_commuting_statements_materialize, normalized_chunk_ids, prune_artifact_to_chunk_ids,
     selected_static_import_closure,
 };
 
@@ -76,8 +77,10 @@ impl JsChunk {
         }
     }
 
-    fn file_paths(&self) -> impl Iterator<Item = &str> {
-        self.files.iter().map(|f| f.path.as_str())
+    pub fn ordered_files(&self) -> Vec<&JsFile> {
+        let mut files: Vec<_> = self.files.iter().collect();
+        files.sort_by_key(|file| (file.path != self.entry_file, file.path.as_str()));
+        files
     }
 }
 
@@ -88,7 +91,7 @@ pub struct JsFile {
     pub header_lines: Vec<String>,
     /// Per-binding leading comments to emit above each top-level
     /// statement that declares one of these binding names. Populated
-    /// by the lowerer from `spec::Member::comment`; empty for files
+    /// by the lowerer from `spec::member_selectors::Member::comment`; empty for files
     /// the spec doesn't annotate. Keys that don't match any
     /// top-level statement in the body are silently dropped at emit
     /// time. See `emit_js_module_with_comments`.
@@ -206,7 +209,7 @@ impl JsFile {
         let JsFileBody::Ast(parsed) = self.body else {
             return None;
         };
-        let source = parsed.cm.files()[0].clone();
+        let source = parsed.source_file();
         Some(Self {
             body: JsFileBody::SourceWithAst(SourceWithAst { parsed, source }),
             ..self
@@ -289,6 +292,16 @@ impl ChunkBundle {
         self.chunks.iter().find(|chunk| chunk.chunk_id == chunk_id)
     }
 
+    /// The loaded chunk whose chunk-table entry carries this name. The table
+    /// already indexes names to IDs, so this is the lookup behind
+    /// `chunks.iter().find(|c| chunk_table.name(c.chunk_id) == name)`, which
+    /// every provider-input path repeated while naming its own failure.
+    pub fn chunk_named(&self, name: &str) -> Option<&ChunkArtifact> {
+        self.chunk_table
+            .get(name)
+            .and_then(|id| self.find_chunk(id))
+    }
+
     pub fn chunk(&self, chunk_id: ChunkId) -> Result<&ChunkArtifact> {
         self.find_chunk(chunk_id)
             .with_context(|| format!("missing artifact chunk {}", self.chunk_table.name(chunk_id)))
@@ -316,13 +329,6 @@ impl ChunkBundle {
 
     pub fn retain_chunks(&mut self, mut keep: impl FnMut(ChunkId) -> bool) {
         self.chunks.retain(|chunk| keep(chunk.chunk_id));
-    }
-
-    fn chunk_source_path(&self, chunk_id: ChunkId) -> String {
-        self.find_chunk(chunk_id).map_or_else(
-            || format!("{}.js", self.chunk_table.name(chunk_id)),
-            |chunk| chunk.analysis.source_path.clone(),
-        )
     }
 
     pub fn source_import_resolver<'a>(
@@ -395,7 +401,6 @@ pub struct ArtifactIndexes {
     chunk_source_paths: HashMap<ChunkId, String>,
     file_source_paths: HashMap<(ChunkId, String), String>,
     entry_files: HashMap<ChunkId, String>,
-    file_output_paths: HashMap<(ChunkId, String), String>,
     manifest_imports_by_target_chunk: HashMap<ChunkId, Vec<ResolvedManifestImport>>,
 }
 
@@ -407,7 +412,6 @@ impl ArtifactIndexes {
         let mut chunk_source_paths = HashMap::new();
         let mut file_source_paths = HashMap::new();
         let mut entry_files = HashMap::new();
-        let mut file_output_paths = HashMap::new();
 
         for (index, chunk_artifact) in artifact.chunks.iter().enumerate() {
             let chunk_id = chunk_artifact.chunk_id;
@@ -416,10 +420,10 @@ impl ArtifactIndexes {
                 bail!("Duplicate chunk id {chunk_name} at index {index}");
             }
             let chunk = &chunk_artifact.js;
-            if let Some(entry) = chunk_entry_path(chunk_artifact) {
+            if let Some(entry) = chunk_artifact.entry_path() {
                 entry_files.insert(chunk_id, entry.to_string());
             }
-            let source_path = artifact.chunk_source_path(chunk_id);
+            let source_path = chunk_artifact.analysis.source_path.clone();
             if let Some(existing) = source_chunk_index.insert(source_path.clone(), chunk_id) {
                 bail!(
                     "Duplicate chunk sourcePath {source_path}: {} and {}",
@@ -428,23 +432,20 @@ impl ArtifactIndexes {
                 );
             }
             chunk_source_paths.insert(chunk_id, source_path);
-            for file_path in list_chunk_file_paths(chunk) {
-                let Some(file) = chunk.get_file(&file_path) else {
-                    continue;
-                };
+            for file in chunk.ordered_files() {
+                let file_path = &file.path;
                 let key = (chunk_id, file_path.clone());
                 file_source_paths.insert(key.clone(), file.metadata.source_path.clone());
-                let output_path = join_module_path(&[chunk_name, &file_path]);
-                if let Some(existing) = output_path_index.insert(output_path.clone(), key.clone()) {
+                let output_path = join_module_path(&[chunk_name, file_path]);
+                if let Some(existing) = output_path_index.insert(output_path.clone(), key) {
                     bail!(
                         "Duplicate artifact output path {output_path}: {}/{} and {}/{}",
                         artifact.chunk_table.name(existing.0),
                         existing.1,
                         chunk_name,
-                        key.1
+                        file_path
                     );
                 }
-                file_output_paths.insert(key, output_path);
             }
         }
 
@@ -454,7 +455,6 @@ impl ArtifactIndexes {
             chunk_source_paths,
             file_source_paths,
             entry_files,
-            file_output_paths,
             manifest_imports_by_target_chunk: HashMap::new(),
         };
         indexes.index_manifest_imports(artifact);
@@ -466,7 +466,7 @@ impl ArtifactIndexes {
         source: &str,
         caller_chunk_name: &str,
         caller_file: &str,
-    ) -> Option<(ChunkId, String)> {
+    ) -> Option<ResolvedImportReference> {
         if source.is_empty() || !source.starts_with('.') {
             return None;
         }
@@ -474,7 +474,13 @@ impl ArtifactIndexes {
             join_module_path(&[caller_chunk_name, module_path_dirname(caller_file).as_str()]);
         let resolved_path =
             normalize_module_path(&join_module_path(&[caller_dir.as_str(), source])).ok()?;
-        self.output_path_index.get(&resolved_path).cloned()
+        let (target_chunk_id, target_file) = self.output_path_index.get(&resolved_path)?;
+        Some(ResolvedImportReference {
+            kind: ImportReferenceKind::ArtifactPath,
+            target_chunk_id: *target_chunk_id,
+            target_file: target_file.clone(),
+            target_path: resolved_path,
+        })
     }
 
     pub fn resolve_runtime_import_reference(
@@ -485,23 +491,15 @@ impl ArtifactIndexes {
         chunk_table: &ChunkTable,
     ) -> Option<ResolvedImportReference> {
         let caller_chunk_name = chunk_table.name(caller_chunk_id);
-        if let Some((target_chunk_id, target_file)) =
-            self.resolve_artifact_output_reference(source, caller_chunk_name, caller_file)
-        {
-            let target_chunk_name = chunk_table.name(target_chunk_id);
-            let target_path = self
-                .file_output_paths
-                .get(&(target_chunk_id, target_file.clone()))
-                .cloned()
-                .unwrap_or_else(|| join_module_path(&[target_chunk_name, &target_file]));
-            return Some(ResolvedImportReference {
-                kind: ImportReferenceKind::ArtifactPath,
-                target_chunk_id,
-                target_file,
-                target_path,
-            });
-        }
-        self.resolve_source_path_reference(source, caller_chunk_id, caller_file, chunk_table)
+        self.resolve_artifact_output_reference(source, caller_chunk_name, caller_file)
+            .or_else(|| {
+                self.resolve_source_path_reference(
+                    source,
+                    caller_chunk_id,
+                    caller_file,
+                    chunk_table,
+                )
+            })
     }
 
     fn resolve_source_path_reference(
@@ -511,7 +509,7 @@ impl ArtifactIndexes {
         caller_file: &str,
         chunk_table: &ChunkTable,
     ) -> Option<ResolvedImportReference> {
-        if source.is_empty() || (!source.starts_with('.') && !source.starts_with('/')) {
+        if !is_path_specifier(source) {
             return None;
         }
         let caller_source_path = self
@@ -522,11 +520,7 @@ impl ArtifactIndexes {
         let target_chunk_id = self.source_chunk_index.get(&imported_source_path)?;
         let target_entry_file = self.entry_files.get(target_chunk_id)?.clone();
         let target_chunk_name = chunk_table.name(*target_chunk_id);
-        let path = self
-            .file_output_paths
-            .get(&(*target_chunk_id, target_entry_file.clone()))
-            .cloned()
-            .unwrap_or_else(|| join_module_path(&[target_chunk_name, &target_entry_file]));
+        let path = join_module_path(&[target_chunk_name, &target_entry_file]);
         Some(ResolvedImportReference {
             kind: ImportReferenceKind::SourcePath,
             target_chunk_id: *target_chunk_id,
@@ -637,20 +631,17 @@ pub fn load_js_chunks(input_root: &Path, js_list_path: &Path) -> Result<LoadedJs
     })
 }
 
-pub fn get_chunk_entry_path(artifact: &ChunkBundle, chunk_id: ChunkId) -> Option<String> {
-    chunk_entry_path(artifact.find_chunk(chunk_id)?).map(str::to_string)
-}
-
-fn chunk_entry_path(chunk: &ChunkArtifact) -> Option<&str> {
-    select_entry_file(
-        &chunk.js.entry_file,
-        &chunk.analysis.entry_file,
-        chunk
-            .js
-            .files
-            .iter()
-            .map(|file| (file.path.as_str(), file.metadata.role)),
-    )
+impl ChunkArtifact {
+    pub fn entry_path(&self) -> Option<&str> {
+        select_entry_file(
+            &self.js.entry_file,
+            &self.analysis.entry_file,
+            self.js
+                .files
+                .iter()
+                .map(|file| (file.path.as_str(), file.metadata.role)),
+        )
+    }
 }
 
 /// Prefer a present recorded entry, then the analyzed entry, then the first
@@ -674,23 +665,6 @@ fn select_entry_file<'a>(
             }
         })
         .map(|(path, _)| path)
-}
-
-pub fn list_chunk_file_paths(chunk: &JsChunk) -> Vec<String> {
-    let mut paths = chunk
-        .file_paths()
-        .map(|s| s.to_string())
-        .collect::<Vec<_>>();
-    paths.sort_by(|left, right| {
-        if left == &chunk.entry_file {
-            std::cmp::Ordering::Less
-        } else if right == &chunk.entry_file {
-            std::cmp::Ordering::Greater
-        } else {
-            left.cmp(right)
-        }
-    });
-    paths
 }
 
 #[cfg(test)]

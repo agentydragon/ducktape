@@ -15,6 +15,7 @@ from more_itertools import one
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.net.peertls.config import SESSION_DISPATCHER_URI
 from cluster.cdk8s.agentplane import environment_firecracker, runner_gateway, staging
+from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.egress import DEFAULT_POLICIES
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.pod_policy import pod_spec
@@ -30,6 +31,7 @@ def firecracker(scratch_app_factory: Callable[[], App]) -> environment_firecrack
         labels={"app": "runner"},
         storage_class="guest-storage",
         runner_image="example.invalid/runner",
+        codex_config_values=PRODUCTION_CONFIG,
     )
 
 

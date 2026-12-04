@@ -214,6 +214,7 @@ function CommandDetails({
 }): JSX.Element {
   const [mode, setMode] = useState<"hover" | "activated" | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const dropdown = useRef<HTMLDivElement>(null);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
     if (mode !== "hover") return;
@@ -234,6 +235,10 @@ function CommandDetails({
     // Allow the pointer to cross the gap from the status to its popover.
     timer.current = window.setTimeout(() => setMode((open) => (open === "hover" ? null : open)), 250);
   };
+  const dismiss = () => {
+    window.clearTimeout(timer.current);
+    setMode(null);
+  };
   const activate = () => {
     window.clearTimeout(timer.current);
     setMode((open) => (open === "activated" ? null : "activated"));
@@ -245,10 +250,7 @@ function CommandDetails({
       shadow="md"
       width="min(22rem, calc(100vw - 2rem))"
       opened={mode !== null}
-      onDismiss={() => {
-        window.clearTimeout(timer.current);
-        setMode(null);
-      }}
+      onDismiss={dismiss}
       trapFocus={mode === "activated"}
       returnFocus={mode === "activated"}
     >
@@ -260,11 +262,25 @@ function CommandDetails({
           onPointerEnter={preview}
           onPointerLeave={leave}
           onClick={activate}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            dismiss();
+            // An activated dropdown's focus trap moves focus inside it from a task queued when it opened, and
+            // nothing returns it when that dropdown then closes. Reclaim focus in a task queued after the trap's.
+            const trigger = event.currentTarget;
+            window.setTimeout(() => {
+              const active = document.activeElement;
+              if (active === null || active === document.body || dropdown.current?.contains(active)) {
+                trigger.focus({ preventScroll: true });
+              }
+            });
+          }}
         >
           {summary}
         </button>
       </Popover.Target>
       <Popover.Dropdown
+        ref={dropdown}
         aria-label="Delivery details"
         onPointerEnter={() => window.clearTimeout(timer.current)}
         onPointerLeave={leave}

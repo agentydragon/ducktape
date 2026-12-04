@@ -5,7 +5,7 @@
 #   nix run nixpkgs#nix-update -- --flake tana-outliner
 { lib, pkgs }:
 let
-  version = "1.531.0";
+  version = "1.540.6";
 in
 pkgs.callPackage ./mk-electron-deb.nix { } {
   pname = "tana-outliner";
@@ -13,7 +13,7 @@ pkgs.callPackage ./mk-electron-deb.nix { } {
 
   src = pkgs.fetchurl {
     url = "https://github.com/tanainc/tana-desktop-releases/releases/download/v${version}/tana-outliner_${version}_amd64.deb";
-    hash = "sha256-FV/iOkQLuCZHUVdO002426xRpu1tDif4jLH0ASIFS8I=";
+    hash = "sha256-LDnuqNrU+xCWrr1W0i1nwLKLL56ITbNNTPGqlFV97Cg=";
   };
 
   libraryPath = with pkgs; [

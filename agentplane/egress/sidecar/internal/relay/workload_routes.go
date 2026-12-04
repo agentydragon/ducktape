@@ -76,7 +76,7 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 
 // dialTLSRoute verifies the service TLS peer inside the authenticated central CONNECT tunnel.
 func (s *sidecar) dialTLSRoute(ctx context.Context, target string, security *tls.Config) (net.Conn, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := s.routeEstablishmentContext(ctx)
 	defer cancel()
 	connection, err := s.dialRouteTunnel(ctx, target)
 	if err != nil {
@@ -112,9 +112,7 @@ func (s *sidecar) closeWorkloadRoutes() {
 // CONNECT authority. The sidecar adds destination TLS and its Runner SVID after central admission;
 // the central proxy sees only opaque service TLS bytes.
 func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *workloadRoute) {
-	ctx, cancel := context.WithTimeout(s.workloadContext, 10*time.Second)
-	defer cancel()
-	upstream, err := s.dialTLSRoute(ctx, route.config.Upstream, route.security)
+	upstream, err := s.dialTLSRoute(s.workloadContext, route.config.Upstream, route.security)
 	if err != nil {
 		slog.Warn("workload CONNECT route refused", "upstream", route.config.Upstream, "error", err)
 		refuse(w, http.StatusBadGateway, "workload-tls-unavailable")

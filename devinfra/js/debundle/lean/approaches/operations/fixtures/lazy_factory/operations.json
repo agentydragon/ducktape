@@ -1,0 +1,4 @@
+[
+  { "source": "entry.mjs", "target": "label.mjs", "units": [0] },
+  { "source": "entry.mjs", "target": "factory.mjs", "units": [1], "importOrder": ["label.mjs"] }
+]

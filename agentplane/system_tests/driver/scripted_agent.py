@@ -72,6 +72,7 @@ class ScriptedAgent:
             dispatcher,
             sandbox=sandbox.target.name,
             sandbox_uid=sandbox.target.uid,
+            identity_name=sandbox.identity_name,
             harness=harness,
             model=model,
         )

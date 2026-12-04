@@ -112,12 +112,7 @@ fn default_report_bounds_examples_without_losing_exact_counts() {
     assert_eq!(examples(&report).len(), 20);
     assert_eq!(report["examples_truncated"], true);
     assert_eq!(report["full_detail_export_available"], true);
-    let rows = read_jsonl(
-        &fixture
-            .report_root
-            .join(&fixture.chunk_id)
-            .join("effect_conflicts.jsonl"),
-    );
+    let rows = read_jsonl(&fixture.report_path("effect_conflicts.jsonl"));
     assert_full_rows_match_summary(&report, &rows);
 }
 
@@ -367,8 +362,7 @@ fn accepted_dry_run_refuses_requested_export_without_writing_it() {
         "const value = 1;\nexport { value };\n",
         vec![logical_module("values", &[Member::new("value")])],
     ));
-    let result = run_debundle(&[
-        "run",
+    let result = run_materializer(&[
         "--spec",
         fixture.spec_path.to_str().unwrap(),
         "--dry-run",
@@ -434,9 +428,9 @@ fn export_chunk_filter_requires_export_and_rejects_unknown_chunks() {
             "Invalid relative path",
         ),
     ] {
-        let mut args = vec!["run", "--spec", fixture.spec_path.to_str().unwrap()];
+        let mut args = vec!["--spec", fixture.spec_path.to_str().unwrap()];
         args.extend(flags);
-        let result = run_debundle(&args);
+        let result = run_materializer(&args);
         assert!(!result.status.success());
         assert!(
             String::from_utf8_lossy(&result.stderr).contains(diagnostic),

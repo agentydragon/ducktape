@@ -13,7 +13,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 )
 
 func closeBackingOnCleanup(t *testing.T, backing io.Closer) func() error {
@@ -194,7 +193,7 @@ func TestUncertainEnvironmentSealPersistenceFailsClosedUntilRestart(t *testing.T
 }
 
 func TestEnvironmentStateSerializesConcurrentSealAndSuccessorAdoption(t *testing.T) {
-	lifecycleState := state.WrapCore(namespaced.NewState(inmem.Build))
+	lifecycleState := state.WrapCore(inmem.NewState())
 	environmentState, err := NewEnvironmentState(lifecycleState)
 	if err != nil {
 		t.Fatal(err)

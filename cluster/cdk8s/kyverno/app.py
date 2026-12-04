@@ -193,7 +193,7 @@ def chart(app: App) -> Chart:
         repository=https_helm_repository(chart, NAME, _FLUX_NAMESPACE, url="https://kyverno.github.io/kyverno/"),
         chart="kyverno",
         # MODULE.bazel pins the kyverno.io CRD bindings to this chart's appVersion.
-        version="3.9.1",
+        version="3.9.2",
         interval="15m",
         install=RETRY_FAILED_INSTALL,
         target_namespace=namespace.name,

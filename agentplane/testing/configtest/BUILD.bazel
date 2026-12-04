@@ -9,6 +9,7 @@ go_library(
         "//agentplane/action_service/cmd:__pkg__",
         "//agentplane/app/internal/settings:__pkg__",
         "//agentplane/egress/cmd:__pkg__",
+        "//agentplane/egress/internal/proxy:__pkg__",
         "//agentplane/egress/sidecar/internal/relay:__pkg__",
         "//agentplane/environments/cmd:__pkg__",
         "//agentplane/history_service/cmd:__pkg__",

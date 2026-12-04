@@ -10,7 +10,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 )
 
 type failedLifecycleWatchState struct {
@@ -63,10 +62,9 @@ func TestCloseWaitersDoNotCancelSharedCleanup(t *testing.T) {
 func TestCloseReportsExitedLifecycleEngine(t *testing.T) {
 	failure := errors.New("injected lifecycle watch failure")
 	store := &failedLifecycleWatchState{
-		State: state.WrapCore(namespaced.NewState(inmem.Build)), err: failure,
+		State: state.WrapCore(inmem.NewState()), err: failure,
 	}
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	r, err := newTestRuntime(t, config.Config, store, config.deps)
 	if err != nil {
 		t.Fatal(err)

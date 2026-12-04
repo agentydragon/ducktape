@@ -10,6 +10,10 @@ interval between preparing a request and starting its generation, so concurrent
 requests for different checkpoints can race with a switch. Matching prompt
 prefixes can be restored from the NVMe cache after the switch.
 
+Ducktape builds the [constrained tool-call fork](https://github.com/agentydragon/tabbyAPI/tree/tool-call-correctness-v3)
+with its CUDA 12 Dockerfile. The [image workflow](../../../.github/workflows/tabbyapi-image.yml) pins the fork commit.
+Both Qwen checkpoints enable constrained sampling when a Chat Completions request supplies tools.
+
 TabbyAPI uses an 8 GiB pinned RAM prefix cache and a 16 GiB persistent NVMe
 prefix cache on `/games/tabbyapi-prefix-cache`. Kubernetes requests 20 GiB of
 RAM for the pod, including the pinned cache. The NVMe budget is enforced by

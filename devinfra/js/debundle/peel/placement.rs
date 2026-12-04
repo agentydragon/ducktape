@@ -7,9 +7,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use analysis::{EntryDestination, ModuleAssignment, ModuleId, StatementKind};
+use analysis::{EntryDestination, ModuleId};
+
+use analysis_domain::item_views::StatementKind;
 use anyhow::{Context, Result, ensure};
 use gate::project_assignment_constraints;
+use graph::module_assignment::ModuleAssignment;
 use source_identity::SourceUnitId;
 use spec::{ModulePath, is_residual_namespace_path};
 
@@ -86,10 +89,7 @@ pub(super) struct Scope {
     target: Owner,
 }
 
-pub(super) fn search(
-    problem: &AssignmentProblem<'_>,
-    options: &SearchOptions,
-) -> Result<SearchReport> {
+pub fn search(problem: &AssignmentProblem<'_>, options: &SearchOptions) -> Result<SearchReport> {
     let scope = prepare_scope(problem, options)?;
     let initial = initial_partition(problem, &scope);
     let module_ids: BTreeMap<_, _> = initial
@@ -169,8 +169,7 @@ pub(super) fn search(
             SearchStatus::UnsupportedResidualRouting
         }
     } else {
-        let (validation, _) =
-            problem.validate_with_priority_and_schedule(&candidate, &import_order)?;
+        let validation = problem.validate_with_priority(&candidate, &import_order)?;
         ensure!(
             accepted(&validation),
             "append-last window theorem disagreed with complete assignment certification: {:?}",

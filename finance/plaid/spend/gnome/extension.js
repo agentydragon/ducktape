@@ -4,14 +4,15 @@ import GObject from "gi://GObject";
 import St from "gi://St";
 import Clutter from "gi://Clutter";
 
+import { DBusGetter, loadInterfaceXml } from "./dbus.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
+import { panelOrder } from "./panelOrder.js";
 
 const BUS_NAME = "works.allegedly.PlaidSpend";
 const OBJECT_PATH = "/works/allegedly/PlaidSpend";
-const INTERFACE_NAME = "works.allegedly.PlaidSpend1";
 const TEST_START_NOW_MS = (() => {
   if (GLib.getenv("PLAID_SPEND_TEST") !== "1") return null;
   const value = GLib.getenv("PLAID_SPEND_TEST_NOW");
@@ -23,18 +24,7 @@ const TEST_START_NOW_MS = (() => {
   return timestamp;
 })();
 let TEST_NOW_MS = TEST_START_NOW_MS;
-const INTERFACE_INFO = Gio.DBusNodeInfo.new_for_xml(
-  `<node><interface name="${INTERFACE_NAME}">
-    <method name="GetView"><arg name="view" type="s" direction="out"/></method>
-    <method name="GetPaceHistory"><arg name="history" type="s" direction="out"/></method>
-    <method name="Login"/>
-    <signal name="ViewChanged"><arg name="view" type="s"/></signal>
-    <property name="Status" type="s" access="read"/>
-    <property name="LastError" type="s" access="read"/>
-    <property name="LastAttemptAt" type="d" access="read"/>
-    <property name="NextRetryAt" type="d" access="read"/>
-  </interface></node>`
-).lookup_interface(INTERFACE_NAME);
+const [INTERFACE_INFO] = Gio.DBusNodeInfo.new_for_xml(loadInterfaceXml("daemon.xml")).interfaces;
 
 function decodeBytes(bytes) {
   return new TextDecoder().decode(typeof bytes.get_data === "function" ? bytes.get_data() : bytes);
@@ -134,11 +124,6 @@ function cardTitle(card) {
   return card.mask ? `${base} ···· ${card.mask}` : base;
 }
 
-function periodReport(allowance, field, periodId) {
-  const reports = allowance?.[field];
-  return Array.isArray(reports) ? reports.find((report) => report?.period?.id === periodId) : null;
-}
-
 function cardAlert(card) {
   switch (card.alert_state) {
     case "warning":
@@ -176,52 +161,44 @@ function totalLabel(view) {
   return `${cards.length} cards`;
 }
 
-function selectedPace(allowance, window) {
-  const periodId = window === "30d" ? "rolling_30d" : "rolling_7d";
-  const amount = periodReport(allowance, "recorded_pace_periods", periodId)?.observed_daily_minor_units;
+function recentPeriod(recent, window) {
+  return recent?.periods.find((report) => report.period.id === `rolling_${window}`);
+}
+
+function selectedPace(allowance, recent, window) {
+  const amount = recentPeriod(recent, window)?.observed_daily_minor_units;
   const reference = allowance?.daily_reference_minor_units;
   if (amount == null || reference == null || !Number.isFinite(amount) || !Number.isFinite(reference) || reference <= 0)
     return null;
   return { amount, reference, ratio: amount / reference };
 }
 
-function formatPaceSummary(allowance, window) {
-  const periodId = window === "30d" ? "rolling_30d" : "rolling_7d";
-  const amount = periodReport(allowance, "recorded_pace_periods", periodId)?.observed_daily_minor_units;
-  const pace = selectedPace(allowance, window);
+function formatPaceSummary(allowance, recent, window) {
+  const amount = recentPeriod(recent, window)?.observed_daily_minor_units;
+  const pace = selectedPace(allowance, recent, window);
   const percent = pace ? ` (${Math.round(pace.ratio * 100)}%)` : "";
-  return `${window} ${formatDaily(amount, allowance.currency)}${percent}`;
+  return `${window} ${formatDaily(amount, recent.currency)}${percent}`;
 }
 
-function panelSignal(allowance, window) {
-  if (!allowance || allowance.status !== "active" || allowance.available_minor_units == null)
-    return { level: "unknown", label: "Unavailable" };
+function panelSignal(allowance, recent, window) {
   if (allowance.available_minor_units <= 0) return { level: "danger", label: "Allowance exhausted" };
-  const pace = selectedPace(allowance, window);
+  const pace = selectedPace(allowance, recent, window);
   if (!pace) return { level: "unknown", label: "Pace unavailable" };
   if (pace.ratio > 1.2) return { level: "danger", label: "Pace over 120% of leash" };
   if (pace.ratio > 1) return { level: "caution", label: "Pace above leash" };
   return { level: "good", label: "Pace ≤ leash" };
 }
 
-const PANEL_ITEMS = ["status", "balance", "pace-window", "pace", "sparkline"];
-
-function migratePanelPaceWindow(settings) {
-  if (settings.get_boolean("panel-pace-window-migrated")) return;
-  const visible = settings.get_strv("panel-visible");
-  if (visible.includes("pace") && !visible.includes("pace-window"))
-    settings.set_strv("panel-visible", [...visible, "pace-window"]);
-  const order = settings.get_strv("panel-order");
-  if (!order.includes("pace-window")) {
-    const paceIndex = order.indexOf("pace");
-    order.splice(paceIndex < 0 ? order.length : paceIndex, 0, "pace-window");
-    settings.set_strv("panel-order", order);
-  }
-  settings.set_boolean("panel-pace-window-migrated", true);
-}
-
-function panelOrder(settings) {
-  return [...new Set([...settings.get_strv("panel-order").filter((id) => PANEL_ITEMS.includes(id)), ...PANEL_ITEMS])];
+function coverageIssueText(issue) {
+  const detail = {
+    missing: "is missing from Plaid",
+    history_missing: "is missing some historical Plaid data",
+    detached: "is missing from the latest Plaid account list",
+    inactive: "has an inactive Plaid link",
+    unsupported: "has an unsupported account type",
+    stale: "has no recent Plaid sync",
+  }[issue.reason];
+  return `${issue.account_label} ${detail}.`;
 }
 
 function formatDaily(minorUnits, currency) {
@@ -263,7 +240,6 @@ const PlaidSpendIndicator = GObject.registerClass(
       super._init(0.0, "Plaid Spend", false);
 
       this._settings = settings;
-      migratePanelPaceWindow(settings);
       this._openPreferences = openPreferences;
       this._destroyed = false;
       this._view = { cards: [], generated_at: null };
@@ -272,10 +248,8 @@ const PlaidSpendIndicator = GObject.registerClass(
       this._lastAttemptAt = 0;
       this._nextRetryAt = 0;
       this._hasView = false;
-      this._viewRequestId = 0;
-      this._viewRequestCancellable = null;
-      this._historyRequestId = 0;
-      this._historyRequestCancellable = null;
+      this._viewGetter = new DBusGetter("GetView");
+      this._historyGetter = new DBusGetter("GetPaceHistory");
       this._history = null;
       this._historyError = false;
       this._proxyHandlerIds = [];
@@ -359,7 +333,7 @@ const PlaidSpendIndicator = GObject.registerClass(
                 INTERFACE_INFO,
                 BUS_NAME,
                 OBJECT_PATH,
-                INTERFACE_NAME,
+                INTERFACE_INFO.name,
                 this._daemonConnectCancellable,
                 (_source, proxyResult) => this._proxyReady(proxyResult, false)
               );
@@ -375,7 +349,7 @@ const PlaidSpendIndicator = GObject.registerClass(
           INTERFACE_INFO,
           BUS_NAME,
           OBJECT_PATH,
-          INTERFACE_NAME,
+          INTERFACE_INFO.name,
           this._daemonConnectCancellable,
           (_source, result) => this._proxyReady(result, true)
         );
@@ -406,8 +380,8 @@ const PlaidSpendIndicator = GObject.registerClass(
         this._proxyHandlerIds.push(this._proxy.connect("g-properties-changed", () => this._readProperties()));
         this._proxyHandlerIds.push(
           this._proxy.connect("notify::g-name-owner", () => {
-            this._cancelViewRequest();
-            this._cancelHistoryRequest();
+            this._viewGetter.cancel();
+            this._historyGetter.cancel();
             this._history = null;
             this._readProperties();
             if (this._proxy.g_name_owner) this._fetchView();
@@ -462,89 +436,48 @@ const PlaidSpendIndicator = GObject.registerClass(
     }
 
     _fetchView() {
-      const proxy = this._proxy;
-      const owner = proxy?.g_name_owner;
-      if (!owner || this._destroyed) return;
-      this._cancelViewRequest();
-      const requestId = ++this._viewRequestId;
-      const cancellable = new Gio.Cancellable();
-      this._viewRequestCancellable = cancellable;
-      proxy.call("GetView", null, Gio.DBusCallFlags.NONE, -1, cancellable, (source, result) => {
-        const isCurrent = () =>
-          !this._destroyed &&
-          source === proxy &&
-          this._proxy === proxy &&
-          owner === proxy.g_name_owner &&
-          requestId === this._viewRequestId;
-        try {
-          const reply = source.call_finish(result);
-          if (!isCurrent()) return;
-          this._viewRequestCancellable = null;
-          const [rawView] = reply.deep_unpack();
-          this._acceptView(rawView);
-        } catch (error) {
-          if (!isCurrent()) return;
-          this._viewRequestCancellable = null;
+      if (this._destroyed) return;
+      this._viewGetter.read(
+        this._proxy,
+        (rawView) => this._acceptView(rawView),
+        (error) => {
           this._error = error.message;
           this._render();
         }
-      });
-    }
-
-    _cancelViewRequest() {
-      this._viewRequestId += 1;
-      if (this._viewRequestCancellable) {
-        this._viewRequestCancellable.cancel();
-        this._viewRequestCancellable = null;
-      }
-    }
-
-    _cancelHistoryRequest() {
-      this._historyRequestId += 1;
-      if (this._historyRequestCancellable) {
-        this._historyRequestCancellable.cancel();
-        this._historyRequestCancellable = null;
-      }
+      );
     }
 
     _fetchHistory() {
       if (this._fixtureMode) return;
-      this._cancelHistoryRequest();
       this._history = null;
       this._historyError = false;
-      if (!this._settings.get_strv("panel-visible").includes("sparkline")) return;
-      const proxy = this._proxy;
-      const owner = proxy?.g_name_owner;
-      if (!owner || this._destroyed || !this._hasView || this._status !== "ready") return;
-      const requestId = ++this._historyRequestId;
-      const cancellable = new Gio.Cancellable();
-      this._historyRequestCancellable = cancellable;
-      proxy.call("GetPaceHistory", null, Gio.DBusCallFlags.NONE, -1, cancellable, (source, result) => {
-        const isCurrent = () =>
-          !this._destroyed &&
-          source === proxy &&
-          this._proxy === proxy &&
-          owner === proxy.g_name_owner &&
-          requestId === this._historyRequestId;
-        try {
-          const reply = source.call_finish(result);
-          if (!isCurrent()) return;
-          this._historyRequestCancellable = null;
-          const [raw] = reply.deep_unpack();
+      if (
+        !this._sparklineEnabled ||
+        this._destroyed ||
+        !this._hasView ||
+        this._status !== "ready" ||
+        !this._view?.spending ||
+        this._view.spending.status === "unconfigured"
+      ) {
+        this._historyGetter.cancel();
+        return;
+      }
+      this._historyGetter.read(
+        this._proxy,
+        (raw) => {
           const history = JSON.parse(raw);
           if (!history || history.status !== "active" || !Array.isArray(history.windows))
             throw new Error("Pace history unavailable");
           this._history = history;
           this._historyError = false;
           this._render();
-        } catch (_error) {
-          if (!isCurrent()) return;
-          this._historyRequestCancellable = null;
+        },
+        () => {
           this._history = null;
           this._historyError = true;
           this._render();
         }
-      });
+      );
     }
 
     _historyPoints() {
@@ -579,6 +512,15 @@ const PlaidSpendIndicator = GObject.registerClass(
         }
         const x = (index) => pad + (index * Math.max(0, width - 2 * pad)) / Math.max(1, values.length - 1);
         const y = (value) => height - pad - ((value - min) / (max - min)) * Math.max(0, height - 2 * pad);
+        const caution = this._sparklineColors.caution.get_theme_node().get_foreground_color();
+        cr.setSourceRGBA(caution.red / 255, caution.green / 255, caution.blue / 255, 0.3);
+        points.forEach((point, index) => {
+          if (point?.coverage_complete !== false) return;
+          const left = index === 0 ? 0 : (x(index - 1) + x(index)) / 2;
+          const right = index === points.length - 1 ? width : (x(index) + x(index + 1)) / 2;
+          cr.rectangle(left, 0, right - left, height);
+        });
+        cr.fill();
         if (showLeash) {
           const customColor = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(
             this._settings.get_string("sparkline-leash-color")
@@ -641,8 +583,8 @@ const PlaidSpendIndicator = GObject.registerClass(
     _acceptView(rawView) {
       try {
         const view = JSON.parse(rawView);
-        if (!view || !Array.isArray(view.cards)) throw new Error("invalid Plaid Spend view");
-        this._cancelViewRequest();
+        if (!view?.spending || !Array.isArray(view.cards)) throw new Error("invalid Plaid Spend view");
+        this._viewGetter.cancel();
         this._view = view;
         this._hasView = true;
         this._fetchHistory();
@@ -657,26 +599,39 @@ const PlaidSpendIndicator = GObject.registerClass(
     _render() {
       if (this._destroyed) return;
       const cards = Array.isArray(this._view?.cards) ? this._view.cards : [];
-      const allowance = this._view?.allowance;
+      const spending = this._view?.spending;
+      const allowance = spending?.allowance;
+      const recent = spending?.recent;
+      const partial = spending?.status === "partial";
+      const configured = spending && spending.status !== "unconfigured";
       const window = this._settings.get_string("pace-window");
       const ready = this._status === "ready" && allowance?.status === "active";
-      let signal = ready ? panelSignal(allowance, window) : { level: "unknown", label: "Unavailable" };
-      if (this._status === "ready" && !allowance && cards.some((card) => card.alert_state === "exceeded"))
+      let signal = ready
+        ? panelSignal(allowance, recent, window)
+        : partial && this._status === "ready"
+          ? { level: "caution", label: "Partial coverage" }
+          : { level: "unknown", label: "Unavailable" };
+      if (this._status === "ready" && !configured && cards.some((card) => card.alert_state === "exceeded"))
         signal = { level: "danger", label: "Card limit exceeded" };
-      else if (this._status === "ready" && !allowance && cards.some((card) => card.alert_state === "warning"))
+      else if (this._status === "ready" && !configured && cards.some((card) => card.alert_state === "warning"))
         signal = { level: "caution", label: "Card warning threshold reached" };
-      const pace = ready ? selectedPace(allowance, window) : null;
+      const pace = ready ? selectedPace(allowance, recent, window) : null;
       const visible = new Set(this._settings.get_strv("panel-visible"));
       const labels = [];
+      const points = this._historyPoints();
+      const count = points.filter((point) => typeof point?.observed_daily_minor_units === "number").length;
+      const sparkline = count >= 2 ? this._sparkline : this._sparklineUnavailable;
       let fallback = null;
       if (this._status === "authentication-required") fallback = "Sign in";
       else if (this._status === "authorizing") fallback = "Signing in…";
       else if (!this._hasView && this._status === "error") fallback = "Offline";
       else if (!this._hasView && this._status !== "ready") fallback = "Connecting…";
       else if (this._status !== "ready") fallback = "Offline";
-      else if (allowance && !ready) fallback = "Unavailable";
-      else if (!allowance && cards.length === 0) fallback = "No cards";
-      else if (!allowance) fallback = totalLabel(this._view);
+      else if (partial) fallback = formatPaceSummary(null, recent, window);
+      else if (allowance?.status === "pending_activation") fallback = "Scheduled";
+      else if (configured && !ready) fallback = "Unavailable";
+      else if (!configured && cards.length === 0) fallback = "No cards";
+      else if (!configured) fallback = totalLabel(this._view);
 
       this._icon.icon_name = {
         good: "object-select-symbolic",
@@ -701,18 +656,17 @@ const PlaidSpendIndicator = GObject.registerClass(
       this._paceLabel.set_text(pace ? `${Math.round(pace.ratio * 100)}%` : "—");
       for (const child of this._box.get_children()) this._box.remove_child(child);
       if (fallback !== null) {
-        if (visible.has("status")) this._box.add_child(this._icon);
+        if (visible.has("status") || partial) this._box.add_child(this._icon);
         this._box.add_child(this._label);
         labels.push(fallback);
+        if (configured && this._status === "ready" && visible.has("sparkline")) this._box.add_child(sparkline);
       } else {
-        const points = this._historyPoints();
-        const count = points.filter((point) => typeof point?.observed_daily_minor_units === "number").length;
         const actors = {
           status: this._icon,
           balance: this._label,
           "pace-window": this._paceWindowLabel,
           pace: this._paceLabel,
-          sparkline: count >= 2 ? this._sparkline : this._sparklineUnavailable,
+          sparkline,
         };
         for (const id of panelOrder(this._settings)) {
           if (!visible.has(id)) continue;
@@ -729,7 +683,7 @@ const PlaidSpendIndicator = GObject.registerClass(
       this._panelLevel = signal.level;
       this.accessible_name = ready
         ? `Plaid Spend: ${signal.label}; ${formatExactMoney(allowance.available_minor_units, allowance.currency)} available; ${window} pace ${pace ? `${Math.round(pace.ratio * 100)}% of leash` : "unavailable"}`
-        : `Plaid Spend: ${fallback ?? signal.label}`;
+        : `Plaid Spend: ${partial ? "Partial coverage; " : ""}${fallback ?? signal.label}`;
       this._renderPopup();
     }
 
@@ -767,93 +721,64 @@ const PlaidSpendIndicator = GObject.registerClass(
     _exportTestInterface() {
       // Only exported in fixture mode. It lets the Bazel screenshot test
       // switch synthetic views and inspect the real panel/menu actors.
-      this._testIface = Gio.DBusExportedObject.wrapJSObject(
-        '<node><interface name="works.allegedly.PlaidSpendTest">' +
-          '<method name="Reload"><arg type="s" direction="in" name="path"/></method>' +
-          '<method name="AdvanceClock"><arg type="d" direction="in" name="seconds"/></method>' +
-          '<method name="OpenMenu"/>' +
-          '<method name="OpenPreferences"/>' +
-          '<method name="HideOverview"/>' +
-          '<method name="GetOverviewVisible"><arg type="b" direction="out" name="visible"/></method>' +
-          '<method name="WaitForPaint"/>' +
-          '<method name="CloseMenu"/>' +
-          '<method name="GetPanelLabel"><arg type="s" direction="out" name="label"/></method>' +
-          '<method name="GetPanelState"><arg type="s" direction="out" name="state"/></method>' +
-          '<method name="SetPanelSettings"><arg type="s" direction="in" name="settings"/></method>' +
-          '<method name="GetDaemonOwner"><arg type="s" direction="out" name="owner"/></method>' +
-          '<method name="GetMenuText"><arg type="s" direction="out" name="text"/></method>' +
-          '<method name="GetMenuGeometry"><arg type="(iiii)" direction="out" name="rect"/></method>' +
-          '<method name="GetSparklineGeometry"><arg type="(iiii)" direction="out" name="rect"/></method>' +
-          "</interface></node>",
-        {
-          Reload: (path) => this._loadFixtureFile(path),
-          AdvanceClock: (seconds) => {
-            if (TEST_NOW_MS === null || !Number.isFinite(seconds) || seconds <= 0) {
-              throw new Error("test clock can only advance by a positive number of seconds");
-            }
-            TEST_NOW_MS += seconds * 1000;
-            this._renderPopup();
-          },
-          WaitForPaintAsync: (_params, invocation) => {
-            const signal = global.stage.connect("after-paint", () => {
-              global.stage.disconnect(signal);
-              GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-                invocation.return_value(null);
-                return GLib.SOURCE_REMOVE;
-              });
+      this._testIface = Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml("shell-test.xml"), {
+        Reload: (path) => this._loadFixtureFile(path),
+        AdvanceClock: (seconds) => {
+          if (TEST_NOW_MS === null || !Number.isFinite(seconds) || seconds <= 0) {
+            throw new Error("test clock can only advance by a positive number of seconds");
+          }
+          TEST_NOW_MS += seconds * 1000;
+          this._renderPopup();
+        },
+        WaitForPaintAsync: (_params, invocation) => {
+          const signal = global.stage.connect("after-paint", () => {
+            global.stage.disconnect(signal);
+            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+              invocation.return_value(null);
+              return GLib.SOURCE_REMOVE;
             });
-            global.stage.queue_redraw();
-          },
-          OpenMenu: () => this.menu.open(false),
-          OpenPreferences: () => this._openPreferences(),
-          HideOverview: () => Main.overview.hide(),
-          GetOverviewVisible: () => Main.overview.visible,
-          CloseMenu: () => this.menu.close(false),
-          GetPanelLabel: () => this._panelText,
-          GetPanelState: () => {
-            const actors = new Map([
-              [this._icon, "status"],
-              [this._label, "balance"],
-              [this._paceWindowLabel, "pace-window"],
-              [this._paceLabel, "pace"],
-              [this._sparkline, "sparkline"],
-              [this._sparklineUnavailable, "sparkline-unavailable"],
-            ]);
-            return JSON.stringify({
-              items: this._box.get_children().map((actor) => actors.get(actor)),
-              level: this._panelLevel,
-              window: this._settings.get_string("pace-window"),
-            });
-          },
-          SetPanelSettings: (raw) => {
-            const config = JSON.parse(raw);
-            if (config.order) this._settings.set_strv("panel-order", config.order);
-            if (config.visible) this._settings.set_strv("panel-visible", config.visible);
-            if (config.window) this._settings.set_string("pace-window", config.window);
-            if ("anchorZero" in config) this._settings.set_boolean("sparkline-anchor-zero", config.anchorZero);
-            if ("showLeash" in config) this._settings.set_boolean("sparkline-show-leash", config.showLeash);
-            if ("leashColor" in config) this._settings.set_string("sparkline-leash-color", config.leashColor);
-            if (config.historyDays) this._settings.set_string("sparkline-history-days", String(config.historyDays));
-          },
-          GetDaemonOwner: () => this._proxy?.g_name_owner || "",
-          GetMenuText: () =>
-            this.menu
-              ._getMenuItems()
-              .map((item) => item.label?.get_text() || "")
-              .join("\n"),
-          GetMenuGeometry: () => {
-            const actor = this.menu.actor;
-            const [x, y] = actor.get_transformed_position();
-            const [width, height] = actor.get_transformed_size();
-            return [Math.round(x), Math.round(y), Math.round(width), Math.round(height)];
-          },
-          GetSparklineGeometry: () => {
-            const [x, y] = this._sparkline.get_transformed_position();
-            const [width, height] = this._sparkline.get_transformed_size();
-            return [Math.round(x), Math.round(y), Math.round(width), Math.round(height)];
-          },
-        }
-      );
+          });
+          global.stage.queue_redraw();
+        },
+        OpenMenu: () => this.menu.open(false),
+        OpenPreferences: () => this._openPreferences(),
+        HideOverview: () => Main.overview.hide(),
+        GetOverviewVisible: () => Main.overview.visible,
+        CloseMenu: () => this.menu.close(false),
+        GetPanelLabel: () => this._panelText,
+        GetPanelState: () => {
+          const actors = new Map([
+            [this._icon, "status"],
+            [this._label, "balance"],
+            [this._paceWindowLabel, "pace-window"],
+            [this._paceLabel, "pace"],
+            [this._sparkline, "sparkline"],
+            [this._sparklineUnavailable, "sparkline-unavailable"],
+          ]);
+          return JSON.stringify({
+            items: this._box.get_children().map((actor) => actors.get(actor)),
+            level: this._panelLevel,
+            window: this._settings.get_string("pace-window"),
+          });
+        },
+        GetDaemonOwner: () => this._proxy?.g_name_owner || "",
+        GetMenuText: () =>
+          this.menu
+            ._getMenuItems()
+            .map((item) => item.label?.get_text() || "")
+            .join("\n"),
+        GetMenuGeometry: () => {
+          const actor = this.menu.actor;
+          const [x, y] = actor.get_transformed_position();
+          const [width, height] = actor.get_transformed_size();
+          return [Math.round(x), Math.round(y), Math.round(width), Math.round(height)];
+        },
+        GetSparklineGeometry: () => {
+          const [x, y] = this._sparkline.get_transformed_position();
+          const [width, height] = this._sparkline.get_transformed_size();
+          return [Math.round(x), Math.round(y), Math.round(width), Math.round(height)];
+        },
+      });
       this._testIface.export(Gio.DBus.session, "/works/allegedly/PlaidSpendTest");
       this._testBusOwnerId = Gio.bus_own_name(
         Gio.BusType.SESSION,
@@ -888,10 +813,14 @@ const PlaidSpendIndicator = GObject.registerClass(
       if (this._destroyed || !this.menu) return;
       this.menu.removeAll();
       this._timingItem = null;
-      const allowance = this._view?.allowance;
+      const spending = this._view?.spending;
+      const allowance = spending?.allowance;
+      const recent = spending?.recent;
+      const partial = spending?.status === "partial";
+      const configured = spending && spending.status !== "unconfigured";
       const cards = Array.isArray(this._view?.cards) ? this._view.cards : [];
       const hasCachedCardSpend =
-        !allowance &&
+        !configured &&
         cards.some((card) => card.spend_minor_units != null && Number.isFinite(Number(card.spend_minor_units)));
       const statusText =
         {
@@ -899,11 +828,11 @@ const PlaidSpendIndicator = GObject.registerClass(
           connecting: "Connecting to Plaid Spend…",
           authorizing: "Waiting for Authentik sign-in…",
           error: hasCachedCardSpend ? "Connection problem · figures may be stale" : "Connection problem",
-          ready: allowance ? "Flexible spending" : "Statement-cycle spend",
+          ready: configured ? "Flexible spending" : "Statement-cycle spend",
         }[this._status] || "Plaid Spend";
       if (
         this._status !== "authentication-required" &&
-        (!allowance || this._status !== "ready") &&
+        (!configured || this._status !== "ready") &&
         (this._status !== "error" || hasCachedCardSpend || !this._error)
       )
         this._addReadOnly(statusText, "plaid-spend-header");
@@ -917,54 +846,81 @@ const PlaidSpendIndicator = GObject.registerClass(
       const timingText = desktopTimingLabel(this._status, this._lastAttemptAt, this._nextRetryAt);
       if (timingText) this._timingItem = this._addReadOnly(timingText, "plaid-spend-caption");
 
-      if (allowance) {
-        if (allowance.status === "active" && this._status === "ready") {
-          const window = this._settings.get_string("pace-window");
-          const signal = panelSignal(allowance, window);
-          const label = signal.label.startsWith("Pace") ? `${window} ${signal.label.toLowerCase()}` : signal.label;
+      if (allowance?.status === "active" && this._status === "ready") {
+        const window = this._settings.get_string("pace-window");
+        const signal = panelSignal(allowance, recent, window);
+        const label = signal.label.startsWith("Pace") ? `${window} ${signal.label.toLowerCase()}` : signal.label;
+        this._addReadOnly(
+          `${formatMoney(allowance.available_minor_units, allowance.currency)} available · ${label}`,
+          `plaid-spend-${signal.level}`
+        );
+        if (allowance.spending_signal === "warning") {
+          const basis = allowance.forecast?.basis_period?.id === "rolling_30d" ? "30d" : "7d";
+          this._addReadOnly(`Overall warning · ${basis} forecast or pace`, "plaid-spend-caution");
+        }
+        this._addReadOnly(
+          `${formatPaceSummary(allowance, recent, "7d")} · ${formatPaceSummary(allowance, recent, "30d")}`
+        );
+        const daily = allowance.daily_reference_minor_units;
+        this._addReadOnly(`Leash ~${formatDaily(daily, allowance.currency)}`, "plaid-spend-caption");
+      } else if (partial || allowance?.status === "pending_activation") {
+        this._addReadOnly(
+          partial ? "Recorded flexible spending · partial coverage" : `Allowance starts ${allowance.activation_at}`,
+          partial ? "plaid-spend-caution" : "plaid-spend-header"
+        );
+        for (const issue of spending.account_issues ?? [])
+          this._addReadOnly(coverageIssueText(issue), "plaid-spend-caution");
+        for (const window of ["7d", "30d"]) {
+          const report = recentPeriod(recent, window);
+          const total = formatMoney(report?.recorded_spend_minor_units, recent.currency);
           this._addReadOnly(
-            `${formatMoney(allowance.available_minor_units, allowance.currency)} available · ${label}`,
-            `plaid-spend-${signal.level}`
+            `${window} recorded: ${total} · ${formatDaily(report?.observed_daily_minor_units, recent.currency)}`
           );
-          if (allowance.spending_signal === "warning") {
-            const basis = allowance.forecast?.basis_period?.id === "rolling_30d" ? "30d" : "7d";
-            this._addReadOnly(`Overall warning · ${basis} forecast or pace`, "plaid-spend-caution");
-          }
-          this._addReadOnly(`${formatPaceSummary(allowance, "7d")} · ${formatPaceSummary(allowance, "30d")}`);
-          const daily = allowance.daily_reference_minor_units;
-          this._addReadOnly(`Leash ~${formatDaily(daily, allowance.currency)}`, "plaid-spend-caption");
-          if (this._settings.get_strv("panel-visible").includes("sparkline")) {
-            const points = this._historyPoints();
-            if (points.length > 0) this._addReadOnly(`Sparkline: last ${points.length} days of ${window} averages`);
-            if (this._historyError) this._addReadOnly("Pace history unavailable", "plaid-spend-caution");
-            else if (this._history && points.filter((point) => point?.observed_daily_minor_units != null).length < 2)
-              this._addReadOnly("Pace history lacks coverage", "plaid-spend-caution");
-            else if (points.some((point) => point?.observed_daily_minor_units == null))
-              this._addReadOnly("Pace history has coverage gaps", "plaid-spend-caption");
-          }
-          const unmatchedSummaries = [
-            ["rolling_7d", "7d"],
-            ["rolling_30d", "30d"],
-          ].flatMap(([periodId, label]) => {
-            const unmatched = periodReport(allowance, "recorded_pace_periods", periodId)?.unmatched_charges;
-            return unmatched?.count > 0
-              ? [
-                  `${label}: ${unmatched.count} ${unmatched.count === 1 ? "txn" : "txns"} (${formatMoney(unmatched.amount_minor_units, allowance.currency)})`,
-                ]
-              : [];
-          });
-          if (unmatchedSummaries.length)
-            this._addReadOnly(`Unmatched: ${unmatchedSummaries.join(" · ")}`, "plaid-spend-caution");
-        } else this._addReadOnly(allowance.note || "Allowance unavailable; check connection");
-        if (allowance.last_synced_at)
-          this._addReadOnly(`Oldest linked sync ${formatSyncAge(allowance.last_synced_at)} ago`, "plaid-spend-caption");
+        }
+        if (partial) this._addReadOnly("Allowance balance and forecast unavailable", "plaid-spend-caption");
+      } else if (spending?.status === "unavailable") {
+        this._addReadOnly("Spending unavailable", "plaid-spend-caution");
+        for (const issue of spending.account_issues) this._addReadOnly(coverageIssueText(issue), "plaid-spend-caution");
+        this._addReadOnly(
+          spending.reason === "source_unavailable"
+            ? "The spending source could not be read."
+            : "No recent spending data is available."
+        );
+      } else if (allowance) {
+        this._addReadOnly(allowance.note || "Allowance unavailable; check connection");
       }
+      if (configured && this._status === "ready" && this._sparklineEnabled) {
+        const window = this._settings.get_string("pace-window");
+        const points = this._historyPoints();
+        if (points.length > 0) this._addReadOnly(`Sparkline: last ${points.length} days of ${window} averages`);
+        if (this._historyError) this._addReadOnly("Pace history unavailable", "plaid-spend-caution");
+        else if (this._history && points.filter((point) => point?.observed_daily_minor_units != null).length < 2)
+          this._addReadOnly("Pace history lacks coverage", "plaid-spend-caution");
+        else if (points.some((point) => point?.coverage_complete === false))
+          this._addReadOnly("Shaded sparkline ranges have incomplete coverage", "plaid-spend-caution");
+        else if (points.some((point) => point?.observed_daily_minor_units == null))
+          this._addReadOnly("Pace history has coverage gaps", "plaid-spend-caption");
+      }
+      if (recent && (partial || allowance?.status === "pending_activation" || this._status === "ready")) {
+        const unmatchedSummaries = ["7d", "30d"].flatMap((window) => {
+          const unmatched = recentPeriod(recent, window)?.unmatched_charges;
+          return unmatched?.count > 0
+            ? [
+                `${window}: ${unmatched.count} ${unmatched.count === 1 ? "txn" : "txns"} (${formatMoney(unmatched.amount_minor_units, recent.currency)})`,
+              ]
+            : [];
+        });
+        if (unmatchedSummaries.length)
+          this._addReadOnly(`Unmatched: ${unmatchedSummaries.join(" · ")}`, "plaid-spend-caution");
+      }
+      if (recent?.last_synced_at)
+        this._addReadOnly(`Oldest linked sync ${formatSyncAge(recent.last_synced_at)} ago`, "plaid-spend-caption");
       if (this._view?.dashboard_url?.startsWith("https://")) {
         const link = new PopupMenu.PopupMenuItem("Check a purchase / dashboard…");
         link.connect("activate", () => Gio.AppInfo.launch_default_for_uri(this._view.dashboard_url, null));
         this.menu.addMenuItem(link);
       }
-      if (!allowance) {
+      if (allowance?.status !== "active") {
         if (cards.length === 0) {
           if (this._status !== "authentication-required") this._addReadOnly("No card data is available.");
         }
@@ -1008,8 +964,8 @@ const PlaidSpendIndicator = GObject.registerClass(
       this._destroyed = true;
       this._stopTimingRefresh();
       if (this._menuOpenId) this.menu.disconnect(this._menuOpenId);
-      this._cancelViewRequest();
-      this._cancelHistoryRequest();
+      this._viewGetter.cancel();
+      this._historyGetter.cancel();
       this._daemonConnectCancellable.cancel();
       this._settings.disconnect(this._settingsChangedId);
       for (const handlerId of this._proxyHandlerIds) this._proxy.disconnect(handlerId);

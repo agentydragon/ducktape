@@ -70,9 +70,11 @@ py_library(
     srcs = ["supervision.py"],
     deps = [
         ":configuration",
+        "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/driver:native_platform",
         "//agentplane/system_tests/driver:session",
+        "//agentplane/system_tests/driver:session_spec",
         "@pypi//protobuf",
     ],
 )
@@ -236,6 +238,7 @@ py_test(
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:kubernetes_apiserver_fixtures",
         "@pypi//aiohttp",
         "@pypi//kubernetes_asyncio",
         "@pypi//pytest",
@@ -833,4 +836,10 @@ py_library(
         "//devinfra/testing:undeclared_outputs",
         "@pypi//pytest",
     ],
+)
+
+py_library(
+    name = "guest_root",
+    srcs = ["guest_root.py"],
+    deps = ["@rules_python//python/runfiles"],
 )

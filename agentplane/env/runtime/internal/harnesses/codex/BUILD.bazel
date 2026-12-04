@@ -31,6 +31,7 @@ go_test(
         "adapter_test.go",
         "history_test.go",
         "router_test.go",
+        "server_test.go",
     ],
     embed = [":codex"],
     race = "on",

@@ -15,6 +15,7 @@ from agentplane.log_levels import LogLevels
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
+    CENTRAL_SAMPLER_URI,
     EGRESS_PROXY_URI,
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
@@ -75,7 +76,7 @@ class FrontendConfig(BaseModel):
 
 
 class EnvironmentServicePeer(BaseModel):
-    """Optional standalone EnvironmentService endpoint on the Sandbox Controller."""
+    """The Sandbox Controller's EnvironmentService endpoint."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -91,6 +92,19 @@ class EnvironmentServicePeer(BaseModel):
             self.tls.validate_caller(None, APP_URI)
         except ValueError as exc:
             raise ValueError(f"environment_service caller authentication: {exc}") from exc
+        return self
+
+
+class SamplerStatsPeer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    target: str = Field(min_length=1)
+    tls: ClientTLS
+
+    @model_validator(mode="after")
+    def validate_caller(self) -> SamplerStatsPeer:
+        if self.tls.server_uri != CENTRAL_SAMPLER_URI:
+            raise ValueError("sampler_stats must identify the Central Sampler")
+        self.tls.validate_caller(None, APP_URI)
         return self
 
 
@@ -135,6 +149,7 @@ class Settings(BaseModel):
     egress_admin_tls: ClientTLS | None = None
     runner_gateway_tls: ClientTLS | None = None
     session_dispatcher_tls: ClientTLS | None = None
+    sampler_stats: SamplerStatsPeer | None = Field(default=None, exclude_if=lambda value: value is None)
     history_service_tls: ClientTLS | None = None
     notifications_tls: ClientTLS | None = None
     actions_tls: ClientTLS | None = None
@@ -153,9 +168,8 @@ class Settings(BaseModel):
     session_dispatcher_target: str = Field(
         min_length=1, description="Session Dispatcher gRPC host:port for commands and app-brokered resume requests."
     )
-    environment_service: EnvironmentServicePeer | None = Field(
-        default=None,
-        description="Optional separate Sandbox Controller EnvironmentService endpoint; omission uses the Session Dispatcher peer.",
+    environment_service: EnvironmentServicePeer = Field(
+        description="Sandbox Controller EnvironmentService endpoint for Sandbox lifecycle, identity and diagnostics."
     )
     policy_service_target: str = Field(min_length=1)
     policy_service_token_file: Path | None = Field(
@@ -181,6 +195,9 @@ class Settings(BaseModel):
         default=None, description="Explicit bearer token file; omit when the caller presents its service SVID."
     )
     history_service_request_timeout_s: float = Field(default=20, gt=0, allow_inf_nan=False)
+
+    system_status_timeout_s: int | None = Field(default=None, ge=1, le=60, exclude_if=lambda value: value is None)
+    http_read_header_timeout_s: int | None = Field(default=None, ge=1, le=60, exclude_if=lambda value: value is None)
 
     log_levels: LogLevels = Field(default_factory=dict)
     listen_address: str = Field(

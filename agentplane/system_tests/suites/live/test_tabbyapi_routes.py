@@ -45,7 +45,13 @@ async def _exercise_case(
         view = await sandbox("systest-tabbyapi-smoke")
         evidence["sandbox"] = view.target.name
         agent = await Agent.create(
-            client, dispatcher, sandbox=view.target.name, sandbox_uid=view.target.uid, harness=harness, model=route
+            client,
+            dispatcher,
+            sandbox=view.target.name,
+            sandbox_uid=view.target.uid,
+            identity_name=view.identity_name,
+            harness=harness,
+            model=route,
         )
         evidence["thread_id"] = str(agent.thread_id)
         async with asyncio.timeout(300):

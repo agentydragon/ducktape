@@ -71,6 +71,7 @@ ts_library(
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:response_fields",
         "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/app/frontend/transport:watch_stream",
     ],
@@ -88,6 +89,7 @@ ts_library(
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/actions/rendering:dispatch",
         "//agentplane/app/frontend/connections:service_accounts",
+        "//agentplane/app/frontend/transport:response_fields",
         "//agentplane/app/frontend/ui:raw_switch",
         "//agentplane/app/frontend/ui:text_block",
         "//agentplane/app/frontend/ui:time_ago",
@@ -111,8 +113,9 @@ ts_library(
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:query",
-        "//agentplane/app/frontend/transport:stream_reader",
+        "//agentplane/app/frontend/transport:response_fields",
         "//agentplane/app/frontend/transport:stream_status",
+        "//agentplane/app/frontend/transport:watch_collection",
         "//agentplane/app/frontend/ui:icons",
     ],
 )
@@ -152,6 +155,8 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/actions/testing:harness",
+        "//agentplane/app/frontend/actions/testing:proto_fixtures",
+        "//agentplane/app/frontend/transport:response_fields",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/proto:identity_pb",
     ],
@@ -232,6 +237,7 @@ ts_library(
         "//agentplane/app/frontend/actions/rendering:dispatch",
         "//agentplane/app/frontend/shell:topbar",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:response_fields",
         "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/ui:format_time",
@@ -249,6 +255,7 @@ ts_library(
     srcs = ["call_tool_result.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":kubernetes_action_schemas",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -264,9 +271,9 @@ ts_library(
 ts_library(
     name = "kubernetes_action_schemas",
     srcs = [
+        "schemas/kubernetes_admin/arguments.ts",
         "schemas/kubernetes_admin/manifest.ts",
         "schemas/kubernetes_admin/pods_exec.ts",
-        "schemas/kubernetes_admin/pods_list_in_namespace.ts",
         "schemas/kubernetes_admin/pods_log.ts",
         "schemas/kubernetes_admin/target.ts",
     ],
@@ -288,12 +295,10 @@ agentplane_vitest_test(
     srcs = ["call_tool_result.test.tsx"],
     deps = [
         ":call_tool_result",
-        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/vitest",
+        "//util/frontend:react_test_utils",
     ],
 )
 
@@ -331,6 +336,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/transport:watch_stream",
+        "//agentplane/app/frontend/transport:watch_value",
         "//util/frontend:code_block",
     ],
 )
@@ -341,14 +347,12 @@ agentplane_vitest_test(
     deps = [
         ":policy",
         "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/vitest",
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/transport:watch_stream",
+        "//util/frontend:react_test_utils",
     ],
 )
 

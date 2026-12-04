@@ -62,6 +62,13 @@ def test_github_credentials_reference_the_staging_secret(
         assert not ref.get("optional", False)
 
 
+def test_notifications_do_not_mount_service_account_tokens(staging_manifests: list[dict[str, Any]]) -> None:
+    pod = find_resource(staging_manifests, "Deployment", notifications.NAME)["spec"]["template"]["spec"]
+    account = find_resource(staging_manifests, "ServiceAccount", notifications.NAME)
+    assert pod["automountServiceAccountToken"] is False
+    assert account["automountServiceAccountToken"] is False
+
+
 def test_notifications_use_the_configured_backend_targets(staging_manifests: list[dict[str, Any]]) -> None:
     settings = config_map_yaml(staging_manifests, f"{notifications.NAME}-settings", "settings.yaml")
     assert settings["operator_reader_services"] == [APP_URI]
@@ -76,7 +83,18 @@ def test_notifications_use_the_configured_backend_targets(staging_manifests: lis
         for rule in policy["egress"]
         for endpoint in rule.get("toEndpoints", [])
     }
-    assert dispatcher.name in egress_services
+    assert {actions.name, dispatcher.name, "policy-controller"} <= egress_services
+    deployment = find_resource(staging_manifests, "Deployment", notifications.NAME)
+    pod_labels = deployment["spec"]["template"]["metadata"]["labels"]
+    # Include staging policies with broader label selectors, such as telemetry egress.
+    assert not any(
+        not rule or {"kube-apiserver", "all", "cluster"}.intersection(rule.get("toEntities", []))
+        for doc in staging_manifests
+        if doc["kind"] == "CiliumNetworkPolicy"
+        and doc["metadata"]["namespace"] == staging.ENV.namespace
+        and doc["spec"]["endpointSelector"].get("matchLabels", {}).items() <= pod_labels.items()
+        for rule in doc["spec"].get("egress", [])
+    )
     proxy_ingress = one(
         rule
         for rule in policy["ingress"]

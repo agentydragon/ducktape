@@ -120,16 +120,15 @@ def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_mani
     )
 
     runtime_listener = find_resource(staging_manifests, "CiliumNetworkPolicy", "environment-tools-listener")["spec"]
-    assert any(
-        endpoint["matchLabels"].get("app.kubernetes.io/name") == name
-        and any(
-            port["port"] == str(environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT)
-            for target in rule.get("toPorts", [])
-            for port in target["ports"]
-        )
-        for rule in runtime_listener["ingress"]
-        for endpoint in rule.get("fromEndpoints", [])
-    )
+    environments = environment_service.environments_service(staging.ENV.namespace).pods
+    assert runtime_listener["ingress"] == [
+        {
+            "fromEndpoints": [{"matchLabels": environments.cilium}],
+            "toPorts": [
+                {"ports": [{"port": str(environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT), "protocol": "TCP"}]}
+            ],
+        }
+    ]
 
 
 def test_controller_rbac_keeps_only_leader_election_lease_access(staging_manifests: list[dict[str, Any]]) -> None:
@@ -226,7 +225,6 @@ def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
 ) -> None:
     settings = AppSettings.model_validate(config_map_yaml(staging_manifests, "app-config", "config.yaml"))
     peer = settings.environment_service
-    assert peer is not None
     assert peer.target == _environments_grpc_target(staging_manifests)
     certificate = find_resource(staging_manifests, "Certificate", f"{sandbox_controller.NAME}-client-workload")
     assert certificate["spec"]["uris"] == [peer.tls.server_uri]
@@ -266,10 +264,17 @@ def test_environment_receiver_can_watch_policy_and_mutate_only_desired_state(
         "patch",
         "delete",
     }
-    for resource in ("identities", "policysets", "policybindings"):
-        assert verbs("agentplane.allegedly.works", resource) == {"get", "list", "watch"}
-    assert verbs("agentplane.allegedly.works", "policybindings/status") == {"patch"}
+    for resource in ("policysets", "policybindings", "policybindings/status"):
+        assert not verbs("agentplane.allegedly.works", resource)
     assert verbs("", "serviceaccounts") == {"get", "list", "watch"}
+    assert verbs("agentplane.allegedly.works", "workloadcredentials") == {
+        "get",
+        "list",
+        "watch",
+        "create",
+        "update",
+        "delete",
+    }
 
 
 def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_identity(

@@ -11,13 +11,12 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from alembic import command
-from alembic.config import Config
 from opentelemetry import trace
 from psycopg2 import sql
 from sqlalchemy import Engine, create_engine, inspect, text
 
 from props.db.models import Base
+from util.alembic_upgrade import upgrade
 
 if TYPE_CHECKING:
     from props.db.config import DatabaseConfig
@@ -31,7 +30,7 @@ def ensure_database_exists(base_config: DatabaseConfig, database_name: str) -> N
     """Ensure a PostgreSQL database exists, creating it if absent."""
     postgres_config = base_config.with_database("postgres")
     with ExitStack() as cleanup:
-        engine = create_engine(postgres_config.url, isolation_level="AUTOCOMMIT")
+        engine = create_engine(postgres_config.sqlalchemy_url, isolation_level="AUTOCOMMIT")
         cleanup.callback(engine.dispose)
 
         with engine.connect() as conn:
@@ -50,12 +49,8 @@ def upgrade_database(engine: Engine) -> None:
     and only applies pending migrations.
     """
     logger.info("Running Alembic migrations...")
-    config = Config()
-    config.set_main_option("script_location", str(Path(__file__).parent / "migrations"))
-
     with engine.begin() as conn:
-        config.attributes["connection"] = conn
-        command.upgrade(config, "head")
+        upgrade(conn, Path(__file__).parent / "migrations")
 
     logger.info("Alembic migrations complete")
 
@@ -84,7 +79,7 @@ def ensure_evaluator_role(db_config: DatabaseConfig) -> None:
     if not password:
         return
     with ExitStack() as cleanup:
-        engine = create_engine(db_config.url, isolation_level="AUTOCOMMIT")
+        engine = create_engine(db_config.sqlalchemy_url, isolation_level="AUTOCOMMIT")
         cleanup.callback(engine.dispose)
         with engine.connect() as conn:
             conn.execute(text("ALTER ROLE evaluator PASSWORD :pw"), {"pw": password})

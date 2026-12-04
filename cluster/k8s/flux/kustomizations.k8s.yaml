@@ -37,7 +37,7 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
-    description: kubernetes-sigs/agent-sandbox v0.5.5 combined release asset (Sandbox, SandboxTemplate, SandboxClaim, SandboxWarmPool CRDs).
+    description: kubernetes-sigs/agent-sandbox v1.0.12 combined release asset (Sandbox, SandboxTemplate, SandboxClaim, SandboxWarmPool CRDs).
   name: agent-sandbox-controller
   namespace: ducktape-flux
 spec:
@@ -885,7 +885,7 @@ metadata:
 spec:
   images:
     - name: registry.k8s.io/sig-storage/snapshot-controller
-      newTag: v8.6.0
+      newTag: v8.7.1
   interval: 10m
   patches:
     - patch: |
@@ -903,6 +903,12 @@ spec:
               maxUnavailable: 0
           template:
             spec:
+              containers:
+                - name: snapshot-controller
+                  args:
+                    - --v=5
+                    - --leader-election=true
+                    - --feature-gates=CSIVolumeGroupSnapshot=false
               nodeSelector:
                 topology.kubernetes.io/zone: hil-ovh
               affinity:
@@ -2747,9 +2753,9 @@ spec:
   dependsOn:
     - name: gitlab-spike-bootstrap
       namespace: ducktape-flux
-    - name: tofu-controller
-      namespace: ducktape-flux
     - name: forgejo
+      namespace: ducktape-flux
+    - name: crossplane-provider-opentofu
       namespace: ducktape-flux
   interval: 10m
   path: ./cluster/generated/gitlab-spike/gitops
@@ -3847,6 +3853,32 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
+    description: Owner-operated Chrome desktop with a persistent profile.
+  name: attendant
+  namespace: ducktape-flux
+spec:
+  deletionPolicy: Orphan
+  dependsOn:
+    - name: external-secrets-config
+      namespace: ducktape-flux
+    - name: forgejo-images
+      namespace: ducktape-flux
+    - name: piraeus-cluster
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/attendant
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: attendant
+    namespace: ducktape-flux
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  annotations:
     description: Authenticated upstream sessions and scoped proxies.
   name: platform-sessions
   namespace: ducktape-flux
@@ -4620,6 +4652,35 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
+    description: Install the Agentplane Identity provider after Crossplane, its registry credentials and the workload CA.
+  name: crossplane-provider-agentplane
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: crossplane-provider-litellm
+      namespace: ducktape-flux
+    - name: cert-manager-environment
+      namespace: ducktape-flux
+  healthCheckExprs:
+    - apiVersion: pkg.crossplane.io/v1
+      current: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')
+      failed: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'False')
+      kind: Provider
+  interval: 10m
+  path: ./cluster/generated/crossplane-provider-agentplane
+  prune: false
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: crossplane-provider-agentplane
+    namespace: ducktape-flux
+  timeout: 15m
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  annotations:
     description: Manage the BuildBuddy live-test secret with Crossplane.
   name: litellm-buildbuddy-crossplane
   namespace: ducktape-flux
@@ -4732,6 +4793,8 @@ spec:
       namespace: ducktape-flux
     - name: litellm-crossplane-keys
       namespace: ducktape-flux
+    - name: crossplane-provider-agentplane
+      namespace: ducktape-flux
   healthCheckExprs:
     - apiVersion: postgresql.cnpg.io/v1
       current: has(status.applied) && status.applied && has(status.observedGeneration) && status.observedGeneration == metadata.generation
@@ -4777,6 +4840,10 @@ spec:
     - apiVersion: postgresql.cnpg.io/v1
       kind: Database
       name: central-sampler
+      namespace: agentplane-staging
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Database
+      name: policy
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment

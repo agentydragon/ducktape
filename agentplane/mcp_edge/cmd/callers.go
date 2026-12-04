@@ -1,108 +1,64 @@
 package main
 
 import (
-	"cmp"
 	"context"
+	"fmt"
 	"log/slog"
-	"maps"
-	"slices"
-	"sync"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	policyclient "github.com/agentydragon/ducktape/agentplane/policy/client/clientset/versioned"
-	policyinformers "github.com/agentydragon/ducktape/agentplane/policy/client/informers/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	"github.com/agentydragon/ducktape/agentplane/watchhealth"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/rest"
+	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/connections"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 )
 
-// identityIndex supplies a fresh picker view and a direct API-server UID check. The informer is only for listing;
-// consent, grant resolution, and rebind compare the exact incarnation through GetIdentityUID.
-type identityIndex struct {
-	health     *watchhealth.Health
-	namespace  string
-	objects    policyclient.Interface
-	mu         sync.RWMutex
-	identities map[string]auth.Identity
+// identitySource is what the edge needs of an Identity view: the picker list, exact UID checks, and readiness.
+type identitySource interface {
+	connections.IdentityCatalog
+	auth.IdentityUIDReader
+	ready() bool
 }
 
-func (i *identityIndex) ConnectionIdentities() ([]auth.Identity, bool) {
-	if !i.health.Available() {
-		return nil, false
-	}
-	i.mu.RLock()
-	defer i.mu.RUnlock()
-	return slices.SortedFunc(maps.Values(i.identities), func(a, b auth.Identity) int {
-		return cmp.Compare(a.Name, b.Name)
-	}), true
-}
-
-// GetIdentityUID reads the policy namespace directly so stale informer state cannot authorize a deleted or replaced
-// Identity incarnation.
-func (i *identityIndex) GetIdentityUID(ctx context.Context, name string) (string, bool, error) {
-	identity, err := i.objects.AgentplaneV1alpha1().Identities(i.namespace).Get(ctx, name, metav1.GetOptions{})
-	switch {
-	case apierrors.IsNotFound(err):
-		return "", false, nil
-	case err != nil:
-		return "", false, err
-	case identity.UID == "", !identity.DeletionTimestamp.IsZero():
-		return "", false, nil
-	default:
-		return string(identity.UID), true, nil
-	}
-}
-
-func (i *identityIndex) put(identity *policyapi.Identity) {
-	if identity.UID == "" || !identity.DeletionTimestamp.IsZero() {
-		i.remove(identity.Name)
-		return
-	}
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	i.identities[identity.Name] = auth.Identity{Name: identity.Name, UID: string(identity.UID)}
-}
-
-func (i *identityIndex) remove(name string) {
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	delete(i.identities, name)
-}
-
-func identityWatches(base *rest.Config, namespace string) (*identityIndex, *reader.Watches, error) {
-	health := watchhealth.New()
-	index := &identityIndex{health: health, namespace: namespace, identities: map[string]auth.Identity{}}
-	objects, err := policyclient.NewForConfig(base)
+// startIdentities follows Identities through PolicyService; stop ends it.
+func startIdentities(ctx context.Context, c config) (identitySource, func(), error) {
+	cache, stop, err := identitycache.Start(ctx, c.PolicyService, identitycache.StandardGrace)
 	if err != nil {
 		return nil, nil, err
 	}
-	index.objects = objects
-	watches := reader.NewWatches(base, health)
-	kind := watchhealth.Kind(namespace + "/identities")
-	watcher, err := policyclient.NewForConfig(watches.ConfigRecordingAs(kind))
+	return cachedIdentities{cache}, stop, nil
+}
+
+func secondsDuration(seconds float64) time.Duration {
+	return time.Duration(seconds * float64(time.Second))
+}
+
+// startClaims returns the Claimer the settings select: one over its own connection to PolicyService, authenticated by
+// the edge's SVID (the server derives the `connection` claim kind from it), or ClaimsOff.
+func startClaims(c config) (*connections.Claimer, func(), error) {
+	if !c.IdentityClaims.enabled() {
+		return connections.ClaimsOff(), func() {}, nil
+	}
+	connection, err := c.PolicyService.Dial()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("dial PolicyService for Identity claims: %w", err)
 	}
-	if err := reader.Watch(watches, kind,
-		policyinformers.NewTypedFilteredIdentityInformer(watcher, namespace, 0, nil, nil), index.put, index.remove); err != nil {
-		return nil, nil, err
-	}
-	return index, watches, nil
+	claims := identityclaims.NewClient(policypb.NewPolicyServiceClient(connection))
+	return connections.NewClaimer(claims, secondsDuration(c.IdentityClaims.CallTimeoutSeconds)), func() { _ = connection.Close() }, nil
 }
 
-func (i *identityIndex) ready() bool {
-	status := i.health.Status()
-	if !status.Available {
-		slog.Warn("MCP edge Identity view unavailable", "synced", status.Synced, "failing", status.Failing)
-	}
-	return status.Available
+// cachedIdentities is the PolicyService-backed view; a stale view lists nothing and is not ready.
+type cachedIdentities struct{ *identitycache.Cache }
+
+func (i cachedIdentities) ConnectionIdentities() ([]auth.Identity, bool) {
+	listed, err := i.List()
+	return listed, err == nil
 }
 
-func runIdentities(ctx context.Context, watches *reader.Watches) <-chan struct{} {
-	done := make(chan struct{})
-	go func() { defer close(done); watches.Run(ctx) }()
-	return done
+func (i cachedIdentities) ready() bool {
+	_, err := i.List()
+	if err != nil {
+		slog.Warn("MCP edge Identity view unavailable", "error", err)
+	}
+	return err == nil
 }

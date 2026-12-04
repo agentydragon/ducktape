@@ -33,8 +33,9 @@ Who creates it decides its lifetime: Flux for a standing agent; the app at launc
 operator's explicit "finish with this agent"; Dispatcher for a Session-managed identity, deleted
 with the Session. Every binding, grant and `ManagedServiceAccount` of the agent is owned by the
 identity, so its whole authority goes with one delete and survives any number of environment
-changes. Deleting an environment never deletes the identity; deleting the identity leaves an
-environment naming it unable to start (`IdentityMissing`). A leaked identity costs nothing while
+changes. Deleting an environment never deletes the identity; deleting the identity is blocked while a
+Sandbox, open Session or Connection names it (operator, 2026-11-30;
+[Identity ownership](identity_ownership.md#3-deleting-an-identity)). A leaked identity costs nothing while
 nothing authenticates as it, but its bindings stay latent authority for whoever can later run as it.
 
 Identities that exist for a single Session stay wanted from the app (operator, 2026-11-10): "create
@@ -74,10 +75,14 @@ Deployed: [Environments SPEC § Identity](../environments/SPEC.md#identity) (adm
 ## Central Sessions with no environment
 
 Decoupling a central Session from any Sandbox, so it exists with none and attaches and detaches
-environments, is a purpose of this migration (operator, 2026-11-10). A central-sampler Session
-names its `Identity` at `CreateSession`; Dispatcher creates a Session-managed Identity or checks
-that the caller may use an existing one. Identity callers still cannot call `CreateSession`
-directly; caller-authorized child Sessions remain under `SESSION_SUBAGENT_DELEGATION`.
+environments, is an operator goal (2026-11-10). The
+[creation review](task_dag.md#central_session_creation_contract--opening-a-central-session-without-an-environment)
+covers how a central Session names an existing Identity independently of placement.
+[Session-managed provisioning](task_dag.md#session_identity_provisioning_design--session-scoped-identities)
+is a separate decision. Today Dispatcher admits an Identity caller at `CreateSession` for
+`environment_hosted` placement with a current `bind_session` grant. Central placement stays
+restricted to configured service callers and derives its Identity from the required executor
+([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding)).
 
 The central sampler already delegates its History and service calls, including the code-mode Action
 `tools` namespace, for the central Session as that Identity, authenticating with its own service
@@ -165,7 +170,7 @@ Kubernetes access is a separate account capability granted through egress impers
     The app's launch form and `LaunchSandbox` may run the three for the caller as one action; they
     stay separate operations underneath. Deleting an environment never deletes its Identity. On
     delete, the app checks whether anything else still uses the Identity and offers to delete it as
-    well; the check is advisory. `IDENTITY_CLEANUP_REFERENCE_DECISION` still needs to settle whether
+    well; the check is advisory. [`IDENTITY_OWNERSHIP_DESIGN`](identity_ownership.md) still needs to settle whether
     and where to enforce an authoritative concurrent-reference guard. A Sandbox's
     `WorkloadCredential`s carry a controller owner reference to the Sandbox (`requester.Controller`),
     so they go with it and exist only while a Sandbox names the Identity. Only owner-less

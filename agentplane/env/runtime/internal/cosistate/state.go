@@ -27,11 +27,15 @@ type Registration struct {
 
 type selectiveBacking struct {
 	inmem.BackingStore
+	namespace  resource.Namespace
 	registered map[resource.Type]Registration
 }
 
 func (s selectiveBacking) Load(ctx context.Context, handler inmem.LoadHandler) error {
-	return s.BackingStore.Load(ctx, func(typ resource.Type, value resource.Resource) error {
+	return s.BackingStore.Load(ctx, func(ns resource.Namespace, typ resource.Type, value resource.Resource) error {
+		if ns != s.namespace {
+			return nil
+		}
 		registration, ok := s.registered[typ]
 		if !ok || value.Metadata().Type() != typ {
 			return fmt.Errorf("unexpected persisted resource %s/%s", typ, value.Metadata().ID())
@@ -39,11 +43,11 @@ func (s selectiveBacking) Load(ctx context.Context, handler inmem.LoadHandler) e
 		if err := registration.Validate(value); err != nil {
 			return fmt.Errorf("invalid persisted %s/%s: %w", typ, value.Metadata().ID(), err)
 		}
-		return handler(typ, value)
+		return handler(ns, typ, value)
 	})
 }
 
-func (s selectiveBacking) Put(ctx context.Context, typ resource.Type, value resource.Resource) error {
+func (s selectiveBacking) Put(ctx context.Context, ns resource.Namespace, typ resource.Type, value resource.Resource) error {
 	registration, ok := s.registered[typ]
 	if !ok {
 		return nil
@@ -51,14 +55,14 @@ func (s selectiveBacking) Put(ctx context.Context, typ resource.Type, value reso
 	if err := registration.Validate(value); err != nil {
 		return err
 	}
-	return s.BackingStore.Put(ctx, typ, value)
+	return s.BackingStore.Put(ctx, ns, typ, value)
 }
 
-func (s selectiveBacking) Destroy(ctx context.Context, typ resource.Type, ptr resource.Pointer) error {
+func (s selectiveBacking) Destroy(ctx context.Context, ns resource.Namespace, typ resource.Type, ptr resource.Pointer) error {
 	if _, ok := s.registered[typ]; !ok {
 		return nil
 	}
-	return s.BackingStore.Destroy(ctx, typ, ptr)
+	return s.BackingStore.Destroy(ctx, ns, typ, ptr)
 }
 
 // Open persists only the registered resource types in namespace. Process and
@@ -90,12 +94,12 @@ func Open(stateDir string, namespace resource.Namespace, registered ...Registrat
 	if err != nil {
 		return nil, nil, errors.Join(err, backing.Close())
 	}
-	selected := selectiveBacking{BackingStore: backing.WithNamespace(namespace), registered: selectedTypes}
+	selected := selectiveBacking{BackingStore: backing, namespace: namespace, registered: selectedTypes}
 	build := func(ns resource.Namespace) state.CoreState {
 		if ns == namespace {
-			return inmem.NewStateWithOptions(inmem.WithBackingStore(selected))(ns)
+			return inmem.NewStateWithOptions(inmem.WithBackingStore(selected))
 		}
-		return inmem.Build(ns)
+		return inmem.NewState()
 	}
 	return state.WrapCore(namespaced.NewState(build)), backing, nil
 }

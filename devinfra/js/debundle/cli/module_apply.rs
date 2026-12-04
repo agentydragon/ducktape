@@ -6,19 +6,16 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::Args;
-use peel::OutputFormat;
 use peel::assignment::{AssignmentPlan, SourceUnitAssignment};
+use peel::output_format::OutputFormat;
 use serde_json::from_slice;
 use spec::ModulePath;
-use spec_tree::ModuleTreeScope;
 
-use crate::binding::load_module_docs;
-use crate::candidate_assessment::{
+use crate::source_unit_apply::{SourceUnitApplyOptions, run_source_unit_apply};
+use candidate_assessment::{
     CandidateEffectAssessmentExistingTreeArgs, EffectAssessmentUnavailable,
 };
-use crate::edit_gate::GraphEditArgs;
-use crate::outcome::{MutationVerb, emit_gate_rejection_json};
-use crate::source_unit_apply::{SourceUnitApplyOptions, run_source_unit_apply};
+use outcome::{MutationVerb, report_edit};
 
 #[derive(Debug, Args)]
 pub struct ModulesApplyArgs {
@@ -77,87 +74,66 @@ pub fn run_modules_apply(
     source_context: Option<&VerifiedGraphSourceContext>,
     analysis_engine_sha256: &'static str,
 ) -> Result<()> {
-    anyhow::ensure!(
-        args.readable_names.is_none() || args.assignments.is_some() || args.plan.is_some(),
-        "--readable-names requires --assignments or --plan"
-    );
-    anyhow::ensure!(
-        args.selector_overrides.is_none() || args.assignments.is_some() || args.plan.is_some(),
-        "--selector-overrides requires --assignments or --plan"
-    );
-    let edit = GraphEditArgs {
-        modules_root: args.modules_root.clone(),
-        dry_run: args.dry_run,
-        no_verify: false,
-        dependency_graph_path: Some(args.graph.clone()),
-        source_root: Some(args.source_root.clone()),
-        import_order: None,
-        format: args.format,
-    };
-    let effect_context = args.effect_assessment.resolve_for_verified_write(
-        &edit,
-        source_context,
-        args.tree_config.as_deref(),
-        analysis_engine_sha256,
-    )?;
-    let (mut assignments, import_order) = read_assignment_request(
-        &args.graph,
-        args.plan.as_deref(),
-        args.assignments.as_deref(),
-        args.import_order.as_deref(),
-    )?;
-    if args.plan.is_some() {
-        let input = analysis::DependencyGraphInput::read(&args.graph)?;
-        assignments = physical_plan_changes(
-            assignments,
-            &input,
-            args.tree_config.as_deref(),
+    let report = (|| {
+        let effect_context = args.effect_assessment.resolve_for_verified_write(
             &args.modules_root,
             source_context,
+            args.tree_config.as_deref(),
+            analysis_engine_sha256,
         )?;
-    }
-    let readable_names = args
-        .readable_names
-        .as_ref()
-        .map(|path| from_slice(&fs::read(path)?).context("parsing readable names"))
-        .transpose()?
-        .unwrap_or_default();
-    let selector_overrides = args
-        .selector_overrides
-        .as_ref()
-        .map(|path| from_slice(&fs::read(path)?).context("parsing selector overrides"))
-        .transpose()?
-        .unwrap_or_default();
-    let outcome = run_source_unit_apply(
-        stderr,
-        &args.modules_root,
-        &args.graph,
-        &args.source_root,
-        source_context,
-        SourceUnitApplyOptions {
-            tree_config: args.tree_config.as_deref(),
-            assignments,
-            import_order,
-            readable_names,
-            selector_overrides,
-            dry_run: args.dry_run,
-            effect_assessment_context: effect_context.as_ref(),
-        },
-    )
-    .map_err(|err| emit_gate_rejection_json(output, MutationVerb::Apply, args.format, err))?;
-    outcome.outcome.warn_if_unassessed_write(stderr)?;
-    let report = ApplyOutcome {
-        effect_assessment_unavailable: outcome
-            .effect_relocation_assessment
-            .is_none()
-            .then_some(EffectAssessmentUnavailable::AnalysisNotSupplied),
-        outcome,
-    };
-    command_output::write_report(
-        &report,
-        OutputFormat::resolve(args.format),
+        let (assignments, import_order) = read_assignment_request(
+            &args.graph,
+            args.plan.as_deref(),
+            args.assignments.as_deref(),
+            args.import_order.as_deref(),
+        )?;
+        let input = graph::DependencyGraphInput::read(&args.graph)?;
+        let readable_names = args
+            .readable_names
+            .as_ref()
+            .map(|path| from_slice(&fs::read(path)?).context("parsing readable names"))
+            .transpose()?
+            .unwrap_or_default();
+        let selector_overrides = args
+            .selector_overrides
+            .as_ref()
+            .map(|path| from_slice(&fs::read(path)?).context("parsing selector overrides"))
+            .transpose()?
+            .unwrap_or_default();
+        let outcome = run_source_unit_apply(
+            stderr,
+            &args.modules_root,
+            &args.graph,
+            input,
+            &args.source_root,
+            source_context,
+            SourceUnitApplyOptions {
+                tree_config: args.tree_config.as_deref(),
+                chunk_logical_destinations: args.plan.is_some(),
+                assignments,
+                import_order,
+                readable_names,
+                selector_overrides,
+                dry_run: args.dry_run,
+                effect_assessment_context: effect_context.as_ref(),
+            },
+        )?;
+        Ok(ApplyOutcome {
+            effect_assessment_unavailable: outcome
+                .effect_relocation_assessment
+                .is_none()
+                .then_some(EffectAssessmentUnavailable::AnalysisNotSupplied),
+            outcome,
+        })
+    })();
+    report_edit(
         output,
-        |out, text| {
+        stderr,
+        MutationVerb::Apply,
+        args.format,
+        report,
+        |report: &ApplyOutcome| &report.outcome.outcome,
+        |out: &ApplyOutcome, text| {
             use std::fmt::Write;
             writeln!(
                 text,
@@ -173,61 +149,7 @@ pub fn run_modules_apply(
             )?;
             Ok(())
         },
-    )?;
-    Ok(())
-}
-
-/// Resolve the chunk-logical destinations shared by plans and checks to the
-/// exact authoring locations the source writer will use.
-pub(super) fn physical_plan_changes(
-    mut changes: Vec<peel::assignment::SourceUnitAssignment>,
-    input: &analysis::DependencyGraphInput,
-    tree_config: Option<&Path>,
-    modules_root: &Path,
-    source_context: Option<&VerifiedGraphSourceContext>,
-) -> Result<Vec<peel::assignment::SourceUnitAssignment>> {
-    let Some(config) = tree_config else {
-        return Ok(changes);
-    };
-    if input.report().ownership_subset.is_some() {
-        // Selected-view claims are stored under chunk-logical module keys,
-        // independent of the immutable base tree's physical YAML roots.
-        return Ok(changes);
-    }
-    let scope = ModuleTreeScope::from_config(config, &input.report().chunk_id)?;
-    let modules_root = source_context
-        .and_then(VerifiedGraphSourceContext::modules_root)
-        .unwrap_or(modules_root);
-    let docs = load_module_docs(modules_root)?;
-    let mut authored_paths = std::collections::BTreeMap::<_, Vec<_>>::new();
-    for physical in docs.keys().filter(|path| scope.contains(Path::new(path))) {
-        let logical = spec::ModulePath::parse(scope.logical_destination(physical)?, "")?;
-        authored_paths.entry(logical).or_default().push(physical);
-    }
-    for change in &mut changes {
-        let logical = spec::ModulePath::parse(&change.module, "")?;
-        let existing = authored_paths
-            .get(&logical)
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        anyhow::ensure!(
-            existing.len() <= 1,
-            "logical destination {logical} has multiple authored files"
-        );
-        change.module = if let Some(existing) = existing.first() {
-            (*existing).clone()
-        } else {
-            scope
-                .roots()
-                .first()
-                .context("tree config has no module root for plan destination")?
-                .join(logical.as_str())
-                .to_str()
-                .context("module destination is not UTF-8")?
-                .to_string()
-        };
-    }
-    Ok(changes)
+    )
 }
 
 pub(super) fn read_assignment_request(

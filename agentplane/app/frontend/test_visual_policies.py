@@ -23,7 +23,6 @@ from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.page_capture import wait_for_stable
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
 
-pytest_plugins = ("testing.frontend_visual.fixtures", "agentplane.app.frontend.testing.visual_fixtures")
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 # Actions whose closed compact card already shows every argument of the calls below, so it has no expanded version.
@@ -863,10 +862,10 @@ async def test_actions_raw_switches(view: VisualPage, app: AgentplaneFixture) ->
 async def test_sandbox_egress_watch(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     await app.mount_app("/sandboxes/ready-sandbox?tab=egress_log")
     page = view.page
-    await expect(page.get_by_text("ServiceAccount agentplane-visual/ready-sandbox", exact=False)).to_be_visible()
+    await expect(page.get_by_text("Requests made as Identity sandbox-policy-identity", exact=False)).to_be_visible()
     if viewport == MOBILE:
         await expect(
-            page.get_by_text("Egress decisions for ready-sandbox are unavailable", exact=False)
+            page.get_by_text("Egress decisions for Identity sandbox-policy-identity are unavailable", exact=False)
         ).to_be_visible()
     else:
         await expect(page.get_by_text("example.invalid", exact=False)).to_be_visible()
@@ -879,6 +878,7 @@ async def test_sandbox_status_raw_switches(view: VisualPage, app: AgentplaneFixt
     await app.mount_app("/sandboxes/ready-sandbox?tab=status")
     await view.check(context="fixture ready")
     page = view.page
+    await expect(page.get_by_role("rowheader", name="ServiceAccount", exact=True)).to_have_count(0)
     await _open_raw_switches(page)
     await expect(page.locator(".ui-code-block").first).to_be_visible()
     await view.capture(target=view.page.locator("#app"))
@@ -945,7 +945,7 @@ async def test_connection_unlink_confirmation(view: VisualPage, app: AgentplaneF
     await row.get_by_role("button", name="Unlink", exact=True).click()
     confirm = row.get_by_role("button", name="Confirm unlink")
     await expect(confirm).to_be_visible()
-    await expect(row.get_by_text("Already claimed executions are not stopped", exact=False)).to_be_visible()
+    await expect(row.get_by_text("Work already claimed will continue", exact=False)).to_be_visible()
     await expect(row.get_by_role("button", name="Unlink", exact=True)).to_have_count(0)
     if page.viewport_size and page.viewport_size["width"] < 600:
         assert await page.locator(".mantine-Modal-content").evaluate("el => el.scrollWidth <= el.clientWidth")
@@ -1263,6 +1263,19 @@ async def test_sandbox_form_test_coder_preset_layout(view: VisualPage, app: Agen
     await expect(rows).to_have_count(3)
     for row in await rows.all():
         await expect(row.locator("td").nth(0).locator(".agentplane-mark")).to_have_count(1)
+    await view.capture(target=view.page.locator("#app"))
+
+
+@DESKTOP_AND_MOBILE
+async def test_launch_with_existing_identity(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.bind_sandbox_identity("ready-sandbox", "referenced-identity")
+    await app.mount_app("/sandboxes?preset=test-coder")
+    await view.page.get_by_role("combobox", name="Identity name", exact=True).fill("referenced")
+    await view.page.get_by_role("option", name="referenced-identity", exact=True).click()
+    await expect(view.page.get_by_role("combobox", name="Policy sets")).to_have_count(0)
+    await expect(view.page.get_by_role("textbox", name="Name", exact=True)).to_have_attribute(
+        "placeholder", "test-coder-1"
+    )
     await view.capture(target=view.page.locator("#app"))
 
 

@@ -8,14 +8,13 @@ ServiceAccounts in this one namespace, so no other account, user or group is rea
 
 from collections.abc import Sequence
 
-from agentplane_egresscredential_crds.works.allegedly.agentplane import (
-    EgressCredential,
-    EgressCredentialSpec,
-    EgressCredentialSpecTargets,
-    EgressCredentialSpecTargetsMethod,
+from agentplane_m_egresscredential_crds.works.allegedly.m.agentplane import (
+    EgressCredentialSpecForProvider,
+    EgressCredentialSpecForProviderTargets,
+    EgressCredentialSpecForProviderTargetsMethod,
 )
-from agentplane_kubernetesroleset_crds.works.allegedly.agentplane import KubernetesRoleSet
-from agentplane_policyset_crds.works.allegedly.agentplane import PolicySet, PolicySetSpec
+from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import KubernetesRoleSet
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import Role, RoleBinding, RolePolicyRule, ServiceAccount
 from constructs import Construct
@@ -26,7 +25,7 @@ from cluster.cdk8s.agentplane import egress
 from cluster.cdk8s.agentplane.kubernetes_account_ref import KubernetesAccountRef
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.providers.agentplane.egress_credential import Source
+from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.service_account_grant import ServiceAccountGrant
 
 
@@ -94,7 +93,7 @@ class KubernetesAccount(Construct):
             self,
             "credential",
             metadata=ApiObjectMetadata(name=account.credential_name, namespace=policy_namespace),
-            spec=EgressCredentialSpec(
+            definition=EgressCredentialSpecForProvider(
                 description=(
                     f"Kubernetes API server: https://{egress.KUBERNETES_HOST}, acting as the "
                     f"{account.namespace}/{account.name} ServiceAccount: {description} Use "
@@ -103,8 +102,10 @@ class KubernetesAccount(Construct):
                 ),
                 source=Source.kubernetes_service_account(service_account=self.service_account),
                 targets=[
-                    EgressCredentialSpecTargets(
-                        header="Authorization", method=EgressCredentialSpecTargetsMethod.SCHEME_TOKEN, scheme="Bearer"
+                    EgressCredentialSpecForProviderTargets(
+                        header="Authorization",
+                        method=EgressCredentialSpecForProviderTargetsMethod.SCHEME_TOKEN,
+                        scheme="Bearer",
                     )
                 ],
             ),
@@ -113,5 +114,5 @@ class KubernetesAccount(Construct):
             self,
             "use",
             metadata=ApiObjectMetadata(name=account.credential_name, namespace=policy_namespace),
-            spec=PolicySetSpec(rules=[egress.kubernetes_account_rule(account)]),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[egress.kubernetes_account_rule(account)])),
         )

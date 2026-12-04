@@ -159,7 +159,7 @@ def out_paths(attrs: list[str]) -> dict[str, str]:
         subprocess.run(
             ["nix", "eval", "--json", f".#packages.{_SYSTEM}", "--apply", apply],
             check=True,
-            capture_output=True,
+            stdout=subprocess.PIPE,
             text=True,
         ).stdout
     )

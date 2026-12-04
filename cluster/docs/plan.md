@@ -27,6 +27,23 @@ editing a route.
 
 ## Next Actions
 
+- [ ] **Recover CDviz's database and collector.** Investigate the full CNPG
+      volumes and failed retention jobs, preserve the database, and restore
+      the collector after the database has safe free space.
+- [ ] **Investigate Langfuse Valkey latency and worker timeouts.** Its master
+      shares the `ovh-ns103656` HDD with SeaweedFS; observe disk latency,
+      Valkey fsync delays and worker socket timeouts while SeaweedFS vacuum is
+      active and after it stops. Determine whether pacing vacuum or changing
+      placement would help, and trace the timeout mechanism before changing it.
+- [ ] **Make Mimir sizing and restart placement reliable.** Measure recovery
+      resource and storage needs, reconcile VPA recommendations with local-volume
+      placement, and check replay completeness: [issue #21932](https://github.com/agentydragon/ducktape/issues/21932).
+- [ ] **Right-size metrics buffering by node.** The 30-day Alloy WAL window is
+      intended primarily to preserve home-node scrapes during a home internet
+      outage; evaluate shorter windows for OVH and other nodes based on their
+      expected outages and recovery needs. Check how per-node buffering interacts
+      with Mimir's tenant-wide out-of-order window and verify delayed home-node
+      samples still reach queries after replay and block shipping.
 - [ ] **Complete host firewall hardening.** Cilium host ingress policies are
       enforced on all seven Talos nodes. Keep public Kubernetes API access on
       TCP 6443 initially; revisit source restrictions after client paths are
@@ -158,8 +175,8 @@ editing a route.
       unsupported on these cards; Xid-79 events are captured through journal → Loki.
       Optional DCGM experimental-XID and per-GPU PCIe AER work are tracked in
       `cluster/k8s/TODO.md` (see `debug/atlas/gpu_lockup_20260718/followups.md` #4).
-- [ ] Roaming laptop nodes: remaining follow-ups (Cilium tolerations, alert re-keying) are
-      in <plans/roaming_nodes.md>.
+- [ ] Roaming laptops: resume and restrictive-NAT checks, then alert routing cleanup.
+      <plans/roaming_nodes.md>
 - [ ] Enable roaming-tolerant workloads on rugged (`grocy`, `props`/`props-registry`).
       `proxmox-proxy` likely belongs on `optiplex` rather than a roaming laptop —
       decide placement before moving it.

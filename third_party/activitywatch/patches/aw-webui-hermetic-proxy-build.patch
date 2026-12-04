@@ -7,20 +7,20 @@ index 47ff8dc..90ddf57 100644
 +const _COMMIT_HASH =
 +  process.env.COMMIT_HASH ||
 +  child_process.execSync('git rev-parse --short HEAD').toString().trim();
-@@ -79,2 +81,3 @@
+@@ -83,2 +85,3 @@
    pwa: {
 +    manifestCrossorigin: 'use-credentials',
      name: 'ActivityWatch',
-@@ -85 +88 @@
+@@ -90 +93 @@
 -      //maskIcon: 'logo.png',
 +      maskIcon: null,
-diff --git a/src/main.js b/src/main.js
-index f0a5f7b..0b06394 100644
---- a/src/main.js
-+++ b/src/main.js
-@@ -1,2 +1,12 @@
+diff --git a/src/main.ts b/src/main.ts
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,8 +1,18 @@
  import 'core-js/stable';
  import 'regenerator-runtime/runtime';
+-
 +
 +// This server build does not register a service worker. Remove registrations
 +// left by the former Vite build so browsers stop retrying its unsupported
@@ -31,6 +31,13 @@ index f0a5f7b..0b06394 100644
 +    .then(registrations => Promise.all(registrations.map(registration => registration.unregister())))
 +    .catch(error => console.warn('Unable to unregister legacy service worker', error));
 +}
++
+ import Vue from 'vue';
+-
++
+ // Load the Bootstrap CSS
+ import BootstrapVue from 'bootstrap-vue';
+ import 'bootstrap/dist/css/bootstrap.css';
 diff --git a/static/sw.js b/static/sw.js
 new file mode 100644
 index 0000000..18cc03e

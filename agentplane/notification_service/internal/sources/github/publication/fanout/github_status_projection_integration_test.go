@@ -46,8 +46,8 @@ func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testin
 	if got := g.count(t, `SELECT count(*) FROM github_repository_access WHERE app_id = $1`, g.app); got != 1 {
 		t.Errorf("%d access rows, want the one both share", got)
 	}
-	if page := g.read(t, g.inbox, 0); page.Inbox.LastCursor != 0 || len(page.Entries) != 0 || page.Notice != nil {
-		t.Errorf("page %+v, want an untouched inbox", page)
+	if page := g.read(t, g.sessionID, 0); len(page.Entries) != 0 {
+		t.Errorf("page %+v, want an untouched mailbox", page)
 	}
 }
 
@@ -68,7 +68,7 @@ func TestRepositoryRenamePreservesSubscriptionSource(t *testing.T) {
 	}
 }
 
-func TestSharedRefreshDoesNotChangeSubscriptionOrInbox(t *testing.T) {
+func TestSharedRefreshDoesNotChangeSubscriptionOrMailbox(t *testing.T) {
 	for _, success := range []bool{false, true} {
 		t.Run(map[bool]string{false: "failure", true: "success"}[success], func(t *testing.T) {
 			g := newGitHubFixture(t)
@@ -88,8 +88,8 @@ func TestSharedRefreshDoesNotChangeSubscriptionOrInbox(t *testing.T) {
 			if subscription := g.get(t, sub.ID); subscription.Failure != nil || subscription.LastSuccessAt != nil || subscription.RetryAt != nil {
 				t.Errorf("subscription %+v took on the shared grant's state", subscription)
 			}
-			if page := g.read(t, g.inbox, 0); page.Inbox.LastCursor != 0 || len(page.Entries) != 0 || page.Notice != nil {
-				t.Errorf("page %+v, want an untouched inbox", page)
+			if page := g.read(t, g.sessionID, 0); len(page.Entries) != 0 {
+				t.Errorf("page %+v, want an untouched mailbox", page)
 			}
 		})
 	}

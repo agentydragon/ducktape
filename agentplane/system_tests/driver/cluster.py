@@ -55,6 +55,9 @@ class Cluster:
             raise RuntimeError(f"kubectl {' '.join(args)}: {stderr.decode()}")
         return stdout.decode().strip()
 
+    async def wait_for_rollout(self, deployment: str) -> None:
+        await self.kubectl("rollout", "status", deployment, "--timeout=120s")
+
     async def exec(
         self, target: str, *argv: str, container: str | None = None, timeout_s: float = KUBECTL_SECONDS
     ) -> str:

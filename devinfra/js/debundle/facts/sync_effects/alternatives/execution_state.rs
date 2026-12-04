@@ -9,29 +9,28 @@
 //! prototype premises) and its report-only `evaluation_effects`. What a later
 //! operation on the same path reads back as a fact is forked here and joined.
 
-use super::super::allocation_transfer::AllocationJudgment;
 use super::super::interpreter::{CallbackFallbackSummary, Outcome};
-use super::super::world::World;
-use super::super::world::join::{JoinRefusal, Joined};
-use super::outcome::join_allocation_judgments;
-use super::{PathState, join_worlds};
+use kernel::alternatives::{PathState, join_worlds};
 use source_identity::SourceUnitOrdinal;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use swc_ecma_ast::Id;
+use world::World;
+use world::allocation_transfer::{AllocationJudgment, join_allocation_judgments};
+use world::join::{JoinRefusal, Joined};
 
 /// The path-owned part of `ExecutionState`, with the running outcome of the
 /// activation that forked and the executor's allocation judgment.
 #[derive(Clone)]
-pub(in crate::facts::sync_effects) struct ExecutionPath {
-    pub(in crate::facts::sync_effects) world: Arc<World>,
-    pub(in crate::facts::sync_effects) callback_fallback: CallbackFallbackSummary,
-    pub(in crate::facts::sync_effects) fallback_callback_sizes: Option<(usize, usize)>,
-    pub(in crate::facts::sync_effects) fallback_outcome: Outcome,
-    pub(in crate::facts::sync_effects) fallback_local_owners: BTreeSet<SourceUnitOrdinal>,
-    pub(in crate::facts::sync_effects) fallback_local_deferred: BTreeMap<Id, SourceUnitOrdinal>,
-    pub(in crate::facts::sync_effects) allocation_judgment: AllocationJudgment,
-    pub(in crate::facts::sync_effects) outcome: Outcome,
+pub(crate) struct ExecutionPath {
+    pub(crate) world: Arc<World>,
+    pub(crate) callback_fallback: CallbackFallbackSummary,
+    pub(crate) fallback_callback_sizes: Option<(usize, usize)>,
+    pub(crate) fallback_outcome: Outcome,
+    pub(crate) fallback_local_owners: BTreeSet<SourceUnitOrdinal>,
+    pub(crate) fallback_local_deferred: BTreeMap<Id, SourceUnitOrdinal>,
+    pub(crate) allocation_judgment: AllocationJudgment,
+    pub(crate) outcome: Outcome,
 }
 
 impl PathState for ExecutionPath {
@@ -41,15 +40,15 @@ impl PathState for ExecutionPath {
 }
 
 /// The path state after a body that ran exactly one of a family's leaves.
-pub(in crate::facts::sync_effects) struct JoinedPath {
-    pub(in crate::facts::sync_effects) path: ExecutionPath,
+pub(crate) struct JoinedPath {
+    pub(crate) path: ExecutionPath,
     /// The joined world cannot resume the body's caller; the adapter
     /// summarizes the remainder from `path`.
-    pub(in crate::facts::sync_effects) refused: Option<JoinRefusal>,
+    pub(crate) refused: Option<JoinRefusal>,
 }
 
 impl ExecutionPath {
-    pub(in crate::facts::sync_effects) fn join(leaves: Vec<Self>) -> JoinedPath {
+    pub(crate) fn join(leaves: Vec<Self>) -> JoinedPath {
         let Joined {
             world,
             widened: _,

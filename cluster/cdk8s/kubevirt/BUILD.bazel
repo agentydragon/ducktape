@@ -1,7 +1,5 @@
 # gazelle:ignore
 
-# gazelle:resolve py kubevirt_virtualmachine_crds //cluster/cdk8s/providers/kubevirt:virtualmachine
-# gazelle:resolve py kubevirt_virtualmachinepool_crds //cluster/cdk8s/providers/kubevirt:virtualmachinepool
 load("//devinfra/python:defs.bzl", "py_library")
 
 py_library(
@@ -50,7 +48,10 @@ py_library(
 py_library(
     name = "virtual_machine",
     srcs = ["virtual_machine.py"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
+    visibility = [
+        "//agentplane/system_tests/deployment:__pkg__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
     deps = [
         "//cluster/cdk8s/providers/kubevirt:virtualmachine",
         "@pypi//cdk8s",

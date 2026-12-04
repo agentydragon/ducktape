@@ -51,12 +51,13 @@ func (b *pid1Backend) start(ctx context.Context) (processHandle, error) {
 		return nil, err
 	}
 	child, err := b.reaper.Start(pid1.Launch{
-		Command: b.config.Command,
-		Dir:     b.config.Dir,
-		Env:     environment(b.config.Env),
-		Stdin:   stdinReader,
-		Stdout:  stdoutWriter,
-		Stderr:  stderrWriter,
+		Command:    b.config.Command,
+		Dir:        b.config.Dir,
+		Env:        environment(b.config.Env),
+		Stdin:      stdinReader,
+		Stdout:     stdoutWriter,
+		Stderr:     stderrWriter,
+		ExtraFiles: b.config.ExtraFiles,
 	})
 	closeFiles(stdinReader, stdoutWriter, stderrWriter)
 	if err != nil {

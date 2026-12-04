@@ -14,28 +14,29 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use analysis::analysis_inputs::{HostBehaviorKey, ProgramPremiseKey};
 use analysis::reports::spec_lint::{
     ChunkSpecLint, InconclusiveReason, InferableReason, InferenceVerdict, LintFinding, LintRule,
     LintedAnnotation, LoaderKeyUses, PurityHintOwner,
 };
+use analysis_vocabulary::inputs::{HostBehaviorKey, ProgramPremiseKey};
 use anyhow::{Context, Result, ensure};
 use clap::Args as ClapArgs;
 use command_output::write_report;
 use output_layout::SPEC_LINT_REPORT;
-use peel::OutputFormat;
-use pipeline::{AnnotationProbe, AnnotationProbeRun, load_transform_spec_source};
+use peel::output_format::OutputFormat;
+use pipeline::{AnnotationProbe, AnnotationProbeRun};
 use serde::Serialize;
 use serde_json::Value;
 use spec::{MemberPurity, ReentryFreeOperation, TransformSpec};
 use std::io::Write;
 use transform_command::TransformArgs;
+use transform_inputs::load_transform_spec_source;
 
 use crate::validate::run_captured_pass;
 
 #[derive(Debug, ClapArgs)]
 pub struct SpecLintArgs {
-    /// The `--spec` / `--tree-config` / package-root flags of `debundle run`.
+    /// The `--spec` / `--tree-config` / package-root flags of `debundle-run`.
     #[command(flatten)]
     pub transform: TransformArgs,
 
@@ -234,7 +235,11 @@ pub fn run(
     }
     let cli = args.transform.context.clone().resolve()?;
     let spec = load_transform_spec_source(&cli.spec_source)?;
-    let pass = run_captured_pass(stderr, args.transform.clone())?;
+    let pass = run_captured_pass(
+        stderr,
+        args.transform.clone(),
+        selector_resolve::Elimination::Allowed,
+    )?;
     let reports: Vec<(String, ChunkSpecLint)> = pass.chunk_reports(SPEC_LINT_REPORT)?;
     if reports.is_empty()
         && let Some(error) = pass.error
@@ -351,7 +356,7 @@ fn authored_loader_host_keys(host: &spec::HostBehavior) -> Vec<HostBehaviorKey> 
 fn probe_annotations(
     stderr: &mut (dyn std::io::Write + Send),
     args: &SpecLintArgs,
-    cli: &pipeline::TransformRequest,
+    cli: &transform_inputs::TransformRequest,
     spec: &TransformSpec,
     report: &mut SpecLintReport,
 ) -> Result<()> {

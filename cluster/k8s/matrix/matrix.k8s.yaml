@@ -171,7 +171,7 @@ spec:
         kind: HelmRepository
         name: ananace-charts
         namespace: matrix
-      version: 3.12.37
+      version: 3.12.43
   install:
     strategy:
       name: RetryOnFailure
@@ -193,7 +193,7 @@ spec:
     image:
       pullPolicy: IfNotPresent
       repository: matrixdotorg/synapse
-      tag: v1.160.0
+      tag: v1.166.0
     persistence:
       enabled: true
       existingClaim: matrix-synapse-media
@@ -351,7 +351,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       containers:
-        - image: vectorim/element-web:v1.12.27
+        - image: vectorim/element-web:v1.12.36
           livenessProbe:
             httpGet:
               path: /

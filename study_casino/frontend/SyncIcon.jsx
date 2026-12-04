@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { COLORS } from "./shared.jsx";
+import { COLORS } from "./shared/theme.js";
 import { casinoSync, useSyncRejection, useSyncStatus } from "./sync.js";
 
 function iconProps(status) {

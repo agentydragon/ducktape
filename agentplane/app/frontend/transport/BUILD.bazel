@@ -14,6 +14,19 @@ filegroup(
 )
 
 ts_library(
+    name = "response_fields",
+    srcs = ["response_fields.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = ["//:node_modules/@bufbuild/protobuf"],
+)
+
+ts_library(
+    name = "listeners",
+    srcs = ["listeners.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+)
+
+ts_library(
     name = "client",
     srcs = ["client.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
@@ -102,6 +115,31 @@ ts_library(
     name = "watch_collection",
     srcs = ["watch_collection.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":stream_reader",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+ts_library(
+    name = "watch_value",
+    srcs = ["watch_value.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":stream_reader",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "watch_collection_test",
+    srcs = ["watch_collection.test.ts"],
+    deps = [
+        ":watch_collection",
+        "//:node_modules/vitest",
+    ],
 )
 
 ts_library(
@@ -132,6 +170,7 @@ ts_library(
     srcs = ["stream_status.tsx"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
+        ":listeners",
         ":stream_reader",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",

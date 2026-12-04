@@ -8,59 +8,53 @@
 //   `roots::body`'s flattened owner calls, `Executor::invoke_with_cells` and
 //   the application adapter's `ControlContext::unproved` remainder.
 
-use super::super::execution_index::{Call, CallKind, object_own_data_read_property};
 use super::super::interpreter::{EvaluatedCallOperands, Executor, Outcome, unknown};
-use super::super::runtime_heap::NativeIterableUse;
 use super::super::runtime_inference::CallTransfer;
-use super::super::value_model::{AbstractValue, CallSite, Context, ValueExpr, Values};
-use crate::execution_evidence::ExecutionOperation;
-use crate::facts::abstract_domain::value::{Kind, Value};
+use analysis_vocabulary::execution_evidence::ExecutionOperation;
+use analysis_vocabulary::value::{Kind, Value};
+use execution_index::intrinsic_roots::object_own_data_read_property;
+use execution_index::{Call, CallKind};
+use value_model::{AbstractValue, CallSite, Context, ValueExpr, Values};
+use world::allocation_transfer::NativeIterableUse;
 
 impl Executor<'_, '_> {
-    pub(in crate::facts::sync_effects) fn execute_call_transfer(
+    pub(crate) fn execute_call_transfer(
         &mut self,
         call: &Call,
         env: &Context,
         captures: &Context,
         outcome: &mut Outcome,
     ) -> CallTransfer {
-        if call.kind == CallKind::OpaqueExecution {
-            let fact = &self.inputs.facts[call.owner.0];
-            let mut reached: Values = env
-                .values()
-                .chain(captures.values())
-                .flatten()
-                .chain(
-                    fact.reads
-                        .eager
-                        .iter()
-                        .chain(&fact.reads.lazy)
-                        .filter_map(|binding| self.state.world.module.prefix_values.get(binding))
-                        .flatten(),
-                )
-                .cloned()
-                .collect();
-            for argument in &call.args {
-                reached.extend(self.evaluate(argument, env, captures));
+        let opaque_reach = match call.kind {
+            CallKind::OpaqueExecution => {
+                let fact = &self.inputs.facts[call.owner.0];
+                let reached = env
+                    .values()
+                    .chain(captures.values())
+                    .flatten()
+                    .chain(
+                        fact.reads
+                            .eager
+                            .iter()
+                            .chain(&fact.reads.lazy)
+                            .filter_map(|binding| {
+                                self.state.world.module.prefix_values.get(binding)
+                            })
+                            .flatten(),
+                    )
+                    .cloned()
+                    .collect();
+                Some(reached)
             }
-            self.note_unknown_call(call);
-            self.unsettle(&reached);
-            self.promote_escaped_callbacks(&reached, outcome);
-            self.invoke_possible_callbacks_at(&[reached], false, Some(call.span), outcome);
-            outcome.unsupported(
-                &self.inputs.metrics,
-                ExecutionOperation::OpaqueExecution,
-                call.owner,
-                call.span,
-            );
-            outcome.unknown_call = true;
-            return CallTransfer::EffectsOnly;
-        }
-        if call.kind == CallKind::Call && call.has_spread {
-            // The canonical argument values are iterable capabilities, not
-            // the actual positional arguments. No exact local invocation can
-            // use them as though spreading had completed without effects.
-            let mut reached = self.evaluate(&call.callee, env, captures);
+            CallKind::Call if call.has_spread => {
+                // The canonical argument values are iterable capabilities, not
+                // the actual positional arguments. Evaluate the callee first,
+                // then retain the reached values for conservative fallback.
+                Some(self.evaluate(&call.callee, env, captures))
+            }
+            _ => None,
+        };
+        if let Some(mut reached) = opaque_reach {
             for argument in &call.args {
                 reached.extend(self.evaluate(argument, env, captures));
             }

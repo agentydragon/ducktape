@@ -13,7 +13,7 @@ from util.db_url import render_postgresql_url
 # SQLAlchemy loads this URL dialect dynamically.
 # gazelle:include_dep @pypi//psycopg
 
-_SERVICE = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/session_dispatcher/cmd/runner-gateway_/runner-gateway"
+_SERVICE = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/session_dispatcher/cmd/sessions_/sessions"
 _VERSION = "runner_gateway_dispatcher_goose_version"
 
 
@@ -41,7 +41,8 @@ def test_fresh_database_and_repeat_are_idempotent(postgres_admin_url: str, datab
         try:
             with engine.connect() as conn:
                 assert conn.scalar(text("SELECT to_regclass('dispatch') IS NOT NULL"))
-                assert conn.scalar(
+                # The latest migration (00035) dropped this column.
+                assert not conn.scalar(
                     text(
                         "SELECT EXISTS ("
                         "SELECT 1 FROM information_schema.columns "

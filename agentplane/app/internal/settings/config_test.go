@@ -56,6 +56,15 @@ policy_service_tls:
   client_uri: spiffe://agentplane/app
 history_service_target: history:9090
 history_service_token_file: /run/history/token
+environment_service:
+  target: sandbox-controller.agentplane.svc:8082
+  request_timeout_s: 12
+  tls:
+    ca_file: /run/agentplane/workload-trust/ca.pem
+    server_uri: spiffe://agentplane/sandbox-controller
+    cert_file: /run/agentplane/app/tls.crt
+    key_file: /run/agentplane/app/tls.key
+    client_uri: spiffe://agentplane/app
 notifications_url: http://notifications:9090
 notifications_token_file: /run/notifications/token
 runner_gateway_token_file: /run/runner/token
@@ -82,15 +91,18 @@ func validTestConfig() Config {
 			Harnesses: map[string][]string{"HARNESS_CLAUDE": {"model-a"}, "HARNESS_CODEX": {"model-a"}},
 		},
 		ThreadPresets: map[string]ThreadPreset{
-			"default": {Title: "Default", Harness: "HARNESS_CODEX", Model: "model-a", ReasoningEffort: stringPtr("low")},
+			"default": {Title: "Default", Harness: "HARNESS_CODEX", Model: "model-a", ReasoningEffort: new("low")},
 		},
 		SandboxPresets: map[string]SandboxPreset{
 			"work": {Title: "Work", Template: "linux", ThreadPreset: "default", InboxTags: []string{"team"}},
 		},
-		SandboxNamespace:                    "sandboxes",
-		RunnerGatewayTarget:                 "runner-gateway:9090",
-		SessionDispatcherTarget:             "session-dispatcher:9090",
-		HistoryServiceTarget:                "history:9090",
+		SandboxNamespace:        "sandboxes",
+		RunnerGatewayTarget:     "runner-gateway:9090",
+		SessionDispatcherTarget: "session-dispatcher:9090",
+		HistoryServiceTarget:    "history:9090",
+		EnvironmentService: &EnvironmentServicePeer{
+			Target: "sandbox-controller:8082", RequestTimeoutSeconds: 20, TLS: appSVIDTLS(peertls.SandboxControllerURI),
+		},
 		PolicyServiceTarget:                 "policy-controller:8083",
 		PolicyServiceTLS:                    &peertls.ClientTLS{CAFile: "/run/trust/ca.pem", ServerURI: peertls.PolicyControllerURI},
 		PolicyServiceTokenFile:              "/var/run/policy/token",
@@ -102,6 +114,8 @@ func validTestConfig() Config {
 		SessionDispatcherRequestTimeoutSecs: 20,
 		HistoryServiceTokenFile:             "/var/run/history/token",
 		HistoryServiceRequestTimeoutSeconds: 20,
+		SystemStatusTimeoutSeconds:          5,
+		HTTPReadHeaderTimeoutSeconds:        10,
 		DatabaseURL:                         "postgresql://app@postgres/agentplane",
 		EgressAdminURL:                      "http://egress:8080",
 		ConnectionServiceURL:                "http://connection:8080",
@@ -114,8 +128,6 @@ func validTestConfig() Config {
 		ListenAddress: "127.0.0.1:8080", EgressAdminTokenFile: "/var/run/egress/token", EgressAdminTimeoutSeconds: 5,
 	}
 }
-
-func stringPtr(value string) *string { return &value }
 
 func TestConfigValidateAcceptsExistingSettingsContract(t *testing.T) {
 	if err := validTestConfig().validate(); err != nil {
@@ -229,33 +241,24 @@ func TestAppSVIDSettingsRequireExactCallerIdentityAndPeer(t *testing.T) {
 	}
 }
 
-func TestEnvironmentServicePeerDefaultsToTheSessionDispatcher(t *testing.T) {
-	config := validTestConfig()
-	peer := config.EnvironmentServicePeer()
-	if peer.Target != config.SessionDispatcherTarget || peer.TokenFile != config.SessionDispatcherTokenFile ||
-		peer.RequestTimeoutSeconds != config.SessionDispatcherRequestTimeoutSecs || peer.TLS != config.SessionDispatcherTLS {
-		t.Fatalf("omitted EnvironmentService peer = %+v, want the Session Dispatcher settings", peer)
+func TestLoadConfigRequiresEnvironmentServicePeer(t *testing.T) {
+	start := strings.Index(validSettingsYAML, "environment_service:\n")
+	end := strings.Index(validSettingsYAML, "notifications_url:")
+	writeConfig(t, validSettingsYAML[:start]+validSettingsYAML[end:])
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "environment_service is required") {
+		t.Fatalf("missing environment_service error = %v", err)
 	}
 }
 
 func TestLoadEnvironmentServicePeerUsesControllerTargetAndSVID(t *testing.T) {
-	writeConfig(t, validSettingsYAML+`environment_service:
-  target: sandbox-controller.agentplane.svc:8082
-  request_timeout_s: 12
-  tls:
-    ca_file: /run/agentplane/workload-trust/ca.pem
-    server_uri: spiffe://agentplane/sandbox-controller
-    cert_file: /run/agentplane/app/tls.crt
-    key_file: /run/agentplane/app/tls.key
-    client_uri: spiffe://agentplane/app
-`)
+	writeConfig(t, validSettingsYAML)
 	config, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := config.EnvironmentServicePeer()
+	peer := config.EnvironmentService
 	if peer.Target != "sandbox-controller.agentplane.svc:8082" || peer.RequestTimeoutSeconds != 12 ||
-		peer.TLS == nil || peer.TLS.ServerURI != peertls.SandboxControllerURI || peer.TLS.ClientURI != peertls.AppURI || peer.TokenFile != "" {
+		peer.TLS == nil || peer.TLS.ServerURI != peertls.SandboxControllerURI || peer.TLS.ClientURI != peertls.AppURI {
 		t.Fatalf("EnvironmentService peer = %+v", peer)
 	}
 	if config.SessionDispatcherTarget != "session-dispatcher:9090" || config.RunnerGatewayTarget != "runner-gateway:9090" {
@@ -365,6 +368,16 @@ func TestLoadConfigRequiresOneStrictYAMLFile(t *testing.T) {
 			t.Fatalf("missing config path error = %v", err)
 		}
 	})
+	t.Run("server timeout overrides", func(t *testing.T) {
+		writeConfig(t, validSettingsYAML+"system_status_timeout_s: 2\nhttp_read_header_timeout_s: 7\n")
+		c, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.SystemStatusTimeoutSeconds != 2 || c.HTTPReadHeaderTimeoutSeconds != 7 {
+			t.Fatalf("status/header timeouts = %d/%d", c.SystemStatusTimeoutSeconds, c.HTTPReadHeaderTimeoutSeconds)
+		}
+	})
 	t.Run("valid file and runtime secret", func(t *testing.T) {
 		writeConfig(t, validSettingsYAML)
 		t.Setenv("AGENTPLANE_LISTEN_ADDRESS", "127.0.0.1:9999")
@@ -375,6 +388,9 @@ func TestLoadConfigRequiresOneStrictYAMLFile(t *testing.T) {
 		if c.ListenAddress != "0.0.0.0:8080" {
 			t.Fatalf("static environment override was applied: %q", c.ListenAddress)
 		}
+		if c.SystemStatusTimeoutSeconds != 5 || c.HTTPReadHeaderTimeoutSeconds != 10 {
+			t.Fatalf("omitted status/header timeouts = %d/%d", c.SystemStatusTimeoutSeconds, c.HTTPReadHeaderTimeoutSeconds)
+		}
 		if c.DatabaseURL != "postgresql://app@postgres/agentplane" {
 			t.Fatalf("database Secret input = %q", c.DatabaseURL)
 		}
@@ -383,10 +399,6 @@ func TestLoadConfigRequiresOneStrictYAMLFile(t *testing.T) {
 			t.Fatalf("omitted timeout defaults changed: notifications=%v dispatcher=%v history=%v egress=%v shutdown=%v",
 				c.NotificationsRequestTimeoutSeconds, c.SessionDispatcherRequestTimeoutSecs,
 				c.HistoryServiceRequestTimeoutSeconds, c.EgressAdminTimeoutSeconds, c.ShutdownTimeoutSeconds)
-		}
-		if c.RunnerGatewayRequestTimeoutSeconds != 0 || c.RunnerGatewayLifecycleTimeoutSecs != 0 {
-			t.Fatalf("unused Runner Gateway timeouts took defaults: request=%v lifecycle=%v",
-				c.RunnerGatewayRequestTimeoutSeconds, c.RunnerGatewayLifecycleTimeoutSecs)
 		}
 		if names := c.SandboxPresetNames(); len(names) != 2 || names[0] != "Work Space" || names[1] != "Alpha" || c.ThreadPresets["DefaultThread"].CWD != "/state/workspaces/{session_id}" {
 			t.Fatalf("unexpected Sandbox preset order %v or Thread preset defaults %+v", names, c.ThreadPresets)
@@ -400,6 +412,8 @@ func TestLoadConfigRequiresOneStrictYAMLFile(t *testing.T) {
 		yaml string
 		want string
 	}{
+		{name: "zero header timeout", yaml: validSettingsYAML + "http_read_header_timeout_s: 0\n", want: "http_read_header_timeout_s"},
+		{name: "excessive status timeout", yaml: validSettingsYAML + "system_status_timeout_s: 61\n", want: "system_status_timeout_s"},
 		{name: "unknown key", yaml: validSettingsYAML + "unknown_setting: true\n", want: "unknown_setting"},
 		{name: "retired subjects", yaml: validSettingsYAML + "token_subjects: []\n", want: "token_subjects"},
 		{name: "retired audience", yaml: validSettingsYAML + "token_audience: agentplane\n", want: "token_audience"},

@@ -1,6 +1,6 @@
 # Agentplane Actions
 
-> Discover and execute catalogued operations under your ServiceAccount's auto-approval policy or an operator's decision.
+> Discover and execute catalogued operations under your Identity's auto-approval policy or an operator's decision.
 
 Use this service's base URL from your platform instructions through the configured egress proxy.
 The egress sidecar authenticates your Sandbox to this service with its runner certificate. Your identity comes from authentication; a Session ID does

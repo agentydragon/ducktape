@@ -26,8 +26,10 @@ runs:
         if command -v sops &>/dev/null; then
           echo "sops already on PATH: $(sops --version)"
         else
-          SOPS_VERSION="3.9.4"
+          SOPS_VERSION="3.13.3"
+          SOPS_SHA256="e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b"
           curl -fsSL "https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}/sops-v${SOPS_VERSION}.linux.amd64" -o /usr/local/bin/sops
+          printf '%s  %s\n' "$SOPS_SHA256" /usr/local/bin/sops | sha256sum --check
           chmod +x /usr/local/bin/sops
           sops --version
         fi

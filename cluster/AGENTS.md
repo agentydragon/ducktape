@@ -91,12 +91,16 @@ DRBD, SeaweedFS, or another storage layer. Check the StorageClass's actual repli
 placement, not just its name. A single-instance workload may use replicated storage because
 it has no application replica. CNPG details and an incident example: <docs/cnpg_conventions.md> § R3.
 
-Choose app PVC storage for the workload. `seaweedfs-ovh-ssd` provides distributed
-SeaweedFS CSI storage in OVH. Use `local-path-*` only for:
+**Retire SeaweedFS CSI for application PVCs.** Do not choose `seaweedfs-ovh-ssd` or
+another SeaweedFS CSI class for new workloads. Migrate existing claims away when practical;
+prefer a Piraeus class suited to the workload's durability and placement needs
+(<docs/piraeus.md>), following the one-replication-layer rule above. Inventory and
+preserve data before retiring existing claims. This guidance concerns CSI volumes, not
+SeaweedFS object storage used through S3. Use `local-path-*` only for:
 
 - self-replicating stores needing a raw local disk — CNPG Postgres
   (<docs/cnpg_conventions.md>; never a DB on SeaweedFS);
-- workloads a recorded benchmark shows SeaweedFS can't serve (<docs/seaweedfs_csi_bench.md>).
+- workloads with a documented need for node-local storage.
 
 Before operating on SeaweedFS `Bucket`/`S3Identity`/`S3Credentials` objects, read
 <skills/seaweed_operator/SKILL.md>.

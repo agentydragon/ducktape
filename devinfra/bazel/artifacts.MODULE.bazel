@@ -28,16 +28,16 @@ http_archive(
 )
 
 artifact_pins = use_extension("//devinfra:artifact_pins.bzl", "artifact_pins")
-use_repo(artifact_pins, "artifact_pins", "cert_manager_v1_21_2_release", "helm_3_20_2_linux_amd64", "k3s_linux_amd64", "kubevirt_operator_bundle", "kyverno_install", "trust_manager_chart_v0_25_0")
+use_repo(artifact_pins, "artifact_pins", "cert_manager_v1_21_3_release", "helm_3_20_2_linux_amd64", "k3s_linux_amd64", "kubevirt_operator_bundle", "kyverno_install", "trust_manager_chart_v0_25_0")
 
 # Bare-k3s PKI fixture inputs. cert-manager's release bundle is the upstream
 # complete installation manifest; trust-manager has no release YAML, so Bazel
 # renders its tagged source chart with this pinned Helm binary.
 artifact_pins.file(
-    name = "cert_manager_v1_21_2_release",
+    name = "cert_manager_v1_21_3_release",
     downloaded_file_path = "cert-manager.yaml",
-    sha256 = "e03b668ec8675214af6b0a671699d088f2601fa3878e0dbe1b41d3feafd1879f",
-    urls = ["https://github.com/cert-manager/cert-manager/releases/download/v1.21.2/cert-manager.yaml"],
+    sha256 = "c04a51295adda2b1a775146751f973e787190778c7f35180861d9678876e5c74",
+    urls = ["https://github.com/cert-manager/cert-manager/releases/download/v1.21.3/cert-manager.yaml"],
 )
 artifact_pins.archive(
     name = "trust_manager_chart_v0_25_0",
@@ -211,10 +211,10 @@ http_file(
 # takes it as CHROMIUM_HEADLESS_SHELL); the visual tests find the binary in the runfiles of
 # //testing/browser:launcher. The rest of the archive (libs, .pak, icudtl.dat, ...)
 # rides along as its runfiles, because the executable loads those from its own directory.
-# Pinned to the `chromium-headless-shell` browserVersion in Playwright 1.62.0's browsers.json, the
-# Chromium that Playwright release is tested against; keep in step with `playwright==1.62.0` in
+# Pinned to the `chromium-headless-shell` browserVersion in Playwright 1.65.3's browsers.json, the
+# Chromium that Playwright release is tested against; keep in step with `playwright==1.65.3` in
 # pyproject.toml. To bump: read browserVersion for `chromium-headless-shell` from
-# https://unpkg.com/playwright-core@<playwright version>/browsers.json, then take the sha256 of
+# playwright/driver/package/browsers.json in the Python wheel, then take the sha256 of
 # https://storage.googleapis.com/chrome-for-testing-public/<browserVersion>/linux64/chrome-headless-shell-linux64.zip
 http_archive(
     name = "chrome_headless_shell",
@@ -232,9 +232,9 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 """,
-    sha256 = "3cfc2bd00d1bafcf8a68dc74c9c92bb7150ddc8d26ade948a776316e1cec4f14",
+    sha256 = "77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458",
     strip_prefix = "chrome-headless-shell-linux64",
-    urls = ["https://storage.googleapis.com/chrome-for-testing-public/151.0.7922.34/linux64/chrome-headless-shell-linux64.zip"],
+    urls = ["https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip"],
 )
 
 # mktxp's config templates, which //cluster/cdk8s/monitoring:mktxp fills in. Pinned to the
@@ -258,28 +258,28 @@ http_file(
     name = "flux_kustomization_crd",
     downloaded_file_path = "kustomize.toolkit.fluxcd.io_kustomizations.yaml",
     sha256 = "da23ca0e6b4c80d3d26a91583137491e147ef4ef1e2208aece0d0af4ef851974",
-    urls = ["https://raw.githubusercontent.com/fluxcd/kustomize-controller/v1.9.5/config/crd/bases/kustomize.toolkit.fluxcd.io_kustomizations.yaml"],
+    urls = ["https://raw.githubusercontent.com/fluxcd/kustomize-controller/v1.9.6/config/crd/bases/kustomize.toolkit.fluxcd.io_kustomizations.yaml"],
 )
 
 http_file(
     name = "flux_helmrelease_crd",
     downloaded_file_path = "helm.toolkit.fluxcd.io_helmreleases.yaml",
     sha256 = "aa8638ac68465ceac1f93a617baf5be833c589c51fd78a7384a4a274c252becc",
-    urls = ["https://raw.githubusercontent.com/fluxcd/helm-controller/v1.6.4/config/crd/bases/helm.toolkit.fluxcd.io_helmreleases.yaml"],
+    urls = ["https://raw.githubusercontent.com/fluxcd/helm-controller/v1.6.5/config/crd/bases/helm.toolkit.fluxcd.io_helmreleases.yaml"],
 )
 
 http_file(
     name = "flux_helmrepository_crd",
     downloaded_file_path = "source.toolkit.fluxcd.io_helmrepositories.yaml",
     sha256 = "0f3c34df4a25c88c7ad7825ada26d696aa53d92ec2c0ca540e1f9a05db247fa9",
-    urls = ["https://raw.githubusercontent.com/fluxcd/source-controller/v1.9.5/config/crd/bases/source.toolkit.fluxcd.io_helmrepositories.yaml"],
+    urls = ["https://raw.githubusercontent.com/fluxcd/source-controller/v1.9.6/config/crd/bases/source.toolkit.fluxcd.io_helmrepositories.yaml"],
 )
 
 http_file(
     name = "flux_gitrepository_crd",
     downloaded_file_path = "source.toolkit.fluxcd.io_gitrepositories.yaml",
     sha256 = "bd0c08183287b2eea0d885751fc686bc4b2b583e919de6bd57859170b8d1727f",
-    urls = ["https://raw.githubusercontent.com/fluxcd/source-controller/v1.9.5/config/crd/bases/source.toolkit.fluxcd.io_gitrepositories.yaml"],
+    urls = ["https://raw.githubusercontent.com/fluxcd/source-controller/v1.9.6/config/crd/bases/source.toolkit.fluxcd.io_gitrepositories.yaml"],
 )
 
 http_file(
@@ -329,16 +329,16 @@ http_file(
 http_file(
     name = "crossplane_pkg_provider_crd",
     downloaded_file_path = "pkg.crossplane.io_providers.yaml",
-    sha256 = "205f660040a78a297190a1940a7d36d57a61bd27ac6e6286964734570cb4ed91",
-    urls = ["https://raw.githubusercontent.com/crossplane/crossplane/v2.4.2/cluster/crds/pkg.crossplane.io_providers.yaml"],
+    sha256 = "021cb3c5461a1041201fd7fa6b8738cccf44efc8ccdcd3fb528099d79dab91ef",
+    urls = ["https://raw.githubusercontent.com/crossplane/crossplane/v2.5.0/cluster/crds/pkg.crossplane.io_providers.yaml"],
 )
 
 # Match Crossplane core; runtime configuration supplies scoped Kubernetes clients.
 http_file(
     name = "crossplane_deploymentruntimeconfig_crd",
     downloaded_file_path = "pkg.crossplane.io_deploymentruntimeconfigs.yaml",
-    sha256 = "43ac451d27247eb141bd9c12bc9739ecf1e02fc0a42e19eb210edf2350b8d731",
-    urls = ["https://raw.githubusercontent.com/crossplane/crossplane/v2.4.2/cluster/crds/pkg.crossplane.io_deploymentruntimeconfigs.yaml"],
+    sha256 = "8f9181081bbcea2d653c0eac958d12c51de5ae6764a6f4fa69df06261e4d547c",
+    urls = ["https://raw.githubusercontent.com/crossplane/crossplane/v2.5.0/cluster/crds/pkg.crossplane.io_deploymentruntimeconfigs.yaml"],
 )
 
 # Crossplane LiteLLM CRDs used by cluster/cdk8s/providers/litellm. The local package build applies
@@ -369,15 +369,15 @@ http_file(
 http_file(
     name = "crossplane_opentofu_workspaces_crd",
     downloaded_file_path = "opentofu.upbound.io_workspaces.yaml",
-    sha256 = "0768fd4947702d05221dcc8582fa761f0cbdca4f0aa52e0a99de8d1e0c458b38",
-    urls = ["https://raw.githubusercontent.com/upbound/provider-opentofu/v1.1.10/package/crds/opentofu.upbound.io_workspaces.yaml"],
+    sha256 = "0b2c1ef6ddfd362b7f6db012560dac21b5c041492322c2bb1acedd36711b98f7",
+    urls = ["https://raw.githubusercontent.com/upbound/provider-opentofu/v1.2.0/package/crds/opentofu.upbound.io_workspaces.yaml"],
 )
 
 http_file(
     name = "crossplane_opentofu_providerconfigs_crd",
     downloaded_file_path = "opentofu.upbound.io_providerconfigs.yaml",
-    sha256 = "503d7d2ebd3dbae405e2fdd309124d71b61da6d05175f023f51d16b29388a6ae",
-    urls = ["https://raw.githubusercontent.com/upbound/provider-opentofu/v1.1.10/package/crds/opentofu.upbound.io_providerconfigs.yaml"],
+    sha256 = "2b2a7f8848df72a84b431733488728325daf09b7564ad32dd308bc2f170a2aca",
+    urls = ["https://raw.githubusercontent.com/upbound/provider-opentofu/v1.2.0/package/crds/opentofu.upbound.io_providerconfigs.yaml"],
 )
 
 # Match kube-prometheus-stack's operator version tracked by
@@ -385,22 +385,22 @@ http_file(
 http_file(
     name = "prometheus_operator_servicemonitor_crd",
     downloaded_file_path = "monitoring.coreos.com_servicemonitors.yaml",
-    sha256 = "10a5f90038608d9a2758d5a8700e1be5adbaff5d6355a52fa7b6e8488b71156d",
-    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.94.0/example/prometheus-operator-crd/monitoring.coreos.com_servicemonitors.yaml"],
+    sha256 = "373fabaf6f5b68c5a155fa94486d4e8a2863c4aa6478b066a62d0767cd86ab1f",
+    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.95.2/example/prometheus-operator-crd/monitoring.coreos.com_servicemonitors.yaml"],
 )
 
 http_file(
     name = "prometheus_operator_prometheusrule_crd",
     downloaded_file_path = "monitoring.coreos.com_prometheusrules.yaml",
-    sha256 = "2f2015458b5f70695efc918e2c5ca063563e1dd4c9b1324a28f7a0367de26e88",
-    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.94.0/example/prometheus-operator-crd/monitoring.coreos.com_prometheusrules.yaml"],
+    sha256 = "76c6ed5e3e4fb1fd500506e21d33c6753e912e4380aef8f29960702d59ec81eb",
+    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.95.2/example/prometheus-operator-crd/monitoring.coreos.com_prometheusrules.yaml"],
 )
 
 http_file(
     name = "prometheus_operator_podmonitor_crd",
     downloaded_file_path = "monitoring.coreos.com_podmonitors.yaml",
-    sha256 = "96fcdcd7f9b4e3f37d8fd1e0848d3cfd25de6691ca8412c4f5db294027574242",
-    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.94.0/example/prometheus-operator-crd/monitoring.coreos.com_podmonitors.yaml"],
+    sha256 = "29d555a01b8559d560376ecefc1bf84a15eca3066bf97020f81d87c552709cf6",
+    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.95.2/example/prometheus-operator-crd/monitoring.coreos.com_podmonitors.yaml"],
 )
 
 # Match gateway_api_version in cluster/terraform/main/cilium.tf. Cilium 1.19 requires
@@ -416,8 +416,8 @@ http_file(
 http_file(
     name = "external_dns_dnsendpoint_crd",
     downloaded_file_path = "dnsendpoints.externaldns.k8s.io.yaml",
-    sha256 = "7d1c06b1e991c8db3a70be658fb628e61e71ba72f2686469c276f4f6ab0d1e30",
-    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/external-dns/v0.22.0/config/crd/standard/dnsendpoints.externaldns.k8s.io.yaml"],
+    sha256 = "76b6777f8f627ab2c9375241413c102bc0509ecc9c01117b310fa02c1f5604f1",
+    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/external-dns/v0.24.0/config/crd/standard/dnsendpoints.externaldns.k8s.io.yaml"],
 )
 
 # Match the VPA controller release deployed by the Fairwinds chart.
@@ -447,8 +447,8 @@ http_file(
 http_file(
     name = "external_secrets_crds_bundle",
     downloaded_file_path = "external-secrets-crds-bundle.yaml",
-    sha256 = "948a27467c69d01db0c4d1975a1409cfeb6716aa5a3278b3de91aeb7569ec151",
-    urls = ["https://raw.githubusercontent.com/external-secrets/external-secrets/v2.10.0/deploy/crds/bundle.yaml"],
+    sha256 = "cbde8a1443d958c8a8c3fa76db1a72182440311ba0a3c40d2e07dcb5e78ce1f7",
+    urls = ["https://raw.githubusercontent.com/external-secrets/external-secrets/v2.15.0/deploy/crds/bundle.yaml"],
 )
 
 # Match cluster/terraform/main/cilium.tf's local.cilium_version.
@@ -479,68 +479,68 @@ http_file(
 http_file(
     name = "cnpg_cluster_crd",
     downloaded_file_path = "postgresql.cnpg.io_clusters.yaml",
-    sha256 = "ae47f4a00f6e998faef57e480f9a3960cd48ea16a79270861fc7442601507472",
-    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.30.0/config/crd/bases/postgresql.cnpg.io_clusters.yaml"],
+    sha256 = "3a96b6aacc23ef070e9eaca232f79ba12856d0229dea932794d1894cca354bf1",
+    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.30.2/config/crd/bases/postgresql.cnpg.io_clusters.yaml"],
 )
 
 http_file(
     name = "cnpg_database_crd",
     downloaded_file_path = "postgresql.cnpg.io_databases.yaml",
-    sha256 = "53f7dfca6d23eb70246f41f1e7db596f8782341cd4fffb6ad990107cc8a588e7",
-    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.30.0/config/crd/bases/postgresql.cnpg.io_databases.yaml"],
+    sha256 = "ff37a44e961fa4f7d0122e71077f917e212632c41616579bba154bbd3ad2902d",
+    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.30.2/config/crd/bases/postgresql.cnpg.io_databases.yaml"],
 )
 
 http_file(
     name = "cnpg_scheduledbackup_crd",
     downloaded_file_path = "postgresql.cnpg.io_scheduledbackups.yaml",
-    sha256 = "1dffb969a92ed6b09abe59d9c848ff97c6646c7824e75f8e0b8379df8473a145",
-    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.30.0/config/crd/bases/postgresql.cnpg.io_scheduledbackups.yaml"],
+    sha256 = "4613bd236e1087f499e6f01a98740998d28e025a074ccac3db9b4a3911c1e768",
+    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.30.2/config/crd/bases/postgresql.cnpg.io_scheduledbackups.yaml"],
 )
 
-# Match the plugin-barman-cloud chart 0.8.0 (appVersion v0.15.0) in cluster/cdk8s/cnpg/operator.py;
+# Match the plugin-barman-cloud chart 0.9.0 (appVersion v0.16.0) in cluster/cdk8s/cnpg/operator.py;
 # the chart ships this CRD unchanged.
 http_file(
     name = "barman_cloud_objectstore_crd",
     downloaded_file_path = "barmancloud.cnpg.io_objectstores.yaml",
-    sha256 = "2d8be9265b99571a560e80f2a54dbbcc19cbfb2254575ff2e7bba9dc4429e99e",
-    urls = ["https://raw.githubusercontent.com/cloudnative-pg/plugin-barman-cloud/v0.15.0/config/crd/bases/barmancloud.cnpg.io_objectstores.yaml"],
+    sha256 = "5845c9b599553e6c36082e47701ab7f72b189b36283583c1421bbbfc932280ed",
+    urls = ["https://raw.githubusercontent.com/cloudnative-pg/plugin-barman-cloud/v0.16.0/config/crd/bases/barmancloud.cnpg.io_objectstores.yaml"],
 )
 
 # Match the deployed version in cluster/cdk8s/cert_manager/app.py.
 http_file(
     name = "cert_manager_certificate_crd",
     downloaded_file_path = "cert-manager.io_certificates.yaml",
-    sha256 = "7ad91029c00ec959d54215b19d3b1a9b7e0247eaa60f987151c2b70d8661f8af",
-    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.2/deploy/crds/cert-manager.io_certificates.yaml"],
+    sha256 = "d9b9fc3e214fcfb920b82fe07e91fcb527d2920ddd29fcd0c6fa6c18399408a2",
+    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.3/deploy/crds/cert-manager.io_certificates.yaml"],
 )
 
 http_file(
     name = "cert_manager_clusterissuer_crd",
     downloaded_file_path = "cert-manager.io_clusterissuers.yaml",
     sha256 = "30008001b78aafb8e110af61359561104b5fafc3a4dc6ac0013245d0ee3fe4ca",
-    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.2/deploy/crds/cert-manager.io_clusterissuers.yaml"],
+    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.3/deploy/crds/cert-manager.io_clusterissuers.yaml"],
 )
 
 http_file(
     name = "cert_manager_issuer_crd",
     downloaded_file_path = "cert-manager.io_issuers.yaml",
     sha256 = "05e37efb02777e0362d24269fa103c2fc11419f9c85e31854ef873e5d9e5c5cc",
-    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.2/deploy/crds/cert-manager.io_issuers.yaml"],
+    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.3/deploy/crds/cert-manager.io_issuers.yaml"],
 )
 
 http_file(
     name = "cert_manager_certificaterequest_crd",
     downloaded_file_path = "cert-manager.io_certificaterequests.yaml",
     sha256 = "74cf3801ab146a1745498de5f3b619cde6f2dc89ae03755084be08129ce726c3",
-    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.2/deploy/crds/cert-manager.io_certificaterequests.yaml"],
+    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.3/deploy/crds/cert-manager.io_certificaterequests.yaml"],
 )
 
 # Match the deployed version in cluster/cdk8s/cert_manager/trust.py.
 http_file(
     name = "trust_manager_bundle_crd",
     downloaded_file_path = "trust.cert-manager.io_bundles.yaml",
-    sha256 = "7e6165e8b9a1cb42c622aa39ff2a11c87f98c2b7087ef0ceb9281af826c5a120",
-    urls = ["https://raw.githubusercontent.com/cert-manager/trust-manager/v0.25.0/deploy/crds/trust.cert-manager.io_bundles.yaml"],
+    sha256 = "2d3ac4f4a8202c32c6beb100843ed44fd6717384c5e492af1fb3469998023c1f",
+    urls = ["https://raw.githubusercontent.com/cert-manager/trust-manager/v0.26.0/deploy/crds/trust.cert-manager.io_bundles.yaml"],
 )
 
 # Match the seaweedfs-operator chart version in cluster/cdk8s/seaweedfs/operator_release.py;
@@ -548,57 +548,57 @@ http_file(
 http_file(
     name = "seaweed_adminscript_crd",
     downloaded_file_path = "seaweed.seaweedfs.com_adminscripts.yaml",
-    sha256 = "9d5747462d1350493ca28a13dd76d38624b36ed17e7135f1a1dc0e97268d2e7d",
-    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.42/config/crd/bases/seaweed.seaweedfs.com_adminscripts.yaml"],
+    sha256 = "85bdbfff748224dddecb21aa1cc3abdefe1caaf0c149d2cac96e0d019ef0667c",
+    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.49/config/crd/bases/seaweed.seaweedfs.com_adminscripts.yaml"],
 )
 
 http_file(
     name = "seaweed_bucket_crd",
     downloaded_file_path = "seaweed.seaweedfs.com_buckets.yaml",
-    sha256 = "e4835613f02f0227ad7c801b3f6c08d147ae168621bfbb587761d74c21125358",
-    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.42/config/crd/bases/seaweed.seaweedfs.com_buckets.yaml"],
+    sha256 = "bdf5564ea17357adbecd9c661a7d7b92733c42e3b0e8e1ccc1800ee0047da110",
+    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.49/config/crd/bases/seaweed.seaweedfs.com_buckets.yaml"],
 )
 
 http_file(
     name = "seaweed_resourcereferencegrant_crd",
     downloaded_file_path = "seaweed.seaweedfs.com_resourcereferencegrants.yaml",
     sha256 = "13ae0ea9795ccb2f9ea9e56789b1ec9c3fed730a17c5db9079bd4bed5fe9c56d",
-    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.42/config/crd/bases/seaweed.seaweedfs.com_resourcereferencegrants.yaml"],
+    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.49/config/crd/bases/seaweed.seaweedfs.com_resourcereferencegrants.yaml"],
 )
 
 http_file(
     name = "seaweed_s3credentials_crd",
     downloaded_file_path = "seaweed.seaweedfs.com_s3credentials.yaml",
     sha256 = "c2c19138d7dd4d4ad5efef642176b0d2fefb8bf6c41581bba267b60160f19157",
-    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.42/config/crd/bases/seaweed.seaweedfs.com_s3credentials.yaml"],
+    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.49/config/crd/bases/seaweed.seaweedfs.com_s3credentials.yaml"],
 )
 
 http_file(
     name = "seaweed_s3identity_crd",
     downloaded_file_path = "seaweed.seaweedfs.com_s3identities.yaml",
     sha256 = "e4cd566e32a6d9e52c21c088f6d522fdfe6013e559ff7c49d87b6a601fa3d9e8",
-    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.42/config/crd/bases/seaweed.seaweedfs.com_s3identities.yaml"],
+    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.49/config/crd/bases/seaweed.seaweedfs.com_s3identities.yaml"],
 )
 
 http_file(
     name = "seaweed_s3policy_crd",
     downloaded_file_path = "seaweed.seaweedfs.com_s3policies.yaml",
     sha256 = "104eb50ff5c0c3809163b453c2b26e15126ea8f3b1d765fe09b2cd57c01a0497",
-    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.42/config/crd/bases/seaweed.seaweedfs.com_s3policies.yaml"],
+    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.49/config/crd/bases/seaweed.seaweedfs.com_s3policies.yaml"],
 )
 
 http_file(
     name = "seaweed_s3policybinding_crd",
     downloaded_file_path = "seaweed.seaweedfs.com_s3policybindings.yaml",
-    sha256 = "f2646bef91a267789676ce518cd6d74118422c64ebaa4649e692159d00840a49",
-    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.42/config/crd/bases/seaweed.seaweedfs.com_s3policybindings.yaml"],
+    sha256 = "a757c22f1473af191cf7a40ae485a6d815ea66312553f4134debac93a34953d1",
+    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.49/config/crd/bases/seaweed.seaweedfs.com_s3policybindings.yaml"],
 )
 
 http_file(
     name = "seaweed_seaweed_crd",
     downloaded_file_path = "seaweed.seaweedfs.com_seaweeds.yaml",
-    sha256 = "8a01553289c42ef486aa5ba7da4dd39ddc691441fb7413caff7ea94c7225d76d",
-    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.42/config/crd/bases/seaweed.seaweedfs.com_seaweeds.yaml"],
+    sha256 = "77f9c0ce4feb71745658ce14329128c621b9216b6f0aa4f211f8e97259a87a9f",
+    urls = ["https://raw.githubusercontent.com/seaweedfs/seaweedfs-operator/seaweedfs-operator-0.1.49/config/crd/bases/seaweed.seaweedfs.com_seaweeds.yaml"],
 )
 
 # Match the grafana-operator release deployed by cluster/cdk8s/monitoring/grafana_operator.py
@@ -631,26 +631,26 @@ http_file(
     urls = ["https://raw.githubusercontent.com/grafana/grafana-operator/v5.22.2/config/crd/bases/grafana.integreatly.org_grafanaserviceaccounts.yaml"],
 )
 
-# Match the kyverno chart 3.9.1 (appVersion v1.19.1) in cluster/cdk8s/kyverno/app.py.
+# Match the kyverno chart 3.9.2 (appVersion v1.19.2) in cluster/cdk8s/kyverno/app.py.
 http_file(
     name = "kyverno_mutatingpolicy_crd",
     downloaded_file_path = "policies.kyverno.io_mutatingpolicies.yaml",
     sha256 = "7a71c76ed2ae76bedfa1e285fa919a2e8bb0bc7ea7a2122bebc6d9c183659688",
-    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.19.1/config/crds/policies.kyverno.io/policies.kyverno.io_mutatingpolicies.yaml"],
+    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.19.2/config/crds/policies.kyverno.io/policies.kyverno.io_mutatingpolicies.yaml"],
 )
 
 http_file(
     name = "kyverno_validatingpolicy_crd",
     downloaded_file_path = "policies.kyverno.io_validatingpolicies.yaml",
     sha256 = "87d8700778623b26ae2c9b2f512713e478714ddd0fbcb4e44574c76ae015f10f",
-    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.19.1/config/crds/policies.kyverno.io/policies.kyverno.io_validatingpolicies.yaml"],
+    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.19.2/config/crds/policies.kyverno.io/policies.kyverno.io_validatingpolicies.yaml"],
 )
 
 http_file(
     name = "kyverno_namespaceddeletingpolicy_crd",
     downloaded_file_path = "policies.kyverno.io_namespaceddeletingpolicies.yaml",
     sha256 = "e722c8415fb040b02e2a24bf0d093ba0a35647a4e6e73265ac1f4f92d4bd2806",
-    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.19.1/config/crds/policies.kyverno.io/policies.kyverno.io_namespaceddeletingpolicies.yaml"],
+    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.19.2/config/crds/policies.kyverno.io/policies.kyverno.io_namespaceddeletingpolicies.yaml"],
 )
 
 # The k3s fixture's Kyverno (agentplane/system_tests/vm/sandboxes.py); keep the `kyverno_*` images'
@@ -662,28 +662,28 @@ artifact_pins.file(
     urls = ["https://github.com/kyverno/kyverno/releases/download/v1.19.1/install.yaml"],
 )
 
-# Match the volsync chart 0.16.0 in cluster/cdk8s/volsync.py; the chart templates these CRDs verbatim.
+# Match the volsync chart 0.17.0 in cluster/cdk8s/volsync.py; the chart templates these CRDs verbatim.
 http_file(
     name = "volsync_replicationdestination_crd",
     downloaded_file_path = "volsync.backube_replicationdestinations.yaml",
-    sha256 = "503cb28f7eafc73b9c3332cdc084aca3149f8520e3b265769caf02a47f51251d",
-    urls = ["https://raw.githubusercontent.com/backube/volsync/v0.16.0/config/crd/bases/volsync.backube_replicationdestinations.yaml"],
+    sha256 = "42f1ec090ca7445594c7183e1c0c256a45e52f8ff8756a7ab67b730fa84e449e",
+    urls = ["https://raw.githubusercontent.com/backube/volsync/v0.17.0/config/crd/bases/volsync.backube_replicationdestinations.yaml"],
 )
 
 http_file(
     name = "volsync_replicationsource_crd",
     downloaded_file_path = "volsync.backube_replicationsources.yaml",
-    sha256 = "597e68a855277fe5bfb86f1239ab472dda1fe4660fca22fa932ff2f13b72d29b",
-    urls = ["https://raw.githubusercontent.com/backube/volsync/v0.16.0/config/crd/bases/volsync.backube_replicationsources.yaml"],
+    sha256 = "4cb8c678874a049e9903d80f6859080aa94505fbdb445325bcd1f09e6ce439db",
+    urls = ["https://raw.githubusercontent.com/backube/volsync/v0.17.0/config/crd/bases/volsync.backube_replicationsources.yaml"],
 )
 
-# The redis-operator chart's CRD bundle. Chart 0.26.1 (cluster/cdk8s/valkey.py) ships the same
-# crds.yaml as the operator repo's v0.26.0 tag, which is the raw URL this pins.
+# The redis-operator chart's CRD bundle. Chart 0.27.0 (cluster/cdk8s/valkey.py) ships the same
+# crds.yaml as the operator repo's v0.27.0 tag, which is the raw URL this pins.
 http_file(
     name = "redis_operator_crds",
     downloaded_file_path = "crds.yaml",
-    sha256 = "64b5dbd6eb96a1970e53e37e6b8f17195ea030ddbdc5789d26da2a4d2a7803e2",
-    urls = ["https://raw.githubusercontent.com/OT-CONTAINER-KIT/redis-operator/v0.26.0/charts/redis-operator/crds/crds.yaml"],
+    sha256 = "8ba064179cb2b5fa7d48aec2f46ac38bf0c957549dc6762617b6804d1cd50993",
+    urls = ["https://raw.githubusercontent.com/OT-CONTAINER-KIT/redis-operator/v0.27.0/charts/redis-operator/crds/crds.yaml"],
 )
 
 # The release assets cluster/cdk8s/kubevirt/operators.py installs; keep the URLs, and the
@@ -724,36 +724,36 @@ http_file(
     name = "keda_scaledobject_crd",
     downloaded_file_path = "keda.sh_scaledobjects.yaml",
     sha256 = "af35555862a83933b074af14ad439c4b4ceabaf4daa3e9338e9b23e36d308d80",
-    urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.20.2/config/crd/bases/keda.sh_scaledobjects.yaml"],
+    urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.21.1/config/crd/bases/keda.sh_scaledobjects.yaml"],
 )
 
 http_file(
     name = "keda_scaledjob_crd",
     downloaded_file_path = "keda.sh_scaledjobs.yaml",
-    sha256 = "8805cd6c5b05161fb1541726e2c32c8e2990f435649fa74cbc616600b84b583a",
-    urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.20.2/config/crd/bases/keda.sh_scaledjobs.yaml"],
+    sha256 = "917ad920607b67f1eb18a7101e74d0a1643883d9f4d4a0b4fb4f78bbb1bc517f",
+    urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.21.1/config/crd/bases/keda.sh_scaledjobs.yaml"],
 )
 
 http_file(
     name = "keda_triggerauthentication_crd",
     downloaded_file_path = "keda.sh_triggerauthentications.yaml",
-    sha256 = "275307b4cb19ca8f0f506a879282aa4c67587ac16ec757f494d6585c5c185d65",
-    urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.20.2/config/crd/bases/keda.sh_triggerauthentications.yaml"],
+    sha256 = "ed59ab37b2fa9a18119484a3dbd849b0b18ed25e1aea91d9f1305d4da2215bd8",
+    urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.21.1/config/crd/bases/keda.sh_triggerauthentications.yaml"],
 )
 
-# Match the altinity-clickhouse-operator chart 0.27.3 in cluster/cdk8s/clickhouse/operator.py.
+# Match the altinity-clickhouse-operator chart 0.27.4 in cluster/cdk8s/clickhouse/operator.py.
 http_file(
     name = "clickhouse_installation_crd",
     downloaded_file_path = "CustomResourceDefinition-clickhouseinstallations.clickhouse.altinity.com.yaml",
-    sha256 = "f1dae530b066fd43a0e65be16f10f95eddca6b523c0011baf93754d5cd8b455d",
-    urls = ["https://raw.githubusercontent.com/Altinity/clickhouse-operator/release-0.27.3/deploy/helm/clickhouse-operator/crds/CustomResourceDefinition-clickhouseinstallations.clickhouse.altinity.com.yaml"],
+    sha256 = "f3ca16a026cd85faf3db77ce00f507eb82cf2dd3d1ce8872ba67574a92f5e478",
+    urls = ["https://raw.githubusercontent.com/Altinity/clickhouse-operator/release-0.27.4/deploy/helm/clickhouse-operator/crds/CustomResourceDefinition-clickhouseinstallations.clickhouse.altinity.com.yaml"],
 )
 
 http_file(
     name = "clickhouse_keeper_installation_crd",
     downloaded_file_path = "CustomResourceDefinition-clickhousekeeperinstallations.clickhouse-keeper.altinity.com.yaml",
-    sha256 = "50bcd8df813d8eeea4a730e8723f233713c6a06fda9d17126af27c5a461d49c2",
-    urls = ["https://raw.githubusercontent.com/Altinity/clickhouse-operator/release-0.27.3/deploy/helm/clickhouse-operator/crds/CustomResourceDefinition-clickhousekeeperinstallations.clickhouse-keeper.altinity.com.yaml"],
+    sha256 = "4f7d9901d76884407eddc4de35cb32dec1125d45c93b14665f0dd80540641a6e",
+    urls = ["https://raw.githubusercontent.com/Altinity/clickhouse-operator/release-0.27.4/deploy/helm/clickhouse-operator/crds/CustomResourceDefinition-clickhousekeeperinstallations.clickhouse-keeper.altinity.com.yaml"],
 )
 
 # Grocy OpenAPI 3.1 spec — fetched verbatim from the upstream repo so
@@ -836,8 +836,8 @@ http_file(
     name = "sops_linux_amd64",
     downloaded_file_path = "sops",
     executable = True,
-    sha256 = "5488e32bc471de7982ad895dd054bbab3ab91c417a118426134551e9626e4e85",
-    urls = ["https://github.com/getsops/sops/releases/download/v3.9.4/sops-v3.9.4.linux.amd64"],
+    sha256 = "e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b",
+    urls = ["https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64"],
 )
 
 # stalwart-cli — Stalwart's management CLI, layered onto the server image for
@@ -860,17 +860,18 @@ http_archive(
 http_archive(
     name = "stalwart_server",
     build_file_content = 'exports_files(["stalwart"])',
-    sha256 = "3163bb9f7380dfda0abd3d3b4a74765aaf63ce789ef506a95f2b34316169c170",
-    urls = ["https://github.com/stalwartlabs/stalwart/releases/download/v0.16.21/stalwart-x86_64-unknown-linux-musl.tar.gz"],
+    sha256 = "5b43ba92aef509c861cc1d358dfab86ea680a43d25c14f0aabf0f10494cd5e9f",
+    urls = ["https://github.com/stalwartlabs/stalwart/releases/download/v0.16.27/stalwart-x86_64-unknown-linux-musl.tar.gz"],
 )
 
-# kubectl v1.32.3 — packaged into cluster maintenance images.
+# Match the production Kubernetes 1.35 minor. The client also supports the
+# bare-cluster system test's Kubernetes 1.34 API server.
 http_file(
     name = "kubectl_linux_amd64",
     downloaded_file_path = "kubectl",
     executable = True,
-    sha256 = "ab209d0c5134b61486a0486585604a616a5bb2fc07df46d304b3c95817b2d79f",
-    urls = ["https://dl.k8s.io/release/v1.32.3/bin/linux/amd64/kubectl"],
+    sha256 = "eeddea383a302f9a633a292af1d886054c7cf152fb407f827f12bfe286dc46d6",
+    urls = ["https://dl.k8s.io/release/v1.35.11/bin/linux/amd64/kubectl"],
 )
 
 # K3s v1.34.12+k3s1 for the Agentplane bare-cluster lifecycle fixture: its containerd (v2.2) mounts
@@ -955,14 +956,14 @@ http_file(
     ],
 )
 
-# Node.js v22.22.2 LTS linux-x64 — provides the hermetic Node runtime used by
+# Node.js v22.23.5 LTS linux-x64 — provides the hermetic Node runtime used by
 # development tooling and JavaScript tests.
 http_archive(
     name = "nodejs_linux_amd64",
     build_file_content = 'exports_files(["bin/node"], visibility = ["//visibility:public"])\n',
-    sha256 = "978978a635eef872fa68beae09f0aad0bbbae6757e444da80b570964a97e62a3",
-    strip_prefix = "node-v22.22.2-linux-x64",
-    urls = ["https://nodejs.org/dist/v22.22.2/node-v22.22.2-linux-x64.tar.gz"],
+    sha256 = "c54118104acc524633b5abe106bbf44a53126ec8b4e5fa105cb92b5d7de8a1a1",
+    strip_prefix = "node-v22.23.5-linux-x64",
+    urls = ["https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-x64.tar.gz"],
 )
 
 # Crane binary for OCI image push/pull in agent containers and tests.
@@ -971,8 +972,8 @@ http_archive(
 http_archive(
     name = "crane",
     build_file_content = 'exports_files(["crane"], visibility = ["//visibility:public"])\n',
-    sha256 = "cdf4d426d965d9a8ba613d7ebf3addf93101aa2e853a3f08fbfdaed2823918f3",
-    urls = ["https://github.com/google/go-containerregistry/releases/download/v0.18.0/go-containerregistry_Linux_x86_64.tar.gz"],
+    sha256 = "0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0",
+    urls = ["https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz"],
 )
 
 # ─ Specimen code archives (remote-VCS specimens) ─────────────────────────────
@@ -1007,4 +1008,32 @@ http_file(
     downloaded_file_path = "crds.yaml",
     sha256 = "cfe13c818ad5a7c7a128560906093e982908583a77607884a40b02f7e3e167ff",
     urls = ["https://raw.githubusercontent.com/flux-iac/tofu-controller/v0.17.0/charts/tofu-controller/crds/crds.yaml"],
+)
+
+_D3_SOURCE_BUILD = '''
+exports_files(glob(["src/**/*.js"]), visibility = ["//visibility:public"])
+
+filegroup(
+    name = "sources",
+    srcs = glob(["src/**/*.js"]),
+    visibility = ["//visibility:public"],
+)
+'''
+
+# Complete source modules from d3-shape 1.3.7, pinned in the root pnpm lock.
+http_archive(
+    name = "d3_shape_source",
+    build_file_content = _D3_SOURCE_BUILD,
+    sha256 = "d19261dad8ff192357db2720d57c1786dbfb8c9f42eafe577cb7c4d5b473fd0e",
+    strip_prefix = "package",
+    urls = ["https://registry.npmjs.org/d3-shape/-/d3-shape-1.3.7.tgz"],
+)
+
+# The d3-path 1.x dependency used by the d3-shape reconstruction fixture.
+http_archive(
+    name = "d3_path_source",
+    build_file_content = _D3_SOURCE_BUILD,
+    sha256 = "2c10702bad9be578f0827d00e45010ae59cb67165f65462e5c781913a5505db1",
+    strip_prefix = "package",
+    urls = ["https://registry.npmjs.org/d3-path/-/d3-path-1.0.9.tgz"],
 )

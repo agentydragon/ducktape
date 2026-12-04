@@ -1,18 +1,11 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 
-import {
-  COLORS,
-  fmtCredits,
-  fmtHoursMin,
-  mapSessionRead,
-  AdminUserPicker,
-  ErrorBanner,
-  SectionTitle,
-  StatCard,
-  AddPastSessionForm,
-  SessionRow,
-  StudyHabitsSections,
-} from "./shared.jsx";
+import { fmtCredits, fmtHoursMin } from "./shared/format.js";
+import { AddPastSessionForm, SessionRow } from "./shared/session_rows.jsx";
+import { StudyHabitsSections } from "./shared/study_charts.jsx";
+import { mapSessionRead } from "./shared/study_data.js";
+import { COLORS } from "./shared/theme.js";
+import { AdminUserPicker, ErrorBanner, SectionTitle, StatCard } from "./shared/ui.jsx";
 import { fetchAdminUserState } from "./sync.js";
 
 export function StatsView({

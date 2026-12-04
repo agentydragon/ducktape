@@ -14,12 +14,11 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 )
 
 func TestSessionRecordsUseCOSIState(t *testing.T) {
 	root := t.TempDir()
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
+	resources := state.WrapCore(inmem.NewState())
 	store, err := NewStore(root, resources)
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +112,7 @@ func TestNativeIdentityUpdatePreservesReservationThroughRestart(t *testing.T) {
 }
 
 func TestSessionFieldUpdateDoesNotCreateRecord(t *testing.T) {
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
+	resources := state.WrapCore(inmem.NewState())
 	store, err := NewStore(t.TempDir(), resources)
 	if err != nil {
 		t.Fatal(err)

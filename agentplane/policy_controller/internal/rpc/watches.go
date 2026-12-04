@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
@@ -13,66 +14,57 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsRequest, stream grpc.ServerStreamingServer[policypb.WatchPolicyBindingsResponse]) error {
-	ctx := stream.Context()
-	if err := s.requireReader(ctx); err != nil {
+	if err := s.requireReader(stream.Context()); err != nil {
 		return err
+	}
+	if request.GetEveryBinding() {
+		admitted, err := auth.Admitted(stream.Context())
+		if err != nil {
+			return err
+		}
+		caller, ok := admitted.(auth.ServiceAdmission)
+		if !ok || !allBindingReaders.Has(caller.Caller.SPIFFEID) {
+			return status.Error(codes.PermissionDenied, "service cannot watch all bindings")
+		}
 	}
 	selected, err := selectBindings(request)
 	if err != nil {
 		return err
 	}
-	bindingWatch, err := s.watch(ctx, &policyapi.PolicyBindingList{})
-	if err != nil {
-		return err
+	var decorate func([]identitystore.PolicyRecord) (func(*policypb.PolicyBinding), error)
+	if request.GetIncludeEgressDiagnostics() {
+		decorate = egressDiagnostics
 	}
-	defer bindingWatch.Stop()
-	read := func() (map[string]*policypb.PolicyBinding, error) {
-		var list policyapi.PolicyBindingList
-		if err := s.objects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
-			return nil, unavailable(ctx, err)
-		}
-		out := make(map[string]*policypb.PolicyBinding)
-		for i := range list.Items {
-			binding := &list.Items[i]
-			if !selected(binding.Spec.Subject) {
-				continue
-			}
-			converted, err := bindingMessage(binding)
-			if err != nil {
-				return nil, status.Error(codes.Internal, "invalid policy binding")
-			}
-			out[binding.Name] = converted
-		}
-		return out, nil
-	}
-	return follow(ctx, bindingWatch, read,
-		func(items []*policypb.PolicyBinding) error {
-			return send(ctx, stream, &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_Snapshot{Snapshot: &policypb.PolicyBindingChunk{Bindings: items}}})
-		},
-		func() error {
-			return send(ctx, stream, &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}})
-		},
-		func(item *policypb.PolicyBinding) error {
-			return send(ctx, stream, &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_Upsert{Upsert: item}})
-		},
-		func(id *policypb.PolicyResourceIdentity) error {
-			return send(ctx, stream, &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_Removed{Removed: id}})
-		},
-		func(item *policypb.PolicyBinding) *policypb.PolicyResourceIdentity { return item.GetIdentity() })
+	return servePolicyWatch(stream, s.policies, identitystore.Binding, decorate,
+		func(binding *policyapi.PolicyBinding) bool { return selected(binding.Spec.Subject) }, bindingMessage, "invalid policy binding",
+		watchFrames[*policypb.PolicyBinding, policypb.WatchPolicyBindingsResponse]{
+			snapshot: func(items []*policypb.PolicyBinding) *policypb.WatchPolicyBindingsResponse {
+				return &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_Snapshot{Snapshot: &policypb.PolicyBindingChunk{Bindings: items}}}
+			},
+			complete: func() *policypb.WatchPolicyBindingsResponse {
+				return &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}
+			},
+			upsert: func(item *policypb.PolicyBinding) *policypb.WatchPolicyBindingsResponse {
+				return &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_Upsert{Upsert: item}}
+			},
+			removed: func(id *policypb.PolicyResourceIdentity) *policypb.WatchPolicyBindingsResponse {
+				return &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_Removed{Removed: id}}
+			},
+		})
 }
 
 // selectBindings requires an explicit subject: a service caller has no account identity.
@@ -85,6 +77,11 @@ func selectBindings(request *policypb.WatchPolicyBindingsRequest) (func(policyap
 		return func(bound policyapi.Subject) bool {
 			return bound.Identity != nil && bound.Identity.Name == selector.Identity
 		}, nil
+	case *policypb.WatchPolicyBindingsRequest_EveryBinding:
+		if !selector.EveryBinding {
+			return nil, status.Error(codes.InvalidArgument, "every_binding must be true when set")
+		}
+		return every[policyapi.Subject], nil
 	case *policypb.WatchPolicyBindingsRequest_EveryIdentity:
 		if !selector.EveryIdentity {
 			return nil, status.Error(codes.InvalidArgument, "every_identity must be true when set")
@@ -104,103 +101,139 @@ func selectBindings(request *policypb.WatchPolicyBindingsRequest) (func(policyap
 }
 
 func (s *Service) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream grpc.ServerStreamingServer[policypb.WatchIdentitiesResponse]) error {
-	ctx := stream.Context()
-	if err := s.requireReader(ctx); err != nil {
+	if err := s.requireReader(stream.Context()); err != nil {
 		return err
 	}
-	identities, err := s.watch(ctx, &policyapi.IdentityList{})
-	if err != nil {
-		return err
-	}
-	defer identities.Stop()
-	read := func() (map[string]*policypb.Identity, error) {
-		var list policyapi.IdentityList
-		if err := s.objects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
-			return nil, unavailable(ctx, err)
-		}
-		out := make(map[string]*policypb.Identity, len(list.Items))
-		for i := range list.Items {
-			converted, err := identityMessage(&list.Items[i])
-			if err != nil {
-				return nil, status.Error(codes.Internal, "invalid identity")
-			}
-			out[list.Items[i].Name] = converted
-		}
-		return out, nil
-	}
-	return follow(ctx, identities, read,
-		func(items []*policypb.Identity) error {
-			return send(ctx, stream, &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: items}}})
-		},
-		func() error {
-			return send(ctx, stream, &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}})
-		},
-		func(item *policypb.Identity) error {
-			return send(ctx, stream, &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Upsert{Upsert: item}})
-		},
-		func(id *policypb.PolicyResourceIdentity) error {
-			return send(ctx, stream, &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Removed{Removed: id}})
-		},
-		func(item *policypb.Identity) *policypb.PolicyResourceIdentity { return item.GetIdentity() })
+	return s.identities.watch(stream)
 }
 
 func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grpc.ServerStreamingServer[policypb.WatchPolicySetsResponse]) error {
+	if err := s.requireReader(stream.Context()); err != nil {
+		return err
+	}
+	return servePolicyWatch(stream, s.policies, identitystore.Set, nil, every, policySetMessage, "invalid policy set",
+		watchFrames[*policypb.PolicySet, policypb.WatchPolicySetsResponse]{
+			snapshot: func(items []*policypb.PolicySet) *policypb.WatchPolicySetsResponse {
+				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_Snapshot{Snapshot: &policypb.PolicySetChunk{PolicySets: items}}}
+			},
+			complete: func() *policypb.WatchPolicySetsResponse {
+				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}
+			},
+			upsert: func(item *policypb.PolicySet) *policypb.WatchPolicySetsResponse {
+				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_Upsert{Upsert: item}}
+			},
+			removed: func(id *policypb.PolicyResourceIdentity) *policypb.WatchPolicySetsResponse {
+				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_Removed{Removed: id}}
+			},
+		})
+}
+
+// watchFrames builds one Watch RPC's response frames.
+type watchFrames[T, F any] struct {
+	snapshot func([]T) *F
+	complete func() *F
+	upsert   func(T) *F
+	removed  func(*policypb.PolicyResourceIdentity) *F
+}
+
+// policyResource is a policy object's wire message.
+type policyResource interface {
+	proto.Message
+	GetIdentity() *policypb.PolicyResourceIdentity
+}
+
+// serveWatch streams the policy namespace's objects of one kind that keep admits, from informer's store: a snapshot,
+// then upserts and removals as they change. invalid names the Internal error for an object that does not convert.
+func servePolicyWatch[T any, O interface {
+	*T
+	policyObject
+	client.Object
+}, W policyResource, F any](
+	stream grpc.ServerStreamingServer[F], store *identitystore.Store, kind identitystore.PolicyKind,
+	decorate func([]identitystore.PolicyRecord) (func(W), error),
+	keep func(O) bool, convert func(O) (W, error),
+	invalid string, frames watchFrames[W, F],
+) error {
 	ctx := stream.Context()
-	if err := s.requireReader(ctx); err != nil {
-		return err
-	}
-	sets, err := s.watch(ctx, &policyapi.PolicySetList{})
+	wake, closeWatch, err := store.SubscribePolicies()
 	if err != nil {
-		return err
+		return unavailable(ctx, err)
 	}
-	defer sets.Stop()
-	read := func() (map[string]*policypb.PolicySet, error) {
-		var list policyapi.PolicySetList
-		if err := s.objects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
+	defer closeWatch()
+	var revision int64 = -1
+	var cached map[string]W
+	read := func() (map[string]W, error) {
+		if err := store.Ready(ctx); err != nil {
 			return nil, unavailable(ctx, err)
 		}
-		out := make(map[string]*policypb.PolicySet)
-		for i := range list.Items {
-			set := &list.Items[i]
-			converted, err := policySetMessage(set)
-			if err != nil {
-				return nil, status.Error(codes.Internal, "invalid policy set")
-			}
-			out[set.Name] = converted
+		current, err := store.PolicyRevision(ctx)
+		if err != nil {
+			return nil, unavailable(ctx, err)
 		}
+		if current == revision {
+			return cached, nil
+		}
+		var records []identitystore.PolicyRecord
+		var annotate func(W)
+		if decorate == nil {
+			records, err = store.Policies(ctx, kind)
+		} else {
+			// Resolve the binding and its referenced sets from the same PostgreSQL snapshot.
+			var sets []identitystore.PolicyRecord
+			current, records, sets, err = store.BindingCatalog(ctx)
+			if err == nil {
+				annotate, err = decorate(sets)
+			}
+		}
+		if err != nil {
+			return nil, unavailable(ctx, err)
+		}
+		out := make(map[string]W, len(records))
+		for _, record := range records {
+			object := O(new(T))
+			if err := record.Decode(object); err != nil {
+				return nil, unavailable(ctx, err)
+			}
+			if keep(object) {
+				message, err := convert(object)
+				if err != nil {
+					return nil, status.Error(codes.Internal, invalid)
+				}
+				if annotate != nil {
+					annotate(message)
+				}
+				out[object.GetName()] = message
+			}
+		}
+		revision, cached = current, out
 		return out, nil
 	}
-	return follow(ctx, sets, read,
-		func(items []*policypb.PolicySet) error {
-			return send(ctx, stream, &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_Snapshot{Snapshot: &policypb.PolicySetChunk{PolicySets: items}}})
-		},
-		func() error {
-			return send(ctx, stream, &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}})
-		},
-		func(item *policypb.PolicySet) error {
-			return send(ctx, stream, &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_Upsert{Upsert: item}})
-		},
-		func(id *policypb.PolicyResourceIdentity) error {
-			return send(ctx, stream, &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_Removed{Removed: id}})
-		},
-		func(item *policypb.PolicySet) *policypb.PolicyResourceIdentity { return item.GetIdentity() })
+	return follow(ctx, wake, read, func(frame *F) error { return send(ctx, stream, frame) }, frames, true)
 }
+
+func every[O any](O) bool { return true }
 
 // ListPolicySetNames returns one sorted snapshot of the PolicySets visible to the caller.
 func (s *Service) ListPolicySetNames(ctx context.Context, _ *policypb.ListPolicySetNamesRequest) (*policypb.ListPolicySetNamesResponse, error) {
 	if err := s.requireReader(ctx); err != nil {
 		return nil, err
 	}
-	var sets policyapi.PolicySetList
-	if err := s.objects.List(ctx, &sets, client.InNamespace(s.namespace)); err != nil {
+	list, err := s.listSets(ctx)
+	if err != nil {
 		return nil, unavailable(ctx, err)
 	}
-	names := make([]string, 0, len(sets.Items))
-	for _, set := range sets.Items {
-		names = append(names, set.Name)
+	response := &policypb.ListPolicySetNamesResponse{}
+	for _, set := range list {
+		response.Names = append(response.Names, set.Name)
+		if strings.HasSuffix(set.Name, ".launcher") || slices.ContainsFunc(set.OwnerReferences, func(owner metav1.OwnerReference) bool {
+			return owner.Kind == sandboxapi.SandboxKind
+		}) {
+			response.LauncherNames = append(response.LauncherNames, set.Name)
+		}
 	}
-	slices.Sort(names)
-	return &policypb.ListPolicySetNamesResponse{Names: names}, nil
+	slices.Sort(response.Names)
+	slices.Sort(response.LauncherNames)
+	return response, nil
 }
 
 func bindingMessage(obj *policyapi.PolicyBinding) (*policypb.PolicyBinding, error) {
@@ -212,19 +245,18 @@ func bindingMessage(obj *policyapi.PolicyBinding) (*policypb.PolicyBinding, erro
 	if err := convert(obj.Status, state); err != nil {
 		return nil, err
 	}
-	result := &policypb.PolicyBinding{Identity: identity(obj.ObjectMeta), Generation: obj.Generation, Labels: obj.Labels, Spec: spec, Status: state}
+	result := &policypb.PolicyBinding{Identity: identity(obj.ObjectMeta), Generation: obj.Generation, Labels: obj.Labels, Spec: spec, Status: state, ResourceVersion: obj.ResourceVersion}
 	for _, owner := range obj.OwnerReferences {
 		result.OwnerReferences = append(result.OwnerReferences, &kubernetespb.OwnerReference{ApiVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name, Uid: string(owner.UID), Controller: owner.Controller != nil && *owner.Controller})
 	}
-	return result, nil
-}
-
-func identityMessage(obj *policyapi.Identity) (*policypb.Identity, error) {
-	spec := &resourcepb.IdentitySpec{}
-	if err := convert(obj.Spec, spec); err != nil {
-		return nil, err
+	// An Identity owner held as the identity-uid label reaches readers as the ownerReference that the readers and the
+	// app already understand.
+	for _, owner := range obj.IdentityOwners() {
+		if !slices.ContainsFunc(obj.OwnerReferences, func(known metav1.OwnerReference) bool { return known.UID == owner.UID }) {
+			result.OwnerReferences = append(result.OwnerReferences, &kubernetespb.OwnerReference{ApiVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name, Uid: string(owner.UID)})
+		}
 	}
-	return &policypb.Identity{Identity: identity(obj.ObjectMeta), Generation: obj.Generation, Labels: obj.Labels, Spec: spec}, nil
+	return result, nil
 }
 
 func policySetMessage(obj *policyapi.PolicySet) (*policypb.PolicySet, error) {
@@ -232,7 +264,7 @@ func policySetMessage(obj *policyapi.PolicySet) (*policypb.PolicySet, error) {
 	if err := convert(obj.Spec, spec); err != nil {
 		return nil, err
 	}
-	return &policypb.PolicySet{Identity: identity(obj.ObjectMeta), Generation: obj.Generation, Spec: spec}, nil
+	return &policypb.PolicySet{Identity: identity(obj.ObjectMeta), Generation: obj.Generation, Spec: spec, ResourceVersion: obj.ResourceVersion}, nil
 }
 
 func identity(obj metav1.ObjectMeta) *policypb.PolicyResourceIdentity {
@@ -245,23 +277,6 @@ func convert(value any, message proto.Message) error {
 		return err
 	}
 	return protojson.Unmarshal(data, message)
-}
-
-func (s *Service) watch(ctx context.Context, list client.ObjectList) (watch.Interface, error) {
-	options := &client.ListOptions{Namespace: s.namespace}
-	if err := s.objects.List(ctx, list, options); err != nil {
-		return nil, unavailable(ctx, err)
-	}
-	accessor, ok := list.(metav1.ListInterface)
-	if !ok {
-		return nil, status.Error(codes.Internal, "invalid list")
-	}
-	options.Raw = &metav1.ListOptions{ResourceVersion: accessor.GetResourceVersion()}
-	result, err := s.objects.Watch(ctx, list, options)
-	if err != nil {
-		return nil, unavailable(ctx, err)
-	}
-	return result, nil
 }
 
 func unavailable(ctx context.Context, err error) error {
@@ -285,7 +300,7 @@ func send[T any](ctx context.Context, stream grpc.ServerStreamingServer[T], fram
 	return nil
 }
 
-func follow[T proto.Message](ctx context.Context, changes watch.Interface, read func() (map[string]T, error), snapshot func([]T) error, complete func() error, upsert func(T) error, remove func(*policypb.PolicyResourceIdentity) error, ident func(T) *policypb.PolicyResourceIdentity) error {
+func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, read func() (map[string]T, error), emit func(*F) error, frames watchFrames[T, F], verifyOnTick bool) error {
 	current, err := read()
 	if err != nil {
 		return err
@@ -301,19 +316,17 @@ func follow[T proto.Message](ctx context.Context, changes watch.Interface, read 
 		for _, key := range keys[:n] {
 			items = append(items, current[key])
 		}
-		if err := snapshot(items); err != nil {
+		if err := emit(frames.snapshot(items)); err != nil {
 			return err
 		}
 		keys = keys[n:]
 	}
-	if err := complete(); err != nil {
+	if err := emit(frames.complete()); err != nil {
 		return err
 	}
 	ticker := time.NewTicker(recheckInterval)
 	defer ticker.Stop()
 	for {
-		var event watch.Event
-		var ok bool
 		select {
 		case <-ctx.Done():
 			return status.FromContextError(ctx.Err()).Err()
@@ -321,28 +334,26 @@ func follow[T proto.Message](ctx context.Context, changes watch.Interface, read 
 			if err := auth.RevalidateStream(ctx); err != nil {
 				return err
 			}
-			continue
-		case event, ok = <-changes.ResultChan():
-		}
-		if !ok {
-			return unavailable(ctx, errors.New("watch closed"))
-		}
-		if event.Type == watch.Error {
-			return unavailable(ctx, apierrors.FromObject(event.Object))
+			if !verifyOnTick {
+				continue
+			}
+		case <-wake:
 		}
 		next, err := read()
 		if err != nil {
 			return err
 		}
 		removed := make([]string, 0)
-		for key, old := range current {
-			if item, ok := next[key]; !ok || ident(item).GetUid() != ident(old).GetUid() {
+		// A name present in both passes with a new UID gets only the new incarnation's upsert, which a client
+		// applies by name; a removed frame first would show readers the name absent.
+		for key := range current {
+			if _, ok := next[key]; !ok {
 				removed = append(removed, key)
 			}
 		}
 		slices.Sort(removed)
 		for _, key := range removed {
-			if err := remove(ident(current[key])); err != nil {
+			if err := emit(frames.removed(current[key].GetIdentity())); err != nil {
 				return err
 			}
 		}
@@ -354,7 +365,7 @@ func follow[T proto.Message](ctx context.Context, changes watch.Interface, read 
 		for _, key := range keys {
 			item := next[key]
 			if old, ok := current[key]; !ok || !proto.Equal(old, item) {
-				if err := upsert(item); err != nil {
+				if err := emit(frames.upsert(item)); err != nil {
 					return err
 				}
 			}

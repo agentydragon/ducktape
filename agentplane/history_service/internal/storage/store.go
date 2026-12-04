@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"time"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
+	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -152,13 +154,25 @@ type Store struct {
 	readScope *ReadScope
 }
 
-// Options controls writes only. Every reader supports packed entries regardless of these flags.
+// Options controls writes and online History repacking. Every reader supports packed entries regardless of these flags.
 type Options struct {
-	SettleDeltas  bool
-	CompactDeltas bool
+	EventPackers       map[historypb.EventKind]*eventblock.Packer
+	RepackBlocksPerTxn int
+	RepackBatchBudget  time.Duration
+	RepackLockWait     time.Duration
+	SettleDeltas       bool
 }
 
 func NewStore(db *sql.DB, options Options) *Store {
+	if options.RepackBlocksPerTxn <= 0 {
+		options.RepackBlocksPerTxn = DefaultRepackBlocksPerTxn
+	}
+	if options.RepackLockWait == 0 {
+		options.RepackLockWait = DefaultRepackLockWait
+	}
+	if options.RepackBatchBudget <= 0 {
+		options.RepackBatchBudget = DefaultRepackBatchBudget
+	}
 	return &Store{db: db, options: options}
 }
 
@@ -180,8 +194,9 @@ func (s *Store) sessionPredicate(alias string, firstArgument int) (string, []any
 // so a page read across that commit could pair entries with the range that removed them.
 var snapshot = sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
 
-func notify(ctx context.Context, tx *sql.Tx, channel string) error {
-	return postgres.Notify(ctx, tx, channel, "")
+// notify keys the wakeup by Session, so a follower wakes only for its own Session's commits.
+func notify(ctx context.Context, tx *sql.Tx, channel string, sessionID uuid.UUID) error {
+	return postgres.Notify(ctx, tx, channel, sessionID.String())
 }
 
 func conflict(format string, args ...any) error {
@@ -304,7 +319,7 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 	namespace, name, sandboxUID := sandbox.Namespace, sandbox.Name, sandbox.UID
 	written := writerColumns(writer)
 	var checkpoint Checkpoint
-	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.bind_writer", func(tx *sql.Tx) error {
 		created := false
 		changed := false
 		var sandboxUIDValue any
@@ -382,14 +397,14 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 			}
 		}
 		if created {
-			if err := notify(ctx, tx, ChannelHistory); err != nil {
+			if err := notify(ctx, tx, ChannelHistory, sessionID); err != nil {
 				return err
 			}
-			if err := notify(ctx, tx, ChannelSessions); err != nil {
+			if err := notify(ctx, tx, ChannelSessions, sessionID); err != nil {
 				return err
 			}
 		} else if changed {
-			if err := notify(ctx, tx, ChannelHistory); err != nil {
+			if err := notify(ctx, tx, ChannelHistory, sessionID); err != nil {
 				return err
 			}
 		}
@@ -447,7 +462,7 @@ func (s *Store) RecordedSessions(ctx context.Context, afterPosition uint64, limi
 // the new checkpoint commit together; on any error the entire batch rolls back. An empty batch is a checkpoint read, not an inferred writer high-water mark.
 func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*eventlogpb.EventEntry) (uint64, error) {
 	var lastCursor uint64
-	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.append", func(tx *sql.Tx) error {
 		row, err := lockRow(ctx, tx, sessionID)
 		if err != nil {
 			return err
@@ -475,7 +490,8 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 				return err
 			}
 			kind := observationNumber(entry)
-			compactable := s.options.CompactDeltas && len(payload) <= blockBytes/2 && slices.Contains(compactKinds, historypb.EventKind(kind))
+			compactable := s.options.EventPackers != nil &&
+				s.options.EventPackers[historypb.EventKind(kind)] != nil && len(payload) <= eventblock.MaxBytes-4
 			if _, err := tx.ExecContext(ctx, "INSERT INTO session_event (session_id, cursor, payload, kind, compactable) VALUES ($1, $2, $3, $4, $5)",
 				sessionID, cursor, payload, kind, compactable); err != nil {
 				return err
@@ -496,16 +512,23 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 			}
 		}
 		if len(appended) > 0 {
-			if s.options.CompactDeltas {
-				if err := compactEvents(ctx, tx, sessionID); err != nil {
-					return err
+			if s.options.EventPackers != nil {
+				seen := map[historypb.EventKind]bool{}
+				for _, e := range appended {
+					kind := historypb.EventKind(observationNumber(e))
+					if p := s.options.EventPackers[kind]; p != nil && !seen[kind] {
+						seen[kind] = true
+						if err := sealVersionedTail(ctx, tx, sessionID, kind, p); err != nil {
+							return err
+						}
+					}
 				}
 			}
 			if _, err := tx.ExecContext(ctx, "UPDATE session_history SET source_id = $2, last_cursor = $3 WHERE id = $1",
 				sessionID, *row.sourceID, row.lastCursor); err != nil {
 				return err
 			}
-			if err := notify(ctx, tx, ChannelHistory); err != nil {
+			if err := notify(ctx, tx, ChannelHistory, sessionID); err != nil {
 				return err
 			}
 		}
@@ -556,7 +579,7 @@ func isUnstored(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uin
 // it is, which also makes a repeat a no-op.
 func (s *Store) ReopenSealed(ctx context.Context, sessionID uuid.UUID, incarnationUID string, announcedCursor uint64) (Checkpoint, error) {
 	var checkpoint Checkpoint
-	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.reopen_sealed", func(tx *sql.Tx) error {
 		row, err := lockRow(ctx, tx, sessionID)
 		if err != nil {
 			return err
@@ -582,7 +605,7 @@ func (s *Store) ReopenSealed(ctx context.Context, sessionID uuid.UUID, incarnati
 		if _, err := tx.ExecContext(ctx, "UPDATE session_history SET feed_state = $2 WHERE id = $1", sessionID, row.feedState); err != nil {
 			return err
 		}
-		if err := notify(ctx, tx, ChannelHistory); err != nil {
+		if err := notify(ctx, tx, ChannelHistory, sessionID); err != nil {
 			return err
 		}
 		checkpoint, err = row.checkpoint()
@@ -593,7 +616,7 @@ func (s *Store) ReopenSealed(ctx context.Context, sessionID uuid.UUID, incarnati
 
 // RecordFeedState records only a covered writer snapshot; delayed copiers cannot rewind it or drop a seal.
 func (s *Store) RecordFeedState(ctx context.Context, sessionID uuid.UUID, feed *historypb.SessionFeedState) error {
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+	return postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.record_feed_state", func(tx *sql.Tx) error {
 		row, err := lockRow(ctx, tx, sessionID)
 		if err != nil {
 			return err
@@ -639,7 +662,7 @@ func (s *Store) RecordFeedState(ctx context.Context, sessionID uuid.UUID, feed *
 		if _, err := tx.ExecContext(ctx, "UPDATE session_history SET feed_state = $2 WHERE id = $1", sessionID, serialized); err != nil {
 			return err
 		}
-		return notify(ctx, tx, ChannelHistory)
+		return notify(ctx, tx, ChannelHistory, sessionID)
 	})
 }
 
@@ -831,10 +854,6 @@ func readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, las
 	}
 	// At most two neighboring blocks per requested cursor and packed kind. DISTINCT shares a
 	// block's metadata across requests; loadEntries likewise decompresses each selected block once.
-	kinds := make([]int64, len(compactKinds))
-	for index, kind := range compactKinds {
-		kinds[index] = int64(kind)
-	}
 	rows, err = tx.QueryContext(ctx, `SELECT DISTINCT b.first_cursor,b.kind,b.cursors,b.sizes
 		FROM unnest($2::bigint[]) requested(sequence) CROSS JOIN unnest($4::integer[]) requested_kind(kind)
 		CROSS JOIN LATERAL (
@@ -845,7 +864,7 @@ func readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, las
 			(SELECT first_cursor,kind,cursors,sizes FROM session_event_block
 				WHERE session_id=$1 AND kind=requested_kind.kind AND first_cursor>requested.sequence AND first_cursor<=$3
 				ORDER BY first_cursor LIMIT 1)
-		) b`, sessionID, pq.Array(sequences), lastCursor, pq.Array(kinds))
+		) b`, sessionID, pq.Array(sequences), lastCursor, pq.Array(readableKinds))
 	if err != nil {
 		return err
 	}

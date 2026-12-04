@@ -19,12 +19,7 @@ from aiquota.models import (
 )
 from aiquota.providers.anthropic_platform import AnthropicPlatformProvider
 from aiquota.providers.base import Provider
-from aiquota.providers.claude import (
-    _OAUTH_HEADERS,
-    PROFILE_URL as CLAUDE_PROFILE_URL,
-    ClaudeProvider,
-    _ClaudeProfileResponse,
-)
+from aiquota.providers.claude import ClaudeProvider
 from aiquota.providers.cli_proxy_api import CLIProxyAPIManagementClient
 from aiquota.providers.client import ProviderClientFactory, provider_client
 from aiquota.providers.codex import CodexProvider
@@ -72,6 +67,29 @@ class QuotaCache:
             )
             for p, out in zip(providers, outputs, strict=True)
         ]
+        # Inventory refresh can fail before the daemon can reconstruct the individual
+        # account providers. Keep each prior account visible in that case instead of
+        # replacing the whole provider group with one empty error row.
+        current_keys = {(p.name, p.account_id) for p in providers}
+        failed_by_name = {
+            p.name: out
+            for p, out in zip(providers, outputs, strict=True)
+            if isinstance(out.result, FetchError) and p.account_id is None
+        }
+        for key, previous in prior.items():
+            if key in current_keys or previous.provider not in failed_by_name:
+                continue
+            results.append(
+                _assemble(
+                    previous.provider,
+                    failed_by_name[previous.provider],
+                    previous,
+                    account_id=previous.account_id,
+                    account_label=previous.account_label,
+                    plan_type=previous.plan_type,
+                    account_tier=previous.account_tier,
+                )
+            )
         fresh = AllQuotas(providers=results, fetched_at=datetime.now(UTC))
         self.write(fresh)
         return fresh
@@ -89,10 +107,12 @@ class QuotaCache:
             return refresh_view(cached)
         try:
             fresh = await fetcher()
-        except (httpx.HTTPError, OSError, ValueError) as exc:
+        except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:
             if cached is None:
                 raise
-            return refresh_view(cached, connection_error=str(exc))
+            message = str(exc)
+            error = f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+            return refresh_view(cached, connection_error=error)
         self.write(fresh)
         return refresh_view(fresh)
 
@@ -169,24 +189,14 @@ async def _instantiate_accounts(
                 claims = entry.get("id_token")
                 account_id = claims.get("chatgpt_account_id") if isinstance(claims, dict) else None
                 plan = claims.get("plan_type") if isinstance(claims, dict) else None
+                if not isinstance(account_id, str) or not account_id:
+                    raise ValueError("provider account identity is unavailable")
+                result: Provider = CodexProvider(config.codex, client_factory, replace(bound, account_id=account_id))
+                result.account_id = account_id
             else:
-                body = await bound.fetch_usage(
-                    "claude", CLAUDE_PROFILE_URL, _OAUTH_HEADERS, "claude_profile", capture_response=False
-                )
-                profile = _ClaudeProfileResponse.model_validate_json(body)
-                if profile.account is None:
-                    raise ValueError("Claude account identity is unavailable")
-                account_id = f"{profile.account.uuid}:{profile.organization.uuid}"
+                result = await ClaudeProvider.for_managed_account(config.claude, bound)
                 plan = None
-            if not isinstance(account_id, str) or not account_id:
-                raise ValueError("provider account identity is unavailable")
-            bound = replace(bound, account_id=account_id)
-            if provider.name == "codex":
-                result: Provider = CodexProvider(config.codex, client_factory, bound)
-            else:
-                result = ClaudeProvider(config.claude, client_factory, bound)
-            result.account_id = account_id
-            metadata = config.accounts.get(f"{provider.name}:{account_id}")
+            metadata = config.accounts.get(f"{provider.name}:{result.account_id}")
             email = entry.get("email")
             result.account_label = (
                 metadata.label if metadata and metadata.label else email if isinstance(email, str) else None

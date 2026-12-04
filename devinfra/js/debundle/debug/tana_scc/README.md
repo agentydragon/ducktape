@@ -55,7 +55,7 @@ cell is involved.
 
 ## The 1,800-module SCC is a gate artifact
 
-**Mechanism.** `EsmImportOrder::build` (`esm_import_order.rs`) takes
+**Mechanism.** `EsmImportOrder::build` (`esm_schedule/esm_import_order.rs`) takes
 `linker_order` from `chunk_linker_order_from_pairs`. That function returns an
 empty vector when the constraining pairs are cyclic, so any Pass-1 cycle
 empties the linker order. Every import list then sorts by `ModuleId`. At the
@@ -172,7 +172,7 @@ touch (`frontier_after_cell`, 119 edges). Of the 1,051 constraining
 cross-module heap edges, 958 are `after_barrier` and 93 are
 `frontier_after_cell`.
 
-**Why they are barriers.** `graph/build.rs::emit_heap_content_order` treats
+**Why they are barriers.** `graph/build/cell_order.rs::emit_heap_content_order` treats
 every eager opaque call as a barrier once tracked array contents are live.
 They are live from statement 0, because some callables allocate array
 literals lazily. Lazy allocations are conservatively live (SPEC

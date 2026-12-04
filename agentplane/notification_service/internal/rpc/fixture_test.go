@@ -7,26 +7,23 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	workloadresolver "github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
+	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/inboxaccess"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -37,7 +34,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -67,9 +63,6 @@ var (
 	// sandboxUID and otherSandboxUID are the UIDs of the two Sandboxes newServer creates for the current test,
 	// and successorUID that of the test Sandbox recreateSandbox puts in its place. Tests run one at a time.
 	sandboxUID, otherSandboxUID, successorUID string
-	testPolicyIdentity                        *policyapi.Identity
-	testIdentityWorkload                      *workloadauthtesting.IdentityWorkload
-	testOtherWorkload                         *workloadauthtesting.IdentityWorkload
 )
 
 // Test caller selectors choose authenticated connections without sending synthetic metadata.
@@ -128,7 +121,7 @@ func useAPIServer(server *kubeapiserver.Server) (err error) {
 }
 
 type actionsCall struct {
-	owner         inboxstore.Owner
+	owner         subscriptionstore.Owner
 	requestID     uuid.UUID
 	afterSequence int64
 }
@@ -140,7 +133,7 @@ type fakeActions struct {
 	calls []actionsCall
 }
 
-func (a *fakeActions) Events(_ context.Context, owner inboxstore.Owner, requestID uuid.UUID, afterSequence int64) ([]storagecodec.ActionEvent, error) {
+func (a *fakeActions) Events(_ context.Context, owner subscriptionstore.Owner, requestID uuid.UUID, afterSequence int64) ([]storagecodec.ActionEvent, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.calls = append(a.calls, actionsCall{owner: owner, requestID: requestID, afterSequence: afterSequence})
@@ -186,14 +179,6 @@ func (g *fakeGitHub) authorized() []githubmodel.Source {
 	return append([]githubmodel.Source(nil), g.sources...)
 }
 
-// fakeHistory holds the Sandbox that wrote each Session.
-type fakeHistory struct {
-	mu        sync.Mutex
-	sandboxes map[string]*historypb.SandboxRef
-	err       error
-	asked     []string
-}
-
 type fakeSessions struct {
 	sessions map[string]*dispatcherpb.Session
 	err      error
@@ -233,56 +218,25 @@ func (o *fakeSessions) GetSession(ctx context.Context, request *dispatcherpb.Get
 	return &dispatcherpb.GetSessionResponse{Session: session}, nil
 }
 
-func (h *fakeHistory) GetSessionSummary(_ context.Context, request *historypb.GetSessionSummaryRequest, _ ...grpc.CallOption) (*historypb.SessionSummary, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.asked = append(h.asked, request.GetSessionId())
-	if h.err != nil {
-		return nil, h.err
-	}
-	sandbox, ok := h.sandboxes[request.GetSessionId()]
-	if !ok {
-		return nil, status.Error(codes.NotFound, "session not found")
-	}
-	return &historypb.SessionSummary{SessionId: request.GetSessionId(), Sandbox: sandbox}, nil
-}
-
-func (h *fakeHistory) failWith(err error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.err = err
-}
-
-func (h *fakeHistory) questions() []string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return append([]string(nil), h.asked...)
-}
-
 type serverConfig struct {
 	requestTimeout         time.Duration
-	debounce               inboxstore.Debounce
 	githubDisabled         bool
 	operatorReaderServices []string
-	// messageBodyLimit is in UTF-8 bytes.
-	messageBodyLimit int
 }
 
 type testServer struct {
-	notifications *Notifications
-	client        notificationspb.NotificationsClient
-	serviceClient notificationspb.NotificationsClient
-	clientRoutes  *routedClientConn
-	store         *inboxstore.Store
-	hub           *wakeups.Hub
-	db            *sql.DB
-	actions       *fakeActions
-	github        *fakeGitHub
-	// policy is current and grants nothing until a test grants.
-	policy          *inboxaccess.Policy
-	history         *fakeHistory
+	notifications   *Notifications
+	client          notificationspb.NotificationsClient
+	serviceClient   notificationspb.NotificationsClient
+	clientRoutes    *routedClientConn
+	store           *subscriptionstore.Store
+	hub             *wakeups.Hub
+	db              *sql.DB
+	actions         *fakeActions
+	github          *fakeGitHub
 	openings        *fakeSessions
 	identity        *identitypb.Identity
+	identities      auth.IdentityUIDReader
 	workload        *workloadauthtesting.IdentityWorkload
 	otherWorkload   *workloadauthtesting.IdentityWorkload
 	ca              *transporttesting.CA
@@ -293,29 +247,24 @@ type testServer struct {
 	config serverConfig
 }
 
-func identityWorkloadForTest(t *testing.T) workloadauthtesting.IdentityWorkload {
+// newIdentityWorkload creates a Sandbox workload running as a new Identity of policy, the test's own PolicyService
+// on its own database. The authenticated credential and the Sandbox contract must name the same Identity: the
+// notification owner path verifies both the Session placement and the live Sandbox spec.
+func newIdentityWorkload(t *testing.T, policy *policyservice.Fixture, name string) workloadauthtesting.IdentityWorkload {
 	t.Helper()
-	if testIdentityWorkload != nil {
-		testIdentityWorkload.Workload.Delete(t)
-		testIdentityWorkload = nil
-	}
-	if testPolicyIdentity == nil {
-		created := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, sandboxName, testNamespace)
-		testPolicyIdentity = created.Identity
-		testIdentityWorkload = &created
-	} else {
-		created := workloadauthtesting.NewWorkloadForIdentity(t, kube, testNamespace, sandboxName, testPolicyIdentity)
-		testIdentityWorkload = &created
-	}
-	// The authenticated credential and the Sandbox contract must name the same Identity. The
-	// notification owner path verifies both the Session placement and the live Sandbox spec.
-	current := testIdentityWorkload.Workload.Sandbox.DeepCopy()
-	current.Spec.Identity = &sandboxapi.IdentityRef{Name: testIdentityWorkload.Identity.Name}
-	if err := testIdentityWorkload.Workload.Objects.Update(t.Context(), current); err != nil {
+	created := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, name)
+	runSandboxAsIdentity(t, &created.Workload)
+	return created
+}
+
+func runSandboxAsIdentity(t *testing.T, workload *workloadauthtesting.Workload) {
+	t.Helper()
+	current := workload.Sandbox.DeepCopy()
+	current.Spec.Identity = &sandboxapi.IdentityRef{Name: workload.Identity.Name}
+	if err := workload.Objects.Update(t.Context(), current); err != nil {
 		t.Fatal(err)
 	}
-	testIdentityWorkload.Workload.Sandbox = current
-	return *testIdentityWorkload
+	workload.Sandbox = current
 }
 
 func connectIdentityClient(t *testing.T, ca *transporttesting.CA, workload workloadauthtesting.Workload, address string) *grpc.ClientConn {
@@ -331,41 +280,29 @@ func connectIdentityClient(t *testing.T, ca *transporttesting.CA, workload workl
 	return connection
 }
 
-// newServer serves the API over the shared database, emptied of earlier tests' inboxes, with a hub listening to
+// newServer serves the API over the shared database, emptied of earlier tests' subscriptions, with a hub listening to
 // the channel the watches follow. Sandboxes are read through the real reader from the API server, where newServer
 // replaces the earlier test's with fresh ones.
 func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	t.Helper()
 	config := serverConfig{
 		requestTimeout:         callDeadline,
-		debounce:               inboxstore.Debounce{Quiet: time.Minute, MaxWait: 2 * time.Minute},
-		operatorReaderServices: []string{peertls.AppURI}, messageBodyLimit: 64,
+		operatorReaderServices: []string{peertls.AppURI},
 	}
 	for _, configure := range configure {
 		configure(&config)
 	}
 	db := postgres.Open(t, integrationDatabase.URL)
-	if _, err := db.ExecContext(t.Context(), `TRUNCATE inbox CASCADE`); err != nil {
+	if _, err := db.ExecContext(t.Context(), `TRUNCATE subscription CASCADE`); err != nil {
 		t.Fatal(err)
 	}
-	hub, err := wakeups.Listen(t.Context(), integrationDatabase.URL, wakeup.WorkChannel, wakeup.InboxChannel)
+	hub, err := wakeups.Listen(t.Context(), integrationDatabase.URL, wakeup.WorkChannel, wakeup.SubscriptionChannel)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { hub.Close() })
-	if testIdentityWorkload != nil {
-		testIdentityWorkload.Workload.Delete(t)
-		testIdentityWorkload = nil
-	}
-	if testOtherWorkload != nil {
-		testOtherWorkload.Workload.Delete(t)
-		if err := testOtherWorkload.Objects.Delete(t.Context(), testOtherWorkload.Identity); err != nil {
-			t.Fatal(err)
-		}
-		testOtherWorkload = nil
-	}
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, workloadapi.AddToScheme} {
 		if err := add(scheme); err != nil {
 			t.Fatal(err)
 		}
@@ -374,51 +311,45 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := kubeClient.DeleteAllOf(t.Context(), &sandboxapi.Sandbox{}, client.InNamespace(testNamespace)); err != nil {
-		t.Fatal(err)
+	// The earlier test's workloads share names with this test's; envtest runs no garbage collector.
+	for _, kind := range []client.Object{&sandboxapi.Sandbox{}, &workloadapi.WorkloadCredential{}} {
+		if err := kubeClient.DeleteAllOf(t.Context(), kind, client.InNamespace(testNamespace)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	identityWorkload := identityWorkloadForTest(t)
+	// Identities live in this test's PolicyService only, so its workloads and the service's Identity reads share it.
+	policy := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI)
+	identityWorkload := newIdentityWorkload(t, policy, sandboxName)
 	testIdentity := &identitypb.Identity{Name: identityWorkload.Identity.Name, Uid: string(identityWorkload.Identity.UID)}
-	otherWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, otherSandboxName, testNamespace)
-	testOtherWorkload = &otherWorkload
+	otherWorkload := newIdentityWorkload(t, policy, otherSandboxName)
 	sandboxUID, otherSandboxUID, successorUID = string(identityWorkload.Sandbox.UID), string(otherWorkload.Sandbox.UID), ""
-	sandboxes, err := sandboxreader.New(testNamespace, kubeClient)
-	if err != nil {
-		t.Fatal(err)
-	}
+	identities := policy.View()
 	server := testServer{
-		store: inboxstore.New(db, transaction.New(db), inboxstore.Quotas{
-			InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000,
-			UnacknowledgedMessagesPerSender: 128,
+		store: subscriptionstore.New(db, transaction.New(db), subscriptionstore.Quotas{
+			SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64,
 		}),
 		hub: hub, db: db, config: config,
-		actions: &fakeActions{},
-		github:  &fakeGitHub{access: githubstate.AccessKey{AppID: 11, InstallationID: 22, RepositoryID: 33}},
-		policy:  inboxaccess.NewPolicy(),
-		history: &fakeHistory{sandboxes: map[string]*historypb.SandboxRef{
-			testSession: {Namespace: testNamespace, Name: sandboxName, Uid: proto.String(sandboxUID)},
-		}},
+		actions:  &fakeActions{},
+		github:   &fakeGitHub{access: githubstate.AccessKey{AppID: 11, InstallationID: 22, RepositoryID: 33}},
 		kube:     kubeClient,
-		identity: testIdentity,
+		identity: testIdentity, identities: identities,
 		workload: &identityWorkload, otherWorkload: &otherWorkload,
 		ca: transporttesting.NewCA(t),
 		openings: &fakeSessions{sessions: map[string]*dispatcherpb.Session{
 			testSession: sessionWithIdentity(testSession, sandboxName, sandboxUID, testIdentity),
 		}},
 	}
-	server.policy.Health.MarkSynced()
 	options := Options{
-		Store: server.store, Wakeups: hub, Namespace: testNamespace, Sandboxes: sandboxes,
+		Store: server.store, Wakeups: hub,
 		Actions:                server.actions,
 		OperatorReaderServices: config.operatorReaderServices,
-		SendPolicy:             server.policy, History: server.history, Sessions: server.openings, MessageBodyLimit: config.messageBodyLimit,
-		Debounce: config.debounce, RequestTimeout: config.requestTimeout,
+		Sessions:               server.openings, RequestTimeout: config.requestTimeout,
 	}
 	if !config.githubDisabled {
 		options.GitHub = server.github
 	}
 	server.notifications = NewNotifications(options)
-	svidResolver, err := auth.NewSVIDResolver(identityWorkload.Objects, []string{testNamespace}, &workloadresolver.Identities{PolicyNamespace: testNamespace})
+	svidResolver, err := auth.NewSVIDResolver(identityWorkload.Objects, []string{testNamespace}, identities)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,43 +453,14 @@ func (s testServer) recreateSandbox(t *testing.T) {
 	}
 	s.workload.Workload.Delete(t)
 	successor := workloadauthtesting.NewWorkloadForIdentity(t, kube, testNamespace, sandboxName, s.workload.Identity)
-	sandbox := successor.Workload.Sandbox.DeepCopy()
-	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: successor.Identity.Name}
-	if err := successor.Workload.Objects.Update(t.Context(), sandbox); err != nil {
-		t.Fatal(err)
-	}
-	successor.Workload.Sandbox = sandbox
+	runSandboxAsIdentity(t, &successor.Workload)
 	s.workload = &successor
-	testIdentityWorkload = s.workload
 	successorUID = string(successor.Sandbox.UID)
 	sandboxUID = successorUID
 	s.openings.sessions["another-session"] = sessionWithIdentity("another-session", sandboxName, successorUID, s.identity)
 	connection := connectIdentityClient(t, s.ca, successor.Workload, s.identityAddress)
 	s.clientRoutes.replaceIdentity(connection)
 	t.Cleanup(func() { _ = connection.Close() })
-}
-
-// grantSend binds send_message to the sender Identity, or an unrelated account for denial checks.
-// The binding is named after the account.
-func (s testServer) grantSend(account string, targets policyapi.SandboxTargets) {
-	s.policy.Rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: account + "-send"},
-		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{
-			{Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &targets},
-		}},
-	})
-	subject := policyapi.Subject{Namespace: testNamespace, Name: account}
-	if account == otherSandboxName {
-		s.policy.Rules.PutIdentity(s.otherWorkload.Identity)
-		subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: s.otherWorkload.Identity.Name}}
-	}
-	s.policy.Rules.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: account},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:    subject,
-			PolicySets: []string{account + "-send"},
-		},
-	})
 }
 
 func (s testServer) exec(t *testing.T, query string, args ...any) {
@@ -568,36 +470,38 @@ func (s testServer) exec(t *testing.T, query string, args ...any) {
 	}
 }
 
-// record has the source worker commit the events of the subscription's Action request through the given
-// sequence, as a worker holding the inbox's claim does, and returns the inbox to the queue.
+// record sets the subscription's Action source as read through the given sequence.
 func (s testServer) record(t *testing.T, subscription *notificationspb.Subscription, through int64) {
 	t.Helper()
-	id, err := uuid.Parse(subscription.GetInboxId())
+	s.exec(t, `UPDATE subscription SET actions_after_sequence = $2 WHERE id = $1`, subscription.GetId(), through)
+}
+
+// subscribedSessionIDs are the IDs of the Sessions with subscriptions the execution Identity incarnation owns.
+func (s testServer) subscribedSessionIDs(t *testing.T, identity model.Identity) []string {
+	t.Helper()
+	rows, err := s.db.QueryContext(t.Context(), `SELECT DISTINCT session_id FROM subscription WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, identity.Name, identity.UID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Only this inbox and subscription are due, whatever else the test made.
-	s.exec(t, `UPDATE inbox SET next_attempt = now() + interval '1 hour' WHERE id <> $1`, id)
-	s.exec(t, `UPDATE inbox SET next_attempt = now(), claim_until = now() WHERE id = $1`, id)
-	s.exec(t, `UPDATE subscription SET next_attempt = now() WHERE inbox_id = $1`, id)
-	claim, err := s.store.Claim(t.Context())
-	if err != nil || claim == nil {
-		t.Fatalf("claim = %v, %v", claim, err)
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
 	}
-	due, err := s.store.Source(t.Context(), *claim)
-	if err != nil || due == nil {
-		t.Fatalf("due = %v, %v", due, err)
-	}
-	var events []storagecodec.ActionEvent
-	for sequence := int64(1); sequence <= through; sequence++ {
-		events = append(events, storagecodec.ActionEvent{
-			Sequence: sequence, State: action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING, At: time.Date(2026, 10, 20, 3, 56, 3, 0, time.UTC),
-		})
-	}
-	if err := s.store.RecordActionEvents(t.Context(), *claim, *due, events); err != nil {
+	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.store.Release(t.Context(), *claim, nil, nil); err != nil {
-		t.Fatal(err)
+	return ids
+}
+
+// requireNoSubscribedSession checks that the test Identity has no Session with subscriptions.
+func (s testServer) requireNoSubscribedSession(t *testing.T) {
+	t.Helper()
+	if sessions := s.subscribedSessionIDs(t, model.Identity{Name: s.identity.GetName(), UID: s.identity.GetUid()}); len(sessions) != 0 {
+		t.Fatalf("subscribed Sessions = %v, want none", sessions)
 	}
 }

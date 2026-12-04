@@ -3,18 +3,20 @@
 //! It executes no source operation: it reads the inputs and queries and
 //! writes only the execution state and the run-level observations it drains.
 
-use super::super::effect_coverage::BindingEffectCoverage;
 use super::super::interpreter::{ExecutionInputs, ExecutionState, Observations, Outcome};
-use super::super::noninvoking_initialization::CompletedInitialization;
 use super::super::runtime_inference::RuntimeQueries;
-use super::super::value_model::AbstractValue;
 use super::assignment::RootAssignment;
 use super::body::expected_root_calls;
 use super::operands::RootOperands;
-use crate::facts::OwnerInitializationCoverageRefusalReason;
-use crate::facts::abstract_domain::value::{Kind, Value};
-use crate::facts::evaluation_effects::EvaluationEffects;
-use crate::facts::statement_facts::SynchronousCalls;
+use analysis::facts::binding_effect_coverage::BindingEffectCoverage;
+use analysis::facts::evaluation_effects::EvaluationEffects;
+use analysis::facts::initialization_effects::OwnerInitializationCoverageRefusalReason;
+use analysis::facts::statement_facts::SynchronousCalls;
+use analysis_vocabulary::value::{Kind, Value};
+use execution_index::noninvoking_initialization::{
+    completed_root_initialization, completed_root_statement,
+};
+use value_model::AbstractValue;
 
 pub(super) fn finalize(
     inputs: &ExecutionInputs<'_>,
@@ -56,7 +58,7 @@ pub(super) fn finalize(
         && !observations.record_factory_prototype_premises().is_empty()
     {
         outcome.effects.local_record_factory_uses.push(
-            crate::reports::schema::LocalRecordFactoryUse {
+            analysis_vocabulary::report_schema::LocalRecordFactoryUse {
                 factory_binding: factory.0.to_string(),
                 prototype_properties: observations
                     .record_factory_prototype_premises()
@@ -100,12 +102,13 @@ pub(super) fn finalize(
             // describe arbitrary invocations of the same source functions.
             outcome.effects.local_record_factory_heap_call = Some(proof.call_span);
         }
-        outcome.effects.local_record_factory_purity =
-            Some(crate::facts::LocalRecordFactoryPurityCertificate {
+        outcome.effects.local_record_factory_purity = Some(
+            analysis::facts::statement_facts::LocalRecordFactoryPurityCertificate {
                 call_span: proof.call_span,
                 checked_owners: proof.checked_owners,
                 dependencies,
-            });
+            },
+        );
         if let [binding] = fact.declared.iter().collect::<Vec<_>>().as_slice() {
             state
                 .world_mut()
@@ -128,7 +131,8 @@ pub(super) fn finalize(
         }
     }
     if outcome.effects.local_record_factory_heap_call.is_some() {
-        outcome.effects.heap_contents = crate::facts::HeapContentCells::default();
+        outcome.effects.heap_contents =
+            analysis::facts::statement_facts::HeapContentCells::default();
         outcome.effects.non_assumed_heap_accesses = Default::default();
     }
     let proven_reads = if outcome.complete
@@ -216,7 +220,7 @@ pub(super) fn finalize(
         && outcome.effects.uninitialized_reads.is_empty()
         && let Some((source, binding, span)) = effect_initializer_source
     {
-        outcome.effects.completed_initialization = CompletedInitialization::from_root_effects(
+        outcome.effects.completed_initialization = completed_root_initialization(
             source,
             owner,
             binding,
@@ -228,7 +232,7 @@ pub(super) fn finalize(
     // The body phase keeps an attempted statement only when it seals.
     if outcome.effects.completed_initialization.is_none() && ordered_statement.is_some() {
         outcome.effects.completed_initialization =
-            CompletedInitialization::from_root_statement_effects(owner, &outcome.effect_coverage);
+            completed_root_statement(owner, &outcome.effect_coverage);
     }
     // A private declaration whose every operation the ledger covers ran
     // no user code and exposed no capability: its own callables and the

@@ -32,7 +32,7 @@ cluster/k8s/ssh-mcp/kustomization.yaml
 agentplane/history_service/internal/threadfold/golden.json
 
 # The retired Python Notification Service generated these golden vectors; the Go inbox tests hold the store to them.
-agentplane/notification_service/internal/inbox/golden.json
+agentplane/notification_service/internal/subscriptionstore/golden.json
 
 # The Python Action Service generates these golden vectors; test_golden checks exact output.
 agentplane/action_service/internal/store/golden.json
@@ -53,8 +53,6 @@ agentplane/action_service/sandbox/golden.json
 agentplane/crds/manifests/crd-sandboxes.yaml
 agentplane/crds/manifests/crd-sandboxtemplates.yaml
 agentplane/crds/manifests/crd-egresscredentials.yaml
-agentplane/crds/manifests/crd-policysets.yaml
-agentplane/crds/manifests/crd-policybindings.yaml
 agentplane/crds/manifests/crd-identities.yaml
 agentplane/crds/manifests/crd-kubernetesrolesets.yaml
 agentplane/crds/manifests/crd-serviceaccountgrants.yaml

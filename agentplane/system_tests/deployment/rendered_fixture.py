@@ -76,6 +76,10 @@ class McpInputs:
     app_origin: str
 
 
+# The external MCP acceptance-test caller: an Identity created through PolicyService at stack setup, granted this PolicySet.
+MCP_EDGE_TEST_CALLER = "mcp-edge-test-caller"
+MCP_EDGE_TEST_POLICY = "mcp-edge-test-caller-session-delegation"
+
 MCP_PLACEHOLDERS = McpInputs(
     dex_ca_cert="k3s-env-placeholder-dex-ca-cert",
     dex_cert="k3s-env-placeholder-dex-cert",

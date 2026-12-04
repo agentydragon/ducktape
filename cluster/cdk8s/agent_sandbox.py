@@ -12,7 +12,7 @@ from cluster.cdk8s.namespaces import Vpa, initial_request_annotations
 from cluster.cdk8s.vpa_policy import ContainerPolicy, ControlledValues
 
 CONTROLLER_DIR = f"{GENERATED_ROOT}/agents/agent-sandbox/controller"
-VERSION = "v0.5.5"
+VERSION = "v1.0.12"
 RELEASE = f"https://github.com/kubernetes-sigs/agent-sandbox/releases/download/{VERSION}/sandbox-with-extensions.yaml"
 # Names the release manifest gives its namespace and controller.
 _NAMESPACE = "agent-sandbox-system"

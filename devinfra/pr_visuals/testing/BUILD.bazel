@@ -12,3 +12,21 @@ py_library(
         "//devinfra/testing:output_records",
     ],
 )
+
+py_library(
+    name = "publisher",
+    srcs = ["publisher.py"],
+    visibility = ["//devinfra/pr_visuals:__pkg__"],
+    deps = [
+        "//devinfra/pr_visuals:artifacts",
+        "//devinfra/pr_visuals:bundle",
+        "//devinfra/pr_visuals:collected",
+        "//devinfra/pr_visuals:metadata",
+        "//devinfra/pr_visuals:publisher",
+        "@pypi//botocore",
+        "@pypi//pillow",
+        "@pypi//pygithub",
+        "@pypi//pytest",
+        "@pypi//types_boto3_s3",
+    ],
+)

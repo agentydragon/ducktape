@@ -1,0 +1,39 @@
+"""The PostgreSQL Policy Controller the egress proxy reads Identities, rules and grants from.
+
+The proxy reads Identities only through PolicyService, so its tests run the real PostgreSQL-backed controller (the
+Component tier, docs/test_tiers.md). A test creates Identities through
+`PolicyController.create_identity` and supplies policy through the manager. The controller authenticates to
+Kubernetes with the admin kubeconfig, so cutting one proxy replica's Kubernetes access leaves its PolicyService
+views current.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
+
+from agentplane.policy_controller.testing.policy_controller_process import PolicyController, PolicyControllers
+from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from testing.postgres import DatabaseNames, create_temporary_database
+from util.db_url import render_postgresql_url
+
+
+@asynccontextmanager
+async def egress_policy_controller(
+    api: KubernetesApiServer, namespace: str, directory: Path, *, postgres_admin_url: str, database_names: DatabaseNames
+) -> AsyncIterator[PolicyController]:
+    """A database-mode Policy Controller over `api`'s `namespace`, with its own temporary database.
+
+    It creates `namespace`. `directory` is created here and holds its certificates and config. The egress proxy
+    reads it as `EGRESS_PROXY_URI`.
+    """
+    async with AsyncExitStack() as stack:
+        url = stack.enter_context(create_temporary_database(postgres_admin_url, database_names()))
+        controllers = PolicyControllers(
+            api.kubeconfig,
+            directory,
+            stack,
+            database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
+        )
+        yield await controllers.serving(namespace)

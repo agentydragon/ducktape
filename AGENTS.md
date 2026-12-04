@@ -11,7 +11,7 @@ Default to [level 7](STYLE.md#level-7-for-human-facing-material) when discussing
 - **Tools come from the Nix devshell** (`bazelisk`, `bbr`, `pre-commit`, pinned `prettier`, …). If one is missing, load it (`direnv allow; eval "$(direnv export bash)"` or `nix develop`) — never a per-tool workaround or skipped hook.
 - **Claude Code Web:** certificate errors, `bazel: command not found`, or unresolvable `remote.buildbuddy.io` mean session setup failed — stop and recover via <devinfra/claude/claude_hook/docs/session_start_recovery.md>. Never `--noverify`/`SSL_VERIFY=false`; tell the user if recovery fails.
 - **Agentplane MCP:** use a connected Action when one fits; discover tools and current Action policy rather than assuming access. RBAC: <cluster/docs/agent_rbac.md>; staging: <cluster/docs/agentplane_mcp_staging.md>. `Bash(kubectl …)` uses your own kubeconfig, whose privileges may differ.
-- **Sandbox:** run `bb`/`bazel`/`bazelisk`/`bbr`, `terraform`/`tofu`, `kubectl`, `systemctl`, `ss`, `ip`, `curl` and other network/system commands with `dangerouslyDisableSandbox: true`. Bazel always, without trying in-sandbox first: with any `WebFetch(domain:…)` rule present, `--unshare-net` breaks its gRPC DNS. Details: <docs/claude_code_sandbox.md>.
+- **Sandbox:** where commands run without a local tool sandbox (Agentplane sandboxes, CI), run `bbr`/`bb` and other network commands directly; no escalation is needed. Local tool sandboxes (Claude Code's, Codex's) have broken Bazel: Claude Code's `--unshare-net`, triggered by any `WebFetch(domain:…)` rule, breaks its gRPC DNS, and some sandboxes mishandled the Bazel server's Unix socket. There, run `bb`/`bazel`/`bazelisk`/`bbr`, `terraform`/`tofu`, `kubectl`, `systemctl`, `ss`, `ip`, `curl` and other network/system commands outside the sandbox (Claude Code: `dangerouslyDisableSandbox: true`) without trying inside first. If you cannot leave the sandbox, run the command anyway and report its actual error; never skip validation over this rule. Details: <docs/claude_code_sandbox.md>.
 - **Scratch:** pick one name per task (a short description or a random slug) and keep every temp file, log, clone and output for that task under `${TMPDIR:-/tmp}/agents/YYYY_MM_DD/<slug>/`, using the task's start date. Never write loose files or extra top-level dirs into `/tmp`. `/tmp` gets cleaned, so commit and push anything worth keeping.
 
 ## Bazel Commands
@@ -21,7 +21,7 @@ Default to [level 7](STYLE.md#level-7-for-human-facing-material) when discussing
 - RBE and remote cache are the defaults — never disable them (`--remote_executor=""` is never needed; <devinfra/buildbuddy/docs/rbe_workflows.md>). Browser/visual and Docker tests run **only** on RBE; never skip or stub them. `--noremote_cache`/`--noremote_accept_cached` are fine.
 - Can't reach BuildBuddy from outside the sandbox → stop and report (usually a broken session hook or VPN).
 - **Bazel Bash runfiles:** use `rules_shell`'s `sh_binary` or `sh_test` with `use_bash_launcher = True`; declare runtime files in `data`, pass `$(rlocationpath ...)` via `args` or `env`, and resolve with `rlocation` in the script. The launcher initializes the library; don't copy its bootstrap into each script.
-- Refs: <devinfra/buildbuddy/bbr.py> (config layers), `buildbuddy_api` skill (logs, target history), <devinfra/docs/bazel_configuration.md> (NixOS hosts).
+- Refs: <devinfra/buildbuddy/bbr.py> (config layers), `buildbuddy` skill (logs, target history), <devinfra/docs/bazel_configuration.md> (NixOS hosts).
 
 ## Infrastructure
 
@@ -42,7 +42,7 @@ Default to [level 7](STYLE.md#level-7-for-human-facing-material) when discussing
 
 ## Changes
 
-- **Consumer scope.** Unless stated otherwise, `agentydragon/gaffer-private` is Ducktape's only downstream repository, and the repository owner is its only human user. Reasonably small changes are fine when they keep important user flows working, have no user-visible downside the owner would care about, and keep `gaffer-private` working. This includes simplifying an API detail when it makes the code or design clearer or more idiomatic.
+- **Consumer scope.** Unless stated otherwise, Ducktape and `agentydragon/gaffer-private` are the only repositories that consume Ducktape code. Check both for callers, including services and integrations they configure. If neither relies on a technical detail (for example, the shape of a service error), you can change it without a compatibility shim. The repository owner also uses these systems directly. Account for operator workflows such as reading errors or invoking a CLI even when a code search finds no caller.
 - **Refactoring:** search all references (imports, BUILD, CI, docs, Dockerfiles, manifests). Update every caller in the same commit; no transitional shims.
 - **Stored data:** schema changes are new migrations, never edits to landed ones. Never destroy unregenerable user-authored data (repos, notebooks, mailboxes). Roll-safety: <STYLE.md> § General.
 - **Declarative config:** before enabling a managed feature, find existing owners/overlapping providers and keep one. Host scope is explicit (shared module for class-wide, host opt-in for exceptions); ask if unclear.
@@ -82,7 +82,7 @@ Operator review is the scarce resource. Split into small, independently approvab
 - Open the PR and let CI test; local `bbr` is for iterating on CI failures, uncertain changes, or what CI doesn't cover. Changes bypassing PR checks get validated first.
 - **Gotcha:** mypy/ruff aspects only lint targets named on the command line — `bbr build` changed `py_library` targets too. If gazelle is unavailable, building the library catches missing `@pypi//…` deps.
 - Touched `ansible/` → <ansible/AGENTS.md>.
-- **Watching CI:** `pull_request_read` `get_check_runs` paginates — `Pre-commit checks` is on a later page. Failure logs: `get_job_logs` with `run_id`, `failed_only: true`, `return_content: true`. `Bazel CI` failures → `buildbuddy_api` skill.
+- **Watching CI:** `pull_request_read` `get_check_runs` paginates — `Pre-commit checks` is on a later page. Failure logs: `get_job_logs` with `run_id`, `failed_only: true`, `return_content: true`. `Bazel CI` failures → `buildbuddy` skill.
 
 ## Git
 
@@ -104,7 +104,7 @@ Operator review is the scarce resource. Split into small, independently approvab
 - Docker tests: `py_test` from `//devinfra/python:defs.bzl` with `requires_docker = True`; they run on RBE. Tests that start a PostgreSQL container use `size = "medium"` or larger.
 - Diagnostics (container logs, HAR dumps) go to `devinfra.testing.undeclared_outputs.undeclared_outputs_dir()`, not stdout.
 - **A timeout means a wedge, not slowness** — usually waiting on something that never arrives. Trace it (`--test_output=streamed --test_arg=-s`, fixture logs, `docker ps`); apart from the PostgreSQL minimum above, raise `size` or `timeout` only with evidence the test was actively working: `bbapi target history` timings plus a local pass (default `small`, 60s).
-- Localize breakages with `bbapi target history` (`buildbuddy_api` skill), not bisect.
+- Localize breakages with `bbapi target history` (`buildbuddy` skill), not bisect.
 - Syrupy snapshots: `uses_syrupy = True`, `.ambr` in `data`; <devinfra/docs/syrupy_snapshots.md>.
 - **Visual tests** exist to publish screenshots to the PR for review; one that captures the intended state and succeeds is valid without behavioral assertions. Add readiness checks so the capture isn't a loading state. All captures go through `deterministic_browser_context` + `VisualPage.capture()` (<testing/frontend_visual/README.md> § One way in; publication: <devinfra/pr_visuals/README.md>). Keep shared render-health checks; a pass doesn't mean the image is right — review the published images.
 - **Live OpenAI tests:** `live_openai_py_test` (`//openai_utils/testing:testing.bzl`) makes `.mock`/`.live` targets; mark `@pytest.mark.live_openai_api` (CI excludes the tag). Run non-Docker `.live` targets with `bazelisk test` for host credentials.

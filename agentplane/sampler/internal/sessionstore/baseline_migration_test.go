@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
@@ -18,25 +19,19 @@ func migrationExec(t *testing.T, db *sql.DB, query string, args ...any) {
 	}
 }
 
-func migrationCount(t *testing.T, db *sql.DB, query string, args ...any) int {
-	t.Helper()
-	var count int
-	if err := db.QueryRowContext(t.Context(), query, args...).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	return count
-}
-
 func TestFreshSamplerBaseline(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
-	if count := migrationCount(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=15 AND is_applied`); count != 1 {
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=15 AND is_applied`); count != 1 {
 		t.Fatal("baseline not recorded")
 	}
-	if count := migrationCount(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=16 AND is_applied`); count != 1 {
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=16 AND is_applied`); count != 1 {
 		t.Fatal("provider attempt migration not recorded")
 	}
-	if count := migrationCount(t, store.DB(), `SELECT count(*) FROM sampler_conversation WHERE id=$1 AND api='responses'`, session.ConversationID); count != 1 {
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=24 AND is_applied`); count != 1 {
+		t.Fatal("command admission metadata migration not recorded")
+	}
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_conversation WHERE id=$1 AND api='responses'`, session.ConversationID); count != 1 {
 		t.Fatal("current session was not created")
 	}
 }
@@ -76,7 +71,7 @@ func TestMigrationDeletesRetainedPreIdentitySamplerSessions(t *testing.T) {
 	setConfiguration(missingIdentity, true, false)
 	setConfiguration(retiredPrincipal, false, true)
 
-	removeServiceOwnerMigration(t, store.DB())
+	removePostV17SamplerMigrations(t, store.DB())
 	migrationExec(t, store.DB(), "DELETE FROM central_sampler_goose_version WHERE version_id=17 AND is_applied")
 	if err := migrations.Up(t.Context(), store.DB()); err != nil {
 		t.Fatal(err)
@@ -88,15 +83,15 @@ func TestMigrationDeletesRetainedPreIdentitySamplerSessions(t *testing.T) {
 			"sampler_event":             "session_id",
 			"sampler_export_checkpoint": "session_id",
 		} {
-			if count := migrationCount(t, store.DB(), "SELECT count(*) FROM "+table+" WHERE "+column+"=$1", deleted.ID); count != 0 {
+			if count := postgres.Count(t, store.DB(), "SELECT count(*) FROM "+table+" WHERE "+column+"=$1", deleted.ID); count != 0 {
 				t.Fatalf("pre-Identity Session %s retained %d rows in %s", deleted.ID, count, table)
 			}
 		}
-		if count := migrationCount(t, store.DB(), "SELECT count(*) FROM sampler_conversation WHERE id=$1", deleted.ConversationID); count != 0 {
+		if count := postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_conversation WHERE id=$1", deleted.ConversationID); count != 0 {
 			t.Fatalf("pre-Identity conversation %s remains", deleted.ConversationID)
 		}
 	}
-	if count := migrationCount(t, store.DB(), "SELECT count(*) FROM sampler_session WHERE id=$1", retained.ID); count != 1 {
+	if count := postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_session WHERE id=$1", retained.ID); count != 1 {
 		t.Fatalf("current Session count=%d, want 1", count)
 	}
 }
@@ -105,7 +100,7 @@ func TestSamplerBaselineAdoptsCompletedRewriteWithoutTouchingData(t *testing.T) 
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
 	migrationExec(t, store.DB(), `INSERT INTO sampler_export_checkpoint(session_id,destination,cursor) VALUES($1,'fixture-history',73)`, session.ID)
-	removeServiceOwnerMigration(t, store.DB())
+	removePostV17SamplerMigrations(t, store.DB())
 	// Model a database that has the completed v14 rewrite and the v15 schema, but
 	// lost the v15 Goose marker before v16 existed. Re-run both adoption and the
 	// new provider-attempt migration from that state.
@@ -137,13 +132,13 @@ func TestSamplerBaselineAdoptsCompletedRewriteWithoutTouchingData(t *testing.T) 
 	if got.ConversationID != session.ConversationID || got.SourceID != session.SourceID || got.Cursor != session.Cursor {
 		t.Fatal("adoption changed session identity")
 	}
-	if count := migrationCount(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id BETWEEN 1 AND 16 AND is_applied`); count != 16 {
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id BETWEEN 1 AND 16 AND is_applied`); count != 16 {
 		t.Fatal("adoption rewrote Goose history")
 	}
-	if count := migrationCount(t, store.DB(), `SELECT count(*) FROM pg_class WHERE oid=$1 AND relname='sampler_event'`, relation); count != 1 {
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM pg_class WHERE oid=$1 AND relname='sampler_event'`, relation); count != 1 {
 		t.Fatal("adoption recreated event table")
 	}
-	if count := migrationCount(t, store.DB(), `SELECT count(*) FROM sampler_export_checkpoint WHERE session_id=$1 AND destination='fixture-history' AND cursor=73`, session.ID); count != 1 {
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_export_checkpoint WHERE session_id=$1 AND destination='fixture-history' AND cursor=73`, session.ID); count != 1 {
 		t.Fatal("adoption changed export checkpoint")
 	}
 }
@@ -186,18 +181,27 @@ func TestSamplerBaselineConcurrentFreshCreation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if count := migrationCount(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=15 AND is_applied`); count != 1 {
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=15 AND is_applied`); count != 1 {
 		t.Fatal("baseline recorded more than once")
 	}
-	if count := migrationCount(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=16 AND is_applied`); count != 1 {
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=16 AND is_applied`); count != 1 {
 		t.Fatal("provider attempt migration recorded more than once")
 	}
 }
 
-func removeServiceOwnerMigration(t *testing.T, db *sql.DB) {
+func removePostV17SamplerMigrations(t *testing.T, db *sql.DB) {
 	t.Helper()
-	// Fixtures replay from before version 18. Undo any later schema changes as
-	// well so Goose sees a contiguous predecessor history.
+	// Fixtures replay from before version 18. Undo later schema changes as well
+	// so Goose sees a contiguous predecessor history.
+	removeBlockMetadata(t, db)
+	removeSamplingRecoveryProjection(t, db)
+	migrationExec(t, db, `ALTER TABLE sampler_command
+		DROP CONSTRAINT sampler_command_admission_metadata_check,
+		DROP COLUMN admission_origin_source_id,
+		DROP COLUMN admission_event_at_seconds,
+		DROP COLUMN admission_event_at_nanos`)
+	migrationExec(t, db, `DROP TABLE sampler_event_block`)
+	migrationExec(t, db, `DROP FUNCTION notify_sampler_turn() CASCADE`)
 	migrationExec(t, db, `ALTER TABLE sampler_conversation DROP CONSTRAINT sampler_conversation_api_check,
 		ADD CONSTRAINT sampler_conversation_api_check CHECK (api IN ('responses', 'anthropic_messages'));
 		ALTER TABLE sampler_context DROP CONSTRAINT sampler_context_api_check,
@@ -205,4 +209,21 @@ func removeServiceOwnerMigration(t *testing.T, db *sql.DB) {
 	migrationExec(t, db, `ALTER TABLE sampler_session DROP CONSTRAINT sampler_session_owner_kind`)
 	migrationExec(t, db, `ALTER TABLE sampler_session DROP COLUMN service_spiffe_id`)
 	migrationExec(t, db, `DELETE FROM central_sampler_goose_version WHERE version_id>=18`)
+}
+
+func removeBlockMetadata(t *testing.T, db *sql.DB) {
+	t.Helper()
+	migrationExec(t, db, `DROP TRIGGER set_block_metadata ON sampler_event_block`)
+	migrationExec(t, db, `DROP FUNCTION sampler_event_block_set_metadata()`)
+	migrationExec(t, db, `ALTER TABLE sampler_event_block DROP COLUMN block_format, DROP COLUMN uncompressed_bytes`)
+}
+
+func removeSamplingRecoveryProjection(t *testing.T, db *sql.DB) {
+	t.Helper()
+	migrationExec(t, db, `DROP TRIGGER sampler_event_invalidates_sampling_recovery_projection ON sampler_event`)
+	migrationExec(t, db, `DROP FUNCTION sampler_invalidate_sampling_recovery_projection()`)
+	migrationExec(t, db, `DROP TABLE sampler_intent_started_item, sampler_intent_source`)
+	migrationExec(t, db, `ALTER TABLE sampler_intent
+		DROP CONSTRAINT sampler_intent_dispatch_projection_check,
+		DROP COLUMN dispatch_turn_id, DROP COLUMN dispatch_sequence`)
 }

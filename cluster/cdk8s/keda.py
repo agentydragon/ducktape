@@ -116,7 +116,7 @@ def chart(app: App) -> Chart:
         chart="keda",
         # 2.20.2 reports an empty Forgejo queue as inactive, allowing haku-ci
         # to scale to zero.
-        version="2.20.2",
+        version="2.21.1",
         interval="15m",
         chart_interval="12h",
         install=HelmReleaseSpecInstall(

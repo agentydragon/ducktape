@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sessionidentity"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc/codes"
@@ -17,14 +17,14 @@ import (
 func (s *Notifications) requireSessionIdentity(ctx context.Context, caller model.Identity, sessionID string) error {
 	response, err := s.sessions.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: sessionID})
 	if status.Code(err) == codes.NotFound {
-		return inboxstore.ErrNotFound
+		return subscriptionstore.ErrNotFound
 	}
 	if err != nil {
 		return unavailable("Session", err)
 	}
 	recorded, ok := sessionidentity.RecordedIdentity(response.GetSession(), sessionID)
 	if !ok || recorded != caller {
-		return inboxstore.ErrNotFound
+		return subscriptionstore.ErrNotFound
 	}
 	return nil
 }

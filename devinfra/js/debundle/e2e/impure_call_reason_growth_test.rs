@@ -6,18 +6,18 @@ use debundle_e2e_support::*;
 use std::collections::BTreeSet;
 
 fn reachable_assignments<'a>(
-    graph: &'a analysis::DependencyGraphReport,
-    root: &'a analysis::Purity,
-) -> Vec<&'a analysis::PurityReason> {
+    graph: &'a graph::report::DependencyGraphReport,
+    root: &'a analysis_vocabulary::purity::Purity,
+) -> Vec<&'a analysis_vocabulary::purity::PurityReason> {
     let mut pending = vec![root];
     let mut seen = BTreeSet::new();
     let mut assignments = Vec::new();
     while let Some(purity) = pending.pop() {
-        let analysis::Purity::NotPure { reasons } = purity else {
+        let analysis_vocabulary::purity::Purity::NotPure { reasons } = purity else {
             continue;
         };
         for reason in reasons {
-            if reason.rule == analysis::PurityRule::AssignOrUpdate {
+            if reason.rule == analysis_vocabulary::purity::PurityRule::AssignOrUpdate {
                 assignments.push(reason);
             }
             if let Some(id) = &reason.cause_ref {
