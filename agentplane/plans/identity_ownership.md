@@ -219,10 +219,9 @@ not implemented. Resume after a lost incarnation is unchanged: an explicit rebin
   replay of uncertain effects, and must handle accepted but undelivered commands, native harness state
   (Claude Code, Codex) and sampler continuation state from the old Identity, inbox and subscription
   ownership, and delegation in flight.
-- Whether `Sandbox.spec.identity` moves into the Agentplane database (bind-time checks become
-  transactional) and which service owns that database. Until then the Sandbox and Dispatcher writes are
-  not one transaction (the controller mints the `WorkloadCredential` from the CR field;
-  [`crd-sandboxes.yaml`](../crds/manifests/crd-sandboxes.yaml)).
+- Where the acting Identity binding belongs in the future database-backed Environment model and
+  whether it shares a transaction with the Identity it names. Today the controller mints the
+  `WorkloadCredential` from the Sandbox CR field. [Environment model](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 - Whether a hosted native Session may also have extra attachments.
 - Whether Sandbox-side bindings need an incarnation or generation field.
 

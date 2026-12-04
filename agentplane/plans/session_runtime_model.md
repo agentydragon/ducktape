@@ -122,12 +122,12 @@ Preserve native Claude support independently; provider access constraints are ba
 
 ## Environment relationships and authority
 
-Unify execution/provisioning logic used by Action boxes and runner Sandboxes where their contracts
-match, including Pod/VM backends and eventual external enrollment. Keep the platform/Kubernetes
-identity explicit. Agent-created environments should default to the caller's ServiceAccount, as
-Action boxes do today. The proposed simple starting point for Agentplane-level child Sessions is
-also the launcher's ServiceAccount; richer delegation remains open. Sharing an environment between
-Sessions of the same account is an intended use, as multiple Sessions already share one Sandbox.
+Unify execution and provisioning for Action boxes and runner Sandboxes where their contracts
+match. An Action box runs with the requesting Agentplane Identity's egress authority. Its Pod uses
+the namespace's default ServiceAccount with token automount disabled. Multiple Sessions of one
+Identity can already share a Sandbox. The boundary review explores an approved launch of an
+execution-only Environment and the caller checks for subsequent commands.
+[Action box contract](../action_service/sandbox/README.md#the-contract) · [Convergence proposal](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment)
 
 An attachment is a relationship, not necessarily a separately persisted entity. Session-local
 names or small integer handles plus an environment name may suffice. Record only the relationship
