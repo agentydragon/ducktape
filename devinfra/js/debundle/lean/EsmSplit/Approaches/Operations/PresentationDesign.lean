@@ -1,3 +1,4 @@
+import EsmSplit.Approaches.Operations.Rename
 import EsmSplit.CoreJS.ThrowEquivalent
 
 /-!
@@ -205,23 +206,6 @@ theorem rename_run (X : Presented S) (r : Rename) (w : World) (n : Nat) :
     (X.rename r).run w n = S.run (r.apply X.presentation) w n X.program :=
   rfl
 
-/-- Strict-mode module code reserves these in addition to the keywords. -/
-def reservedWords : List String :=
-  ["await", "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do",
-    "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in",
-    "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof",
-    "var", "void", "while", "with", "yield", "let", "static", "implements", "interface", "package",
-    "private", "protected", "public", "eval", "arguments"]
-
-/-- An ASCII `BindingIdentifier` of module code. TODO: Unicode `ID_Start` and
-`ID_Continue`, and `\u` escapes, which the frontend would have to check. -/
-def validBindingName (s : String) : Bool :=
-  match s.toList with
-  | [] => false
-  | c :: cs =>
-    (c.isAlpha || c == '$' || c == '_') && cs.all (fun c => c.isAlphanum || c == '$' || c == '_') &&
-      !reservedWords.contains s
-
 /-- A reference site as the printer sees it: the binding it means and the
 bindings visible there, innermost first, by identity. Globals the site can
 mean are `.unresolved` entries. -/
@@ -246,7 +230,7 @@ names of original modules are strings outside the presentation and stay fixed:
 the printer writes `export { newName as publicName }`. -/
 structure RenameAdmissible (p : Presentation) (r : Rename) (moduleScope : List Ident)
     (scopes exported : List (List Ident)) (sites : List Site) : Prop where
-  valid : validBindingName r.display = true
+  valid : EsmSplit.ESTreeEmit.printableBinding r.display = true
   declared : r.target ∈ moduleScope
   distinctInScope : ∀ scope ∈ scopes, r.target ∈ scope →
     ∀ i ∈ scope, i ≠ r.target → p.binding i ≠ r.display

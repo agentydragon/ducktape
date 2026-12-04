@@ -43,8 +43,9 @@ invalid intermediate state never enters the operation sequence.
 The operation log is a replayable construction script. Each step still needs
 to be checked against the current state; the log alone is not a proof.
 
-A request file is a nonempty JSON array of moves in execution order. This example
-moves source unit 0 into `elements.mjs`.
+A request file is a nonempty JSON array of operations in execution order: moves
+and [renames](#renaming-bindings). This example moves source unit 0 into
+`elements.mjs`.
 
 ```json
 [{ "source": "entry.mjs", "target": "elements.mjs", "units": [0] }]
@@ -763,6 +764,52 @@ import order. An omitted list defaults to empty. The checker derives the
 binding names, checks the list against the constructed imports, and checks
 that the resulting execution schedule preserves normal completion and
 uncaught exceptions.
+
+## Renaming bindings
+
+`{"op": "rename", "module": "entry.mjs", "binding": "b", "to": "count"}`
+respells a module-scope declaration. `module` names a current module that holds
+the declaration, and `binding` names the binding as it is currently spelled. A
+move entry may also carry `"op": "move"`.
+
+A rename never changes the checked CoreJS program: a binding's identity is its
+spelling in the original module. Each original module has a display table
+shared by every module split from it. The printer spells every reference
+through that table, including inside the function and class source text it
+copies. Names that workers export to each other follow the table. An original
+module's public names do not: the printer writes `export { count as b }`.
+Before the reparsed output is compared with the constructed program, each
+printed spelling that scope analysis resolves to a module binding is mapped
+back to its identity. A capture, or a printed name that resolves elsewhere,
+fails that comparison, and the output is not published. Renames and moves
+compose in either order. The [rename fixture](fixtures/rename_binding/) moves
+a table, respells it and two other bindings, then moves a counter and the
+function that writes it. Its consumer sees the same values in both trees.
+
+JavaScript exposes a binding's spelling as the `name` of a function or class
+named after it, in `Function.prototype.toString`, and in engine error text.
+CoreJS does not read names from the display table yet, so the check refuses a
+binding whose spelling a `name` would show. A function's source text shows the
+new spelling, like a rewritten `import()` specifier; CoreJS ends a run that
+calls `Function.prototype.toString` as `unknown`, outside the guarantee. A
+refusal names the operation. The check refuses a binding when:
+
+- it is not a module-scope declaration of the module, such as an import or a
+  parameter;
+- it names a function or class: a declaration, or an anonymous function,
+  arrow or class assigned to it, whose `name` would change;
+- an inline export publishes it, so its public name would change;
+- it appears in a shorthand property or pattern, whose key would change;
+- `to` is not a valid binding name or is a reserved word;
+- `to` already appears in the module as a binding, a reference or a global
+  the module reads, so a reference could be captured; or
+- syntax the frontend does not model mentions either name.
+
+Direct `eval` refuses the module before any operation, and modules cannot use
+`with`. CoreJS engine error text (`cannot access 'b' before initialization`)
+keeps the identity, so the thrown values the guarantee compares do not show
+the new spelling; the model already lets no program read that text.
+[Remaining work](plans/binding_identities.md)
 
 ## Certificates for expensive transitions
 

@@ -1753,7 +1753,21 @@ lean_proof_test(
 lean_library(
     name = "operations_presentation_design",
     srcs = ["EsmSplit/Approaches/Operations/PresentationDesign.lean"],
-    deps = [":corejs_throw_equivalent"],
+    deps = [
+        ":corejs_throw_equivalent",
+        ":operations_rename",
+    ],
+)
+
+lean_library(
+    name = "operations_rename",
+    srcs = ["EsmSplit/Approaches/Operations/Rename.lean"],
+    deps = [
+        ":corejs_module_input",
+        ":estree_emit",
+        ":estree_map",
+        ":estree_node",
+    ],
 )
 
 lean_library(
@@ -1767,6 +1781,7 @@ lean_library(
         ":corejs_stand_in",
         ":estree_units",
         ":operations_move",
+        ":operations_rename",
     ],
 )
 

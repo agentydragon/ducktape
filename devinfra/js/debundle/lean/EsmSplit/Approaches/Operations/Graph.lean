@@ -1,4 +1,5 @@
 import EsmSplit.Approaches.Operations.Move
+import EsmSplit.Approaches.Operations.Rename
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ModuleInput
@@ -12,6 +13,16 @@ modules share that interval's AST and the original module's lexical scope. -/
 namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior
+
+/-- One entry of an operation log. -/
+inductive Operation where
+  | move (m : MoveOperation)
+  | rename (r : RenameOperation)
+
+/-- The current module an operation names. -/
+def Operation.module : Operation → String
+  | .move m => m.source
+  | .rename r => r.module
 
 structure GraphModule where
   name : String
@@ -105,6 +116,8 @@ structure GraphPart where
   /-- The module is an opaque stand-in (`CoreJS.StandIn`): it cannot be a
   move's source, and its output is its input bytes. -/
   standIn : Bool := false
+  /-- Display names of the original module's bindings, shared by every module split from it. -/
+  renames : Renames := []
 
 /-- With `retainRequests`, a module keeps every module it requested before the
 move, as a side-effect import where it no longer uses a binding. Its last named
@@ -224,6 +237,21 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : Lean.
   return (next, deps.toList)).mapError
   fun why => s!"{name}: {why}"
 
+/-- Apply a rename to the part that holds its module. Moves leave `parts` to `checkedGraph`. -/
+private def renameParts (parts : Array GraphPart) : Operation → Except String (Array GraphPart)
+  | .move _ => pure parts
+  | .rename op => do
+    let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
+        pair.1.modules.any (·.name == op.module)) |
+      throw s!"the rename module `{op.module}` does not name a current module"
+    if part.standIn then
+      throw s!"the rename module `{op.module}` was read as an opaque stand-in"
+    let some current := part.modules.find? (·.name == op.module) |
+      throw s!"the rename module `{op.module}` does not name a current module"
+    let identity ← op.check (RenameFacts.ofNodes part.file.nodes) part.renames
+      fun unit => current.body.any (·.1 == part.base + unit)
+    return parts.set! index { part with renames := part.renames.set identity op.to }
+
 structure CheckedGraph where
   program : Program
   parts : List GraphPart
@@ -233,7 +261,7 @@ structure CheckedGraph where
 input. A graph that uses `import()` or `import.meta` may request them at run
 time, so it refuses those targets and the targets of its literal requests. -/
 def checkedGraph (entry : String) (input : GraphInput)
-    (requests : List MoveOperation) (existing : List String := []) : Except String CheckedGraph := do
+    (requests : List Operation) (existing : List String := []) : Except String CheckedGraph := do
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
   let mut templates := #[]
@@ -256,8 +284,9 @@ def checkedGraph (entry : String) (input : GraphInput)
   let before := together parts
   checkGraph before
   let installed ← install before
-  for (request, i) in requests.zipIdx do
+  for (operation, i) in requests.zipIdx do
     parts ← (do
+      let .move request := operation | renameParts parts operation
       validateModulePaths [request.target]
       unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
       unless ((together parts).find request.target).isNone do
