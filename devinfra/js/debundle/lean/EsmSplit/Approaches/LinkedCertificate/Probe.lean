@@ -93,21 +93,21 @@ structure ProbeWitness (source candidate : Program) where
 private theorem replayPremisedEquivalentFor {premises : HostPremises} {source candidate : Program}
     {fuel : Nat} {sourceState candidateState : State (premises.specialize World.probe)}
     (sourceReplay :
-      ∀ w,
+      ∀ w display,
         runProgram (premises.specialize w) display fuel source =
           .ok () (replaceWorld (premises.specialize w) display sourceState))
     (candidateReplay :
-      ∀ w,
+      ∀ w display,
         runProgram (premises.specialize w) display fuel candidate =
           .ok () (replaceWorld (premises.specialize w) display candidateState))
     (statesAgree : sourceState = candidateState) : EquivalentFor premises source candidate := by
   by_cases empty : premises = {}
   · subst premises
     apply of_runs fuel
-    intro w
+    intro w display
     have satisfied : ({} : HostPremises).Satisfied w := by simp [HostPremises.Satisfied]
-    have sourceRun := sourceReplay w
-    have candidateRun := candidateReplay w
+    have sourceRun := sourceReplay w display
+    have candidateRun := candidateReplay w display
     rw [← statesAgree] at candidateRun
     have specialized := HostPremises.specialize_eq ({} : HostPremises) w satisfied
     have sourceRunAtWorld : runProgram w display fuel source = .ok () (replaceWorld w display sourceState) := by
@@ -127,9 +127,9 @@ private theorem replayPremisedEquivalentFor {premises : HostPremises} {source ca
       exact transport.mp candidateRun
     exact ⟨_, sourceRunAtWorld, candidateRunAtWorld⟩
   · simp [EquivalentFor, empty]
-    intro w satisfied
-    have sourceRun := sourceReplay w
-    have candidateRun := candidateReplay w
+    intro w satisfied display
+    have sourceRun := sourceReplay w display
+    have candidateRun := candidateReplay w display
     rw [← statesAgree] at candidateRun
     have specialized := premises.specialize_eq w satisfied
     have sourceRunAtWorld : runProgram w display fuel source = .ok () (replaceWorld w display sourceState) := by
@@ -314,7 +314,7 @@ private def observePremises (profile : HostProfile) (source candidate : Program)
     let world := HostPremises.observations profile
     let limit := max (recordFuelLimit source) (recordFuelLimit candidate)
     let observed := fun (program : Program) =>
-      match runProgram world display limit program with
+      match runProgram world [] limit program with
       | .ok _ s | .throw _ s | .unknown _ s => s.world.state
       | .fuel => ({} : HostPremises)
     let left := observed source
