@@ -126,9 +126,9 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert history_settings["policy_service"]["tls"]["client_uri"] == HISTORY_SERVICE_URI
     history_permissions = rbac.identity("ServiceAccount", "history-service", STAGING_NAMESPACE)
     assert not _allowed(history_permissions, GROUP, "workloadcredentials", "get")
-    assert _allowed(history_permissions, GROUP, "sandboxes", "get") == {STAGING_NAMESPACE}
-    assert _allowed(history_permissions, GROUP, "sandboxes", "list") == {STAGING_NAMESPACE}
-    assert _allowed(history_permissions, "", "serviceaccounts", "get") == {STAGING_NAMESPACE}
+    assert not _allowed(history_permissions, GROUP, "sandboxes", "get")
+    assert not _allowed(history_permissions, GROUP, "sandboxes", "list")
+    assert not _allowed(history_permissions, "", "serviceaccounts", "get")
     inference_permissions = rbac.identity("ServiceAccount", "llm-ingress", STAGING_NAMESPACE)
     assert not _allowed(inference_permissions, GROUP, "workloadcredentials", "get")
     assert _allowed(inference_permissions, GROUP, "sandboxes", "get") == {STAGING_NAMESPACE}
@@ -192,7 +192,11 @@ def test_actions_uses_the_scoped_policy_service_reader(
 
 def test_history_uses_policy_service_for_staging_workloads(staging_manifests: list[dict[str, Any]]) -> None:
     history = config_map_yaml(staging_manifests, "history-service-config", "config.yaml")
-    assert history["resolve_workloads_via_policy_service"] is True
+    assert "resolve_workloads_via_policy_service" not in history
+    deployment = find_resource(staging_manifests, "Deployment", "history-service")
+    assert deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
+    account = find_resource(staging_manifests, "ServiceAccount", "history-service")
+    assert account["automountServiceAccountToken"] is False
     assert history["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     assert history["ingress"]["writer_namespaces"] == [STAGING_NAMESPACE]
 

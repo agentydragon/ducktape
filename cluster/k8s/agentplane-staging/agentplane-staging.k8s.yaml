@@ -2896,47 +2896,12 @@ spec:
   selector:
     app.kubernetes.io/name: sessions
 ---
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: history-service-service-accounts
-  namespace: agentplane-staging
-rules:
-  - apiGroups:
-      - ""
-    resources:
-      - serviceaccounts
-    verbs:
-      - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes
-    verbs:
-      - get
-      - list
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: history-service-service-accounts
-  namespace: agentplane-staging
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: history-service-service-accounts
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: history-service
-    namespace: agentplane-staging
----
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: history-service
   namespace: agentplane-staging
-automountServiceAccountToken: true
+automountServiceAccountToken: false
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -2966,7 +2931,7 @@ spec:
         app.kubernetes.io/name: history-service
         cdk8s.io/metadata.addr: agentplane-history-service-deployment-c83c36d1
     spec:
-      automountServiceAccountToken: true
+      automountServiceAccountToken: false
       containers:
         - env:
             - name: AGENTPLANE_HISTORY_SERVICE_DATABASE_URL
@@ -3189,7 +3154,6 @@ data:
       auth:
         - mode: spiffe
           ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-    resolve_workloads_via_policy_service: true
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
@@ -3228,8 +3192,6 @@ spec:
               protocol: UDP
             - port: "53"
               protocol: TCP
-    - toEntities:
-        - kube-apiserver
     - toEndpoints:
         - matchLabels:
             k8s:cnpg.io/cluster: postgres

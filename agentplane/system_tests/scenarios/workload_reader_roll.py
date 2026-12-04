@@ -215,29 +215,6 @@ async def _wait_for_service_account_get(
     )(allowed)
 
 
-@asynccontextmanager
-async def _without_direct_registration_read(cluster: Cluster, role: str) -> AsyncIterator[None]:
-    original_rules = json.loads(await cluster.kubectl("get", role, "-o", "json"))["rules"]
-    registration_rule = {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["get"]}
-    assert original_rules.count(registration_rule) == 1
-    remaining_rules = [rule for rule in original_rules if rule != registration_rule]
-
-    async def apply(rules: list[dict[str, object]]) -> None:
-        await cluster.kubectl("patch", role, "--type=merge", "-p", json.dumps({"rules": rules}))
-
-    async def restore() -> None:
-        await apply(original_rules)
-
-    try:
-        await apply(remaining_rules)
-        yield
-    except BaseException as error:
-        await cleanup_without_masking(error, restore)
-        raise
-    else:
-        await restore()
-
-
 async def _assert_direct_registration_read_absent(cluster: Cluster, role: str) -> None:
     rules = json.loads(await cluster.kubectl("get", role, "-o", "json"))["rules"]
     registration_rule = {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["get"]}
@@ -413,7 +390,6 @@ async def live_session_continues_after_the_reader_roll(
         # PolicyService-only readers and stage grants for the receivers that still need a switch.
         previous_policy_pods = await _policy_pods(cluster)
         assert len(previous_policy_pods) == 2
-        choose_policy: dict[str, object] = {"resolve_workloads_via_policy_service": True}
         async with _roll_settings(
             cluster,
             "policy-controller",
@@ -490,19 +466,13 @@ async def live_session_continues_after_the_reader_roll(
                 await check_subscription()
                 await check_next_turn("after-notifications-rbac", "Read the marker after Notifications RBAC cleanup.")
             await check_subscription()
-            # The current History image always uses PolicyService; keep the old selector setting only so
-            # this fixture can check rollout and recovery against the previous image's configuration.
-            async with _roll_settings(
-                cluster, "history-service", "history-service-config", "config.yaml", choose_policy
-            ):
+            async with _roll_settings(cluster, "history-service", "history-service-config", "config.yaml", {}):
+                await _wait_for_service_account_get(
+                    cluster, "history-service", GROUP, "workloadcredentials", expected=False
+                )
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-history-reader-roll", "Read the marker after the History reader rollout.")
-                # Restore the direct GET grant before restoring the previous image's selector setting.
-                async with _without_direct_registration_read(cluster, "role/history-service-service-accounts"):
-                    await check_next_turn("after-history-rbac", "Read the marker after History RBAC cleanup.")
-            await check_next_turn(
-                "after-history-rollback", "Read the marker after restoring the previous History settings."
-            )
+            await check_next_turn("after-history-rollback", "Read the marker after restoring the History Pod template.")
             # Replace and restore the Egress Pod template with selector-free settings.
             async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", {}):
                 assert await credential_id() == original_credential_id

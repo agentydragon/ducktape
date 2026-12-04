@@ -79,7 +79,6 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
                 "binding_sweep_interval_seconds": 2,
             },
         ),
-        ("history-service-config", "config.yaml", {"resolve_workloads_via_policy_service": True}),
         ("llm-ingress-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
         ("actions-settings", "settings.yaml", {"policy_service_workload_writer": True}),
     ]
