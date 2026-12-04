@@ -1056,6 +1056,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
             ACTIONS_URI: {NAMESPACE},
             EGRESS_PROXY_URI: {NAMESPACE},
             GATEWAY_SESSIONS_URI: {NAMESPACE},
+            HISTORY_SERVICE_URI: {NAMESPACE},
             LLM_INGRESS_URI: {NAMESPACE},
             NOTIFICATIONS_URI: {NAMESPACE},
             SANDBOX_CONTROLLER_URI: {NAMESPACE},
