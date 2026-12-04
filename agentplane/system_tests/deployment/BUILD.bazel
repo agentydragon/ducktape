@@ -259,7 +259,6 @@ py_library(
         "//agentplane/env/runtime:harness",
         "//agentplane/identity/operator:settings",
         "//agentplane/net/peertls:config",
-        "//agentplane/policy_controller:settings",
         "//agentplane/proto:session_pb2",
         "//agentplane/sampler:settings",
         "//agentplane/sandboxes/runtimeconfig:model_catalog",

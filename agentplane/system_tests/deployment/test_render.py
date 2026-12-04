@@ -588,7 +588,8 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert clients[edge_oauth.upstream_client_id]["redirectURIs"] == [f"{_MCP.mcp_edge_origin}/auth/callback"]
     assert clients["test-mcp-linkage"]["redirectURIs"] == [f"{_MCP.app_origin}/mcp-linkage/callback"]
     controller = yaml.safe_load(_resource(docs, "ConfigMap", "policy-controller-settings")["data"]["config.yaml"])
-    assert controller["identity_store"] == "database"
+    assert "identity_store" not in controller
+    assert controller["database_max_connections"] == 8
     policy = _resource(docs, "PolicySet", "mcp-edge-test-caller-session-delegation")
     assert policy["spec"]["forProvider"]["rules"] == [
         {

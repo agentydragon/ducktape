@@ -35,7 +35,7 @@ from agentplane.net.peertls.config import (
     ServiceSPIFFEID,
 )
 from agentplane.policy.v1 import policy_service_pb2
-from agentplane.policy_controller.settings import IdentityStore, Settings
+from agentplane.policy_controller.settings import Settings
 from agentplane.policy_controller.testing.policy_client import PolicyClient
 from agentplane.testing.go_process import HttpReadiness, go_process
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
@@ -116,17 +116,8 @@ class PolicyControllers:
     The owning fixture creates it; launchers receive the `PolicyController` it serves, never the registry.
     """
 
-    def __init__(
-        self,
-        kubeconfig: Path,
-        directory: Path,
-        stack: AsyncExitStack,
-        *,
-        database_url: str,
-        identity_store: IdentityStore,
-    ) -> None:
+    def __init__(self, kubeconfig: Path, directory: Path, stack: AsyncExitStack, *, database_url: str) -> None:
         self._kubeconfig = kubeconfig
-        self._identity_store = identity_store
         self._database_url = database_url
         self._directory = directory
         self._stack = stack
@@ -142,7 +133,6 @@ class PolicyControllers:
                     directory=self._directory / f"policy-controller-{namespace}",
                     client_uris=LAUNCHED_SERVICE_URIS,
                     database_url=self._database_url,
-                    identity_store=self._identity_store,
                 )
             )
         return self._serving[namespace]
@@ -156,7 +146,6 @@ async def policy_controller(
     directory: Path,
     client_uris: Set[ServiceSPIFFEID],
     database_url: str,
-    identity_store: IdentityStore,
     writer_uris: frozenset[ServiceSPIFFEID] = frozenset({WRITER_URI}),
     workload_reader_uris: frozenset[ServiceSPIFFEID] = frozenset(),
 ) -> AsyncIterator[PolicyController]:
@@ -198,7 +187,6 @@ async def policy_controller(
             writer_services=writer_uris,
             workload_reader_services=workload_reader_uris,
             policy_manager_services=frozenset({POLICY_MANAGER_URI}),
-            identity_store=identity_store,
             database_max_connections=4,
             binding_sweep_interval_seconds=60,
         )

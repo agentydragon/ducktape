@@ -11,7 +11,6 @@ import pytest_bazel
 
 from agentplane.net.peertls.config import ACTIONS_URI, EGRESS_PROXY_URI
 from agentplane.policy.v1 import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
-from agentplane.policy_controller.settings import IdentityStore
 from agentplane.policy_controller.testing.policy_controller_process import (
     POLICY_MANAGER_URI,
     WRITER_URI,
@@ -42,7 +41,6 @@ async def catalog(
             writer_uris=frozenset({WRITER_URI, ACTIONS_URI}),
             workload_reader_uris=frozenset({EGRESS_PROXY_URI}),
             database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
-            identity_store=IdentityStore.DATABASE,
         ) as controller:
             yield controller
 
