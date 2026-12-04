@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1055,6 +1056,98 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	}
 }
 
+type workloadLookupCountingClient struct {
+	client.WithWatch
+	gets atomic.Int64
+}
+
+func (c *workloadLookupCountingClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if _, ok := obj.(*workloadapi.WorkloadCredential); ok {
+		c.gets.Add(1)
+	}
+	return c.WithWatch.Get(ctx, key, obj, opts...)
+}
+
+func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
+	namespaces := []string{"policies", "standing-workloads", "runner-workloads"}
+	subject := &identitySeed{Identity: auth.Identity{Name: "agent"}}
+	makeRecord := func(namespace, name, identityName string) *workloadapi.WorkloadCredential {
+		const id = "0123456789abcdef0123456789abcdef"
+		return &workloadapi.WorkloadCredential{
+			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+			Spec: workloadapi.WorkloadCredentialSpec{
+				Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identityName}},
+			},
+			Status: workloadapi.WorkloadCredentialStatus{
+				URI: "spiffe://agentplane/" + namespace + "/" + name + "/" + id, CredentialID: id,
+			},
+		}
+	}
+	objects := []any{subject}
+	var records []*workloadapi.WorkloadCredential
+	for _, namespace := range namespaces {
+		record := makeRecord(namespace, "standing", subject.Name)
+		records = append(records, record)
+		objects = append(objects, record)
+	}
+	missingIdentity := makeRecord("policies", "removed-identity", "removed")
+	objects = append(objects, missingIdentity)
+	_, _, kube := newTestService(t, nil, nil, objects...)
+	client := &workloadLookupCountingClient{WithWatch: kube}
+
+	for _, mode := range []string{"flat-egress", "scoped-egress"} {
+		t.Run(mode, func(t *testing.T) {
+			server, err := New("policies", namespaces, client, nil, nil, nil, nil, kube.policies)
+			if err != nil {
+				t.Fatal(err)
+			}
+			scopes := map[string][]string{peertls.LLMIngressURI: {"policies"}, peertls.ActionsURI: {"standing-workloads"}}
+			legacy := []string{peertls.EgressProxyURI}
+			if mode == "scoped-egress" {
+				legacy = nil
+				scopes[peertls.EgressProxyURI] = namespaces
+			}
+			if err := server.ConfigureWorkloadResolution(legacy, scopes); err != nil {
+				t.Fatal(err)
+			}
+			methods, err := server.Methods()
+			if err != nil {
+				t.Fatal(err)
+			}
+			uri := records[0].Status.URI
+			conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(s *grpc.Server) {
+				policypb.RegisterPolicyServiceServer(s, server)
+			}, peertls.EgressProxyURI, peertls.LLMIngressURI, peertls.ActionsURI, peertls.AppURI, uri)
+			resolve := func(caller, uri string, code codes.Code, lookup bool) {
+				t.Helper()
+				before := client.gets.Load()
+				peer := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, caller))
+				response, err := peer.ResolveWorkloadCredential(testContext(t), &policypb.ResolveWorkloadCredentialRequest{Uri: uri})
+				wantCode(t, caller+" resolves "+uri, err, code)
+				wantGets := before
+				if lookup {
+					wantGets++
+				}
+				if got := client.gets.Load(); got != wantGets {
+					t.Fatalf("%s resolves %s with %d registration reads, want %d", caller, uri, got-before, wantGets-before)
+				}
+				if code == codes.OK && response.GetIdentity().GetUid() != subject.UID {
+					t.Fatalf("resolved wrong Identity: %v", response.GetIdentity())
+				}
+			}
+			resolve(peertls.LLMIngressURI, uri, codes.OK, true)
+			resolve(peertls.ActionsURI, uri, codes.PermissionDenied, false)
+			resolve(peertls.AppURI, uri, codes.PermissionDenied, false)
+			resolve(uri, uri, codes.Unauthenticated, false)
+			resolve(peertls.LLMIngressURI, missingIdentity.Status.URI, codes.NotFound, true)
+			resolve(peertls.LLMIngressURI, makeRecord("unknown", "standing", subject.Name).Status.URI, codes.NotFound, false)
+			for _, record := range records {
+				resolve(peertls.EgressProxyURI, record.Status.URI, codes.OK, true)
+			}
+		})
+	}
+}
+
 func TestWorkloadAPIAuthoritySwitchDoesNotFallBackToNativeRecords(t *testing.T) {
 	const importedUID = "00000000-0000-0000-0000-000000000021"
 	const declarationUID = "00000000-0000-0000-0000-000000000022"
@@ -1072,7 +1165,7 @@ func TestWorkloadAPIAuthoritySwitchDoesNotFallBackToNativeRecords(t *testing.T) 
 	}
 	server, _, kube := newTestService(t, nil, []string{peertls.CrossplaneProviderAgentplaneURI}, subject, record)
 	server.EnableWorkloadAuthoritySelection()
-	if err := server.ConfigureWorkloadResolution([]string{peertls.EgressProxyURI}); err != nil {
+	if err := server.ConfigureWorkloadResolution([]string{peertls.EgressProxyURI}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := server.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Standing: []string{record.Namespace}}); err != nil {

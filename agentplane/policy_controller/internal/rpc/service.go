@@ -33,12 +33,12 @@ type Service struct {
 	namespace string
 	// workloadNamespaces are where the workload-identity issuer serves WorkloadCredentials; none
 	// when it is off, since no record is issued then.
-	workloadNamespaces      []string
-	objects                 client.WithWatch
-	workloadResolver        *resolver.Resolver
-	workloadReaderServices  []string
-	selectWorkloadAuthority bool
-	workloadWriters         WorkloadWriterNamespaces
+	workloadNamespaces       []string
+	objects                  client.WithWatch
+	workloadResolver         *resolver.Resolver
+	workloadReaderNamespaces map[string][]string
+	selectWorkloadAuthority  bool
+	workloadWriters          WorkloadWriterNamespaces
 	// identities serves the Policy Controller database.
 	identities            identityBackend
 	policies              *identitystore.Store
@@ -235,7 +235,7 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
-	workloadReader, err := auth.Services(s.workloadReaderServices)
+	workloadReader, err := auth.Services(slices.Sorted(maps.Keys(s.workloadReaderNamespaces)))
 	if err != nil {
 		return nil, err
 	}

@@ -76,7 +76,12 @@ class Settings(BaseModel):
     workload_reader_services: Set[ServiceSPIFFEID] = Field(
         exclude_if=lambda value: not value,
         default_factory=frozenset,
-        description="Exact service SPIFFE IDs allowed to resolve workload credentials; confers no other authority.",
+        description="Temporary allowlist for resolving workload credentials in all issuer namespaces.",
+    )
+    workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] = Field(
+        exclude_if=lambda value: not value,
+        default_factory=dict,
+        description="Issuer namespaces in which each exact service SPIFFE ID may resolve workload credentials.",
     )
     workload_issuer: str | None = Field(
         default=None,
@@ -106,6 +111,10 @@ class Settings(BaseModel):
     def sorted_names(self, names: Set[str]) -> list[str]:
         return sorted(names)
 
+    @field_serializer("workload_reader_namespaces")
+    def sorted_workload_reader_namespaces(self, scopes: Mapping[str, Set[str]]) -> dict[str, list[str]]:
+        return {caller: sorted(scopes[caller]) for caller in sorted(scopes)}
+
     @model_validator(mode="after")
     def service_client_trust(self) -> Self:
         if (
@@ -114,6 +123,7 @@ class Settings(BaseModel):
             or self.policy_manager_services
             or self.claim_owners
             or self.workload_reader_services
+            or self.workload_reader_namespaces
         ) and self.grpc_tls.client_ca_file is None:
             raise ValueError("PolicyService service allowlists require grpc_tls.client_ca_file")
         return self
@@ -127,4 +137,9 @@ class Settings(BaseModel):
             raise ValueError("Kubernetes settings require kubernetes_enabled")
         if (self.workload_issuer is None) != (not self.workload_namespaces):
             raise ValueError("workload_issuer and workload_namespaces are set together")
+        if self.workload_reader_services & self.workload_reader_namespaces.keys():
+            raise ValueError("workload readers must use either the flat allowlist or a namespace scope")
+        for namespaces in self.workload_reader_namespaces.values():
+            if not namespaces or not namespaces <= self.workload_namespaces:
+                raise ValueError("each workload reader scope requires at least one issuer namespace")
         return self

@@ -39,6 +39,7 @@ type config struct {
 	PolicyManagerServices    []string                            `yaml:"policy_manager_services"`
 	ClaimOwners              map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
 	WorkloadReaderServices   []string                            `yaml:"workload_reader_services"`
+	WorkloadReaderNamespaces map[string][]string                 `yaml:"workload_reader_namespaces"`
 	WorkloadWriterNamespaces policyrpc.WorkloadWriterNamespaces  `yaml:"workload_writer_namespaces"`
 	WorkloadIssuer           string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces       []string                            `yaml:"workload_namespaces"`
@@ -126,7 +127,7 @@ func (c config) validate() error {
 			return errors.New("workload_namespaces holds an invalid namespace name")
 		}
 	}
-	for _, callers := range [][]string{c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.WorkloadReaderServices} {
+	for _, callers := range [][]string{c.ReaderServices, c.WriterServices, c.PolicyManagerServices} {
 		if err := auth.ValidateServiceCallers(callers); err != nil {
 			return fmt.Errorf("invalid PolicyService service allowlist")
 		}
@@ -134,7 +135,10 @@ func (c config) validate() error {
 	if err := policyrpc.ValidateClaimOwners(c.ClaimOwners); err != nil {
 		return err
 	}
-	if (len(c.ReaderServices) > 0 || len(c.WriterServices) > 0 || len(c.PolicyManagerServices) > 0 || len(c.ClaimOwners) > 0 || len(c.WorkloadReaderServices) > 0) && c.GRPCTLS.ClientCAFile == "" {
+	if err := policyrpc.ValidateWorkloadReaders(c.WorkloadReaderServices, c.WorkloadReaderNamespaces, c.WorkloadNamespaces); err != nil {
+		return err
+	}
+	if (len(c.ReaderServices) > 0 || len(c.WriterServices) > 0 || len(c.PolicyManagerServices) > 0 || len(c.ClaimOwners) > 0 || len(c.WorkloadReaderServices) > 0 || len(c.WorkloadReaderNamespaces) > 0) && c.GRPCTLS.ClientCAFile == "" {
 		return errors.New("PolicyService service allowlists require grpc_tls.client_ca_file")
 	}
 	return nil
