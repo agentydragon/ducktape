@@ -328,11 +328,15 @@ A backend restart can invalidate a process handle while the Session still target
 Environment UID. Retrying a command with an unknown outcome can run it twice.
 [HarnessHost status](../harness_host/README.md#session-status) · [Executor contract](../env/runtime/execution/executor.proto)
 
-**Recommendation for review.** Address a turn to a Session and a command to an Environment that
-offers execution. Let the caller discover which operations the Environment supports. Keep process
-selection inside Runtime. Expose a separate executor or harness host if a caller needs to select, grant access to, or
-replace one independently. Two Sessions sharing an app-server can already be addressed separately
-by Session UID.
+**Decision for the initial API.** A caller addresses a shell command to an Environment UID.
+Runtime selects the execution backend. For example, an MCP agent running a build supplies the
+same Environment UID whether Runtime uses the native executor or `codex exec-server`.
+There is currently no use case for choosing an executor within that Environment. Revisit a
+public executor resource if a caller needs to select or authorize one independently. An
+Environment can advertise the operations it supports so callers can discover where to run a build.
+
+A turn is addressed to a Session UID. Two Sessions sharing a Codex app-server can already
+receive input independently. Harness placement and process diagnostics remain open for review.
 [Harness placement decision](task_dag.md#runner_harness_objects_design--decide-process-diagnostics-and-placement-policy)
 
 #### Could an Action box be an execution-only Environment?
