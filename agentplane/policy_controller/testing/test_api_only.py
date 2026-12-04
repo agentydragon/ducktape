@@ -159,15 +159,15 @@ async def test_sandbox_grants_require_live_cluster_evidence(catalog: PolicyContr
         assert unavailable.value.code() == grpc.StatusCode.UNAVAILABLE
 
 
-async def test_workload_lookup_requires_kubernetes(catalog: PolicyController) -> None:
+async def test_workload_lookup_requires_an_explicit_reader_scope(catalog: PolicyController) -> None:
     async with catalog.channel(EGRESS_PROXY_URI) as channel:
         reader = rpc.PolicyServiceStub(channel)
-        with pytest.raises(grpc.aio.AioRpcError) as unavailable:
+        with pytest.raises(grpc.aio.AioRpcError) as denied:
             await reader.ResolveWorkloadCredential(
                 pb.ResolveWorkloadCredentialRequest(uri="spiffe://agentplane/catalog/test-agent/test-id"),
                 timeout=_TIMEOUT,
             )
-        assert unavailable.value.code() == grpc.StatusCode.UNAVAILABLE
+        assert denied.value.code() == grpc.StatusCode.PERMISSION_DENIED
 
 
 if __name__ == "__main__":
