@@ -408,7 +408,7 @@ private def checkGroup? (intrinsics : List StableIntrinsic) (ready : State World
         (RunsAgree intrinsics ready (original (pre ++ crossed ++ group ++ [b] ++ suffix))
           (original (pre ++ group ++ [b] ++ crossed ++ suffix)))) :=
   do
-  let ⟨hb⟩ ← dbgTrace s!"DBG group b={b.unit.id} g={group.map (·.unit.id)} local={(checkedLocal? intrinsics b.unit).isSome} quiet={(b :: group).map (rowQuiet ready ·.unit)} glocal={group.map (fun a => (checkedLocal? intrinsics a.unit).isSome)} rows={(checkRows? ready (pre ++ crossed) (b :: group)).isSome} moveB={match checkMove intrinsics ready pre crossed (group ++ suffix) b with | .ok _ => "ok" | .error e => toString (repr e)}" fun _ => checkedLocal? intrinsics b.unit
+  let ⟨hb⟩ ← checkedLocal? intrinsics b.unit
   -- Each rotation exchanges units that cannot throw from the states between them.
   if quiet : (b :: group).all (rowQuiet ready ·.unit) then
     if nodup : ((b :: group).map (·.unit.id)).Nodup then
@@ -455,15 +455,50 @@ private def checkGroup? (intrinsics : List StableIntrinsic) (ready : State World
   else
     none
 
-/-- Length of the intervening run before the first forward capture, provided
-the source and requested schedules agree through that initializer. -/
-private def forwardGap? (regions : List Nat) : List PreparedUnit → List Nat → Option Nat
-  | u :: us, id :: ids => do
-    guard (u.unit.id == id)
-    if regions.contains (id + 1) then
-      return 0
-    return (← forwardGap? regions us ids) + 1
-  | _, _ => none
+/-- A capturing pivot `p`, gathered with the requested units after it up to the
+first initializer `b` whose region it captures. -/
+private structure Gathered (intrinsics : List StableIntrinsic) (ready : State World.probe)
+    (pre skipped : List PreparedUnit) (p : PreparedUnit) (members suffix : List PreparedUnit)
+    (ids : List Nat) where
+  skipped' : List PreparedUnit
+  members' : List PreparedUnit
+  b : PreparedUnit
+  tail : List PreparedUnit
+  ids' : List Nat
+  shorter : ids'.length < ids.length
+  equivalent : RunsAgree intrinsics ready (original (pre ++ skipped ++ [p] ++ members ++ suffix))
+    (original (pre ++ skipped' ++ [p] ++ members' ++ [b] ++ tail))
+
+/-- Walk the suffix after `p` in requested order up to the first captured
+initializer. A unit not requested next moves before `p` and the members
+gathered so far, by the regular linked move check. -/
+private def gather? (intrinsics : List StableIntrinsic) (ready : State World.probe)
+    (pre : List PreparedUnit) (regions : List Nat) (p : PreparedUnit) :
+    (skipped members suffix : List PreparedUnit) → (ids : List Nat) →
+      Option (Gathered intrinsics ready pre skipped p members suffix ids)
+  | _, _, [], _ | _, _, _, [] => none
+  | skipped, members, u :: us, id :: ids => do
+    let captured := regions.contains (u.unit.id + 1)
+    if u.unit.id == id then
+      if captured then
+        return ⟨skipped, members, u, us, ids, by simp, by
+          simp only [original, List.map_append, List.map_cons, List.append_assoc,
+            List.cons_append, List.nil_append]
+          exact RunsAgree.refl intrinsics ready _⟩
+      let g ← gather? intrinsics ready pre regions p skipped (members ++ [u]) us ids
+      return ⟨g.skipped', g.members', g.b, g.tail, g.ids', by have := g.shorter; simp; omega, by
+        have later := g.equivalent
+        simp only [original, List.map_append, List.map_cons, List.append_assoc, List.cons_append,
+          List.nil_append] at later ⊢
+        exact later⟩
+    guard !captured
+    let ⟨move⟩ ← (checkMove intrinsics ready (pre ++ skipped) ([p] ++ members) us u).toOption
+    let g ← gather? intrinsics ready pre regions p (skipped ++ [u]) members us (id :: ids)
+    return ⟨g.skipped', g.members', g.b, g.tail, g.ids', g.shorter, by
+      have later := g.equivalent
+      simp only [original, List.map_append, List.map_cons, List.append_assoc, List.cons_append,
+        List.nil_append] at move later ⊢
+      exact move.trans later⟩
 
 /-- Match the requested order from left to right. Each move is checked against
 the prefix already placed, including units moved by previous steps. -/
@@ -499,27 +534,24 @@ private def checkSchedule (intrinsics : List StableIntrinsic) (ready : State Wor
         exact joined.symm
       let regions := (pivot.nodes.get.map (·.addr.region)).filter (· != pivot.unit.id + 1)
       if !regions.isEmpty then
-        if let some k := dbgTrace s!"DBG pivot={pivot.unit.id} regions={regions} gap={forwardGap? regions suffix rest} suffix={(suffix.take 6).map (·.unit.id)} rest={rest.take 6}" fun _ => forwardGap? regions suffix rest then
-          let middle := suffix.take k
-          let group := pivot :: middle
-          match hs : suffix.drop k with
-          | b :: tail =>
-            if let some ⟨move⟩ :=
-                checkGroup? intrinsics ready prefixRev.reverse crossed group tail b then
-              let next ←
-                checkSchedule intrinsics ready (b :: group.reverse ++ prefixRev) (crossed ++ tail)
-                    (rest.drop (k + 1))
-              return ⟨next.units, next.moves + group.length + 1, by
-                  have parted : suffix = middle ++ b :: tail := by
-                    rw [← hs]; exact (List.take_append_drop k suffix).symm
-                  have before := move
-                  have after := next.equivalent
-                  simp only [split, parted, group, List.reverse_cons, List.reverse_append,
-                    List.reverse_reverse, List.append_assoc, List.cons_append, List.nil_append,
-                    original, List.map_append, List.map_cons, List.map_nil] at before after ⊢
-                  exact before.trans after⟩
-          | [] =>
-            pure ()
+        if let some g := gather? intrinsics ready (prefixRev.reverse ++ crossed) regions pivot [] []
+            suffix rest then
+          let group := pivot :: g.members'
+          let crossed' := crossed ++ g.skipped'
+          if let some ⟨move⟩ :=
+              checkGroup? intrinsics ready prefixRev.reverse crossed' group g.tail g.b then
+            have : g.ids'.length < rest.length := g.shorter
+            let next ←
+              checkSchedule intrinsics ready (g.b :: group.reverse ++ prefixRev) (crossed' ++ g.tail)
+                g.ids'
+            return ⟨next.units, next.moves + g.skipped'.length + group.length + 1, by
+                have gathered := g.equivalent
+                have before := move
+                have after := next.equivalent
+                simp only [split, group, crossed', List.reverse_cons, List.reverse_append,
+                  List.reverse_reverse, List.append_assoc, List.cons_append, List.nil_append,
+                  original, List.map_append, List.map_cons, List.map_nil] at gathered before after ⊢
+                exact gathered.trans (before.trans after)⟩
       let ⟨move⟩ ← checkMove intrinsics ready prefixRev.reverse crossed suffix pivot
       let next ← checkSchedule intrinsics ready (pivot :: prefixRev) (crossed ++ suffix) rest
       return ⟨next.units, next.moves + 1, by
