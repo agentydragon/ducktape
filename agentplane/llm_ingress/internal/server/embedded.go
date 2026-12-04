@@ -62,6 +62,7 @@ func (s *EmbeddedService) Ready() bool {
 	response, err := s.healthStatus.Check(context.Background(), &healthpb.HealthCheckRequest{})
 	return err == nil && response.GetStatus() == healthpb.HealthCheckResponse_SERVING
 }
+
 // NewHTTPServer builds the same mTLS HTTP/2 and gRPC surface used by the standalone process, with
 // the caller's live Identity view. It leaves readiness behavior to the caller, so standalone and
 // embedded listeners can share the server while choosing whether to wait for the first snapshot.
