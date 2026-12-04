@@ -152,10 +152,19 @@ function readingGroups(state) {
   return groups.size ? [...groups.values()] : [{ name: null, balances: [], grants: [] }];
 }
 
+function balanceStaleSince(balance) {
+  return staleObservationAt(
+    balance.observed_at ? new Date(balance.observed_at).getTime() : null,
+    balance.stale_since ? new Date(balance.stale_since).getTime() : null,
+    balance.stale_at ? new Date(balance.stale_at).getTime() : null,
+    nowMs()
+  );
+}
+
 function headerBalance(group) {
   if (group.balances.length !== 1) return null;
   const balance = group.balances[0];
-  return balance.stale_since || balance.error ? null : balance;
+  return balanceStaleSince(balance) != null || balance.error ? null : balance;
 }
 
 // Peak-burn formatting. The policy (is it peak, which windows are next) is
@@ -1050,7 +1059,7 @@ const QuotaIndicator = GObject.registerClass(
 
     _renderBalanceRow(item, group, hasHeader) {
       const lines = group.balances.map((balance) => {
-        const staleSince = balance.stale_since ? new Date(balance.stale_since).getTime() : null;
+        const staleSince = balanceStaleSince(balance);
         const stale = staleSince == null ? "" : ` · stale ${formatAge(Math.max(0, (nowMs() - staleSince) / 1000))} ago`;
         return `${balance.label ? `${balance.label}: ` : ""}${balance.value}${stale}`;
       });

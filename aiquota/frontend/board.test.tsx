@@ -288,6 +288,30 @@ describe("QuotaBoard", () => {
     expect(codex?.querySelector(".aiquota-badge-stale")).toBeNull();
   });
 
+  it("uses observation age for a failed refresh and for a separately fetched balance", async () => {
+    const quotas = sampleQuotas();
+    const codex = quotas.providers[0]!;
+    codex.display.source = "last_success";
+    codex.stale_at = "2026-01-15T12:10:00Z";
+    codex.balances = [
+      {
+        label: "Balance",
+        value: "$12",
+        observed_at: "2026-01-15T11:55:00Z",
+        stale_at: "2026-01-15T12:05:00Z",
+      },
+    ];
+    await render(quotas);
+    expect(container.querySelector(".aiquota-badge-error")).not.toBeNull();
+    expect(container.querySelector(".aiquota-badge-stale")).toBeNull();
+    expect(container.textContent).not.toContain("Balance stale");
+    await render(quotas, Date.parse("2026-01-15T12:05:00Z"));
+    expect(container.querySelector(".aiquota-badge-stale")).toBeNull();
+    expect(container.textContent).toContain("Balance stale · 10m");
+    await render(quotas, Date.parse("2026-01-15T12:10:00Z"));
+    expect(container.querySelector(".aiquota-badge-stale")?.textContent).toContain("10m");
+  });
+
   it("renders an explicitly stale observation even with no provider fetch error", async () => {
     const quotas = sampleQuotas();
     const codex = quotas.providers[0]!;

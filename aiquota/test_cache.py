@@ -241,7 +241,8 @@ def test_spend_only_observation_replaces_old_windows_without_relabeling_them_fre
     fallback = to_view(AllQuotas(providers=[failed], fetched_at=failed_at), failed_at).providers[0]
     assert fallback.monthly_extra_spend == spend
     assert fallback.display.observed_at == observed
-    assert fallback.stale_since == observed
+    assert fallback.stale_since is None
+    assert fallback.error_summary == "Refresh failed"
     assert fallback.display_windows == []
 
 
