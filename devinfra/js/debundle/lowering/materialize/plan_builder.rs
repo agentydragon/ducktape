@@ -20,8 +20,7 @@ use graph::SourceUnitClass;
 use graph::assignment_assembly::assemble_assignment_with_source_unit_claims;
 use graph::atomic_groups::DependencyGraphAndAtomicGroups;
 use graph::placement_projection::{
-    DestructuringDeclaratorGroup, DestructuringGroupOwnerClassification,
-    NestedVarDestinationClassification, NestedVarStatement, SourceUnitLayout,
+    DestructuringGroupOwnerClassification, NestedVarDestinationClassification, SourceUnitLayout,
     classify_destructuring_group_owners, classify_nested_var_placement,
 };
 use js_ast::top_level_id;
@@ -33,6 +32,7 @@ use selector_resolve::{EntityIndex, EntityOutcome, MemberSelector, Resolution};
 use source_identity::ChunkId;
 use source_identity::StatementId;
 use source_identity::{SourceUnitId, SourceUnitOrdinal};
+use source_layout::{DestructuringDeclaratorGroup, NestedVarStatement};
 use spec::member_selectors::MemberSelectorSpec;
 use spec_resolution::{LogicalRequest, MemberRequest, reject_duplicate_member_bindings};
 use std::collections::{BTreeMap, BTreeSet, HashMap};

@@ -60,6 +60,7 @@ rust_library(
         "//devinfra/js/debundle:prune_module_exports",
         "//devinfra/js/debundle:report_io",
         "//devinfra/js/debundle:source_identity",
+        "//devinfra/js/debundle:source_layout",
         "//devinfra/js/debundle:spec_resolution",
         "//devinfra/js/debundle/analysis_domain",
         "//devinfra/js/debundle/analysis_vocabulary",
