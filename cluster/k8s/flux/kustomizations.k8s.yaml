@@ -2771,31 +2771,6 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: gitlab-spike-integrations
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: gitlab-spike-gitops
-      namespace: ducktape-flux
-  healthChecks:
-    - apiVersion: helm.toolkit.fluxcd.io/v2
-      kind: HelmRelease
-      name: gitlab-spike-runner
-      namespace: gitlab-spike-ci
-  interval: 10m
-  path: ./cluster/generated/gitlab-spike/integrations
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: gitlab-spike-integrations
-    namespace: ducktape-flux
-  timeout: 10m
-  wait: false
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
   name: matrix
   namespace: ducktape-flux
 spec:

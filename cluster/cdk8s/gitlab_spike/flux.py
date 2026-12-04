@@ -13,8 +13,6 @@ from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 GITOPS_NAME = "gitlab-spike-gitops"
 GITOPS_DIR = f"{GENERATED_ROOT}/gitlab-spike/gitops"
 KUBERNETES_IDENTITY = "opentofu-gitlab-spike"
-INTEGRATIONS_NAME = "gitlab-spike-integrations"
-INTEGRATIONS_DIR = f"{GENERATED_ROOT}/gitlab-spike/integrations"
 
 
 class SshKey(BaseModel):

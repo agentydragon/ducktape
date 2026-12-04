@@ -163,13 +163,10 @@ from cluster.cdk8s.github_secrets_sync import (
 )
 from cluster.cdk8s.gitlab_spike import (
     app as gitlab_spike_app,
-    benchmark as gitlab_spike_benchmark,
     bootstrap as gitlab_spike_bootstrap,
-    delivery as gitlab_spike_delivery,
     demo as gitlab_spike_demo,
     dependencies as gitlab_spike_dependencies,
     flux as gitlab_spike_flux,
-    runner as gitlab_spike_runner,
 )
 from cluster.cdk8s.grocy import app as grocy_app, mcp as grocy_mcp, user_perms as grocy_user_perms
 from cluster.cdk8s.haku import (
@@ -1477,33 +1474,12 @@ def generate_manifests(root: Path) -> None:
         depends_on=flux.flux_kustomization_depends_on_many(gitlab_spike_app_kustomization),
     )
     gitlab_spike_gitops_artifact = artifact(gitlab_spike_flux.GITOPS_NAME, gitlab_spike_flux.GITOPS_DIR)
-    gitlab_spike_gitops_kustomization = gitlab_spike_flux.gitops(
+    gitlab_spike_flux.gitops(
         flux_chart,
         write_directory(root, gitlab_spike_gitops_artifact, gitlab_spike_flux.gitops_chart),
         gitlab_spike_bootstrap_kustomization,
         forgejo_kustomization,
         crossplane_opentofu_provider_kustomization,
-    )
-    gitlab_spike_integrations_artifact = artifact(
-        gitlab_spike_flux.INTEGRATIONS_NAME, gitlab_spike_flux.INTEGRATIONS_DIR
-    )
-    gitlab_spike_integrations_app = App()
-    gitlab_spike_runner_chart = gitlab_spike_runner.chart(gitlab_spike_integrations_app)
-    flux.flux_kustomization(
-        flux_chart,
-        gitlab_spike_flux.INTEGRATIONS_NAME,
-        write_directory(
-            root,
-            gitlab_spike_integrations_artifact,
-            gitlab_spike_delivery.chart,
-            gitlab_spike_benchmark.chart,
-            app=gitlab_spike_integrations_app,
-        ),
-        timeout="10m",
-        # The source and demo cannot become ready before the manual seed and first image.
-        wait=False,
-        health_checks=flux.health_checks(gitlab_spike_runner_chart, ["HelmRelease"]),
-        depends_on=flux.flux_kustomization_depends_on_many(gitlab_spike_gitops_kustomization),
     )
     matrix_app_artifact = artifact("matrix-app", matrix.OUTPUT_DIR)
     matrix_kustomization = matrix.matrix(
@@ -2507,7 +2483,6 @@ def generate_manifests(root: Path) -> None:
             gitlab_spike_app_artifact,
             gitlab_spike_bootstrap_artifact,
             gitlab_spike_gitops_artifact,
-            gitlab_spike_integrations_artifact,
             forgejo_images_artifact,
             gateway_artifact,
             kyverno_artifact,

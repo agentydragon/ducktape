@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cdk8s import ApiObjectMetadata, App, Chart
+from cdk8s import App, Chart
 from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecInstall,
     HelmReleaseSpecInstallRemediation,
@@ -15,9 +15,7 @@ from flux_helm.io.fluxcd.toolkit.helm import (
 )
 
 from cluster.cdk8s import node_scheduling, piraeus_storage
-from cluster.cdk8s.cilium import tcp_listener
 from cluster.cdk8s.cnpg import cluster
-from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa
@@ -72,12 +70,6 @@ REGISTRY = ServiceRef(
     name=f"{NAME}-registry",
     port=Port(name="http-registry", number=5000),
     pods=Pods(namespace=NAMESPACE, labels=(("app", "registry"), ("release", NAME))),
-)
-SSH = ServiceRef(
-    name=f"{NAME}-gitlab-shell",
-    # global.shell.port also sets the chart's Service port; its Pod target stays 2222.
-    port=Port(name="ssh", number=2223),
-    pods=Pods(namespace=NAMESPACE, labels=(("app", "gitlab-shell"), ("release", NAME))),
 )
 
 
@@ -304,23 +296,4 @@ def chart(app: App) -> Chart:
         ],
         values=_values(),
     )
-    https_route(
-        chart,
-        "web-route",
-        metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
-        hostnames=[HOSTNAME],
-        backend=WEB,
-        listener=None,
-        timeout="900s",
-    )
-    https_route(
-        chart,
-        "registry-route",
-        metadata=ApiObjectMetadata(name=f"{NAME}-registry", namespace=NAMESPACE),
-        hostnames=[REGISTRY_HOSTNAME],
-        backend=REGISTRY,
-        listener=None,
-        timeout="900s",
-    )
-    tcp_listener(chart, "ssh-listener", service=SSH)
     return chart
