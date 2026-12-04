@@ -877,11 +877,18 @@ and `haku-ci`. Actions can read the first two. Standalone inference, History, No
 Sessions and Environments can read only `agentplane-staging`.
 [Scoped lookup implementation](https://github.com/agentydragon/ducktape/pull/21846)
 
-Both staging PolicyService replicas use scoped grants for egress, standalone inference, History
-and Notifications. History presents `spiffe://agentplane/history-ingress` and Notifications
+Both staging PolicyService replicas grant scoped lookups to egress, standalone inference,
+History, Notifications and Actions. History presents `spiffe://agentplane/history-ingress` and Notifications
 presents `spiffe://agentplane/notifications`. Each can resolve registrations only in
 `agentplane-staging`. [History reader grant](https://github.com/agentydragon/ducktape/pull/21858) ·
 [Notifications reader grant](https://github.com/agentydragon/ducktape/pull/21868)
+
+The Actions grant covers `agentplane-staging` and `haku-sandbox`. After both PolicyService
+replicas rolled, an existing Sandbox could list Actions and make a fresh authenticated GitHub
+request. An existing Session in that Sandbox completed its next turn under the same Identity
+and Session incarnation. History retained its first event and recorded the new command once.
+Actions still reads workload registrations directly from Kubernetes. Switching the staging
+Actions reader is the next step. [Actions reader grant](https://github.com/agentydragon/ducktape/pull/21884)
 
 The staging Roles for standalone inference and History now grant only Sandbox and ServiceAccount
 reads. To roll either service back to direct registration lookup, first restore its Kubernetes
