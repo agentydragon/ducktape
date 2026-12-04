@@ -493,18 +493,14 @@ async def live_session_continues_after_the_reader_roll(
             await check_next_turn(
                 "after-history-rollback", "Read the marker after restoring the direct History reader."
             )
-            # Start with the previous staging settings, then restore the selector-free chart settings.
-            async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy):
+            # Replace and restore the Egress Pod template with selector-free settings.
+            async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", {}):
                 assert await credential_id() == original_credential_id
+                await check_next_turn("after-egress-settings-roll", "Read the marker after the Egress rollout.")
             assert await credential_id() == original_credential_id
             await check_next_turn(
-                "after-egress-settings-roll", "Read the marker after removing the Egress reader selector."
+                "after-egress-settings-restore", "Read the marker after restoring the Egress Pod template."
             )
-            async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy):
-                assert await credential_id() == original_credential_id
-                await check_next_turn(
-                    "after-egress-settings-rollback", "Read the marker after restoring the Egress reader selector."
-                )
             async with _roll_settings(cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", choose_policy):
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-reader-roll", "Read the marker after the inference reader rollout.")

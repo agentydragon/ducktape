@@ -56,8 +56,6 @@ type config struct {
 	ExemptNetworks                  []netip.Prefix     `mapstructure:"exempt_networks"`
 	LocalAPIServer                  *apiServerConfig   `mapstructure:"local_api_server"`
 	PolicyService                   identitycache.Peer `mapstructure:"policy_service"`
-	// Accepted for deployed settings compatibility. Workload authentication always uses PolicyService.
-	ResolveWorkloadsViaPolicyService bool `mapstructure:"resolve_workloads_via_policy_service"`
 }
 
 // apiServerConfig is an API server the proxy impersonates ServiceAccounts on: the host and port
