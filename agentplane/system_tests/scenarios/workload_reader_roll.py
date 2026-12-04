@@ -112,6 +112,29 @@ async def _roll_settings(
         await restore()
 
 
+@asynccontextmanager
+async def _without_direct_inference_registration_read(cluster: Cluster) -> AsyncIterator[None]:
+    role = "role/llm-ingress-sandbox-reader"
+    original_rules = json.loads(await cluster.kubectl("get", role, "-o", "json"))["rules"]
+    remaining_rules = [rule for rule in original_rules if rule["resources"] != ["workloadcredentials"]]
+    assert len(remaining_rules) == len(original_rules) - 1
+
+    async def apply(rules: list[dict[str, object]]) -> None:
+        await cluster.kubectl("patch", role, "--type=merge", "-p", json.dumps({"rules": rules}))
+
+    async def restore() -> None:
+        await apply(original_rules)
+
+    try:
+        await apply(remaining_rules)
+        yield
+    except BaseException as error:
+        await cleanup_without_masking(error, restore)
+        raise
+    else:
+        await restore()
+
+
 async def live_session_continues_after_the_reader_roll(
     cluster: Cluster, platform: NativePlatformClients, create: Sandboxes, scripted: ScriptedUpstream
 ) -> None:
@@ -163,3 +186,5 @@ async def live_session_continues_after_the_reader_roll(
                 ):
                     assert await credential_id() == original_credential_id
                     await check_next_turn("after-reader-roll", "Read the marker after the inference reader rollout.")
+                    async with _without_direct_inference_registration_read(cluster):
+                        await check_next_turn("after-inference-rbac", "Read the marker after inference RBAC cleanup.")
