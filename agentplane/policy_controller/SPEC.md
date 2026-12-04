@@ -73,10 +73,11 @@ for the policy read methods. Neither role implies the other, and both require th
 verify clients with `grpc_tls.client_ca_file`. Bearers, workload SVIDs and delegation envelopes
 are refused. A service certificate proves only its listed service
 identity. Grant requires the exact live Sandbox UID, its live acting Identity and existing unique
-PolicySet names. It stores the Sandbox UID as the grant's owner reference and verifies the Identity
-UID in the transaction that creates the binding. Revoke requires the Sandbox UID and the binding's
-observed UID. The binding must belong to that Sandbox incarnation and name its acting Identity.
-The delete checks the record UID and revision.
+PolicySet names. The binding names that Identity as its subject and the Sandbox UID as its sole,
+non-controller owner. Other workloads acting as that Identity share the grant. Grant verifies the
+Identity UID in the transaction that creates the binding. Revoke requires the Sandbox UID and the
+binding's observed UID. The binding must belong to that Sandbox incarnation and name its acting
+Identity. Revoke refuses Flux-managed bindings. The delete checks the record UID and revision.
 
 `PolicyService.CreateIdentity`, behind the same writer allowlist, creates an Identity of the
 requested name and description in the policy namespace, with no owner: its creator deletes it.
@@ -163,12 +164,10 @@ That refusal is `FAILED_PRECONDITION` with a `PreconditionFailure` violation per
 `namespace/name`). The check is advisory; a reference created between the read and the delete is
 not fenced.
 
-Kubernetes does not transact a Sandbox read with a PolicyBinding create. Grant checks the exact
-Sandbox and ServiceAccount before and after creation, and attempts UID/resourceVersion-guarded
-cleanup if either identity changed. A replacement between those checks can still see a transient
-name-based ServiceAccount grant before cleanup or owner-reference garbage collection; the owner UID
-prevents that binding from belonging to a later Sandbox incarnation. Revoke's resourceVersion
-precondition prevents deleting a binding edited or replaced after its read.
+The Sandbox read is a Kubernetes operation separate from the database write. Grant rereads the
+Sandbox after the write and attempts UID-guarded cleanup if the Sandbox was replaced, rebound or
+its Identity changed. This detects a race after the write; it is not an atomic fence. The Sandbox
+owner reference governs cleanup; the binding names the Identity and keeps the UID verified at insert.
 
 ## Kubernetes account intent
 
