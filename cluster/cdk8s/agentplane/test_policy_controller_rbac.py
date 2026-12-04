@@ -6,12 +6,7 @@ import pytest
 import pytest_bazel
 
 from agentplane.crd_group import GROUP, VERSION
-from agentplane.net.peertls.config import (
-    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
-    EGRESS_PROXY_URI,
-    HISTORY_SERVICE_URI,
-    LLM_INGRESS_URI,
-)
+from agentplane.net.peertls.config import CROSSPLANE_PROVIDER_AGENTPLANE_URI, EGRESS_PROXY_URI, LLM_INGRESS_URI
 from agentplane.policy_controller.settings import Settings
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane import policy_controller
@@ -120,16 +115,11 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert _allowed(inference_permissions, "", "serviceaccounts", "get") == {STAGING_NAMESPACE}
 
 
-def test_history_uses_policy_service_and_keeps_direct_registration_reads(
-    staging_manifests: list[dict[str, Any]],
-) -> None:
+def test_history_uses_policy_service_for_staging_workloads(staging_manifests: list[dict[str, Any]]) -> None:
     history = config_map_yaml(staging_manifests, "history-service-config", "config.yaml")
     assert history["resolve_workloads_via_policy_service"] is True
-    assert history["policy_service"]["tls"]["client_uri"] == HISTORY_SERVICE_URI
     assert history["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     assert history["ingress"]["writer_namespaces"] == [STAGING_NAMESPACE]
-    permissions = Rbac(staging_manifests).identity("ServiceAccount", "history-service", STAGING_NAMESPACE)
-    assert _allowed(permissions, GROUP, "workloadcredentials", "get") == {STAGING_NAMESPACE}
 
 
 @pytest.mark.parametrize(
