@@ -12577,6 +12577,9 @@ data:
       spiffe://agentplane/sessions: session
       spiffe://agentplane/mcp-edge: connection
     workload_reader_namespaces:
+      spiffe://agentplane/actions:
+        - agentplane-staging
+        - haku-sandbox
       spiffe://agentplane/egress-proxy:
         - agentplane-staging
         - haku-ci

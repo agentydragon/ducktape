@@ -927,6 +927,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
         # Match each receiver's existing WorkloadCredential read access before enabling its client.
         workload_reader_namespaces={
+            ACTIONS_URI: env.actions.caller_service_account_namespaces,
             EGRESS_PROXY_URI: workload_namespaces,
             HISTORY_SERVICE_URI: {env.namespace},
             LLM_INGRESS_URI: {env.namespace},

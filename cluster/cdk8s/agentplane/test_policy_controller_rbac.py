@@ -7,6 +7,7 @@ import pytest_bazel
 
 from agentplane.crd_group import GROUP, VERSION
 from agentplane.net.peertls.config import (
+    ACTIONS_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
     HISTORY_SERVICE_URI,
@@ -106,6 +107,7 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert inference_settings["policy_service"]["tls"]["client_uri"] == LLM_INGRESS_URI
     assert inference_settings["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     assert settings.workload_reader_namespaces == {
+        ACTIONS_URI: {STAGING_NAMESPACE, "haku-sandbox"},
         EGRESS_PROXY_URI: {STAGING_NAMESPACE, "haku-sandbox", "haku-ci"},
         HISTORY_SERVICE_URI: {STAGING_NAMESPACE},
         LLM_INGRESS_URI: {STAGING_NAMESPACE},
@@ -130,6 +132,19 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     notifications_settings = config_map_yaml(staging_manifests, "notifications-settings", "settings.yaml")
     assert notifications_settings["policy_service"]["tls"]["client_uri"] == NOTIFICATIONS_URI
     assert notifications_settings["namespace"] == STAGING_NAMESPACE
+
+
+def test_staged_actions_resolution_grant_matches_the_direct_reader(
+    settings: Settings, staging_manifests: list[dict[str, Any]]
+) -> None:
+    actions = config_map_yaml(staging_manifests, "actions-settings", "settings.yaml")
+    assert actions.get("resolve_workloads_via_policy_service", False) is False
+    assert actions["policy_service"]["tls"]["client_uri"] == ACTIONS_URI
+    assert actions["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
+    permissions = Rbac(staging_manifests).identity("ServiceAccount", "actions", STAGING_NAMESPACE)
+    assert (
+        _allowed(permissions, GROUP, "workloadcredentials", "get") == settings.workload_reader_namespaces[ACTIONS_URI]
+    )
 
 
 def test_history_uses_policy_service_for_staging_workloads(staging_manifests: list[dict[str, Any]]) -> None:
