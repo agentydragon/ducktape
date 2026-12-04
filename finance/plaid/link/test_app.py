@@ -394,35 +394,31 @@ def test_link_lookup_uses_fastapi_storage_dependency() -> None:
     assert response.json() == {"detail": "unknown item_id: item_123"}
 
 
-def test_link_ui_exposes_management_actions() -> None:
+def test_link_ui_serves_the_same_app_on_all_entry_paths() -> None:
     with _client() as client:
         response = client.get("/link")
         root_response = client.get("/")
+        callback_response = client.get("/link/callback?oauth_state_id=example")
 
     assert response.status_code == 200
     assert root_response.status_code == 200
+    assert callback_response.status_code == 200
     assert root_response.text == response.text
-    # The elements link.js looks up by id.
-    for element_id in ("connect", "links", "transaction-days", "products", "account-inventory"):
-        assert f'id="{element_id}"' in response.text
+    assert callback_response.text == response.text
+    assert 'id="root"' in response.text
 
 
-def test_static_assets_are_served_with_their_own_content_types() -> None:
-    """The page references /static/link.{css,js} by absolute path; if those routes break, the UI
-    renders unstyled and inert rather than failing visibly."""
+def test_static_bundle_is_served_with_css_and_javascript() -> None:
     with _client() as client:
         page = client.get("/link")
-        css = client.get("/static/link.css")
-        js = client.get("/static/link.js")
+        css = client.get("/static/main.css")
+        js = client.get("/static/main.js")
 
-    assert '<link rel="stylesheet" href="/static/link.css" />' in page.text
-    assert '<script src="/static/link.js"></script>' in page.text
+    assert "/static/main.css" in page.text
+    assert "/static/main.js" in page.text
+    assert css.status_code == js.status_code == 200
     assert css.headers["content-type"].startswith("text/css")
-    assert js.headers["content-type"].startswith("text/javascript")
-    # The per-link row actions are rendered by the script, not present in the served HTML; its click
-    # handler dispatches on `data-action`.
-    for action in ("repair", "select_accounts", "sync", "remove", "update"):
-        assert f'data-action="{action}"' in js.text
+    assert "javascript" in js.headers["content-type"]
 
 
 def test_sync_conflict_is_a_sentence_not_an_item_id() -> None:

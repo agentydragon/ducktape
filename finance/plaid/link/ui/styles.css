@@ -1,0 +1,16 @@
+.identifier {
+  overflow-wrap: anywhere;
+}
+
+.action-button {
+  height: auto;
+  min-height: var(--button-height);
+  padding-block: var(--mantine-spacing-xs);
+}
+
+.action-button-label {
+  height: auto;
+  overflow-wrap: anywhere;
+  text-align: center;
+  white-space: normal;
+}

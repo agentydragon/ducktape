@@ -34,6 +34,9 @@ reads them.
 
 ## Link UI
 
+The UI in `ui/` uses Mantine and the shared SPA bundle. Its TypeScript API
+types are generated from this service's OpenAPI schema.
+
 - Institution search; product checkboxes are always the full synced set, with products the
   institution lacks greyed out. Link tokens do **not** pin `institution_id`: the SDK model has
   the attribute but Plaid answers `INVALID_INSTITUTION` (it is a response field).
