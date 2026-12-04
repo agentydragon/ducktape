@@ -212,11 +212,14 @@ either error. A service with no grant or a grant that does not cover a served na
 `PERMISSION_DENIED`. An unserved namespace receives `NOT_FOUND` and incurs no lookup. Both reader
 settings default to empty.
 
-Each receiver selects its reader at startup. Without `resolve_workloads_via_policy_service`, it
-uses the direct Kubernetes reader. With the setting enabled, a failed lookup denies the request
-even when the receiver still has Kubernetes read permissions. Embedded inference uses the egress
-process's PolicyService client when both listeners run together. Standalone inference uses the
-inference service client. Authorize the actual calling service in `workload_reader_namespaces`.
+Receivers that still support the migration selector choose their reader at startup. Without
+`resolve_workloads_via_policy_service`, they use the direct Kubernetes reader. With the setting
+enabled, a failed lookup denies the request even when the receiver still has Kubernetes read
+permissions. Notifications always resolves workload credentials through PolicyService; its old
+selector is being removed from deployment settings, while the Go decoder retains the field until
+the updated manifest is live. Embedded inference uses the egress process's PolicyService client
+when both listeners run together. Standalone inference uses the inference service client.
+Authorize the actual calling service in `workload_reader_namespaces`.
 The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
 
 | Receiver                 | PolicyService client                                                       |

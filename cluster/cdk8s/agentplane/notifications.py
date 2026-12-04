@@ -126,7 +126,6 @@ class Notifications(Construct):
         )
         settings_model = Settings(
             namespace=env.namespace,
-            resolve_workloads_via_policy_service=env.notifications_resolve_workloads_via_policy_service,
             operator_reader_services=[APP_URI],
             actions=ActionsSettings(
                 url=AnyHttpUrl(f"https://{actions.authority}"),
