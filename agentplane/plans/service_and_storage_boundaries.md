@@ -922,10 +922,15 @@ EnvironmentService have removed their direct Kubernetes authentication readers.
 All three staging Egress replicas now run with the direct reader removed. An existing Sandbox
 read its Rules as the original Identity, made a credentialed GitHub request and authenticated
 to Kubernetes as its granted ServiceAccount. The Dispatcher admitted one new command to an
-existing hosted Session. The Session completed the turn with its original Identity, Sandbox
-and retained History. Egress can now retire its reader setting and direct registration GET
-grants. It still watches Kubernetes Secrets for credential substitution.
-[Egress reader removal](https://github.com/agentydragon/ducktape/pull/21929)
+existing hosted Session. After all three replicas rolled to settings without the reader selector,
+a fresh Rules call returned the same Identity and an existing Session completed a turn with its
+earlier History intact. The Go decoder now rejects the old key in source. Verification of that
+image in staging and removal of Egress's direct registration GET grants are pending. Egress
+still watches Kubernetes Secrets for credential substitution.
+[Egress reader removal](https://github.com/agentydragon/ducktape/pull/21929) ·
+[Settings rollout](https://github.com/agentydragon/ducktape/pull/21949) ·
+[Decoder cleanup](https://github.com/agentydragon/ducktape/pull/21958) ·
+[Registration RBAC cleanup](https://github.com/agentydragon/ducktape/pull/21959)
 
 After both inference replicas switched to PolicyService, the same Sandbox fetched the
 model catalog at the existing hostname and an existing hosted Session completed its next turn. After both History
@@ -970,10 +975,13 @@ held the controller lease. An existing Sandbox again listed its Environment and 
 by its original UID. The response reported the same Identity and a connected, Ready Environment.
 An existing hosted Session then started and completed a turn. History retained its earlier
 events, Sandbox UID and execution Identity UID.
-The deployed settings still contain the reader selector. The independent Sandbox writer setting
-controls registration writes. EnvironmentService still uses Kubernetes to provision Sandboxes.
+Both staging replicas subsequently served with the reader selector absent. A hosted Session
+completed another turn and retained its pre-roll History. The decoder now rejects the old key in
+source. The independent Sandbox writer setting controls registration writes. EnvironmentService
+still uses Kubernetes to provision Sandboxes.
 [Staging EnvironmentService switch and rollback test](https://github.com/agentydragon/ducktape/pull/21903) ·
-[Reader setting removal](https://github.com/agentydragon/ducktape/pull/21946)
+[Reader setting removal](https://github.com/agentydragon/ducktape/pull/21946) ·
+[Decoder cleanup](https://github.com/agentydragon/ducktape/pull/21955)
 
 History presents `spiffe://agentplane/history-ingress` and Notifications
 presents `spiffe://agentplane/notifications`. Each can resolve registrations only in
@@ -997,8 +1005,10 @@ A rollback to a direct reader needs its earlier binary and the remote GET grant.
 [Actions settings rollout](https://github.com/agentydragon/ducktape/pull/21919) ·
 [Decoder and chart cleanup](https://github.com/agentydragon/ducktape/pull/21938)
 
-The standalone inference binary has removed its Kubernetes client. Verify authenticated inference
-on its existing endpoint after the resulting image rolls to staging.
+Both standalone inference replicas now serve the image that removed the Kubernetes client.
+An existing hosted Session completed a turn through the same authenticated inference endpoint
+and retained its earlier History. Removing the reader selector from standalone inference
+settings and then from its decoder remains pending.
 [Standalone inference cleanup](https://github.com/agentydragon/ducktape/pull/21936)
 
 The staging Roles for standalone inference and History now grant only Sandbox and ServiceAccount
