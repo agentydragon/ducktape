@@ -484,7 +484,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
         "sandboxes": {"get", "list", "watch", "patch"},
         "serviceaccounts": {"get", "list", "watch"},
     }
-    assert sessions_config["resolve_workloads_via_policy_service"] is True
+    assert "resolve_workloads_via_policy_service" not in sessions_config
     policy_config = yaml.safe_load(_resource(docs, "ConfigMap", "policy-controller-settings")["data"]["config.yaml"])
     assert policy_config["workload_reader_namespaces"][GATEWAY_SESSIONS_URI] == [NAMESPACE]
     # The fixture's one Pod execution environment, on its local-path storage.

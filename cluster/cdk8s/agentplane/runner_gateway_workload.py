@@ -248,7 +248,6 @@ class RunnerGateway(Construct):
             identity_claims=IdentityClaims.ENABLED,
             identity_claim_sync_interval_seconds=60,
             identity_claim_timeout_seconds=5,
-            resolve_workloads_via_policy_service=True,  # Keep the previous serving binary on PolicyService on rollback.
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),

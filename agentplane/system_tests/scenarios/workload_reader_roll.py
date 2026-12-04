@@ -426,7 +426,7 @@ async def live_session_continues_after_the_reader_roll(
             # through the stable Service address.
             await restore_policy_replicas()
             await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
-            # Retain the deployed selector through replacement and restoration of the Pod template.
+            # Replace and restore the Dispatcher Pod template with selector-free settings.
             async with (
                 _hold_dispatcher_overlap(cluster),
                 _roll_settings(cluster, "sessions", "sessions-settings", "settings.yaml", {}, watch_overlap=True),
