@@ -16,6 +16,7 @@ private def objectState (o : Obj) : State readOnceWorld where
   region := 0
   out := #[]
   world := { state := false, handed := #[external] }
+  display := []
 
 private theorem fromHanded (o : Obj) (node : HeapNode) (h : node ∈ o.nodes) :
     Reachable (objectState o) [] node :=
@@ -31,14 +32,14 @@ private def capturedObject : Obj :=
   { proto := none, props := [],
     code :=
       some
-        (.closure (.mk "callback" .arrow false [] [])
+        (.closure (.mk (.fixed "callback") .arrow false [] [])
           { vars := [("x", protectedAddr)], this := .undef } []) }
 
 private def capturedThisObject : Obj :=
   { proto := none, props := [],
     code :=
       some
-        (.closure (.mk "callback" .arrow false [] []) { vars := [], this := .obj protectedAddr }
+        (.closure (.mk (.fixed "callback") .arrow false [] []) { vars := [], this := .obj protectedAddr }
           []) }
 
 private def opaqueObject : Obj :=
@@ -107,6 +108,7 @@ private def bindingState (value : Option Val) (mutable : Bool) : State readOnceW
   region := 0
   out := #[]
   world := { state := false, handed := #[] }
+  display := []
 
 private def onlyBinding (node : HeapNode) : Prop :=
   node = .cell external
@@ -228,6 +230,7 @@ private def aliasState (initialized : Bool) : State readOnceWorld where
   region := 0
   out := #[]
   world := { state := false, handed := if initialized then #[external] else #[] }
+  display := []
 
 /-- A reachable object is still not a valid world handle until the interpreter has actually handed it out. -/
 theorem forged_existing_object :

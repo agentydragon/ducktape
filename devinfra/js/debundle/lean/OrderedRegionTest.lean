@@ -8,7 +8,7 @@ units in one provider, a called closure, and a throwing initializer. -/
 
 private def statements : List Stmt :=
   [.decl .const "base" (.num 7), .decl .const "offset" (.unary .neg (.var "base")),
-    .decl .const "read" (.func (.mk "" .arrow false [] [.ret (.var "offset")])),
+    .decl .const "read" (.func (.mk (.fixed "") .arrow false [] [.ret (.var "offset")])),
     .decl .const "result" (.call (.var "read") []), .decl .const "failure" (.get .null (.str "x"))]
 
 private def bundle : EsmSplit.Bundle :=

@@ -37,7 +37,7 @@ theorem ParentAt.after_local {s t : State W} (h : ParentAt s env base cell ctor 
 
 /-- Evaluate a derived initializer with its parent already resolved, charging the fuel consumed by
 the derived expression and its variable reference. -/
-private def withParent (fuel : Nat) (env : Env) (name : Name) (ms : List ClassMember)
+private def withParent (fuel : Nat) (env : Env) (name : DisplayName) (ms : List ClassMember)
     (ctor proto : Addr) : M W Val :=
   match fuel with
   | 0 | 1 => outOfFuel
@@ -70,7 +70,7 @@ private theorem eval_withParent (h : ParentAt s env base cell ctor proto)
           _
       rw [bind_of_ok hvar, bind_of_ok hparent] <;> rfl
 
-private def parentDecl (n : Nat) (env : Env) (name x : Name) (ms : List ClassMember)
+private def parentDecl (n : Nat) (env : Env) (name : DisplayName) (x : Name) (ms : List ClassMember)
     (ctor proto : Addr) : M W Flow :=
   match n with
   | 0 => outOfFuel
@@ -118,7 +118,7 @@ results and the entire final state, in either direction, given the superclass at
 theorem derived_var_commutes_at {s : State W} {m : M W α} (h : ParentAt s env base cell ctor proto)
     (hm : plainClassMembers ms = true) (hx : ∀ c, env.vars.lookup x = some c → c.region = i + 1)
     (hij : i ≠ j) (hl : Local (j + 1) R m) (hr : ∀ c, R c → c.region ≠ i + 1)
-    (hc : cell.region ≠ j + 1) (ho : ctor.region ≠ j + 1) (n : Nat) (name : Name) :
+    (hc : cell.region ≠ j + 1) (ho : ctor.region ≠ j + 1) (n : Nat) (name : DisplayName) :
     let a := runUnit n env i (.decl .var x (.derived name false (.var base) ms none))
     let b := inRegion j m
     ∀ f v t, (∃ u, a s = .ok f u ∧ b u = .ok v t) ↔ (∃ u, b s = .ok v u ∧ a u = .ok f t) := by

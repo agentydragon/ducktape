@@ -13,14 +13,14 @@ private def provider : Module where
     [(0,
         .decl .var "make"
           (.func
-            (.mk "make" .arrow false ["callback"]
-              [.ret (.func (.mk "" .arrow false [] [.ret (.call (.var "callback") [])]))])))]
+            (.mk (.fixed "make") .arrow false ["callback"]
+              [.ret (.func (.mk (.fixed "") .arrow false [] [.ret (.call (.var "callback") [])]))])))]
 
 private def callUnit : Nat × Stmt :=
-  (1, .decl .var "created" (.call (.var "wrap") [.func (.mk "" .arrow false [] [.ret .undef])]))
+  (1, .decl .var "created" (.call (.var "wrap") [.func (.mk (.fixed "") .arrow false [] [.ret .undef])]))
 
 private def movedUnit : Nat × Stmt :=
-  (2, .decl .const "moved" (.func (.mk "moved" .arrow false [] [.ret .undef])))
+  (2, .decl .const "moved" (.func (.mk (.fixed "moved") .arrow false [] [.ret .undef])))
 
 private def entry : Module where
   name := "main"
@@ -59,7 +59,7 @@ theorem literalRoundTrip : (quotedFixture%source) = source ∧ (quotedFixture%li
 -- One module, no imports or exports: simply calling an arrow on initialization used
 -- to exhaust the prover when its return expression went through the ordinary unary rule.
 private def unaryCall : Program :=
-  Program.single [.expr (.call (.func (.mk "" .arrow false [] [.ret (.unary .typeof .undef)])) [])]
+  Program.single [.expr (.call (.func (.mk (.fixed "") .arrow false [] [.ret (.unary .typeof .undef)])) [])]
 
 example (W : World) : LinkedBehavior.normal (runProgram W 16 unaryCall) = true := by cbv
 
@@ -172,7 +172,7 @@ private def stringLiteral (value : String) : ESTree.Expr :=
 
 private def closureProgram : Program :=
   ⟨"main.mjs",
-    [⟨"main.mjs", [], [(0, .expr (.func (.mk "" .arrow false [] [.ret (.str "first")])))], []⟩]⟩
+    [⟨"main.mjs", [], [(0, .expr (.func (.mk (.fixed "") .arrow false [] [.ret (.str "first")])))], []⟩]⟩
 
 private theorem closureExecution :
     LinkedBehavior.Equivalent closureProgram closureProgram ∧
@@ -195,7 +195,7 @@ private def arrayLiteral (elements : Array ESTree.Element) : ESTree.Expr :=
 
 private def spreadProgram : Program :=
   let body : Expr := .arr [.spreadArg (.str "first"), .spreadArg (.arr [])]
-  ⟨"main.mjs", [⟨"main.mjs", [], [(0, .expr (.func (.mk "" .arrow false [] [.ret body])))], []⟩]⟩
+  ⟨"main.mjs", [⟨"main.mjs", [], [(0, .expr (.func (.mk (.fixed "") .arrow false [] [.ret body])))], []⟩]⟩
 
 private theorem spreadExecution :
     LinkedBehavior.Equivalent spreadProgram spreadProgram ∧
@@ -217,7 +217,7 @@ private def imported (name : String) : ESTree.Expr :=
 
 -- The captures come from every element, including those with a spread tag.
 #guard
-  ((FromESTree.linkedUnit ["direct", "iterable"]
+  ((FromESTree.linkedUnit ["direct", "iterable"] []
             (closureUnit (arrayLiteral #[.expr (imported "direct"), .spread (imported "iterable")]))).map
         Stmt.free).toOption ==
     some ["direct", "iterable"]
@@ -227,7 +227,7 @@ private def objectSpreads (operands : Array ESTree.Expr) : ESTree.Expr :=
 
 private def objectSpreadProgram : Program :=
   let body : Expr := .obj [.spread (.str "first"), .spread (.str "second")]
-  ⟨"main.mjs", [⟨"main.mjs", [], [(0, .expr (.func (.mk "" .arrow false [] [.ret body])))], []⟩]⟩
+  ⟨"main.mjs", [⟨"main.mjs", [], [(0, .expr (.func (.mk (.fixed "") .arrow false [] [.ret body])))], []⟩]⟩
 
 private theorem objectSpreadExecution :
     LinkedBehavior.Equivalent objectSpreadProgram objectSpreadProgram ∧
@@ -246,13 +246,13 @@ private theorem objectSpreadExecution :
   !checkClosure (objectSpreads #[stringLiteral "first"]) objectSpreadProgram objectSpreadExecution
 
 #guard
-  ((FromESTree.linkedUnit ["source"] (closureUnit (objectSpreads #[imported "source"]))).map
+  ((FromESTree.linkedUnit ["source"] [] (closureUnit (objectSpreads #[imported "source"]))).map
         Stmt.free).toOption ==
     some ["source"]
 
 -- Inspect the CoreJS heap as well as checking the emitted JavaScript in Node.
 private def asyncMethodShape : M World.probe Bool := do
-  let fn ← makeFunc ⟨[], .undef, none⟩ (.opaque "read" .asyncFn false 1 0 1 [] (some "deferred"))
+  let fn ← makeFunc ⟨[], .undef, none⟩ (.opaque (.fixed "read") .asyncFn false 1 0 1 [] (some "deferred"))
   let .obj proto ← prim (callFn 8) .getPrototypeOf [fn] | return false
   let .obj parent ← prim (callFn 8) .getPrototypeOf [.obj proto] | return false
   let .str name ← getProp (callFn 8) fn (.str "name") | return false
@@ -272,16 +272,16 @@ private def asyncMethodShape : M World.probe Bool := do
 private def changedSuperclass (inPrefix : Bool) : Program :=
   let superclass (name marker : String) : Stmt :=
     .decl .const name
-      (.cls name false (.mk name .classCtor false [] [.expr (.prim .log [.str marker])]) [])
+      (.cls (.fixed name) false (.mk (.fixed name) .classCtor false [] [.expr (.prim .log [.str marker])]) [])
   let change := Expr.prim .setPrototypeOf [.var "Child", .var "Alternate"]
   let argument := Expr.prim .log [.str "argument"]
   let before := if inPrefix then [Stmt.expr change] else []
   let args := [if inPrefix then argument else Expr.seq change argument]
-  let tail := Func.mk "Child" .classCtor false [] []
+  let tail := Func.mk (.fixed "Child") .classCtor false [] []
   .single
     [superclass "Base" "base", superclass "Alternate" "alternate",
       .decl .const "Child"
-        (.derived "Child" false (.var "Base") [] (some (before, .explicit args, tail))),
+        (.derived (.fixed "Child") false (.var "Base") [] (some (before, .explicit args, tail))),
       .expr (.new (.var "Child") [])]
 
 -- A superclass change during argument evaluation stops the checker before invoking either constructor.
@@ -314,8 +314,8 @@ private def changedMethodPrototype : Program :=
         (.obj
           [.proto (.obj [.init (.str "value") (.str "original")]),
             .method (.str "callback")
-              (.mk "callback" .method false []
-                [.ret (.func (.mk "" .arrow false [] [.ret (.getSuper (.str "value"))]))])]),
+              (.mk (.fixed "callback") .method false []
+                [.ret (.func (.mk (.fixed "") .arrow false [] [.ret (.getSuper (.str "value"))]))])]),
       .decl .const "borrower"
         (.obj [.init (.str "callback") (.get (.var "home") (.str "callback"))]),
       .decl .const "later" read, .expr (.prim .log [.call (.var "later") []]),

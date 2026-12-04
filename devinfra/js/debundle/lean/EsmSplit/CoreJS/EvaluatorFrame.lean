@@ -83,7 +83,7 @@ theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
     ReachFrame r R cells A (fun a => A (.obj a)) (alloc o : M W Addr) :=
     reachFrame_alloc o ho object
   have make (cells : List (Option Addr)) (env : Env) (safe : ∀ node ∈ env.nodes, A node) (f : Func)
-    (displayName : String := f.name) :
+    (displayName : DisplayName := f.display) :
     ReachFrame r R cells A (SafeVal A) (makeFunc env f displayName : M W Val) :=
     reachFrame_makeFunc away cell prototypeRoot intrinsicRoot (allocate cells) env safe f
       displayName
@@ -180,8 +180,8 @@ theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
           ReachFrame r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
           have available := Env.nodes_setHome safe (some home) (by simpa using h)
           cases key with
-          | str name => exact make cells _ available f (affix ++ name)
-          | wellKnownSymbol sym => exact make cells _ available f (affix ++ s!"[{sym.description}]")
+          | str name => exact make cells _ available f (.fixed (affix ++ name))
+          | wellKnownSymbol sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
           | symbol => exact reachFrame_unknown r R cells A _ _
         exact
           evalProps_reachFrame_step away env ha (prev.call cells).getter
@@ -193,8 +193,8 @@ theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
           ReachFrame r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
           have available := Env.nodes_setHome safe (some home) (by simpa using h)
           cases key with
-          | str name => exact make cells _ available f (affix ++ name)
-          | wellKnownSymbol sym => exact make cells _ available f (affix ++ s!"[{sym.description}]")
+          | str name => exact make cells _ available f (.fixed (affix ++ name))
+          | wellKnownSymbol sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
           | symbol => exact reachFrame_unknown r R cells A _ _
         exact
           evalMembers_reachFrame_step away env hp hc (fun e => prev.expr cells env e safe)

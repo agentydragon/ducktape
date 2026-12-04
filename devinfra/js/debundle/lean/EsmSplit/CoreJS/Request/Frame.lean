@@ -161,6 +161,13 @@ theorem reachFrame_pure (r R cells A) {P : α → Prop} (a : α) (hp : P a) :
     ReachFrame r R cells A P (pure a : M W α) :=
   .of_frames (frames_pure r R a) (fun _ hs _ => ⟨hp, hs⟩)
 
+/-- Reading a display name allocates nothing and yields a string. -/
+theorem reachFrame_displayName {r R cells A} (key : DisplayKey) :
+    ReachFrame r R cells A (SafeVal A)
+      (do
+        return Val.str ((← getState).display.render key) : M W Val) := by
+  refine ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ => ⟨fun _ hn => (by cases hn), hs⟩⟩
+
 theorem reachFrame_unknown (r R cells A) (P : α → Prop) (why : String) :
     ReachFrame r R cells A P (unknown why : M W α) :=
   .of_frames (frames_unknown r R why) (fun _ hs _ => hs)

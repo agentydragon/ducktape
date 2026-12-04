@@ -191,6 +191,7 @@ def initial (W : World) : State W where
   region := 9
   out := #[]
   world := { state := W.init, handed := #[] }
+  display := []
 
 def allocated (W : World) : State W :=
   { initial W with

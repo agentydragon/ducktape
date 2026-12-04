@@ -3,7 +3,7 @@ import EsmSplit.CoreJS.WrapperMove
 namespace CoreJS.WrapperLinked
 
 private def providerStmt (returned : Func) : Stmt :=
-  .decl .var "makeWrapper" (.func (wrapperFactory "makeWrapper" ["callback", "wrapper"] returned))
+  .decl .var "makeWrapper" (.func (wrapperFactory (.fixed "makeWrapper") ["callback", "wrapper"] returned))
 
 private def callerStmt (callback : Func) : Stmt :=
   .decl .var "deferred" (.call (.var "importedWrapper") [.func callback])

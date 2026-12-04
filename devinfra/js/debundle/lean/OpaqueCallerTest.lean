@@ -82,7 +82,7 @@ private def checkWorld (identity : OpaqueCaller.CodeIdentity) (ending : Ending) 
       let loader ← callFn 64 factory .undef [.undef, .undef]
       let cell ← newCell ⟨some loader, false⟩
       let callback ←
-        makeFunc ⟨[], .undef, none⟩ (.mk "callback" .normal false ["input"]
+        makeFunc ⟨[], .undef, none⟩ (.mk (.fixed "callback") .normal false ["input"]
         [.expr (.prim .log [.this]), .ret (.var "input")])
       return (cell, callback)
     let .ok (cell, callback) incoming := load ready | throw "could not reach returned closure and reentry callback"

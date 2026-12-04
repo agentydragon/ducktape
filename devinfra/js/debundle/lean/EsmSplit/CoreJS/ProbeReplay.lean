@@ -26,6 +26,7 @@ def replaceWorld (target : World) {source : World} (s : State source) : State ta
   region := s.region
   out := s.out
   world := { state := target.init, handed := s.world.handed }
+  display := s.display
 
 /-- Statements that are installed by linking and do no work when their unit
 is reached in the evaluation schedule. Their function bodies may contain
@@ -651,7 +652,7 @@ private theorem replay_initSelf {source target : World} (env : Env) (self : Bool
   · exact replay_pure ()
 
 private theorem replay_makeFunc {source target : World} (env : Env) (f : Func)
-    (displayName : String := f.name) :
+    (displayName : DisplayName := f.display) :
     ReplayEquivalent (makeFunc env f displayName : M source Val)
       (makeFunc env f displayName : M target Val) := by
   unfold makeFunc
@@ -665,7 +666,7 @@ private theorem replay_makeFunc {source target : World} (env : Env) (f : Func)
         { proto := some f.intrinsicProto, code := some (.closure f captured []),
           props :=
             [("length", .data (.num (Float.ofNat f.length)) false false true),
-              ("name", .data (.str displayName) false false true)] })
+              ("name", displayName.property)] })
   intro addr
   have prototype :
     ReplayEquivalent
@@ -687,14 +688,14 @@ private theorem replay_makeClassMethod {source target : World} (env : Env) (home
     ReplayEquivalent (makeClassMethod env home key affix f : M source Val)
       (makeClassMethod env home key affix f : M target Val) := by
   cases key with
-  | str name => exact replay_makeFunc { env with home := some home } f (affix ++ name)
+  | str name => exact replay_makeFunc { env with home := some home } f (.fixed (affix ++ name))
   | wellKnownSymbol sym =>
-    exact replay_makeFunc { env with home := some home } f (affix ++ s!"[{sym.description}]")
+    exact replay_makeFunc { env with home := some home } f (.fixed (affix ++ s!"[{sym.description}]"))
   | symbol addr =>
     exact replay_unknown "computed class method needs an unmodeled symbol description"
 
 private theorem replay_makeOpaque {source target : World} (code part : Nat)
-    (cells : List (Option Addr)) (name : String) (length : Nat) (constructor : Bool)
+    (cells : List (Option Addr)) (name : DisplayName) (length : Nat) (constructor : Bool)
     (proto : Addr := functionProto) :
     ReplayEquivalent (makeOpaque code part cells name length constructor proto : M source Val)
       (makeOpaque code part cells name length constructor proto : M target Val) := by
@@ -705,7 +706,7 @@ private theorem replay_makeOpaque {source target : World} (code part : Nat)
         { proto := some proto, code := some (.opaque code part cells constructor),
           props :=
             [("length", .data (.num (Float.ofNat length)) false false true),
-              ("name", .data (.str name) false false true)] })
+              ("name", name.property)] })
   intro addr
   have prototype :
     ReplayEquivalent
@@ -1114,7 +1115,7 @@ private theorem replay_instanceMembers {source target : World} (fuel : Nat) (env
           exact replay_pure rest
 
 private theorem replay_instanceClass {source target : World} (fuel : Nat) (env : Env)
-    (name : Name) (self : Bool) (ctor : Func) (ms : List ClassMember) (plain : instanceMembers ms = true) :
+    (name : DisplayName) (self : Bool) (ctor : Func) (ms : List ClassMember) (plain : instanceMembers ms = true) :
     ReplayEquivalent (evalExpr fuel env (.cls name self ctor ms) : M source Val)
       (evalExpr fuel env (.cls name self ctor ms) : M target Val) := by
   cases fuel with
@@ -1133,7 +1134,7 @@ private theorem replay_instanceClass {source target : World} (fuel : Nat) (env :
     intro keys
     apply replay_bind (replay_modifyObj addr _)
     intro _
-    apply replay_bind (replay_initSelf scopedEnv self name (.obj addr))
+    apply replay_bind (replay_initSelf scopedEnv self name.spelling (.obj addr))
     intro _
     simp only [instanceMembers_noStatic plain keys, evalStaticInitializers, M.pure_bind]
     exact replay_pure (Val.obj addr)
@@ -1425,7 +1426,7 @@ private theorem replay_initClosures {source target : World} (code : Nat)
   | [], [], _ => replay_pure ()
   | (name, kind) :: decls, (displayName, length, constructor) :: fns, part => by
     unfold initClosures
-    apply replay_bind (replay_makeOpaque code part cells displayName length constructor)
+    apply replay_bind (replay_makeOpaque code part cells (.fixed displayName) length constructor)
     intro value
     cases kind with
     | var =>

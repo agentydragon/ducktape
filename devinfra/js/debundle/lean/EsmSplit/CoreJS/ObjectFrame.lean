@@ -312,11 +312,11 @@ theorem evalClass_reachFrame_step {r R cells A n} (away : Away r R A)
       ∀ e exp,
         (∀ node ∈ Env.nodes e, A node) →
           ReachFrame r R cells A (SafeVal A) (evalExpr n e exp : M W Val))
-    (name : Name) (self : Bool) (ctor : Func) (members : List ClassMember) :
+    (name : DisplayName) (self : Bool) (ctor : Func) (members : List ClassMember) :
     ReachFrame r R cells A (SafeVal A)
       (evalExpr (n + 1) env (.cls name self ctor members) : M W Val) := by
   simp only [evalExpr]
-  apply (reachFrame_selfScope away bindings env self name safe).bind
+  apply (reachFrame_selfScope away bindings env self name.spelling safe).bind
   intro localEnv hlocal
   apply (reachFrame_alloc { proto := some objectProto, props := [] } ?_ objects).bind
   · intro proto hp
@@ -328,15 +328,16 @@ theorem evalClass_reachFrame_step {r R cells A n} (away : Away r R A)
         { proto := some functionProto, code := some (.closure ctor closed []),
           props :=
             [("length", .data (.num (Float.ofNat ctor.length)) false false true),
-              ("name", .data (.str name) false false true),
+              ("name", name.property),
               ("prototype", .data (.obj proto) false false false)] }
         (by
           intro node h
-          simp [Obj.nodes, Property.nodes, Val.nodes, Code.nodes] at h
-          rcases h with rfl | rfl | capture
-          · exact functionRoot
-          · exact hp
-          · exact safeClosed node capture)
+          cases name <;> simp [Obj.nodes, DisplayName.property, Property.nodes, Val.nodes, Code.nodes] at h
+          all_goals
+            rcases h with rfl | rfl | capture
+            · exact functionRoot
+            · exact hp
+            · exact safeClosed node capture)
         objects
     apply ctorObj.bind
     intro c hc
@@ -349,7 +350,7 @@ theorem evalClass_reachFrame_step {r R cells A n} (away : Away r R A)
       fields.filterMap fun ((static, k), init) => if static then none else some (k, init)
     apply (reachFrame_constructorCode away c hc (.closure ctor closed perInstance) safeClosed).bind
     intro _ _
-    apply (reachFrame_initSelf away localEnv self name (.obj c) hlocal (safeVal_obj.2 hc)).bind
+    apply (reachFrame_initSelf away localEnv self name.spelling (.obj c) hlocal (safeVal_obj.2 hc)).bind
     intro _ _
     have staticEnv :=
       Env.nodes_setHome (Env.nodes_setThis hlocal (safeVal_obj.2 hc)) (some c) (by simpa)
@@ -424,7 +425,7 @@ private theorem derivedCtorCode_safe {A : HeapNode → Prop} {env : Env}
 
 private theorem reachFrame_finishDerived {r R cells A} (away : Away r R A)
     (objects : ∀ a : Addr, a.region ≠ r → A (.obj a)) (env : Env)
-    (safe : ∀ node ∈ env.nodes, A node) (name : Name) (self : Bool) (members : List ClassMember)
+    (safe : ∀ node ∈ env.nodes, A node) (name : DisplayName) (self : Bool) (members : List ClassMember)
     (parents : Addr × Option Addr) (ctor : Option (List Stmt × SuperCall × Func))
     (guard : A (.obj parents.1) ∧ ∀ a ∈ parents.2, A (.obj a))
     (runMembers : Env → Addr → Addr → List ClassMember → M W (List (Bool × PropertyKey)))
@@ -449,7 +450,7 @@ private theorem reachFrame_finishDerived {r R cells A} (away : Away r R A)
       intro keys _
       dsimp only
       have done :=
-        (reachFrame_initSelf (W := W) away env self name (.obj c) safe (safeVal_obj.2 hc)).bind
+        (reachFrame_initSelf (W := W) away env self name.spelling (.obj c) safe (safeVal_obj.2 hc)).bind
           fun _ _ =>
           (staticFramed c keys hc).bind fun _ _ =>
             reachFrame_pure r R cells A (Val.obj c) (safeVal_obj.2 hc)
@@ -459,11 +460,12 @@ private theorem reachFrame_finishDerived {r R cells A} (away : Away r R A)
           (reachFrame_constructorCode away c hc _ (derivedCtorCode_safe ctorSafe ctor _)).bind
             fun _ _ => done
     · intro node h
-      simp [Obj.nodes, Property.nodes, Val.nodes] at h
-      rcases h with rfl | rfl | capture
-      · exact guard.1
-      · exact hp
-      · exact derivedCtorCode_safe ctorSafe ctor [] node (by simpa [derivedCtorCode] using capture)
+      cases name <;> simp [Obj.nodes, DisplayName.property, Property.nodes, Val.nodes] at h
+      all_goals
+        rcases h with rfl | rfl | capture
+        · exact guard.1
+        · exact hp
+        · exact derivedCtorCode_safe ctorSafe ctor [] node (by simpa [derivedCtorCode] using capture)
   · intro node h
     simp [Obj.nodes] at h
     obtain ⟨p, hp, rfl⟩ := h
@@ -483,12 +485,12 @@ theorem evalDerived_reachFrame_step {r R cells A n} (away : Away r R A)
         (∀ node ∈ Env.nodes e, A node) →
           A (.obj proto) →
           A (.obj c) → ReachFrame r R cells A (fun _ => True) (evalMembers n e proto c ms : M W _))
-    (name : Name) (self : Bool) (base : Expr) (members : List ClassMember)
+    (name : DisplayName) (self : Bool) (base : Expr) (members : List ClassMember)
     (ctor : Option (List Stmt × SuperCall × Func)) :
     ReachFrame r R cells A (SafeVal A)
       (evalExpr (n + 1) env (.derived name self base members ctor) : M W Val) := by
   simp only [evalExpr]
-  apply (reachFrame_selfScope away bindings env self name safe).bind
+  apply (reachFrame_selfScope away bindings env self name.spelling safe).bind
   intro localEnv hlocal
   apply (eval localEnv base hlocal).bind
   intro proto hp

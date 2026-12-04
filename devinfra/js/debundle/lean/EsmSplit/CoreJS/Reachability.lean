@@ -38,6 +38,11 @@ def Code.nodes : Code → List HeapNode
 def Property.nodes : Property → List HeapNode
   | .data v _ _ _ => v.nodes
   | .accessor get set _ _ => get.nodes ++ set.nodes
+  | .named .. => []
+
+/-- A `name` property `SetFunctionName` gives references no heap node. -/
+@[simp 1100] theorem DisplayName.nodes_property (name : DisplayName) : name.property.nodes = [] := by
+  cases name <;> rfl
 
 def PromiseSlot.nodes : PromiseSlot → List HeapNode
   | .pending => []

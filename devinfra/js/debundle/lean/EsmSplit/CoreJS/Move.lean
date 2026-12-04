@@ -392,7 +392,7 @@ theorem local_writeVar {env : Env} {x : Name} (hx : ∀ c, env.vars.lookup x = s
     · exact local_throwErr _ _
     · exact local_throwErr _ _
 
-theorem local_makeFunc (env : Env) (f : Func) (displayName : String := f.name) :
+theorem local_makeFunc (env : Env) (f : Func) (displayName : DisplayName := f.display) :
     Local r R (makeFunc env f displayName : M W Val) := by
   unfold makeFunc
   refine (local_selfScope env f.self f.name).bind fun env1 ⟨s1, s1', hr1, h1⟩ => ?_
@@ -482,7 +482,7 @@ theorem local_evalMembers_literal (n : Nat) (env : Env) (proto c : Addr) (ms : L
       | staticBlock _ => simp [literalClassMembers] at h
 
 /-- Once its prototype parents are known, an anonymous class with plain members is local. -/
-theorem local_finishDerived_plain (n : Nat) (env : Env) (name : Name) (members : List ClassMember)
+theorem local_finishDerived_plain (n : Nat) (env : Env) (name : DisplayName) (members : List ClassMember)
     (parents : Addr × Option Addr) (h : plainClassMembers members = true) :
     Local r R (finishDerived (evalMembers n) env name false members parents : M W Val) := by
   unfold finishDerived
@@ -598,7 +598,7 @@ theorem allocOnly_local (r : Nat) (R : Addr → Prop) (n : Nat) :
             fun _ => local_pure _
       case cls name self ctor
         members =>
-        refine (local_selfScope env self name).bind fun env1 ⟨s1, s1', hr1, h1⟩ => ?_
+        refine (local_selfScope env self name.spelling).bind fun env1 ⟨s1, s1', hr1, h1⟩ => ?_
         refine (local_alloc _).bind fun proto ⟨s2, s2', hr2, h2⟩ => ?_
         have hp : proto.region = r := (alloc_region h2).trans hr2
         refine (local_alloc _).bind fun c ⟨s3, s3', hr3, h3⟩ => ?_
@@ -694,7 +694,7 @@ theorem decl_local {r : Nat} {R : Addr → Prop} {e : Expr} (he : e.allocOnly = 
         ((allocOnly_local r R n).1 env e he hw).bind' fun v =>
           (local_initVar hx v).bind' fun _ => local_pure _
 
-theorem local_makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : String)
+theorem local_makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : DisplayName)
     (length : Nat) (constructor : Bool) :
     Local r R (makeOpaque code part cells name length constructor : M W Val) := by
   unfold makeOpaque

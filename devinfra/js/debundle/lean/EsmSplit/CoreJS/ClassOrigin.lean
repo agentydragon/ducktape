@@ -107,7 +107,7 @@ private theorem evalMembers_instance_preserves_ctor (n : Nat) (env : Env) (proto
         cases hresult
         exact ih ms hm (hother.trans (hfunc.objs ctor o ho)) hrest
 
-private theorem evalExpr_plainClass_origin {n : Nat} {env : Env} {name : Name} {ctor : Func}
+private theorem evalExpr_plainClass_origin {n : Nat} {env : Env} {name : DisplayName} {ctor : Func}
     {ms : List ClassMember} (hm : literalInstanceMembers ms = true) {s t : State W} {v : Val}
     (h : evalExpr n env (.cls name false ctor ms) s = .ok v t) :
     ∃ a p o,
@@ -183,7 +183,7 @@ theorem writeVar_origin {env : Env} {x : Name} {v : Val} {s t : State W}
       simp [State.cellAt_assign_self, hb]
 
 /-- A successful plain class declaration establishes the binding and constructor needed for a heritage read. -/
-theorem plainClassVar_origin {n id : Nat} {env : Env} {x name : Name} {ctor : Func}
+theorem plainClassVar_origin {n id : Nat} {env : Env} {x : Name} {name : DisplayName} {ctor : Func}
     {ms : List ClassMember} (hm : literalInstanceMembers ms = true)
     (hhome : ∀ c, env.vars.lookup x = some c → c.region = id + 1) {s t : State W} {flow : Flow}
     (h : runUnit n env id (.decl .var x (.cls name false ctor ms)) s = .ok flow t) :

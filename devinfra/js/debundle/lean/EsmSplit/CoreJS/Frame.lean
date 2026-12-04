@@ -360,7 +360,7 @@ theorem addPrototype_keeps (a : Addr) (kind : FuncKind) {base s : State W} (hb :
   exact keeps_bind (alloc_keeps _ hb) fun p s' _ hb' => modifyObj_keeps a _ hb' ha
 
 theorem makeFunc_keeps (env : Env) (f : Func) {base s : State W} (hb : Extends base s)
-    (displayName : String := f.name) : (makeFunc env f displayName s).Keeps base := by
+    (displayName : DisplayName := f.display) : (makeFunc env f displayName s).Keeps base := by
   unfold makeFunc
   refine keeps_bind (selfScope_keeps _ _ _ hb) fun env1 s1 h1 hb1 => ?_
   refine keeps_bind (alloc_keeps _ hb1) fun a s2 h2 hb2 => ?_
@@ -518,7 +518,7 @@ theorem evalStaticInitializers_keeps (n : Nat) (env : Env) (target : Addr)
     | some key => exact defineOwn_keeps target key _ hb1 ha
 
 /-- With fixed prototype parents, an anonymous class with plain members preserves the existing state. -/
-theorem finishDerived_plain_keeps (n : Nat) (env : Env) (name : Name) (members : List ClassMember)
+theorem finishDerived_plain_keeps (n : Nat) (env : Env) (name : DisplayName) (members : List ClassMember)
     (parents : Addr × Option Addr) (h : plainClassMembers members = true) {base s : State W}
     (hb : Extends base s) :
     ((finishDerived (evalMembers n) env name false members parents none) s).Keeps base := by
@@ -617,7 +617,7 @@ theorem allocOnly_keeps (n : Nat) :
         exact (inert_pure _).keeps hb2
       case cls name self ctor
         members =>
-        refine keeps_bind (selfScope_keeps env self name hb) fun env1 s1 h1 hb1 => ?_
+        refine keeps_bind (selfScope_keeps env self name.spelling hb) fun env1 s1 h1 hb1 => ?_
         refine keeps_bind (alloc_keeps _ hb1) fun proto s2 h2 hb2 => ?_
         have hp : base.objAt proto = none := hb1.fresh (alloc_ok h2).1
         refine keeps_bind (alloc_keeps _ hb2) fun c s3 h3 hb3 => ?_

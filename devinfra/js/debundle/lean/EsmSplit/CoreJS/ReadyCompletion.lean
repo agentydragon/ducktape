@@ -150,7 +150,7 @@ theorem total_initSelf {env : Env} {self : Bool} {name : Name}
   · exact total_initVar (found rfl) v
 
 /-- A function expression completes with a fresh function object. -/
-theorem total_makeFunc (env : Env) (f : Func) (displayName : String) :
+theorem total_makeFunc (env : Env) (f : Func) (displayName : DisplayName) :
     TotalR (Sized (W := W)) (fun v => ∃ a, v = .obj a) (makeFunc env f displayName) := by
   unfold makeFunc
   refine (total_selfScope env f.self f.name).bind fun env1 found => ?_
@@ -169,6 +169,7 @@ def Val.plain : Val → Bool
 def Property.plain : Property → Bool
   | .data v .. => v.plain
   | .accessor g st .. => g.plain && st.plain
+  | .named .. => true
 
 def Desc.plain (d : Desc) : Bool :=
   d.value.all Val.plain && d.get.all Val.plain && d.set.all Val.plain
@@ -246,6 +247,20 @@ theorem applyDesc_ok {cur : Option Property}
       · exact DescOk.after (differs_ok hg pl.1) (DescOk.after (differs_ok hs pl.2)
           (DescOk.some (by simp [Property.configurable])
             (by simp [Property.plain, getD_plain hg pl.1, getD_plain hs pl.2])))
+    | named key w e c =>
+      simp only [Property.configurable] at conf
+      subst conf
+      unfold applyDesc
+      simp only [Property.configurable, Bool.not_true, Bool.false_and, Bool.false_eq_true,
+        ↓reduceIte, hd, Option.getD_some]
+      split
+      · exact DescOk.some (by simp [Property.configurable])
+          (by simp [Property.plain, getD_plain hg undef, getD_plain hs undef])
+      · cases hvalue : d.value with
+        | none => exact DescOk.some (by simp [Property.configurable]) (by simp [Property.plain])
+        | some v =>
+          simp only [hvalue, Option.all_some] at hv
+          exact DescOk.some (by simp [Property.configurable]) (by simp [Property.plain, hv])
 
 private theorem lookup_map_replace {k k' : PropertyKey} {p : Property} (h : k' ≠ k) :
     ∀ props : List (PropertyKey × Property),
@@ -575,9 +590,9 @@ theorem total_makeClassMethod {proto c : Addr} {F : List String} (env : Env) (ho
       (makeClassMethod env home (.str name) affix f : M W Val) := by
   intro s hs
   obtain ⟨v, t, run, ht, hv⟩ := total_makeFunc (W := W) { env with home := some home } f
-    (affix ++ name) s hs.1
+    (.fixed (affix ++ name)) s hs.1
   have keep := makeFunc_keeps (W := W) { env with home := some home } f (Extends.refl s)
-    (affix ++ name)
+    (.fixed (affix ++ name))
   rw [run] at keep
   exact ⟨v, t, by simp only [makeClassMethod]; exact run, hs.of_objs ht keep.objs, hv⟩
 
@@ -925,7 +940,7 @@ theorem total_completes (n : Nat) :
         obtain ⟨v, hv⟩ := readVar_ok (hi.sub fun _ h => by simpa [Expr.readsNow] using h)
         exact ⟨v, s, hv, hs⟩
       case func f =>
-        obtain ⟨v, t, run, ht, _⟩ := total_makeFunc (W := W) env f f.name s hs
+        obtain ⟨v, t, run, ht, _⟩ := total_makeFunc (W := W) env f f.display s hs
         exact ⟨v, t, run, ht⟩
       case regexp data =>
         exact ok_bind ((total_alloc _).run hs) fun a t _ ht => ⟨_, t, rfl, ht.1⟩
@@ -971,7 +986,7 @@ theorem total_completes (n : Nat) :
         simp only [Expr.need] at hn
         have classAlloc : allocOnlyClassMembers members = true := by
           simpa [Expr.allocOnly] using he
-        refine ok_bind ((total_selfScope env self name).run hs) fun env1 s1 h1 hs1 => ?_
+        refine ok_bind ((total_selfScope env self name.spelling).run hs) fun env1 s1 h1 hs1 => ?_
         refine ok_bind ((total_alloc _).run hs1.1) fun proto s2 h2 hs2 => ?_
         refine ok_bind ((total_alloc _).run hs2.1) fun c s3 h3 hs3 => ?_
         have protoAt := alloc_objAt h2
@@ -990,7 +1005,7 @@ theorem total_completes (n : Nat) :
             ⟨_, modifyObj_self ((alloc_ok h3).2.objs _ _ protoAt) h4, rfl, rfl, ?_⟩,
             ⟨_, hc4, rfl, rfl, ?_⟩, ⟨_, hc4, rfl, rfl, fun x hx => ?_⟩⟩
           · simp [Property.configurable, Property.plain, Val.plain]
-          · simp [Property.configurable, Property.plain, Val.plain]
+          · cases name <;> simp [DisplayName.property, Property.configurable, Property.plain, Val.plain]
           · have h := apart x hx
             simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at h
             obtain ⟨_, h1, h2, h3⟩ := h
@@ -1110,9 +1125,9 @@ theorem total_completes (n : Nat) :
           injection h2 with hnm hs12
           subst hnm hs12
           obtain ⟨vv, s3, h3, hs3, _⟩ := total_makeFunc (W := W) { env with home := some a } f
-            ("" ++ name) s1 hs2
+            (.fixed ("" ++ name)) s1 hs2
           have keep := makeFunc_keeps (W := W) { env with home := some a } f (Extends.refl s1)
-            ("" ++ name)
+            (.fixed ("" ++ name))
           rw [h3] at keep
           refine ok_bind (Q := fun _ u => Sized u) ⟨vv, s3, by simp only [makeClassMethod]; exact h3, hs3⟩
             fun _ s3' h3' _ => ?_
@@ -1183,7 +1198,7 @@ theorem decl_completes {kind : DeclKind} {x : Name} {e : Expr} (hr : e.total = t
     rw [M.bind_apply, run]
     rfl
 
-theorem total_makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : String)
+theorem total_makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : DisplayName)
     (length : Nat) (constructor : Bool) (proto : Addr) :
     Total (Sized (W := W)) (makeOpaque code part cells name length constructor proto) := by
   unfold makeOpaque
@@ -1203,7 +1218,7 @@ theorem initClosures_completes (code : Nat) (cells : List (Option Addr)) (env : 
   | [], [], _, s, _, hs, _ => ⟨s, rfl, hs⟩
   | (x, kind) :: decls, (name, length, constructor) :: fns, part, s, hlen, hs, ready => by
     simp only [List.length_cons, Nat.add_right_cancel_iff] at hlen
-    obtain ⟨v, s1, h1, hs1, _⟩ := total_makeOpaque (W := W) code part cells name length constructor
+    obtain ⟨v, s1, h1, hs1, _⟩ := total_makeOpaque (W := W) code part cells (.fixed name) length constructor
       functionProto s hs
     have ready1 : ∀ y k, (y, k) ∈ (x, kind) :: decls → DeclReady env k y s1 := by
       intro y k hy

@@ -63,7 +63,7 @@ private def dense : Program :=
   ⟨"entry.mjs",
     [⟨"entry.mjs", [],
         [(0, .decl .const "seed" (.num 42)),
-          (1, .funDecl (.mk "read" .normal false [] [.ret (.var "seed")])),
+          (1, .funDecl (.mk (.fixed "read") .normal false [] [.ret (.var "seed")])),
           (2, .decl .const "result" (.call (.var "read") [])), (3, .decl .const "other" (.num 42))],
         [("result", "result")]⟩]⟩
 
@@ -77,8 +77,8 @@ private def artifactDense : Program :=
   ⟨"entry.mjs",
     [⟨"entry.mjs", [],
         [(0, .decl .const "seed" (.num 42)),
-          (1, .funDecl (.mk "read" .normal false [] [.ret (.var "seed")])),
-          (2, .funDecl (.mk "other" .normal false [] [.ret (.var "seed")])),
+          (1, .funDecl (.mk (.fixed "read") .normal false [] [.ret (.var "seed")])),
+          (2, .funDecl (.mk (.fixed "other") .normal false [] [.ret (.var "seed")])),
           (3, .decl .const "result" (.call (.var "read") [])),
           (4, .decl .const "decoy" (.call (.var "other") []))],
         [("result", "result")]⟩]⟩

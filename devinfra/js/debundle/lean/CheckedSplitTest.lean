@@ -18,7 +18,7 @@ private def source : Program :=
           imports := []
           body :=
             [(0, .decl .const "seed" (.num 42)),
-              (1, .funDecl (.mk "read" .normal false [] [.ret (.var "seed")])),
+              (1, .funDecl (.mk (.fixed "read") .normal false [] [.ret (.var "seed")])),
               (2, .decl .const "result" (.call (.var "read") [])),
               (3, .decl .const "other" (.num 42))]
           exports := [("result", "result")] }] }

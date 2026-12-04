@@ -18,7 +18,7 @@ private def contextMethod (env : Env) (code : Nat) (fails : Bool) : M World.prob
   let digit := Expr.num (Float.ofNat code)
   let next := Expr.binary .add (.binary .mul trace (.num 10)) digit
   makeFunc env
-      (.mk "" .normal false []
+      (.mk (.fixed "") .normal false []
         ([.expr (.assign (.member .this (.str "trace")) next)] ++
           (if fails then [.throw (.var "sentinel")] else [])))
 

@@ -20,10 +20,10 @@ private def assertQueue (turn : Turn W) : IO Unit := do
 a nested return or a nested throw. -/
 private def throughAlias (returns : Bool) : M World.probe Val := do
   let value := if returns then Stmt.ret (.str "value") else Stmt.throw (.str "value")
-  let inner ← makeFunc emptyEnv (.mk "inner" .normal false [] [log "inner", value])
+  let inner ← makeFunc emptyEnv (.mk (.fixed "inner") .normal false [] [log "inner", value])
   let env ← declare emptyEnv [("alias", ⟨some inner, false⟩)]
   makeFunc env
-      (.mk "caller" .normal false [] [.tryFinally (.ret (.call (.var "alias") [])) (log "finally")])
+      (.mk (.fixed "caller") .normal false [] [.tryFinally (.ret (.call (.var "alias") [])) (log "finally")])
 
 private def checkAlias (returns : Bool) : IO Unit := do
   let .ok callee state :=
@@ -55,9 +55,9 @@ private def callbackWorld (badHandle : Bool) : World where
 private def checkReentry (badHandle : Bool) : IO Unit := do
   let w := callbackWorld badHandle
   let setup : M w (Val × Val) := do
-    let wrapper ← makeOpaque 0 1 [] "opaque" 0 false
+    let wrapper ← makeOpaque 0 1 [] (.fixed "opaque") 0 false
     let callback ←
-      makeFunc emptyEnv (.mk "callback" .normal false [] [log "callback", .ret (.bool true)])
+      makeFunc emptyEnv (.mk (.fixed "callback") .normal false [] [log "callback", .ret (.bool true)])
     pure (wrapper, callback)
   let .ok (wrapper, callback) state :=
     setup (initialState w 0) | throw (IO.userError "could not install the callback fixture")
@@ -116,10 +116,10 @@ private def endingStmt : Ending → Stmt
 
 private def checkUpdatedBody (ending : Ending) : IO Unit := do
   let setup : M World.probe Val := do
-    let inner ← makeFunc emptyEnv (.mk "inner" .normal false [] [log "inner", endingStmt ending])
+    let inner ← makeFunc emptyEnv (.mk (.fixed "inner") .normal false [] [log "inner", endingStmt ending])
     let env ← declare emptyEnv [("alias", ⟨some inner, false⟩)]
     makeFunc env
-        (.mk "outer" .normal false []
+        (.mk (.fixed "outer") .normal false []
           [.tryFinally (.ret (.call (.var "alias") [])) (log "finally")])
   let .ok outer state := setup (initialState World.probe 0) | throw (IO.userError "setup failed")
   let fuel := 48
@@ -158,9 +158,9 @@ private def checkUpdatedBody (ending : Ending) : IO Unit := do
 private def checkUpdatedCallback : IO Unit := do
   let w := callbackWorld false
   let setup : M w (Val × Val) := do
-    let wrapper ← makeOpaque 0 1 [] "opaque" 0 false
+    let wrapper ← makeOpaque 0 1 [] (.fixed "opaque") 0 false
     let callback ←
-      makeFunc emptyEnv (.mk "callback" .normal false [] [log "callback", .ret (.bool true)])
+      makeFunc emptyEnv (.mk (.fixed "callback") .normal false [] [log "callback", .ret (.bool true)])
     pure (wrapper, callback)
   let .ok (wrapper, callback) state :=
     setup (initialState w 0) | throw (IO.userError "unable to build the callback fixture")
@@ -200,7 +200,7 @@ private def getterSetup (ending : Ending) : M World.probe (Env × Addr × Addr) 
   let last := if ending == .returns then Stmt.ret .this else endingStmt ending
   let getter ←
     makeFunc emptyEnv
-        (.mk "get x" .normal false []
+        (.mk (.fixed "get x") .normal false []
           [.expr (.assign (.member .this (.str "seen")) (.str "mutated")), last])
   let proto ←
     alloc { proto := some objectProto, props := [(.str "x", .accessor getter .undef true true)] }
@@ -285,15 +285,15 @@ private def checkGetter (ending : Ending) : IO Unit := do
   untouched badHandle
 
 private def thenFixture (getterThrows : Bool) : M World.probe (Env × Env × Addr) := do
-  let callback ← makeFunc emptyEnv (.mk "callback" .arrow false [] [log "callback"])
+  let callback ← makeFunc emptyEnv (.mk (.fixed "callback") .arrow false [] [log "callback"])
   let closed ← declare emptyEnv [("cb", ⟨some callback, false⟩)]
   let argument ← makeFunc closed
-    (.mk "argument" .normal false [] [log "argument", .ret (.var "cb")])
-  let method ← makeFunc emptyEnv (.mk "replacement" .method false ["cb"] [
+    (.mk (.fixed "argument") .normal false [] [log "argument", .ret (.var "cb")])
+  let method ← makeFunc emptyEnv (.mk (.fixed "replacement") .method false ["cb"] [
     log "call", .expr (.assign (.member .this (.str "called")) (.bool true)),
     .expr (.call (.var "cb") []), .throw (.str "callee")])
   let captured ← declare emptyEnv [("method", ⟨some method, false⟩)]
-  let getter ← makeFunc captured (.mk "get then" .method false [] [
+  let getter ← makeFunc captured (.mk (.fixed "get then") .method false [] [
     log "lookup", .expr (.assign (.member .this (.str "observed")) (.bool true)),
     if getterThrows then .throw (.str "getter") else .ret (.var "method")])
   modifyObj promiseProto fun o =>

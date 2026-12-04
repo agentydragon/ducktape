@@ -9,10 +9,10 @@ set_option maxRecDepth 16000
 set_option maxHeartbeats 4000000
 
 def writer (name param : Name) (body : List Stmt) : Func :=
-  .mk name .normal false [param] body
+  .mk (.fixed name) .normal false [param] body
 
 def reader (name : Name) (body : List Stmt) : Func :=
-  .mk name .normal false [] body
+  .mk (.fixed name) .normal false [] body
 
 def sourceModule (cell writeName readName initial param : Name) (writeBody readBody : List Stmt)
     (init : Expr) (exports : List (Name × Name)) : Module :=
@@ -95,8 +95,8 @@ def check (original : Program) : Except String (Checked original) := do
   ⟨entry,
       [⟨moduleName, [],
           [(0, .decl .let_ cell .undef),
-            (1, .funDecl (.mk writeName .normal false [param] writeBody)),
-            (2, .funDecl (.mk readName .normal false [] readBody)), (3, .decl .const initial init)],
+            (1, .funDecl (.mk (.fixed writeName) .normal false [param] writeBody)),
+            (2, .funDecl (.mk (.fixed readName) .normal false [] readBody)), (3, .decl .const initial init)],
           exports⟩]⟩ =>
     if names :
         entry = "entry.mjs" ∧
@@ -105,8 +105,8 @@ def check (original : Program) : Except String (Checked original) := do
         (⟨entry,
               [⟨moduleName, [],
                   [(0, .decl .let_ cell .undef),
-                    (1, .funDecl (.mk writeName .normal false [param] writeBody)),
-                    (2, .funDecl (.mk readName .normal false [] readBody)),
+                    (1, .funDecl (.mk (.fixed writeName) .normal false [param] writeBody)),
+                    (2, .funDecl (.mk (.fixed readName) .normal false [] readBody)),
                     (3, .decl .const initial init)],
                   exports⟩]⟩ :
             Program) =

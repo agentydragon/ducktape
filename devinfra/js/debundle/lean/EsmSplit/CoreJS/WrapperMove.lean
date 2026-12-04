@@ -5,12 +5,12 @@ namespace CoreJS
 variable {W : World}
 
 /-- The factory has exactly one operation in its body: return a newly created function. -/
-def wrapperFactory (name : Name) (params : List Name) (returned : Func) : Func :=
+def wrapperFactory (name : DisplayName) (params : List Name) (returned : Func) : Func :=
   .mk name .arrow false params [.ret (.func returned)]
 
 /-- The linked binding still denotes the factory closure at the start of this swap. -/
 structure WrapperAt (s : State W) (env : Env) (alias : Name) (cell factory : Addr) (closed : Env)
-    (name : Name) (params : List Name) (returned : Func) : Prop where
+    (name : DisplayName) (params : List Name) (returned : Func) : Prop where
   lookup : env.vars.lookup alias = some cell
   binding : ∃ mutable, s.cellAt cell = some ⟨some (.obj factory), mutable⟩
   object :
@@ -79,7 +79,7 @@ theorem wrapperVar_origin {fuel id : Nat} {s t : State W} {flow : Flow}
       exact
         ⟨cell, a, alloc_region ha, hl, ⟨true, hb⟩, ⟨_, by simpa [State.objAt, hh] using ho, rfl⟩⟩
 
-private def resolvedCall (n : Nat) (closed : Env) (name : Name) (params : List Name)
+private def resolvedCall (n : Nat) (closed : Env) (name : DisplayName) (params : List Name)
     (returned : Func) (args : List Val) : M W Val := do
   let env ← enterFunction (wrapperFactory name params returned) closed .undef args
   match ← execStmts n env [.ret (.func returned)] with
@@ -88,7 +88,7 @@ private def resolvedCall (n : Nat) (closed : Env) (name : Name) (params : List N
   | _ =>
     pure .undef
 
-private theorem resolvedCall_local (n : Nat) (closed : Env) (name : Name) (params : List Name)
+private theorem resolvedCall_local (n : Nat) (closed : Env) (name : DisplayName) (params : List Name)
     (returned : Func) (args : List Val) :
     Local r R (resolvedCall n closed name params returned args : M W Val) := by
   unfold resolvedCall
@@ -124,13 +124,13 @@ private theorem resolvedCall_local (n : Nat) (closed : Env) (name : Name) (param
           | succ n => exact local_pure _
     · intro flow; cases flow <;> exact local_pure _
 
-private def withWrapper (fuel : Nat) (env closed : Env) (name : Name) (params : List Name)
+private def withWrapper (fuel : Nat) (env closed : Env) (name : DisplayName) (params : List Name)
     (returned callback : Func) : M W Val :=
   match fuel with
   | 0 | 1 => outOfFuel
   | n + 2 => evalArgs (n + 1) env [.func callback] >>= resolvedCall n closed name params returned
 
-private theorem withWrapper_local (fuel : Nat) (env closed : Env) (name : Name) (params : List Name)
+private theorem withWrapper_local (fuel : Nat) (env closed : Env) (name : DisplayName) (params : List Name)
     (returned callback : Func) :
     Local r R (withWrapper fuel env closed name params returned callback : M W Val) := by
   cases fuel with
@@ -180,7 +180,7 @@ private theorem eval_withWrapper
         rfl
       | _ => rfl
 
-private def wrapperDecl (fuel : Nat) (env closed : Env) (name : Name) (params : List Name)
+private def wrapperDecl (fuel : Nat) (env closed : Env) (name : DisplayName) (params : List Name)
     (returned callback : Func) (x : Name) : M W Flow :=
   match fuel with
   | 0 => outOfFuel
@@ -198,7 +198,7 @@ private theorem wrapperDecl_eq (h : WrapperAt s env alias cell factory closed na
     have he := eval_withWrapper (h.in_region (i + 1)) n callback
     simp only [runUnit, inRegion, execStmt, wrapperDecl, M.bind_apply, modifyState, he]
 
-private theorem wrapperDecl_local (fuel : Nat) (closed : Env) (name : Name) (params : List Name)
+private theorem wrapperDecl_local (fuel : Nat) (closed : Env) (name : DisplayName) (params : List Name)
     (returned callback : Func) (hx : ∀ c, env.vars.lookup x = some c → c.region = r) :
     Local r R (wrapperDecl fuel env closed name params returned callback x : M W Flow) := by
   cases fuel with
@@ -241,13 +241,13 @@ structure ClosureWriteReady (s : State W) (id : Nat) (env : Env) (name : Name) :
 private theorem make_arrow_ok {s : State W} (env : Env) (f : Func)
     (kind : f.kind = .arrow) (noSelf : f.self = false)
     (heap : ∃ h, s.heap[s.region]? = some h) :
-    ∃ a t, makeFunc env f f.name s = .ok (.obj a) t ∧
+    ∃ a t, makeFunc env f f.display s = .ok (.obj a) t ∧
       t.heap[t.region]?.isSome = true ∧ t.cells = s.cells ∧ t.region = s.region := by
   obtain ⟨h, hh⟩ := heap
   let obj : Obj := {
     proto := some f.intrinsicProto, code := some (.closure f (env.capture f.closes) []),
     props := [("length", .data (.num (Float.ofNat f.length)) false false true),
-      ("name", .data (.str f.name) false false true)] }
+      ("name", f.display.property)] }
   refine ⟨⟨s.region, h.size⟩, { s with heap := s.heap.set! s.region (h.push obj) }, ?_, ?_, rfl, rfl⟩
   · have notNormal : (FuncKind.arrow == FuncKind.normal) = false := rfl
     have p : (pure env : M W Env) s = .ok env s := rfl
@@ -277,7 +277,7 @@ private theorem new_cells_ok {s : State W} (bindings : List (Name × Binding))
     rw [bind_of_ok step, bind_of_ok allocated]
     rfl
 
-private theorem enter_wrapper_ok {s : State W} (closed : Env) (name : Name)
+private theorem enter_wrapper_ok {s : State W} (closed : Env) (name : DisplayName)
     (params : List Name) (returned : Func) (args : List Val)
     (cells : ∃ b, s.cells[s.region]? = some b) :
     ∃ env t, enterFunction (wrapperFactory name params returned) closed .undef args .undef s = .ok env t ∧
@@ -316,7 +316,7 @@ private theorem arrow_var_ok {s : State W} (env : Env) (id n : Nat) (x : Name) (
   rw [bind_of_ok made]
   exact write
 
-private theorem withWrapper_run {s : State W} (env closed : Env) (name : Name)
+private theorem withWrapper_run {s : State W} (env closed : Env) (name : DisplayName)
     (params : List Name) (returned callback : Func)
     (cbKind : callback.kind = .arrow) (cbSelf : callback.self = false)
     (retKind : returned.kind = .arrow) (retSelf : returned.self = false)
@@ -358,9 +358,9 @@ private theorem withWrapper_run {s : State W} (env closed : Env) (name : Name)
         change ((makeFunc activation returned >>= fun value => pure (Flow.ret value)) >>= _) t = _
         rw [M.bind_assoc, bind_of_ok loader]
         rfl
-      · have hc := makeFunc_keeps env callback (Extends.refl s) callback.name
+      · have hc := makeFunc_keeps env callback (Extends.refl s) callback.display
         rw [made] at hc
-        have hr := makeFunc_keeps activation returned (hc.trans kept) returned.name
+        have hr := makeFunc_keeps activation returned (hc.trans kept) returned.display
         rwa [loader] at hr
 
 private theorem ClosureWriteReady.after_local {s t : State W} {m : M W α}

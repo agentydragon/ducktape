@@ -227,7 +227,7 @@ private theorem getProp_obj_str (call : Call W) (a : Addr) (key : String) (s : S
     | none => rfl
     | some p =>
       cases p with
-      | accessor => rfl
+      | accessor | named => rfl
       | data => exact getProp_ownData call ho hp
 
 /-- Prove both obligations by evaluating the real module graphs with an arbitrary host world.

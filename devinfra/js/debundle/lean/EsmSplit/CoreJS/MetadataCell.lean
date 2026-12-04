@@ -103,8 +103,8 @@ private def fixture : State World.probe :=
   let data v := Property.data v true true true
   let getter := fun f => Property.accessor (.obj (addr f)) .undef true true
   let obj := fun ps => ({ proto := none, props := ps } : Obj)
-  let body := Func.mk "env" .method false [] [.ret (.var "current")]
-  let refused := Func.opaque "env" .method false 0 1 0 [] (some "outside model")
+  let body := Func.mk (.fixed "env") .method false [] [.ret (.var "current")]
+  let refused := Func.opaque (.fixed "env") .method false 0 1 0 [] (some "outside model")
   { initialState World.probe
       1 with
     heap :=

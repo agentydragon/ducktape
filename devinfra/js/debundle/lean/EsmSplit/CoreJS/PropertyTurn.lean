@@ -17,6 +17,7 @@ private theorem getFrom_projects (h : ∀ f r args, TurnM.Projects (call f r arg
   | some p =>
     cases p with
     | data => exact .pure _
+    | named => exact (TurnM.Projects.lift _).bind fun _ => .pure _
     | accessor fn _ _ _ =>
       cases fn <;>
         first
