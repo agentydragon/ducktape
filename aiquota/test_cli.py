@@ -80,7 +80,7 @@ def test_cli_shows_reason_for_failed_cached_request(tmp_path: Path, monkeypatch:
     result = CliRunner().invoke(cli.app, [])
     assert result.exit_code == 0, result.output
     assert "Offline · cached snapshot from 3m ago" in result.output
-    assert "Timed out waiting for the AIQuota server response" in result.output
+    assert "connection error: ReadTimeout" in result.output
     assert "Stale data" not in result.output
 
 

@@ -272,7 +272,6 @@ py_test(
         ":cache",
         ":config",
         ":models",
-        ":remote",
         "//:conftest",
         "//aiquota/providers:base",
         "//aiquota/providers:cli_proxy_lib",
