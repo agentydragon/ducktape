@@ -72,7 +72,6 @@ policy_service:
     cert_file: /test/notifications.crt
     key_file: /test/notifications.key
     client_uri: spiffe://agentplane/notifications
-resolve_workloads_via_policy_service: true
 github:
   fact_retention_hours: 85
   raw_body_retention_hours: 3
@@ -99,7 +98,7 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DatabaseURL == "" || c.Namespace != "test-agentplane" || !c.ResolveWorkloadsViaPolicyService ||
+	if c.DatabaseURL == "" || c.Namespace != "test-agentplane" ||
 		len(c.OperatorReaderServices) != 1 || c.OperatorReaderServices[0] != peertls.AppURI || (c.GitHub.Retention.Hours == nil || *c.GitHub.Retention.Hours != 85) ||
 		c.GitHub.Retention.PayloadHours == nil || *c.GitHub.Retention.PayloadHours != 3 ||
 		c.Actions.URL != "http://test-actions.invalid:8080" || c.Actions.TokenFile != "/test/tokens/actions" ||

@@ -225,7 +225,18 @@ the new settings, retire its decoder field and conditional direct-reader RBAC. R
 registration permissions only if no other operation needs them. Embedded inference uses the egress
 process's PolicyService client when both listeners run together. Standalone inference uses the
 inference service client.
-Authorize the actual calling service in `workload_reader_namespaces`.
+permissions. Actions, Notifications, Session Dispatcher and EnvironmentService always resolve
+caller workload credentials through PolicyService. Staging still emits the old selector for
+EnvironmentService; its generated setting can be removed after the required-reader image has rolled,
+then decoder support can be removed after the settings rollout. Actions, Notifications and Session
+Dispatcher omit the selector from generated settings. Actions still accepts it in older settings
+files; once every Actions replica uses the new settings, retire its decoder field and conditional
+direct-reader RBAC. Notifications' selector and decoder field, direct-reader Role, and Kubernetes
+API-server egress path have been removed. Session Dispatcher rejects the selector as an unknown key.
+Remove obsolete caller registration permissions only if no other operation needs them. Embedded
+inference uses the egress process's PolicyService client when both listeners run together. Standalone
+inference uses the inference service client. Authorize the actual calling service in
+`workload_reader_namespaces`.
 The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
 
 | Receiver                 | PolicyService client                                                       |
