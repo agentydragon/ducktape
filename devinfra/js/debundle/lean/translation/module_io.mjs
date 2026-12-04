@@ -72,7 +72,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const writeJson = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
 
 const ignoredAstFields = new Set(["start", "end", "loc", "range"]);
-function callableSource(node, source, description, identifiers) {
+function callableSource(node, source, description, identifiers, scanned) {
   if (
     !Number.isInteger(node.start) ||
     !Number.isInteger(node.end) ||
@@ -81,19 +81,21 @@ function callableSource(node, source, description, identifiers) {
     node.end > source.length
   )
     throw new Error(`${description}: expected source offsets for ${node.type}`);
-  return callableText(node, source, identifiers);
+  return callableText(node, source, identifiers, scanned);
 }
 
-function comparableAst(node, source, description, identifiers = [], taggedTemplateQuasi = false) {
+// `scanned` is shared by every callable of one tree (`callableText`).
+function comparableAst(node, source, description, identifiers, scanned, taggedTemplateQuasi = false) {
   if (Array.isArray(node))
-    return node.map((child) => comparableAst(child, source, description, identifiers, taggedTemplateQuasi));
+    return node.map((child) => comparableAst(child, source, description, identifiers, scanned, taggedTemplateQuasi));
   if (!node || typeof node !== "object") return node;
 
   // The literal key retains the JavaScript value, including numeric type and
   // isolated surrogates that do not survive the Lean JSON round trip.
   const lit = node.type === "Literal" ? (node.lit ?? literalKey(node)) : undefined;
   const comparable = lit === undefined ? {} : { lit };
-  if (needsPrintRange(node)) comparable.callableSource = callableSource(node, source, description, identifiers);
+  if (needsPrintRange(node))
+    comparable.callableSource = callableSource(node, source, description, identifiers, scanned);
   for (const [key, value] of Object.entries(node)) {
     const isAnnotation =
       (node.type === "Program" && (key === "sourceText" || key === "annotationVersion")) ||
@@ -113,7 +115,7 @@ function comparableAst(node, source, description, identifiers = [], taggedTempla
     const childIsTaggedQuasi =
       (node.type === "TaggedTemplateExpression" && key === "quasi") ||
       (node.type === "TemplateLiteral" && taggedTemplateQuasi && key === "quasis");
-    comparable[key] = comparableAst(value, source, description, identifiers, childIsTaggedQuasi);
+    comparable[key] = comparableAst(value, source, description, identifiers, scanned, childIsTaggedQuasi);
   }
   return comparable;
 }
@@ -168,8 +170,8 @@ function checkOutput(manifestPath, dir, checkedPath) {
       const { program: parsed, writtenImports } = readProgram(actual[name], readOutputProgram);
       Object.assign(parsed, hashbangLine(parsed.sourceText));
       files[name] = { ...parsed, writtenImports };
-      const planned = comparableAst(ast, source, `manifest module ${name}`, identifiers);
-      const observed = comparableAst(parsed, parsed.sourceText, `output module ${name}`);
+      const planned = comparableAst(ast, source, `manifest module ${name}`, identifiers, new WeakMap());
+      const observed = comparableAst(parsed, parsed.sourceText, `output module ${name}`, [], new WeakMap());
       if (isDeepStrictEqual(planned, observed)) continue;
 
       // Lean splits module-level declarations into ordered units. Only a grouped
