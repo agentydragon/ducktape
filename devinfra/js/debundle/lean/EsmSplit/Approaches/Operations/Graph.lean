@@ -257,11 +257,22 @@ structure CheckedGraph where
   parts : List GraphPart
   nodes : Array ESTree.TopLevel
 
-/-- `existing` lists the requested targets that already exist next to the
-input. A graph that uses `import()` or `import.meta` may request them at run
-time, so it refuses those targets and the targets of its literal requests. -/
-def checkedGraph (entry : String) (input : GraphInput)
-    (requests : List Operation) (existing : List String := []) : Except String CheckedGraph := do
+/-- The graph between operations. Every check compares the current layout,
+`parts`, with the original one, `before` (`installed` with template objects),
+so a state depends only on the operations that were applied to it. -/
+structure GraphState where
+  entry : String
+  nodes : Array ESTree.TopLevel
+  parts : Array GraphPart
+  templates : List LinkedInput.TemplateSite
+  uses : LocationUses
+  before : Program
+  installed : Program
+
+private def GraphState.layout (state : GraphState) (parts : Array GraphPart) : Program :=
+  ⟨state.entry, parts.toList.flatMap (·.modules)⟩
+
+def GraphState.init (entry : String) (input : GraphInput) : Except String GraphState := do
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
   let mut templates := #[]
@@ -277,47 +288,81 @@ def checkedGraph (entry : String) (input : GraphInput)
         standIn := input.standIns.contains file.name }
     parts := parts.push part
     nodes := nodes ++ file.nodes
-  let together (ps : Array GraphPart) : Program := ⟨entry, ps.toList.flatMap (·.modules)⟩
+  let before : Program := ⟨entry, parts.toList.flatMap (·.modules)⟩
+  checkGraph before
   -- A site keeps its binding wherever its unit moves, so both layouts read the
   -- one template object the registry allocates for it.
-  let install (p : Program) := LinkedInput.installTemplates p templates.toList
-  let before := together parts
-  checkGraph before
-  let installed ← install before
-  for (operation, i) in requests.zipIdx do
-    parts ← (do
-      let .move request := operation | renameParts parts operation
-      validateModulePaths [request.target]
-      unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
-      unless ((together parts).find request.target).isNone do
-        throw s!"the operation target `{request.target}` must be a new module"
-      uses.checkTarget existing request.target
-      let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
-          pair.1.modules.any (·.name == request.source)) |
-        throw s!"the operation source `{request.source}` does not name a current module"
-      if part.standIn then
-        throw s!"the operation source `{request.source}` was read as an opaque stand-in"
-      let attempt (retainRequests : Bool) : Except String (Array GraphPart) := do
-        let next := parts.set! index (← (part.move request retainRequests).mapError
-          fun why => s!"{part.file.name}: {why}")
-        let after := together next
-        checkGraph after
-        let pair ← checkProbePair installed (← install after)
-        let _ ← checkLinkedMove pair (allowInitializerSwap := true)
-        for original in before.modules do
-          let a ← EntryExports.resolve original.name pair.before.linked
-          let b ← EntryExports.resolve original.name pair.after.linked
-          unless decide (a.Perm b) do
-            throw s!"{original.name}: {EntryExports.mismatch a b}"
-        return next
-      match attempt false with
-      | .ok next => pure next
-      | .error reason =>
-        -- Keep earlier requests when that gives a different module order.
-        let plain := (part.move request false).toOption.map fun p => (together (parts.set! index p)).evalOrder
-        let kept := (part.move request true).toOption.map fun p => (together (parts.set! index p)).evalOrder
-        if plain == kept then throw reason
-        (attempt true).mapError fun _ => reason).mapError fun why => s!"operation {i + 1}: {why}"
-  return { program := together parts, parts := parts.toList, nodes }
+  let installed ← LinkedInput.installTemplates before templates.toList
+  return { entry, nodes, parts, templates := templates.toList, uses, before, installed }
+
+/-- Check one operation against `state`. `existing` is as for `checkedGraph`. -/
+def GraphState.apply (state : GraphState) (operation : Operation) (existing : List String) :
+    Except String GraphState := do
+  let parts := state.parts
+  let .move request := operation | do
+    let parts ← renameParts parts operation
+    return { state with parts }
+  validateModulePaths [request.target]
+  unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
+  unless ((state.layout parts).find request.target).isNone do
+    throw s!"the operation target `{request.target}` must be a new module"
+  state.uses.checkTarget existing request.target
+  let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
+      pair.1.modules.any (·.name == request.source)) |
+    throw s!"the operation source `{request.source}` does not name a current module"
+  if part.standIn then
+    throw s!"the operation source `{request.source}` was read as an opaque stand-in"
+  let attempt (retainRequests : Bool) : Except String (Array GraphPart) := do
+    let next := parts.set! index (← (part.move request retainRequests).mapError
+      fun why => s!"{part.file.name}: {why}")
+    let after := state.layout next
+    checkGraph after
+    let pair ← checkProbePair state.installed (← LinkedInput.installTemplates after state.templates)
+    let _ ← checkLinkedMove pair (allowInitializerSwap := true)
+    for original in state.before.modules do
+      let a ← EntryExports.resolve original.name pair.before.linked
+      let b ← EntryExports.resolve original.name pair.after.linked
+      unless decide (a.Perm b) do
+        throw s!"{original.name}: {EntryExports.mismatch a b}"
+    return next
+  let next ← match attempt false with
+    | .ok next => pure next
+    | .error reason =>
+      -- Keep earlier requests when that gives a different module order.
+      let plain := (part.move request false).toOption.map fun p => (state.layout (parts.set! index p)).evalOrder
+      let kept := (part.move request true).toOption.map fun p => (state.layout (parts.set! index p)).evalOrder
+      if plain == kept then throw reason
+      (attempt true).mapError fun _ => reason
+  return { state with parts := next }
+
+def GraphState.checked (state : GraphState) : CheckedGraph :=
+  { program := state.layout state.parts, parts := state.parts.toList, nodes := state.nodes }
+
+/-- Apply `step` to each operation in order. A refusal names its operation
+(from 1) and refuses the whole log. -/
+def applyAll {σ α : Type} (step : σ → α → Except String σ) (init : σ) (operations : List α) :
+    Except String σ :=
+  operations.zipIdx.foldlM (init := init) fun state (operation, i) =>
+    (step state operation).mapError fun why => s!"operation {i + 1}: {why}"
+
+/-- Apply `step` to each operation in order, skipping refused ones. A refusal
+leaves the state as it was, so the result is the state `applyAll` reaches on
+the log without the refused operations. Each refusal is returned with its
+operation's number (from 1) and reason. -/
+def applyKeepGoing {σ α : Type} (step : σ → α → Except String σ) (init : σ) (operations : List α) :
+    σ × List (Nat × String) :=
+  let (state, refused) := operations.zipIdx.foldl (init := (init, #[])) fun (state, refused) (operation, i) =>
+    match step state operation with
+    | .ok next => (next, refused)
+    | .error why => (state, refused.push (i + 1, why))
+  (state, refused.toList)
+
+/-- `existing` lists the requested targets that already exist next to the
+input. A graph that uses `import()` or `import.meta` may request them at run
+time, so it refuses those targets and the targets of its literal requests. -/
+def checkedGraph (entry : String) (input : GraphInput)
+    (requests : List Operation) (existing : List String := []) : Except String CheckedGraph := do
+  let state ← GraphState.init entry input
+  return (← applyAll (·.apply · existing) state requests).checked
 
 end EsmSplit.Approaches.Operations

@@ -1,7 +1,7 @@
 // Resolver export in, checked moves out: `operations --placements`.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -10,13 +10,13 @@ const source = path.join(import.meta.dirname, "fixtures/resolved/source/main.js"
 const placement = JSON.parse(readFileSync(process.env.PLACEMENT, "utf8"));
 const tmp = process.env.TEST_TMPDIR;
 
-function split(name, edit = (p) => p, extra = []) {
+function split(name, edit = (p) => p, extra = [], flags = []) {
   const file = path.join(tmp, `${name}.json`);
   writeFileSync(file, JSON.stringify(edit(structuredClone(placement))));
   const out = path.join(tmp, name);
   const result = spawnSync(
     process.env.OPERATIONS,
-    ["--placements", file, "--chunk", "main=main.js", ...extra, source, out],
+    [...flags, "--placements", file, "--chunk", "main=main.js", ...extra, source, out],
     { encoding: "utf8" }
   );
   assert.ifError(result.error);
@@ -75,6 +75,37 @@ test("an excluded owner's units stay in the chunk and later moves import it", ()
       ["text/describe", ["main.js"]],
     ]
   );
+});
+
+function tree(dir) {
+  return Object.fromEntries(
+    readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)))
+      .toSorted()
+      .map((file) => [file, readFileSync(path.join(dir, file), "utf8")])
+  );
+}
+
+test("--keep-going leaves a refused owner in its chunk, as --exclude does", () => {
+  // With `area` excluded, `describe` needs a back edge into the chunk and is refused.
+  const excluded = ["--exclude", "main::geometry/area"];
+  const kept = split("keep-going", undefined, excluded, ["--keep-going"]);
+  assert.equal(kept.status, 2, JSON.stringify(kept.verdict));
+  assert.equal(kept.verdict.status, "partial");
+  assert.deepEqual(kept.verdict.accepted, [1]);
+  assert.deepEqual(
+    kept.verdict.refused.map(({ operation, request }) => [operation, request.owner, request.units]),
+    [[2, "text/describe", [4, 5]]]
+  );
+  assert.deepEqual(
+    kept.verdict.moves.map(({ owner }) => owner),
+    ["geometry/size"]
+  );
+  const strict = split("keep-going-strict", undefined, [...excluded, "--exclude", "main::text/describe"]);
+  assert.equal(strict.status, 0, JSON.stringify(strict.verdict));
+  assert.deepEqual(kept.verdict.moves, strict.verdict.moves);
+  assert.deepEqual(tree(kept.out), tree(strict.out));
 });
 
 test("refuse an export that does not identify the input", () => {

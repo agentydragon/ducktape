@@ -19,7 +19,7 @@ rules = [  # (phase, substring) checked innermost-first priority order list belo
     ("check:move(plan)", "GraphPart_move"),
     ("decode:decodeOperationsModule", "decodeOperationsModule"),
     ("check:checkGraph", "checkGraph"),
-    ("check:other", "checkedGraph"),
+    ("check:other", "GraphState"),
     ("discover:readJson+fromAST", "discover"),
     ("entry:readJson", "loadProgram"),
     ("entry:fromAST", "GraphModule_fromAST"),
