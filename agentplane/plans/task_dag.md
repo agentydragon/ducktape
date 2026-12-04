@@ -1286,6 +1286,7 @@ flowchart LR
     CENTRAL_SAMPLER_COMPACTION_TIMELINE[Unscheduled: surface sampler compaction in the timeline]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
+    AGENT_JSON_PERSISTENCE[Open bug: preserve agent-controlled JSON]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
     SESSION_SETUP_FAILURE_CAUSE[Unscheduled: show why a Session's setup failed]
@@ -1523,6 +1524,23 @@ Interrupt polling and export checkpointing held conversation locks while stream 
 Compare narrower locks, fewer round trips and bounded batching. Exit when an identical
 buffered-stream replay and a bounded staging check show reduced wire-to-projection and terminal lag
 without regressing first-delta latency, ordered replay or rejection of a stale writer.
+
+### `AGENT_JSON_PERSISTENCE` — preserve agent-controlled JSON
+
+**Open staging bug, 2026-12-04; no prerequisites.** PostgreSQL `jsonb` rejects valid JSON strings
+containing `\u0000`; serialization alone does not make agent or tool data safe to store there. In
+[this Session](https://agentplane-staging.allegedly.works/#/threads/7c0ab87e-c982-4a49-8923-7c8c71bf4b91),
+the agent printed the ELF `gazelle` executable; NUL in its output caused `sampler.finish_nested` to
+fail with `22P05` when writing `sampler_intent.result`. The turn failed with unresolved cell and tool
+intents; the next owner abandoned them without replay and unblocked the Session. The command was
+read-only, but its exit status was not durably recorded.
+
+Audit Agentplane persistence of agent-, tool- and provider-controlled JSON, including other `jsonb`
+and text boundaries, and choose representations that preserve supported values rather than silently
+dropping or replacing bytes. Preserve any required querying and recovery semantics. **Exit:** affected
+paths round-trip valid JSON containing NUL without failing a turn or losing evidence; automated
+coverage exercises the failed nested-tool-result path and other identified boundaries, including
+continuation and no replay of uncertain effects. See the [sampler TODO](../sampler/TODO.md#fix-jsonb-persistence-of-agent-controlled-json).
 
 ### `CENTRAL_SAMPLER_DRAIN_BUDGET` — consider a longer sampling drain
 

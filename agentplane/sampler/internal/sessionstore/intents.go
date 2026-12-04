@@ -556,6 +556,8 @@ func (s *Store) FinishNested(ctx context.Context, owner Owner, intentID string, 
 		if intent.Generation != owner.Generation || intent.ConversationID != owner.ConversationID {
 			return &LostOwnershipError{Reason: "nested intent belongs to another owner generation"}
 		}
+		// TODO: jsonb rejects valid JSON strings containing NUL, including tool output.
+		// See agentplane/sampler/TODO.md: Fix JSONB persistence of agent-controlled JSON.
 		if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET result=$2 WHERE id=$1`, intentID, wire); err != nil {
 			return err
 		}
