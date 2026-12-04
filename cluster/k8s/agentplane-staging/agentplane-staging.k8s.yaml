@@ -9864,7 +9864,7 @@ kind: ServiceAccount
 metadata:
   name: notifications
   namespace: agentplane-staging
-automountServiceAccountToken: true
+automountServiceAccountToken: false
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -9894,7 +9894,7 @@ spec:
         app.kubernetes.io/name: notifications
         cdk8s.io/metadata.addr: agentplane-notifications-deployment-c8c45f99
     spec:
-      automountServiceAccountToken: true
+      automountServiceAccountToken: false
       containers:
         - env:
             - name: AGENTPLANE_NOTIFICATIONS_DATABASE_URL
