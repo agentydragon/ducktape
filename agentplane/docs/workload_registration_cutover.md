@@ -65,8 +65,9 @@ moves with the authority.
   record or manual reconcile. For a second new Sandbox, the fixture holds publication of the
   signed workload's TLS Secret until a different Ready Policy Controller Pod acquires the same
   Lease. It checks that issuance keeps the committed credential ID and Certificate, publishes
-  one Secret, and accepts the exact new Pod. The original Session completes another turn with
-  its original credential and retained History, then exercises renewal after the ownership
+  one Secret, and accepts the exact new Pod. It then requests another Sandbox to confirm the
+  successor can issue from scratch. The original Session completes another turn with its
+  original credential and retained History, then exercises renewal after the ownership
   transfer. This covers a rollout between signing and Secret publication. It does not stop a
   worker inside a PostgreSQL transaction or test production replica and ownership settings.
 - Before enabling the provisioner in a production image, decide how the authority switch and

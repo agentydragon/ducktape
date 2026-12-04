@@ -521,14 +521,11 @@ async def _registration_rows(cluster: Cluster, sandbox_name: str) -> list[dict[s
 async def _issued_artifacts(cluster: Cluster, registration_uid: str, kind: str) -> list[dict[str, Any]]:
     # Return metadata only for Secrets; never surface fixture key data.
     output = await cluster.kubectl(
-        "get",
-        kind,
-        "-l",
-        f"{_REGISTRATION_UID}={registration_uid}",
-        "-o",
-        r'jsonpath={range .items[*]}{.metadata}{"\n"}{end}',
+        "get", kind, "-l", f"{_REGISTRATION_UID}={registration_uid}", "-o", "jsonpath-as-json={.items[*].metadata}"
     )
-    return [json.loads(line) for line in output.splitlines()]
+    metadata = json.loads(output) if output else []
+    assert isinstance(metadata, list)
+    return metadata
 
 
 async def _certificate_requests(cluster: Cluster, certificate_uid: str) -> list[dict[str, Any]]:
@@ -794,6 +791,10 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         await _assert_new_issuance(cluster, new_sandbox.target.name, new_sandbox.kubernetes_diagnostics.pod.name)
         try:
             await _interrupt_issuance(cluster, create, f"{sandbox_name}-during-roll")
+            replacement_probe = await create(f"{sandbox_name}-after-roll")
+            await _assert_new_issuance(
+                cluster, replacement_probe.target.name, replacement_probe.kubernetes_diagnostics.pod.name
+            )
             assert await _secret_certificate(cluster, secret_name) == original_credential
             await _fresh_egress_connect(cluster, pod_name, original_credential[1])
             await next_turn("after-policy-leader-roll", "Read the marker after the Policy Controller leader changes.")
