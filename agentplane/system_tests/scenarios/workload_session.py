@@ -15,7 +15,11 @@ from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import sandbox_identity
-from agentplane.system_tests.driver.native_platform import NativePlatformClients, native_history_client
+from agentplane.system_tests.driver.native_platform import (
+    NativePlatformClients,
+    native_dispatcher_client,
+    native_history_client,
+)
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
 from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
@@ -47,6 +51,7 @@ async def live_workload_session(
     sandbox_prefix: str,
     reconnect_egress: bool = False,
     reconnect_history: bool = False,
+    reconnect_dispatcher: bool = False,
 ) -> AsyncIterator[LiveWorkloadSession]:
     """Complete a turn, then yield the running workload and a checked next-turn operation."""
     view = await create(f"{sandbox_prefix}-{uuid4().hex[:8]}")
@@ -95,7 +100,8 @@ async def live_workload_session(
         assert isinstance(rules, dict)
         assert rules["identity"] == {"name": subject.name, "uid": subject.uid}
         await cluster.exec(pod.name, CLI, "actions", "list", container=ENVIRONMENT_RUNTIME_CONTAINER)
-        sessions = await cli("session-dispatcher", "list")
+        read_sessions = read_after_roll if after_roll and reconnect_dispatcher else cli
+        sessions = await read_sessions("session-dispatcher", "list")
         assert isinstance(sessions, dict)
         (current,) = [row for row in sessions["sessions"] if row["sessionId"] == str(session.session_id)]
         assert current["identity"] == {"name": subject.name, "uid": subject.uid}
@@ -124,11 +130,16 @@ async def live_workload_session(
         await check_incarnation()
         await probe_workload_routes(after_roll=True)
         previous_cursor = session.cursor
-        async with native_history_client(cluster) if reconnect_history else nullcontext(platform.history) as history:
-            if reconnect_history:
-                # The old fixture port-forward is pinned to its deleted History Pod.
+        async with (
+            native_history_client(cluster) if reconnect_history else nullcontext(platform.history) as history,
+            native_dispatcher_client(cluster)
+            if reconnect_dispatcher
+            else nullcontext(platform.dispatcher) as dispatcher,
+        ):
+            if reconnect_history or reconnect_dispatcher:
+                # A fixture port-forward stays pinned to the original serving Pod after a roll.
                 session = Session(
-                    platform.dispatcher,
+                    dispatcher,
                     history,
                     session_id=session.session_id,
                     environment=spec.placement.environment_hosted.environment,

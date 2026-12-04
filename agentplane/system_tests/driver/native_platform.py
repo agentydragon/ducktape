@@ -89,6 +89,24 @@ async def native_history_client(
 
 
 @asynccontextmanager
+async def native_dispatcher_client(
+    cluster: Cluster, credentials: grpc.ChannelCredentials | None = None
+) -> AsyncIterator[SessionDispatcherClient]:
+    if credentials is None:
+        credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
+    async with (
+        forward(cluster, f"service/{DISPATCHER_SERVICE}", remote_port=SERVICE_PORT) as target,
+        SessionDispatcherClient.connect(
+            target,
+            request_timeout_s=REQUEST_TIMEOUT_SECONDS,
+            channel_credentials=credentials,
+            server_name=f"{DISPATCHER_SERVICE}.{cluster.namespace}.svc.cluster.local",
+        ) as dispatcher,
+    ):
+        yield dispatcher
+
+
+@asynccontextmanager
 async def native_platform_clients(cluster: Cluster) -> AsyncIterator[NativePlatformClients]:
     """Open native Environment, Dispatcher, History, and Runner-control clients once."""
     async with AsyncExitStack() as opened:
@@ -103,17 +121,7 @@ async def native_platform_clients(cluster: Cluster) -> AsyncIterator[NativePlatf
                 server_name=f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local",
             )
         )
-        dispatcher_target = await opened.enter_async_context(
-            forward(cluster, f"service/{DISPATCHER_SERVICE}", remote_port=SERVICE_PORT)
-        )
-        dispatcher = await opened.enter_async_context(
-            SessionDispatcherClient.connect(
-                dispatcher_target,
-                request_timeout_s=REQUEST_TIMEOUT_SECONDS,
-                channel_credentials=credentials,
-                server_name=f"{DISPATCHER_SERVICE}.{cluster.namespace}.svc.cluster.local",
-            )
-        )
+        dispatcher = await opened.enter_async_context(native_dispatcher_client(cluster, credentials))
         history = await opened.enter_async_context(native_history_client(cluster, credentials))
         yield NativePlatformClients(
             cluster=cluster,
