@@ -70,13 +70,21 @@ moves with the authority.
   original credential and retained History, then exercises renewal after the ownership
   transfer. This covers a rollout between signing and Secret publication. It does not stop a
   worker inside a PostgreSQL transaction or test production replica and ownership settings.
-- Before enabling the provisioner in a production image, decide how the authority switch and
-  native issuer drain are enforced for every replica, including an old image that does not
-  consult the database fence. Establish the production ownership transfer and sweep scope and
-  verify leader failover, credential rotation, and orphan cleanup under that scope. Any
-  detached Certificate retained across CRD retirement needs a verified registration owner
-  before it may be adopted or deleted. Do not delete a Secret while its Certificate can still
-  reissue it.
+- The disposable handoff starts on the normal Policy Controller image, whose native issuer
+  does not consult the database fence. After it issues the original credential, the fixture
+  rolls to the authority-aware image while Kubernetes remains authoritative. It waits for
+  the new Ready Pod to hold the same Lease, for every legacy Pod including terminating Pods
+  to disappear, and for the old ReplicaSets to have zero desired and observed replicas. Only
+  then does it import. The fixture reconnects and completes a turn with the original leaf
+  before and after import; new PostgreSQL issuance follows.
+- Production still needs a durable gate against legacy issuers: a Lease transition alone does
+  not revoke permission to write Certificates or Secrets, and a WorkloadCredential admission
+  freeze does not cover those writes. Before activation, ensure GitOps or rollback cannot
+  reintroduce a legacy issuer, and that a partitioned former replica cannot still write.
+  The orderly fixture rollout does not verify either protection. Establish the production
+  ownership transfer and sweep scope and verify leader failover, credential rotation, and
+  orphan cleanup under that scope. Verify registration ownership before adopting or deleting
+  a detached Certificate. Do not delete a Secret while its Certificate can still reissue it.
 - Replace the KubeVirt launcher admission check that reads native registration spec and status.
   It needs an authoritative proof of the exact accepted VMI and its credential before the
   database cutover. The sealed native snapshot cannot authorize new VMIs. Do not maintain a

@@ -4,6 +4,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import os
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
@@ -41,6 +42,8 @@ _ISSUANCE_GATE = "systest-hold-workload-tls-secret"
 _ISSUANCE_MESSAGE = "The fixture is holding publication of this workload TLS Secret."
 _CERTIFICATE_CREDENTIAL = "agentplane.allegedly.works/workload-credential-id"
 _POLICY_CONTROLLER = "deployment/policy-controller"
+_POLICY_CONTAINER = "policy-controller"
+_POLICY_SELECTOR = "app.kubernetes.io/name=policy-controller"
 _POLICY_LEASE = "lease/agentplane-policy-controller"
 
 
@@ -337,43 +340,119 @@ class _PolicyLeader(NamedTuple):
     pod_uid: str
 
 
-async def _roll_policy_leader(cluster: Cluster) -> None:
-    async def leader() -> _PolicyLeader:
-        lease = json.loads(await cluster.kubectl("get", _POLICY_LEASE, "-o", "json", timeout_s=5))
-        # client-go prefixes its unique election identity with the Pod hostname.
-        name = lease["spec"]["holderIdentity"].split("_", 1)[0]
-        pods = json.loads(
-            await cluster.kubectl(
-                "get", "pods", "-l", "app.kubernetes.io/name=policy-controller", "-o", "json", timeout_s=5
-            )
-        )
-        ready = [
-            pod
-            for pod in pods["items"]
-            if pod["metadata"]["name"] == name
-            and not pod["metadata"].get("deletionTimestamp")
-            and any(c["type"] == "Ready" and c["status"] == "True" for c in pod["status"].get("conditions", []))
-        ]
-        assert len(ready) == 1, f"lease holder {name} is not a Ready Policy Controller Pod"
-        return _PolicyLeader(
-            lease["metadata"]["uid"], lease["spec"]["leaseTransitions"], name, ready[0]["metadata"]["uid"]
-        )
+async def _policy_pods(cluster: Cluster) -> list[dict[str, Any]]:
+    items = json.loads(await cluster.kubectl("get", "pods", "-l", _POLICY_SELECTOR, "-o", "json", timeout_s=5))["items"]
+    assert isinstance(items, list)
+    return items
 
-    before = await leader()
-    await cluster.kubectl("rollout", "restart", _POLICY_CONTROLLER)
+
+def _policy_image(pod_spec: dict[str, Any]) -> str:
+    (image,) = [c["image"] for c in pod_spec["containers"] if c["name"] == _POLICY_CONTAINER]
+    assert isinstance(image, str)
+    return image
+
+
+async def _policy_leader(cluster: Cluster) -> _PolicyLeader:
+    lease = json.loads(await cluster.kubectl("get", _POLICY_LEASE, "-o", "json", timeout_s=5))
+    # client-go prefixes its unique election identity with the Pod hostname.
+    name = lease["spec"]["holderIdentity"].split("_", 1)[0]
+    ready = [
+        pod
+        for pod in await _policy_pods(cluster)
+        if pod["metadata"]["name"] == name
+        and not pod["metadata"].get("deletionTimestamp")
+        and any(c["type"] == "Ready" and c["status"] == "True" for c in pod["status"].get("conditions", []))
+    ]
+    assert len(ready) == 1, f"lease holder {name} is not a Ready Policy Controller Pod"
+    return _PolicyLeader(lease["metadata"]["uid"], lease["spec"]["leaseTransitions"], name, ready[0]["metadata"]["uid"])
+
+
+async def _roll_policy_leader(
+    cluster: Cluster, *, image: str | None = None, evidence: str = "policy-leader-transition.json"
+) -> _PolicyLeader:
+    before = await _policy_leader(cluster)
+    if image is None:
+        await cluster.kubectl("rollout", "restart", _POLICY_CONTROLLER)
+    else:
+        await cluster.kubectl("set", "image", _POLICY_CONTROLLER, f"{_POLICY_CONTAINER}={image}")
     await cluster.wait_for_rollout(_POLICY_CONTROLLER)
     async for attempt in AsyncRetrying(
         stop=stop_after_delay(45), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError), reraise=True
     ):
         with attempt:
-            after = await leader()
+            after = await _policy_leader(cluster)
             assert after.lease_uid == before.lease_uid, "the rollout replaced the leader Lease"
             assert after.transitions > before.transitions, "the Lease did not record a transition"
             assert after.pod_name != before.pod_name, "the original Pod still holds the Lease"
             assert after.pod_uid != before.pod_uid, "the original Pod still holds the Lease"
-    (undeclared_outputs_dir() / "policy-leader-transition.json").write_text(
+    (undeclared_outputs_dir() / evidence).write_text(
         json.dumps({"before": before._asdict(), "after": after._asdict()}, indent=2) + "\n"
     )
+    return after
+
+
+async def _assert_native_issuer_drained(cluster: Cluster, compatible_image: str) -> set[str]:
+    pods = await _policy_pods(cluster)
+    assert pods, "no Policy Controller Pods remain"
+    # Do not filter by readiness or deletion timestamp: a terminating old Pod can still write.
+    assert all(_policy_image(pod["spec"]) == compatible_image for pod in pods), "old issuer Pods still exist"
+    deployment = json.loads(await cluster.kubectl("get", _POLICY_CONTROLLER, "-o", "json", timeout_s=5))
+    assert _policy_image(deployment["spec"]["template"]["spec"]) == compatible_image
+    assert deployment["status"]["observedGeneration"] == deployment["metadata"]["generation"]
+    replica_sets = json.loads(await cluster.kubectl("get", "replicasets", "-o", "json", timeout_s=5))["items"]
+    old_sets = [
+        replica_set
+        for replica_set in replica_sets
+        if any(
+            owner.get("controller") and owner["uid"] == deployment["metadata"]["uid"]
+            for owner in replica_set["metadata"].get("ownerReferences", [])
+        )
+        and _policy_image(replica_set["spec"]["template"]["spec"]) != compatible_image
+    ]
+    assert old_sets, "the fixture must exercise a retained legacy ReplicaSet"
+    for replica_set in old_sets:
+        assert replica_set["spec"]["replicas"] == 0
+        assert replica_set["status"].get("replicas", 0) == 0
+    return {pod["metadata"]["uid"] for pod in pods}
+
+
+def _policy_image_id(pod: dict[str, Any]) -> str:
+    (image_id,) = [c["imageID"] for c in pod["status"]["containerStatuses"] if c["name"] == _POLICY_CONTAINER]
+    assert isinstance(image_id, str)
+    assert image_id
+    return image_id
+
+
+async def _drain_native_issuer(cluster: Cluster, original: _PolicyLeader) -> None:
+    native_image = os.environ["NATIVE_POLICY_IMAGE"]
+    compatible_image = os.environ["COMPATIBLE_POLICY_IMAGE"]
+    assert await _policy_leader(cluster) == original
+    (old_pod,) = [pod for pod in await _policy_pods(cluster) if pod["metadata"]["uid"] == original.pod_uid]
+    assert _policy_image(old_pod["spec"]) == native_image
+    original_image_id = _policy_image_id(old_pod)
+    # The ordinary image is really serving before the roll; the test must refuse to import here.
+    with pytest.raises(AssertionError, match="old issuer Pods still exist"):
+        await _assert_native_issuer_drained(cluster, compatible_image)
+    assert (
+        await _policy_sql(cluster, "SELECT phase || ':' || epoch FROM workload_registration_authority")
+        == "kubernetes:1"
+    )
+    successor = await _roll_policy_leader(
+        cluster, image=compatible_image, evidence="native-issuer-leader-transition.json"
+    )
+    async for attempt in AsyncRetrying(
+        stop=stop_after_delay(45), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError), reraise=True
+    ):
+        with attempt:
+            pod_uids = await _assert_native_issuer_drained(cluster, compatible_image)
+            assert original.pod_uid not in pod_uids
+            assert successor.pod_uid in pod_uids
+    assert (
+        await _policy_sql(cluster, "SELECT phase || ':' || epoch FROM workload_registration_authority")
+        == "kubernetes:1"
+    )
+    (new_pod,) = [pod for pod in await _policy_pods(cluster) if pod["metadata"]["uid"] == successor.pod_uid]
+    assert _policy_image_id(new_pod) != original_image_id
 
 
 async def _assert_new_issuance(cluster: Cluster, sandbox_name: str, pod_name: str) -> None:
@@ -490,10 +569,8 @@ def _ready(status: dict[str, Any]) -> bool:
     return any(c["type"] == "Ready" and c["status"] == "True" for c in status.get("conditions", []))
 
 
-async def _registration_rows(cluster: Cluster, sandbox_name: str) -> list[dict[str, Any]]:
-    # Read the disposable database directly: the writer RPC intentionally does not expose a
-    # pending credential ID or the URI ledger. Include revoked rows to catch a replacement.
-    rows = await cluster.exec(
+async def _policy_sql(cluster: Cluster, statement: str) -> str:
+    return await cluster.exec(
         "deployment/postgres",
         "psql",
         "--host=/tmp",
@@ -504,6 +581,15 @@ async def _registration_rows(cluster: Cluster, sandbox_name: str) -> list[dict[s
         "--no-align",
         "--set=ON_ERROR_STOP=1",
         "--command",
+        statement,
+    )
+
+
+async def _registration_rows(cluster: Cluster, sandbox_name: str) -> list[dict[str, Any]]:
+    # Read the disposable database directly: the writer RPC intentionally does not expose a
+    # pending credential ID or the URI ledger. Include revoked rows to catch a replacement.
+    rows = await _policy_sql(
+        cluster,
         """SELECT coalesce(jsonb_agg(jsonb_build_object(
              'uid', uid, 'object', object, 'revoked', revoked,
              'issued_uris', ARRAY(SELECT uri FROM workload_registration_issued_uri
@@ -761,6 +847,8 @@ async def _capture_turn_logs(cluster: Cluster, pod_name: str) -> None:
 
 @pytest.mark.scripted_model
 async def test_completed_turns_across_registration_handoff(cluster: Cluster, scripted: ScriptedUpstream) -> None:
+    # Capture the old leader before the Sandbox requests its first native credential.
+    legacy_leader = await _policy_leader(cluster)
     # The Sandbox controller cleans up the Pod. The imported registration still references
     # its Identity in PostgreSQL, so the cold fixture disposes of both at stack teardown.
     async with (
@@ -777,6 +865,14 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         pod_name = registration["spec"]["pod"]["name"]
         secret_name = registration["status"]["secretName"]
         original_credential = await _secret_certificate(cluster, secret_name)
+        assert registration["status"]["acceptedBinding"] == registration["spec"]["binding"]
+        assert _ready(registration["status"])
+        await _drain_native_issuer(cluster, legacy_leader)
+        assert await _secret_certificate(cluster, secret_name) == original_credential
+        await _fresh_egress_connect(cluster, pod_name, original_credential[1])
+        await next_turn(
+            "after-native-issuer-drain", "Read the marker after the compatible Policy Controller takes over."
+        )
         await fence_scope.enter_async_context(_registration_write_fence(cluster, sandbox_name))
         await _handoff_workload_registration(cluster, sandbox_name)
         assert await _secret_certificate(cluster, secret_name) == original_credential
