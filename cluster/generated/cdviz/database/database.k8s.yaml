@@ -139,7 +139,7 @@ spec:
       isolationCheck:
         enabled: false
   storage:
-    size: 10Gi
+    size: 40Gi
     storageClass: piraeus-ssd-local
 ---
 apiVersion: postgresql.cnpg.io/v1
