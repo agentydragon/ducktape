@@ -34,11 +34,8 @@ def gitops_chart(app: App) -> Chart:
         "workspace",
         name="gitlab-spike",
         provider_config_name="crossplane-gitlab-spike",
-        management_policies=["Observe"],
+        management_policies=["Observe", "Update"],
         kubernetes_identity=KUBERNETES_IDENTITY,
-        # Refresh the cached GitLab provider lock before reviewing the retirement plan.
-        init_args=["-upgrade"],
-        enable_tofu_cli_logging=True,
     )
     return chart
 
