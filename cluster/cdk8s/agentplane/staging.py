@@ -38,6 +38,7 @@ from agentplane.net.peertls.config import (
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
+    HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     TLS,
 )
@@ -922,7 +923,11 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
         # Match each receiver's existing WorkloadCredential read access before enabling its client.
-        workload_reader_namespaces={EGRESS_PROXY_URI: workload_namespaces, LLM_INGRESS_URI: {env.namespace}},
+        workload_reader_namespaces={
+            EGRESS_PROXY_URI: workload_namespaces,
+            HISTORY_SERVICE_URI: {env.namespace},
+            LLM_INGRESS_URI: {env.namespace},
+        },
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     )
