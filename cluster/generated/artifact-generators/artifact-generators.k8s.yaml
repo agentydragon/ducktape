@@ -123,6 +123,31 @@ spec:
       name: forgejo
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/gitlab/dependencies/**"
+          to: "@artifact/cluster/generated/gitlab/dependencies/"
+      name: gitlab-dependencies
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/gitlab/app/**"
+          to: "@artifact/cluster/generated/gitlab/app/"
+      name: gitlab
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/gitlab/bootstrap/**"
+          to: "@artifact/cluster/generated/gitlab/bootstrap/"
+      name: gitlab-bootstrap
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/gitlab/gitops/**"
+          to: "@artifact/cluster/generated/gitlab/gitops/"
+      name: gitlab-gitops
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/gitlab/integrations/**"
+          to: "@artifact/cluster/generated/gitlab/integrations/"
+      name: gitlab-integrations
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/gitlab-spike/dependencies/**"
           to: "@artifact/cluster/generated/gitlab-spike/dependencies/"
       name: gitlab-spike-dependencies

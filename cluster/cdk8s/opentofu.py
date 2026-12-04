@@ -42,7 +42,7 @@ from cluster.cdk8s.secret_ref import SecretKey
 NAMESPACE = "crossplane-system"
 RUNTIME_SERVICE_ACCOUNT = "crossplane-opentofu"
 KUBECONFIG_DIRECTORY = "/etc/opentofu/kubernetes"
-_WORKSPACE_HEALTH_CHECK_EXPR = KustomizationSpecHealthCheckExprs(
+WORKSPACE_HEALTH_CHECK_EXPR = KustomizationSpecHealthCheckExprs(
     api_version=Workspace.GVK.api_version,
     kind=Workspace.GVK.kind,
     current=(
@@ -238,6 +238,6 @@ def workspace_kustomization(
         decryption=decryption,
         timeout=timeout,
         depends_on=flux_kustomization_depends_on_many(*depends_on),
-        health_check_exprs=[_WORKSPACE_HEALTH_CHECK_EXPR],
+        health_check_exprs=[WORKSPACE_HEALTH_CHECK_EXPR],
         description=description,
     )
