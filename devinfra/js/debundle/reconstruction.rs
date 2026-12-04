@@ -147,7 +147,7 @@ impl ValidatedPlan {
 }
 
 /// A program the realizability gate rejected, frozen for the reading-only tree
-/// `debundle run --emit-on-rejection` writes. It never reaches final program
+/// `debundle-run --emit-on-rejection` writes. It never reaches final program
 /// validation and exposes no browser harness or vendor replacement outputs:
 /// those describe a runnable bundle. The tree writer marks the output.
 pub struct RejectedPlan {

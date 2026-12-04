@@ -3,7 +3,7 @@
 //! Everything that computes, encodes or loads saved facts belongs to this
 //! closure. Ownership planning, lowering and output reports depend on it.
 
-use analysis::facts::ExportReentryPolicy;
+use analysis::facts::analyze::ExportReentryPolicy;
 use analysis_artifact::{AnalysisArtifactBody, AnalysisArtifactHeader};
 use analysis_codec::ContextOrdinals;
 use analysis_projection::AnalysisSpec;
@@ -30,10 +30,7 @@ mod request;
 mod saved_program_summary;
 #[cfg(test)]
 mod test_support;
-pub use loader_surface::{
-    ExportReentryLoaderDerivation, ExportReentryLoaderFailure, ExportReentryLoaderRequest,
-    LoaderRequestReportTarget, LoaderSite, LoaderSiteWitness,
-};
+use loader_surface::ExportReentryLoaderDerivation;
 pub use request::{AnalyzeRequest, analyze_from_projection};
 
 /// Why the unknown-call fallback includes the chunk's export surface.

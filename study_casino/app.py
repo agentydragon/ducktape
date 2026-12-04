@@ -6,19 +6,16 @@ read-only and lets admins inspect another user's state.
 
 import asyncio
 import logging
-import os
 import sys
 import uuid
-from collections import defaultdict
-from collections.abc import MutableMapping
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated
 
 import uvicorn
-from fastapi import Depends, FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
-from fastapi.staticfiles import StaticFiles
+from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
+from study_casino.action_mutations import blackjack_hand_id, debit_wager, mutate_blackjack_step, session_millis
 from study_casino.actions import (
     ActionRequest,
     ActionResponse,
@@ -69,12 +66,9 @@ from study_casino.events import BlackjackOutcome, BlackjackSettlementOutcome, Ga
 from study_casino.games import (
     RNG_VERSION,
     GameSettlement,
-    dealer_play,
     draw_cards,
     dump_cards,
-    hand_value,
     is_blackjack,
-    load_cards,
     make_shoe,
     public_blackjack_state,
     settle_blackjack,
@@ -86,6 +80,7 @@ from study_casino.rng import ActionRngFactory, AuditedRandom
 from study_casino.state import AdminUsersResponse, DeploymentInfo, HealthResponse, MeResponse, StateDump
 from study_casino.stats import CasinoStats
 from study_casino.store import ActionMutation, ActionRejectedError, ServerActionMutator, SqlStore
+from study_casino.web_support import CasinoStaticFiles, WSManager
 from util.oidc_login import current_session, install_login_routes
 
 # SQLAlchemy loads the psycopg dialect at runtime via the `postgresql+psycopg://`
@@ -93,143 +88,6 @@ from util.oidc_login import current_session, install_login_routes
 # gazelle:include_dep @pypi//psycopg
 
 logger = logging.getLogger(__name__)
-_BLACKJACK_HAND_NAMESPACE = uuid.UUID("4d19699a-09bd-42e4-ae00-c5bc10d39683")
-
-
-class _WSManager:
-    """Per-user WebSocket registry for state_changed fan-out."""
-
-    def __init__(self) -> None:
-        self._connections: dict[str, set[WebSocket]] = defaultdict(set)
-
-    def add(self, username: str, ws: WebSocket) -> None:
-        self._connections[username].add(ws)
-
-    def remove(self, username: str, ws: WebSocket) -> None:
-        self._connections[username].discard(ws)
-
-    async def push(self, username: str, message: dict) -> None:
-        """Fan out `message` to every connected client for `username`."""
-        dead: list[WebSocket] = []
-        for ws in list(self._connections.get(username, ())):
-            try:
-                await ws.send_json(message)
-            except Exception:
-                logger.warning("ws push failed for user=%s; dropping connection", username, exc_info=True)
-                dead.append(ws)
-        for ws in dead:
-            self._connections[username].discard(ws)
-
-
-class _CasinoStaticFiles(StaticFiles):
-    """Static serving with an uncacheable SPA shell.
-
-    Bazel normalizes output mtimes, and Vite's `index.html` can keep the same
-    byte size when only the hashed bundle name changes. Serving the shell
-    without validators avoids false 304s that keep an old bundle URL alive.
-    """
-
-    def file_response(
-        self,
-        full_path: str | os.PathLike[str],
-        stat_result: os.stat_result,
-        scope: MutableMapping[str, Any],
-        status_code: int = 200,
-    ) -> Response:
-        path = Path(full_path)
-        if path.name == "index.html":
-            return Response(
-                content=path.read_bytes(),
-                headers={"Cache-Control": "no-store"},
-                media_type="text/html",
-                status_code=status_code,
-            )
-        return super().file_response(full_path, stat_result, scope, status_code=status_code)
-
-
-def _debit_wager(balance: BalanceRow, wager_credits: int) -> None:
-    """Validate a whole-credit wager and debit the locked balance in millicredits."""
-    if wager_credits <= 0:
-        raise ActionRejectedError("invalid_wager", "wager must be positive")
-    if balance.credits < wager_credits * MILLIS_PER_CREDIT:
-        raise ActionRejectedError(
-            "insufficient_credits", f"need {wager_credits} credits; have {balance.credits / MILLIS_PER_CREDIT:g}"
-        )
-    balance.credits -= wager_credits * MILLIS_PER_CREDIT
-
-
-def _session_millis(seconds: int) -> int:
-    """Base (unmultiplied) credit value of a session, in millicredits."""
-    return millis_from_credits(base_session_credits(seconds))
-
-
-def _blackjack_hand_id(username: str, client_action_id: str) -> str:
-    return f"bj-{uuid.uuid5(_BLACKJACK_HAND_NAMESPACE, f'{username}:{client_action_id}')}"
-
-
-def _mutate_blackjack_step(
-    s: Session, balance: BalanceRow, hand_id: str, move: Literal["hit", "stand", "double"], now_ms: int
-) -> ActionMutation:
-    row = s.get(BlackjackHandRow, (balance.user_id, hand_id))
-    if row is None or row.status != "playing":
-        raise ActionRejectedError("blackjack_hand", "active blackjack hand not found")
-    shoe = load_cards(row.shoe_json)
-    player = load_cards(row.player_json)
-    dealer = load_cards(row.dealer_json)
-    current_wager = int(row.current_wager_credits)
-    settlement: GameSettlement[BlackjackSettlementOutcome] | None = None
-
-    match move:
-        case "hit":
-            drawn, shoe = draw_cards(shoe, 1)
-            player = [*player, *drawn]
-            if hand_value(player) > 21:
-                settlement = settle_blackjack(player, dealer, current_wager)
-            elif hand_value(player) == 21:
-                dealer, shoe = dealer_play(dealer, shoe)
-                settlement = settle_blackjack(player, dealer, current_wager)
-        case "stand":
-            dealer, shoe = dealer_play(dealer, shoe)
-            settlement = settle_blackjack(player, dealer, current_wager)
-        case "double":
-            if len(player) != 2:
-                raise ActionRejectedError("blackjack_double", "double is only available on the first two cards")
-            _debit_wager(balance, current_wager)
-            current_wager *= 2
-            drawn, shoe = draw_cards(shoe, 1)
-            player = [*player, *drawn]
-            if hand_value(player) <= 21:
-                dealer, shoe = dealer_play(dealer, shoe)
-            settlement = settle_blackjack(player, dealer, current_wager)
-
-    status: HandStatus = "done" if settlement is not None else "playing"
-    if settlement is not None and settlement.payout_tokens:
-        balance.tokens += settlement.payout_tokens
-
-    row.status = status
-    row.updated_at_ms = now_ms
-    row.current_wager_credits = current_wager
-    row.shoe_json = dump_cards(shoe)
-    row.player_json = dump_cards(player)
-    row.dealer_json = dump_cards(dealer)
-    row.result_json = settlement.outcome.model_dump_json() if settlement else None
-
-    result = public_blackjack_state(
-        hand_id=hand_id, status=status, player=player, dealer=dealer, current_wager=current_wager, settlement=settlement
-    )
-    game_event: GameEventMutation | None = None
-    if settlement is not None:
-        game_event = GameEventMutation(
-            game="blackjack",
-            wager_credits=current_wager,
-            payout_tokens=settlement.payout_tokens,
-            outcome=BlackjackOutcome(
-                **settlement.outcome.model_dump(),
-                initial_wager=row.wager_credits,
-                doubled=current_wager > row.wager_credits,
-            ),
-        )
-    return ActionMutation(result=result, details={"hand_id": hand_id, "move": move}, game_event=game_event)
 
 
 def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
@@ -254,7 +112,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
     login = login_config(oidc) if oidc is not None else None
     current_user_dep = make_current_user_dep(login)
     admin_users = settings.admin_users
-    ws_manager = _WSManager()
+    ws_manager = WSManager()
     deployment_info = build_deployment_info()
 
     def is_admin(username: str) -> bool:
@@ -444,14 +302,14 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
             row = s.get(SessionRow, (balance.user_id, body.session_id))
             if row is None:
                 raise ActionRejectedError("session", "completed session not found")
-            old_millis = _session_millis(row.seconds)
+            old_millis = session_millis(row.seconds)
             if body.subject is not None:
                 row.subject = body.subject
             if body.seconds is not None:
                 row.seconds = body.seconds
             # Base-rate delta only — streak/bonus state is append-only and
             # awarded multipliers are not retroactively unwound.
-            delta_millis = _session_millis(row.seconds) - old_millis
+            delta_millis = session_millis(row.seconds) - old_millis
             if delta_millis:
                 balance.credits = max(0, balance.credits + delta_millis)
             return ActionMutation(
@@ -469,7 +327,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
             row = s.get(SessionRow, (balance.user_id, body.session_id))
             if row is None:
                 raise ActionRejectedError("session", "completed session not found")
-            delta_millis = -_session_millis(row.seconds)
+            delta_millis = -session_millis(row.seconds)
             s.delete(row)
             balance.credits = max(0, balance.credits + delta_millis)
             return ActionMutation(
@@ -481,7 +339,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
     @app.post("/actions/convert")
     async def convert(body: ConvertRequest, username: Annotated[str, Depends(current_user_dep)]) -> ActionResponse:
         def mutate(_s: Session, balance: BalanceRow, _now_ms: int) -> ActionMutation:
-            _debit_wager(balance, body.amount)
+            debit_wager(balance, body.amount)
             balance.tokens += body.amount
             return ActionMutation(result=ConvertResult(amount=body.amount))
 
@@ -618,7 +476,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
         action_type = "casino.slots.spin"
 
         def mutate(_s: Session, balance: BalanceRow, _now_ms: int) -> ActionMutation:
-            _debit_wager(balance, body.wager_credits)
+            debit_wager(balance, body.wager_credits)
             rng = action_rng(username=balance.user_id, body=body, action_type=action_type)
             settlement = spin_slots(body.wager_credits, rng)
             balance.tokens += settlement.payout_tokens
@@ -644,7 +502,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
         action_type = "casino.roulette.spin"
 
         def mutate(_s: Session, balance: BalanceRow, _now_ms: int) -> ActionMutation:
-            _debit_wager(balance, body.wager_credits)
+            debit_wager(balance, body.wager_credits)
             rng = action_rng(username=balance.user_id, body=body, action_type=action_type)
             try:
                 settlement = spin_roulette(body.wager_credits, body.bet_type, body.bet_number, rng)
@@ -673,7 +531,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
         action_type = "blackjack.deal"
 
         def mutate(s: Session, balance: BalanceRow, now_ms: int) -> ActionMutation:
-            _debit_wager(balance, body.wager_credits)
+            debit_wager(balance, body.wager_credits)
             rng = action_rng(username=balance.user_id, body=body, action_type=action_type)
             shoe = make_shoe(rng)
             p1, shoe = draw_cards(shoe, 1)
@@ -684,7 +542,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
             dealer = [*d1, *d2]
             credits_after_wager = balance.credits
             tokens_before_settle = balance.tokens
-            hand_id = _blackjack_hand_id(balance.user_id, body.client_action_id)
+            hand_id = blackjack_hand_id(balance.user_id, body.client_action_id)
             status: HandStatus = "playing"
             settlement: GameSettlement[BlackjackSettlementOutcome] | None = None
             if is_blackjack(player) or is_blackjack(dealer):
@@ -743,7 +601,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
         body: BlackjackHandRequest, username: Annotated[str, Depends(current_user_dep)]
     ) -> ActionResponse:
         def mutate(s: Session, balance: BalanceRow, now_ms: int) -> ActionMutation:
-            return _mutate_blackjack_step(s, balance, body.hand_id, "hit", now_ms)
+            return mutate_blackjack_step(s, balance, body.hand_id, "hit", now_ms)
 
         return await commit_action(username=username, body=body, action_type="blackjack.hit", mutator=mutate)
 
@@ -752,7 +610,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
         body: BlackjackHandRequest, username: Annotated[str, Depends(current_user_dep)]
     ) -> ActionResponse:
         def mutate(s: Session, balance: BalanceRow, now_ms: int) -> ActionMutation:
-            return _mutate_blackjack_step(s, balance, body.hand_id, "stand", now_ms)
+            return mutate_blackjack_step(s, balance, body.hand_id, "stand", now_ms)
 
         return await commit_action(username=username, body=body, action_type="blackjack.stand", mutator=mutate)
 
@@ -761,7 +619,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
         body: BlackjackHandRequest, username: Annotated[str, Depends(current_user_dep)]
     ) -> ActionResponse:
         def mutate(s: Session, balance: BalanceRow, now_ms: int) -> ActionMutation:
-            return _mutate_blackjack_step(s, balance, body.hand_id, "double", now_ms)
+            return mutate_blackjack_step(s, balance, body.hand_id, "double", now_ms)
 
         return await commit_action(username=username, body=body, action_type="blackjack.double", mutator=mutate)
 
@@ -813,7 +671,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
             logger.info("ws disconnected: user=%s", username)
 
     if frontend_dist.exists():
-        app.mount("/", _CasinoStaticFiles(directory=str(frontend_dist), html=True), name="frontend")
+        app.mount("/", CasinoStaticFiles(directory=str(frontend_dist), html=True), name="frontend")
     else:
         logger.warning("frontend dist dir %s not found — serving API only", frontend_dist)
 

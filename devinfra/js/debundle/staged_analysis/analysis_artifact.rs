@@ -15,11 +15,11 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use analysis::facts::ChunkFactAnalysis;
 use analysis::facts::saved::SavedChunkFactAnalysis;
-use analysis::purity::saved::{PuritySnapshot, RestoredPurities};
+use analysis::facts::statement_facts::ChunkFactAnalysis;
 use analysis_codec::ContextOrdinals;
 use anyhow::{Context, Result, ensure};
+use purity::saved::{PuritySnapshot, RestoredPurities};
 use serde::{Deserialize, Serialize};
 
 use super::ExportReentryReport;
@@ -132,7 +132,7 @@ pub fn read_body(body: &[u8], ordinals: &ContextOrdinals) -> Result<AnalysisArti
 mod tests {
     use super::*;
     use crate::test_support::{collect_test_program_summary, test_bundle_parsed_in};
-    use analysis::AnalysisInputs;
+    use analysis_vocabulary::inputs::AnalysisInputs;
     use artifact::{ChunkBundle, JsFile};
     use std::process::Command;
     use swc_common::{GLOBALS, Globals};
@@ -194,7 +194,7 @@ mod tests {
                         .unwrap_or_default(),
                     ..AnalysisInputs::default()
                 };
-                let facts = analysis::facts::analyze_chunk(module, &inputs, None);
+                let facts = analyze::analyze_chunk(module, &inputs, None);
                 (name, facts)
             })
             .collect();
@@ -226,7 +226,7 @@ mod tests {
                 .iter()
                 .find(|fact| fact.declared.iter().any(|binding| binding.0 == name))
                 .expect("fixture statement");
-            let analysis::purity::Purity::NotPure { reasons } = &fact.purity else {
+            let analysis_vocabulary::purity::Purity::NotPure { reasons } = &fact.purity else {
                 panic!("effect call must be impure");
             };
             assert!(
@@ -272,6 +272,28 @@ mod tests {
                 write_artifact(&header(), &decoded, &ordinals).expect("re-encode"),
                 write_artifact(&header(), &fresh, &ordinals).expect("encode fresh"),
             );
+        });
+    }
+
+    #[test]
+    fn saved_statement_requires_explicit_synchronous_prefix_effects() {
+        GLOBALS.set(&Globals::new(), || {
+            let source = js_ast::parse_js_module("app.js", "export const value = 1;")
+                .expect("parse fixture");
+            let facts = analyze::analyze_chunk(&source.module, &AnalysisInputs::default(), None);
+            let ordinals = ContextOrdinals::new([&source.module]);
+            let mut purities = PuritySnapshot::default();
+            let saved = SavedChunkFactAnalysis::snapshot(&facts, &ordinals, &mut purities)
+                .expect("snapshot");
+            let mut encoded = serde_json::to_value(saved).expect("serialize saved chunk");
+            serde_json::from_value::<SavedChunkFactAnalysis<'_>>(encoded.clone())
+                .expect("complete facts decode");
+            encoded["facts"][0]
+                .as_object_mut()
+                .expect("statement facts are a map")
+                .remove("synchronous_prefix_effects")
+                .expect("field is serialized");
+            assert!(serde_json::from_value::<SavedChunkFactAnalysis<'_>>(encoded).is_err());
         });
     }
 

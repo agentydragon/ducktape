@@ -17,6 +17,7 @@ go_test(
     srcs = ["policy_test.go"],
     embed = [":access"],
     deps = [
+        "//agentplane/identity/auth",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/reader",
         "//agentplane/sandboxes/api",

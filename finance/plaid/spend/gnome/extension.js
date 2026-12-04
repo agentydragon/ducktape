@@ -124,11 +124,6 @@ function cardTitle(card) {
   return card.mask ? `${base} ···· ${card.mask}` : base;
 }
 
-function periodReport(allowance, field, periodId) {
-  const reports = allowance?.[field];
-  return Array.isArray(reports) ? reports.find((report) => report?.period?.id === periodId) : null;
-}
-
 function cardAlert(card) {
   switch (card.alert_state) {
     case "warning":
@@ -166,32 +161,44 @@ function totalLabel(view) {
   return `${cards.length} cards`;
 }
 
-function selectedPace(allowance, window) {
-  const periodId = window === "30d" ? "rolling_30d" : "rolling_7d";
-  const amount = periodReport(allowance, "recorded_pace_periods", periodId)?.observed_daily_minor_units;
+function recentPeriod(recent, window) {
+  return recent?.periods.find((report) => report.period.id === `rolling_${window}`);
+}
+
+function selectedPace(allowance, recent, window) {
+  const amount = recentPeriod(recent, window)?.observed_daily_minor_units;
   const reference = allowance?.daily_reference_minor_units;
   if (amount == null || reference == null || !Number.isFinite(amount) || !Number.isFinite(reference) || reference <= 0)
     return null;
   return { amount, reference, ratio: amount / reference };
 }
 
-function formatPaceSummary(allowance, window) {
-  const periodId = window === "30d" ? "rolling_30d" : "rolling_7d";
-  const amount = periodReport(allowance, "recorded_pace_periods", periodId)?.observed_daily_minor_units;
-  const pace = selectedPace(allowance, window);
+function formatPaceSummary(allowance, recent, window) {
+  const amount = recentPeriod(recent, window)?.observed_daily_minor_units;
+  const pace = selectedPace(allowance, recent, window);
   const percent = pace ? ` (${Math.round(pace.ratio * 100)}%)` : "";
-  return `${window} ${formatDaily(amount, allowance.currency)}${percent}`;
+  return `${window} ${formatDaily(amount, recent.currency)}${percent}`;
 }
 
-function panelSignal(allowance, window) {
-  if (!allowance || allowance.status !== "active" || allowance.available_minor_units == null)
-    return { level: "unknown", label: "Unavailable" };
+function panelSignal(allowance, recent, window) {
   if (allowance.available_minor_units <= 0) return { level: "danger", label: "Allowance exhausted" };
-  const pace = selectedPace(allowance, window);
+  const pace = selectedPace(allowance, recent, window);
   if (!pace) return { level: "unknown", label: "Pace unavailable" };
   if (pace.ratio > 1.2) return { level: "danger", label: "Pace over 120% of leash" };
   if (pace.ratio > 1) return { level: "caution", label: "Pace above leash" };
   return { level: "good", label: "Pace ≤ leash" };
+}
+
+function coverageIssueText(issue) {
+  const detail = {
+    missing: "is missing from Plaid",
+    history_missing: "is missing some historical Plaid data",
+    detached: "is missing from the latest Plaid account list",
+    inactive: "has an inactive Plaid link",
+    unsupported: "has an unsupported account type",
+    stale: "has no recent Plaid sync",
+  }[issue.reason];
+  return `${issue.account_label} ${detail}.`;
 }
 
 function formatDaily(minorUnits, currency) {
@@ -444,7 +451,14 @@ const PlaidSpendIndicator = GObject.registerClass(
       if (this._fixtureMode) return;
       this._history = null;
       this._historyError = false;
-      if (!this._sparklineEnabled || this._destroyed || !this._hasView || this._status !== "ready") {
+      if (
+        !this._sparklineEnabled ||
+        this._destroyed ||
+        !this._hasView ||
+        this._status !== "ready" ||
+        !this._view?.spending ||
+        this._view.spending.status === "unconfigured"
+      ) {
         this._historyGetter.cancel();
         return;
       }
@@ -498,6 +512,15 @@ const PlaidSpendIndicator = GObject.registerClass(
         }
         const x = (index) => pad + (index * Math.max(0, width - 2 * pad)) / Math.max(1, values.length - 1);
         const y = (value) => height - pad - ((value - min) / (max - min)) * Math.max(0, height - 2 * pad);
+        const caution = this._sparklineColors.caution.get_theme_node().get_foreground_color();
+        cr.setSourceRGBA(caution.red / 255, caution.green / 255, caution.blue / 255, 0.3);
+        points.forEach((point, index) => {
+          if (point?.coverage_complete !== false) return;
+          const left = index === 0 ? 0 : (x(index - 1) + x(index)) / 2;
+          const right = index === points.length - 1 ? width : (x(index) + x(index + 1)) / 2;
+          cr.rectangle(left, 0, right - left, height);
+        });
+        cr.fill();
         if (showLeash) {
           const customColor = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(
             this._settings.get_string("sparkline-leash-color")
@@ -560,7 +583,7 @@ const PlaidSpendIndicator = GObject.registerClass(
     _acceptView(rawView) {
       try {
         const view = JSON.parse(rawView);
-        if (!view || !Array.isArray(view.cards)) throw new Error("invalid Plaid Spend view");
+        if (!view?.spending || !Array.isArray(view.cards)) throw new Error("invalid Plaid Spend view");
         this._viewGetter.cancel();
         this._view = view;
         this._hasView = true;
@@ -576,26 +599,39 @@ const PlaidSpendIndicator = GObject.registerClass(
     _render() {
       if (this._destroyed) return;
       const cards = Array.isArray(this._view?.cards) ? this._view.cards : [];
-      const allowance = this._view?.allowance;
+      const spending = this._view?.spending;
+      const allowance = spending?.allowance;
+      const recent = spending?.recent;
+      const partial = spending?.status === "partial";
+      const configured = spending && spending.status !== "unconfigured";
       const window = this._settings.get_string("pace-window");
       const ready = this._status === "ready" && allowance?.status === "active";
-      let signal = ready ? panelSignal(allowance, window) : { level: "unknown", label: "Unavailable" };
-      if (this._status === "ready" && !allowance && cards.some((card) => card.alert_state === "exceeded"))
+      let signal = ready
+        ? panelSignal(allowance, recent, window)
+        : partial && this._status === "ready"
+          ? { level: "caution", label: "Partial coverage" }
+          : { level: "unknown", label: "Unavailable" };
+      if (this._status === "ready" && !configured && cards.some((card) => card.alert_state === "exceeded"))
         signal = { level: "danger", label: "Card limit exceeded" };
-      else if (this._status === "ready" && !allowance && cards.some((card) => card.alert_state === "warning"))
+      else if (this._status === "ready" && !configured && cards.some((card) => card.alert_state === "warning"))
         signal = { level: "caution", label: "Card warning threshold reached" };
-      const pace = ready ? selectedPace(allowance, window) : null;
+      const pace = ready ? selectedPace(allowance, recent, window) : null;
       const visible = new Set(this._settings.get_strv("panel-visible"));
       const labels = [];
+      const points = this._historyPoints();
+      const count = points.filter((point) => typeof point?.observed_daily_minor_units === "number").length;
+      const sparkline = count >= 2 ? this._sparkline : this._sparklineUnavailable;
       let fallback = null;
       if (this._status === "authentication-required") fallback = "Sign in";
       else if (this._status === "authorizing") fallback = "Signing in…";
       else if (!this._hasView && this._status === "error") fallback = "Offline";
       else if (!this._hasView && this._status !== "ready") fallback = "Connecting…";
       else if (this._status !== "ready") fallback = "Offline";
-      else if (allowance && !ready) fallback = "Unavailable";
-      else if (!allowance && cards.length === 0) fallback = "No cards";
-      else if (!allowance) fallback = totalLabel(this._view);
+      else if (partial) fallback = formatPaceSummary(null, recent, window);
+      else if (allowance?.status === "pending_activation") fallback = "Scheduled";
+      else if (configured && !ready) fallback = "Unavailable";
+      else if (!configured && cards.length === 0) fallback = "No cards";
+      else if (!configured) fallback = totalLabel(this._view);
 
       this._icon.icon_name = {
         good: "object-select-symbolic",
@@ -620,18 +656,17 @@ const PlaidSpendIndicator = GObject.registerClass(
       this._paceLabel.set_text(pace ? `${Math.round(pace.ratio * 100)}%` : "—");
       for (const child of this._box.get_children()) this._box.remove_child(child);
       if (fallback !== null) {
-        if (visible.has("status")) this._box.add_child(this._icon);
+        if (visible.has("status") || partial) this._box.add_child(this._icon);
         this._box.add_child(this._label);
         labels.push(fallback);
+        if (configured && this._status === "ready" && visible.has("sparkline")) this._box.add_child(sparkline);
       } else {
-        const points = this._historyPoints();
-        const count = points.filter((point) => typeof point?.observed_daily_minor_units === "number").length;
         const actors = {
           status: this._icon,
           balance: this._label,
           "pace-window": this._paceWindowLabel,
           pace: this._paceLabel,
-          sparkline: count >= 2 ? this._sparkline : this._sparklineUnavailable,
+          sparkline,
         };
         for (const id of panelOrder(this._settings)) {
           if (!visible.has(id)) continue;
@@ -648,7 +683,7 @@ const PlaidSpendIndicator = GObject.registerClass(
       this._panelLevel = signal.level;
       this.accessible_name = ready
         ? `Plaid Spend: ${signal.label}; ${formatExactMoney(allowance.available_minor_units, allowance.currency)} available; ${window} pace ${pace ? `${Math.round(pace.ratio * 100)}% of leash` : "unavailable"}`
-        : `Plaid Spend: ${fallback ?? signal.label}`;
+        : `Plaid Spend: ${partial ? "Partial coverage; " : ""}${fallback ?? signal.label}`;
       this._renderPopup();
     }
 
@@ -778,10 +813,14 @@ const PlaidSpendIndicator = GObject.registerClass(
       if (this._destroyed || !this.menu) return;
       this.menu.removeAll();
       this._timingItem = null;
-      const allowance = this._view?.allowance;
+      const spending = this._view?.spending;
+      const allowance = spending?.allowance;
+      const recent = spending?.recent;
+      const partial = spending?.status === "partial";
+      const configured = spending && spending.status !== "unconfigured";
       const cards = Array.isArray(this._view?.cards) ? this._view.cards : [];
       const hasCachedCardSpend =
-        !allowance &&
+        !configured &&
         cards.some((card) => card.spend_minor_units != null && Number.isFinite(Number(card.spend_minor_units)));
       const statusText =
         {
@@ -789,11 +828,11 @@ const PlaidSpendIndicator = GObject.registerClass(
           connecting: "Connecting to Plaid Spend…",
           authorizing: "Waiting for Authentik sign-in…",
           error: hasCachedCardSpend ? "Connection problem · figures may be stale" : "Connection problem",
-          ready: allowance ? "Flexible spending" : "Statement-cycle spend",
+          ready: configured ? "Flexible spending" : "Statement-cycle spend",
         }[this._status] || "Plaid Spend";
       if (
         this._status !== "authentication-required" &&
-        (!allowance || this._status !== "ready") &&
+        (!configured || this._status !== "ready") &&
         (this._status !== "error" || hasCachedCardSpend || !this._error)
       )
         this._addReadOnly(statusText, "plaid-spend-header");
@@ -807,54 +846,81 @@ const PlaidSpendIndicator = GObject.registerClass(
       const timingText = desktopTimingLabel(this._status, this._lastAttemptAt, this._nextRetryAt);
       if (timingText) this._timingItem = this._addReadOnly(timingText, "plaid-spend-caption");
 
-      if (allowance) {
-        if (allowance.status === "active" && this._status === "ready") {
-          const window = this._settings.get_string("pace-window");
-          const signal = panelSignal(allowance, window);
-          const label = signal.label.startsWith("Pace") ? `${window} ${signal.label.toLowerCase()}` : signal.label;
+      if (allowance?.status === "active" && this._status === "ready") {
+        const window = this._settings.get_string("pace-window");
+        const signal = panelSignal(allowance, recent, window);
+        const label = signal.label.startsWith("Pace") ? `${window} ${signal.label.toLowerCase()}` : signal.label;
+        this._addReadOnly(
+          `${formatMoney(allowance.available_minor_units, allowance.currency)} available · ${label}`,
+          `plaid-spend-${signal.level}`
+        );
+        if (allowance.spending_signal === "warning") {
+          const basis = allowance.forecast?.basis_period?.id === "rolling_30d" ? "30d" : "7d";
+          this._addReadOnly(`Overall warning · ${basis} forecast or pace`, "plaid-spend-caution");
+        }
+        this._addReadOnly(
+          `${formatPaceSummary(allowance, recent, "7d")} · ${formatPaceSummary(allowance, recent, "30d")}`
+        );
+        const daily = allowance.daily_reference_minor_units;
+        this._addReadOnly(`Leash ~${formatDaily(daily, allowance.currency)}`, "plaid-spend-caption");
+      } else if (partial || allowance?.status === "pending_activation") {
+        this._addReadOnly(
+          partial ? "Recorded flexible spending · partial coverage" : `Allowance starts ${allowance.activation_at}`,
+          partial ? "plaid-spend-caution" : "plaid-spend-header"
+        );
+        for (const issue of spending.account_issues ?? [])
+          this._addReadOnly(coverageIssueText(issue), "plaid-spend-caution");
+        for (const window of ["7d", "30d"]) {
+          const report = recentPeriod(recent, window);
+          const total = formatMoney(report?.recorded_spend_minor_units, recent.currency);
           this._addReadOnly(
-            `${formatMoney(allowance.available_minor_units, allowance.currency)} available · ${label}`,
-            `plaid-spend-${signal.level}`
+            `${window} recorded: ${total} · ${formatDaily(report?.observed_daily_minor_units, recent.currency)}`
           );
-          if (allowance.spending_signal === "warning") {
-            const basis = allowance.forecast?.basis_period?.id === "rolling_30d" ? "30d" : "7d";
-            this._addReadOnly(`Overall warning · ${basis} forecast or pace`, "plaid-spend-caution");
-          }
-          this._addReadOnly(`${formatPaceSummary(allowance, "7d")} · ${formatPaceSummary(allowance, "30d")}`);
-          const daily = allowance.daily_reference_minor_units;
-          this._addReadOnly(`Leash ~${formatDaily(daily, allowance.currency)}`, "plaid-spend-caption");
-          if (this._settings.get_strv("panel-visible").includes("sparkline")) {
-            const points = this._historyPoints();
-            if (points.length > 0) this._addReadOnly(`Sparkline: last ${points.length} days of ${window} averages`);
-            if (this._historyError) this._addReadOnly("Pace history unavailable", "plaid-spend-caution");
-            else if (this._history && points.filter((point) => point?.observed_daily_minor_units != null).length < 2)
-              this._addReadOnly("Pace history lacks coverage", "plaid-spend-caution");
-            else if (points.some((point) => point?.observed_daily_minor_units == null))
-              this._addReadOnly("Pace history has coverage gaps", "plaid-spend-caption");
-          }
-          const unmatchedSummaries = [
-            ["rolling_7d", "7d"],
-            ["rolling_30d", "30d"],
-          ].flatMap(([periodId, label]) => {
-            const unmatched = periodReport(allowance, "recorded_pace_periods", periodId)?.unmatched_charges;
-            return unmatched?.count > 0
-              ? [
-                  `${label}: ${unmatched.count} ${unmatched.count === 1 ? "txn" : "txns"} (${formatMoney(unmatched.amount_minor_units, allowance.currency)})`,
-                ]
-              : [];
-          });
-          if (unmatchedSummaries.length)
-            this._addReadOnly(`Unmatched: ${unmatchedSummaries.join(" · ")}`, "plaid-spend-caution");
-        } else this._addReadOnly(allowance.note || "Allowance unavailable; check connection");
-        if (allowance.last_synced_at)
-          this._addReadOnly(`Oldest linked sync ${formatSyncAge(allowance.last_synced_at)} ago`, "plaid-spend-caption");
+        }
+        if (partial) this._addReadOnly("Allowance balance and forecast unavailable", "plaid-spend-caption");
+      } else if (spending?.status === "unavailable") {
+        this._addReadOnly("Spending unavailable", "plaid-spend-caution");
+        for (const issue of spending.account_issues) this._addReadOnly(coverageIssueText(issue), "plaid-spend-caution");
+        this._addReadOnly(
+          spending.reason === "source_unavailable"
+            ? "The spending source could not be read."
+            : "No recent spending data is available."
+        );
+      } else if (allowance) {
+        this._addReadOnly(allowance.note || "Allowance unavailable; check connection");
       }
+      if (configured && this._status === "ready" && this._sparklineEnabled) {
+        const window = this._settings.get_string("pace-window");
+        const points = this._historyPoints();
+        if (points.length > 0) this._addReadOnly(`Sparkline: last ${points.length} days of ${window} averages`);
+        if (this._historyError) this._addReadOnly("Pace history unavailable", "plaid-spend-caution");
+        else if (this._history && points.filter((point) => point?.observed_daily_minor_units != null).length < 2)
+          this._addReadOnly("Pace history lacks coverage", "plaid-spend-caution");
+        else if (points.some((point) => point?.coverage_complete === false))
+          this._addReadOnly("Shaded sparkline ranges have incomplete coverage", "plaid-spend-caution");
+        else if (points.some((point) => point?.observed_daily_minor_units == null))
+          this._addReadOnly("Pace history has coverage gaps", "plaid-spend-caption");
+      }
+      if (recent && (partial || allowance?.status === "pending_activation" || this._status === "ready")) {
+        const unmatchedSummaries = ["7d", "30d"].flatMap((window) => {
+          const unmatched = recentPeriod(recent, window)?.unmatched_charges;
+          return unmatched?.count > 0
+            ? [
+                `${window}: ${unmatched.count} ${unmatched.count === 1 ? "txn" : "txns"} (${formatMoney(unmatched.amount_minor_units, recent.currency)})`,
+              ]
+            : [];
+        });
+        if (unmatchedSummaries.length)
+          this._addReadOnly(`Unmatched: ${unmatchedSummaries.join(" · ")}`, "plaid-spend-caution");
+      }
+      if (recent?.last_synced_at)
+        this._addReadOnly(`Oldest linked sync ${formatSyncAge(recent.last_synced_at)} ago`, "plaid-spend-caption");
       if (this._view?.dashboard_url?.startsWith("https://")) {
         const link = new PopupMenu.PopupMenuItem("Check a purchase / dashboard…");
         link.connect("activate", () => Gio.AppInfo.launch_default_for_uri(this._view.dashboard_url, null));
         this.menu.addMenuItem(link);
       }
-      if (!allowance) {
+      if (allowance?.status !== "active") {
         if (cards.length === 0) {
           if (this._status !== "authentication-required") this._addReadOnly("No card data is available.");
         }

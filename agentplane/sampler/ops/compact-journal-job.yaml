@@ -20,6 +20,9 @@ spec:
         topology.kubernetes.io/zone: hil-ovh
       imagePullSecrets:
         - name: forgejo-images-creds
+      volumes:
+        - name: tmp
+          emptyDir: {}
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -32,6 +35,8 @@ spec:
           args:
             - compact-journal
             - --all
+            - --lock-wait=5s
+            - --lock-hold=250ms
             - --dry-run
           env:
             - name: AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL
@@ -39,6 +44,9 @@ spec:
                 secretKeyRef:
                   name: postgres-central-sampler
                   key: uri
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           resources:
             requests:
               cpu: 100m

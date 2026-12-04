@@ -15,7 +15,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"github.com/siderolabs/gen/optional"
 )
 
@@ -33,7 +32,7 @@ func TestSessionControllerUsesConfiguredReconcileConcurrency(t *testing.T) {
 }
 
 func TestSessionControllerMapsAppServerStatusToCodexSessions(t *testing.T) {
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
+	resources := state.WrapCore(inmem.NewState())
 	for id, harness := range map[string]sessionpb.Harness{
 		"claude-session": sessionpb.Harness_HARNESS_CLAUDE,
 		"codex-session":  sessionpb.Harness_HARNESS_CODEX,

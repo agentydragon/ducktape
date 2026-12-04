@@ -2,12 +2,12 @@ package fanout
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"testing"
 	"time"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -16,12 +16,11 @@ import (
 	"github.com/google/uuid"
 )
 
-// reconcileAll matches and records a page for each subscription under one claim of the fixture's inbox.
+// reconcileAll matches and records a page for each subscription under its own claim.
 func (g githubFixture) reconcileAll(t *testing.T, subs ...githubSubscription) {
 	t.Helper()
-	claim := g.claimInbox(t, g.inbox)
 	for _, sub := range subs {
-		if err := g.reconcile(t, claim, sub); err != nil {
+		if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -50,13 +49,13 @@ func TestOnlyDeliveriesAfterTheSubscriptionStartAreOwed(t *testing.T) {
 
 	g.reconcileAll(t, first, second)
 
-	page := g.read(t, g.inbox, 0)
 	g.requireDelivered(t, "owed")
 	// Two subscriptions that follow the same subject share the one entry.
-	requireEqual(t, page.Entries[0].SubscriptionIDs, sortedIDs(first.ID, second.ID))
-	if page.Inbox.Acknowledged != 0 {
-		t.Errorf("acknowledged = %d, want delivery to leave it alone", page.Inbox.Acknowledged)
-	}
+	subscribed := g.mailboxEntries(t)[0].SubscriptionIDs
+	slices.Sort(subscribed)
+	want := []string{first.ID.String(), second.ID.String()}
+	slices.Sort(want)
+	requireEqual(t, subscribed, want)
 }
 
 func TestRedeliveryIsNotDeliveredAgain(t *testing.T) {
@@ -78,29 +77,6 @@ func TestRedeliveryIsNotDeliveredAgain(t *testing.T) {
 	}
 }
 
-func TestDeliverySelectorUsesRelationalIdentityInFinalSchema(t *testing.T) {
-	g := newGitHubFixtureWithStoreFixture(t, newFixture(t, defaultQuotas()))
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
-	nilAction := g.deliver(t, "issue_comment", onPullRequest(7), labelled("nil action"))
-	emptyAction := g.deliver(t, "issue_comment", withAction(""), onPullRequest(7), labelled("empty action"))
-	g.reconcileAll(t, sub)
-
-	if step := g.prepare(t, sub); len(step.Matched) != 0 {
-		t.Fatalf("selector returned %d already matched deliveries, want none", len(step.Matched))
-	}
-
-	// A delivery with NULL action differs from one with an explicitly empty action. Make the retained match's
-	// relational action look like the empty-action delivery; only the NULL-action delivery should become owed.
-	g.exec(t, `UPDATE entry SET github_action = '' WHERE inbox_id = $1 AND github_delivery_id = $2`,
-		sub.InboxID, nilAction.DeliveryID)
-	step := g.prepare(t, sub)
-	if len(step.Matched) != 1 || step.Matched[0].Event.DeliveryID != nilAction.DeliveryID ||
-		step.Matched[0].Event.Action != nil {
-		t.Fatalf("selector after changing matched action identity = %+v, want only NULL-action delivery %s (empty action %s)",
-			step.Matched, nilAction.DeliveryID, emptyAction.DeliveryID)
-	}
-}
-
 func TestIssueAndPullRequestSubjectsAreKeptApart(t *testing.T) {
 	g := newGitHubFixture(t)
 	issue := g.source(githubmodel.IssueSubject{Number: 7})
@@ -118,17 +94,20 @@ func TestIssueAndPullRequestSubjectsAreKeptApart(t *testing.T) {
 
 	g.reconcileAll(t, subs...)
 
-	page := g.read(t, g.inbox, 0)
 	g.requireDelivered(t, "opened", "closed", "issue comment", "pull request comment")
-	var matched [][]uuid.UUID
-	for _, entry := range page.Entries {
-		matched = append(matched, entry.SubscriptionIDs)
+	var matched [][]string
+	for _, entry := range g.mailboxEntries(t) {
+		ids := slices.Clone(entry.SubscriptionIDs)
+		slices.Sort(ids)
+		matched = append(matched, ids)
 	}
-	requireEqual(t, matched, [][]uuid.UUID{
-		{subs[0].ID},
-		sortedIDs(subs[0].ID, subs[1].ID),
-		{subs[0].ID},
-		{subs[2].ID},
+	both := []string{subs[0].ID.String(), subs[1].ID.String()}
+	slices.Sort(both)
+	requireEqual(t, matched, [][]string{
+		{subs[0].ID.String()},
+		both,
+		{subs[0].ID.String()},
+		{subs[2].ID.String()},
 	})
 }
 
@@ -273,11 +252,11 @@ func TestHistoricalCIFactsMatchLatePRAssociationAcrossWorkerRestart(t *testing.T
 
 	// Recreate the source objects as a restarted worker would; its only state is the committed database.
 	g.state = githubstate.New(g.db, g.runner, testFreshness, publication.Adapter{})
-	g.coordinator = New(g.db, g.runner, g.Store)
+	g.coordinator = New(g.db, g.runner, g.Store, g.mailbox)
 	g.reconcileAll(t, sub)
 	g.requireDelivered(t, "failure", "success", "association")
 
-	// Body expiry leaves facts and inbox copies intact; neither matching nor a duplicate retry needs the body.
+	// Body expiry leaves facts and mailbox copies intact; neither matching nor a duplicate retry needs the body.
 	g.exec(t, `UPDATE github_delivery SET received_at = now() - interval '4 days' WHERE delivery_id IN ($1, $2)`,
 		failure.DeliveryID, success.DeliveryID)
 	if err := g.coordinator.CleanupPayloads(t.Context(), time.Now().Add(-3*24*time.Hour)); err != nil {
@@ -288,8 +267,8 @@ func TestHistoricalCIFactsMatchLatePRAssociationAcrossWorkerRestart(t *testing.T
 	}
 	g.reconcileAll(t, sub)
 	g.requireDelivered(t, "failure", "success", "association")
-	if got := g.count(t, "SELECT count(*) FROM entry WHERE inbox_id = $1", g.inbox); got != 3 {
-		t.Fatalf("inbox has %d entries, want exactly three", got)
+	if got := len(g.mailboxEntries(t)); got != 3 {
+		t.Fatalf("mailbox has %d entries, want exactly three", got)
 	}
 }
 
@@ -315,12 +294,18 @@ func TestCIDeliveriesWithTheirOwnSubjectReferencesAssociateCommits(t *testing.T)
 
 			g.reconcileAll(t, byDefault, explicit)
 
-			// Both subscriptions share their inbox, so an entry is told apart by who matched it.
+			// Both subscriptions share their mailbox, so an entry is told apart by who matched it.
 			matchedBy := map[string][]string{}
-			for _, entry := range g.read(t, g.inbox, 0).Entries {
+			for _, entry := range g.mailboxEntries(t) {
 				for _, id := range entry.SubscriptionIDs {
-					name := map[uuid.UUID]string{byDefault.ID: "default", explicit.ID: "explicit"}[id]
-					matchedBy[name] = append(matchedBy[name], labels(t, []inboxstore.Entry{entry})[0])
+					name := map[string]string{byDefault.ID.String(): "default", explicit.ID.String(): "explicit"}[id]
+					var payload struct {
+						Label string `json:"label"`
+					}
+					if err := json.Unmarshal(entry.Payload, &payload); err != nil {
+						t.Fatal(err)
+					}
+					matchedBy[name] = append(matchedBy[name], payload.Label)
 				}
 			}
 			wantDefault := []string{"check without a subject"}
@@ -349,11 +334,11 @@ func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
 		g.deliver(t, "check_run", withAction("completed"), atCommit(fmt.Sprintf("%040x", 1)), labelled(fmt.Sprint("check run ", i)))
 	}
 
-	claim := g.claimInbox(t, g.inbox)
+	claim := g.claimSubscription(t, sub.ID)
 	if err := g.reconcile(t, claim, sub); err != nil {
 		t.Fatal(err)
 	}
-	if got := g.read(t, g.inbox, 0).Inbox.LastCursor; got != DeliveryPageSize {
+	if got := len(g.mailboxEntries(t)); got != DeliveryPageSize {
 		t.Fatalf("first page of %d, want %d", got, DeliveryPageSize)
 	}
 	// A full page leaves the subscription due at once.
@@ -363,8 +348,8 @@ func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
 	if err := g.reconcile(t, claim, sub); err != nil {
 		t.Fatal(err)
 	}
-	// A read is a page too: the rest of the matches are the entries after the first page's.
-	if got := len(g.read(t, g.inbox, DeliveryPageSize).Entries); got != 2 {
+	// The rest of the matches are the entries after the first page's.
+	if got := len(g.mailboxEntries(t)) - DeliveryPageSize; got != 2 {
 		t.Errorf("%d entries after the first page, want 2", got)
 	}
 	// Nothing left to match: the successful subscription is idle until another trigger.

@@ -97,7 +97,7 @@ function ProviderCard({ provider, now }: { provider: ProviderView; now: number }
   const label = providerLabel(provider);
   const errorSummary = provider.error_summary ?? (quota.error === null ? null : "Provider update failed");
   const errorDetail = provider.error_detail ?? quota.error;
-  const staleSince = providerStaleSince(provider, quota, now);
+  const staleSince = providerStaleSince(provider, now);
   const isStale = staleSince !== null;
   const windows = quota.windows.map((window) => presentWindow(window, now, isStale));
   const { resetPending, overPlan, status } = quotaActivity(
@@ -231,14 +231,18 @@ function Readings({
 }
 
 function BalanceRow({ balance, now }: { balance: BalanceView; now: number }): JSX.Element {
+  const staleSince = staleObservationAt(
+    balance.observed_at ? Date.parse(balance.observed_at) : null,
+    balance.stale_since ? Date.parse(balance.stale_since) : null,
+    balance.stale_at ? Date.parse(balance.stale_at) : null,
+    now
+  );
   return (
     <div className="aiquota-reading-row">
       <dt aria-label={balance.label || "Paid credits"}>{balance.label}</dt>
       <dd>{balance.value}</dd>
-      {balance.stale_since && (
-        <span className="aiquota-reading-note">
-          Balance stale · {formatAge((now - Date.parse(balance.stale_since)) / 1000)}
-        </span>
+      {staleSince !== null && (
+        <span className="aiquota-reading-note">Balance stale · {formatAge((now - staleSince) / 1000)}</span>
       )}
       {balance.error && <ErrorDetails summary="Balance lookup failed" detail={balance.error} />}
       {(balance.exact_value || balance.pool_detail) && (
@@ -347,8 +351,8 @@ function presentWindow(window: WindowView, now: number, stale = false): { window
   };
 }
 
-function providerStaleSince(provider: ProviderView, quota: EffectiveQuota, now: number): number | null {
-  const since = provider.stale_since ?? quota.staleSince;
+function providerStaleSince(provider: ProviderView, now: number): number | null {
+  const since = provider.stale_since;
   return staleObservationAt(
     provider.display.observed_at ? Date.parse(provider.display.observed_at) : null,
     since ? Date.parse(since) : null,
@@ -489,8 +493,7 @@ function BurnSummary({ burn, now }: { burn: BurnStatus; now: number }): JSX.Elem
 function ConnectionError({ error }: { error: string }): JSX.Element {
   return (
     <div className="aiquota-source-error">
-      <p>Quota data source connection failed.</p>
-      <ErrorDetails summary="Source error details" detail={error} />
+      <p>Quota data source connection failed: {error}</p>
     </div>
   );
 }
@@ -498,7 +501,7 @@ function ConnectionError({ error }: { error: string }): JSX.Element {
 function providerTint(provider: ProviderView, quota: EffectiveQuota, now: number): Tint | "error" {
   if (
     quota.windows.some((window) => presentWindow(window, now).resetPending) ||
-    providerStaleSince(provider, quota, now) !== null
+    providerStaleSince(provider, now) !== null
   ) {
     return "stale";
   }

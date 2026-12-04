@@ -9,16 +9,9 @@ import pytest_bazel
 from pydantic import ValidationError
 
 from finance.plaid.spend.allowance import (
-    AllOf,
     AllowancePolicy,
-    AmountExact,
     AnalysisCategory,
-    DateRange,
     Disposition,
-    Kind,
-    NamePrefix,
-    ReversalPair,
-    Rule,
     Transaction,
     TransactionDecision,
     calculate,
@@ -27,6 +20,7 @@ from finance.plaid.spend.allowance import (
 from finance.plaid.spend.portfolio_models import PlaidSourcePolicy, PortfolioPolicy, PortfolioSources, PortfolioView
 from finance.plaid.spend.reconciliation import ReconciliationReport, ReportStatus, ReversalIssueCode, ReversalRole
 from finance.plaid.spend.reconciliation_views import allowance_view, describe_reconciliation, sustainability_view
+from finance.plaid.spend.rules import AllOf, AmountExact, DateRange, Kind, NamePrefix, ReversalPair, Rule
 from finance.plaid.spend.sustainability import (
     SustainabilityPolicy,
     SustainabilityView,

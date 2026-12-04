@@ -1,19 +1,20 @@
 //! `modules` command arguments, dispatch, and report presentation. Merge and
 //! delete planning/persistence live in `module`, separate from CLI rendering.
-use crate::comment::{ModuleCommentArgs, run_module_comment_cmd};
-use crate::edit_gate::GraphEditArgs;
 use crate::emit_report;
-use crate::module::{DeleteArgs, MergeArgs, run_delete, run_merge};
 use crate::module_apply::{ModulesApplyArgs, read_assignment_request, run_modules_apply};
 use crate::module_proposals::{GraphCorpusScope, discover_graphs, scope_graphs_to_tree};
 use crate::source_unit_apply::{SourceUnitApplyOptions, run_source_unit_apply};
 use anyhow::{Context, Result, ensure};
 use clap::{Args as ClapArgs, Subcommand};
+use comment::{ModuleCommentArgs, run_module_comment_cmd};
+use edit_gate::GraphEditArgs;
 use graph_provenance::{CurrentRoots, VerifiedGraphSourceContext};
+use module::{DeleteArgs, MergeArgs, run_delete, run_merge};
 use peel::assignment::{
     AssignmentPlan, AssignmentProblem, AssignmentSnapshot, SourceUnitAssignment, accepted,
 };
-use peel::{CommonArgs, OutputFormat, ProposeArgs};
+use peel::output_format::OutputFormat;
+use peel::plan::{CommonArgs, ProposeArgs};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -64,7 +65,7 @@ impl ModulesNs {
     pub(super) fn verify_graph(
         &self,
         roots: &CurrentRoots,
-    ) -> Result<crate::VerifiedGraphContexts> {
+    ) -> Result<graph_compatibility::VerifiedGraphContexts> {
         if let ModulesNsCommand::Propose(args) = &self.command {
             return verify_proposal_graphs(args, roots);
         }
@@ -72,7 +73,7 @@ impl ModulesNs {
             return edit.verify_graph(roots).map(crate::single_graph_context);
         }
         let context = match &self.command {
-            ModulesNsCommand::Check(args) => crate::verify_graph_compatibility(
+            ModulesNsCommand::Check(args) => graph_compatibility::verify_graph_compatibility(
                 &args.common.dependency_graph_path,
                 &args.common.modules_root,
                 args.source_root.as_deref(),
@@ -80,7 +81,7 @@ impl ModulesNs {
                 args.tree_config.as_deref(),
             )
             .map(Some),
-            ModulesNsCommand::Apply(args) => crate::verify_graph_compatibility(
+            ModulesNsCommand::Apply(args) => graph_compatibility::verify_graph_compatibility(
                 &args.graph,
                 &args.modules_root,
                 Some(&args.source_root),
@@ -97,9 +98,9 @@ impl ModulesNs {
 fn verify_proposal_graphs(
     args: &ProposeArgs,
     roots: &CurrentRoots,
-) -> Result<crate::VerifiedGraphContexts> {
+) -> Result<graph_compatibility::VerifiedGraphContexts> {
     if let Some(graph) = &args.dependency_graph_path {
-        return crate::verify_graph_compatibility(
+        return graph_compatibility::verify_graph_compatibility(
             graph,
             &args.modules_root,
             args.source_root.as_deref(),
@@ -118,12 +119,12 @@ fn verify_proposal_graphs(
     // Check current input provenance for the entire corpus before producing
     // any report. Out-of-scope chunks still need current graph/source evidence.
     for graph in graphs.values() {
-        crate::verify_graph_compatibility_with_scope(
+        graph_compatibility::verify_graph_compatibility_with_scope(
             graph,
             Some(&args.modules_root),
             args.source_root.as_deref(),
             roots,
-            crate::GraphCompatibilityScope::ExactSourceUnit,
+            graph_compatibility::GraphCompatibilityScope::ExactSourceUnit,
         )?;
     }
 
@@ -132,9 +133,9 @@ fn verify_proposal_graphs(
         .as_deref()
         .context("--graphs requires --tree-config")?;
     let scope = scope_graphs_to_tree(&graphs, config)?;
-    let mut contexts = crate::VerifiedGraphContexts::new();
+    let mut contexts = graph_compatibility::VerifiedGraphContexts::new();
     for (chunk_id, graph) in scope.configured {
-        let context = crate::verify_graph_compatibility(
+        let context = graph_compatibility::verify_graph_compatibility(
             &graph,
             &args.modules_root,
             args.source_root.as_deref(),
@@ -251,7 +252,7 @@ fn run_modules_check(
     stderr: &mut (dyn std::io::Write + Send),
     source_context: Option<&VerifiedGraphSourceContext>,
 ) -> Result<()> {
-    let input = analysis::DependencyGraphInput::read(&args.common.dependency_graph_path)?;
+    let input = graph::DependencyGraphInput::read(&args.common.dependency_graph_path)?;
     let (mut changes, import_order) = read_assignment_request(
         &args.common.dependency_graph_path,
         args.plan.as_deref(),
@@ -367,7 +368,7 @@ fn run_modules_check(
 fn run_assignment_search(
     args: &ProposeArgs,
     stderr: &mut (dyn std::io::Write + Send),
-    source_contexts: &crate::VerifiedGraphContexts,
+    source_contexts: &graph_compatibility::VerifiedGraphContexts,
     output: &mut dyn std::io::Write,
 ) -> Result<()> {
     if let Some(reports_root) = &args.graphs_root {
@@ -406,7 +407,7 @@ fn run_assignment_search(
 struct ConstructedProposal {
     chunk_id: String,
     graph: PathBuf,
-    input: Option<analysis::DependencyGraphInput>,
+    input: Option<graph::DependencyGraphInput>,
     search: peel::search::SearchReport,
 }
 
@@ -414,7 +415,7 @@ fn construct_one_graph(
     args: &ProposeArgs,
     graph_path: &std::path::Path,
 ) -> Result<ConstructedProposal> {
-    let input = analysis::DependencyGraphInput::read(graph_path)?;
+    let input = graph::DependencyGraphInput::read(graph_path)?;
     let chunk_id = input.report().chunk_id.clone();
     let problem = AssignmentProblem::new(&input)?;
     let into = args
@@ -431,7 +432,7 @@ fn construct_one_graph(
             .map(|path| -> Result<Vec<String>> { Ok(serde_json::from_slice(&fs::read(path)?)?) })
             .transpose()?,
     };
-    let search = peel::search::search(&problem, &options)?;
+    let search = peel::placement::search(&problem, &options)?;
     let input = (search.status == peel::search::SearchStatus::Found).then_some(input);
     Ok(ConstructedProposal {
         chunk_id,
@@ -531,7 +532,7 @@ fn search_one_graph(
 fn preflight_selected_corpus(
     args: &ProposeArgs,
     proposals: &mut [ConstructedProposal],
-    contexts: &crate::VerifiedGraphContexts,
+    contexts: &graph_compatibility::VerifiedGraphContexts,
     stderr: &mut (dyn std::io::Write + Send),
 ) -> Result<usize> {
     struct Group {
@@ -628,7 +629,7 @@ fn run_graph_corpus_search(
     args: &ProposeArgs,
     reports_root: &std::path::Path,
     stderr: &mut (dyn std::io::Write + Send),
-    source_contexts: &crate::VerifiedGraphContexts,
+    source_contexts: &graph_compatibility::VerifiedGraphContexts,
     output: &mut dyn std::io::Write,
 ) -> Result<()> {
     use serde::Serialize;
@@ -890,7 +891,7 @@ fn render_modules_list_text(report: &ModulesListReport, out: &mut String, with_a
 pub(super) fn run(
     stderr: &mut (dyn std::io::Write + Send),
     args: ModulesNs,
-    source_contexts: &crate::VerifiedGraphContexts,
+    source_contexts: &graph_compatibility::VerifiedGraphContexts,
     analysis_engine_sha256: &'static str,
     output: &mut dyn std::io::Write,
 ) -> Result<()> {

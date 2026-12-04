@@ -353,7 +353,7 @@ func TestProviderAttemptMigrationBackfillsUnresolvedIntentWithoutRetryAllowance(
 		t.Fatal(err)
 	}
 
-	removeServiceOwnerMigration(t, store.DB())
+	removePostV17SamplerMigrations(t, store.DB())
 	// Recreate the committed v15 baseline shape and reapply all later migrations to the live row.
 	migrationExec(t, store.DB(), `DROP INDEX sampler_intent_provider_retry_due_idx`)
 	migrationExec(t, store.DB(), `DROP INDEX sampler_intent_provider_predecessor_idx`)
@@ -633,6 +633,11 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	}); err != nil {
 		t.Fatal(err)
 	}
+	for _, table := range []string{"sampler_intent_source", "sampler_intent_started_item"} {
+		if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM `+table+` WHERE intent_id=$1`, intentID); got != 0 {
+			t.Fatalf("settled predecessor retained %s rows: %d", table, got)
+		}
+	}
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(), protocol.WireBytes{Bytes: []byte("late frame")}, false); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("late provider evidence after abandon: %v", err)
 	}
@@ -651,7 +656,7 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	if resultValue["failure_reason"] != "provider stream stalled" || !due || resultValue["output_committed"] != false {
 		t.Fatalf("stored abandonment=%v due=%v", resultValue, due)
 	}
-	appendTestJournalThrough(t, store, session.ID, journalWindowSize, 0)
+	appendAPBTestJournalThrough(t, store, session.ID, 32)
 	if result, err := store.CompactJournal(t.Context(), session.ID, true); err != nil || result.Blocks == 0 {
 		t.Fatalf("pack provider evidence: result=%+v err=%v", result, err)
 	}
@@ -690,6 +695,15 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	if newID == intentID || !bytes.Equal(originalWire, retryWire) {
 		t.Fatalf("retry id reused=%v wire exact=%v", newID == intentID, bytes.Equal(originalWire, retryWire))
 	}
+	var retryTurn sql.NullString
+	var retryDispatch sql.NullInt64
+	if err := reopened.DB().QueryRowContext(t.Context(), `SELECT dispatch_turn_id,dispatch_sequence FROM sampler_intent WHERE id=$1`, newID).
+		Scan(&retryTurn, &retryDispatch); err != nil {
+		t.Fatal(err)
+	}
+	if !retryTurn.Valid || !retryDispatch.Valid {
+		t.Fatalf("retry attempt has no independent dispatch projection: turn=%v sequence=%v", retryTurn, retryDispatch)
+	}
 	current, err := reopened.CurrentProviderAttempt(t.Context(), owner, session.ID)
 	if err != nil || current == nil || current.IntentID != newID || current.StepID != intentID || current.PreviousID != intentID ||
 		current.Number != 2 || current.Budget != 3 || current.CommandID != commandID {
@@ -703,6 +717,51 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	}
 	if predecessor != intentID || stepID != intentID || number != 2 || budget != 3 {
 		t.Fatalf("persisted chain prev=%s step=%s number=%d budget=%d", predecessor, stepID, number, budget)
+	}
+}
+
+// Advance the stored deadline instead of sleeping through the retry window.
+func TestCapacityRetryWindow(t *testing.T) {
+	for _, outcome := range []string{"expired", "other transient failure", "capacity after reopen"} {
+		t.Run(outcome, func(t *testing.T) {
+			store, dsn := newTestStoreWithDSN(t)
+			session := openSessionForStore(t, store, "")
+			owner := claim(t, store, session)
+			admitProviderCommand(t, store, owner, session.ID, "capacity-command", false)
+			request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+			policy := ProviderAttemptPolicy{Budget: 1, Lease: time.Minute}
+			id, _, err := store.begin(t.Context(), owner, request, prepare, &policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			failure := ProviderAttemptFailure{Class: ProviderAttemptTransient, Reason: "capacity", RetryAfter: time.Second, CapacityRetryWindow: 10 * time.Minute}
+			if err := store.AbandonProviderAttempt(t.Context(), owner, id, failure); err != nil {
+				t.Fatal(err)
+			}
+			setProviderRetryDueNow(t, store, id)
+			store = reopenProviderAttemptStore(t, store, dsn)
+			policy.Budget = 2
+			retryID, _, err := store.BeginSamplingRetry(t.Context(), owner, id, policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch outcome {
+			case "expired":
+				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET result=jsonb_set(result,'{capacity_retry_until}',to_jsonb(statement_timestamp()-interval '1 second')) WHERE id=$1`, id); err != nil {
+					t.Fatal(err)
+				}
+			case "other transient failure":
+				failure.CapacityRetryWindow = 0
+				failure.Reason = "stream ended"
+			}
+			if err := store.AbandonProviderAttempt(t.Context(), owner, retryID, failure); err != nil {
+				t.Fatal(err)
+			}
+			frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
+			if err != nil || frontier == nil || frontier.Retryable != (outcome == "capacity after reopen") {
+				t.Fatalf("retry frontier: %+v, error: %v", frontier, err)
+			}
+		})
 	}
 }
 
@@ -882,7 +941,7 @@ func TestProviderRetryDistinguishesSourceAndNativeChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			setProviderRetryDueNow(t, store, id)
-			if err := store.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+			if err := store.transaction(ctx, "sampler.test_fixture", func(ctx context.Context, tx *sql.Tx) error {
 				current, err := lockOwner(ctx, tx, owner)
 				if err != nil {
 					return err

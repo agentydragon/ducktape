@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -39,6 +40,8 @@ type Store struct {
 	operationTimeout           time.Duration
 	providerProgressCoalescing time.Duration
 	providerRetryMaxBackoff    time.Duration
+	eventBlockV2Writes         bool
+	eventBlockProfile          eventblock.Profile
 	contextSourceWrites        bool
 	// now dates the model-visible environment context.
 	now func() time.Time
@@ -53,16 +56,31 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 		db: db, operationTimeout: operationTimeout, now: time.Now,
 		providerProgressCoalescing: settings.ProviderProgressLeaseCoalescing(),
 		providerRetryMaxBackoff:    settings.ProviderRetryMaxBackoff(),
+		eventBlockV2Writes:         settings.EventBlockV2Writes,
+		eventBlockProfile:          settings.PackingProfile(),
 		contextSourceWrites:        settings.ContextSourceWrites,
 	}
 }
 
 func (s *Store) DB() *sql.DB { return s.db }
 
-func (s *Store) transaction(ctx context.Context, f func(context.Context, *sql.Tx) error) error {
+func (s *Store) transaction(ctx context.Context, operation string, f func(context.Context, *sql.Tx) error) error {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error { return f(ctx, tx) })
+	return postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, operation, func(tx *sql.Tx) error {
+		// Migration 25's trigger invalidates a sampling recovery projection when an older
+		// binary appends a journal row. This transaction is running the projection-aware
+		// writer, which records dispatch and source-linked item metadata atomically.
+		if err := markIndexedRecoveryWriter(ctx, tx); err != nil {
+			return err
+		}
+		return f(ctx, tx)
+	})
+}
+
+func markIndexedRecoveryWriter(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `SELECT set_config('agentplane.sampler_indexed_recovery_writer', 'on', TRUE)`)
+	return err
 }
 
 func notify(ctx context.Context, tx *sql.Tx) error {
@@ -354,6 +372,11 @@ func (s *Store) appendEvent(ctx context.Context, tx *sql.Tx, session *Session, e
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_event(session_id,sequence,entry) VALUES($1,$2,$3)`, session.ID, session.Cursor, wire); err != nil {
 		return nil, err
+	}
+	if s.eventBlockV2Writes {
+		if err := sealJournalTail(ctx, tx, session.ID, session.Cursor, s.eventBlockProfile); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE sampler_session SET cursor=$2 WHERE id=$1`, session.ID, session.Cursor); err != nil {
 		return nil, err

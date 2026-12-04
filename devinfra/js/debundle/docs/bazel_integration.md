@@ -89,10 +89,10 @@ produces identical projection bytes across targets with different output roots.
 Flat specs keep their authored output paths.
 
 `apply_projection` exposes this canonical input. The hidden
-`spec project-apply` and `run --apply-projection` commands are an internal Bazel
+`spec project-apply` and `debundle-run --apply-projection` commands are an internal Bazel
 action interface. The projection is the authoritative spec; context flags identify
 report locations and the tree output root, and do not check current YAML freshness. Bazel's declared
-producer inputs enforce that freshness. Native runs should use ordinary `run`
+producer inputs enforce that freshness. Native runs should use `debundle-run`
 with authored YAML. Full graphs refuse projected input and use the original YAML
 capture, including exact bytes and directory membership.
 
@@ -114,7 +114,7 @@ authoring files only; the real apply action retains source and package inputs.
 `analysis_threads` belongs only to `debundle_analysis`: zero uses the inherited
 Rayon setting, a positive value sets the tracked `RAYON_NUM_THREADS` environment
 on Analyze only, and negative values fail. The analysis rule owns the `analyzer`
-and `projector` tool attributes; apply owns `debundler` and all emission/report
+and `projector` tool attributes; apply owns `runner` and all emission/report
 controls. Label flags select the source-built tools in the execution
 configuration. The analyzer and CLI must have the same configured analysis
 identity, derived from the complete `staged_analysis` closure. Edits confined to
@@ -186,9 +186,8 @@ debundle_cli(
 used directly as `DEBUNDLE_SOURCE_ROOT`. Each generated source, graph-source,
 and package root must provide exactly one directory artifact. `package_roots`
 uses the same label-to-package-name mapping as `debundle_apply`.
-The default `debundler` is the public label flag used by the pipeline, so a
-command-line override selects the same executable. If the pipeline target sets
-its `debundler` attribute directly, pass that same label to `debundle_cli`.
+The default `debundler` is the public label flag for the authoring CLI. If you override the transform runner, the authoring CLI must carry that same
+runner in its runfiles or installed directory to verify and replay its graphs.
 Set `testonly = True` when the runner depends on test-only graph or root targets.
 
 Run a command by appending it after `bazel run`'s `--` separator:
@@ -217,8 +216,8 @@ This can still run actions that produce source or package inputs. `native_inputs
 does not select `DebundleProjectAnalysis`, `DebundleAnalyze`,
 `DebundleProjectApply`, or `DebundleApply`. The `analysis` group includes the projection and analysis
 artifact and runs Analyze; `dependency_graphs` also depends on that shared
-analysis artifact. `debundler` contains only the exact full CLI selected by the
-rule's `debundler` attribute or label flag. `projector` contains only the exact
+analysis artifact. `runner` contains the transform executable selected by the
+apply rule's `runner` attribute or label flag. `projector` contains only the exact
 projection executable selected by the analysis target's `projector` attribute or label flag.
 
 For a complete native replay packet containing inputs, analysis artifacts, and
@@ -226,11 +225,11 @@ both action executables, request all four groups:
 
 ```sh
 bazelisk build //path/to:debundle \
-  --output_groups=analysis,debundler,projector,native_inputs \
+  --output_groups=analysis,runner,projector,native_inputs \
   --remote_download_outputs=all
 ```
 
-This runs Analyze but not the normal Pipeline action. `run --analysis` still
+This runs Analyze but not the normal Pipeline action. `debundle-run --analysis` still
 checks the engine, source digests, and canonical projection. Preserve those
 checks during replay, and point `--tree-source-root` and every `--package-root`
 at the valid roots in the relocated input tree.
@@ -239,22 +238,22 @@ at the valid roots in the relocated input tree.
 
 Corpus integrations use `pipeline.bzl`'s explicit `debundle_analysis` and
 `debundle_apply` rules, `debundle_cli.bzl`, the public
-`:debundler`, `:analyzer`, and `:projector` label flags, or the public CLI
+`:runner`, `:debundler`, `:analyzer`, and `:projector` label flags, or the public CLI
 executables.
 `README.md`, `SPEC.md`, and `perf_wrapper.sh` are exported resources.
 
 The Rust libraries in the root BUILD are internal to this subtree (including
 `e2e/`). They are dependency boundaries, not a supported Rust SDK. A corpus
 should not import selector, graph, or lowering internals to duplicate part of
-`debundle run`; extend the CLI or pipeline rule when an integration needs a new
+`debundle-run`; extend the CLI or pipeline rule when an integration needs a new
 capability. Diagnostic binaries can still be run directly as Bazel targets.
 
 ## Standalone CLI on captured bundles
 
-Build the native CLI optimized for large captured programs and contract audits:
+Build the native CLI and runner optimized for large captured programs and contract audits:
 
 ```sh
-bbr build -c opt //devinfra/js/debundle:debundle
+bbr build -c opt //devinfra/js/debundle:debundle //devinfra/js/debundle:debundle-run
 ```
 
 The Rust executable follows the requested Bazel compilation mode. The optimized
@@ -268,9 +267,9 @@ validation checks selectors; full runs and audit baselines also resolve vendor
 and package inputs. For finer baseline phase markers, set
 `DUCKTAPE_DEBUNDLE_PROGRESS=1` on the standalone invocation.
 
-### Preserve the pipeline CLI from RBE
+### Preserve the pipeline runner from RBE
 
-For saved-graph queries, retain the exact full CLI built in the pipeline's
+For saved-graph queries, retain the exact transform runner built in the pipeline's
 execution configuration. Its completed compile action is available while
 Analyze is still running. Substitute the task's scratch directory for `/tmp/TASK`:
 
@@ -280,9 +279,9 @@ bb execution get EXECUTION_ID --output=json > /tmp/TASK/cli-action.json
 bbapi blob download --manifest /tmp/TASK/downloads.json
 ```
 
-Use the pipeline's `DebundleApply` command to identify its full CLI tool
+Use the pipeline's `DebundleApply` command to identify its transform tool
 path, then choose the completed `Rustc` execution with that exact
-`primaryOutputPath`, ending in `/devinfra/js/debundle/debundle`. This matters
+`primaryOutputPath`, ending in `/devinfra/js/debundle/debundle-run`. This matters
 when the invocation builds several configurations. In its response,
 `result.outputFiles` gives the executable's path and
 `digest.hash` / `digest.sizeBytes`. Use those values
@@ -292,16 +291,16 @@ in the download manifest:
 [
   {
     "uri": "bytestream://remote.buildbuddy.io/blobs/HASH/SIZE",
-    "destination": "/tmp/TASK/debundle-cli",
+    "destination": "/tmp/TASK/debundle-run",
     "invocation_id": "INVOCATION"
   }
 ]
 ```
 
 Verify the downloaded size and SHA-256, then restore executable permission.
-Keep the binary, selected digest and invocation receipt with the matching
+Install the authoring CLI alongside the runner. Keep the runner, selected digest and invocation receipt with the matching
 analysis and complete graph-report tree, including the sibling program graph.
-Native queries still verify the graph's CLI and source/spec provenance. A
+Native queries still verify the graph's runner and source/spec provenance. A
 local `bazel-bin` executable can belong to another configuration or earlier
 build; its presence alone establishes no match. Execution command snippets can
 be truncated; do not replay them as saved commands. Keep raw action responses
@@ -315,15 +314,15 @@ include any shell wrapper. Keep environment records in scratch.
 A live invocation's artifact index can omit completed action outputs, and local
 declared output directories can still be empty. To inspect one completed
 analysis before the invocation finishes, download its `result.outputFiles`
-artifact and reuse it with the matching CLI's `run --analysis ... --reports-only
+artifact and reuse it with the matching runner's `debundle-run --analysis ... --reports-only
 ...`. Before native replay, check that every supplied package-root directory
 and generated source file is materialized and readable. `cquery --output=files`
 lists paths but does not run their producing actions or materialize their
-outputs. Native `analyze` and `run --analysis` need the same complete
+outputs. Native `analyze` and `debundle-run --analysis` need the same complete
 source/package closure supplied through `input_data`, `tree_source_root`, and
-every `package_roots` target. `run` also needs its matching spec inputs. The
+every `package_roots` target. `debundle-run` also needs its matching spec inputs. The
 `native_inputs` group collects this closure; the complete replay command above
-also requests the matching analysis artifact and CLI. The local Bazel output
+also requests the matching analysis artifact and runner. The local Bazel output
 directory's presence does not prove its inputs have been downloaded.
 
 When serializing a warm Bazel client with a file lock, invoke it through
@@ -344,7 +343,7 @@ whatever mode it builds; linking `@or-tools//ortools/sat/c_api:cp_solver_c`
 directly gives a debug-mode solver, which logs `CP-SAT is running in debug mode`.
 <selector_resolution.md> § The solver has the rest.
 
-Deviation: a consumer that replaces `debundler` runs that binary's own solver.
+Deviation: a consumer that replaces `runner` runs that binary's own solver.
 
 ## Profiling
 
@@ -357,7 +356,7 @@ stub; its header lists the report files and the `PERF_*` knobs:
 ```sh
 PERF_RECORD_FREQ=49 \
   devinfra/js/debundle/perf_wrapper.sh --output-dir /tmp/debundle-profile -- \
-  <debundler> run <debundle args...>
+  <debundle-run> <transform args...>
 ```
 
 A rejected gate can still produce a complete profile. The wrapper generates

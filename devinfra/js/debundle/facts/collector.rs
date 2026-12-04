@@ -1,3 +1,4 @@
+use super::statement_facts::DataflowOpacityCause;
 use super::*;
 
 /// Collect reads, rebinds and calls by syntactic position in one AST pass
@@ -129,10 +130,7 @@ impl StatementFactsCollector {
     }
 
     fn is_known_promise_reaction_call(&self, node: &CallExpr) -> bool {
-        let Callee::Expr(callee) = &node.callee else {
-            return false;
-        };
-        let Expr::Member(member) = callee.unwrap_parens() else {
+        let Some(Expr::Member(member)) = js_ast::callee_expr(node) else {
             return false;
         };
         if !matches!(
@@ -170,10 +168,7 @@ impl StatementFactsCollector {
     }
 
     fn is_async_direct_function_call(&self, call: &CallExpr) -> bool {
-        let Callee::Expr(callee) = &call.callee else {
-            return false;
-        };
-        let Expr::Ident(ident) = callee.unwrap_parens() else {
+        let Some(Expr::Ident(ident)) = js_ast::callee_expr(call) else {
             return false;
         };
         self.async_direct_function_bindings.contains(&ident.to_id())
@@ -183,10 +178,7 @@ impl StatementFactsCollector {
         if !self.promise_global_unshadowed {
             return false;
         }
-        let Callee::Expr(callee) = &call.callee else {
-            return false;
-        };
-        let Expr::Member(member) = callee.unwrap_parens() else {
+        let Some(Expr::Member(member)) = js_ast::callee_expr(call) else {
             return false;
         };
         matches!(member.obj.as_ref().unwrap_parens(), Expr::Ident(obj) if obj.sym.as_ref() == "Promise")
@@ -385,9 +377,9 @@ impl Visit for ConstructorMethodUse {
 /// are already covered by the source_unit's lazy sets, which the
 /// `inline_fn` flag pulls into the fallback closure.
 #[derive(Default)]
-pub(crate) struct UnresolvedCallSourceCollector {
-    pub(crate) idents: BTreeSet<Id>,
-    pub(crate) inline_fn: bool,
+pub struct UnresolvedCallSourceCollector {
+    pub idents: BTreeSet<Id>,
+    pub inline_fn: bool,
 }
 
 impl Visit for UnresolvedCallSourceCollector {
@@ -591,29 +583,22 @@ impl Visit for SyncInlineEffectCollector {
     }
 
     fn visit_for_in_stmt(&mut self, node: &ForInStmt) {
-        let before_loop = self.position.past_await;
-        if self.active()
-            && let ForHead::Pat(pattern) = &node.left
-        {
-            record_pat_write(pattern, self);
-        }
-        node.left.visit_with(self);
-        node.right.visit_with(self);
-        node.body.visit_with(self);
-        self.position.past_await = before_loop;
+        lazy_visit_binding_loop(self, node);
     }
 
     fn visit_for_of_stmt(&mut self, node: &ForOfStmt) {
-        let before_loop = self.position.past_await;
+        lazy_visit_binding_loop(self, node);
+    }
+
+    /// The inline-effect collector models a loop head as a write only while its
+    /// boundary is still active, and only for the destructuring form.
+    fn visit_for_head(&mut self, head: &ForHead) {
         if self.active()
-            && let ForHead::Pat(pattern) = &node.left
+            && let ForHead::Pat(pattern) = head
         {
             record_pat_write(pattern, self);
         }
-        node.left.visit_with(self);
-        node.right.visit_with(self);
-        node.body.visit_with(self);
-        self.position.past_await = before_loop;
+        head.visit_children_with(self);
     }
 }
 
@@ -854,37 +839,27 @@ impl Visit for StatementFactsCollector {
     }
 
     fn visit_for_in_stmt(&mut self, node: &ForInStmt) {
-        let before_loop = self.position.past_await;
-        match &node.left {
-            ForHead::Pat(pattern) => record_pat_write(pattern, self),
-            ForHead::VarDecl(var) => {
-                for decl in &var.decls {
-                    record_pat_write(&decl.name, self);
-                }
-            }
-            ForHead::UsingDecl(_) => {}
-        }
-        node.left.visit_with(self);
-        node.right.visit_with(self);
-        node.body.visit_with(self);
-        self.position.past_await = before_loop;
+        lazy_visit_binding_loop(self, node);
     }
 
     fn visit_for_of_stmt(&mut self, node: &ForOfStmt) {
-        let before_loop = self.position.past_await;
-        match &node.left {
+        lazy_visit_binding_loop(self, node);
+    }
+
+    /// A loop head writes every binding it names: the destructuring pattern, or
+    /// each declarator of a `var`/`let`/`const` head. A `using` head binds a
+    /// disposal resource without a write cell.
+    fn visit_for_head(&mut self, head: &ForHead) {
+        match head {
             ForHead::Pat(pattern) => record_pat_write(pattern, self),
-            ForHead::VarDecl(var) => {
-                for decl in &var.decls {
-                    record_pat_write(&decl.name, self);
+            ForHead::VarDecl(declaration) => {
+                for declarator in &declaration.decls {
+                    record_pat_write(&declarator.name, self);
                 }
             }
             ForHead::UsingDecl(_) => {}
         }
-        node.left.visit_with(self);
-        node.right.visit_with(self);
-        node.body.visit_with(self);
-        self.position.past_await = before_loop;
+        head.visit_children_with(self);
     }
 
     // The S-chain's dataflow-summarizability of calls/news is

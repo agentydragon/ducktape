@@ -8,16 +8,17 @@
 //   `roots::body`'s flattened owner calls, `Executor::invoke_with_cells` and
 //   the application adapter's `ControlContext::unproved` remainder.
 
-use super::super::execution_index::{Call, CallKind, object_own_data_read_property};
 use super::super::interpreter::{EvaluatedCallOperands, Executor, Outcome, unknown};
-use super::super::runtime_heap::NativeIterableUse;
 use super::super::runtime_inference::CallTransfer;
-use super::super::value_model::{AbstractValue, CallSite, Context, ValueExpr, Values};
-use crate::execution_evidence::ExecutionOperation;
-use crate::facts::abstract_domain::value::{Kind, Value};
+use analysis_vocabulary::execution_evidence::ExecutionOperation;
+use analysis_vocabulary::value::{Kind, Value};
+use execution_index::intrinsic_roots::object_own_data_read_property;
+use execution_index::{Call, CallKind};
+use value_model::{AbstractValue, CallSite, Context, ValueExpr, Values};
+use world::allocation_transfer::NativeIterableUse;
 
 impl Executor<'_, '_> {
-    pub(in crate::facts::sync_effects) fn execute_call_transfer(
+    pub(crate) fn execute_call_transfer(
         &mut self,
         call: &Call,
         env: &Context,

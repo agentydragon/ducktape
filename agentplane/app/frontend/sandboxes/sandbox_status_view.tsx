@@ -55,6 +55,7 @@ function ConditionsTable({ conditions }: { conditions: RawCondition[] }): JSX.El
             <Table.Th>Reason</Table.Th>
             <Table.Th>Message</Table.Th>
             <Table.Th>Transition</Table.Th>
+            <Table.Th>Generation</Table.Th>
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
@@ -76,8 +77,8 @@ function ConditionsTable({ conditions }: { conditions: RawCondition[] }): JSX.El
                     · probed <TimeAgo value={condition.lastProbeTime} />
                   </>
                 )}
-                {condition.observedGeneration !== null && ` · generation ${condition.observedGeneration}`}
               </Table.Td>
+              <Table.Td>{condition.observedGeneration ?? "—"}</Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>
@@ -238,7 +239,7 @@ function Detail({ label, help, children }: { label: string; help?: string; child
   );
 }
 
-/** The Sandbox as a whole: where it stands, what it runs as, and the two settings an operator changes. */
+/** The Sandbox as a whole: where it stands and the settings an operator changes. */
 function SandboxDetails({
   sandbox,
   onError,
@@ -255,13 +256,6 @@ function SandboxDetails({
         <Detail label="State">{sandboxSummary(sandbox).label}</Detail>
         <Detail label="Created">{createdAt ? <TimeAgo value={timestampDate(createdAt)} /> : "—"}</Detail>
         {sandbox.configuration?.preset && <Detail label="Launch preset">{sandbox.configuration?.preset}</Detail>}
-        <Detail
-          label="ServiceAccount"
-          help="The subject its policy bindings name. Two sandboxes sharing an account share what they may do."
-        >
-          {sandbox.executionAccount?.account?.namespace ?? sandbox.target!.namespace}/
-          {sandbox.executionAccount?.account?.name ?? sandbox.target!.name}
-        </Detail>
         <Detail label="Wake on message" help="A message to one of its Sessions resumes it while suspended.">
           <WakeOnSendCheckbox sandbox={sandbox} disabled={deleting(sandbox)} onError={onError} />
         </Detail>

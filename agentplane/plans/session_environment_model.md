@@ -451,17 +451,23 @@ Using an already bound Environment needs neither.
 
 ### Changing an environment's or a Session's identity
 
-An environment's identity may change while it is stopped and no Session of another Identity is
-placed on or attached to it; the workspace carries over
+An environment's identity may change while it is stopped and no running Session is hosted on or
+attached to it; stopped Sessions' attachments are rechecked at resume
+([binding model](identity_ownership.md#1-binding-sessions-and-sandboxes-to-an-identity); operator,
+2026-11-30). The workspace carries over
 ([identity plan](identity_and_kubernetes_accounts.md#changing-an-environments-identity)). A
-Session's own identity reassignment is not supported: Dispatcher, the sampler and the retained
-Runtime record treat the execution principal as immutable, and History pins writer and principal
-associations. If reassignment becomes a feature, define how the Session and its attached
+Session's own identity reassignment is an open later feature; today Dispatcher, the sampler and the
+retained Runtime record treat the execution principal as immutable, and History pins writer and
+principal associations. When it becomes a feature, define how the Session and its attached
 environments change together, fence old work and credentials, and record identity provenance for
 History; never replay uncertain effects.
 
 **Deferred operator UI:** From a stopped Sandbox, show which Sessions block an Identity change
-and which other Environments each uses. Offer Sandbox-only rebinding when eligible today.
+and which other Environments each uses. Offer Sandbox-only rebinding when eligible today: until
+Sessions have an open/closed state, every Session placed on or attached to the Sandbox blocks it. Once
+they do, only OPEN (running) Sessions' hosting and attachments block a Sandbox Identity change; stopped
+Sessions are rechecked at resume (rule and source:
+[binding model](identity_ownership.md#1-binding-sessions-and-sandboxes-to-an-identity); not implemented).
 Before offering “change the Sandbox and its Sessions”, decide whether to create successor Sessions
 or to support principal migration with the fencing and History provenance above. A central sampler
 Session can outlive the Sandbox and may have other attachments; stopping this Sandbox alone does
@@ -707,9 +713,9 @@ Unattended inbox notices must be capable of waking an environment. Where that au
 
 ### How it works today
 
-The Dispatcher durably queues native openings and commands. Queued work can trigger an automatic wake when `wakeOnSend` and the effective caller’s policy or automatic-wake broker grant permit it. The lifecycle manager checks the exact environment and caller identities, distinguishes operator-requested stops, fences wake generations, and shares a wake budget; an accepted wake request does not mean readiness. Disabled or denied wake leaves work queued. Central sampler openings and inputs bypass execution-environment readiness and automatic wake, though their current opening still requires an executor reference.
+Queued native work can trigger an automatic wake when `wakeOnSend` and the caller's policy or broker grant permit it; see [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md). Disabled or denied wake leaves work queued, and an accepted wake request is not readiness. Central sampler openings and inputs bypass environment readiness and wake, though the opening still requires an executor reference.
 
-Consumers depend on this behavior: the app allows sending to eligible dormant Sessions, Actions document the wake-on-send behavior, and Notification Service accepts inbox messages while the recipient is suspended; the notice normally waits unless authorized wake-on-send causes delivery. The retained inbox entry and the Session notice are distinct.
+Consumers depend on this: the app sends to eligible dormant Sessions, Actions document wake-on-send, and Notification Service accepts inbox messages while the recipient is suspended. The retained inbox entry and the Session notice are distinct.
 
 ### Candidate for ordinary human sends: explicit resume and clear rejection
 
@@ -749,15 +755,7 @@ There is no transaction across app and Dispatcher databases. A durable app queue
 
 ### Tradeoffs and alternatives
 
-### Explicit human resume
-
-The app or caller requests resume and handles readiness before sending. This can make a human lifecycle choice visible, but does not remove the need for independently authorized unattended notice wakes.
-
-### Keep Dispatcher wake
-
-Sending to an idle-suspended Session and delivering an unattended inbox notice can each be a durable operation. This retains wake grants, requested-stop handling, identity rechecks, budgets, retry and ambiguous wake outcomes; the desired notice behavior gives that machinery a concrete purpose.
-
-Durable queueing and automatic wake are independent choices. Even without automatic wake, the Dispatcher may need durable receipts, idempotency, ordering and retries for commands accepted while a running environment briefly becomes unavailable. Whether to reject only _known suspended_ environments or also queue while they are starting or transiently disconnected is a separate contract decision. A durable inbox can accept a message while wake is denied or unavailable; when configured and authorized, unattended notice delivery must be capable of waking the recipient. Decide which component schedules it.
+Explicit human resume makes the lifecycle choice visible but does not replace independently authorized unattended notice wakes. Durable queueing and automatic wake are independent: even without wake, Dispatcher may need durable receipts, idempotency, ordering and retries for commands accepted while a running environment briefly becomes unavailable. Whether to reject only _known suspended_ environments or also queue while they start or disconnect is a separate contract decision. A durable inbox can accept a message while wake is denied; when authorized, unattended notice delivery must be capable of waking the recipient. Decide which component schedules it.
 
 **Migration if selected:** inventory callers and UI controls, update Actions and inbox/notice contracts, decide how existing queued work and wake-on-send settings are handled, and remove obsolete wake-only grants, fields and status only after their consumers and rolling versions have moved. Keep explicit-resume authorization, UID fencing, race handling and any independently needed rate limits. Audit defaults and policies rather than silently granting resume to senders.
 

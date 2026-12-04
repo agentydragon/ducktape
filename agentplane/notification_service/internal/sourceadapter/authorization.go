@@ -43,7 +43,7 @@ func CheckAuthorization(source Source, authorization Authorization) error {
 	return nil
 }
 
-// LockSubscriptionTx precedes the inbox lock for sources that share ingress state.
+// LockSubscriptionTx precedes the subscription lock for sources that share ingress state.
 func LockSubscriptionTx(ctx context.Context, tx transaction.Tx, source Source, authorization Authorization) error {
 	if err := CheckAuthorization(source, authorization); err != nil {
 		return err

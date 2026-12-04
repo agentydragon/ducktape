@@ -23,6 +23,11 @@ def engine(runfiles: Runfiles) -> str:
 
 
 @pytest.fixture
+def runner(runfiles: Runfiles) -> str:
+    return str(runfiles.root() / os.environ["DEBUNDLE_RUN"])
+
+
+@pytest.fixture
 def node(runfiles: Runfiles) -> str:
     return str(runfiles.root() / os.environ["DEBUNDLE_NODE"])
 

@@ -124,7 +124,7 @@ Unchanged claims retain their effective owners, including generated residual
 modules. Unclaiming under `inline_in_entry` routes the removed claim to entry.
 For other `unassigned_mode` policies, graph-only unassign/delete cannot determine
 the materializer's new residual partition and refuses before writing. Validate
-those candidate YAML changes through canonical materialization (`debundle run`);
+those candidate YAML changes through canonical materialization (`debundle-run`);
 `--no-verify` only skips the edit gate and does not establish validity. The policy
 comes from fingerprint-verified authoring configuration, not from whether the
 baseline happens to contain residual modules.
@@ -335,7 +335,7 @@ Source-module comments and notes are composed as described in
 For a new target, supply the complete final nonentry priority with
 `--import-order final-order.json`. See [whole-module merge batches](cli.md#whole-module-merge-batches)
 for the graph and source arguments and [edit validation](cli.md#validate-by-default-mutating-commands)
-for what the edit gate checks. Run `debundle run` to validate reconstruction.
+for what the edit gate checks. Run `debundle-run` to validate reconstruction.
 
 ## Comments and notes
 
@@ -429,7 +429,7 @@ To disable a module, a non-`.yaml` suffix makes the compiler skip the file:
 mv $DEBUNDLE_MODULES/runtime/plugins.yaml $DEBUNDLE_MODULES/runtime/plugins.yaml.disabled
 ```
 
-The next mutating command (or `debundle run`) re-validates and
+The next mutating command (or `debundle-run`) re-validates and
 surfaces any resulting atom split as a gate diagnostic.
 
 ## YAML text preservation

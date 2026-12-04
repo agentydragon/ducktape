@@ -12,6 +12,7 @@ import { CallerGrants } from "./caller_grants";
 
 const watch = vi.hoisted(() => vi.fn());
 vi.mock("../policy/watch", () => ({ usePolicyResources: watch }));
+vi.mock("../egress/credential_watch", () => ({ useCredentialMetadata: () => null }));
 let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 const identity = create(IdentitySchema, { name: "caller", uid: "caller-uid" });
@@ -48,7 +49,8 @@ it("shows missing referenced sets", async () => {
   watch.mockReturnValue({ resources: { bindings: [binding], sets: [] }, error: null });
   await render();
   expect(container.textContent).toContain("grant");
-  expect(container.textContent).toContain("removed?");
+  expect(container.textContent).toContain("removed · missing");
+  expect(container.querySelector('[aria-label="Binding has issues"]')).not.toBeNull();
 });
 it("does not show stale empty grants after the watch fails", async () => {
   watch.mockReturnValue({ resources: null, error: "watch failed" });

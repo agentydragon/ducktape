@@ -19,6 +19,8 @@ import {
   ReadNativeFramesResponseSchema,
   ReadThreadEntitiesRequestSchema,
   ReadThreadEntitiesResponseSchema,
+  ThreadEntityKind,
+  type ThreadEntity,
   type ReadEntityEvidenceRequest,
   type ReadEntityEvidenceResponse,
   type ReadNativeFramesRequest,
@@ -29,7 +31,6 @@ import {
   ReadSessionEventsResponseSchema,
   ReadSessionObservationsResponseSchema,
   SessionSummarySchema,
-  type SessionSummary,
   type ReadSessionObservationsResponse,
   type ReadThreadEntitiesResponse,
 } from "../../../history_service/api/history/history_service_pb";
@@ -54,11 +55,12 @@ import {
   type Session,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { facadeBody } from "./facade_body";
+import type { ThreadSummary } from "./summary_fields";
 
 /** App metadata and its History projection stay in their generated wire shapes. */
 export interface ThreadView {
   metadata: ThreadMetadata;
-  summary: SessionSummary;
+  summary: ThreadSummary;
   session?: Session;
 }
 export interface ThreadListing {
@@ -455,6 +457,20 @@ export async function interruptTurn(threadId: string, commandId: string, turnId:
   return { kind: "dispatch", dispatch: confirmedDispatch(response.dispatch, threadId, commandId) };
 }
 
+/** Closes or reopens the Session's admission. Closing stops its current turn and holds queued commands. */
+export async function setSessionAdmission(threadId: string, action: "close" | "reopen"): Promise<void> {
+  let response: Response;
+  try {
+    response = await sessionDispatcherClient.post(`/sessions/${encodeURIComponent(threadId)}:${action}`, "{}");
+  } catch (cause) {
+    throw new Error(`Session ${action} unconfirmed: ${displayableError(cause)}`, { cause });
+  }
+  if (!response.ok) {
+    const value = (await response.json().catch(() => null)) as JsonValue;
+    throw new Error(`Session ${action} refused: ${new HttpError(response, value).message}`);
+  }
+}
+
 /** Reads the current projection scope through History's generated HTTP facade. The Session may
  * not have been recorded yet, or its fold may not have materialized; both are resolved by the
  * caller's WatchSessionSummaries subscription. */
@@ -485,6 +501,31 @@ export async function threadScope(
     if (error instanceof HttpError && error.status === 404) return null;
     throw error;
   }
+}
+
+export async function readThreadCommands(
+  threadId: string,
+  commandIds: readonly string[],
+  signal: AbortSignal
+): Promise<ThreadEntity[]> {
+  if (!commandIds.length) return [];
+  const request = create(ReadThreadEntitiesRequestSchema, {
+    sessionId: threadId,
+    window: {
+      case: "keys",
+      value: { keys: commandIds.map((entityId) => ({ entityKind: ThreadEntityKind.COMMAND, entityId })) },
+    },
+  });
+  const response = fromJson(
+    ReadThreadEntitiesResponseSchema,
+    await historyJson(`/sessions/${encodeURIComponent(threadId)}/entities`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: facadeBody(toJson(ReadThreadEntitiesRequestSchema, request), "sessionId"),
+      signal,
+    })
+  );
+  return response.entities.filter((row) => row.sessionId === threadId && row.entity.case === "command");
 }
 
 export async function getThread(threadId: string): Promise<ThreadView> {
@@ -545,7 +586,7 @@ function assertKnownEnum(
   }
 }
 
-function validateThread(metadata: ThreadMetadata, summary: SessionSummary): void {
+function validateThread(metadata: ThreadMetadata, summary: ThreadSummary): void {
   if (!metadata.createdAt) throw new Error("App returned Thread metadata without created_at");
   const attachment = summary.attached;
   const spec = attachment?.spec;
@@ -589,7 +630,7 @@ export function selectThreadWindow(
   openThreadId: string | null,
   sessions: readonly Session[],
   metadata: ReadonlyMap<string, ThreadMetadata>,
-  summaries: ReadonlyMap<string, SessionSummary>
+  summaries: ReadonlyMap<string, ThreadSummary>
 ): ThreadWindow {
   const search = listing.search?.toLowerCase() ?? null;
   const candidates = sessions

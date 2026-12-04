@@ -5,11 +5,14 @@ import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { useEffect, useState, type JSX } from "react";
 
 import { clockTime } from "../ui/format_time";
-import { followInbox } from "./inbox_watch";
-import { type Inbox } from "../../../notification_service/api/notifications/notifications_pb";
+import { followMailboxStatus } from "./mailbox_watch";
+import {
+  DeliveryState,
+  type MailboxStatus,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 export interface ThreadNotices {
-  bySession: Map<string, Inbox>;
+  bySession: Map<string, MailboxStatus>;
   live: Set<string>;
 }
 
@@ -20,12 +23,12 @@ export function useThreadNotices(threadIds: readonly string[]): ThreadNotices {
     const ids = key === "" ? [] : key.split("\n");
     setState({ bySession: new Map(), live: new Set() });
     const stops = ids.map((id) =>
-      followInbox(
+      followMailboxStatus(
         id,
-        (inbox) =>
+        (status) =>
           setState((old) => {
             const bySession = new Map(old.bySession);
-            if (inbox) bySession.set(id, inbox);
+            if (status) bySession.set(id, status);
             else bySession.delete(id);
             return { ...old, bySession };
           }),
@@ -49,17 +52,33 @@ function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-export function ThreadNoticeBadge({ inbox, live }: { inbox?: Inbox; live: boolean }): JSX.Element | null {
-  if (!inbox) return null;
-  const queued = inbox.delivery?.unannouncedCount ?? 0;
-  const pending = inbox.delivery?.pendingAcknowledgementCount ?? 0;
+/** Why the latest notice did not reach the Session, or undefined when it did or is still on its way. */
+function noticeError(status: MailboxStatus): string | undefined {
+  const notice = status.latestNotice;
+  if (!notice) return undefined;
+  switch (notice.state) {
+    case DeliveryState.FAILED:
+    case DeliveryState.CANCELLED_IN_DISPATCHER:
+    case DeliveryState.UNKNOWN:
+      return `${DeliveryState[notice.state].toLowerCase().replaceAll("_", " ")}${notice.reason ? `: ${notice.reason}` : ""}`;
+    default:
+      return undefined;
+  }
+}
+
+export function ThreadNoticeBadge({ status, live }: { status?: MailboxStatus; live: boolean }): JSX.Element | null {
+  if (!status) return null;
+  const queued = Number(status.unannouncedCount);
+  const pending = Number(status.unacknowledgedCount);
   const unacknowledged = Math.max(0, pending - queued);
-  const error = inbox.latestNotice?.error ?? inbox.deliveryError;
+  const error = noticeError(status);
   if (error === undefined && pending === 0) return null;
-  const sending = unacknowledged > 0 && !inbox.latestNotice?.confirmed;
-  const eligible = inbox.delivery?.noticeDueAt
-    ? (toJson(TimestampSchema, inbox.delivery.noticeDueAt) as string)
-    : undefined;
+  // The latest notice has not yet reached the Session while the Dispatcher still holds or is delivering it.
+  const sending =
+    unacknowledged > 0 &&
+    (status.latestNotice?.state === DeliveryState.QUEUED_IN_DISPATCHER ||
+      status.latestNotice?.state === DeliveryState.DELIVERING_TO_RUNNER);
+  const eligible = status.noticeDueAt ? (toJson(TimestampSchema, status.noticeDueAt) as string) : undefined;
   const lines = [
     error === undefined ? null : `Delivery failed: ${error}`,
     unacknowledged === 0

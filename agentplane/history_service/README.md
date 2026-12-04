@@ -9,7 +9,7 @@ Consumers use `client.py`; `testing/go_service.py` runs the built Go service ove
 Tests can inspect the fold's storage through `fold/models.py` and use the generated Thread entity
 messages for semantic reads.
 
-The required `rpc.auth` enables SPIFFE client trust; `policy_namespace` and
+The required `rpc.auth` enables SPIFFE client trust; `policy_service` and
 `ingress.writer_namespaces` are required for live workload credential checks.
 `reader_service_callers` grants named service SPIFFE IDs the backend-wide read scope. The independent
 `service_delegation` setting grants exact service actors read methods as a live effective Identity;
@@ -56,15 +56,16 @@ journal here, one call per Session. Sandbox Runtime opens end-to-end mTLS throug
 and central proxy's exact-authority CONNECT passthrough to `rpc.listen_address`.
 History presents `spiffe://agentplane/history-ingress`, verifies the client SVID against the
 Agentplane workload CA with an explicit clientAuth EKU, and resolves its Identity, WorkloadCredential,
-and Sandbox owner from live Kubernetes records. A deleted Sandbox, stale credential, changed Identity
+and Sandbox owner. The Identity comes from PolicyService (`policy_service`, mutual TLS as History: a
+`WatchIdentities` view with read-through `GetIdentity` on a miss); the WorkloadCredential and Sandbox come from live
+Kubernetes records. A deleted Sandbox, stale credential, changed Identity
 incarnation, or missing bound Pod is refused before the ingress handler. No header selects the caller
 and the proxy asserts none.
 
 `rpc` configures the shared native gRPC listener and server TLS files. History admits live workload SVIDs
 for Identity reads and runner `Push` calls, plus configured service SVIDs for component reads and
 sampler writes. The listener requires an SVID. A workload certificate cannot be combined with
-authorization metadata. For runner writes the WorkloadCredential must name an Identity in
-`policy_namespace` and belong to a Sandbox in `ingress.writer_namespaces`. See the
+authorization metadata. For runner writes the WorkloadCredential must name an Identity PolicyService serves and belong to a Sandbox in `ingress.writer_namespaces`. See the
 [Session writer binding](#session-writer-and-execution-sandbox) for announcement and reconnect checks.
 
 `Store.Append` accepts exact replays and refuses gaps and conflicting entries. Each acknowledgement
@@ -136,14 +137,17 @@ Each entries frame holds at most 128 entries or 1 MiB of encoded response, with 
 sent alone. Indexed cursor/kind/size metadata selects entries and applies byte bounds before their
 payloads are loaded; packed blocks are decompressed only for selected entries.
 The server reads a bounded entries/settlements page, waits for its frames to finish sending, then
-reads the next; it holds no database transaction while sending. It reads all intersecting removal
-ranges once per catch-up. Backend reads and waiting for each stream `Send` to clear transport
+reads the next; it holds no database transaction while sending. Each removal has a per-Session
+position, drawn under the Session's history row lock so positions commit in order. A catch-up reads
+the removals after the last position the stream reported, stopping before the first one that starts
+past its cursor, so each stream reports each removal once. Backend reads and waiting for each stream `Send` to clear transport
 backpressure have `request_timeout_s` bounds. A bound does not guarantee when a queued frame reaches
 the peer.
 Each replica subscribes followers to the wakeup hub's
-`agentplane_session_history_changes` before the first read. A payload-free notification wakes all
-followers; reconnecting the LISTEN connection also wakes them to cover lost notifications.
-Cleanup writers must record removed ranges and notify that channel in the same transaction.
+`agentplane_session_history_changes`, keyed by Session ID, before the first read. A notification
+carries the Session ID and wakes only that Session's followers; reconnecting the LISTEN connection
+wakes all of them to cover lost notifications. Cleanup writers must record removed ranges and notify
+that channel with the Session ID in the same transaction.
 
 Normal read scope is applied in SQL before pagination, projection, or evidence lookup. It covers
 summary reads and batches, Sandbox discovery, raw event and observation pages, Thread entities,
@@ -188,50 +192,106 @@ one to an unassociated legacy Session. Configured platform readers can still rea
 
 ## Incremental storage compaction
 
-For the APB writer rollout, see [Verify new journal blocks](../eventblock/rollout.md).
-
-`ingress.compact_deltas: true` losslessly packs native frames and streamed deltas into bounded
-compressed blocks during ingress, before an item completes. The default is false. Original events,
-native JSON, cursors and evidence references are reconstructed by every reader, including after the
-flag is disabled. Existing completion-based settlement applies independently to both storage forms.
-
-`ingress.compact_execution_evidence: true` separately packs BoundaryRecord and ExecutionProgress
-events. It defaults to false so this reader support can roll out to every History replica first;
-older versions cannot read those block kinds. Keep the gate off during mixed-version deployment.
-Historical compaction includes them only with `--include-execution-evidence`, after all readers have
-been updated. Disabling the gate does not unpack existing blocks. The [read contract](api/history/README.md)
-defines pagination, replay, atomicity and rollout requirements.
+History ingress uses the APB v1 zstd writer configured by `ingress.event_block_writes`,
+`ingress.event_block_profile` and `ingress.event_block_target_bytes_by_kind`. Every concrete
+event kind can be packed into bounded blocks. Existing completion-based settlement applies
+independently to packed and ordinary storage.
 
 This packs retained events; it does not share bodies across raw history and projection tables or
 backfill old Sessions. Ordinary insertion/deletion still generates WAL.
 
-### Historical packing
+### Online historical repack
 
-The same service image supports `history-service compact-history --session UUID --dry-run` and
-`--apply`, or `--all` instead of `--session`. Both scope and mode are required. It needs only
-`AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`; it does not run migrations or call harnesses/providers.
-The ingress flag independently controls new writes.
+Deploy reader support to every History replica before starting an apply run.
+The maintenance command loads the service YAML named by
+`AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE` plus `AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`. It uses
+the same `ingress.event_block_profile` and `ingress.event_block_target_bytes_by_kind` settings as
+the writer, including when live event-block writes are disabled. It does not invoke harnesses or
+providers.
 
-Each Session's opening watermark bounds its pass. Apply commits one block per transaction under
-the Session writer lock, with a 30-second deadline, a 1-second lock timeout and a 50 ms pause between
-blocks to pace WAL. If the Session writer lock times out, `--all --apply` logs the Session ID,
-continues with the next Session, and reports `skipped_busy_sessions` on completion. Rerun the
-pass or target the skipped Session later. A single-Session apply reports the timeout as an error. Each moved event is read through the production block reader and compared with
-its original protobuf before commit. Event identities, projection state and acknowledged watermarks
-stay unchanged, so there are no settlement/removal notifications or projection write leases.
+Preview one Session as a canary before applying it:
 
-Existing blocks remain intact and bound each candidate span, preserving the per-kind non-overlap
-invariant. By default the command packs native frames and streamed deltas; pass
-`--include-execution-evidence` to also pack BoundaryRecord and ExecutionProgress events after the
-reader rollout. Ordinary entries inside an existing block's span (possible after flag toggles) stay
-ordinary and are reported as `skipped_inside_blocks`. Oversized entries and small tails also stay ordinary.
-Dry runs are read-only and report logical protobuf bytes and encoded block bytes, excluding physical
-row/index costs. Rerunning is safe; cancellation preserves already committed blocks.
+```sh
+AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE=/etc/agentplane-history/config.yaml \
+AGENTPLANE_HISTORY_SERVICE_DATABASE_URL="$HISTORY_DATABASE_URL" \
+history-service compact-history --session "$SESSION_ID" --dry-run
+```
 
-Use [the manual Job template](ops/compact-history-job.yaml) with the deployed image containing this
-command. Preview one Session, apply it, then expand to all Sessions. Monitor PostgreSQL free space,
-WAL archiving and replication lag during the apply. Ordinary vacuum makes freed space reusable;
-packing does not itself shrink relation files. Disabling ingress packing keeps all blocks readable.
+The command requires exactly one scope (`--session UUID` or `--all`) and one mode (`--dry-run`
+or `--apply`). Dry-run uses a read-only repeatable-read snapshot and writes no journal or progress
+state. It simulates the configured packer over ordinary rows and APB blocks in cursor order. Its totals
+include source block counts, candidate block counts, logical event bytes and estimated packed bytes.
+
+Apply holds the opening `recorded_position`, each Session cursor watermark, and run cursors in
+memory only. It enumerates `session_history` directly, including inactive Sessions, in pages of 100. Candidate decoding and compression happen outside the append lock. A short transaction then
+acquires the Session row with a 250 ms lock timeout and
+a 5 second transaction budget (`--batch-transaction-budget`), revalidates the exact source and
+settlement/removal state, and atomically installs up to four output blocks (`--max-blocks-per-txn`). The whole
+packing transaction is bounded to 256 frames and 8 MiB of block input. Set the flag to 1
+to install a single block per commit. PostgreSQL `transaction_timeout` and the transaction context enforce the budget;
+an expired batch rolls back and retries the same candidate up to three times. Existing blocks matching the next cut and encoded payload stay in place. Other blocks are
+unpacked in bounded units as their frames are merged with ordinary rows and repacked, which
+handles sparse cursors, interleaved kinds and partial block boundaries without nested block spans. The unpack transaction compares raw block metadata and bytes to its prepared
+candidate and inserts already-validated raw frames without decoding the source payload under lock.
+
+Each batch logs `lock_wait`, `lock_wait_budget`, `lock_hold`, `budget` and `outcome` separately.
+Repacker database connections use `application_name=history-repack` for canary observation. A
+synthetic integration canary stalls one unpack transaction for 750 ms with a 2 second budget and
+verifies that a concurrent append waits only for that transaction. It records the measured wait,
+hold and append wait in the test output; this PR did not run a live apply canary.
+
+The database stores no repack run or per-Session progress records. Each bounded batch commits its
+event-row/block replacement atomically. If the process stops, the next invocation rescans Sessions
+from the beginning; previously committed blocks and ordinary rows remain valid inputs, so the scan
+can safely repeat work. A rescan with the same profile and unchanged input leaves journal rows untouched. Within one process, Session watermarks and cursors advance in memory.
+Busy Sessions and batches that exhaust their budget are deferred while the command scans the rest,
+then retried in three bounded sweeps. If contention remains, the command exits with a busy or budget
+error; a later invocation starts a fresh safe scan. Avoid overlapping all-session runs because they
+can increase lock contention and repeat work, even though each batch revalidates its source under
+the Session lock.
+
+The default processing limit is 1 MiB of source payload per second. Use
+`--bytes-per-second N` to tune it. `--pause-file PATH` pauses before the next batch while the file
+exists and resumes when it is removed. A live control file can also be set with `--guard-file PATH`:
+
+```json
+{ "updated_at": "2026-11-26T12:00:00Z", "replica_lag_bytes": 0, "free_bytes": 10737418240, "pause": false }
+```
+
+Missing, malformed or stale guard data pauses the job. Set
+`--max-replica-lag-bytes N` and `--min-free-bytes N` to pause at those thresholds; both require a
+guard file. Refresh `updated_at` from the operator's existing replica-lag and free-space monitoring.
+Keep a pause file or set `pause: true` when the source metrics are unavailable.
+
+After the canary apply, inspect aggregate inventory:
+
+```sh
+AGENTPLANE_HISTORY_SERVICE_DATABASE_URL="$HISTORY_DATABASE_URL" history-service inventory-history
+```
+
+The JSON reports ordinary row counts and bytes plus total and invalid block counts. Invalid blocks
+are counted separately and must be investigated before relying on the inventory.
+Run another all-session dry-run, then schedule `compact-history --all --apply` in bounded windows.
+Use [the manual Job template](ops/compact-history-job.yaml) and the
+[inventory Job template](ops/inventory-history-job.yaml) with the deployed image. Watch database
+free space, WAL archiving and replication lag throughout. Ordinary vacuum makes freed space
+reusable; repacking does not shrink relation files.
+
+For a one-Session canary on PostgreSQL 18.1, sample the repacker backends while the command keeps
+its connections open:
+
+```sql
+SELECT pid, (pg_stat_get_backend_wal(pid)).wal_bytes AS wal_bytes
+FROM pg_stat_activity
+WHERE application_name = 'history-repack'
+ORDER BY pid;
+```
+
+Record the initial and final `wal_bytes` for every repacker PID, allow backend statistics to flush,
+and capture the final sample before those connections close. Sum per-PID deltas for committed work.
+If a PID appears after the initial sample or disappears before the final sample, mark WAL attribution
+incomplete rather than substituting a cluster LSN delta. Cluster WAL and replica lag remain pressure
+signals. Agentplane does not need to be quiesced for this one-Session measurement.
 
 ### Live ingress packing probe
 
@@ -365,6 +425,12 @@ subscribes before reading and sends a full snapshot first, then changed summarie
 Notifications are wakeups, not data: after listener recovery the service rereads the selected rows.
 A reconnect starts with a new snapshot and fresh authorization.
 
+The request's `field_mask` names the `SessionSummary` fields the reader wants (proto field paths such as
+`last_event_at` or `attached.spec.model`). The service compares and sends rows reduced to those fields
+plus `session_id`, so a change to any other field, such as the cursors that advance with every committed
+event, sends nothing. A frame carries the current value of every requested field and the reader replaces
+those fields. An empty set, unknown paths, and paths through a repeated field are `INVALID_ARGUMENT`.
+
 `WatchSessionSummaries` tells a reader when to re-read: each fold commit NOTIFYs the history
 database, and every replica forwards that to its watchers as a payload-free `changed`. A stream opens
 with one `changed` to cover whatever the caller missed, and an idle stream ends with
@@ -392,7 +458,10 @@ Bazel targets: `//agentplane/history_service/cmd:history-service` and `//agentpl
 by `AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE` ([`cmd/config.go`](cmd/config.go), `settings.py`). Generic `AGENTPLANE_HISTORY_SERVICE_*`
 environment variables do not override it. The database URL remains an explicit Secret input in
 `AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`.
-The read API and journal ingress share `rpc.listen_address`, where `grpc.health.v1.Health` reports process liveness only.
+The read API and journal ingress share `rpc.listen_address`, where `grpc.health.v1.Health` reports NOT_SERVING until the
+PolicyService Identity view has completed its first snapshot, and SERVING after that: a workload authenticated earlier
+would be refused as UNAVAILABLE. A later PolicyService outage does not change it; the view answers through its grace and
+then refuses per request.
 The listener accepts TCP addresses or inherited descriptors as documented by
 [`agentplane/net/listener`](../net/listener/README.md).
 
@@ -436,6 +505,4 @@ ingress:
 
 Events share a block only within one session and kind. Ingress adds the crossing
 event before sealing, including an oversized singleton if it fits the decoder
-limit. Incompressible groups can remain ordinary rows. The new writer supersedes
-the legacy packing switches when enabled. Reader behavior is independent of the
-write settings; changing them does not rewrite existing blocks.
+limit. Incompressible groups can remain ordinary rows. Reader behavior is independent of the write settings; changing them does not rewrite existing blocks.

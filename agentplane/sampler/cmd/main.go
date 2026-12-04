@@ -8,14 +8,17 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/journalstats"
+	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
@@ -90,12 +93,11 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 	if settings.PlatformInstructions == nil {
 		slog.Warn("Agentplane platform guidance is not configured; new Sessions retain caller-only instructions")
 	}
-	databaseURL := strings.Replace(settings.DatabaseURL, "postgresql+asyncpg://", "postgresql://", 1)
-	if err := migrate.Run(ctx, databaseURL, migrations.Up); err != nil {
+	if err := migrate.Run(ctx, settings.DatabaseURL, migrations.Up); err != nil {
 		return atStartupStage("database_migrations", err)
 	}
 	// Allow session state writes and lease renewals, eight exporter workers, and sixteen RPCs.
-	db, err := postgres.Open(ctx, databaseURL, 2*settings.MaxLiveSessions+8+16, 16)
+	db, err := postgres.Open(ctx, settings.DatabaseURL, 2*settings.MaxLiveSessions+8+16, 16)
 	if err != nil {
 		return atStartupStage("service_database", err)
 	}
@@ -104,7 +106,7 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		return atStartupStage("logs_directory", err)
 	}
 	store := sessionstore.New(db, time.Duration(settings.RPCTimeoutSeconds)*time.Second, &settings)
-	hub, err := wakeups.Listen(ctx, databaseURL, sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel)
+	hub, err := wakeups.Listen(ctx, settings.DatabaseURL, sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel)
 	if err != nil {
 		return atStartupStage("database_wakeups", err)
 	}
@@ -118,9 +120,11 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		defer actionClient.Close()
 	}
 	runtime := residentruntime.New(store, settings, session.NewCodeModeHost(codemode.NewManager(context.Background(), settings.CodeModeHost, settings.Logs, time.Duration(settings.RPCTimeoutSeconds)*time.Second, settings.CodeModeObservationTimeout()), store, actionClient))
-	serverOptions := []grpc.ServerOption{grpc.MaxRecvMsgSize(64 * 1024 * 1024), grpc.MaxSendMsgSize(64 * 1024 * 1024)}
+	// The health-only listener stays untraced: probes would each start a root span.
+	serverOptions := []grpc.ServerOption{grpc.MaxRecvMsgSize(64 * 1024 * 1024), grpc.MaxSendMsgSize(64 * 1024 * 1024), observability.GRPCServerOption()}
 	register := func(server *grpc.Server) {
 		sampler := &samplerrpc.Sampler{Store: store, Runtime: runtime, Settings: settings, Wakeups: hub}
+		statspb.RegisterJournalStatsServiceServer(server, journalstats.Sampler(db))
 		sampleradminpb.RegisterSamplerAdminServer(server, &samplerrpc.SamplerAdmin{Sampler: *sampler})
 		harnesshostpb.RegisterHarnessHostServer(server, &samplerrpc.HarnessHost{Sampler: sampler})
 	}
@@ -148,12 +152,11 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 	defer tlsListener.Close()
 	running, runningCtx := errgroup.WithContext(ctx)
 	running.Go(func() error { return runtime.Run(runningCtx, hub) })
-	if settings.EventBlockWrites {
-		running.Go(func() error { return store.RunJournalCompaction(runningCtx) })
-	}
 	if settings.HistoryTarget != "" {
 		running.Go(func() error {
-			return historyexport.Run(runningCtx, store, settings.HistoryTarget, settings.HistoryTokenFile, sessionstore.OutboxChannel, hub, settings.HistoryTLS)
+			return historyexport.Run(runningCtx, store, settings.HistoryTarget, settings.HistoryTokenFile, sessionstore.OutboxChannel, hub, settings.HistoryTLS, historyexport.Paging{
+				PageEntries: settings.ExportPageEntries(), PagesPerTurn: settings.ExportPagesPerTurn(),
+			})
 		})
 	}
 	running.Go(func() error {
@@ -206,6 +209,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "verify-journal" {
+		if err := runVerifyJournal(ctx, os.Args[2:]); err != nil {
+			slog.Error("central sampler journal verification stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if handled, err := runOwnershipCommand(ctx, os.Args[1:], os.Stdout); handled {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "central-sampler ownership:", err)
@@ -217,7 +227,14 @@ func main() {
 	flag.Parse()
 	settings, err := samplersettings.LoadSettings(*configuration)
 	if err == nil {
-		err = run(ctx, settings)
+		var shutdownTracing func()
+		shutdownTracing, err = observability.Init(ctx, "central-sampler")
+		if err == nil {
+			err = run(ctx, settings)
+			shutdownTracing()
+		} else {
+			err = atStartupStage("tracing", err)
+		}
 	} else {
 		var validation *samplersettings.ValidationError
 		stage := "load_settings"

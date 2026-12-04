@@ -32,6 +32,46 @@ type Requester interface {
 	Revoke(ctx context.Context, owner Owner) error
 }
 
+// Snapshot is the owner-visible lifecycle state, not evidence that a peer was authenticated.
+type Snapshot struct {
+	UID             types.UID
+	Subject         Identity
+	CredentialID    string
+	RequestedPodUID types.UID
+	Deleting        bool
+}
+
+// Inspector returns nil for an absent, replaced or foreign record. Availability errors propagate.
+type Inspector interface {
+	Inspect(context.Context, Owner) (*Snapshot, error)
+}
+
+type Lifecycle interface {
+	Requester
+	Inspector
+}
+
+// InspectRecord projects a native or imported record only for its exact owner.
+func InspectRecord(record *workloadapi.WorkloadCredential, owner Owner) *Snapshot {
+	if record == nil || (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) || !holds(record, owner.Holder) {
+		return nil
+	}
+	if holder, ok := owner.Holder.(Controller); ok {
+		controller := metav1.GetControllerOfNoCopy(record)
+		if controller.APIVersion != holder.Reference.APIVersion || controller.Kind != holder.Reference.Kind || controller.Name != holder.Reference.Name {
+			return nil
+		}
+	}
+	result := &Snapshot{UID: record.UID, CredentialID: record.Status.CredentialID, Deleting: !record.DeletionTimestamp.IsZero()}
+	if subject := record.Spec.Subject.Identity; subject != nil {
+		result.Subject = Identity{Name: subject.Name, UID: subject.UID}
+	}
+	if binding := record.Spec.Binding; binding != nil {
+		result.RequestedPodUID = binding.PodUID
+	}
+	return result
+}
+
 // Identity names an Identity in the policy namespace by name and UID.
 type Identity struct {
 	Name string
@@ -64,6 +104,8 @@ func (VMI) isBinding() {}
 type Owner struct {
 	Namespace, Name string
 	Holder          Holder
+	// ExpectedUID pins operations on a record already observed by its owner.
+	ExpectedUID types.UID
 }
 
 // Holder is a Controller or Unowned.
@@ -86,16 +128,32 @@ func (Unowned) isHolder()    {}
 // UnownedLabel marks a record an Unowned owner requested.
 const UnownedLabel = "agentplane.allegedly.works/unowned-workload-credential"
 
+// ActionBoxLabels identify an ownerless box by the exact delegated Identity.
+func ActionBoxLabels(name, uid string) map[string]string {
+	return map[string]string{
+		ActionBoxIdentityLabel:    name,
+		ActionBoxIdentityUIDLabel: uid,
+	}
+}
+
 // OwnedBy names owner, of kind gvk, as the controller of the record of its own name.
 func OwnedBy(owner metav1.Object, gvk schema.GroupVersionKind) Owner {
 	return Owner{Namespace: owner.GetNamespace(), Name: owner.GetName(), Holder: Controller{Reference: *metav1.NewControllerRef(owner, gvk)}}
 }
 
 // Request is what an owner asks for.
+// ErrRecordChanged means the observed incarnation or its credential is gone.
+var ErrRecordChanged = errors.New("workload credential changed")
+
 type Request struct {
-	Owner   Owner
-	Subject Identity
-	Binding Binding
+	// ExpectedCredentialID optionally fences acceptance to the ID delivered to the workload.
+	ExpectedCredentialID string
+	// RequireExisting forbids creating an already-bound registration. WaitForGC never deletes
+	// the registration of a different Sandbox incarnation, even if the live owner was read.
+	RequireExisting, WaitForGC bool
+	Owner                      Owner
+	Subject                    Identity
+	Binding                    Binding
 }
 
 // Credential is the outcome of Ensure: Pending or Issued.
@@ -115,18 +173,55 @@ type Issued struct {
 func (Pending) isCredential() {}
 func (Issued) isCredential()  {}
 
-type requester struct {
+// Records is the requester's storage contract. Implementations must fence writes to
+// the UID and version in the observed record.
+type Records interface {
+	Get(context.Context, types.NamespacedName) (*workloadapi.WorkloadCredential, error)
+	Create(context.Context, *workloadapi.WorkloadCredential) error
+	Update(context.Context, *workloadapi.WorkloadCredential) error
+	Delete(context.Context, *workloadapi.WorkloadCredential) error
+}
+
+type requester struct{ records Records }
+
+type nativeRecords struct {
 	reader client.Reader
 	writer client.Writer
 }
 
-// New returns a Requester. reader must read the API server directly: a cached record can show
-// the status of a spec this requester has since replaced.
-func New(reader client.Reader, writer client.Writer) (Requester, error) {
+func NativeRecords(reader client.Reader, writer client.Writer) (Records, error) {
 	if reader == nil || writer == nil {
 		return nil, errors.New("WorkloadCredential reader and writer are required")
 	}
-	return &requester{reader: reader, writer: writer}, nil
+	return nativeRecords{reader: reader, writer: writer}, nil
+}
+
+func (n nativeRecords) Get(ctx context.Context, key types.NamespacedName) (*workloadapi.WorkloadCredential, error) {
+	record := new(workloadapi.WorkloadCredential)
+	return record, n.reader.Get(ctx, key, record)
+}
+
+func (n nativeRecords) Create(ctx context.Context, record *workloadapi.WorkloadCredential) error {
+	return n.writer.Create(ctx, record)
+}
+
+func (n nativeRecords) Update(ctx context.Context, record *workloadapi.WorkloadCredential) error {
+	return n.writer.Update(ctx, record)
+}
+
+func (n nativeRecords) Delete(ctx context.Context, record *workloadapi.WorkloadCredential) error {
+	return n.writer.Delete(ctx, record, client.Preconditions{UID: &record.UID, ResourceVersion: &record.ResourceVersion})
+}
+
+func ForRecords(records Records) Requester { return &requester{records: records} }
+
+// New returns a native Requester. The reader must read the API server directly.
+func New(reader client.Reader, writer client.Writer) (Requester, error) {
+	records, err := NativeRecords(reader, writer)
+	if err != nil {
+		return nil, err
+	}
+	return ForRecords(records), nil
 }
 
 func (r *requester) Ensure(ctx context.Context, request Request) (Credential, error) {
@@ -136,10 +231,12 @@ func (r *requester) Ensure(ctx context.Context, request Request) (Credential, er
 	}
 	owner := request.Owner
 	key := types.NamespacedName{Namespace: owner.Namespace, Name: owner.Name}
-	var record workloadapi.WorkloadCredential
-	err = r.reader.Get(ctx, key, &record)
+	record, err := r.records.Get(ctx, key)
 	if apierrors.IsNotFound(err) {
-		record = workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}, Spec: spec}
+		if request.RequireExisting || owner.ExpectedUID != "" || request.ExpectedCredentialID != "" {
+			return nil, ErrRecordChanged
+		}
+		record = &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}, Spec: spec}
 		switch holder := owner.Holder.(type) {
 		case Controller:
 			record.OwnerReferences = []metav1.OwnerReference{holder.Reference}
@@ -147,7 +244,7 @@ func (r *requester) Ensure(ctx context.Context, request Request) (Credential, er
 			record.Labels = maps.Clone(holder.Labels)
 			record.Labels[UnownedLabel] = "true"
 		}
-		if err := r.writer.Create(ctx, &record); err != nil && !apierrors.IsAlreadyExists(err) {
+		if err := r.records.Create(ctx, record); err != nil && !apierrors.IsAlreadyExists(err) {
 			return nil, fmt.Errorf("create WorkloadCredential %s: %w", key, err)
 		}
 		return Pending{Reason: "Requested", Message: fmt.Sprintf("WorkloadCredential %s is waiting for issuance", key)}, nil
@@ -155,17 +252,20 @@ func (r *requester) Ensure(ctx context.Context, request Request) (Credential, er
 	if err != nil {
 		return nil, fmt.Errorf("read WorkloadCredential %s: %w", key, err)
 	}
+	if (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) ||
+		(request.ExpectedCredentialID != "" && record.Status.CredentialID != request.ExpectedCredentialID) {
+		return nil, ErrRecordChanged
+	}
 	if !record.DeletionTimestamp.IsZero() {
 		return Pending{Reason: "RecordDeleting", Message: fmt.Sprintf("WorkloadCredential %s is being deleted", key)}, nil
 	}
-	if !holds(&record, owner.Holder) {
-		controller := metav1.GetControllerOfNoCopy(&record)
-		if holder, ok := owner.Holder.(Controller); ok && controller != nil && controller.APIVersion == holder.Reference.APIVersion &&
+	if !holds(record, owner.Holder) {
+		controller := metav1.GetControllerOfNoCopy(record)
+		if holder, ok := owner.Holder.(Controller); ok && !request.WaitForGC && controller != nil && controller.APIVersion == holder.Reference.APIVersion &&
 			controller.Kind == holder.Reference.Kind && controller.Name == holder.Reference.Name {
 			// An earlier owner of the same name is gone, since this one holds the name now, and
 			// the garbage collector has yet to remove its record.
-			uid := record.UID
-			if err := r.writer.Delete(ctx, &record, client.Preconditions{UID: &uid}); err != nil && !apierrors.IsNotFound(err) {
+			if err := r.records.Delete(ctx, record); err != nil && !apierrors.IsNotFound(err) {
 				return nil, fmt.Errorf("delete predecessor's WorkloadCredential %s: %w", key, err)
 			}
 			return Pending{Reason: "PredecessorDeleting", Message: fmt.Sprintf("WorkloadCredential %s belonged to an earlier %s and is being deleted", key, controller.Kind)}, nil
@@ -174,7 +274,7 @@ func (r *requester) Ensure(ctx context.Context, request Request) (Credential, er
 	}
 	if !equality.Semantic.DeepEqual(record.Spec, spec) {
 		record.Spec = spec
-		if err := r.writer.Update(ctx, &record); err != nil {
+		if err := r.records.Update(ctx, record); err != nil {
 			if apierrors.IsConflict(err) {
 				return Pending{Reason: "RecordUpdating", Message: fmt.Sprintf("WorkloadCredential %s changed while being updated", key)}, nil
 			}
@@ -182,7 +282,7 @@ func (r *requester) Ensure(ctx context.Context, request Request) (Credential, er
 		}
 		return Pending{Reason: "Requested", Message: fmt.Sprintf("WorkloadCredential %s is waiting for issuance", key)}, nil
 	}
-	return credentialOf(&record), nil
+	return credentialOf(record), nil
 }
 
 func (r *requester) Revoke(ctx context.Context, owner Owner) error {
@@ -190,17 +290,16 @@ func (r *requester) Revoke(ctx context.Context, owner Owner) error {
 		return err
 	}
 	key := types.NamespacedName{Namespace: owner.Namespace, Name: owner.Name}
-	var record workloadapi.WorkloadCredential
-	if err := r.reader.Get(ctx, key, &record); apierrors.IsNotFound(err) {
+	record, err := r.records.Get(ctx, key)
+	if apierrors.IsNotFound(err) {
 		return nil
 	} else if err != nil {
 		return fmt.Errorf("read WorkloadCredential %s: %w", key, err)
 	}
-	if !holds(&record, owner.Holder) {
+	if (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) || !holds(record, owner.Holder) {
 		return nil
 	}
-	uid := record.UID
-	if err := r.writer.Delete(ctx, &record, client.Preconditions{UID: &uid}); err != nil && !apierrors.IsNotFound(err) {
+	if err := r.records.Delete(ctx, record); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("delete WorkloadCredential %s: %w", key, err)
 	}
 	return nil

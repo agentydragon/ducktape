@@ -183,9 +183,15 @@ class AgentplanePolicyRule(BaseModel):
 
 
 class AgentplanePolicySetResource(K8sResource):
-    """Delegation checks read namespaced role bindings from both Agentplane policy resource kinds."""
+    """A Crossplane-managed PolicySet."""
 
-    rules: list[AgentplanePolicyRule] = Field(validation_alias=AliasPath("spec", "rules"))
+    rules: list[AgentplanePolicyRule] = Field(validation_alias=AliasPath("spec", "forProvider", "rules"))
+
+
+class AgentplaneKubernetesRoleSetResource(K8sResource):
+    """A KubernetesRoleSet whose rules specify native grants."""
+
+    rules: list[AgentplanePolicyRule] = Field(validation_alias=AliasPath("spec", "forProvider", "rules"))
 
 
 class RbacRoleRef(CamelCaseModel):
@@ -326,8 +332,8 @@ _KIND_MODELS: dict[str, type[K8sResource]] = {
 _GROUP_KIND_MODELS: dict[tuple[str, str], type[K8sResource]] = {
     ("helm.toolkit.fluxcd.io", "HelmRelease"): FluxControllerResource,
     ("infra.contrib.fluxcd.io", "Terraform"): FluxControllerResource,
-    ("agentplane.allegedly.works", "PolicySet"): AgentplanePolicySetResource,
-    ("agentplane.allegedly.works", "KubernetesRoleSet"): AgentplanePolicySetResource,
+    ("agentplane.m.allegedly.works", "PolicySet"): AgentplanePolicySetResource,
+    ("agentplane.m.allegedly.works", "KubernetesRoleSet"): AgentplaneKubernetesRoleSetResource,
     ("agentplane.allegedly.works", "SandboxTemplate"): AgentplaneSandboxTemplateResource,
     ("extensions.agents.x-k8s.io", "SandboxTemplate"): SandboxTemplateResource,
 }

@@ -36,7 +36,7 @@ def _debundle_apply_impl(ctx):
 
     output_groups = {
         "analysis": saved.files,
-        "debundler": depset([ctx.executable.debundler]),
+        "runner": depset([ctx.executable.runner]),
         "projector": depset([saved.projector]),
         "native_inputs": depset(ctx.files.ownership_subset, transitive = [plan.inputs]),
     }
@@ -50,7 +50,8 @@ def _debundle_apply_impl(ctx):
             # analysis. Its apply inputs must be projected independently.
             inputs = plan.spec_inputs,
             outputs = [projection],
-            args = ["spec", "project-apply"] + _spec_args(ctx, plan, out_dir.short_path) +
+            tool = ctx.executable._apply_projector,
+            args = _spec_args(ctx, plan, out_dir.short_path) +
                    ["--projection-root", "\"${OLDPWD}\"", "--out", shell.quote(projection.short_path)],
             mnemonic = "DebundleProjectApply",
             progress = "Projecting debundle apply inputs for %{label}",
@@ -96,12 +97,14 @@ def _resolve_placement_action(ctx, chunks, batch = False):
     if canonical:
         extra_args += ["--canonical-out", shell.quote(canonical.short_path)]
 
-    args = (["batch"] if batch else []) + _spec_args(ctx, plan, ctx.label.name + ".unused")
+    args = (["batch"] if batch else []) + plan.spec_args
     for chunk in chunks:
         args += ["--chunk", shell.quote(chunk)]
     args += ["--out", shell.quote(out.short_path)]
     if subset:
         args += ["--ownership-subset", _shell_execroot_path(subset.path)]
+    if ctx.attr.no_elimination:
+        args.append("--no-elimination")
     _run_debundler(
         ctx,
         inputs = depset(ctx.files.ownership_subset + fragment_files, transitive = [plan.inputs]),
@@ -197,15 +200,15 @@ def _run_apply(ctx, plan, analysis, out_dir, projection = None):
         ctx,
         inputs = inputs,
         outputs = [out_dir],
-        args = ["run"] + run_flags + _spec_args(ctx, plan, out_dir.short_path) + plan.package_args +
+        tool = ctx.executable.runner,
+        args = run_flags + _spec_args(ctx, plan, out_dir.short_path) + plan.package_args +
                ["--analysis", shell.quote(analysis.short_path)] + extra_flags,
         mnemonic = mnemonic,
         progress = progress,
         gate_marker = paths.join(out_dir.short_path, "GATE_REJECTED") if ctx.attr.emit_on_rejection or graph_export else None,
     )
 
-def _run_debundler(ctx, inputs, outputs, args, mnemonic, progress, tool = None, analysis_threads = 0, gate_marker = None):
-    tool = tool or ctx.executable.debundler
+def _run_debundler(ctx, inputs, outputs, args, mnemonic, progress, tool, analysis_threads = 0, gate_marker = None):
     command = _shell_execroot_path(tool.path) + " " + " ".join(args)
     if gate_marker:
         # Reading output must have both the typed status and its marker.
@@ -417,6 +420,7 @@ _PLACEMENT_ATTRS = dict(_SPEC_ATTRS, **{
         cfg = "exec",
         default = Label("//devinfra/js/debundle:debundle_resolve_placement"),
     ),
+    "no_elimination": attr.bool(doc = "Refuse a selector that is unique only because other selectors took its other candidates (`--no-elimination`; docs/selector_resolution.md § Strict resolution)."),
     "ownership_subset": attr.label(allow_single_file = [".json"]),
 })
 
@@ -463,11 +467,16 @@ debundle_apply = rule(
             providers = [DebundleAnalysisInfo],
             doc = "Explicit debundle_analysis target. Source, engine and semantic projection compatibility are checked before using its saved facts.",
         ),
-        "debundler": attr.label(
+        "_apply_projector": attr.label(
             executable = True,
             cfg = "exec",
-            default = Label("//devinfra/js/debundle:debundler"),
-            doc = "Debundler binary; must support `run` with flat transform spec or tree-shaped spec args.",
+            default = Label("//devinfra/js/debundle:debundle_project_apply"),
+        ),
+        "runner": attr.label(
+            executable = True,
+            cfg = "exec",
+            default = Label("//devinfra/js/debundle:runner"),
+            doc = "Transform executable used for emission and graph export.",
         ),
         "ownership_subset": attr.label(
             allow_single_file = [".json"],
@@ -499,7 +508,7 @@ debundle_apply = rule(
         ),
         "fail_fast": attr.bool(
             default = False,
-            doc = "Pass --fail-fast to debundle run for debugging; by default broad pipeline runs aggregate supported diagnostics.",
+            doc = "Pass --fail-fast to debundle-run for debugging; by default broad pipeline runs aggregate supported diagnostics.",
         ),
         "effect_conflicts_jsonl": attr.bool(
             default = False,

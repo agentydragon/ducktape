@@ -32,6 +32,7 @@ use swc_ecma_visit::{Visit, VisitWith};
 use artifact::reports::LoaderUseConsumer;
 
 use crate::loader_phase::{SiteKey, site_key};
+use crate::single_string_argument;
 use js_ast::{is_dotted_import_meta_property, str_value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -241,16 +242,9 @@ impl ReachWalk<'_> {
                     let source = str_value(&import.src);
                     for specifier in &import.specifiers {
                         let (local, imported) = match specifier {
-                            ImportSpecifier::Named(named) if !named.is_type_only => (
-                                &named.local,
-                                named.imported.as_ref().map_or_else(
-                                    || named.local.sym.to_string(),
-                                    |name| match name {
-                                        ModuleExportName::Ident(ident) => ident.sym.to_string(),
-                                        ModuleExportName::Str(value) => str_value(value),
-                                    },
-                                ),
-                            ),
+                            ImportSpecifier::Named(named) if !named.is_type_only => {
+                                (&named.local, binding_targets::imported_export_name(named))
+                            }
                             ImportSpecifier::Default(default) => {
                                 (&default.local, "default".to_string())
                             }
@@ -476,10 +470,7 @@ impl Visit for ReachWalk<'_> {
                     TrackedBinding::LoaderAlias { .. }
                 )
             {
-                let exported = match named.exported.as_ref().unwrap_or(&named.orig) {
-                    ModuleExportName::Ident(ident) => ident.sym.to_string(),
-                    ModuleExportName::Str(value) => str_value(value),
-                };
+                let exported = binding_targets::public_export_name(named);
                 self.tracked[index].exported_as.push(exported);
                 continue;
             }
@@ -623,13 +614,7 @@ impl Visit for ReachWalk<'_> {
             && let Expr::Ident(ident) = &**callee
         {
             let id = ident.to_id();
-            let literal = match node.args.as_slice() {
-                [arg] if arg.spread.is_none() => match arg.expr.unwrap_parens() {
-                    Expr::Lit(Lit::Str(value)) => Some(str_value(value)),
-                    _ => None,
-                },
-                _ => None,
-            };
+            let literal = single_string_argument(node);
             if !self.record_use(&id, site_key(node.span), literal, true) {
                 self.calls.push((self.owner(), id));
             }

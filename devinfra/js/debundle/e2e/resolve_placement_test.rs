@@ -3,6 +3,95 @@ use debundle_e2e_support::saved_analysis::{command, command_with, rejected_split
 use debundle_e2e_support::*;
 use serde_json::{Value, json};
 use std::fs;
+use std::process::Command;
+
+#[test]
+fn tree_placement_needs_no_output_root_for_single_or_batch() {
+    let fixture = write_tree_fixture(&TreeFixture {
+        chunks: &[("main", "const value = 7;"), ("other", "const second = 9;")],
+        module_roots: &[("main", "main"), ("other", "other")],
+        modules: &[(
+            "main/value.yaml",
+            "members:\n  - selector: { binding: { name: value } }\n",
+        )],
+    });
+    let root = fixture.root();
+    let output_path = root.join("placement.json");
+    let canonical_path = root.join("canonical.json");
+    let fragment_path = root.join("fragment.yaml");
+    let subset_path = root.join("subset.json");
+    fs::write(&fragment_path, "source_matches:\n  - match: 'const second = 9;'\n    bindings: [{ local: second, name: second }]\n").unwrap();
+    fs::write(
+        &subset_path,
+        json!({"modules":[{"chunk":"main","module":"value"},{"chunk":"other","module":"added"}]})
+            .to_string(),
+    )
+    .unwrap();
+    let input_args = tree_spec_args(root, &root.join("unused"));
+    for batch in [false, true] {
+        let mut baseline = None;
+        for (binary, prefix) in [
+            (
+                debundler_path(),
+                if batch {
+                    vec!["spec", "resolve-placements"]
+                } else {
+                    vec!["spec", "resolve-placement"]
+                },
+            ),
+            (resolver_path(), if batch { vec!["batch"] } else { vec![] }),
+        ] {
+            for include_root in [false, true] {
+                let mut cmd = Command::new(&binary);
+                cmd.args(&prefix)
+                    .args(&input_args[..8])
+                    .env_remove("DEBUNDLE_OUT")
+                    .args(["--chunk", "main"]);
+                if batch {
+                    cmd.args(["--chunk", "other"])
+                        .arg("--proposal-fragment")
+                        .arg(format!("other::added={}", fragment_path.display()))
+                        .arg("--ownership-subset")
+                        .arg(&subset_path)
+                        .arg("--canonical-out")
+                        .arg(&canonical_path);
+                }
+                if include_root {
+                    cmd.args(&input_args[8..]);
+                }
+                let _ = fs::remove_file(&output_path);
+                let _ = fs::remove_file(&canonical_path);
+                cmd.arg("--out").arg(&output_path);
+                let result = process::debundle_output(&mut cmd).unwrap();
+                process::assert_success(&result);
+                let actual: Value =
+                    serde_json::from_slice(&fs::read(&output_path).unwrap()).unwrap();
+                if let Some(expected) = &baseline {
+                    assert_eq!(&actual, expected);
+                } else {
+                    baseline = Some(actual);
+                }
+            }
+        }
+        let expected_unit = json!({"ordinal":0,"owner":"value","members":{"value":"value"}});
+        let output = baseline.unwrap();
+        assert_eq!(
+            if batch {
+                &output["placements"][0]["units"][0]
+            } else {
+                &output["units"][0]
+            },
+            &expected_unit
+        );
+        if batch {
+            assert_eq!(
+                output["placements"][1]["units"][0],
+                json!({"ordinal":0,"owner":"added","members":{"second":"second"}})
+            );
+        }
+        assert!(!root.join("unused").exists());
+    }
+}
 
 fn resolve(opts: FixtureOpts<'_>, subset: Option<Value>) -> (CommandResult, Option<Value>) {
     let fixture = write_validate_fixture_spec(opts);

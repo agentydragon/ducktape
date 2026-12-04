@@ -17,7 +17,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"go.uber.org/zap"
 )
 
@@ -115,10 +114,9 @@ func (s *heldSuccessorDemand) Modify(ctx context.Context, value resource.Resourc
 }
 
 func TestRuntimeCloseWaitsForRunningPreparationAndExecutionFence(t *testing.T) {
-	store := &heldSuccessorDemand{State: state.WrapCore(namespaced.NewState(inmem.Build)), entered: make(chan struct{}), release: make(chan struct{})}
-	proxy := modelConfigServer(t)
+	store := &heldSuccessorDemand{State: state.WrapCore(inmem.NewState()), entered: make(chan struct{}), release: make(chan struct{})}
 	workspace := t.TempDir()
-	config := lifecycleConfig(t, proxy.URL, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, nil, "/bin/false")
 	config.ExecutionBackend = &backend.Config{URL: "ws://unused"}
 	config.HarnessEnvironment = map[string]string{}
 	successor := &heldCloseExecution{started: make(chan struct{}), release: make(chan struct{})}
@@ -192,11 +190,11 @@ type blockedSuccessorClose struct {
 func startBlockedSuccessorClose(t *testing.T, failWatch <-chan struct{}) *blockedSuccessorClose {
 	t.Helper()
 	store := &heldSuccessorDemand{
-		State: state.WrapCore(namespaced.NewState(inmem.Build)), entered: make(chan struct{}), release: make(chan struct{}),
+		State: state.WrapCore(inmem.NewState()), entered: make(chan struct{}), release: make(chan struct{}),
 		failWatch: failWatch, holdAfterCancel: true,
 	}
 	workspace := t.TempDir()
-	config := lifecycleConfig(t, modelConfigServer(t).URL, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, nil, "/bin/false")
 	config.ExecutionBackend = &backend.Config{URL: "ws://unused"}
 	config.HarnessEnvironment = map[string]string{}
 	config.expectCloseError = true

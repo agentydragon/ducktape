@@ -19,11 +19,7 @@ ts_library(
     name = "inbox_watch",
     srcs = ["inbox_watch.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
-    deps = [
-        "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/app/frontend/transport:watch_stream",
-        "//agentplane/notification_service/api/notifications:notifications_pb",
-    ],
+    deps = ["//agentplane/app/frontend/transport:watch_stream"],
 )
 
 ts_library(
@@ -32,13 +28,27 @@ ts_library(
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
         ":inbox_watch",
+        ":mailbox_watch",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/transport:stream_reader",
+        "//agentplane/app/frontend/transport:watch_collection",
         "//agentplane/app/frontend/ui:format_time",
         "//agentplane/notification_service/api/notifications:notifications_pb",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+    ],
+)
+
+ts_library(
+    name = "mailbox_watch",
+    srcs = ["mailbox_watch.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/transport:watch_stream",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 
@@ -47,13 +57,13 @@ ts_library(
     srcs = ["thread_notices.tsx"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
-        ":inbox_watch",
+        ":mailbox_watch",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/ui:format_time",
-        "//agentplane/notification_service/api/notifications:notifications_pb",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 

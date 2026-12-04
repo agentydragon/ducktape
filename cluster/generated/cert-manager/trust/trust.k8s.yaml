@@ -21,7 +21,7 @@ spec:
         kind: HelmRepository
         name: jetstack
         namespace: flux-system
-      version: 0.25.*
+      version: 0.26.*
   install:
     remediation:
       retries: 3

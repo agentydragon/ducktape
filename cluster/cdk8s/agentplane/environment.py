@@ -19,9 +19,9 @@ from agentplane.action_service.mcp_settings import McpClientMetadataSettings, Mc
 from agentplane.action_service.orchestration_v1.binding import LaunchPreset
 from agentplane.app.settings import Settings
 from agentplane.env.config import Executor, GuestResources
+from agentplane.eventblock.settings import EventBlockProfile
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress.models import AttributionConfig, ModelConfig, default_attribution
-from agentplane.notification_service.settings import NoticeDebounceSettings
 from agentplane.sampler import settings
 from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
 from cluster.cdk8s.secret_ref import SecretKey
@@ -47,6 +47,7 @@ class LlmIngressProps:
     codex_routes: Sequence[Route]
     attribution: AttributionConfig = field(default_factory=default_attribution)
     log_llm_requests: bool = False
+    resolve_workloads_via_policy_service: bool = False
 
 
 @dataclass(frozen=True)
@@ -63,10 +64,16 @@ class CentralSamplerProps:
     # projected there, keyed by connection name.
     connection_credentials: Mapping[str, SecretKey] = field(default_factory=dict)
     executor_initialize_timeout_seconds: int = settings.DEFAULT_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS
+    # None keeps the sampler's own reconnect budget default.
+    executor_reconnect_timeout_seconds: int | None = None
     turn_timeout_seconds: int | None = None
     actions: settings.ActionsConfig | None = None
     context_source_writes: bool = False
-    event_block_writes: bool = False
+    event_block_v2_writes: bool = False
+    history_export_page_entries: int | None = None
+    history_export_pages_per_turn: int | None = None
+    follow_events_page_entries: int | None = None
+    event_block_profile: EventBlockProfile | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +90,7 @@ class EgressProps:
     external_workload_namespaces: tuple[str, ...] = ()
     # Those of them holding standing WorkloadCredentials, which the proxy reads to resolve their SVIDs.
     standing_workload_namespaces: tuple[str, ...] = ()
+    resolve_workloads_via_policy_service: bool = False
 
     def __post_init__(self) -> None:
         if outside := set(self.standing_workload_namespaces) - set(self.external_workload_namespaces):
@@ -164,6 +172,7 @@ class ActionsProps:
     caller_service_account_namespaces: frozenset[str]
     mcp_servers: Mapping[Key, McpOAuthServer]
     action_groups: Mapping[Key, ActionGroup]
+    resolve_workloads_via_policy_service: bool = False
     # Enable only after releasing the matching Action Service receiver image.
     central_sampler_session_delegation: bool = False
     # Public origin for upstream client metadata; None omits public exposure.
@@ -209,20 +218,18 @@ class Environment:
     # Whether the History Service's writers remove an item's streamed delta entries once its
     # completion provably holds them (agentplane/history_service/README.md#delta-settlement).
     settle_deltas: bool
-    compact_deltas: bool
     llm_ingress: LlmIngressProps
     egress: EgressProps
     app: AppProps | None
     actions: ActionsProps
     mcp_edge: McpEdgeProps
-    notifications_debounce: NoticeDebounceSettings
     # Whether this environment has VM Sandboxes: the runner VM template (environment_vm.py) and the egress
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool
-    # Whether History packs BoundaryRecord and ExecutionProgress entries. Enable only after all reader
-    # replicas support those block kinds.
-    compact_execution_evidence: bool = False
     history_event_block_writes: bool = False
+    history_resolve_workloads_via_policy_service: bool = False
+    environment_service_resolve_workloads_via_policy_service: bool = False
+    sandbox_policy_service_workload_writer: bool = False
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: Catalog | None = None
     # Static services that should retain replicas across hosts.
@@ -247,6 +254,7 @@ class Environment:
     # subresource. Only meaningful with `vm_sandboxes`.
     vm_console_autologin: bool = False
     notifications_github: GitHubAppProps | None = None
+    notifications_resolve_workloads_via_policy_service: bool = False
     # Binding scopes delegated (binding_delegation.py) after their catalog entries are removed, so
     # the bindings existing Sandboxes still hold can be cleaned up.
     kubernetes_binding_cleanup_namespaces: frozenset[str] = frozenset()

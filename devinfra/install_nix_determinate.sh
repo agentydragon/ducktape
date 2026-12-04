@@ -3,9 +3,9 @@
 
 set -euo pipefail
 
-NIX_INSTALLER_VERSION="v3.17.3"
+NIX_INSTALLER_VERSION="v3.24.3"
 NIX_INSTALLER_URL="https://github.com/DeterminateSystems/nix-installer/releases/download/${NIX_INSTALLER_VERSION}/nix-installer-x86_64-linux"
-NIX_INSTALLER_SHA256="4a84424a0a598b671de21fca1602ea3e74af214d823020afe7aac0056dc032ac"
+NIX_INSTALLER_SHA256="795f001c671068eabb3e4d321419fbd4f290531f01b3220ca7661061cfcd39ec"
 NIX_INSTALLER_BIN="$(mktemp /tmp/nix-installer.XXXXXX)"
 
 cleanup() {

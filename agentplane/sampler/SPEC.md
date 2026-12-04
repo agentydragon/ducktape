@@ -86,8 +86,6 @@ kubelet probes do not require TLS. There is no plaintext application RPC listene
 `FollowEvents` and `Compact`. They are not part of the Session Dispatcher delivery API. HarnessHost
 owns Session creation, control and current status, including `ListSessions` and `WatchSessions`.
 
-This V1 placement requires an exact executor environment, fixed for the Session.
-
 `spec.instructions` is the caller's briefing. Callers that expose an additive
 `additional_instructions` parameter map it to this field; it never replaces Agentplane guidance.
 At first durable creation, the Store composes the configured `platform_instructions`, the child
@@ -96,10 +94,9 @@ that effective prompt separately from the raw creation request, which remains th
 An exact duplicate create reuses the stored prompt even if the configured guide has changed; a new
 Session receives the current guide. Provider and harness base instructions remain separate.
 
-If `platform_instructions` is omitted, startup logs a warning and new Sessions retain the previous
-caller-only prompt. An explicitly configured guide must be nonempty. This allows the reader to
-deploy before managed configuration enables the guide; the omission is controlled by the operator,
-never by a Session's opening request. Enabling or changing the guide affects only new Sessions.
+If `platform_instructions` is omitted, startup logs a warning and new Sessions get the caller-only
+prompt; a configured guide must be nonempty. Only the operator controls this, never a Session's
+opening request, and changing the guide affects only new Sessions.
 
 Creating or briefing a Session does not start a provider turn. Optional setup may execute first, but
 the first model turn starts only after an explicit `SubmitInput`.
@@ -133,7 +130,7 @@ Dispatcher routes `SessionSpec.placement=central_sampler_v1` directly to a confi
 native `HarnessHostClient` continues to serve wrapped Codex/Claude selected by
 `environment_hosted.harness`. There is no central-to-native fallback. Initial open
 requires a ready incarnation; later central commands do not wake or wait for executor readiness.
-The Sandbox UID stays fixed. A verified new incarnation of that same Sandbox can be adopted at
+The executor Sandbox UID is fixed for the Session (V1 requires an exact executor environment). A verified new incarnation of that same Sandbox can be adopted at
 execution-session initialization, including after suspend and resume.
 
 The executor `OpenSession` initialization handshake has its own positive
@@ -155,8 +152,12 @@ Provider requests have independent `provider_response_header_timeout_seconds` an
 covers request transmission through response headers; each model route may override this budget with
 `response_header_timeout_seconds`. The selected budget also extends that attempt's initial lease. The
 header budget preserves the connection's configured
-transport and TLS behavior. The semantic-idle budget starts after the response head is durably
-recorded. Only a validated semantic event that is durably recorded resets it: nonempty content,
+transport and TLS behavior. The semantic-idle budget bounds provider silence: time the sampler
+waits on the stream for the next semantic event. It starts after the response head is durably
+recorded and stops while any provider evidence is being written, so a slow store never counts as a
+silent provider, cancels a healthy stream or aborts its own write; each write is bounded by the
+store's operation timeout (`rpc_timeout_seconds`) instead. Recording a validated semantic event
+starts a fresh window: nonempty content,
 function-argument, and custom-tool-input deltas; first valid item-added/item-done transitions for a
 real item identity; and valid message start or finish transitions. SSE comments, keep-alives, ping
 events, empty deltas, duplicate item transitions and unknown event types do not. Sampling and
@@ -487,10 +488,6 @@ chat_compaction:
       </handoff>
 ```
 
-During the settings rollout, an existing positive `keep_recent_turns` setting selects the
-16,000-token user budget. Configure only one retention field and update custom templates to use
-`.KeepRecentTokens`.
-
 [Codex rust-v0.162.1 local compaction](https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/compact.rs).
 
 Anthropic preserves signed thinking, redacted thinking and compaction content without translating
@@ -646,7 +643,7 @@ state and other live cells/processes. JavaScript syntax errors and exceptions li
 normal `Script failed` output. Internal store, host-protocol and transport failures are not
 classified as model input errors.
 
-Provider sampling and compaction use at most `provider_attempt_budget` attempts per prepared step (default 3, range 1–16). HTTP 408, 429 and
+Provider sampling and compaction ordinarily use at most `provider_attempt_budget` attempts per prepared step (default 3, range 1–16). HTTP 408, 429 and
 5xx, upstream transport/truncated-stream failures, response-head/semantic-idle timeouts, and a
 Chat Completions sample that reaches `finish_reason: length` or emits an empty or malformed
 function call are transient. No tool from the rejected sample has run.
@@ -655,6 +652,10 @@ owner abandons its exact intent, retains raw evidence,
 and records retry due time using PostgreSQL. Backoff starts at `provider_retry_initial_backoff_seconds` (default 1) and doubles, honoring
 `Retry-After` up to `provider_retry_max_backoff_seconds` (default 30). A retry has a fresh intent ID, the same accepted command and step,
 and the frozen prepared body; steering input and notifications wait until that step settles.
+For OpenAI Responses overload, model-capacity and `server_error` stream failures, the sampler can extend the step one attempt at a time
+until `provider_capacity_retry_window_seconds` has elapsed since the first such failure (default 600, zero disables the extension).
+An eligible failure before that deadline schedules the next attempt at the usual backoff, even if it comes due just after the deadline.
+PostgreSQL retains the deadline across sampler restarts. The stored attempt number supports up to 32,767 total attempts per step.
 Changed routing or parser profiles fail the command rather than silently rerouting its request.
 Compaction also pins its kept-suffix and effort-restoration policy, so a configuration change
 cannot apply a frozen summary to a different suffix.
@@ -1007,7 +1008,10 @@ after the model-visible reset uses a fresh prepared request in the runtime recov
 sampling evidence remains retained, while observed response items are reconciled `ABSENT`; no
 partial tool call is committed or dispatched before Finish. Semantic progress renews the attempt
 lease in the transaction that records the event and its projected observations. The local idle
-timer resets after that transaction commits. Initial leases cover response-head and semantic-idle
+timer is paused during that transaction and starts a fresh window after it commits; time spent
+writing other evidence is likewise excluded. Because the idle clock excludes store time, slow
+non-semantic writes can outlast a progress lease; the next evidence append then fails its live-lease
+check rather than duplicating the attempt. Initial leases cover response-head and semantic-idle
 budgets plus three bounded database operations. On semantic progress, the sampler adds the idle
 budget and two operation budgets to the PostgreSQL time and rounds the expiry up to the next
 `provider_progress_lease_coalescing_seconds` boundary (default 30). It writes the attempt row only when that deadline changes. Every evidence
@@ -1015,6 +1019,17 @@ append still checks the live lease and owner generation.
 A new owner can abandon an unfinished provider intent while old-owner writes remain fenced.
 Proven host loss prepares fresh model-visible reset context while preserving step ancestry,
 attempt count and budget. There is no elapsed turn deadline.
+
+Migration 25 stores only the recovery projection keyed by sampling attempt UUID: dispatch turn and
+the final dispatch-boundary sequence on `sampler_intent`, source sequences actually referenced by
+`ItemStarted`, and deduplicated started item IDs. The projection reconstructs the same sorted source
+sequences, turn ID and sorted `ABSENT` items as the journal scan. A complete projection avoids
+reading journal blocks. Existing attempts have null dispatch metadata and use the journal fallback.
+During mixed-version operation, an older writer's journal insert clears the dispatch metadata, so a
+new owner falls back rather than trusting a projection that may have missed evidence. The newer
+writer records dispatch and source-linked item facts in the same transactions as their journal
+events. Settlement deletes the attempt's projection in that settlement transaction; the journal
+continues to retain the raw evidence.
 
 Sampling appends new records without editing the sampled prefix, including historical handle
 notices and encrypted reasoning. Prepared requests still replay their original records and controls.

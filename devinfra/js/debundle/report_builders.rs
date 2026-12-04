@@ -1,6 +1,6 @@
 //! dependency graph report builders: project a [`AssignmentAnalysis`]
 //! into the wire-format `DependencyGraphReport` family defined in
-//! `analysis::reports::schema`. The wire-stable key codecs
+//! `analysis_vocabulary::report_schema`. The wire-stable key codecs
 //! (`source_unit_key`, `module_key`, …) live in `analysis::reports`.
 
 use analysis_model::DepKind;
@@ -11,21 +11,26 @@ use petgraph::graphmap::DiGraphMap;
 use rayon::prelude::*;
 use swc_ecma_ast::Id;
 
+use analysis::facts::statement_facts::CallbackFactoryBarrierRejection;
 use analysis::reports::author_inputs::AuthorInputLocations;
-use analysis::reports::schema::{
-    CallbackFactoryCallbackSourceReport, CallbackFactoryUseReport, CommutingStatementsReport,
-    ImportedCallableSummaryReport, LineRange, ReturnedRecordUseReport,
+use analysis::{BindingId, ModuleId, ModuleRole};
+use analysis_vocabulary::purity::Purity;
+use analysis_vocabulary::report_schema::{CallbackFactoryUseReport, ReturnedRecordUseReport};
+use graph::SourceUnitClass;
+use graph::atomic_groups::AtomicGroup;
+use graph::report::{
+    AtomicGraphReport, AtomicGroupEdgeReport, AtomicGroupReport, BindingReport,
+    CallbackFactoryBarrierReport, CallbackFactoryCallArgumentWitnessReport,
+    CallbackFactoryContractReport, CallbackFactoryRejectionReport,
+    CallbackFactoryWriteWitnessReport, DependencyEdgeReport, DependencyGraphReport,
+    ModuleDestinationKind, ModuleEntry, ModuleKey, ModuleQuotientReport, PurityCauseReport,
+    QuotientEdgeReport, QuotientSccReport, SourceUnitReport,
 };
-use analysis::reports::{atomic_group_key, module_key, source_unit_key};
-use analysis::{
-    AtomicGraphReport, AtomicGroup, AtomicGroupEdgeReport, AtomicGroupReport, BindingId,
-    BindingReport, CallbackFactoryBarrierRejection, CallbackFactoryBarrierReport,
-    CallbackFactoryCallArgumentWitnessReport, CallbackFactoryContractReport,
-    CallbackFactoryRejectionReport, CallbackFactoryWriteWitnessReport, DependencyEdgeReport,
-    DependencyGraphReport, ModuleDestinationKind, ModuleEntry, ModuleId, ModuleKey,
-    ModuleQuotientReport, ModuleRole, Purity, PurityCauseReport, QuotientEdgeReport,
-    QuotientSccReport, SourceUnitClass, SourceUnitReport,
+use graph::{
+    report::CallbackFactoryCallbackSourceReport, report::CommutingStatementsReport,
+    report::ImportedCallableSummaryReport, report::LineRange,
 };
+use graph::{report::atomic_group_key, report::module_key, report::source_unit_key};
 use source_identity::SourceUnitOrdinal;
 use swc_atoms::Atom;
 
@@ -218,7 +223,7 @@ fn build_source_unit_nodes_and_edges(
                 .callback_factory_barriers
                 .iter()
                 .map(|barrier| {
-                    let witness_report = |witness: &analysis::CallbackFactoryWriteWitness| {
+                    let witness_report = |witness: &analysis::facts::statement_facts::CallbackFactoryWriteWitness| {
                         let witness_source = source_units_by_ordinal
                             .get(&witness.statement_ordinal)
                             .expect("callback factory witness must identify a graph source unit");
@@ -306,7 +311,7 @@ fn build_source_unit_nodes_and_edges(
 }
 
 fn build_commuting_statements_reports(
-    dependency_graph: &analysis::DependencyGraph,
+    dependency_graph: &graph::DependencyGraph,
 ) -> Vec<CommutingStatementsReport> {
     dependency_graph
         .commuting_premises()
@@ -375,11 +380,9 @@ fn build_quotient_report(assignment_analysis: &AssignmentAnalysis) -> ModuleQuot
     let mut accum: HashMap<(ModuleId, ModuleId), QuotientEdgeAccumulator> =
         HashMap::with_capacity(dependency_graph.num_edges());
     for edge in dependency_graph.iter_edges() {
-        let Some((from, to)) = analysis::graph::assignment_endpoints(
-            edge,
-            assignment,
-            analysis::graph::EndpointView::Lenient,
-        ) else {
+        let Some((from, to)) =
+            graph::assignment_endpoints(edge, assignment, graph::EndpointView::Lenient)
+        else {
             continue;
         };
         let entry = accum.entry((from, to)).or_insert_with(|| {

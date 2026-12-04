@@ -7,12 +7,13 @@ use transform_command::TransformArgs;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, ValueEnum};
-use graph_provenance::{CurrentRoots, GraphProvenance, sha256};
-use peel::OutputFormat;
-use pipeline::{ContractAudit, ContractProbeOutcome, load_transform_spec_source};
+use graph_provenance::{GraphProvenance, sha256};
+use peel::output_format::OutputFormat;
+use pipeline::{ContractAudit, ContractProbeOutcome};
 use serde::{Deserialize, Serialize};
 use spec::{ChunkExportPurity, RetainedCallbackSignature};
 use tempfile::NamedTempFile;
+use transform_inputs::load_transform_spec_source;
 
 use crate::{emit_report, write_section};
 
@@ -385,7 +386,7 @@ pub(super) fn run(
             .and_then(|checkpoint| checkpoint.reusable(&target))
         {
             baseline_provenance
-                .verify(&CurrentRoots::default())
+                .verify_current_execution()
                 .context("audit inputs changed after baseline")?;
             command_diagnostics::write_diagnostic(
                 stderr,
@@ -433,14 +434,14 @@ pub(super) fn run(
         };
         if let Some(checkpoint) = &mut checkpoint {
             baseline_provenance
-                .verify(&CurrentRoots::default())
+                .verify_current_execution()
                 .context("audit inputs changed before checkpoint update")?;
             checkpoint.save(&result)?;
         }
         results.push(result);
     }
     baseline_provenance
-        .verify(&CurrentRoots::default())
+        .verify_current_execution()
         .context("audit inputs changed before report completion")?;
     let independently_probed = results
         .iter()

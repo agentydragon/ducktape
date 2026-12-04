@@ -37,11 +37,7 @@ type ExecutionSnapshotObject struct {
 func (ExecutionSnapshotObject) contentKind() content.ContentKind { return executionSnapshotContentKind }
 
 func putRecordObject(store content.ContentWriter, object RecordObject) (string, error) {
-	payload, err := json.Marshal(object)
-	if err != nil {
-		return "", err
-	}
-	id, err := store.PutContent(object.contentKind(), payload)
+	id, err := content.PutJSON(store, object.contentKind(), object)
 	return string(id), err
 }
 
@@ -49,7 +45,7 @@ func putRecordObject(store content.ContentWriter, object RecordObject) (string, 
 // an owned native context. transcript selects the original transcript view.
 func (s *Store) ReadRecordObject(ctx context.Context, owner Owner, transcript bool, index int) (RecordObject, error) {
 	var object RecordObject
-	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.transaction(ctx, "sampler.read_record_object", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
 		if err != nil {
 			return err

@@ -465,22 +465,19 @@ func TestCompactionTruncatesOversizeUserWithinBudget(t *testing.T) {
 
 func TestCompactionBudgetSettings(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		tokens, turns *int
-		want          int
+		name   string
+		tokens *int
+		want   int
 	}{
 		{name: "explicit token budget", tokens: new(200), want: 200},
-		{name: "staging rollout compatibility", turns: new(2), want: 16_000},
 		{name: "missing budget"},
-		{name: "ambiguous budget", tokens: new(200), turns: new(2)},
 		{name: "zero token budget", tokens: new(0)},
 		{name: "below truncation framing", tokens: new(8)},
 		{name: "minimum budget", tokens: new(9), want: 9},
-		{name: "negative legacy setting", turns: new(-1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			config := CompactionConfig{
-				MaxTokens: 100, KeepRecentTokens: tc.tokens, KeepRecentTurns: tc.turns,
+				MaxTokens: 100, KeepRecentTokens: tc.tokens,
 				SummaryPromptTemplate: compactionTestPrompt, Replacement: compactionTestReplacement,
 			}
 			err := config.Validate()

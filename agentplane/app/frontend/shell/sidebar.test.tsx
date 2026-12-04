@@ -2,7 +2,7 @@ import { appActionRendering } from "../actions/rendering/index";
 import { ActionRenderingContext } from "../actions/rendering/dispatch";
 import type * as ThreadClientModule from "../sessions/client";
 // @vitest-environment happy-dom
-import { toJson } from "@bufbuild/protobuf";
+import { create, toJson } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   SandboxPhase,
@@ -160,8 +160,8 @@ async function render(
       {
         queued?: number;
         unacknowledged?: number;
-        notice?: string;
-        noticeWaitReason?: string;
+        /** The delivery state of the latest notice, as the Dispatcher names it. */
+        noticeState?: string;
         eligibleAt?: string;
         error?: string;
       }
@@ -180,30 +180,24 @@ async function render(
   const served = serveEventStreams(
     (stream) => {
       const { pathname } = stream.url;
-      const match = pathname.match(/^\/upstream\/notifications\/v1\/sessions\/([^/]+)\/inbox:watch$/);
+      const match = pathname.match(/^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/mailbox\/status:watch$/);
       if (match) {
         noticeUrls.push(stream.url.href);
         const session = decodeURIComponent(match[1]);
         const notice = options.notices?.[session];
-        stream.send(
-          notice
+        stream.send({
+          status: notice
             ? {
-                inbox: {
-                  id: session,
-                  sessionId: session,
-                  delivery: {
-                    unannouncedCount: notice.queued ?? 0,
-                    pendingAcknowledgementCount: (notice.queued ?? 0) + (notice.unacknowledged ?? 0),
-                    noticeDueAt: notice.eligibleAt,
-                  },
-                  latestNotice: notice.notice
-                    ? { confirmed: notice.notice === "NOTICE_PROGRESS_CONFIRMED", attempted: true }
-                    : undefined,
-                  deliveryError: notice.error,
-                },
+                mailbox: { sessionId: session, mailboxId: session },
+                unannouncedCount: String(notice.queued ?? 0),
+                unacknowledgedCount: String((notice.queued ?? 0) + (notice.unacknowledged ?? 0)),
+                noticeDueAt: notice.eligibleAt,
+                latestNotice: notice.noticeState
+                  ? { throughCursor: "1", state: notice.noticeState, reason: notice.error }
+                  : undefined,
               }
-            : { noInbox: {} }
-        );
+            : {},
+        });
         return;
       }
       if (reconnected(served, stream)) return;
@@ -220,7 +214,7 @@ async function render(
     },
     undefined,
     (path) =>
-      /^\/upstream\/notifications\/v1\/sessions\/[^/]+\/inbox:watch$/.test(path) ||
+      /^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(path) ||
       path === "/upstream/environments/v1/environments:watch"
   );
   listedThreads = threads;
@@ -250,7 +244,7 @@ async function render(
               snapshot: {
                 summaries: listedThreads
                   .filter((row) => ids.includes(row.metadata.threadId))
-                  .map((row) => toJson(SessionSummarySchema, row.summary)),
+                  .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
               },
             });
           }
@@ -1009,21 +1003,20 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
       "00000000-0000-4000-8000-000000000001": {
         queued: 2,
         unacknowledged: 1,
-        noticeWaitReason: "NOTICE_WAIT_REASON_DEBOUNCING",
         eligibleAt: "2026-01-01T00:05:00Z",
       },
-      "00000000-0000-4000-8000-000000000002": { unacknowledged: 1, notice: "NOTICE_PROGRESS_CONFIRMED" },
+      "00000000-0000-4000-8000-000000000002": { unacknowledged: 1, noticeState: "DELIVERY_STATE_RUNNER_ADMITTED" },
       "00000000-0000-4000-8000-000000000003": {
         queued: 1,
-        notice: "NOTICE_PROGRESS_ATTEMPTED",
+        noticeState: "DELIVERY_STATE_FAILED",
         error: "runner unreachable",
       },
-      "00000000-0000-4000-8000-000000000004": { notice: "NOTICE_PROGRESS_CONFIRMED" },
+      "00000000-0000-4000-8000-000000000004": { noticeState: "DELIVERY_STATE_RUNNER_ADMITTED" },
     },
   });
   await act(async () => {});
   expect(
-    noticeUrls.map((url) => decodeURIComponent(new URL(url, "http://test").pathname.split("/").at(-2)!)).sort()
+    noticeUrls.map((url) => decodeURIComponent(new URL(url, "http://test").pathname.split("/").at(-3)!)).sort()
   ).toEqual(threads.map(({ metadata }) => metadata.threadId).sort());
   const badge = (name: string): [string | null, string | null] | undefined => {
     const element = row(name).querySelector(".agentplane-thread-list-row-notices");

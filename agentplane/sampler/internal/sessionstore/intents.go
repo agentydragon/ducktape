@@ -37,7 +37,7 @@ func (s *Store) begin(ctx context.Context, owner Owner, request IntentPayload, p
 	}
 	id := uuid.NewString()
 	var prepared *ProviderRequest
-	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.transaction(ctx, "sampler.begin", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -114,7 +114,14 @@ func (s *Store) publishIntent(ctx context.Context, tx *sql.Tx, conversation *Con
 	if err := s.updateConversation(ctx, tx, conversation); err != nil {
 		return err
 	}
-	return s.recordEvidence(ctx, tx, conversation, session, id, IntentKind(request.Kind).progressKind(), eventpb.ExecutionProgress_PHASE_DISPATCH, request.dispatchEvidence(id))
+	sources, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, id, IntentKind(request.Kind).progressKind(), eventpb.ExecutionProgress_PHASE_DISPATCH, request.dispatchEvidence(id))
+	if err != nil {
+		return err
+	}
+	if request.Kind == PendingIntentSampling {
+		return persistSamplingDispatch(ctx, tx, id, session.ActiveTurn, sources)
+	}
+	return nil
 }
 
 func (s *Store) Finish(ctx context.Context, owner Owner, intentID string, result any, records []json.RawMessage, contextTokens *int) error {
@@ -134,7 +141,7 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 	if err != nil {
 		return err
 	}
-	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	return s.transaction(ctx, "sampler.finish", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -186,7 +193,13 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 			conversation.ContextTokens = contextTokens
 		}
 		conversation.Pending = nil
-		return s.updateConversation(ctx, tx, conversation)
+		if err := s.updateConversation(ctx, tx, conversation); err != nil {
+			return err
+		}
+		if intent.Kind == IntentSampling {
+			return deleteSamplingRecoveryProjection(ctx, tx, intentID)
+		}
+		return nil
 	})
 }
 
@@ -194,7 +207,7 @@ func (s *Store) Reject(ctx context.Context, owner Owner, intentID string, failur
 	if failure == nil {
 		return protocol.ErrInvalid
 	}
-	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	return s.transaction(ctx, "sampler.reject", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -244,7 +257,13 @@ func (s *Store) Reject(ctx context.Context, owner Owner, intentID string, failur
 			if err := s.recordEvidence(ctx, tx, conversation, session, intentID, intent.Kind.progressKind(), eventpb.ExecutionProgress_PHASE_REJECTED, result); err != nil {
 				return err
 			}
-			return s.settleFailure(ctx, tx, conversation, session, session.ActiveCommand, failure)
+			if err := s.settleFailure(ctx, tx, conversation, session, session.ActiveCommand, failure); err != nil {
+				return err
+			}
+			if intent.Kind == IntentSampling && (conversation.Pending == nil || conversation.Pending.ID != intentID) {
+				return deleteSamplingRecoveryProjection(ctx, tx, intentID)
+			}
+			return nil
 		}
 		outputs, err := settlePendingCalls(conversation, func(call protocol.ToolInvocation) string { return "Not dispatched because the turn failed." })
 		if err != nil {
@@ -272,7 +291,13 @@ func (s *Store) Reject(ctx context.Context, owner Owner, intentID string, failur
 		if err := s.recordEvidence(ctx, tx, conversation, session, intentID, intent.Kind.progressKind(), eventpb.ExecutionProgress_PHASE_REJECTED, result); err != nil {
 			return err
 		}
-		return s.settleFailure(ctx, tx, conversation, session, session.ActiveCommand, failure)
+		if err := s.settleFailure(ctx, tx, conversation, session, session.ActiveCommand, failure); err != nil {
+			return err
+		}
+		if intent.Kind == IntentSampling {
+			return deleteSamplingRecoveryProjection(ctx, tx, intentID)
+		}
+		return nil
 	})
 }
 
@@ -285,7 +310,7 @@ func (s *Store) beginCompaction(ctx context.Context, owner Owner, request Intent
 		return "", nil, protocol.ErrInvalid
 	}
 	id := uuid.NewString()
-	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.transaction(ctx, "sampler.begin_compaction", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -353,7 +378,7 @@ func (s *Store) FinishCompaction(ctx context.Context, owner Owner, intentID stri
 	if err != nil {
 		return err
 	}
-	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	return s.transaction(ctx, "sampler.finish_compaction", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -483,7 +508,7 @@ func (s *Store) RecordNested(ctx context.Context, owner Owner, kind IntentKind, 
 	if err != nil {
 		return "", err
 	}
-	err = s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	err = s.transaction(ctx, "sampler.record_nested", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -519,7 +544,7 @@ func (s *Store) FinishNested(ctx context.Context, owner Owner, intentID string, 
 	if err != nil {
 		return err
 	}
-	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	return s.transaction(ctx, "sampler.finish_nested", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
 			return err

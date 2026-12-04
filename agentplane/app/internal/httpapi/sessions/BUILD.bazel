@@ -16,6 +16,7 @@ go_library(
         "//agentplane/app/internal/settings",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/observability",
+        "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/sandboxes/api",

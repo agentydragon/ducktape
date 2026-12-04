@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from playwright.sync_api import BrowserContext, Error as PlaywrightError, Page, Route
+from playwright.sync_api import BrowserContext, Error as PlaywrightError, Page
 from starlette.websockets import WebSocket
 
 from attendant.runtime import Operation, Provider, Reply, SessionError, Tab, valid_target
 from platform_sessions.provider.interactive_browser import InteractiveBrowserRuntime
+
+logger = logging.getLogger(__name__)
 
 
 class Session:
@@ -38,16 +41,6 @@ class Session:
         if page is None or page.is_closed():
             page = self.context.new_page()
             self.pages[name] = page
-            policy = getattr(provider, "allow_navigation", None)
-
-            def guard(route: Route) -> None:
-                if policy is None or policy(route.request.method, route.request.url):
-                    route.continue_()
-                else:
-                    route.abort()
-
-            page.route("**/*", guard)
-            page.route_web_socket("**/*", lambda route: route.connect_to_server())
         self.selected = name
         page.bring_to_front()
         page.goto(provider.login_url, wait_until="commit", timeout=20000)
@@ -79,6 +72,7 @@ class Session:
         provider = self.providers[name]
         if not valid_target(op.target) or not provider.allows(op):
             raise SessionError("denied")
+        logger.info("provider request started provider=%s", name)
         with Tab.open(self.context, provider.origin) as tab:
             return provider.request(tab, op)
 
@@ -103,8 +97,8 @@ class Host:
         self.browser = InteractiveBrowserRuntime(
             profile_dir=state_dir / "profile",
             owner_token=owner_token,
-            launch_mode="cdp",
-            launch_options={"service_workers": "block", "args": ["--no-proxy-server", "--restore-last-session"]},
+            launch_mode="desktop",
+            launch_options={"args": ["--no-proxy-server", "--restore-last-session"]},
         )
         self.session: Session
         self._automation: asyncio.Task[None] | None = None

@@ -10,12 +10,15 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -66,6 +69,18 @@ func run() error {
 			ExecutorCallers:   split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_EXECUTOR_CALLERS")),
 		}
 	}
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, identitycache.Peer{
+		Target: os.Getenv("ENVIRONMENTS_TEST_POLICY_TARGET"),
+		TLS: peertls.ClientTLS{
+			CAFile: os.Getenv("ENVIRONMENTS_TEST_POLICY_CA"), ServerURI: peertls.PolicyControllerURI,
+			CertFile: os.Getenv("ENVIRONMENTS_TEST_POLICY_CERT"), KeyFile: os.Getenv("ENVIRONMENTS_TEST_POLICY_KEY"),
+			ClientURI: peertls.SandboxControllerURI,
+		},
+	}, identitycache.StandardGrace)
+	if err != nil {
+		return err
+	}
+	defer stopIdentities()
 	server, err := serving.New(serving.Config{
 		PolicyNamespace: namespace,
 		RPC: listener.Config{
@@ -75,7 +90,7 @@ func run() error {
 		},
 		ServiceReaders: callers, ServiceManagers: callers, ServiceOperators: callers,
 		RuntimeProxy: runtimeProxy,
-	}, namespace, config, scheme)
+	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), nil)
 	if err != nil {
 		return err
 	}

@@ -82,16 +82,20 @@ admission or execution. The backend may validate them. Policy schemas and built-
 remain enforced. Action reads report a typed input-schema validation status: enforced, not enforced
 with a compile-failed reason, or unknown. Missing status means unknown. Group inspection and the MCP
 servers page derive warnings from this status. Warnings clear when discovery observes a usable schema.
-If a compiled pattern exceeds the evaluation budget or the matcher fails, Action Service refuses the
-schema check. Admission returns `UNAVAILABLE` and execution records `INTERNAL` before contacting the
-backend. An evaluation failure during compilation makes the MCP tool unavailable.
+The `argument_pattern_budget_seconds` setting (1 second by default) bounds the pattern matches of
+one schema check. Checks of one schema that has patterns run one at a time; waiting for an earlier
+check is bounded by the caller's own deadline, not by this budget. If a compiled pattern exceeds the
+budget or the matcher fails, Action Service refuses the schema check. Admission returns
+`UNAVAILABLE` and execution records `INTERNAL` before contacting the backend. An evaluation failure
+during compilation makes the MCP tool unavailable.
 
 ## Caller admission and Connection authority
 
 The shared TLS listener admits workload Identity SVIDs and exact service SPIFFE IDs. A workload
 certificate resolves to the live Identity incarnation named by its WorkloadCredential, and requires
 a live PolicyBinding. Owned workloads retain their existing incarnation checks; a standing workload
-requires no Sandbox or Pod. Service certificates supply no workload, ServiceAccount or Pod proof.
+requires no Sandbox or Pod. The service reads every Identity through PolicyService (required `policy_service`
+setting), apart from `orchestration_v1`, which still reads and writes Identities on the API server. Service certificates supply no workload, ServiceAccount or Pod proof.
 Kubernetes bearer tokens are refused, including valid tokens for the former audience. No TokenReview
 client is constructed for receiver admission. `reader_accounts` and `connection_delegation_actor` are
 not accepted receiver settings. The shared listener schema has one authentication mode, `spiffe`, and
@@ -216,11 +220,12 @@ A `PolicySet` holds typed policies as `action_auto_approve` rules; a `PolicyBind
 an Identity or a namespaced ServiceAccount subject to sets by name, optionally until `expiresAt`.
 Both are namespaced Kubernetes objects the service watches in its configured policy namespace.
 Every caller is an Identity: workload and MCP Connection bindings name Identities, and a
-ServiceAccount subject admits no caller. The service reads `spec` only. A set with a rule that does
+ServiceAccount subject admits no caller. The rule parser reads `PolicySet.spec`. A set with a rule that does
 not parse contributes nothing; a set a binding names that is missing or refused does not stop its other sets
-from granting. The service reports which in the binding's `ActionsReady` condition, beside the other
-readers' conditions, and never judges a binding's `expiresAt`: the Policy Controller deletes an
-expired binding.
+from granting. The operator's Action policy view reports the missing and refused sets beside the
+resolved sets and effective rules. These diagnostics come from the same current resolution as
+admission; the Action Service does not persist a readiness condition. It never judges a binding's
+`expiresAt`: the Policy Controller deletes an expired binding.
 
 Five policy kinds exist. `exact_actions` matches a listed Action by name alone; `argument_schema`
 also requires the arguments to satisfy a JSON Schema with plain JSON Schema semantics, so

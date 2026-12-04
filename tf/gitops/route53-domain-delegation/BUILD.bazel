@@ -5,7 +5,7 @@ tf_providers_versions(
     providers = {
         "aws": "hashicorp/aws:~>6.0",
     },
-    tf_version = "1.12.6",
+    tf_version = "1.13.11",
 )
 
 tf_module(

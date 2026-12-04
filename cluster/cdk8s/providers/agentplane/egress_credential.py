@@ -1,35 +1,42 @@
-"""Ergonomic wrapper for Agentplane's own `EgressCredential` CRD
-(agentplane/crds/manifests/crd-egresscredentials.yaml), following cdk8s-plus's own
-construction pattern: a class named after the kind, and a named `@staticmethod` factory group for
-`source`'s real variant shapes.
-"""
+"""Git-authored, value-free definitions reconciled through ordinary PolicyService CRUD."""
 
 from __future__ import annotations
 
-from agentplane_egresscredential_crds.works.allegedly.agentplane import (
-    EgressCredentialSpecSource,
-    EgressCredentialSpecSourceKubernetesServiceAccount,
-    EgressCredentialSpecSourceSecretRef,
+from agentplane_m_egresscredential_crds.works.allegedly.m.agentplane import (
+    EgressCredential as ManagedEgressCredential,
+    EgressCredentialSpec,
+    EgressCredentialSpecForProvider,
+    EgressCredentialSpecForProviderSource,
+    EgressCredentialSpecForProviderSourceKubernetesServiceAccount,
+    EgressCredentialSpecForProviderSourceSecretRef,
 )
+from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount
+from constructs import Construct
+
+
+class EgressCredential(ManagedEgressCredential):
+    def __init__(
+        self, scope: Construct, id: str, *, metadata: ApiObjectMetadata, definition: EgressCredentialSpecForProvider
+    ) -> None:
+        super().__init__(scope, id, metadata=metadata, spec=EgressCredentialSpec(for_provider=definition))
 
 
 class Source:
-    """`EgressCredentialSpecSource`'s variant shapes: the CRD schema declares them `oneOf`, so
-    exactly one factory's result is ever set. `secret_ref` resolves a Secret key in the proxy's
-    configured credentials namespace; `kubernetes_service_account` has the proxy impersonate an account.
-    """
+    """A Kubernetes Secret key in the proxy's credential namespace, or an account to impersonate."""
 
     @staticmethod
-    def secret_ref(*, name: str, key: str) -> EgressCredentialSpecSource:
-        return EgressCredentialSpecSource(secret_ref=EgressCredentialSpecSourceSecretRef(name=name, key=key))
+    def secret_ref(*, name: str, key: str) -> EgressCredentialSpecForProviderSource:
+        return EgressCredentialSpecForProviderSource(
+            secret_ref=EgressCredentialSpecForProviderSourceSecretRef(name=name, key=key)
+        )
 
     @staticmethod
-    def kubernetes_service_account(*, service_account: ServiceAccount) -> EgressCredentialSpecSource:
+    def kubernetes_service_account(*, service_account: ServiceAccount) -> EgressCredentialSpecForProviderSource:
         namespace = service_account.metadata.namespace
         assert namespace is not None, f"{service_account.name=} has no namespace"
-        return EgressCredentialSpecSource(
-            kubernetes_service_account=EgressCredentialSpecSourceKubernetesServiceAccount(
+        return EgressCredentialSpecForProviderSource(
+            kubernetes_service_account=EgressCredentialSpecForProviderSourceKubernetesServiceAccount(
                 namespace=namespace, name=service_account.name
             )
         )

@@ -1,9 +1,11 @@
 use source_identity::{SourceUnitOrdinal, StatementId};
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use binding_targets::declaration_name_strings;
-use swc_atoms::Atom;
+use swc_atoms::{Atom, Wtf8Atom};
 use swc_common::comments::{Comment, CommentKind, Comments, SingleThreadedComments};
 use swc_common::sync::Lrc;
 use swc_common::{
@@ -11,11 +13,11 @@ use swc_common::{
     Spanned, SyntaxContext,
 };
 use swc_ecma_ast::{
-    ArrayLit, ComputedPropName, Decl, EsReserved, ExportNamedSpecifier, ExportSpecifier, Expr,
-    ExprOrSpread, Id, Ident, IdentName, ImportDecl, ImportNamedSpecifier, ImportPhase,
-    ImportSpecifier, Lit, MemberExpr, MemberProp, MetaPropExpr, MetaPropKind, Module, ModuleDecl,
-    ModuleExportName, ModuleItem, NamedExport, NewExpr, Stmt, Str, VarDecl, VarDeclKind,
-    VarDeclarator,
+    ArrayLit, CallExpr, Callee, ComputedPropName, Decl, EsReserved, ExportNamedSpecifier,
+    ExportSpecifier, Expr, ExprOrSpread, Id, Ident, IdentName, ImportDecl, ImportNamedSpecifier,
+    ImportPhase, ImportSpecifier, Lit, MemberExpr, MemberProp, MetaPropExpr, MetaPropKind, Module,
+    ModuleDecl, ModuleExportName, ModuleItem, NamedExport, NewExpr, Stmt, Str, VarDecl,
+    VarDeclKind, VarDeclarator,
 };
 use swc_ecma_codegen::text_writer::JsWriter;
 use swc_ecma_codegen::{Config, Emitter};
@@ -91,6 +93,22 @@ pub struct ParsedJsModule {
     pub top_level_mark: Mark,
 }
 
+/// Items the tool synthesized itself, carried in the parsed module's own source
+/// map and hygiene marks: a synthesized name resolves in the same context as the
+/// chunk's own bindings, which is what makes the emitted file loadable next to it.
+pub fn synthesized_module(source: &ParsedJsModule, body: Vec<ModuleItem>) -> ParsedJsModule {
+    ParsedJsModule {
+        cm: source.cm.clone(),
+        module: Module {
+            span: DUMMY_SP,
+            body,
+            shebang: None,
+        },
+        unresolved_mark: source.unresolved_mark,
+        top_level_mark: source.top_level_mark,
+    }
+}
+
 /// Identifier reference sites that have no lexical binding in one parsed
 /// module. This is an inventory only: an unresolved identifier may name a host
 /// global and still needs a separate host/read proof before it carries value or
@@ -116,11 +134,14 @@ impl ParsedJsModule {
         SourceLineIndex::for_source_map(&self.cm)
     }
 
-    /// Clone the source text stored in the SourceMap. Returns the full
-    /// source string that was passed to `parse_js_module` or
-    /// `parse_js_module_consuming`.
+    /// The source file whose byte positions and text the parsed spans refer to.
+    pub fn source_file(&self) -> Lrc<SourceFile> {
+        self.cm.files()[0].clone()
+    }
+
+    /// Copy the source text retained by the parser.
     pub fn source_text(&self) -> String {
-        self.cm.files()[0].src.to_string()
+        self.source_file().src.to_string()
     }
 }
 
@@ -240,20 +261,13 @@ impl std::fmt::Display for JsParseError {
 
 impl std::error::Error for JsParseError {}
 
+/// Parse a module and retain its source and resolver marks. An owned source
+/// string moves into the source map; a borrowed one is copied.
 pub fn parse_js_module(
     source_name: &str,
-    source: &str,
+    source: impl Into<String>,
 ) -> std::result::Result<ParsedJsModule, JsParseError> {
-    parse_js_module_consuming(source_name, source.to_string())
-}
-
-/// Like `parse_js_module` but takes ownership of the source string, avoiding
-/// its clone. The source text is retrievable via
-/// `ParsedJsModule::source_text()`.
-pub fn parse_js_module_consuming(
-    source_name: &str,
-    source: String,
-) -> std::result::Result<ParsedJsModule, JsParseError> {
+    let source: String = source.into();
     let cm: Lrc<SourceMap> = Default::default();
     let fm = cm.new_source_file(FileName::Custom(source_name.to_string()).into(), source);
     let (module, unresolved_mark, top_level_mark) = parse_and_resolve(source_name, &fm)?;
@@ -263,6 +277,16 @@ pub fn parse_js_module_consuming(
         unresolved_mark,
         top_level_mark,
     })
+}
+
+/// Read a source file and parse it under its own path, with the two context
+/// messages callers repeat. Callers that parse under a different source name
+/// (a graph-verified logical path, for example) keep their own read.
+pub fn parse_js_module_file(path: &Path) -> Result<ParsedJsModule> {
+    let source = fs::read_to_string(path)
+        .with_context(|| format!("reading source file {}", path.display()))?;
+    parse_js_module(&path.display().to_string(), source)
+        .with_context(|| format!("parsing source file {}", path.display()))
 }
 
 /// Parse a module to a bare `Module` with hygiene contexts assigned.
@@ -354,6 +378,17 @@ pub fn emit_module_source(module: &Module) -> Result<String> {
         emitter.emit_module(module)?;
     }
     Ok(String::from_utf8(buf)?.trim_end().to_string())
+}
+
+/// One top-level item as a whole module: the item goes through the same codegen
+/// as a full module, which is how a synthesized or selected statement becomes the
+/// source text the matcher later parses back.
+pub fn emit_item_source(item: &ModuleItem) -> Result<String> {
+    emit_module_source(&Module {
+        span: DUMMY_SP,
+        body: vec![item.clone()],
+        shebang: None,
+    })
 }
 
 /// Strip only **redundant** `(expr)` parenthesization, canonicalizing a module so
@@ -502,6 +537,42 @@ pub fn split_var_declarators(item: &ModuleItem) -> Option<&[VarDeclarator]> {
     match decl {
         Decl::Var(var) if var.decls.len() > 1 => Some(var.decls.as_slice()),
         _ => None,
+    }
+}
+
+/// What a variable declaration carries independently of its declarator list:
+/// the syntax context, the `var`/`let`/`const` kind and the TypeScript `declare`
+/// flag. Splitting a comma list moves its declarators out, so a rewrite that
+/// rebuilds one declaration per declarator reads them from this record instead
+/// of the half-moved declaration.
+pub struct VarDeclShape {
+    pub span: Span,
+    pub ctxt: SyntaxContext,
+    pub kind: VarDeclKind,
+    pub declare: bool,
+}
+
+impl VarDeclShape {
+    pub fn of(var: &VarDecl) -> Self {
+        Self {
+            span: var.span,
+            ctxt: var.ctxt,
+            kind: var.kind,
+            declare: var.declare,
+        }
+    }
+
+    /// A declaration rebuilt around a different declarator list. `span` belongs
+    /// to the caller: a single-declarator view takes the surviving declarator's
+    /// span, while a residual comma list keeps the declaration's.
+    pub fn with_decls(&self, span: Span, decls: Vec<VarDeclarator>) -> VarDecl {
+        VarDecl {
+            span,
+            ctxt: self.ctxt,
+            kind: self.kind,
+            declare: self.declare,
+            decls,
+        }
     }
 }
 
@@ -767,6 +838,15 @@ pub fn item_var_decl(item: &ModuleItem) -> Option<&VarDecl> {
     }
 }
 
+/// The expression a call evaluates its callee to, with grouping parentheses
+/// removed. `super` and `import` callees carry no expression to read.
+pub fn callee_expr(call: &CallExpr) -> Option<&Expr> {
+    match &call.callee {
+        Callee::Expr(callee) => Some(callee.unwrap_parens()),
+        Callee::Super(_) | Callee::Import(_) => None,
+    }
+}
+
 pub fn str_value(value: &Str) -> String {
     value.value.to_string_lossy().to_string()
 }
@@ -790,11 +870,7 @@ pub fn import_decl_module_item(specifiers: Vec<ImportSpecifier>, src: &str) -> M
     ModuleItem::ModuleDecl(ModuleDecl::Import(ImportDecl {
         span: DUMMY_SP,
         specifiers,
-        src: Box::new(Str {
-            span: DUMMY_SP,
-            value: src.into(),
-            raw: None,
-        }),
+        src: Box::new(synthesized_str(src)),
         type_only: false,
         with: None,
         phase: ImportPhase::Evaluation,
@@ -815,16 +891,35 @@ fn is_identifier_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
 }
 
+/// A string literal synthesized for emission: it has no source span to point at
+/// and records no source text, since the emitter prints the value it carries.
+pub fn synthesized_str(value: impl Into<Wtf8Atom>) -> Str {
+    Str {
+        span: DUMMY_SP,
+        value: value.into(),
+        raw: None,
+    }
+}
+
+/// The same synthesized literal as an expression.
+pub fn synthesized_string_literal(value: impl Into<Wtf8Atom>) -> Expr {
+    Expr::Lit(Lit::Str(synthesized_str(value)))
+}
+
+/// The same synthesized literal as a non-spread call argument.
+pub fn synthesized_string_argument(value: impl Into<Wtf8Atom>) -> ExprOrSpread {
+    ExprOrSpread {
+        spread: None,
+        expr: Box::new(synthesized_string_literal(value)),
+    }
+}
+
 /// A ModuleExportName accepts reserved words and string names, unlike a binding.
 pub fn module_export_name_node(name: &str) -> ModuleExportName {
     if is_identifier_name(name) {
         ModuleExportName::Ident(Ident::new_no_ctxt(name.into(), DUMMY_SP))
     } else {
-        ModuleExportName::Str(Str {
-            span: DUMMY_SP,
-            value: name.into(),
-            raw: None,
-        })
+        ModuleExportName::Str(synthesized_str(name))
     }
 }
 
@@ -834,11 +929,7 @@ pub fn member_property(name: &str) -> MemberProp {
     } else {
         MemberProp::Computed(ComputedPropName {
             span: DUMMY_SP,
-            expr: Box::new(Expr::Lit(Lit::Str(Str {
-                span: DUMMY_SP,
-                value: name.into(),
-                raw: None,
-            }))),
+            expr: Box::new(synthesized_string_literal(name)),
         })
     }
 }
@@ -876,13 +967,7 @@ pub fn named_export_module_item(
     ModuleItem::ModuleDecl(ModuleDecl::ExportNamed(NamedExport {
         span: DUMMY_SP,
         specifiers,
-        src: source.map(|source| {
-            Box::new(Str {
-                span: DUMMY_SP,
-                value: source.into(),
-                raw: None,
-            })
-        }),
+        src: source.map(|source| Box::new(synthesized_str(source))),
         type_only: false,
         with: None,
     }))
@@ -924,14 +1009,7 @@ pub fn new_url_expr(source: &str) -> Expr {
         ctxt: SyntaxContext::empty(),
         callee: Box::new(Expr::Ident(Ident::new_no_ctxt("URL".into(), DUMMY_SP))),
         args: Some(vec![
-            ExprOrSpread {
-                spread: None,
-                expr: Box::new(Expr::Lit(Lit::Str(Str {
-                    span: DUMMY_SP,
-                    value: source.into(),
-                    raw: None,
-                }))),
-            },
+            synthesized_string_argument(source),
             ExprOrSpread {
                 spread: None,
                 expr: Box::new(Expr::Member(MemberExpr {

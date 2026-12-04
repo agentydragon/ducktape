@@ -48,11 +48,6 @@ pytestmark = pytest.mark.parametrize("harness", [session_pb2.HARNESS_CODEX], ids
 
 
 @pytest.fixture
-def executor_implementation() -> Literal["native", "codex"]:
-    return "native"
-
-
-@pytest.fixture
 def executor_limits() -> ExecutionLimits | None:
     return None
 
@@ -199,6 +194,7 @@ async def test_codex_shell_uses_selected_backend(
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
     executor_companion: ExecutorCompanion,
+    executor_implementation: Literal["native", "codex"],
     backend_command: str,
 ) -> None:
     # The app-server's PID namespace can also see the companion's processes. Check PID 1
@@ -224,7 +220,8 @@ async def test_codex_shell_uses_selected_backend(
         "call-executor",
         command,
         "EXECUTOR_CHECKED",
-        f"EXECUTOR={backend_command} --listen {executor_companion.url}",
+        # The native backend inherits the companion's listener; Codex's exec-server is given the URL.
+        f"EXECUTOR={backend_command} --listen {'fd:3' if executor_implementation == 'native' else executor_companion.url}",
     )
 
 

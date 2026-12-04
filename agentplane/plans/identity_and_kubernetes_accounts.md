@@ -33,8 +33,9 @@ Who creates it decides its lifetime: Flux for a standing agent; the app at launc
 operator's explicit "finish with this agent"; Dispatcher for a Session-managed identity, deleted
 with the Session. Every binding, grant and `ManagedServiceAccount` of the agent is owned by the
 identity, so its whole authority goes with one delete and survives any number of environment
-changes. Deleting an environment never deletes the identity; deleting the identity leaves an
-environment naming it unable to start (`IdentityMissing`). A leaked identity costs nothing while
+changes. Deleting an environment never deletes the identity; deleting the identity is blocked while a
+Sandbox, open Session or Connection names it (operator, 2026-11-30;
+[Identity ownership](identity_ownership.md#3-deleting-an-identity)). A leaked identity costs nothing while
 nothing authenticates as it, but its bindings stay latent authority for whoever can later run as it.
 
 Identities that exist for a single Session stay wanted from the app (operator, 2026-11-10): "create
@@ -169,7 +170,7 @@ Kubernetes access is a separate account capability granted through egress impers
     The app's launch form and `LaunchSandbox` may run the three for the caller as one action; they
     stay separate operations underneath. Deleting an environment never deletes its Identity. On
     delete, the app checks whether anything else still uses the Identity and offers to delete it as
-    well; the check is advisory. `IDENTITY_CLEANUP_REFERENCE_DECISION` still needs to settle whether
+    well; the check is advisory. [`IDENTITY_OWNERSHIP_DESIGN`](identity_ownership.md) still needs to settle whether
     and where to enforce an authoritative concurrent-reference guard. A Sandbox's
     `WorkloadCredential`s carry a controller owner reference to the Sandbox (`requester.Controller`),
     so they go with it and exist only while a Sandbox names the Identity. Only owner-less

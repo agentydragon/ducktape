@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from agentplane_policybinding_crds.works.allegedly.agentplane import (
-    PolicyBindingSpecSubject,
-    PolicyBindingSpecSubjectIdentity,
+from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
+    PolicyBindingSpecForProviderSubject,
+    PolicyBindingSpecForProviderSubjectIdentity,
 )
 
 from agentplane.subjects import ServiceAccountRef
@@ -18,5 +18,7 @@ class StandingCaller:
     # The `Identity`'s name, in the policy namespace.
     identity: str
 
-    def identity_subject(self) -> PolicyBindingSpecSubject:
-        return PolicyBindingSpecSubject(identity=PolicyBindingSpecSubjectIdentity(name=self.identity))
+    def identity_subject(self) -> PolicyBindingSpecForProviderSubject:
+        return PolicyBindingSpecForProviderSubject(
+            identity=PolicyBindingSpecForProviderSubjectIdentity(name=self.identity)
+        )

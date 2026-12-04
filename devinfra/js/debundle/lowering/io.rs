@@ -1,8 +1,8 @@
-use analysis::ProgramGraphReport;
-use analysis::analysis_inputs::NativeIntegrity;
 use analysis::reports::author_inputs::AuthorInputLocations;
+use analysis_vocabulary::inputs::NativeIntegrity;
 use anyhow::{Result, bail};
 use artifact::paths::{path_from_module_path, relative_module_path};
+use graph::report::ProgramGraphReport;
 use graph_provenance::GraphProvenance;
 use output_layout::{DEPENDENCY_GRAPH_REPORT, PROGRAM_GRAPH_REPORT};
 use serde::Serialize;
@@ -23,19 +23,11 @@ pub(super) fn write_chunk_report_json<T: Serialize>(
     value: &T,
 ) -> Result<()> {
     let path = chunk_report_path(report_out_dir, chunk_id, filename);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    if filename == output_layout::EXPORT_REENTRY_FULL_REPORT {
-        return report_io::write_json(path, value);
-    }
     if filename == DEPENDENCY_GRAPH_REPORT {
-        report_io::write_json_gzip(&path, value)?;
+        report_io::write_json_gzip(&path, value)
     } else {
-        let body = serde_json::to_string_pretty(value)?;
-        fs::write(path, body)?;
+        report_io::write_json(path, value)
     }
-    Ok(())
 }
 
 /// The run's `program_graph.json.gz`, written at most once and only when a chunk
@@ -72,7 +64,6 @@ impl<'a> ProgramGraphOutput<'a> {
     pub(super) fn reference_for(&self, report_out_dir: &Path, chunk_id: &str) -> Result<PathBuf> {
         let mut written = self.written.lock().expect("program graph lock poisoned");
         if !*written {
-            fs::create_dir_all(report_out_dir)?;
             let report = ProgramGraphReport {
                 provenance: self.provenance.cloned(),
                 native_integrity_witnesses: self

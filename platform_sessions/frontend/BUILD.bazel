@@ -12,16 +12,63 @@ ts_config(
 )
 
 ts_library(
+    name = "session_model",
+    srcs = ["session_model.ts"],
+    tsconfig = ":tsconfig",
+    deps = [
+    ],
+)
+
+ts_library(
+    name = "export_command",
+    srcs = ["export_command.tsx"],
+    tsconfig = ":tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+ts_library(
+    name = "remote_browser",
+    srcs = ["remote_browser.tsx"],
+    tsconfig = ":tsconfig",
+    deps = [
+        ":session_model",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//util/frontend:rfb",
+    ],
+)
+
+ts_library(
+    name = "integration_card",
+    srcs = ["integration_card.tsx"],
+    tsconfig = ":tsconfig",
+    deps = [
+        ":export_command",
+        ":remote_browser",
+        ":session_model",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+ts_library(
     name = "main",
     srcs = ["main.tsx"],
     tsconfig = ":tsconfig",
     deps = [
+        ":integration_card",
+        ":session_model",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/@types/react-dom",
         "//:node_modules/react",
         "//:node_modules/react-dom",
-        "//util/frontend:rfb",
     ],
 )
 
@@ -37,7 +84,7 @@ py_test(
     name = "browser_test",
     srcs = ["browser_test.py"],
     data = [":bundle"],
-    shard_count = 2,
+    shard_count = 4,
     tags = ["visual"],
     deps = [
         "//:conftest",

@@ -2,13 +2,11 @@
 
 import asyncio
 import json
-import re
-import signal
 import sqlite3
 import sys
 import tarfile
 from collections.abc import AsyncIterator, Callable
-from contextlib import AsyncExitStack, asynccontextmanager, closing
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, closing
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -28,9 +26,10 @@ from agentplane.session_dispatcher.dispatcher.api.session import (
 )
 from agentplane.system_tests.driver.cleanup_diagnostics import capture_without_masking, cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.containerd_task import stopped_container_task
 from agentplane.system_tests.driver.dispatcher_operations import session_until
 from agentplane.system_tests.driver.dispatcher_transport import forward, service_caller
-from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, scenario_identity
+from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 from agentplane.system_tests.driver.sandbox_cleanup import delete_sandbox
@@ -40,6 +39,7 @@ from agentplane.system_tests.driver.sandbox_diagnostics import (
     container_mount_sources,
 )
 from agentplane.system_tests.driver.sandbox_object import create_sandbox_object
+from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.driver.tls import service_credentials, service_svid_credentials
 from agentplane.system_tests.driver.tracing import tracer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -213,93 +213,17 @@ WHERE d.command_id='{command}'
     raise AssertionError("settlement never blocked")
 
 
-@asynccontextmanager
-async def _crashed_dispatcher_process(
-    cluster: Cluster, pod: dict[str, Any], crictl_command: tuple[str, ...]
-) -> AsyncIterator[None]:
+def _crashed_dispatcher_process(
+    pod: dict[str, Any], crictl_command: tuple[str, ...]
+) -> AbstractAsyncContextManager[None]:
     (container,) = [status for status in pod["status"]["containerStatuses"] if status["name"] == WORKLOAD]
-    container_id = container["containerID"].removeprefix("containerd://")
-    crictl_config = undeclared_outputs_dir() / "dispatcher-crash-crictl.yaml"
-    crictl_config.write_text("runtime-endpoint: unix:///run/k3s/containerd/containerd.sock\ntimeout: 15\n")
-    inspect = await asyncio.create_subprocess_exec(
-        *crictl_command,
-        "--config",
-        str(crictl_config),
-        "inspect",
-        container_id,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+    return stopped_container_task(
+        crictl_command,
+        container["containerID"].removeprefix("containerd://"),
+        executable="sessions",
+        evidence=undeclared_outputs_dir() / "dispatcher-mid-delivery-crash.json",
+        evidence_context={"pod_uid": pod["metadata"]["uid"]},
     )
-    stdout, stderr = await asyncio.wait_for(inspect.communicate(), timeout=15)
-    assert inspect.returncode == 0, stderr.decode()
-    inspected = json.loads(stdout)
-    assert inspected["status"]["id"] == container_id
-    pid = inspected["info"]["pid"]
-    assert isinstance(pid, int)
-    assert pid > 1
-    executable = await asyncio.to_thread(Path(f"/proc/{pid}/exe").readlink)
-    assert executable.name == "sessions", executable
-
-    async def send_signal(name: str) -> None:
-        command = await asyncio.create_subprocess_exec(
-            crictl_command[0],
-            "ctr",
-            "--address",
-            "/run/k3s/containerd/containerd.sock",
-            "-n",
-            "k8s.io",
-            "tasks",
-            "kill",
-            "--signal",
-            name,
-            container_id,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        _, stderr = await asyncio.wait_for(command.communicate(), timeout=15)
-        assert command.returncode == 0, stderr.decode()
-
-    # Keep the proc file open so PID reuse cannot change which task is observed.
-    with await asyncio.to_thread(Path(f"/proc/{pid}/status").open) as process_status:
-
-        def read_status() -> str:
-            process_status.seek(0)
-            return process_status.read()
-
-        try:
-            await send_signal("SIGSTOP")
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(5),
-                wait=wait_fixed(0.01),
-                retry=retry_if_exception_type(AssertionError),
-                reraise=True,
-            ):
-                with attempt:
-                    assert re.search(r"^State:\s+T ", await asyncio.to_thread(read_status), re.MULTILINE)
-            yield
-            # Kubelet must observe deletion before SIGKILL, so it does not restart this container.
-            async with asyncio.timeout(15):
-                while True:
-                    status = await asyncio.to_thread(read_status)
-                    assert re.search(r"^State:\s+T ", status, re.MULTILINE), status
-                    pending = re.findall(r"^(?:SigPnd|ShdPnd):\s+([0-9a-f]+)", status, re.MULTILINE)
-                    if any(int(mask, 16) & (1 << (signal.SIGTERM - 1)) for mask in pending):
-                        break
-                    await asyncio.sleep(0.01)
-            (undeclared_outputs_dir() / "dispatcher-mid-delivery-crash.json").write_text(
-                json.dumps(
-                    {
-                        "pod_uid": pod["metadata"]["uid"],
-                        "container_id": container_id,
-                        "pid": pid,
-                        "pending_sigterm_status": status,
-                    },
-                    indent=2,
-                )
-                + "\n"
-            )
-        finally:
-            await send_signal("SIGKILL")
 
 
 async def _wait_for_dispatcher_replicas(cluster: Cluster, count: int) -> list[dict[str, Any]]:
@@ -355,7 +279,7 @@ async def _replace_original_with_peer(
             if crictl_command is None:
                 await _delete_pod(cluster, original["metadata"]["name"], original_uid)
             else:
-                async with _crashed_dispatcher_process(cluster, original, crictl_command), cluster.api_client() as api:
+                async with _crashed_dispatcher_process(original, crictl_command), cluster.api_client() as api:
                     await k8s.CoreV1Api(api).delete_namespaced_pod(
                         original["metadata"]["name"],
                         cluster.namespace,
@@ -390,6 +314,37 @@ async def _replace_original_with_peer(
                     await cluster.kubectl("rollout", "status", f"deployment/{WORKLOAD}", "--timeout=120s")
 
 
+async def _assert_running_identity_change_rejected(
+    cluster: Cluster,
+    environments: environment_service_pb2_grpc.EnvironmentServiceStub,
+    change: environments_pb.SetEnvironmentIdentityRequest,
+    original_identity: str,
+) -> None:
+    last_unavailable: grpc.aio.AioRpcError | None = None
+    try:
+        async with asyncio.timeout(30):
+            while True:
+                with pytest.raises(grpc.aio.AioRpcError) as attempt:
+                    await environments.SetEnvironmentIdentity(change, timeout=15)
+                error = attempt.value
+                if error.code() != grpc.StatusCode.UNAVAILABLE:
+                    assert error.code() == grpc.StatusCode.FAILED_PRECONDITION, error
+                    return
+
+                # A PolicyService outage can preempt the running-Sandbox admission check.
+                # Require the same running Sandbox and Identity before retrying the negative probe.
+                last_unavailable = error
+                sandbox = json.loads(await cluster.kubectl("get", "sandbox", change.target.name, "-o", "json"))
+                assert sandbox["metadata"]["uid"] == change.target.uid
+                assert sandbox["spec"]["running"] is True
+                assert sandbox["spec"]["identity"]["name"] == original_identity
+                await asyncio.sleep(0.25)
+    except TimeoutError:
+        raise TimeoutError(
+            "SetEnvironmentIdentity did not reach the running-Sandbox admission check"
+        ) from last_unavailable
+
+
 async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
     crictl_command: tuple[str, ...], cluster: Cluster, replica_failover: bool, *, crash_mid_delivery: bool = False
 ) -> None:
@@ -418,7 +373,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         identities = await stack.enter_async_context(AsyncExitStack())
         identity = await identities.enter_async_context(scenario_identity(cluster, sandbox, policies))
         resource = await create_sandbox_object(
-            cluster, sandbox, template=POD_TEMPLATE, identity=identity, running=False
+            cluster, sandbox, template=POD_TEMPLATE, identity=identity["name"], running=False
         )
         uid = resource["metadata"]["uid"]
         evidence["sandbox_uid"] = uid
@@ -482,17 +437,16 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
                 timeout=15,
             )
         assert unregistered.value.code() == grpc.StatusCode.NOT_FOUND
-        spec = session_pb2.SessionSpec(
-            placement=session_pb2.SessionPlacement(
-                environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                    environment=session_pb2.ExactEnvironment(name=sandbox, uid=uid), harness=session_pb2.HARNESS_CODEX
-                )
-            ),
+        spec = environment_session_spec(
+            sandbox,
+            uid,
+            harness=session_pb2.HARNESS_CODEX,
             model="chatgpt-sub/oai-responses/gpt-6-luna",
             cwd="/state/work",
-            reasoning_effort="low",
         )
-        created = await stub.CreateSession(pb.CreateSessionRequest(session_id=session, spec=spec), timeout=15)
+        created = await stub.CreateSession(
+            pb.CreateSessionRequest(session_id=session, spec=spec, identity=identity_ref(identity)), timeout=15
+        )
         assert created.session.status.materialization == pb.SessionStatus.SESSION_MATERIALIZATION_WAITING
         queued = await stub.ChangeReasoningEffort(
             pb.ChangeReasoningEffortRequest(session_id=session, command_id=command, effort="low"), timeout=15
@@ -654,7 +608,10 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
             deletion_command = str(uuid4())
             cleanup_sessions = [session, deletion_session]
             cleanup_commands = [command, deletion_command]
-            await stub.CreateSession(pb.CreateSessionRequest(session_id=deletion_session, spec=spec), timeout=15)
+            await stub.CreateSession(
+                pb.CreateSessionRequest(session_id=deletion_session, spec=spec, identity=identity_ref(identity)),
+                timeout=15,
+            )
             await stub.ChangeReasoningEffort(
                 pb.ChangeReasoningEffortRequest(
                     expected_sandbox_uid=uid, session_id=deletion_session, command_id=deletion_command, effort="low"
@@ -735,10 +692,10 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
             next_identity = await identities.enter_async_context(
                 scenario_identity(cluster, f"{sandbox}-next", policies)
             )
-            change = environments_pb.SetEnvironmentIdentityRequest(target=target_handle, identity_name=next_identity)
-            with pytest.raises(grpc.aio.AioRpcError) as running_change:
-                await environments.SetEnvironmentIdentity(change, timeout=15)
-            assert running_change.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+            change = environments_pb.SetEnvironmentIdentityRequest(
+                target=target_handle, identity_name=next_identity["name"]
+            )
+            await _assert_running_identity_change_rejected(cluster, environments, change, identity["name"])
             await environments.SuspendEnvironment(
                 environments_pb.EnvironmentMutationRequest(target=target_handle), timeout=15
             )
@@ -750,10 +707,10 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
             )
             await environments.SetEnvironmentIdentity(change, timeout=15)
             rebound = json.loads(await cluster.kubectl("get", "sandbox", sandbox, "-o", "json"))
-            assert rebound["spec"]["identity"]["name"] == next_identity
+            assert rebound["spec"]["identity"]["name"] == next_identity["name"]
             retained_session = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
             assert retained_session.session.identity == session_status.session.identity
-            assert retained_session.session.identity.name == identity
+            assert retained_session.session.identity.name == identity["name"]
             next_command = str(uuid4())
             await stub.SubmitInput(
                 pb.SubmitInputRequest(
@@ -783,8 +740,8 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
             evidence["retained_session_after_rebind"] = {
                 "command": next_command,
                 "reason": "execution_identity_changed",
-                "old_identity": identity,
-                "new_identity": next_identity,
+                "old_identity": identity["name"],
+                "new_identity": next_identity["name"],
             }
         evidence.update(
             {
@@ -844,7 +801,13 @@ async def deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notificati
     identities = AsyncExitStack()
     identity = await identities.enter_async_context(scenario_identity(cluster, sandbox, policies))
     resource = await create_sandbox_object(
-        cluster, sandbox, template=POD_TEMPLATE, identity=identity, running=True, wakeOnSend=True, idleSuspendAfter="1m"
+        cluster,
+        sandbox,
+        template=POD_TEMPLATE,
+        identity=identity["name"],
+        running=True,
+        wakeOnSend=True,
+        idleSuspendAfter="1m",
     )
     uid = resource["metadata"]["uid"]
     evidence["sandbox_uid"] = uid
@@ -915,16 +878,13 @@ async def deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notificati
                 created = await stub.CreateSession(
                     pb.CreateSessionRequest(
                         session_id=session,
-                        spec=session_pb2.SessionSpec(
-                            placement=session_pb2.SessionPlacement(
-                                environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                                    environment=session_pb2.ExactEnvironment(name=sandbox, uid=uid),
-                                    harness=session_pb2.HARNESS_CODEX,
-                                )
-                            ),
+                        identity=identity_ref(identity),
+                        spec=environment_session_spec(
+                            sandbox,
+                            uid,
+                            harness=session_pb2.HARNESS_CODEX,
                             model="chatgpt-sub/oai-responses/gpt-6-luna",
                             cwd="/state/work",
-                            reasoning_effort="low",
                             instructions=f"EARLY_DIAGNOSTIC_PAYLOAD_{sandbox}",
                         ),
                     ),

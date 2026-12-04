@@ -2,13 +2,12 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use source_identity::SourceUnitId;
 
 use super::{DependencyEdgeId, DependencyGraph, GraphReportIdError};
-use crate::DependencyGraphReport;
+use crate::report::{DependencyEdgeReport, DependencyGraphReport, SourceUnitReport};
 
 /// Immutable graph input shared by inspection, planning and edit validation.
 ///
@@ -22,14 +21,14 @@ use crate::DependencyGraphReport;
 #[derive(Debug)]
 pub struct DependencyGraphInput {
     report: DependencyGraphReport,
-    graph: Arc<DependencyGraph>,
+    graph: DependencyGraph,
     source_units_by_report_id: HashMap<String, SourceUnitId>,
 }
 
 impl DependencyGraphInput {
     pub fn read(path: &Path) -> Result<Self> {
         let report = report_io::read_json_report(path)
-            .with_context(|| format!("reading full dependency graph {}; export it with debundle run --graphs or the dependency_graphs Bazel output group", path.display()))?;
+            .with_context(|| format!("reading full dependency graph {}; export it with debundle-run --graphs or the dependency_graphs Bazel output group", path.display()))?;
         Self::from_report(report)
             .with_context(|| format!("reconstructing dependency graph {}", path.display()))
     }
@@ -38,7 +37,7 @@ impl DependencyGraphInput {
         let (graph, source_units_by_report_id) = DependencyGraph::from_report(&report)?;
         Ok(Self {
             report,
-            graph: Arc::new(graph),
+            graph,
             source_units_by_report_id,
         })
     }
@@ -53,7 +52,7 @@ impl DependencyGraphInput {
     /// provenance or semantic facts.
     pub fn with_source_declarations(
         mut self,
-        facts: &[crate::facts::StructuralStatementFacts],
+        facts: &[analysis::facts::statement_facts::StructuralStatementFacts],
     ) -> Result<Self> {
         let mut facts_by_ordinal = HashMap::with_capacity(facts.len());
         for fact in facts {
@@ -110,7 +109,7 @@ impl DependencyGraphInput {
             declarations_by_report_row.push(&fact.declared);
         }
 
-        let graph = std::sync::Arc::make_mut(&mut self.graph);
+        let graph = &mut self.graph;
         anyhow::ensure!(
             graph.nodes.len() == declarations_by_report_row.len(),
             "dependency graph topology has {} nodes for {} report rows",
@@ -131,18 +130,12 @@ impl DependencyGraphInput {
         &self.graph
     }
 
-    /// Quotient working states share the immutable topology while retaining
-    /// their own mutable assignments and incremental indexes.
-    pub fn shared_graph(&self) -> Arc<DependencyGraph> {
-        Arc::clone(&self.graph)
-    }
-
     /// Typed IDs are assigned in report row order when the input is prepared.
-    pub fn source_unit_report(&self, id: SourceUnitId) -> &crate::SourceUnitReport {
+    pub fn source_unit_report(&self, id: SourceUnitId) -> &SourceUnitReport {
         &self.report.nodes[id.0]
     }
 
-    pub fn edge_report(&self, id: DependencyEdgeId) -> &crate::DependencyEdgeReport {
+    pub fn edge_report(&self, id: DependencyEdgeId) -> &DependencyEdgeReport {
         &self.report.edges[id.0]
     }
 

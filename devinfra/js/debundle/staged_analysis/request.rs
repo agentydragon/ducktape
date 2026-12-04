@@ -22,7 +22,7 @@ pub struct AnalyzeRequest {
 
 /// `debundle analyze`: compute the cross-module pass and every analysed
 /// chunk's facts from a projection and the sources, and write them as an
-/// analysis artifact for `debundle run --analysis`.
+/// analysis artifact for `debundle-run --analysis`.
 pub fn analyze_from_projection(
     args: AnalyzeRequest,
     analysis_engine_sha256: &str,

@@ -36,12 +36,13 @@ use ::gate::{
     AtInitReadPosition, BlockingRejection, BlockingSccEntry, CutEdgeExplanation, CycleEdge,
     initializer_reason, render_binding_pairs,
 };
-use analysis::{
-    CallbackFactoryBarrierReport, CallbackFactoryRejectionReport, DependencyEdgeId,
-    DependencyGraphInput, EdgeRole, EdgeRoleReport, ModuleKey, Purity,
-};
+use analysis_vocabulary::purity::Purity;
 use anyhow::{Context, Result};
 use clap::{Args as ClapArgs, Subcommand};
+use graph::report::{
+    CallbackFactoryBarrierReport, CallbackFactoryRejectionReport, EdgeRoleReport, ModuleKey,
+};
+use graph::{DependencyEdgeId, DependencyGraphInput, EdgeRole};
 use serde::Serialize;
 use spec::ModulePath;
 use swc_atoms::Atom;
@@ -126,7 +127,7 @@ pub struct GateListArgs {
 
     /// Output format. Default `text` on tty, `json` on pipe.
     #[arg(long, value_enum)]
-    pub format: Option<peel::OutputFormat>,
+    pub format: Option<peel::output_format::OutputFormat>,
 }
 
 #[derive(Debug, ClapArgs)]
@@ -154,7 +155,7 @@ pub struct GateDescribeArgs {
 
     /// Output format. Default `text` on tty, `json` on pipe.
     #[arg(long, value_enum)]
-    pub format: Option<peel::OutputFormat>,
+    pub format: Option<peel::output_format::OutputFormat>,
 }
 
 #[derive(Debug, ClapArgs)]
@@ -167,7 +168,7 @@ pub struct GateCutArgs {
 
     /// Output format. Default `text` on tty, `json` on pipe.
     #[arg(long, value_enum)]
-    pub format: Option<peel::OutputFormat>,
+    pub format: Option<peel::output_format::OutputFormat>,
 }
 
 /// A bounded, source-backed trace for one requested binding. Paths are
@@ -200,7 +201,7 @@ pub struct GateDiagnoseArgs {
 
     /// Output format. Default `text` on tty, `json` on pipe.
     #[arg(long, value_enum)]
-    pub format: Option<peel::OutputFormat>,
+    pub format: Option<peel::output_format::OutputFormat>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -288,10 +289,10 @@ pub enum GateDiagnoseExpansion {
 pub struct GateDiagnoseTrace {
     pub ownership_target: GateDiagnoseOwnershipTarget,
     pub constraining_dependency: GateDiagnoseDependency,
-    pub call_site_source_location: Option<analysis::SourceLocation>,
+    pub call_site_source_location: Option<analysis_vocabulary::execution_evidence::SourceLocation>,
     pub coverage: GateDiagnoseCoverage,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub matched_contract: Option<analysis::CallbackFactoryContractReport>,
+    pub matched_contract: Option<graph::report::CallbackFactoryContractReport>,
     pub first_rejected_guard: GateDiagnoseGuard,
 }
 
@@ -373,7 +374,7 @@ pub struct GateDiagnoseWriteWitness {
     pub source_unit: String,
     pub statement_ordinal: SourceUnitOrdinal,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub source_location: Option<analysis::SourceLocation>,
+    pub source_location: Option<analysis_vocabulary::execution_evidence::SourceLocation>,
     pub receiver_binding: Atom,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub property: Option<String>,
@@ -385,7 +386,7 @@ pub struct GateDiagnoseWriteWitness {
 pub struct GateDiagnoseCallArgumentWitness {
     pub source_unit: String,
     pub statement_ordinal: SourceUnitOrdinal,
-    pub source_location: Option<analysis::SourceLocation>,
+    pub source_location: Option<analysis_vocabulary::execution_evidence::SourceLocation>,
     pub namespace_binding: Atom,
     pub call_span_start: u32,
     pub call_span_end: u32,
@@ -415,9 +416,7 @@ fn run_diagnose(
 ) -> Result<()> {
     let graph = DependencyGraphInput::read(&args.graph)?;
     let limit = args.limit.unwrap_or(5);
-    if limit == 0 && !args.all {
-        anyhow::bail!("--limit must be greater than zero; use --all for exhaustive output");
-    }
+    crate::ensure_explicit_limit(args.limit, args.all)?;
     let (returned, total_count, has_supported_witness) = diagnose_binding(
         &graph,
         &args,
@@ -444,7 +443,7 @@ fn run_diagnose(
         coverage_scope: GateDiagnoseCoverageScope::CallbackFactoryNamespaceWritesAndCallArguments,
         traces: returned,
     };
-    let format = peel::OutputFormat::resolve(args.format);
+    let format = peel::output_format::OutputFormat::resolve(args.format);
     command_output::write_report(&report, format, output, infallible(render_diagnose_text))
         .context("writing gate diagnose output")
 }
@@ -615,7 +614,7 @@ fn diagnose_binding(
 }
 
 fn dependency_report(
-    edge: &analysis::DependencyEdgeReport,
+    edge: &graph::report::DependencyEdgeReport,
     callee_source_unit: &str,
 ) -> GateDiagnoseDependency {
     GateDiagnoseDependency {
@@ -839,10 +838,7 @@ pub(crate) fn load_blocking_sccs(path: &Path) -> Result<Vec<BlockingSccEntry>> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    serde_json::from_str(&text)
-        .with_context(|| format!("parsing blocking-SCC report {}", path.display()))
+    report_io::read_json(path)
 }
 
 fn run_list(args: GateListArgs, output: &mut dyn std::io::Write) -> Result<()> {
@@ -858,7 +854,7 @@ fn run_list(args: GateListArgs, output: &mut dyn std::io::Write) -> Result<()> {
             })
             .collect(),
     };
-    let format = peel::OutputFormat::resolve(args.format);
+    let format = peel::output_format::OutputFormat::resolve(args.format);
     if command_output::write_ndjson_list(&report.blocking_sccs, format, output)? {
         return Ok(());
     }
@@ -944,7 +940,7 @@ fn run_describe(
         inert_commuting_edges: entry.inert_commuting_edges.clone(),
         sequenced_source_inspections,
     };
-    let format = peel::OutputFormat::resolve(args.format);
+    let format = peel::output_format::OutputFormat::resolve(args.format);
     command_output::write_report(&report, format, output, infallible(render_describe_text))
         .context("writing gate describe output")
 }
@@ -994,7 +990,7 @@ fn run_cut(args: GateCutArgs, output: &mut dyn std::io::Write) -> Result<()> {
         cut: entry.cut.clone(),
         inert_commuting_edges: entry.inert_commuting_edges.clone(),
     };
-    let format = peel::OutputFormat::resolve(args.format);
+    let format = peel::output_format::OutputFormat::resolve(args.format);
     if command_output::write_ndjson_list(&report.cut, format, output)? {
         return Ok(());
     }

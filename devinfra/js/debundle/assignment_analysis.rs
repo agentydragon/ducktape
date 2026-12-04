@@ -7,17 +7,16 @@ use serde::Serialize;
 use thiserror::Error;
 
 use crate::report_builders::build_dependency_graph_report;
-use analysis::assignment_assembly::{AtomicGroupConflict, assemble_assignment};
-use analysis::atomic_groups::{AtomicGroup, DependencyGraphAndAtomicGroups};
-use analysis::module_assignment::ModuleAssignment;
-use analysis::{
-    BindingCatalogue, BindingScopeError, DependencyGraphReport, EntryDestination, ModuleId,
-    PlannedModule, StructuralPlacementCheck,
-};
+use analysis::{BindingCatalogue, BindingScopeError, EntryDestination, ModuleId, PlannedModule};
+use graph::module_assignment::ModuleAssignment;
+use graph::placement_projection::StructuralPlacementCheck;
+use graph::report::DependencyGraphReport;
+use graph::{assignment_assembly::AtomicGroupConflict, assignment_assembly::assemble_assignment};
+use graph::{atomic_groups::AtomicGroup, atomic_groups::DependencyGraphAndAtomicGroups};
+use report_io::{JsonlReport, write_json};
 use source_identity::SourceUnitId;
 
 use crate::AssignmentInputs;
-use crate::esm_schedule::{EsmImportSchedule, ImportScheduleError};
 use crate::realizability::CrossRebindEdge;
 use crate::realizability::{
     CandidateEmittedOrder, EffectConflictDiagnosticRow, EffectRelocationAssessment,
@@ -26,10 +25,9 @@ use crate::realizability::{
     TranslationValidationEvidenceReport, TranslationValidationReport, TranslationValidationResult,
     check_realizability_with_schedule, effect_translation_assess, translation_validate,
 };
-use crate::validation::{
-    AssignmentReport, AssignmentValidation, validate_assignment_with_priority,
-    validation_from_verdict,
-};
+use crate::validation::report::{AssignmentReport, AssignmentValidation};
+use crate::validation::{validate_assignment_with_priority, validation_from_verdict};
+use esm_schedule::{EsmImportSchedule, ImportScheduleError};
 
 #[cfg(test)]
 mod tests;
@@ -100,7 +98,7 @@ impl ValidatedAssignment<'_> {
 }
 
 /// An immutable assignment the gate rejected. It still projects to syntax
-/// placement so `debundle run --emit-on-rejection` can lower it for reading;
+/// placement so `debundle-run --emit-on-rejection` can lower it for reading;
 /// the report says why the result is not runnable.
 #[derive(Debug)]
 pub struct RejectedAssignment<'a> {
@@ -138,7 +136,7 @@ impl<'a> CandidatePreflight<'a> {
     /// The projection must be for this immutable assignment.
     pub fn prepare(
         assignment_analysis: &'a AssignmentAnalysis,
-        projection: &analysis::PlacementProjection<'_>,
+        projection: &graph::placement_projection::PlacementProjection<'_>,
     ) -> Self {
         assert!(
             std::ptr::eq(&assignment_analysis.assignment, projection.assignment()),
@@ -175,7 +173,7 @@ impl<'a> CandidatePreflight<'a> {
     /// evidence without retaining a second copy of its rows.
     pub fn evaluate<E>(
         self,
-        facts: &[analysis::facts::StatementFacts],
+        facts: &[analysis::facts::statement_facts::StatementFacts],
         translation_validation_visitor: Option<
             &mut impl FnMut(&TranslationValidationEvidenceReport) -> Result<(), E>,
         >,
@@ -349,7 +347,7 @@ pub struct StructuralPlacementAssessment {
     /// uses; diagnostic counts do not reconstruct the emitter's decision.
     pub emission_mappable: bool,
     pub coverage: StructuralPlacementCoverage,
-    pub projection_violations: Vec<analysis::PlacementProjectionViolation>,
+    pub projection_violations: Vec<graph::placement_projection::PlacementProjectionViolation>,
     pub cross_destination_rebinds: Vec<CrossDestinationRebindObligation>,
     pub atomic_group_obligations: Vec<AtomicGroupPlacementObligation>,
     pub semantic_order_sccs: Vec<SemanticOrderSccObligation>,
@@ -437,9 +435,9 @@ fn has_legacy_gate_ordering_veto(placement: &StructuralPlacementAssessment) -> b
 }
 
 fn structural_placement_assessment(
-    graph: &analysis::DependencyGraph,
+    graph: &graph::DependencyGraph,
     validation: &AssignmentValidation,
-    projection: &analysis::PlacementProjection<'_>,
+    projection: &graph::placement_projection::PlacementProjection<'_>,
 ) -> StructuralPlacementAssessment {
     let cross_destination_rebinds: Vec<CrossDestinationRebindObligation> = validation
         .verdict
@@ -775,7 +773,7 @@ impl AssignmentAnalysis {
     /// The effect report and typed effect assessment come from one sweep.
     fn effect_assessment<E>(
         &self,
-        facts: &[analysis::facts::StatementFacts],
+        facts: &[analysis::facts::statement_facts::StatementFacts],
         legacy: &TranslationValidationResult,
         emitted_order: &CandidateEmittedOrder,
         visitor: Option<&mut impl FnMut(&EffectConflictDiagnosticRow<'_>) -> Result<(), E>>,
@@ -861,11 +859,11 @@ pub fn tv_audit_dir() -> Option<&'static std::path::Path> {
 /// `<pid>-<n>.conflicts.jsonl` (every effect conflict row, as
 /// `--effect-conflicts-jsonl` exports them) under the Bazel test's
 /// `$TEST_UNDECLARED_OUTPUTS_DIR/debundle_tv_audit/`, beside the
-/// `<pid>.sources.json` input sources `debundle run` writes there. Process id
+/// `<pid>.sources.json` input sources `debundle-run` writes there. Process id
 /// and sequence keep the CLI runs of one test apart. Diagnostic only.
 struct TvAudit {
     stem: std::path::PathBuf,
-    conflicts: std::io::BufWriter<std::fs::File>,
+    conflicts: JsonlReport,
 }
 
 impl TvAudit {
@@ -874,33 +872,22 @@ impl TvAudit {
         let dir = tv_audit_dir()?;
         let sequence = SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let stem = dir.join(format!("{}-{sequence}", std::process::id()));
-        let path = stem.with_extension("conflicts.jsonl");
-        let conflicts = std::fs::create_dir_all(dir)
-            .and_then(|()| std::fs::File::create(&path))
-            .unwrap_or_else(|error| panic!("DEBUNDLE_TV_AUDIT: create {path:?}: {error}"));
-        Some(Self {
-            stem,
-            conflicts: std::io::BufWriter::new(conflicts),
-        })
+        let conflicts = JsonlReport::create(stem.with_extension("conflicts.jsonl"))
+            .unwrap_or_else(|error| panic!("DEBUNDLE_TV_AUDIT: {error:#}"));
+        Some(Self { stem, conflicts })
     }
 
     fn conflict(&mut self, row: &EffectConflictDiagnosticRow<'_>) {
-        use std::io::Write;
-        serde_json::to_writer(&mut self.conflicts, row)
-            .map_err(std::io::Error::from)
-            .and_then(|()| writeln!(self.conflicts))
-            .unwrap_or_else(|error| panic!("DEBUNDLE_TV_AUDIT: write {:?}: {error}", self.stem));
+        self.conflicts
+            .write(row)
+            .unwrap_or_else(|error| panic!("DEBUNDLE_TV_AUDIT: {error:#}"));
     }
 
-    fn finish(mut self, record: TvAuditRecord<'_>) {
-        use std::io::Write;
-        let path = self.stem.with_extension("json");
+    fn finish(self, record: TvAuditRecord<'_>) {
         self.conflicts
-            .flush()
-            .and_then(|()| std::fs::File::create(&path))
-            .map_err(serde_json::Error::io)
-            .and_then(|file| serde_json::to_writer(std::io::BufWriter::new(file), &record))
-            .unwrap_or_else(|error| panic!("DEBUNDLE_TV_AUDIT: write {path:?}: {error}"));
+            .finish()
+            .and_then(|()| write_json(self.stem.with_extension("json"), &record))
+            .unwrap_or_else(|error| panic!("DEBUNDLE_TV_AUDIT: {error:#}"));
     }
 }
 

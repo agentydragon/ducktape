@@ -34,6 +34,7 @@ py_test(
     deps = [
         ":benchmark_ollama",
         "//:conftest",
+        "@pypi//httpx2",
         "@pypi//openai",
         "@pypi//pytest",
         "@pypi//pytest_bazel",

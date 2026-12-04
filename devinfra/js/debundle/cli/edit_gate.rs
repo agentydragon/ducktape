@@ -3,7 +3,7 @@
 //! Every command that edits the spec on disk (`modules merge`,
 //! `modules delete --force`, `bindings assign`) must reject edits that
 //! would render the spec unrealizable BEFORE writing any YAML. Two
-//! invariants the gate enforces, mirroring what `debundle run` checks
+//! invariants the gate enforces, mirroring what `debundle-run` checks
 //! against the on-disk spec:
 //!
 //! 1. **No cross-module init-order cycles** — `check_realizability` /
@@ -23,7 +23,7 @@
 //! `render_cycle_summary` / `render_atomic_group_conflict_summary`
 //! text the materializer emits when its own gate rejects, so authors
 //! see one consistent diagnostic regardless of whether the rejection
-//! came from `debundle run` or a CLI edit verb. The error also
+//! came from `debundle-run` or a CLI edit verb. The error also
 //! carries a machine-readable [`GateRejectionReport`] payload (the
 //! same `BlockingSccEntry` / `AtomicGroupConflictReport` projections
 //! the pipeline writes to disk), which the CLI dispatchers serialize
@@ -46,21 +46,39 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ::gate::{BlockingSccEntry, render_atomic_group_conflict_summary, render_cycle_summary};
-use analysis::{AtomicGroupConflictReport, DependencyGraphInput, DependencyGraphReport, ModuleId};
+use analysis::ModuleId;
 use anonymous_resolution::{
     DirectBindingSourceCheck, DirectBindingSourceResolution, ResolvedSourceClaims, SourceClaimSet,
     resolve_source_claims,
 };
 use anyhow::{Context, Result, bail};
+use graph::DependencyGraphInput;
+use graph::report::{AtomicGroupConflictReport, DependencyGraphReport};
 use graph_provenance::{CurrentRoots, VerifiedGraphSourceContext};
 use serde::Serialize;
 use source_identity::SourceUnitId;
-use spec::{AnonymousStatementSelector, BindingSourceKind, MemberSelectorSpec, ModulePath};
+use spec::annotations::AnonymousStatementSelector;
+use spec::member_selectors::MemberSelectorSpec;
+use spec::{BindingSourceKind, ModulePath};
 use spec_modules::{
     ModuleClaims, ModuleFile, collect_module_files, ensure_unaliased_module_tree, module_claims,
-    module_path_from_file, read_module_claims,
+    module_path_from_file, read_module_claims, read_module_file,
 };
 use spec_tree::ModuleTreeScope;
+
+pub type ModuleDocs = BTreeMap<String, (PathBuf, ModuleFile)>;
+
+/// Load one planning snapshot for resolution, collision checks, and edits.
+/// Batch persistence compares against this same pre-edit snapshot.
+pub fn load_module_docs(modules_root: &Path) -> Result<ModuleDocs> {
+    let mut docs = BTreeMap::new();
+    for file in collect_module_files(modules_root)? {
+        let module_path = module_path_from_file(&file, modules_root);
+        let doc = read_module_file(&file)?;
+        docs.insert(module_path, (file, doc));
+    }
+    Ok(docs)
+}
 
 /// Shared CLI contract for edits that may need graph validation.
 #[derive(Debug, clap::Args)]
@@ -87,15 +105,33 @@ pub struct GraphEditArgs {
     pub import_order: Option<PathBuf>,
     /// Output format. Default text on tty, JSON on pipe.
     #[arg(long, value_enum)]
-    pub format: Option<peel::OutputFormat>,
+    pub format: Option<peel::output_format::OutputFormat>,
 }
 impl GraphEditArgs {
-    pub(super) fn edits_with_graph(&self) -> bool {
+    pub fn edits_with_graph(&self) -> bool {
         self.dependency_graph_path.is_some()
     }
 
-    pub(super) fn writes_with_graph(&self) -> bool {
+    pub fn writes_with_graph(&self) -> bool {
         self.edits_with_graph() && !self.dry_run
+    }
+
+    /// Warn that `--no-verify` leaves `edit` unchecked.
+    pub fn warn_no_verify(
+        &self,
+        stderr: &mut (dyn std::io::Write + Send),
+        edit: &str,
+    ) -> Result<()> {
+        if self.no_verify {
+            command_diagnostics::write_diagnostic(
+                stderr,
+                format_args!(
+                    "warning: --no-verify skips the realizability gate; {edit} will not be \
+                     re-checked for cross-module cycles."
+                ),
+            )?;
+        }
+        Ok(())
     }
 
     pub fn gate<'a>(
@@ -120,7 +156,7 @@ impl GraphEditArgs {
         let Some(graph) = &self.dependency_graph_path else {
             return Ok(None);
         };
-        crate::verify_graph_compatibility(
+        graph_compatibility::verify_graph_compatibility(
             graph,
             &self.modules_root,
             self.source_root.as_deref(),
@@ -205,15 +241,6 @@ impl<'a> Gate<'a> {
     /// Whether name-collision validation runs.
     pub fn verify_names(&self) -> bool {
         !matches!(self, Self::Skip)
-    }
-
-    /// The [`GateOutcome`] label a successful edit reports for this
-    /// validation mode.
-    pub fn outcome(&self) -> crate::outcome::GateOutcome {
-        match self {
-            Self::Run { .. } => crate::outcome::GateOutcome::ClaimsChecked,
-            Self::Skip => crate::outcome::GateOutcome::Skipped,
-        }
     }
 
     /// The same concrete priority used by graph checking and optional full
@@ -359,7 +386,7 @@ fn emitted_module_paths(
                 .quotient
                 .nodes
                 .iter()
-                .filter(|module| module.kind == analysis::ModuleDestinationKind::Unassigned)
+                .filter(|module| module.kind == graph::report::ModuleDestinationKind::Unassigned)
                 .map(|module| module.path.clone()),
         );
     }
@@ -382,7 +409,7 @@ fn priority_for_modules(
     if priority.len() != modules.len()
         || priority.iter().collect::<BTreeSet<_>>() != modules.iter().collect()
     {
-        return Err(anyhow::Error::new(::gate::ImportScheduleError::PriorityPaths {
+        return Err(anyhow::Error::new(::esm_schedule::ImportScheduleError::PriorityPaths {
             expected: modules.iter().cloned().collect(),
             actual: priority,
         }))
@@ -444,8 +471,7 @@ fn write_rejection_artifact<T: Serialize>(
     value: &T,
 ) -> Result<()> {
     let path = rejection_artifact_path(dependency_graph_path, filename);
-    fs::write(&path, serde_json::to_string_pretty(value)?)
-        .with_context(|| format!("writing {}", path.display()))
+    report_io::write_json(path, value)
 }
 
 /// Remove the previous gate result when replacing it with a completed
@@ -741,7 +767,7 @@ fn record_direct_binding_source_check(
     projection: &mut SourceUnitClaimProjection,
     module_path: &Path,
     claim_name: &str,
-    binding: &spec::BindingSelector,
+    binding: &spec::member_selectors::BindingSelector,
     check: Option<&Option<DirectBindingSourceCheck>>,
 ) {
     let Some(expected_kind) = binding.kind else {
@@ -898,7 +924,7 @@ pub fn post_delete_spec(modules_root: &Path, deleted_abs: &[PathBuf]) -> Result<
 /// Build the post-edit spec view from in-memory module docs — the
 /// exact post-batch state `bindings assign` / `bindings unassign`
 /// will write. Each typed doc uses the same `ModuleFile` →
-/// `module_claims` path `debundle run`'s spec loading uses, so plain
+/// `module_claims` path `debundle-run`'s spec loading uses, so plain
 /// binding members, canonical `source_matches:` claims, and
 /// `anonymous_statements:` all contribute the same claims to the gate
 /// that they would contribute to a run over the written spec.
@@ -908,7 +934,7 @@ pub fn post_delete_spec(modules_root: &Path, deleted_abs: &[PathBuf]) -> Result<
 /// of the gate's view so the gate runs against the same module set
 /// the post-write spec will have.
 pub fn post_edit_spec_from_docs(
-    docs: &BTreeMap<String, (PathBuf, ModuleFile)>,
+    docs: &ModuleDocs,
     deleted_module_paths: &BTreeSet<String>,
 ) -> Result<PostEditSpec> {
     let mut modules: Vec<PostEditModule> = Vec::new();
@@ -1079,7 +1105,7 @@ fn gate_post_edit_assignment_with_expected(
                         .source_unit_id(&node.id)
                         .expect("report unit ID is indexed"),
                 ) || (baseline.kind
-                    == analysis::ModuleDestinationKind::Specified
+                    == graph::report::ModuleDestinationKind::Specified
                     && !surviving_modules.contains(&baseline.path));
                 if newly_unclaimed {
                     anyhow::ensure!(
@@ -1092,7 +1118,7 @@ fn gate_post_edit_assignment_with_expected(
                     );
                     None
                 } else {
-                    (baseline.kind != analysis::ModuleDestinationKind::Entry)
+                    (baseline.kind != graph::report::ModuleDestinationKind::Entry)
                         .then(|| baseline.path.clone())
                 }
             }

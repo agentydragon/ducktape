@@ -6,15 +6,18 @@ mod chunk_constraining_module_edges_tests {
     //! cross-module at-init promoted edges.
     use std::collections::BTreeSet;
 
-    use crate::graph::*;
-    use crate::ids::ModuleId;
     use crate::module_assignment::ModuleAssignment;
+    use crate::*;
+    use analysis::ids::ModuleId;
     use analysis_model::DepKind;
     use source_identity::SourceUnitId;
 
-    use crate::{AnalysisInputs, DependencyGraph, facts::analyze_chunk};
+    use analysis_vocabulary::inputs::AnalysisInputs;
+    use analyze::analyze_chunk;
 
-    fn parse_facts(source: &str) -> Vec<crate::StatementFacts> {
+    use crate::DependencyGraph;
+
+    fn parse_facts(source: &str) -> Vec<analysis::facts::statement_facts::StatementFacts> {
         let module = raw_js_test_support::parse(source);
         analyze_chunk(&module, &AnalysisInputs::default(), None).facts
     }
@@ -53,7 +56,7 @@ mod chunk_constraining_module_edges_tests {
         let dependency_graph = parse_and_build(source);
         let mut assignment = ModuleAssignment::new(
             &dependency_graph,
-            crate::EntryDestination::from_module_id(ModuleId(0)),
+            analysis::EntryDestination::from_module_id(ModuleId(0)),
         );
         assignment.set(SourceUnitId(1), ModuleId(1));
         let canonical = chunk_constraining_module_edges(&dependency_graph, &assignment);
@@ -74,7 +77,7 @@ mod chunk_constraining_module_edges_tests {
         // Both source units in module 0 → no cross-module edges.
         let assignment = ModuleAssignment::new(
             &dependency_graph,
-            crate::EntryDestination::from_module_id(ModuleId(0)),
+            analysis::EntryDestination::from_module_id(ModuleId(0)),
         );
         let canonical = chunk_constraining_module_edges(&dependency_graph, &assignment);
         assert!(canonical.edges.is_empty());
@@ -86,7 +89,7 @@ mod chunk_constraining_module_edges_tests {
         let dependency_graph = parse_and_build(source);
         let mut assignment = ModuleAssignment::new(
             &dependency_graph,
-            crate::EntryDestination::from_module_id(ModuleId(0)),
+            analysis::EntryDestination::from_module_id(ModuleId(0)),
         );
         assignment.set(SourceUnitId(1), ModuleId(1));
         assignment.set(SourceUnitId(2), ModuleId(2));
@@ -113,15 +116,18 @@ mod from_report_tests {
 
     use source_identity::SourceUnitOrdinal;
 
-    use crate::analysis_inputs::ValueInputRef;
-    use crate::purity::Purity;
-    use crate::reports::schema::{
+    use crate::report::{
         AtomicGraphReport, DependencyEdgeReport, DependencyGraphReport, EdgeRoleReport,
-        ModuleQuotientReport, NativeIntegrityGuard, NativeIntegrityUse, SourceUnitReport,
+        ModuleQuotientReport, SourceUnitReport,
     };
+    use analysis_vocabulary::inputs::ValueInputRef;
+    use analysis_vocabulary::purity::Purity;
+    use analysis_vocabulary::report_schema::{NativeIntegrityGuard, NativeIntegrityUse};
     use source_identity::SourceUnitId;
 
-    use crate::{DependencyEdgeId, DependencyGraphInput, EdgeRole, StatementKind};
+    use analysis_domain::item_views::StatementKind;
+
+    use crate::{DependencyEdgeId, DependencyGraphInput, EdgeRole};
     use analysis_model::DepKind;
 
     fn node(id: &str, ordinal: usize) -> SourceUnitReport {
@@ -135,7 +141,7 @@ mod from_report_tests {
             callback_factory_barriers: Vec::new(),
             heap_native_integrity_uses: Vec::new(),
             synchronous_execution: None,
-            destination: crate::ModuleKey("residual".to_string()),
+            destination: crate::report::ModuleKey("residual".to_string()),
         }
     }
 
@@ -219,23 +225,22 @@ mod from_report_tests {
         report.nodes.swap(0, 2);
         report.nodes[1]
             .declared_bindings
-            .push(crate::BindingReport {
+            .push(crate::report::BindingReport {
                 binding: "localName".into(),
                 export_name: "readableName".into(),
             });
         let input = DependencyGraphInput::from_report(report).unwrap();
-        let first = input.shared_graph();
-        let second = input.shared_graph();
-        assert!(std::sync::Arc::ptr_eq(&first, &second));
-        assert!(std::ptr::eq(input.graph(), &*first));
         assert_eq!(input.source_unit_id("unit:1"), Some(SourceUnitId(1)));
         assert_eq!(input.source_unit_id("provider"), Some(SourceUnitId(2)));
         assert_eq!(input.source_unit_id("callee"), Some(SourceUnitId(0)));
         assert_eq!(input.source_unit_id("missing"), None);
-        assert_eq!(first.edge(DependencyEdgeId(0)).from, SourceUnitId(1));
-        assert_eq!(first.edge(DependencyEdgeId(0)).to, SourceUnitId(2));
         assert_eq!(
-            first.edge(DependencyEdgeId(0)).reason.role(),
+            input.graph().edge(DependencyEdgeId(0)).from,
+            SourceUnitId(1)
+        );
+        assert_eq!(input.graph().edge(DependencyEdgeId(0)).to, SourceUnitId(2));
+        assert_eq!(
+            input.graph().edge(DependencyEdgeId(0)).reason.role(),
             EdgeRole::PromotedAtInit {
                 callee_source_unit: SourceUnitId(0)
             },

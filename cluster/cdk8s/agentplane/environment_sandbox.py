@@ -17,7 +17,7 @@ so image-pins/ covers them too.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,7 +36,7 @@ from agentplane.env import config as configuration
 from agentplane.env.config import (
     CONFIG_FILE,
     LAUNCH_FILE,
-    Codex,
+    CodexConfigValue,
     CodexReadiness,
     CompanionExecutorOwner,
     Configuration,
@@ -63,6 +63,7 @@ from cluster.cdk8s.agentplane import (
     template_storage,
     workload_routes,
 )
+from cluster.cdk8s.agentplane.codex_config import codex_config
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, platform_instructions, service_urls
 from cluster.cdk8s.container_resources import container_resources
@@ -165,6 +166,7 @@ class EnvironmentSandboxTemplate(Construct):
         trust_mounts: Sequence[k8s.VolumeMount] | None = None,
         session_reconcile_concurrency: int | None = None,
         codex_readiness: CodexReadiness | None = None,
+        codex_config_values: Mapping[str, CodexConfigValue],
     ) -> None:
         super().__init__(scope, id)
         self.env = env
@@ -180,6 +182,7 @@ class EnvironmentSandboxTemplate(Construct):
         self.trust_mounts = trust_mounts if trust_mounts is not None else sandbox_pod.proxy_trust_mounts()
         self.session_reconcile_concurrency = session_reconcile_concurrency
         self.codex_readiness = codex_readiness
+        self.codex_config_values = codex_config_values
         self.agent_cli_env = agent_cli_environment(service_urls(env))
         if not env.isolated_codex_executor and executor_resources is not None:
             raise ValueError("executor_resources cannot be set when isolated Codex execution is disabled")
@@ -202,8 +205,10 @@ class EnvironmentSandboxTemplate(Construct):
 
     def _executor_container(self) -> k8s.Container:
         health_get = k8s.HttpGetAction(path="/healthz", port=k8s.IntOrString.from_number(_EXECUTOR_HEALTH_PORT))
+        # Restarting this container ends every native session and process in the Sandbox. Under node-wide CPU
+        # starvation one 2 s probe miss is normal, so require three consecutive misses (~15 s) before restarting.
         liveness_probe = k8s.Probe(
-            http_get=health_get, initial_delay_seconds=5, period_seconds=5, timeout_seconds=2, failure_threshold=1
+            http_get=health_get, initial_delay_seconds=5, period_seconds=5, timeout_seconds=2, failure_threshold=3
         )
         # Readiness can check immediately without restarting a container that is still starting.
         readiness_probe = k8s.Probe(http_get=health_get, period_seconds=2, timeout_seconds=2, failure_threshold=1)
@@ -284,7 +289,7 @@ class EnvironmentSandboxTemplate(Construct):
                 values={"HOME": _HOME_DIR},
             ),
             claude=Harness(binary="/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"),
-            codex=Codex(binary="/bin/codex", base_url=f"{llm_url}/v1", token_env="OPENAI_API_KEY"),
+            codex=codex_config(binary="/bin/codex", llm_url=llm_url, config=self.codex_config_values),
             environment=PID1Environment(
                 supervision="pid1",
                 executor=Executor(

@@ -40,9 +40,11 @@ type testProxyRequest struct {
 type testCentralProxy struct {
 	listener net.Listener
 	// client is the workload SVID a test sidecar presents, and peer its URI.
-	client      peertls.Config
-	peer        string
-	requests    chan testProxyRequest
+	client   peertls.Config
+	peer     string
+	requests chan testProxyRequest
+	// stallEnded receives once the sidecar closes a hop whose CONNECT to stall.test went unanswered.
+	stallEnded  chan struct{}
 	connections atomic.Int64
 	acceptDone  chan struct{}
 
@@ -77,6 +79,7 @@ func startTestCentralProxy(t *testing.T) *testCentralProxy {
 		client:     ca.IssueWithUsage(t, peer, x509.ExtKeyUsageClientAuth),
 		peer:       peer,
 		requests:   make(chan testProxyRequest, 32),
+		stallEnded: make(chan struct{}, 1),
 		acceptDone: make(chan struct{}),
 		active:     make(map[net.Conn]struct{}),
 	}
@@ -143,6 +146,11 @@ func (p *testCentralProxy) handle(conn net.Conn) {
 		}
 		p.requests <- observed
 		if observed.method == http.MethodConnect {
+			if strings.HasPrefix(observed.target, "stall.test") {
+				_, _ = reader.ReadByte()
+				p.stallEnded <- struct{}{}
+				return
+			}
 			if strings.HasPrefix(observed.target, "refused.test") {
 				_, _ = io.WriteString(conn, "HTTP/1.1 403 Forbidden\r\nx-agentplane-egress: denied; reason=no-rule\r\n\r\n")
 				return
@@ -220,21 +228,29 @@ func startTestSidecar(t *testing.T, central *testCentralProxy) string {
 // startTestSidecarWithState presents central's client SVID to proxyAddress.
 func startTestSidecarWithState(t *testing.T, central *testCentralProxy, proxyAddress string, middleware ...func(http.Handler) http.Handler) (*sidecar, string) {
 	t.Helper()
-	s, err := newSidecar(config{
-		Proxy: proxyConfig{
-			Address: proxyAddress,
-			SVID:    central.client,
-		},
-		PlatformRoutes:         &platformRoutesConfig{Routes: map[string]platformRouteConfig{}},
-		WorkloadRoutes:         map[string]workloadRouteConfig{},
-		ListenAddress:          "127.0.0.1:0",
-		ReadinessListenAddress: "127.0.0.1:0",
-	})
+	s, err := newSidecar(testSidecarConfig(proxyAddress, central.client))
 	if err != nil {
 		t.Fatalf("configure test sidecar: %v", err)
 	}
 	address := serveTestSidecar(t, s, middleware...)
 	return s, address
+}
+
+func testSidecarConfig(proxyAddress string, svid peertls.Config) config {
+	return config{
+		Proxy: proxyConfig{
+			Address:                        proxyAddress,
+			SVID:                           svid,
+			ConnectHandshakeTimeoutSeconds: 10,
+			MaxConnectRefusalBodyBytes:     64 * 1024,
+		},
+		PlatformRoutes:           &platformRoutesConfig{Routes: map[string]platformRouteConfig{}},
+		WorkloadRoutes:           map[string]workloadRouteConfig{},
+		ListenAddress:            "127.0.0.1:0",
+		ReadinessListenAddress:   "127.0.0.1:0",
+		ReadHeaderTimeoutSeconds: 30,
+		IdleTimeoutSeconds:       120,
+	}
 }
 
 func serveTestSidecar(t *testing.T, s *sidecar, middleware ...func(http.Handler) http.Handler) string {
@@ -248,7 +264,7 @@ func serveTestSidecar(t *testing.T, s *sidecar, middleware ...func(http.Handler)
 	for _, wrap := range middleware {
 		handler = wrap(handler)
 	}
-	s.proxyServer = &http.Server{Handler: handler, MaxHeaderBytes: maxHeadBytes}
+	s.proxyServer = s.newProxyServer(handler)
 	finished := make(chan error, 1)
 	go func() { finished <- s.proxyServer.Serve(&trackingListener{Listener: listener, sidecar: s}) }()
 	t.Cleanup(func() {
@@ -443,16 +459,7 @@ func TestMTLSFailureRefusesWithoutSendingTheRequest(t *testing.T) {
 		}
 	}()
 
-	s, err := newSidecar(config{
-		Proxy: proxyConfig{
-			Address: listener.Addr().String(),
-			SVID:    clientCredentials,
-		},
-		PlatformRoutes:         &platformRoutesConfig{Routes: map[string]platformRouteConfig{}},
-		WorkloadRoutes:         map[string]workloadRouteConfig{},
-		ListenAddress:          "127.0.0.1:0",
-		ReadinessListenAddress: "127.0.0.1:0",
-	})
+	s, err := newSidecar(testSidecarConfig(listener.Addr().String(), clientCredentials))
 	if err != nil {
 		t.Fatalf("configure valid client mTLS identity: %v", err)
 	}
@@ -501,16 +508,9 @@ func TestMTLSFailureRefusesWithoutSendingTheRequest(t *testing.T) {
 }
 
 func TestNewSidecarFailsClosedWhenMTLSFilesAreUnavailable(t *testing.T) {
-	_, err := newSidecar(config{
-		Proxy: proxyConfig{
-			Address: "proxy.test.invalid:8888",
-			SVID:    peertls.Config{CAFile: "/missing/ca", CertFile: "/missing/cert", KeyFile: "/missing/key"},
-		},
-		PlatformRoutes:         &platformRoutesConfig{Routes: map[string]platformRouteConfig{}},
-		WorkloadRoutes:         map[string]workloadRouteConfig{},
-		ListenAddress:          "127.0.0.1:0",
-		ReadinessListenAddress: "127.0.0.1:0",
-	})
+	_, err := newSidecar(testSidecarConfig("proxy.test.invalid:8888", peertls.Config{
+		CAFile: "/missing/ca", CertFile: "/missing/cert", KeyFile: "/missing/key",
+	}))
 	if err == nil {
 		t.Fatal("mTLS sidecar started without its projected identity and trust files")
 	}
@@ -731,6 +731,47 @@ func TestSidecarConnectRefusalIsRelayedAndEndsTheConnection(t *testing.T) {
 	}
 	if _, err := reader.ReadByte(); err != io.EOF {
 		t.Fatalf("after refusal, ReadByte error = %v, want EOF", err)
+	}
+}
+
+func TestSidecarConnectHandshakeEndsWhenTheWorkloadHangsUp(t *testing.T) {
+	central := startTestCentralProxy(t)
+	address := startTestSidecar(t, central)
+	conn := dialSidecar(t, address)
+	if _, err := io.WriteString(conn, "CONNECT stall.test:443 HTTP/1.1\r\nHost: stall.test:443\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	central.nextRequest(t)
+	_ = conn.Close()
+	select {
+	case <-central.stallEnded:
+	case <-time.After(5 * time.Second):
+		t.Fatal("sidecar kept the hop open after the workload hung up")
+	}
+}
+
+func TestSidecarConnectHandshakeUsesConfiguredTimeout(t *testing.T) {
+	central := startTestCentralProxy(t)
+	c := testSidecarConfig(central.listener.Addr().String(), central.client)
+	c.Proxy.ConnectHandshakeTimeoutSeconds = 1
+	s, err := newSidecar(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, conn, _ := connectThroughSidecar(t, serveTestSidecar(t, s), "stall.test")
+	defer conn.Close()
+	response, err := http.ReadResponse(bufio.NewReader(strings.NewReader(string(head))), &http.Request{Method: http.MethodConnect})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusBadGateway || response.Header.Get(refusedHeader) != "reason=proxy-unreachable" {
+		t.Fatalf("CONNECT response = %q", head)
+	}
+	central.nextRequest(t)
+	select {
+	case <-central.stallEnded:
+	case <-time.After(5 * time.Second):
+		t.Fatal("sidecar kept the hop open after the handshake expired")
 	}
 }
 

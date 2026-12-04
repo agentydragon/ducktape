@@ -12,8 +12,8 @@ use swc_common::{BytePos, SourceFile, sync::Lrc};
 
 use js_ast::{ParsedJsModule, emit_js_module_with_comments};
 use paths::{
-    chunk_id_for_js_path, join_module_path, module_path_dirname, normalize_module_path,
-    parse_js_list, resolve_chunk_source_path_reference,
+    chunk_id_for_js_path, is_path_specifier, join_module_path, module_path_dirname,
+    normalize_module_path, parse_js_list, resolve_chunk_source_path_reference,
 };
 use reports::{ChunkAnalysisReport, ImportRecord, ImportSpecifierKind};
 
@@ -27,7 +27,8 @@ pub mod runtime_resources;
 mod source_program;
 pub use emission_files::EmissionFiles;
 pub use source_program::{
-    SourceProgram, chunk_runtime_entry, normalized_chunk_ids, prune_artifact_to_chunk_ids,
+    SourceProgram, chunk_runtime_entry, chunk_unassigned_mode,
+    ensure_commuting_statements_materialize, normalized_chunk_ids, prune_artifact_to_chunk_ids,
     selected_static_import_closure,
 };
 
@@ -90,7 +91,7 @@ pub struct JsFile {
     pub header_lines: Vec<String>,
     /// Per-binding leading comments to emit above each top-level
     /// statement that declares one of these binding names. Populated
-    /// by the lowerer from `spec::Member::comment`; empty for files
+    /// by the lowerer from `spec::member_selectors::Member::comment`; empty for files
     /// the spec doesn't annotate. Keys that don't match any
     /// top-level statement in the body are silently dropped at emit
     /// time. See `emit_js_module_with_comments`.
@@ -208,7 +209,7 @@ impl JsFile {
         let JsFileBody::Ast(parsed) = self.body else {
             return None;
         };
-        let source = parsed.cm.files()[0].clone();
+        let source = parsed.source_file();
         Some(Self {
             body: JsFileBody::SourceWithAst(SourceWithAst { parsed, source }),
             ..self
@@ -289,6 +290,16 @@ impl ChunkBundle {
 
     pub fn find_chunk(&self, chunk_id: ChunkId) -> Option<&ChunkArtifact> {
         self.chunks.iter().find(|chunk| chunk.chunk_id == chunk_id)
+    }
+
+    /// The loaded chunk whose chunk-table entry carries this name. The table
+    /// already indexes names to IDs, so this is the lookup behind
+    /// `chunks.iter().find(|c| chunk_table.name(c.chunk_id) == name)`, which
+    /// every provider-input path repeated while naming its own failure.
+    pub fn chunk_named(&self, name: &str) -> Option<&ChunkArtifact> {
+        self.chunk_table
+            .get(name)
+            .and_then(|id| self.find_chunk(id))
     }
 
     pub fn chunk(&self, chunk_id: ChunkId) -> Result<&ChunkArtifact> {
@@ -498,7 +509,7 @@ impl ArtifactIndexes {
         caller_file: &str,
         chunk_table: &ChunkTable,
     ) -> Option<ResolvedImportReference> {
-        if source.is_empty() || (!source.starts_with('.') && !source.starts_with('/')) {
+        if !is_path_specifier(source) {
             return None;
         }
         let caller_source_path = self

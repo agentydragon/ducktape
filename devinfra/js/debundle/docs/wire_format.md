@@ -45,14 +45,10 @@ semantic premises and base selector anchors. Graph source-unit IDs remain
 snapshot coordinates rather than persisted selector claims. See
 <module_proposals.md> for the checked selected-view workflow.
 
-The staged per-chunk `SynchronousCalls` fact now carries
-`non_assumed_heap_accesses` as typed `reads` and `writes` sets of heap-content
-cells. It is analysis input to the commuting-premise check, not a new public
-report field. `dependency_graph.json.gz` retains the existing
-`premise_verdict.conflict` shape with `kind: shared_cell` when the verdict is
-`known`; the cell
-may now come from a directly invoked callee. Saved analysis from an earlier
-engine must be recomputed before this field can be read.
+`SynchronousCalls.non_assumed_heap_accesses` stores typed read/write sets for
+commuting-premise analysis. The public graph reports a known shared-cell conflict
+as `premise_verdict.conflict.kind: shared_cell`; that cell can come from a
+callee's access.
 
 ## Native input identity in saved analysis
 
@@ -63,8 +59,7 @@ and do not enter the saved analysis identity. A resolved-member selector becomes
 `declaration` with the original `binding` and `body_index`, keyed by provider
 chunk. Saved native input evidence uses the same source-only declaration;
 rendered reports restore the current `resolved_member` selector. Structural
-selectors remain `source_match`. Fresh analysis is required after this compiled
-schema change. The authored YAML field and its values are unchanged.
+selectors retain `source_match`.
 
 ## Convention: `Atom`-only on the wire
 
@@ -99,7 +94,7 @@ and gzip `.gz` files by extension. The discovery step of `modules propose
 Residual placement loads the full program graph as gzip. `explain-integrity`
 reads its program graph as gzip and requires gzip for the chunk graph when
 invoked without `--slot`.
-[Residual placement](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/peel/plan.rs) · [Integrity explanation](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/cli/integrity_explanation.rs)
+[Residual placement](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/peel/explain.rs) · [Integrity explanation](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/cli/integrity_explanation.rs)
 
 Sections that are the same for every chunk are written once per run, as
 `program_graph.json.gz` at the report root (`reports/tree/` beside the chunk
@@ -199,7 +194,7 @@ canonical IDs. All global and closure predicates still run, including closure
 predicates when a global blocker has already forced conservative policy.
 
 `example_limit` is twenty. `full_detail_export_available` indicates a capability;
-`full_detail_export_command` names `debundle run --full-report export_reentry`.
+`full_detail_export_command` names `debundle-run --full-report export_reentry`.
 This explicit request streams compact `export_reentry.full.json` containing the
 complete original `ExportReentryReport` schema: full policy name sets, full
 loader requests/loaded chunks, full blocker/builtin arrays, and the original
@@ -347,7 +342,7 @@ cells with their access provenance. Each sampled pair retains its exact
 `cell_count` and `cells_truncated` marker;
 `examples_truncated` makes omitted pairs explicit. Counts remain exact when
 examples are truncated. `full_detail_export_available` is true: request
-`debundle run --effect-conflicts-jsonl` for complete per-chunk rows in
+`debundle-run --effect-conflicts-jsonl` for complete per-chunk rows in
 `effect_conflicts.jsonl`. The default does not write this file.
 Repeatable `--effect-conflicts-chunk <chunk-id>` selects only JSONL sinks;
 it leaves every graph, bounded summary, source input and census scope intact.
@@ -404,7 +399,7 @@ deterministic order as the complete checker. Conflict examples contain
 not the sample length, when comparing results.
 
 `example_limit` is twenty. `full_detail_export_available` is a capability and
-`full_detail_export_command` names `debundle run --full-report translation_validation`.
+`full_detail_export_command` names `debundle-run --full-report translation_validation`.
 An explicit request writes `translation_validation.full.jsonl`; nothing writes
 that stream by default. Each row's `category` is `conflict`, `forward_edge_kept`,
 `forward_edge_swapped` or `placement_split`. Conflict rows flatten the complete
@@ -474,7 +469,7 @@ compares restored facts with fresh analysis.
 | `debundle atoms` / `coverage` / `graph-summary` / `scc` / `cluster` / `describe` / `inspect-source --id` / `modules propose` | `dependency_graph.json.gz`, source bytes + spec                          | yes (Atom-only)       |
 | `debundle gate diagnose <binding>`                                                                                           | `dependency_graph.json.gz`, source bytes + module spec                   | yes (Atom-only)       |
 | `debundle bindings assign` / `modules merge`                                                                                 | spec YAMLs + `dependency_graph.json.gz` (gate)                           | yes                   |
-| Materializer (`debundle run`)                                                                                                | spec + chunk bytes + optional saved analysis                             | yes with `--analysis` |
+| Materializer (`debundle-run`)                                                                                                | spec + chunk bytes + optional saved analysis                             | yes with `--analysis` |
 
 ## Reconstruction recipe
 

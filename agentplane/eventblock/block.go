@@ -21,10 +21,16 @@ const (
 	MaxEntries = 256
 )
 
+// Profile configures APB encoding in both History YAML and Sampler JSON.
 type Profile struct {
-	TargetBytes   int
-	TargetEntries int
-	Level         int // stock zstd levels 1 through 4
+	TargetBytes   int    `json:"target_bytes,omitempty" mapstructure:"target_bytes"`
+	TargetEntries int    `json:"target_entries,omitempty" mapstructure:"target_entries"`
+	Codec         string `json:"codec,omitempty" mapstructure:"codec"`
+	Level         int    `json:"level,omitempty" mapstructure:"level"`
+}
+
+func DefaultProfile(entries int) Profile {
+	return Profile{TargetBytes: 64 << 10, TargetEntries: entries, Codec: "zstd", Level: 3}
 }
 
 type Packer struct {
@@ -32,9 +38,22 @@ type Packer struct {
 	encoder *zstd.Encoder
 }
 
-func NewPacker(p Profile) (*Packer, error) {
+// Profile returns the immutable writer policy used for packing.
+func (p *Packer) Profile() Profile { return p.profile }
+
+func (p Profile) Validate() error {
 	if p.TargetBytes < 1 || p.TargetBytes > MaxBytes || p.TargetEntries < 1 || p.TargetEntries > MaxEntries || p.Level < 1 || p.Level > 4 {
-		return nil, fmt.Errorf("invalid event block profile: %+v", p)
+		return fmt.Errorf("invalid event block profile: %+v", p)
+	}
+	if p.Codec != "" && p.Codec != "zstd" {
+		return fmt.Errorf("unsupported event block codec %q", p.Codec)
+	}
+	return nil
+}
+
+func NewPacker(p Profile) (*Packer, error) {
+	if err := p.Validate(); err != nil {
+		return nil, err
 	}
 	w, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.EncoderLevelFromZstd(p.Level)), zstd.WithEncoderConcurrency(1))
 	if err != nil {
@@ -115,9 +134,15 @@ var decoder = sync.OnceValues(func() (*zstd.Decoder, error) {
 	return zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(MaxBytes), zstd.WithDecodeAllCapLimit(true))
 })
 
+// ErrUnsupportedVersion identifies an APB prefix without a recognized format version.
+var ErrUnsupportedVersion = errors.New("unsupported APB block version")
+
 // Decode returns views into one decoded allocation. Callers treat the views as immutable.
 func Decode(b []byte) ([][]byte, error) {
 	if len(b) < header || string(b[:len(magic)]) != magic || len(b) > MaxBytes+(64<<10) {
+		if IsBlock(b) && !bytes.HasPrefix(b, []byte(magic)) {
+			return nil, ErrUnsupportedVersion
+		}
 		return nil, errors.New("invalid event block header")
 	}
 	size := binary.BigEndian.Uint32(b[len(magic):header])

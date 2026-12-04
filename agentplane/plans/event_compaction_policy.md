@@ -1,7 +1,6 @@
 # Storing and repacking Sampler and History events in PostgreSQL
 
-**Decision status: History writes versioned blocks in staging; Sampler rollout pending.** Keep each service's journal in
-its own PostgreSQL database. Use PostgreSQL rows and B-tree indexes as the baseline. Where
+Keep each service's journal in its own PostgreSQL database. Use PostgreSQL rows and B-tree indexes as the baseline. Where
 cross-event compression pays, group original frames without interpreting their contents. The
 first candidate for History boundary evidence is **same session + kind, 2 MiB or 32 entries,
 Zstandard level 3**: it saved 72–73% against the current stored datums on two large-boundary
@@ -9,19 +8,18 @@ samples without extracting a single field. Keep a smaller read unit for other Hi
 Prefer a database-managed layout if it meets the same read, space and operations requirements.
 Any winning policy must apply to existing data as well as new writes.
 
-## Staging rollout (November 25, 2026)
+## Staging writer rollout
 
-Both database volume claims were expanded to 96 GiB ([#20058](https://github.com/agentydragon/ducktape/pull/20058)).
-History's mixed reader and new writer are deployed, and the staging writer is enabled
-([#20073](https://github.com/agentydragon/ducktape/pull/20073)). Before historical repacking,
-942 of 2,048 sampled History blocks on the standby had the APB v1 prefix. That confirms new
-blocks replicated; the sample is not an estimate of legacy blocks remaining.
+On November 25, both database claims were expanded to 96 GiB and History enabled its APB writer.
+Before historical repacking, 942 of 2,048 sampled History blocks on the standby had the APB v1
+prefix. That sample established replication of new blocks. [Volume expansion](https://github.com/agentydragon/ducktape/pull/20058) · [History writer](https://github.com/agentydragon/ducktape/pull/20073)
 
-Sampler's existing packing switch still selects the legacy writer. Deploy its mixed reader
-everywhere before enabling APB writes. Neither service has started its historical APB repack.
-For each service independently, the next step after deploying its updated maintenance command
-is an inventory and dry run, then a bounded trial on an active session with a replay comparison.
-See the [writer rollout checks](../eventblock/rollout.md).
+On November 26, staging enabled the Sampler live writer in GitOps after both replicas were ready
+on an image with the mixed-format reader. [Sampler writer change](https://github.com/agentydragon/ducktape/pull/20258)
+
+Before expanding either historical repack, verify a new block on the standby, inventory the
+retained data and compare replay through one active session’s opening cursor.
+[Writer and repack checks](../eventblock/rollout.md)
 
 ## Capacity comes before the rewrite
 
@@ -61,7 +59,7 @@ cannot price a slower tail reader, an extra index lookup per event, or a longer 
 
 ## What the staging measurements establish
 
-The [November 25 storage census](../debug/2026_11_25_staging_storage.md#which-bytes-are-worth-changing)
+The [November 25 storage census](../debug/2026_11_25_staging_storage.md#options-evaluated-in-the-original-census)
 compared encodings on the same sampled values. Sizes are per PostgreSQL instance.
 
 | Observation                                                                                                                                                                                                                                                              | Design consequence                                                                                                                                                                                                                                |
@@ -86,9 +84,9 @@ can commit before a block fills. Prefer a background sealer on immutable prefixe
 inside append delays the session lock. Enumerating kinds saves little if recovery immediately
 needs every kind. Test a split by kind as a challenger, with its required cursor locator and
 merge cost included. The [current reader](../sampler/internal/sessionstore/event_journal.go)
-uses the 32-entry bound for its backwards seek and interprets a one-entry span as an ordinary
-row. A larger count cap or compressed singleton needs explicit storage tags and a predecessor
-lookup (or a reader bound valid for **all** stored versions) before enabling the writer.
+recognizes APB v1 by its versioned prefix, keeps legacy gzip blocks and standalone rows readable,
+and bounds backward lookup by the maximum 256-entry span. Migration 23 permits that span and APB
+singletons before the separate default-off writer gate can be enabled.
 
 **History.** Make all 29 concrete journal event kinds eligible, grouped by session and kind.
 The [existing packer](../history_service/internal/storage/blocks.go) supports only six.
@@ -364,13 +362,14 @@ journal input above when the comparison needs byte-identical inputs across stora
    byte-target override for boundary records. Validate byte-exact replay, append and point-read
    p95, bytes per event and WAL at matched load. Then enable Sampler with its contiguous profile.
 4. Dry-run the explicit repacker over ordinary rows and existing blocks, apply one bounded range,
-   verify it against its original events, and verify a second run makes no changes. Expand in
-   resumable, rate-limited batches while both PVCs have headroom and replica lag remains within budget.
+   verify it against its original events, and verify a second run makes no changes. Process in
+   rate-limited batches while both PVCs have headroom and replica lag remains within budget; after
+   interruption, restart from the beginning and let idempotent checks skip committed ranges.
 
 ## Repack already stored data
 
-Make repacking an explicit operation over a frozen profile fingerprint and per-session high-water
-marks. Enumerate **ordinary rows and existing blocks** in cursor order. Decode, reconstruct and
+Make repacking an explicit operation over a selected profile and a process-local opening cursor
+captured for each Session. Enumerate **ordinary rows and existing blocks** in cursor order. Decode, reconstruct and
 repartition; changing the codec on existing block boundaries alone cannot change grouping or size.
 For sparse History streams expand each work unit to include whole overlapping source blocks in
 the streams being replaced; if the closure exceeds the work budget, stage a replacement generation
@@ -380,11 +379,12 @@ intersecting block.
 Dry-run counts source bytes, target bytes, rewritten and skipped events and peak
 scratch space, without modifying journal rows. Apply outside the append critical path: prepare
 bounded candidates, acquire the session lock with a short timeout, recheck source identities and
-the removal watermark, then atomically replace the source. Advance the in-memory cursor only
+the removal watermark, then atomically replace the source. Advance the process-local cursor only
 after commit. Neither service persists run or checkpoint tables. On restart, scan the selected
-sessions again and inspect the committed rows and blocks; a crash leaves each batch wholly
-applied or wholly unapplied. Readers use one MVCC snapshot. Skip a busy session, finish the opening watermark
-even if new events arrive, and report already-conforming ranges on rerun. An operator can throttle
+sessions from the beginning and inspect the committed rows and blocks; a crash leaves each batch
+wholly applied or wholly unapplied, and exact-storage checks skip ranges already in the selected
+profile. Readers use one MVCC snapshot. Skip a busy session, finish the opening watermark even if
+new events arrive, and report already-conforming ranges on rerun. An operator can throttle
 by bytes per second and concurrent sessions, and pause on replica lag, WAL growth, low disk headroom
 or append/read latency. Keep old readers compatible before switching writers; rollback of the
 writer policy does not roll back stored formats.

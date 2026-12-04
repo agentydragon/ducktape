@@ -22,12 +22,14 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.proto import session_pb2
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import RUNNER_READY_SECONDS, NativePlatformClients
 from agentplane.system_tests.driver.native_sandbox import wait_until_running
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, VM_WORKING_DIRECTORY, Sandboxes
 from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.session import Session
+from agentplane.system_tests.driver.session_spec import environment_session_spec
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep @pypi//protobuf
@@ -60,21 +62,33 @@ _CHILD = textwrap.dedent(
 def _probe(*, start: bool, session_id: str, environment: tuple[str, str, str]) -> str:
     script = textwrap.dedent(
         f"""\
-        import json, os, pathlib, subprocess, sys, time
+        import contextlib, json, os, pathlib, subprocess, sys, tempfile, time
         home = pathlib.Path.home()
         assert home == pathlib.Path('/state/home')
         assert home.stat().st_uid == os.getuid()
         assert home.stat().st_mode & 0o777 == 0o700
         (home / 'firecracker-home-proof').touch()
         path = pathlib.Path({_PROCESS_FILE!r})
-        if {start!r}:
-            subprocess.Popen([sys.executable, '-c', {_CHILD!r}, str(path)],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
-        deadline = time.monotonic() + 10
-        while not path.exists():
-            assert time.monotonic() < deadline, 'live child did not start'
-            time.sleep(0.05)
+        with contextlib.ExitStack() as stack:
+            child = None
+            if {start!r}:
+                child_stderr = stack.enter_context(tempfile.TemporaryFile())
+                child = subprocess.Popen([sys.executable, '-c', {_CHILD!r}, str(path)],
+                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         stderr=child_stderr, start_new_session=True)
+            deadline = time.monotonic() + 10
+            while not path.exists():
+                if time.monotonic() >= deadline:
+                    message = 'live child did not start'
+                    if child is not None:
+                        status = child.poll()
+                        state = 'still running' if status is None else f'exit status {{status}}'
+                        fd = child_stderr.fileno()
+                        size = os.fstat(fd).st_size
+                        stderr_tail = os.pread(fd, 4096, max(0, size - 4096)).decode(errors='replace')
+                        message += f'; child PID {{child.pid}} {{state}}; stderr tail: {{stderr_tail!r}}'
+                    raise AssertionError(message)
+                time.sleep(0.05)
         first = json.loads(path.read_text())
         while True:
             evidence = json.loads(path.read_text())
@@ -169,19 +183,17 @@ async def preserves_live_guest(
     harness = session_pb2.HARNESS_CODEX
     environment = platform.environment
     model = scripted.model(pod.name, harness)
+    identity = await sandbox_identity(cluster, view)
     session = await Session.create(
         platform.dispatcher,
         platform.history,
         session_id=uuid4(),
-        spec=session_pb2.SessionSpec(
-            placement=session_pb2.SessionPlacement(
-                environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                    environment=session_pb2.ExactEnvironment(name=view.target.name, uid=view.target.uid),
-                    harness=harness,
-                )
-            ),
+        identity=identity,
+        spec=environment_session_spec(
+            view.target.name,
+            view.target.uid,
+            harness=harness,
             model=LOCAL_MODEL_MODELS[harness].id,
-            reasoning_effort="low",
             cwd=VM_WORKING_DIRECTORY,
         ),
     )
@@ -213,7 +225,7 @@ async def preserves_live_guest(
         assert len(reports) == 1, turn.transcript
         report = json.loads(reports[0])
         assert isinstance(report, dict), report
-        assert report["egress_rules_identity"] == {"name": view.identity_name}, report
+        assert report["egress_rules_identity"] == {"name": identity.name, "uid": identity.uid}, report
         return report
 
     pod_json = json.loads(await cluster.kubectl("get", "pod", pod.name, "-o", "json"))

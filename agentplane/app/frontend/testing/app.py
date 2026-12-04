@@ -84,7 +84,6 @@ class Scene(StrEnum):
     PENDING_COMMANDS = "pendingCommands"
     PENDING_INPUT_ECHO = "pendingInputEcho"
     COMMAND_OUTCOMES = "commandOutcomes"
-    REMEMBER_LEGACY_INPUT = "rememberLegacyInput"
     DISPATCH_WORKSET = "dispatchWorkset"
     OUTSTANDING_COMMAND_CONVERSATION = "outstandingCommandConversation"
     VERSIONED_DISPATCH_WORKSET = "versionedDispatchWorkset"
@@ -145,9 +144,9 @@ class AgentplaneFixture:
             [thread_id, deleted],
         )
 
-    async def set_inbox_snapshot(self, session_id: str, inbox: dict[str, object]) -> None:
+    async def set_mailbox_status(self, session_id: str, status: dict[str, object]) -> None:
         await self.page.evaluate(
-            "([sessionId, inbox]) => window.agentplaneVisual.setInboxSnapshot(sessionId, inbox)", [session_id, inbox]
+            "([sessionId, status]) => window.agentplaneVisual.setMailboxStatus(sessionId, status)", [session_id, status]
         )
 
     async def name_thread(self, thread_id: str, name: str) -> None:

@@ -15,7 +15,7 @@ The in-process provider consumes Chat Completions messages and maps them to Tana
 private core-message endpoints. The demo below already uses that interface.
 
 LiteLLM's Anthropic Messages endpoint (`POST /v1/messages`) has two reproduced gaps
-with the pinned LiteLLM 1.103.0 adapter:
+with the pinned LiteLLM adapter:
 
 - System-block `cache_control` markers disappear before reaching the Tana provider,
   although the system text survives. Chat Completions preserves those markers.

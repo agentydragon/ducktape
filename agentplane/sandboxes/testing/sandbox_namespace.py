@@ -16,7 +16,6 @@ from kubernetes_asyncio import client as k8s_client
 
 from agentplane import sandbox_resource
 from agentplane.crd_group import GROUP, VERSION
-from agentplane.policy_sets import FLUX_KUSTOMIZATION_LABEL, POLICY_BINDINGS_PLURAL, POLICY_SETS_PLURAL
 from agentplane.sandbox_resource import OperatingMode
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes import CustomObjectsClient
@@ -192,48 +191,3 @@ class SandboxNamespace:
             },
         )
         return raw, running
-
-    async def egress_policy_set(self, name: str, rules: list[dict[str, Any]]) -> dict[str, Any]:
-        """A PolicySet holding only `egress` rules, given without their `type`."""
-        return await self._create(
-            POLICY_SETS_PLURAL, "PolicySet", name, {"rules": [{"type": "egress", **rule} for rule in rules]}
-        )
-
-    async def policy_binding(
-        self,
-        name: str,
-        *,
-        subject: ServiceAccountRef,
-        policy_sets: list[str],
-        from_git: bool = True,
-        expires_at: str | None = None,
-        sandbox_controlled: str | None = None,
-        conditions: list[dict[str, Any]] | None = None,
-    ) -> dict[str, Any]:
-        """A PolicyBinding; `from_git` stamps Flux's inventory label, `sandbox_controlled` names the
-        Sandbox whose controller owns it, and `conditions` are the verdicts its readers have written."""
-        created = await self._create(
-            POLICY_BINDINGS_PLURAL,
-            "PolicyBinding",
-            name,
-            {
-                "subject": subject.model_dump(),
-                "policySets": policy_sets,
-                **({"expiresAt": expires_at} if expires_at is not None else {}),
-            },
-            labels={FLUX_KUSTOMIZATION_LABEL: "test-egress-kustomization"} if from_git else {},
-            ownerReferences=[]
-            if sandbox_controlled is None
-            else [
-                {
-                    "apiVersion": sandbox_resource.SANDBOX_API_VERSION,
-                    "kind": sandbox_resource.SANDBOX_KIND,
-                    "name": sandbox_controlled,
-                    "uid": str(uuid4()),
-                    "controller": True,
-                }
-            ],
-        )
-        if conditions is None:
-            return created
-        return await self.patch_status(POLICY_BINDINGS_PLURAL, name, {"conditions": conditions})

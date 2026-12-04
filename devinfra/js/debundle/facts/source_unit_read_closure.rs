@@ -13,7 +13,7 @@ use petgraph::graphmap::DiGraphMap;
 use roaring::RoaringBitmap;
 use swc_ecma_ast::Id;
 
-use super::StatementFacts;
+use super::statement_facts::StatementFacts;
 
 #[derive(Clone, Default)]
 struct LazyEffectBits {
@@ -83,7 +83,7 @@ fn close_scc_lazy_effects(
 /// The SCC summaries preserve the closure used by graph at-init fallback;
 /// the synchronous source unit adjacency also supports incremental traversal for callback analyses
 /// without materializing a transitive closure for every possible root.
-pub(crate) struct SourceUnitReadClosure {
+pub struct SourceUnitReadClosure {
     binding_source_unit: BTreeMap<Id, SourceUnitOrdinal>,
     expanded_lazy_reads: Vec<BTreeSet<Id>>,
     expanded_lazy_rebinds: Vec<BTreeSet<Id>>,
@@ -97,7 +97,7 @@ impl SourceUnitReadClosure {
     /// supplies retained callable-prefix reads where coverage is complete;
     /// other source units keep their whole lazy read set. A lexical read remains an
     /// edge even when its target's body is deferred.
-    pub(crate) fn synchronous_adjacency(
+    pub fn synchronous_adjacency(
         &self,
         facts: &[StatementFacts],
         prefix_reads: &[Option<&BTreeSet<Id>>],
@@ -129,7 +129,7 @@ impl SourceUnitReadClosure {
 
     /// Grow a persistent fallback cache using only synchronous read edges.
     /// Each reached source unit is expanded at most once as callback roots grow.
-    pub(crate) fn extend_synchronous_source_units(
+    pub fn extend_synchronous_source_units(
         adjacency: &[Vec<SourceUnitOrdinal>],
         roots: impl IntoIterator<Item = SourceUnitOrdinal>,
         expanded: &mut BTreeSet<SourceUnitOrdinal>,
@@ -153,7 +153,7 @@ impl SourceUnitReadClosure {
         reached
     }
 
-    pub(crate) fn new(facts: &[StatementFacts]) -> Self {
+    pub fn new(facts: &[StatementFacts]) -> Self {
         Self::build(facts, false)
     }
 
@@ -162,7 +162,7 @@ impl SourceUnitReadClosure {
     /// whole lazy effects. Both traversal and effects must use this view:
     /// retaining only the latter still follows a post-await read to its
     /// declaration and can promote that declaration's lazy bodies.
-    pub(crate) fn new_synchronous(facts: &[StatementFacts]) -> Self {
+    pub fn new_synchronous(facts: &[StatementFacts]) -> Self {
         Self::build(facts, true)
     }
 
@@ -225,7 +225,7 @@ impl SourceUnitReadClosure {
 
     /// Close a sealed source graph with its coverage-checked local effects.
     /// Each component owns one completed summary shared by all of its owners.
-    pub(crate) fn with_effects(
+    pub fn with_effects(
         &self,
         adjacency: &[Vec<SourceUnitOrdinal>],
         effects: &[(&BTreeSet<Id>, &BTreeSet<Id>)],
@@ -335,7 +335,7 @@ impl SourceUnitReadClosure {
 
     /// Collect declaration source units for bindings, omitting globals and imports
     /// that have no declaration site in this chunk.
-    pub(crate) fn source_units_for_bindings<'a>(
+    pub fn source_units_for_bindings<'a>(
         &self,
         bindings: impl IntoIterator<Item = &'a Id>,
     ) -> BTreeSet<SourceUnitOrdinal> {
@@ -347,7 +347,7 @@ impl SourceUnitReadClosure {
 
     /// Return the transitive lazy reads and rebinds for one source unit, retaining
     /// the original graph-builder semantics for unresolved-call promotion.
-    pub(crate) fn lazy_effects_for_source_unit(
+    pub fn lazy_effects_for_source_unit(
         &self,
         source_unit: SourceUnitOrdinal,
     ) -> (&BTreeSet<Id>, &BTreeSet<Id>) {

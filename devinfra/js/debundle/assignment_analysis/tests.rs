@@ -5,8 +5,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::*;
-use analysis::*;
+use analysis::facts::analyze::analyze_chunk_structural;
+use analysis::facts::statement_facts::{StatementFacts, StructuralStatementFacts};
+use analysis::{BindingKind, ModuleRole};
+use analysis_domain::item_views::StatementKind;
 use analysis_model::DepKind;
+use analysis_vocabulary::inputs::AnalysisInputs;
+use graph::atomic_groups::compute_dependency_graph_and_atomic_groups_with;
+use graph::report::{BindingReport, EdgeRoleReport, ModuleDestinationKind};
+use graph::*;
 use raw_js_test_support::parse;
 use source_identity::ChunkId;
 use swc_common::SyntaxContext;
@@ -17,7 +24,7 @@ fn test_id(name: &str) -> Id {
 }
 
 fn analyze_facts(module: &Module) -> Vec<StatementFacts> {
-    analysis::facts::analyze_chunk(module, &AnalysisInputs::default(), None).facts
+    analyze::analyze_chunk(module, &AnalysisInputs::default(), None).facts
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -95,8 +102,7 @@ fn report_graph_restores_declarations_from_the_matching_source_census() {
         "repeated var declaration sites remain separate source units"
     );
 
-    let input = DependencyGraphInput::from_report(report.clone()).expect("report graph");
-    let shared_graph = input.shared_graph();
+    let input = DependencyGraphInput::from_report(report).expect("report graph");
     let restored = input
         .with_source_declarations(&structural_facts)
         .expect("matching parsed source census");
@@ -124,18 +130,6 @@ fn report_graph_restores_declarations_from_the_matching_source_census() {
             .expect("report ordinal joins source census");
         assert_eq!(node.declared, source_fact.declared);
     }
-    assert!(
-        shared_graph
-            .iter_nodes()
-            .all(|node| node.declared.is_empty()),
-        "copy-on-write restoration must not mutate other graph readers"
-    );
-
-    let unshared = DependencyGraphInput::from_report(report)
-        .expect("report graph")
-        .with_source_declarations(&structural_facts)
-        .expect("unshared graph restores the source census");
-    assert_eq!(unshared.graph().num_nodes(), structural_facts.len());
 }
 
 #[test]
@@ -455,8 +449,8 @@ fn quotient_report_keeps_scc_ids_in_graph_traversal_order() {
     assert_eq!(
         first.modules,
         [
-            reports::module_key(ModuleId(2)),
-            reports::module_key(ModuleId(3))
+            report::module_key(ModuleId(2)),
+            report::module_key(ModuleId(3))
         ]
     );
     assert_eq!(first.module_edge_ids, ["module_edge:2", "module_edge:3"]);
@@ -464,8 +458,8 @@ fn quotient_report_keeps_scc_ids_in_graph_traversal_order() {
     assert_eq!(
         second.modules,
         [
-            reports::module_key(ModuleId(0)),
-            reports::module_key(ModuleId(1))
+            report::module_key(ModuleId(0)),
+            report::module_key(ModuleId(1))
         ]
     );
     assert_eq!(second.module_edge_ids, ["module_edge:0", "module_edge:1"]);

@@ -5,34 +5,38 @@
 //! The command reads `cycles.json` and `dependency_graph.json.gz`, classifies
 //! each constraining `sequenced` edge between an SCC's modules with the
 //! verdict the graph build retained on it
-//! (`edges[].premise_verdict`, decided by `graph/build.rs::premise_verdict`,
+//! (`edges[].premise_verdict`, decided by `graph/build/commuting.rs::premise_verdict`,
 //! the same value the gate applies), synthesizes a proven selector for each
 //! endpoint, and emits a YAML draft plus a report. It writes only the draft
 //! (`--out`); applying an entry is the author's step, after which the gate's
 //! own contradiction and unused checks validate it.
 
 use analysis_model::DepKind;
-use selector_codemod::synthesis_failure::SynthesisSkipReason;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use synthesis_failure::SynthesisSkipReason;
 
 use ::gate::{BlockingSccEntry, CycleEdge};
-use analysis::graph::{CommutationOrder, EndpointView, assignment_endpoints};
-use analysis::{
-    DependencyEdgeId, DependencyEdgeReport, DependencyGraph, DependencyGraphInput,
-    DependencyGraphReport, EntryDestination, KnownConflict, ModuleAssignment,
-    ModuleDestinationKind, ModuleId, ModuleKey, PremiseVerdict, SequencedCause, SourceLocation,
-    SourceUnitReport,
-};
+use analysis::{EntryDestination, ModuleId};
+use analysis_vocabulary::execution_evidence::SourceLocation;
 use anyhow::{Context, Result, bail};
 use clap::Args as ClapArgs;
+use graph::module_assignment::ModuleAssignment;
+use graph::report::{
+    DependencyEdgeReport, DependencyGraphReport, ModuleDestinationKind, ModuleKey, SourceUnitReport,
+};
+use graph::{CommutationOrder, EndpointView, assignment_endpoints};
+use graph::{
+    DependencyEdgeId, DependencyGraph, DependencyGraphInput, KnownConflict, PremiseVerdict,
+    SequencedCause,
+};
 use graph_provenance::VerifiedGraphSourceContext;
-use peel::OutputFormat;
+use peel::output_format::OutputFormat;
 use petgraph::algo::{is_cyclic_directed, tarjan_scc};
 use petgraph::graphmap::DiGraphMap;
 use petgraph::visit::EdgeFiltered;
-use selector_codemod::{
+use selector_codemod::source_unit::{
     SourceUnitSelectorRequest, SourceUnitSelectorSynthesis, SourceUnitSelectorSynthesizer,
     with_source_unit_selector_synthesizer,
 };
@@ -40,11 +44,13 @@ use serde::Serialize;
 use source_identity::SourceUnitId;
 use source_identity::SourceUnitOrdinal;
 use source_inspection::PreparedSource;
-use spec::{CommutingStatementsContract, ModulePath, ResolvedMemberSelector, SourceUnitSelector};
+use spec::input_contracts::{CommutingStatementsContract, SourceUnitSelector};
+use spec::{ModulePath, ResolvedMemberSelector};
 use spec_modules::{collect_module_files, module_path_from_file};
 use swc_atoms::Atom;
 
-use crate::{GraphCompatibilityScope, emit_report};
+use crate::emit_report;
+use graph_compatibility::GraphCompatibilityScope;
 use graph_provenance::CurrentRoots;
 
 /// Args for `debundle spec propose-commutations`.
@@ -99,7 +105,7 @@ impl ProposeCommutationsArgs {
             Some(_) => GraphCompatibilityScope::AuthoredModuleTree { tree_config: None },
             None => GraphCompatibilityScope::ExactSourceUnit,
         };
-        crate::verify_graph_compatibility_with_scope(
+        graph_compatibility::verify_graph_compatibility_with_scope(
             &self.graph,
             self.modules.as_deref(),
             Some(self.source_root.as_path()),

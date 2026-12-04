@@ -6,7 +6,7 @@
 # gazelle:resolve py kyverno_mutatingpolicy_crds //cluster/cdk8s/providers/kyverno:mutatingpolicy
 # gazelle:resolve py kyverno_validatingpolicy_crds //cluster/cdk8s/providers/kyverno:validatingpolicy
 # gazelle:resolve py trust_manager_crds //cluster/cdk8s/providers/cert_manager:bundle
-load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(default_visibility = [
     "//agentplane/system_tests/deployment:__pkg__",
@@ -155,14 +155,12 @@ py_library(
         ":kubernetes_account_ref",
         ":llm_ingress",
         ":notifications",
+        ":policy_controller",
         ":runner_gateway",
         ":service_workload",
         ":workload_tls",
         "//agentplane:crd_group",
-        "//agentplane/crds:egresscredential",
-        "//agentplane/crds:policyset",
         "//agentplane/egress:settings",
-        "//agentplane/identity/auth:listener",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s:api_resource",
         "//cluster/cdk8s:cilium",
@@ -183,6 +181,8 @@ py_library(
         "//cluster/cdk8s/providers/agentplane:policy_set",
         "//cluster/cdk8s/providers/cert_manager:bundle",
         "//cluster/cdk8s/providers/cilium:network_policy",
+        "//cluster/cdk8s/providers/crossplane:egress_credential",
+        "//cluster/cdk8s/providers/crossplane:policy_set",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
@@ -236,6 +236,7 @@ py_library(
         ":database",
         ":egress",
         ":environment",
+        ":policy_controller",
         ":service_workload",
         ":workload_tls",
         "//agentplane:crd_group",
@@ -261,6 +262,7 @@ py_library(
     name = "policy_controller",
     srcs = ["policy_controller.py"],
     deps = [
+        ":database",
         ":environment",
         ":service_workload",
         ":workload_tls",
@@ -289,7 +291,6 @@ py_library(
     deps = [
         ":environment",
         ":kubernetes_grants",
-        ":managed_account_admission",
         ":policy_controller",
         "//agentplane:crd_group",
         "//agentplane:subjects",
@@ -312,6 +313,7 @@ py_library(
         ":environment_sandbox",
         ":environment_service",
         ":notifications",
+        ":policy_controller",
         ":runner_gateway",
         ":service_workload",
         ":workload_tls",
@@ -388,6 +390,7 @@ py_library(
         ":central_sampler",
         ":codex_models",
         ":environment",
+        ":policy_controller",
         ":service_workload",
         ":workload_tls",
         "//agentplane:crd_group",
@@ -455,6 +458,7 @@ py_library(
     srcs = ["app.py"],
     deps = [
         ":actions",
+        ":central_sampler",
         ":database",
         ":egress",
         ":environment",
@@ -491,6 +495,7 @@ py_library(
     name = "environment_sandbox",
     srcs = ["environment_sandbox.py"],
     deps = [
+        ":codex_config",
         ":egress",
         ":environment",
         ":environment_service",
@@ -579,6 +584,7 @@ py_library(
         ":database",
         ":environment",
         ":notifications",
+        ":policy_controller",
         ":service_workload",
         ":workload_tls",
         "//agentplane:crd_group",
@@ -626,6 +632,7 @@ py_library(
         ":database",
         ":environment",
         ":mcp_routes",
+        ":policy_controller",
         ":service_workload",
         ":workload_tls",
         "//agentplane:crd_group",
@@ -659,13 +666,13 @@ py_library(
         "//agentplane:subjects",
         "//agentplane/action_service/policies:resources",
         "//agentplane/action_service/sandbox/contract:actions",
-        "//agentplane/crds:policybinding",
-        "//agentplane/crds:policyset",
         "//cluster/cdk8s:agent_access_profiles",
         "//cluster/cdk8s:external_creds",
         "//cluster/cdk8s/monitoring:mimir",
         "//cluster/cdk8s/providers/agentplane:identity",
         "//cluster/cdk8s/providers/agentplane:policy_set",
+        "//cluster/cdk8s/providers/crossplane:policy_binding",
+        "//cluster/cdk8s/providers/crossplane:policy_set",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
         "//cluster/cdk8s/public_coder:egress",
@@ -765,6 +772,7 @@ py_library(
         "//agentplane/action_service/orchestration_v1:binding",
         "//agentplane/app:settings",
         "//agentplane/env:config",
+        "//agentplane/eventblock:settings",
         "//agentplane/identity/operator:settings",
         "//agentplane/llm_ingress:models",
         "//agentplane/notification_service:settings",
@@ -775,6 +783,7 @@ py_library(
         "//model_catalog:catalog",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
+        "@pypi//constructs",
     ],
 )
 
@@ -798,6 +807,7 @@ py_library(
         ":actions",
         ":app",
         ":central_sampler_workload",
+        ":codex_config",
         ":database",
         ":egress",
         ":electric",
@@ -846,6 +856,7 @@ py_library(
         ":app",
         ":app_settings",
         ":chart",
+        ":codex_config",
         ":codex_models",
         ":command_sandbox",
         ":database",
@@ -877,14 +888,15 @@ py_library(
         "//agentplane/action_service/sandbox:binding",
         "//agentplane/action_service/sandbox/contract:actions",
         "//agentplane/app:action_federation_settings",
-        "//agentplane/crds:policyset",
         "//agentplane/env:config",
         "//agentplane/identity/operator:settings",
         "//agentplane/net/peertls:config",
         "//agentplane/notification_service:settings",
+        "//agentplane/policy_controller:settings",
         "//agentplane/sampler:settings",
         "//cluster/cdk8s:agent_access_profiles",
         "//cluster/cdk8s:cilium",
+        "//cluster/cdk8s:crossplane_provider_agentplane",
         "//cluster/cdk8s:external_creds",
         "//cluster/cdk8s:gateway",
         "//cluster/cdk8s:google_mcp",
@@ -909,6 +921,7 @@ py_library(
         "//cluster/cdk8s/providers/agentplane:identity",
         "//cluster/cdk8s/providers/agentplane:policy_set",
         "//cluster/cdk8s/providers/cilium:network_policy",
+        "//cluster/cdk8s/providers/crossplane:policy_set",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
         "//cluster/cdk8s/providers/flux:kustomization",
@@ -968,26 +981,6 @@ py_test(
     ],
 )
 
-# cdk8s synth needs jsii's Node runtime.
-py_test(
-    name = "test_launcher_grant_admission",
-    # Starts an API server.
-    size = "medium",
-    srcs = ["test_launcher_grant_admission.py"],
-    data = ["@nodejs_linux_amd64//:bin/node"],
-    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
-    deps = [
-        ":actions",
-        "//:conftest",
-        "//agentplane:crd_group",
-        "//agentplane/testing:kubernetes_apiserver",
-        "//cluster/cdk8s:conftest",
-        "@pypi//cdk8s",
-        "@pypi//kubernetes_asyncio",
-        "@pypi//pytest_bazel",
-    ],
-)
-
 py_test(
     name = "test_workload_trust",
     size = "medium",
@@ -1004,6 +997,7 @@ py_test(
         "//cluster/cdk8s/testing:manifests",
         "@pypi//cdk8s",
         "@pypi//more_itertools",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",
     ],
@@ -1155,13 +1149,13 @@ py_library(
     deps = [
         ":egress",
         ":kubernetes_account_ref",
-        "//agentplane/crds:egresscredential",
-        "//agentplane/crds:policyset",
         "//agentplane/egress:resources",
         "//cluster/cdk8s:api_resource",
         "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s/providers/agentplane:egress_credential",
         "//cluster/cdk8s/providers/agentplane:service_account_grant",
+        "//cluster/cdk8s/providers/crossplane:egress_credential",
+        "//cluster/cdk8s/providers/crossplane:policy_set",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
@@ -1174,8 +1168,6 @@ py_library(
     deps = [
         ":egress",
         ":egress_credentials",
-        "//agentplane/crds:egresscredential",
-        "//agentplane/crds:policyset",
         "//cluster/cdk8s:aiquota",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s/activitywatch:app",
@@ -1191,6 +1183,8 @@ py_library(
         "//cluster/cdk8s/providers/agentplane:egress_credential",
         "//cluster/cdk8s/providers/agentplane:policy_set",
         "//cluster/cdk8s/providers/cilium:network_policy",
+        "//cluster/cdk8s/providers/crossplane:egress_credential",
+        "//cluster/cdk8s/providers/crossplane:policy_set",
         "//cluster/cdk8s/public_coder:egress",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
@@ -1247,6 +1241,7 @@ py_test(
     ],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
+        ":codex_config",
         ":conftest",
         ":environment_guest",
         ":environment_vm",
@@ -1270,6 +1265,7 @@ py_test(
     data = ["@nodejs_linux_amd64//:bin/node"],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
+        ":codex_config",
         ":conftest",
         ":environment_sandbox",
         ":llm_ingress",
@@ -1291,75 +1287,7 @@ py_test(
     ],
 )
 
-py_library(
-    name = "managed_account_admission",
-    srcs = ["managed_account_admission.py"],
-    deps = [
-        ":egress",
-        ":kubernetes_account_ref",
-        "//agentplane:crd_group",
-        "//agentplane:subjects",
-        "@pypi//cdk8s_plus_34",
-        "@pypi//constructs",
-    ],
-)
-
-py_library(
-    name = "render_managed_account_admission",
-    testonly = True,
-    srcs = ["render_managed_account_admission.py"],
-    deps = [
-        ":managed_account_admission",
-        "//agentplane:subjects",
-        "@pypi//cdk8s",
-    ],
-)
-
-py_binary(
-    name = "render_managed_account_admission_bin",
-    testonly = True,
-    main_module = "cluster.cdk8s.agentplane.render_managed_account_admission",
-    deps = [":render_managed_account_admission"],
-)
-
 # The names are the Policy Controller envtest's (agentplane/policy_controller/internal/controller/controller_test.go).
-genrule(
-    name = "managed_account_admission_envtest",
-    testonly = True,
-    outs = ["managed_account_admission_envtest.json"],
-    cmd = "JSII_NODE=$(execpath @nodejs_linux_amd64//:bin/node) $(execpath :render_managed_account_admission_bin)" +
-          " --namespace=test-policies --controller=test-policy-controller --accounts-namespace=test-accounts $@",
-    tools = [
-        ":render_managed_account_admission_bin",
-        "@nodejs_linux_amd64//:bin/node",
-    ],
-    visibility = ["//agentplane/policy_controller/internal/controller:__pkg__"],
-)
-
-py_test(
-    name = "test_managed_account_admission",
-    # Starts an API server and synthesizes a chart.
-    size = "medium",
-    srcs = ["test_managed_account_admission.py"],
-    data = ["@nodejs_linux_amd64//:bin/node"],
-    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
-    deps = [
-        ":conftest",
-        ":kubernetes_account_ref",
-        ":kubernetes_accounts",
-        ":managed_account_admission",
-        "//:conftest",
-        "//agentplane:crd_group",
-        "//agentplane:subjects",
-        "//agentplane/testing:kubernetes_apiserver",
-        "//cluster/cdk8s:conftest",
-        "@pypi//cdk8s",
-        "@pypi//kubernetes_asyncio",
-        "@pypi//more_itertools",
-        "@pypi//pytest_bazel",
-    ],
-)
-
 py_test(
     name = "test_policy_controller_rbac",
     # Synthesizes the staging chart to check the controller's RBAC against its settings.
@@ -1373,6 +1301,7 @@ py_test(
         ":policy_controller",
         "//:conftest",
         "//agentplane:crd_group",
+        "//agentplane/net/peertls:config",
         "//agentplane/policy_controller:settings",
         "//cluster/cdk8s:agent_rbac_test_support",
         "//cluster/cdk8s:conftest",
@@ -1436,6 +1365,7 @@ py_library(
         ":environment",
         ":environment_service",
         ":notifications",
+        ":policy_controller",
         ":runner_gateway",
         ":sandbox_controller",
         ":service_database",
@@ -1518,6 +1448,7 @@ py_library(
     deps = [
         ":database",
         ":environment",
+        ":policy_controller",
         ":service_workload",
         ":workload_tls",
         "//agentplane:crd_group",
@@ -1720,9 +1651,16 @@ py_library(
 )
 
 py_library(
+    name = "codex_config",
+    srcs = ["codex_config.py"],
+    deps = ["//agentplane/env:config"],
+)
+
+py_library(
     name = "environment_guest",
     srcs = ["environment_guest.py"],
     deps = [
+        ":codex_config",
         ":environment",
         ":history_service",
         ":llm_ingress",
@@ -1743,6 +1681,7 @@ py_library(
     name = "environment_firecracker",
     srcs = ["environment_firecracker.py"],
     deps = [
+        ":codex_config",
         ":environment",
         ":environment_guest",
         ":platform_routes",
@@ -1766,10 +1705,12 @@ py_library(
 
 py_test(
     name = "test_environment_firecracker",
+    size = "medium",
     srcs = ["test_environment_firecracker.py"],
     data = ["@nodejs_linux_amd64//:bin/node"],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
+        ":codex_config",
         ":egress",
         ":environment_firecracker",
         ":kubernetes_account_ref",
@@ -1802,7 +1743,7 @@ py_library(
     visibility = ["//cluster/cdk8s/public_coder:__pkg__"],
     deps = [
         "//agentplane:subjects",
-        "//agentplane/crds:policybinding",
+        "//cluster/cdk8s/providers/crossplane:policy_binding",
     ],
 )
 
@@ -1862,5 +1803,36 @@ py_library(
         "//cluster/cdk8s/providers/external_secrets:githubaccesstoken",
         "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
+    ],
+)
+
+py_library(
+    name = "workload_registration_fence",
+    srcs = ["workload_registration_fence.py"],
+    deps = [
+        "//agentplane:crd_group",
+        "@pypi//cdk8s_plus_34",
+        "@pypi//constructs",
+    ],
+)
+
+py_test(
+    name = "test_workload_registration_fence",
+    size = "medium",
+    srcs = ["test_workload_registration_fence.py"],
+    data = ["@nodejs_linux_amd64//:bin/node"],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    deps = [
+        ":conftest",
+        ":workload_registration_fence",
+        "//:conftest",
+        "//agentplane:crd_group",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//cluster/cdk8s:conftest",
+        "@pypi//cdk8s",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//more_itertools",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )

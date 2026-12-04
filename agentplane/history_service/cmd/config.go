@@ -13,6 +13,8 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 )
 
 const (
@@ -34,10 +36,11 @@ type config struct {
 	RequestTimeoutSeconds float64         `mapstructure:"request_timeout_s"`
 	RPC                   listener.Config `mapstructure:"rpc"`
 	Kubeconfig            string          `mapstructure:"kubeconfig"`
-	// PolicyNamespace holds the Identities a Sandbox SVID may name.
-	PolicyNamespace string        `mapstructure:"policy_namespace"`
-	Ingress         ingressConfig `mapstructure:"ingress"`
-	FoldConcurrency int           `mapstructure:"fold_concurrency"`
+	// PolicyService serves every Identity this service resolves.
+	PolicyService                    identitycache.Peer `mapstructure:"policy_service"`
+	ResolveWorkloadsViaPolicyService bool               `mapstructure:"resolve_workloads_via_policy_service"`
+	Ingress                          ingressConfig      `mapstructure:"ingress"`
+	FoldConcurrency                  int                `mapstructure:"fold_concurrency"`
 	// FoldPageSize is how many entries a cycle folds per Session; the history store serves at most 1000.
 	FoldPageSize             int     `mapstructure:"fold_page_size"`
 	FoldIntervalSeconds      float64 `mapstructure:"fold_interval_s"`
@@ -48,9 +51,9 @@ type config struct {
 
 // ingressConfig is the Session journal ingress's authorization and storage policy. Its RPC shares the service listener.
 type ingressConfig struct {
-	EventBlockWrites            bool           `mapstructure:"event_block_writes"`
-	EventBlockProfile           blockProfile   `mapstructure:"event_block_profile"`
-	EventBlockTargetBytesByKind map[string]int `mapstructure:"event_block_target_bytes_by_kind"`
+	EventBlockWrites            bool               `mapstructure:"event_block_writes"`
+	EventBlockProfile           eventblock.Profile `mapstructure:"event_block_profile"`
+	EventBlockTargetBytesByKind map[string]int     `mapstructure:"event_block_target_bytes_by_kind"`
 
 	// WriterNamespaces scopes the live workload Identity credential records resolved for journal writers.
 	WriterNamespaces []string `mapstructure:"writer_namespaces"`
@@ -59,18 +62,6 @@ type ingressConfig struct {
 	// SettleDeltas removes an item's streamed delta entries from stored history once its retained completion
 	// provably holds their concatenation. Off keeps every entry, for debugging.
 	SettleDeltas bool `mapstructure:"settle_deltas"`
-	// CompactDeltas packs original streamed events into bounded, lossless storage blocks while live.
-	CompactDeltas bool `mapstructure:"compact_deltas"`
-	// CompactExecutionEvidence packs BoundaryRecord and ExecutionProgress events after every reader
-	// replica supports those block kinds. Keep this disabled during a mixed-version rollout.
-	CompactExecutionEvidence bool `mapstructure:"compact_execution_evidence"`
-}
-
-type blockProfile struct {
-	TargetBytes   int    `mapstructure:"target_bytes"`
-	TargetEntries int    `mapstructure:"target_entries"`
-	Codec         string `mapstructure:"codec"`
-	Level         int    `mapstructure:"level"`
 }
 
 func (c ingressConfig) packers() (map[historypb.EventKind]*eventblock.Packer, error) {
@@ -87,7 +78,9 @@ func (c ingressConfig) packers() (map[historypb.EventKind]*eventblock.Packer, er
 		byKind[historypb.EventKind(n)] = size
 	}
 	build := func(size int) (*eventblock.Packer, error) {
-		return eventblock.NewPacker(eventblock.Profile{TargetBytes: size, TargetEntries: profile.TargetEntries, Level: profile.Level})
+		perKind := profile
+		perKind.TargetBytes = size
+		return eventblock.NewPacker(perKind)
 	}
 	base, err := build(profile.TargetBytes)
 	if err != nil {
@@ -113,7 +106,7 @@ func defaultConfig() config {
 	return config{
 		RequestTimeoutSeconds: 15, MigrationTimeoutSeconds: defaultMigrationTimeoutSeconds,
 		RPC:             listener.Config{ListenAddress: "0.0.0.0:8080"},
-		Ingress:         ingressConfig{SettleDeltas: true, EventBlockProfile: blockProfile{65536, 32, "zstd", 3}, EventBlockTargetBytesByKind: map[string]int{"BOUNDARY_RECORD": 2 << 20}},
+		Ingress:         ingressConfig{SettleDeltas: true, EventBlockProfile: eventblock.DefaultProfile(32), EventBlockTargetBytesByKind: map[string]int{"BOUNDARY_RECORD": 2 << 20}},
 		FoldConcurrency: 4, FoldPageSize: 1000, FoldIntervalSeconds: 2,
 		NativeFrameReadBatchSize: 200, WatchLeaseSeconds: 300,
 	}
@@ -138,7 +131,6 @@ func loadConfig() (config, error) {
 func (c *config) validate() error {
 	for _, required := range []struct{ name, value string }{
 		{"database_url", c.DatabaseURL},
-		{"policy_namespace", c.PolicyNamespace},
 	} {
 		if required.value == "" {
 			return fmt.Errorf("%s is required", required.name)
@@ -151,6 +143,9 @@ func (c *config) validate() error {
 		if err := d.Validate(); err != nil {
 			return fmt.Errorf("service_delegation: %w", err)
 		}
+	}
+	if err := c.PolicyService.Validate(peertls.HistoryIngressURI); err != nil {
+		return err
 	}
 	if c.Ingress.SamplerServiceActor != "" {
 		if err := auth.ValidateServiceCallers([]string{c.Ingress.SamplerServiceActor}); err != nil {

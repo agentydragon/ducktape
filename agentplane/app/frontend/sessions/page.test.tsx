@@ -226,22 +226,17 @@ beforeEach(() => {
     (stream) => {
       const { pathname, search } = stream.url;
       eventStreamUrls.push(`${pathname}${search}`);
-      if (/^\/upstream\/notifications\/v1\/sessions\/[^/]+\/inbox:watch$/.test(pathname)) {
+      if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(pathname)) {
         const notice = noticeInboxes.find((item) => pathname.includes(encodeURIComponent(item.sessionId)));
-        stream.send(
-          notice
+        stream.send({
+          status: notice
             ? {
-                inbox: {
-                  id: notice.inboxId,
-                  sessionId: notice.sessionId,
-                  delivery: {
-                    unannouncedCount: notice.queued,
-                    pendingAcknowledgementCount: notice.queued + notice.unacknowledged,
-                  },
-                },
+                mailbox: { sessionId: notice.sessionId, mailboxId: notice.inboxId },
+                unannouncedCount: String(notice.queued),
+                unacknowledgedCount: String(notice.queued + notice.unacknowledged),
               }
-            : { noInbox: {} }
-        );
+            : {},
+        });
         return;
       }
       if (sandboxes === null || reconnected(served, stream)) return;
@@ -254,7 +249,7 @@ beforeEach(() => {
     },
     undefined,
     (path) =>
-      /^\/upstream\/notifications\/v1\/sessions\/[^/]+\/inbox:watch$/.test(path) ||
+      /^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(path) ||
       path === "/upstream/environments/v1/environments:watch"
   );
   const sandboxFetch = globalThis.fetch;
@@ -303,7 +298,7 @@ beforeEach(() => {
             snapshot: {
               summaries: (threadRows ?? [sharedThreadView()])
                 .filter((row) => ids.includes(row.metadata.threadId))
-                .map((row) => toJson(SessionSummarySchema, row.summary)),
+                .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
             },
           });
         }
@@ -1449,7 +1444,6 @@ it("does not send a retained command whose admission it already holds", async ()
     `agentplane.pending:${encodeURIComponent(THREAD.metadata.threadId)}:${command.commandId}`,
     JSON.stringify({
       command,
-      sessionAddressed: true,
       submittedAt: 1,
       admission: toJson(EventEntrySchema, admission(command)),
     })
@@ -1465,29 +1459,6 @@ it("does not send a retained command whose admission it already holds", async ()
       light.getAttribute("data-state")
     )
   ).toEqual(["done", "done", "done", "waiting"]);
-});
-
-it("keeps legacy input visible for reconciliation without replaying it on mount or reconnect", async () => {
-  const threadId = THREAD.metadata.threadId;
-  const legacy = message("legacy-targeted");
-  localStorage.setItem(
-    `agentplane.pending:${encodeURIComponent(threadId)}:${legacy.commandId}`,
-    JSON.stringify({ command: legacy, target: COMMAND_TARGET, submittedAt: 1, admission: null })
-  );
-  new LocalCommands(threadId).remember(message("session-retry"));
-  vi.mocked(submitInput).mockImplementation(admit);
-
-  const container = await render();
-  expect(sentIds()).toEqual(["session-retry"]);
-  const row = pendingRow(container, legacy.commandId);
-  expect(row.textContent).toContain("Test input legacy-targeted");
-  expect((await openDeliveryDetails(row)).textContent).toContain("Dispatcher could not verify");
-  expect(buttonIn(row, "Check status")).toBeDefined();
-  expect(buttonIn(row, "Retry")).toBeUndefined();
-  expect(buttonIn(row, "Cancel")).toBeUndefined();
-
-  await act(async () => window.dispatchEvent(new Event("online")));
-  expect(sentIds()).toEqual(["session-retry"]);
 });
 
 it.each([
@@ -2637,9 +2608,43 @@ it.each([
   expect(bubble?.parentElement?.querySelector(".agentplane-command-progress-hit")?.getAttribute("aria-label")).toBe(
     outcome === "effected" ? status : undefined
   );
-  expect(bubble?.parentElement?.querySelector("button[aria-label='Dismiss']")).toBeNull();
+  expect(buttonIn(bubble!.parentElement!, "Dismiss") !== undefined).toBe(outcome === "failed");
   expect(container.querySelector(`.transcript-user-bubble[data-message-phase="${phase}"]`)).not.toBeNull();
 });
+
+it.each([Operation.SUBMIT_INPUT, Operation.CHANGE_MODEL])(
+  "hides the exact dismissed History failure for %s across reloads",
+  async (operation) => {
+    const stored: { commandId: string; outcomeCursor: string }[] = [];
+    deliveryRequest = (url, init) => {
+      if (url.pathname.endsWith(":batchGet")) {
+        return Response.json({ acknowledgements: stored.map((notice) => ({ notice })) });
+      }
+      stored.push(JSON.parse(String(init?.body)).notice);
+      return Response.json({});
+    };
+    const state = (outcomeCursor: bigint) =>
+      threadState({
+        rows: [
+          viewState(),
+          entity({
+            case: "command",
+            value: { operation, outcome: ThreadCommandOutcome.FAILED, outcomeCursor, outcomeReason: "Harness stopped" },
+          }),
+        ],
+      });
+    const before = await render(state(37n));
+    const row = pendingRow(before, "test-entity");
+    await act(async () => buttonIn(row, "Dismiss")!.click());
+    expect(stored).toEqual([{ commandId: "test-entity", outcomeCursor: "37" }]);
+    expect(row.isConnected).toBe(false);
+
+    const reopened = await render(state(37n));
+    expect(reopened.querySelector('[data-command-id="test-entity"]')).toBeNull();
+    const updated = await render(state(38n));
+    expect(buttonIn(pendingRow(updated, "test-entity"), "Dismiss")).toBeDefined();
+  }
+);
 
 it("keeps a still-pending sent message out of the pending-commands box, since it renders inline instead", async () => {
   const container = await render(

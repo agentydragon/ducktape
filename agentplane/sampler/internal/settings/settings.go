@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
 
@@ -38,12 +39,17 @@ type Settings struct {
 	DirectExecutorInsecureLocaltest        bool                        `json:"direct_executor_insecure_localtest"`
 	MaxLiveSessions                        int                         `json:"max_live_sessions"`
 	ContextSourceWrites                    bool                        `json:"context_source_writes,omitempty"`
-	EventBlockWrites                       bool                        `json:"event_block_writes,omitempty"`
+	EventBlockV2Writes                     bool                        `json:"event_block_v2_writes,omitempty"`
+	HistoryExportPageEntries               *int                        `json:"history_export_page_entries,omitempty"`
+	HistoryExportPagesPerTurn              *int                        `json:"history_export_pages_per_turn,omitempty"`
+	FollowEventsPageEntries                *int                        `json:"follow_events_page_entries,omitempty"`
+	EventBlockProfile                      eventblock.Profile          `json:"event_block_profile,omitzero"`
 	ProviderResponseHeaderTimeoutSeconds   *int                        `json:"provider_response_header_timeout_seconds,omitempty"`
 	ProviderIdleTimeoutSeconds             *int                        `json:"provider_idle_timeout_seconds,omitempty"`
 	ProviderProgressLeaseCoalescingSeconds *int                        `json:"provider_progress_lease_coalescing_seconds,omitempty"`
 	ProviderRetryInitialBackoffSeconds     *int                        `json:"provider_retry_initial_backoff_seconds,omitempty"`
 	ProviderRetryMaxBackoffSeconds         *int                        `json:"provider_retry_max_backoff_seconds,omitempty"`
+	ProviderCapacityRetryWindowSeconds     *int                        `json:"provider_capacity_retry_window_seconds,omitempty"`
 	ProviderAttemptBudget                  *int                        `json:"provider_attempt_budget,omitempty"`
 	TurnTimeoutSeconds                     *int                        `json:"turn_timeout_seconds,omitempty"`
 	RPCTimeoutSeconds                      int                         `json:"rpc_timeout_seconds"`
@@ -54,6 +60,30 @@ type Settings struct {
 	ShutdownBudgetSeconds                  *int                        `json:"shutdown_budget_seconds,omitempty"`
 	LeaseSeconds                           int                         `json:"lease_seconds"`
 	SetupTimeoutSeconds                    *int                        `json:"setup_timeout_seconds,omitempty"`
+}
+
+// MaxJournalPageEntries is the store limit for a single Events call.
+const MaxJournalPageEntries = 4096
+
+func (s Settings) ExportPageEntries() int {
+	if s.HistoryExportPageEntries == nil {
+		return 16
+	}
+	return *s.HistoryExportPageEntries
+}
+
+func (s Settings) ExportPagesPerTurn() int {
+	if s.HistoryExportPagesPerTurn == nil {
+		return 16
+	}
+	return *s.HistoryExportPagesPerTurn
+}
+
+func (s Settings) FollowPageEntries() int {
+	if s.FollowEventsPageEntries == nil {
+		return 256
+	}
+	return *s.FollowEventsPageEntries
 }
 
 const defaultHealthListen = ":8081"

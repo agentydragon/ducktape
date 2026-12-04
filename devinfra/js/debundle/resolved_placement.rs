@@ -5,12 +5,14 @@ use clap::Args as ClapArgs;
 use frontend_elaboration::{CanonicalOwnership, ClaimSelector, resolve_ownership};
 use ownership_subset::OwnershipSubset;
 use prepare_chunks::prepare_js_chunks;
+use selector_resolve::Elimination;
 use serde::{Deserialize, Serialize};
-use spec::{ModulePath, SourceMatchClaim, TransformSpec};
+use spec::annotations::SourceMatchClaim;
+use spec::{ModulePath, PlacementSpec};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use transform_inputs::{SpecSourceArgs, TransformSpecSource, load_transform_spec_source};
+use transform_inputs::SpecSourceArgs;
 
 #[derive(Serialize)]
 struct ResolvedPlacement {
@@ -93,7 +95,7 @@ struct SelectorFragment {
 
 /// Keep the tree's spelling (e.g. `scene/Shape`) and every existing field.
 /// New owners follow the shared tree's priority, in fragment argument order.
-fn assemble(spec: &mut TransformSpec, chunk: &str, fragments: &[&ProposalFragment]) -> Result<()> {
+fn assemble(spec: &mut PlacementSpec, chunk: &str, fragments: &[&ProposalFragment]) -> Result<()> {
     if fragments.is_empty() {
         return Ok(());
     }
@@ -159,10 +161,11 @@ struct PlacementOutputs {
 impl PlacementOutputs {
     fn resolve_and_write(
         &self,
-        source: &TransformSpecSource,
+        source: &SpecSourceArgs,
         chunks: &[String],
         fragments: &[(&str, &ProposalFragment)],
         shape: PlacementShape,
+        elimination: Elimination,
         diagnostics: &analysis::diagnostics::Diagnostics,
     ) -> Result<()> {
         let subset = self.ownership_subset.as_deref();
@@ -181,6 +184,7 @@ impl PlacementOutputs {
             subset,
             fragments,
             canonical_out.is_some(),
+            elimination,
             diagnostics,
         )?;
         // Proposal inputs may live anywhere. Never truncate an authored file via
@@ -201,11 +205,12 @@ impl PlacementOutputs {
 }
 
 fn resolve_placements_inner(
-    source: &TransformSpecSource,
+    source: &SpecSourceArgs,
     chunks: &[String],
     subset: Option<&Path>,
     fragments: &[(&str, &ProposalFragment)],
     include_canonical: bool,
+    elimination: Elimination,
     diagnostics: &analysis::diagnostics::Diagnostics,
 ) -> Result<(Vec<ResolvedPlacement>, Option<Vec<ResolvedPlacement>>)> {
     ensure!(!chunks.is_empty(), "at least one --chunk is required");
@@ -217,12 +222,11 @@ fn resolve_placements_inner(
         );
     }
 
-    let mut spec = load_transform_spec_source(source)?;
-    let chunk_ids = spec.materialize_chunk_ids();
-    let materialized = chunk_ids.iter().cloned().collect::<BTreeSet<_>>();
+    let mut spec = source.load_placement()?;
+    let chunk_ids = spec.chunks.clone();
     for chunk in chunks {
         ensure!(
-            materialized.contains(chunk),
+            chunk_ids.contains(chunk),
             "unknown materialized chunk {chunk:?}"
         );
     }
@@ -260,7 +264,7 @@ fn resolve_placements_inner(
         source_hashes.insert(chunk.clone(), hash);
     }
     let source = prepare_js_chunks(&chunk_ids, &BTreeSet::new(), &BTreeMap::new(), loaded)?;
-    let mut resolved = resolve_ownership(source.artifact(), &spec, diagnostics)?;
+    let mut resolved = resolve_ownership(source.artifact(), &spec, elimination, diagnostics)?;
 
     let subset = subset.map(OwnershipSubset::read).transpose()?;
     if let Some(view) = &subset {
@@ -302,6 +306,14 @@ fn resolve_placements_inner(
         selected.push(selection);
     }
     Ok((selected, canonical))
+}
+
+fn elimination(no_elimination: bool) -> Elimination {
+    if no_elimination {
+        Elimination::Forbidden
+    } else {
+        Elimination::Allowed
+    }
 }
 
 fn write_json<T: Serialize>(path: &Path, value: &T, fresh: bool) -> Result<()> {
@@ -405,6 +417,10 @@ pub struct ResolvePlacementArgs {
     /// Append a source_matches-only fragment to OWNER in this chunk; repeat for multiple files.
     #[arg(long, value_name = "OWNER=YAML")]
     proposal_fragment: Vec<ProposalFragment>,
+    /// Refuse a selector that is unique only because other selectors took
+    /// its other candidates (`resolved_by: elimination` or `referenced_by`).
+    #[arg(long)]
+    no_elimination: bool,
     #[command(flatten)]
     output: PlacementOutputs,
 }
@@ -418,10 +434,11 @@ impl ResolvePlacementArgs {
                 .map(|fragment| (self.chunk.as_str(), fragment))
                 .collect::<Vec<_>>();
             self.output.resolve_and_write(
-                &self.context.resolve()?,
+                &self.context,
                 std::slice::from_ref(&self.chunk),
                 &fragments,
                 PlacementShape::Single,
+                elimination(self.no_elimination),
                 diagnostics,
             )
         })
@@ -439,6 +456,10 @@ pub struct ResolvePlacementsArgs {
     /// Append a source_matches-only fragment to CHUNK::OWNER in this batch; repeat for multiple files.
     #[arg(long, value_name = "CHUNK::OWNER=YAML")]
     proposal_fragment: Vec<ChunkProposalFragment>,
+    /// Refuse a selector that is unique only because other selectors took
+    /// its other candidates (`resolved_by: elimination` or `referenced_by`).
+    #[arg(long)]
+    no_elimination: bool,
     #[command(flatten)]
     output: PlacementOutputs,
 }
@@ -452,10 +473,11 @@ impl ResolvePlacementsArgs {
                 .map(|fragment| (fragment.chunk.as_str(), &fragment.fragment))
                 .collect::<Vec<_>>();
             self.output.resolve_and_write(
-                &self.context.resolve()?,
+                &self.context,
                 &self.chunk,
                 &fragments,
                 PlacementShape::Batch,
+                elimination(self.no_elimination),
                 diagnostics,
             )
         })

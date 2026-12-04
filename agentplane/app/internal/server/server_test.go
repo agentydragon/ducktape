@@ -37,8 +37,9 @@ func TestSystemStatusUsesConnectionServiceAppSVID(t *testing.T) {
 
 	appCertificate := ca.Issue(t, peertls.AppURI)
 	config := settings.Config{
-		RunnerGatewayTarget:  plainTarget,
-		HistoryServiceTarget: plainTarget,
+		SystemStatusTimeoutSeconds: 5,
+		RunnerGatewayTarget:        plainTarget,
+		HistoryServiceTarget:       plainTarget,
 		ActionFederation: settings.ActionFederationConfig{
 			ServiceURL: "http://" + plainTarget,
 		},
@@ -50,7 +51,7 @@ func TestSystemStatusUsesConnectionServiceAppSVID(t *testing.T) {
 		NotificationsURL: "http://" + plainTarget,
 		EgressAdminURL:   "http://" + plainTarget,
 	}
-	checker, connections, err := newSystemStatus(config, &http.Client{})
+	checker, connections, err := newSystemStatus(config, &http.Client{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +111,7 @@ func TestNonUUIDIDSegmentMatchesNoRoute(t *testing.T) {
 		{http.MethodGet, "/threads/form/sync/v1/shape"},
 		// uuid.Parse accepts this compact spelling; route converters do not.
 		{http.MethodGet, "/threads/9b6d568a225343d7a7d4190e98359594/sync/v1/shape"},
+		{http.MethodGet, "/threads/urn:uuid:9b6d568a-2253-43d7-a7d4-190e98359594/sync/v1/shape"},
 	} {
 		t.Run(request.method+" "+request.path, func(t *testing.T) {
 			response := httptest.NewRecorder()
@@ -120,7 +122,7 @@ func TestNonUUIDIDSegmentMatchesNoRoute(t *testing.T) {
 		})
 	}
 	for _, request := range []struct{ method, path string }{
-		{http.MethodGet, "/upstream/notifications/v1/sessions/example/inbox:watch"},
+		{http.MethodGet, "/upstream/notifications/v1/sessions/example/subscriptions:watch"},
 	} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(request.method, request.path, nil))

@@ -15,9 +15,6 @@ import (
 // defaultLifetimeDays is how long a subscription lasts when the request names no lifetime.
 const defaultLifetimeDays = 7
 
-// defaultReadLimit is how many entries a read returns when the request names no limit.
-const defaultReadLimit = 128
-
 // The functions below read a request into what the store takes. A request that no store type can hold fails with
 // model.ErrInvalid, as a request the store refuses does.
 
@@ -115,13 +112,5 @@ func lifetimeDays(requested *int32) int64 {
 	return int64(*requested)
 }
 
-// readLimit is how many entries a read asks for.
-func readLimit(requested *int32) int {
-	if requested == nil {
-		return defaultReadLimit
-	}
-	return int(*requested)
-}
-
-// errNoSession is a Session the Session Dispatcher does not hold, which is as unknown as a missing inbox.
+// errNoSession is a Session the Session Dispatcher does not hold, which is as unknown as a missing subscription.
 var errNoSession = errors.New("the Session Dispatcher holds no such Session")

@@ -126,7 +126,7 @@ pub fn write_gate_rejected_marker(
 fn render_gate_rejected_marker(rejected: &RejectedPlan, artifacts: RejectedArtifacts) -> String {
     let mut text = format!(
         "{GATE_REJECTED_MARKER}: this tree is NOT runnable.\n\
-         The realizability gate rejected the spec; `debundle run --emit-on-rejection` wrote the \
+         The realizability gate rejected the spec; `debundle-run --emit-on-rejection` wrote the \
          logical modules for reading only. No browser harness or vendor replacement assets were \
          written. Fix the spec and rerun without the flag for runnable output.\n\n"
     );

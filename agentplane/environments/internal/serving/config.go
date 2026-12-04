@@ -24,6 +24,11 @@ type Config struct {
 	ServiceDelegation  *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
 	RuntimeProxy       *RuntimeProxyConfig           `mapstructure:"runtime_proxy"`
 	RuntimeCatalog     runtimeconfig.Catalog         `mapstructure:"runtime_catalog"`
+
+	// LegacyResolveWorkloadsViaPolicyService is decoded for compatibility with staged
+	// settings. Workload authentication always uses PolicyService. Remove this field
+	// only after the setting is gone from the deployed ConfigMap.
+	LegacyResolveWorkloadsViaPolicyService bool `mapstructure:"resolve_workloads_via_policy_service"`
 }
 
 func (c Config) Validate() error {

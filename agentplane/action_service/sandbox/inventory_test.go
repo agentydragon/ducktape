@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -28,11 +28,6 @@ import (
 func TestAnIdentitysBoxOutlivesTheIdentityWithItsCredentialRevoked(t *testing.T) {
 	ctx := t.Context()
 	f := newFixture(t, nil)
-	policyNamespace := f.identityNamespace
-	var live policyapi.Identity
-	if err := objects.Get(ctx, types.NamespacedName{Namespace: policyNamespace, Name: f.caller.Name}, &live); err != nil {
-		t.Fatal(err)
-	}
 	agent := f.caller
 	inventory := f.inventory()
 	if _, err := f.create(t, inventory, agent, "box", testTemplate); err != nil {
@@ -58,30 +53,24 @@ func TestAnIdentitysBoxOutlivesTheIdentityWithItsCredentialRevoked(t *testing.T)
 		*subject.Identity != (workloadapi.IdentitySubject{Name: agent.Name, UID: types.UID(agent.UID)}) {
 		t.Errorf("the box's record names %+v, want the Identity", subject)
 	}
-	resolves, err := resolver.New(objects, []string{f.binding.Namespace}, &resolver.Identities{PolicyNamespace: policyNamespace})
+	resolves, err := resolver.New(objects, []string{f.binding.Namespace}, f.identities.View())
 	if err != nil {
 		t.Fatal(err)
 	}
 	leaf := f.leaf(t, record)
 	peer, err := resolves.Resolve(ctx, leaf)
-	if err != nil || peer.Subject != (resolver.Identity{Name: agent.Name, UID: live.UID}) || peer.Pod == nil || peer.Pod.UID != pod.UID {
+	if err != nil || peer.Subject != (resolver.Identity{Name: agent.Name, UID: types.UID(agent.UID)}) || peer.Pod == nil || peer.Pod.UID != pod.UID {
 		t.Errorf("the box's SVID resolves to %+v, %v; want the Identity and Pod %s", peer, err, pod.UID)
 	}
 	if boxes, err := inventory.List(ctx, agent); err != nil || len(boxes) != 1 {
 		t.Errorf("the Identity lists %v, %v", boxes, err)
 	}
 
-	if err := objects.Delete(ctx, &live); err != nil {
-		t.Fatal(err)
-	}
-	successor := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: live.Name}, Spec: live.Spec}
-	if err := objects.Create(ctx, successor); err != nil {
-		t.Fatal(err)
-	}
+	successor := f.identities.ReplaceIdentityAndWait(t, auth.Identity{Name: agent.Name, UID: agent.UID})
 	if peer, err := resolves.Resolve(ctx, leaf); !errors.Is(err, resolver.ErrRefused) {
 		t.Errorf("the deleted Identity's box SVID resolves to %+v, %v; want it refused", peer, err)
 	}
-	for name, other := range map[string]Identity{"the successor Identity": {Name: successor.Name, UID: string(successor.UID)}} {
+	for name, other := range map[string]Identity{"the successor Identity": {Name: successor.Name, UID: successor.UID}} {
 		var foreign *ForeignError
 		if _, err := inventory.Get(ctx, other, "box"); !errors.As(err, &foreign) {
 			t.Errorf("%s: Get() = %v, want a ForeignError", name, err)
@@ -99,7 +88,7 @@ func TestAnIdentitysBoxOutlivesTheIdentityWithItsCredentialRevoked(t *testing.T)
 	if kept := f.pod(t, agent, "box"); kept.UID != pod.UID {
 		t.Errorf("the box is now Pod %s, want %s", kept.UID, pod.UID)
 	}
-	if kept := f.record(t, agent, "box"); kept.UID != record.UID || kept.Spec.Subject.Identity.UID != live.UID {
+	if kept := f.record(t, agent, "box"); kept.UID != record.UID || kept.Spec.Subject.Identity.UID != types.UID(agent.UID) {
 		t.Errorf("the box's record is now %s for %+v, want %s for the deleted Identity", kept.UID, kept.Spec.Subject, record.UID)
 	}
 
@@ -157,7 +146,7 @@ func TestAnOfflineBoxMountsNoCredential(t *testing.T) {
 // box's SVID and refuses the earlier box's.
 func TestARecreatedBoxsCredentialReplacesTheDisposedOnes(t *testing.T) {
 	f := newFixture(t, nil)
-	resolves, err := resolver.New(objects, []string{f.binding.Namespace}, &resolver.Identities{PolicyNamespace: f.identityNamespace})
+	resolves, err := resolver.New(objects, []string{f.binding.Namespace}, f.identities.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +332,7 @@ func TestAnotherCallersBoxOfThatNameIsNotReached(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newFixture(t, nil)
-			other := workloadIdentity(t, f.identityNamespace, "test-other")
+			other := workloadIdentity(t, f.identities, "test-other")
 			_, err := server.Clientset.CoreV1().Pods(f.binding.Namespace).Create(t.Context(), &corev1.Pod{
 				ObjectMeta: metav1.ObjectMeta{Name: objectName(f.caller, "box"), Labels: test.labels(other)},
 				Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "workspace", Image: "registry.test/unused"}}},
@@ -413,7 +402,7 @@ func TestAnIdentityDoesNotAdoptALegacyServiceAccountBox(t *testing.T) {
 
 func TestAListHoldsOnlyTheCallersBoxes(t *testing.T) {
 	f := newFixture(t, nil)
-	other := workloadIdentity(t, f.identityNamespace, "test-other")
+	other := workloadIdentity(t, f.identities, "test-other")
 	for _, caller := range []struct {
 		identity Identity
 		box      string

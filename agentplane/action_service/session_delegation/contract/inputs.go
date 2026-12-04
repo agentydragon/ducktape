@@ -3,6 +3,7 @@ package contract
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -132,55 +133,56 @@ type Inputs struct {
 	InterruptTurn     catalog.Input[InterruptTurnArgs]
 }
 
-func NewInputs() (Inputs, error) {
+// patternBudget bounds each input schema's regex matches, as catalog.CompileSchema takes it.
+func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	var inputs Inputs
 	var err error
-	if inputs.ListEnvironments, err = newInput[ListEnvironmentsArgs](ActionListEnvironments,
+	if inputs.ListEnvironments, err = newInput[ListEnvironmentsArgs](patternBudget, ActionListEnvironments,
 		"Find existing environments whose current Identity binding matches your authenticated Identity and that can host Sessions. Use this first when choosing a target; it never creates or wakes an environment. Provide a page limit and, when continuing, the opaque `after` token from the prior page. The result contains eligible target references and runtime choices; an empty page is valid and a source failure is reported as an error.",
 		"List environments", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.GetEnvironment, err = newInput[GetEnvironmentArgs](ActionGetEnvironment,
+	if inputs.GetEnvironment, err = newInput[GetEnvironmentArgs](patternBudget, ActionGetEnvironment,
 		"Refresh one existing environment and its current Session configuration. Supply the complete target reference, including the UID returned by `environments__list`; a same-name replacement is a different environment and is refused. This read returns the current descriptor immediately, creates nothing, and never resumes the target.",
 		"Get environment", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.ResumeEnvironment, err = newInput[ResumeEnvironmentArgs](ActionResumeEnvironment,
+	if inputs.ResumeEnvironment, err = newInput[ResumeEnvironmentArgs](patternBudget, ActionResumeEnvironment,
 		"Request resume of one exact existing environment that the authenticated caller is currently allowed to use. Copy the complete target, including its immutable UID, and opaque `resume_token` from a fresh `environments__get`; the token binds this request to the observed Sandbox UID and wake generation. The backend rechecks current policy and state. `RESUME_OUTCOME_REQUESTED` means desired running state was accepted, not that the environment is ready or that prior commands ran. Read the target again with `environments__get` before issuing new work. If the reply is uncertain, refresh the same target and use only a fresh descriptor's token for another explicit request; never replay earlier task input or invent a generation.",
 		"Resume environment", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.CreateSession, err = newInput[CreateSessionArgs](ActionCreateSession,
-		"Request a Session in an exact existing environment whose current Identity binding matches your authenticated Identity. Supply a caller-minted `session_id`, offered runtime settings, and the target's full UID; `additional_instructions` only adds standing guidance and never starts a turn. Identity-originated Session creation is currently denied pending a separately reviewed lifecycle grant. Creation does not submit task input, so call `sessions__submit_input` separately to start work. The result is the typed Dispatcher Session resource; after an uncertain reply, look it up by the same Session ID rather than minting another ID.",
+	if inputs.CreateSession, err = newInput[CreateSessionArgs](patternBudget, ActionCreateSession,
+		"Request a Session in an exact existing environment whose current Identity binding matches your authenticated Identity. Supply a caller-minted `session_id`, offered runtime settings, and the target's full UID; `additional_instructions` only adds standing guidance and never starts a turn. Creation does not submit task input, so call `sessions__submit_input` separately to start work. The result is the typed Dispatcher Session resource; after an uncertain reply, look it up by the same Session ID rather than minting another ID.",
 		"Create session", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.SubmitInput, err = newInput[SubmitInputArgs](ActionSubmitInput,
+	if inputs.SubmitInput, err = newInput[SubmitInputArgs](patternBudget, ActionSubmitInput,
 		"Durably submit one message to a Session in the exact target incarnation. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; the target and Session must be recorded for your exact authenticated Identity incarnation. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, call `sessions__observe_input` with the same Session and command IDs; this Action never replays the submission.",
 		"Submit session input", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.ObserveInput, err = newInput[ObserveInputArgs](ActionObserveInput,
+	if inputs.ObserveInput, err = newInput[ObserveInputArgs](patternBudget, ActionObserveInput,
 		"Reconcile one caller-held input command by its Session and command IDs. Choose a wait from 0 to 30 seconds and pass the returned opaque resume token to continue observing; a timeout only returns facts so far. The structured result keeps Dispatcher and History evidence separate, including gaps and source errors. This read neither cancels nor replays the command, and it does not require the environment to remain live.",
 		"Observe session input", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.GetSession, err = newInput[GetSessionArgs](ActionGetSession,
+	if inputs.GetSession, err = newInput[GetSessionArgs](patternBudget, ActionGetSession,
 		"Read the retained Session and History snapshot for a Session you are authorized to inspect. Supply its Session UUID; no live environment is required. The structured response distinguishes observed, not-observed, unavailable, and partial source facts instead of collapsing a failed read into an empty result. Use `sessions__read_turns` for paginated compact turns.",
 		"Get session", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.ReadTurns, err = newInput[ReadTurnsArgs](ActionReadTurns,
+	if inputs.ReadTurns, err = newInput[ReadTurnsArgs](patternBudget, ActionReadTurns,
 		"Read retained compact Session turns in cursor order for a Session you are authorized to inspect. Choose a page count from 1 to 100 and pass the opaque page cursor from the prior page to continue. The cursor is Session-scoped and pins the read to the history tail first observed, so later events do not shift pages. Source gaps or read errors remain explicit in the typed page result.",
 		"Read session turns", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.CancelInput, err = newInput[CancelInputArgs](ActionCancelInput,
+	if inputs.CancelInput, err = newInput[CancelInputArgs](patternBudget, ActionCancelInput,
 		"Cancel an input only while its exact Dispatch is still queued and before delivery starts. Supply both the Session UUID and command UUID; the backend receipt must show that the command belongs to this Session and is a submitted input. The result is the typed Dispatcher receipt, and a stale or mismatched command is refused. If the reply is uncertain, call `sessions__observe_input`; this Action never retries cancellation.",
 		"Cancel queued input", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.InterruptTurn, err = newInput[InterruptTurnArgs](ActionInterruptTurn,
+	if inputs.InterruptTurn, err = newInput[InterruptTurnArgs](patternBudget, ActionInterruptTurn,
 		"Queue an interrupt for exactly the observed turn. Supply the full target UID, Session UUID, opaque turn ID, and a caller-minted command UUID. The backend never redirects a stale turn ID to its successor. The Dispatch records queue and admission state, not task success. If the reply is uncertain, read the Dispatch by the same command ID.",
 		"Interrupt session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
@@ -188,9 +190,10 @@ func NewInputs() (Inputs, error) {
 	return inputs, nil
 }
 
-func newInput[T any](name, description, title string, annotations *catalog.ToolAnnotations) (catalog.Input[T], error) {
+func newInput[T any](patternBudget time.Duration, name, description, title string, annotations *catalog.ToolAnnotations) (catalog.Input[T], error) {
 	input, err := catalog.NewInput[T](catalog.InputOptions{
-		Name: name, Description: description, Title: new(title), Annotations: annotations,
+		PatternBudget: patternBudget,
+		Name:          name, Description: description, Title: new(title), Annotations: annotations,
 	})
 	if err != nil {
 		return input, fmt.Errorf("%s input: %w", name, err)

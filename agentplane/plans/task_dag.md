@@ -17,9 +17,6 @@ The operator listed these directions without ranking them. There is also a curre
   deletion fix can proceed now. [Archive semantics](#session_archive_contract--what-archiving-a-session-means)
   are a later design decision.
 
-- [Sessions and Environments cutover leftovers](#sessions-and-environments-cutover-leftovers).
-  Verify the Sessions image rollout. Retiring the transitional Sessions Pod label requires a
-  separate check of the live Service endpoints.
 - [Firecracker on the cluster](#firecracker_integration_design--choose-firecracker-integration-and-privilege-boundary).
   Evaluate an existing Firecracker integration before choosing how to provision privileged
   infrastructure. Keeping the Agentplane launcher in a dedicated namespace remains an option.
@@ -27,8 +24,8 @@ The operator listed these directions without ranking them. There is also a curre
   creation, attachment and lifetime proposal against current Identity, setup and delivery behavior.
   The first implementation slice is a central Session that can continue with zero attachments.
 - [Kubernetes decoupling](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
-  Identity still lives as a Kubernetes object. Trace its creation and live UID checks first if
-  this direction is selected. Central Sessions can name an Identity with the existing store.
+  PolicyService stores Identities, policy sets and bindings in PostgreSQL. The durable Sandbox
+  record will also move to an Agentplane database. Its shape and workload credential storage are open.
 - [Organization work on GitHub Pages](#17-two-binaries-and-the-go-layout). The Go plan has no
   selected file moves left. Settings parity and test selection have concrete experiments.
 - [Authored Thread and diagnostic History](#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
@@ -36,7 +33,7 @@ The operator listed these directions without ranking them. There is also a curre
   an optional Thread attachment chosen at Session startup. Its messenger shows deliberate posts and
   edits. History remains available for diagnosis.
 
-The Oct 30 sprint ended Nov 13. Concrete failures in ordinary Session use still warrant repair;
+Concrete failures in ordinary Session use still warrant repair;
 the operator waived broad disruption exercises and assigned low priority to VM startup latency.
 Scheduled wake, the daily CI agent and local Bazel in a VM have no current dispatch priority.
 The longer-term goal remains reliable long-running agents, including independently addressable
@@ -149,9 +146,6 @@ The table records the remaining decisions and their implementation dependencies.
 [Central code-mode Actions](../sampler/SPEC.md#action-tools) already run as the recorded Session
 Identity without using the executor. History's general contract allows Sessions with no Sandbox UID,
 including retained rows. Sampler ingress still checks the exact V1 executor in the announcement.
-[#16336](https://github.com/agentydragon/ducktape/pull/16336) and
-[#16356](https://github.com/agentydragon/ducktape/pull/16356), which would have removed such rows
-and refused such writers, were closed unmerged.
 
 ```mermaid
 flowchart LR
@@ -222,6 +216,13 @@ flowchart LR
     NOTIFICATION_COMMAND_OUTCOME_DESIGN[Unscheduled: notice delivery without reading history]
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
     NOTIFICATION_SERVICE_SPLIT -. related .-> NOTIFICATION_COMMAND_OUTCOME_DESIGN
+    DISPATCHER_INBOX_CUTOVER[Shipped: switch inbox storage and API to Dispatcher without backfill]
+    DISPATCHER_INBOX_APPEND_CONVERGENCE[Unscheduled: unify Dispatcher inbox event/message append]
+    DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
+    SESSION_ADMISSION_CLOSE_REOPEN[Unscheduled: stop the host when a Session closes]
+    DISPATCHER_INBOX_CUTOVER --> DISPATCHER_INBOX_APPEND_CONVERGENCE
+    DISPATCHER_MAILBOX_LIMITS -. before unbounded growth matters .-> DISPATCHER_INBOX_CUTOVER
+    DISPATCHER_INBOX_CUTOVER -. notification ownership .-> NOTIFICATION_SERVICE_SPLIT
     COMMAND_WATCH_SUBSCRIPTION_DESIGN[Unscheduled: a subscription kind that runs an agent's command on a schedule]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN -. shared schedule design .-> SCHEDULED_AGENT_WAKE_DESIGN
     ACTION_WAKE_AS_IDENTITY[Unscheduled: authorize Action-originated wake as caller Identity]
@@ -377,6 +378,159 @@ notification details are a debug view: showing the entry as JSON is sufficient. 
 conclusion for display. Keep provider facts typed while the provider needs to interpret them;
 once it has a message for zero or more inboxes, the inbox should be able to deliver and show
 that message without parsing provider-specific fields.
+
+### `DISPATCHER_INBOX_CUTOVER` — switch inbox storage and API to Dispatcher
+
+**Operator direction, 2026-11-30.** The Dispatcher side has landed: Session mailboxes with entries, read,
+watch, acknowledge and append (#20834), inbox notices (#20875), `WatchMailboxStatus` (#20894) and
+subscription-merging appends (#20897). Release it fully before the Notification Service layers below.
+No backfill, and no admission prerequisite: the operator guarantees that no Session that existed
+before the switch is running and that none will run again. One release then switches the
+Notifications API reads, watches and acknowledgements, provider-event writes and direct-message
+writes to Dispatcher mailboxes together. Old entries, message history, notice state and past message
+idempotency keys are discarded, as the archived-inbox cleanup in #20815 already did for 100 legacy
+inboxes. Notification Service keeps provider subscriptions, source cursors and source retry state.
+Initially keep separate event and message append paths.
+
+Decisions, operator, 2026-11-30:
+
+- **The Dispatcher sends inbox notices.** It records which entries a Session has been told about and
+  submits the notice through its own command queue, so the notice worker, claims and notice tables
+  leave Notification Service. This is the largest part of the release; split it out only if the
+  switch can stay atomic.
+- **Mailbox content is opaque bytes.** The Dispatcher stores a provider event's payload without
+  interpreting it, and the CLI and app print the stored text or JSON as is. This replaces today's
+  typed entry columns and the app summary that parses GitHub content.
+- **The Dispatcher owns sender access and enforcement.** It takes over the send grants that
+  Notification Service evaluates from PolicySets and PolicyBindings; see
+  `DISPATCHER_SEND_AUTHORIZATION_GENERALIZE`.
+- **No entry limits or retention at first.** See `DISPATCHER_MAILBOX_LIMITS`.
+
+What the code constrains:
+
+- `subscription.session_id` references `inbox.session_id` with `ON DELETE CASCADE` until the claims are
+  removed. The release deletes every existing subscription (operator, 2026-11-30: their Sessions never
+  run again).
+- A source records an entry and advances its checkpoint in one transaction today. Across databases
+  the append goes first and the checkpoint second. A crash between them repeats the append, which
+  `AppendMailboxEvent` answers with the stored entry. Every source event kind already has a durable
+  identity to use as `source_event_key`, prefixed by its kind: Actions request ID and sequence;
+  GitHub webhook app, delivery ID, event and action; GitHub observation app, repository, event and
+  sequence; GitHub mergeability app, repository, pull request and sequence; mergeability snapshot
+  app, repository, pull request and version
+  (`notification_service/internal/sources/github/model/event_identity.go`).
+- GitHub does not retry failed webhook requests, and a rolling release keeps the old replicas
+  accepting webhooks. Events in that window belong to subscriptions of Sessions that never run
+  again, so the switch loses nothing that is read.
+
+The release's migration gives every existing Session without a mailbox one
+(`INSERT … SELECT session_id FROM session ON CONFLICT DO NOTHING`); that is safe only after the
+foundation release has fully replaced older replicas. It also removes the old inbox write path.
+The old inbox, entry, message and notice tables leave Notification Service (operator, 2026-11-30:
+any time); drop them in the release after the switch, so replicas still serving during the roll
+never meet a missing table.
+
+**Operator diagnostics stay, split by owner (operator, 2026-11-30).**
+`app/frontend/notifications/notification_status.tsx` and the thread sidebar badge show, per Session,
+the inbox counters, the latest notice outcome with its delivery wait reason and due time, the entry
+list and the subscriptions. After the switch each service serves a read-only diagnostics watch for
+its own objects only, and the app composes the page from both:
+
+- **Dispatcher:** mailbox counters, notice delivery state (latest notice, wait reason, due time,
+  unannounced and unacknowledged counts) and entries as kind, cursor, time and the stored bytes,
+  without decoding them.
+- **Notification Service:** the Session's subscriptions and their source state.
+
+The sidebar badge reads the Dispatcher's notice fields. The page's connection indicator covers two
+streams instead of one source.
+
+Preserve authorization and cursor semantics. Test the switch with a Session without a prior
+inbox, restart, duplicate provider events, acknowledgement, notice delivery and retry, wrong Identity
+and same-name Identity replacement.
+
+**Layers.** Each layer builds and passes its tests, and the Sessions stay stopped until the last one is
+released, so no layer needs a compatibility step. The migration deletes every subscription, so
+subscriptions need no expand step for their Session ID.
+
+Landed: Session mailboxes with entries, read, watch, acknowledge, append, merged subscriptions, notices,
+mailbox status and sent-message reads (#20834, #20875, #20894, #20897, #20909); Identity messages with send
+grants in the Dispatcher (#20906); the agent CLI's inbox, send and message commands on the Dispatcher
+(#20912); the mailbox watches on the app's Dispatcher facade (#20926); the thread notice badge and the
+status page on the Dispatcher's mailbox status and entries watches (#20965, #20986; subscriptions stay on
+the Notification Service); the mailbox backfill for existing Sessions (#20993); the Actions, GitHub
+webhook, observation and mergeability sources appending through the Dispatcher (#20978, #20997, #21010);
+the removal of the Notification Service's inbox and message RPCs (#21023); subscriptions keyed by Session
+ID, with every existing one deleted (#21026, migration `00028`); the removal of its notice worker,
+notice store, delivery claims, debounce and the inbox entry reads and writes (#21033); and source work
+leased and fenced on the subscription instead of the Session's inbox row (#21038, migration `00029`);
+the retired settings no longer emitted by the Python settings and generated ConfigMap (#21058) nor decoded
+by the Go config (#21065); the old inbox tables dropped (#21059, migration `00030`); the notification
+service's dead egress rule to History removed (#21068); and the `internal/inbox` package renamed
+`internal/subscriptionstore`, with the docs saying what the service holds (#21074); the quota keys and the wake channel renamed
+(#21079, #21101, #21102) and the old-key code removed (#21103).
+
+**Released.** Flux image automation deployed the switch to `agentplane-staging` as image `3693d1a` on
+2026-11-30, with the operator's approval. Checked read-only afterwards: the `notifications`, `sessions` and
+`app` Deployments ran it, the notification database had 0 subscriptions (`00028`), and the Dispatcher had
+a mailbox for each of its 155 Sessions (#20993). The table drop (`00030`) reached staging in image
+`75708e0`: checked read-only on 2026-11-30, the notification database was at migration 30 and `inbox`,
+`entry` and `notice` no longer existed.
+
+Pending: nothing.
+
+Followups:
+
+- Mailbox limits and retention are deliberately deferred: `DISPATCHER_MAILBOX_LIMITS`.
+- Not examined: `//agentplane/system_tests/suites:test_real_model` failed once on the re-key branch
+  before its rebase; read its log if it fails in CI.
+- Close and reopen landed (#21046); the followups are on `SESSION_ADMISSION_CLOSE_REOPEN`: stopping the host
+  on close and the queue-bypassing close interrupt. Sandbox pause/resume and host restart with a closed
+  Session are untested.
+
+**Exit:** Notification Service has no mailbox storage, notice delivery or write path; clients
+observe one mailbox read, acknowledgement and append authority with one cursor sequence.
+
+### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
+
+**Unscheduled; the cutover it waited on has shipped.** Initially preserve two explicit internal operations
+because their contracts differ. `AppendInboxEvent` accepts a provider identity, source event key,
+matched subscription identities and immutable provider payload. `AppendInboxMessage` accepts sender
+identity, sender idempotency key and message body, applying sender access and per-sender quota.
+Both use the same mailbox cursor and admission transaction. After both paths are stable, merge them
+behind one `AppendInboxEntry` operation with a typed content oneof and shared mailbox fencing. Keep
+source-specific deduplication, sender idempotency and authorization as separate typed branches.
+Test concurrent appends, duplicate source events, conflicting sender keys, quota exhaustion and
+cursor continuity across restart.
+
+**Exit:** one Dispatcher append boundary serves provider events and direct messages without erasing
+their distinct provenance or retry semantics.
+
+### `DISPATCHER_MAILBOX_LIMITS` — consider mailbox entry limits and retention
+
+**Unscheduled; operator, 2026-11-30.** The mailbox starts without an entry cap or retention. A
+Session that never acknowledges accumulates entries without bound, only the per-sender
+unacknowledged-message limit applies, and the old per-inbox cap of 10,000 entries is gone after
+`DISPATCHER_INBOX_CUTOVER`. Consider an entry cap, retention of acknowledged entries and what a
+sender sees when a mailbox is full. Decide from observed mailbox growth.
+
+### `SESSION_ADMISSION_CLOSE_REOPEN` — host stop on close
+
+**Close and reopen landed** (operator decisions, 2026-11-30: only the app may close or reopen; closing
+aborts the current turn; reopening resumes queued mailbox entries and every enqueued command). The
+contract is in the Dispatcher's [SPEC](../session_dispatcher/dispatcher/SPEC.md#session-admission-state);
+the app's Session menu has the controls.
+
+Left: closing interrupts only the turn the Session's live activity shows. It does not stop the host or
+the harness, so a turn that starts after the close, or one the activity did not show, runs on. Decide
+whether close should ask the selected host to stop the Session, and what a Session whose Sandbox is not
+Ready should do when it wakes. Reopen does not ask the Notification Service to reconcile subscriptions:
+a closed Session keeps them, and sources retry their appends until it reopens.
+
+Reconsider the queue-bypassing interrupt (operator, 2026-11-30): close sends its abort around the held
+queue, which sits wrong with the operator. The tension is that draining the queue first would make
+closing annoying, while a command that skips the queue breaks the rule that the queue orders everything
+a Session is asked to do. Revisit when the host-stop decision above is made; both ask how a close
+reaches the running turn.
 
 ### `COMMAND_WATCH_SUBSCRIPTION_DESIGN` — a subscription kind that runs an agent's command on a schedule
 
@@ -923,7 +1077,7 @@ Codex already runs one app-server and store per Runner, and Claude one process p
 ([harness process design](../docs/runner_delivery_and_harness_design.md#harness-process-store-and-session-identity));
 the recommendation covers what remains open around them.
 
-Central Codex hosting through Sandbox exec servers is the opt-in
+Central sampling through Sandbox executors is the opt-in
 [central sampler](../sampler/README.md), which coexists with local modes. It does not gate
 the current placement decision or separate tool memory containment.
 
@@ -1683,7 +1837,6 @@ Whatever delivers Codex must keep the version the model-catalog generator pins a
 
 The [image-split comparison](https://github.com/agentydragon/ducktape/blob/7fd9f16f7d/agentplane/x/k3s_env/README.md#harness-specific-runner-comparison-2026-10-16)
 measures removal of unused harness payload; it does not measure runtime delivery of a needed harness.
-Its profiles and inventories are in [#10813](https://github.com/agentydragon/ducktape/pull/10813); the image split itself landed in #10812.
 
 Exit: a measured recommendation and explicit operator choice. Compare equivalent scenarios and
 pins, separating image build/upload, action-input transfer, containerd import/unpack, harness
@@ -1715,22 +1868,14 @@ per supported test tier.
 
 ### `KUBERNETES_DECOUPLING_DESIGN` — how far to decouple from Kubernetes
 
-**Decision, unscheduled; operator request, 2026-11-14 UTC.** The operator asked for a plan on making
-Agentplane more decoupleable from Kubernetes, for example for lighter integration tests, with Flux
-still configuring it through something like Crossplane, and with environments that execute commands
-without Kubernetes; he is unsure it is a good idea. [The plan](kubernetes_decoupling.md) inventories
-the coupling and compares an API-server-only test tier (O1), removing incidental coupling behind
-existing service APIs (O2), an environment backend without Kubernetes (O3) and moving the record
-store ([D4](architecture_overview.md#four-directions), O4).
+**Open decision.** Which useful workflow should run first with no Kubernetes cluster? Candidates
+include Actions over an external MCP Connection and standalone egress for an external workload.
+For the selected workflow, identify what must start, authenticate callers and enforce grants when
+there is no API server. A lighter test fixture can proceed independently.
+[Deployment options](kubernetes_decoupling.md#options)
 
-**Decision.** Which payoff warrants investment: cheaper tests, environments outside Kubernetes,
-or owning the Identity lifecycle through an Agentplane API? The operator named Identity again on
-Nov 22 as a candidate if the track is selected. Today it is a Kubernetes CR. Start with a trace
-of one Identity from creation through delegation, same-name replacement, revocation and cleanup.
-Compare keeping the CR behind PolicyService with moving the authoritative record behind that API
-and reconciling Flux declarations. Price the gain and the authorization, outage and migration
-cost before choosing. The [Identity proposal](kubernetes_decoupling.md#o4-move-the-store)
-records both options. Zero-Environment Sessions can proceed on the current store.
+PolicyService owns Identities, policy sets and bindings in PostgreSQL. `SANDBOX_RECORD_DB` tracks
+the shape and ownership of the future database-backed Environment records.
 
 ### `BUILD_BOX_BAZEL` — build Sandboxes can run Bazel
 
@@ -2064,14 +2209,11 @@ Related to `SANDBOX_GENERIC_SPLIT`: that separates the resource, this separates 
 The disk split and Firecracker are not alternatives to each other: splitting disks is additive on the
 runtime we have, and Firecracker is a new runtime added beside it.
 
-The Firecracker primitive spike landed in #13957 and the opt-in environment backend in #14029.
-For current behavior use the backend's
-[contract](../docs/firecracker_sandboxes.md) and
-[system-test scenario](../system_tests/scenarios/firecracker.py) define the checked same-Pod behavior.
-It reuses the separate runner disk and preserves RAM within the same retained launcher Pod.
-Cross-Pod recovery, native execution-session parking with durable terminal release, and staging
-acceptance with Cilium enforcement remain separate work. KVM-enabled BuildBuddy execution on wyrm2 is tracked
-in #14034. None of this selects a separate tools/harness disk layout.
+The opt-in Firecracker backend's behavior is in its [contract](../docs/firecracker_sandboxes.md) and
+[system-test scenario](../system_tests/scenarios/firecracker.py). Cross-Pod recovery, native
+execution-session parking with durable terminal release, and staging acceptance with Cilium
+enforcement remain separate work; KVM-enabled BuildBuddy execution on wyrm2 is #14034. None of this
+selects a separate tools/harness disk layout.
 
 ### `RUNNER_LAYERING_SPIKE` — minimal guest, harness and tools-layer evidence
 
@@ -2092,18 +2234,15 @@ the sparse-root scenario to its production owner if its assertions apply, or ret
 
 ### `RUNNER_LAYERING_VM` — a guest takes the runner, harnesses and tools from separate images
 
-**Paused (no worker since the runner disk landed, 2026-10-20); operator chose to split the disks on KubeVirt first (2026-10-20 PDT). The opt-in Firecracker backend landed in #14029; a runtime-class abstraction and whether harnesses become a separate disk stay open in `RUNNER_IMAGE_LAYERING_DESIGN`.**
+**Paused (no worker since 2026-10-20); operator chose to split the disks on KubeVirt first (2026-10-20 PDT). A runtime-class abstraction and whether harnesses become a separate disk stay open in `RUNNER_IMAGE_LAYERING_DESIGN`.**
 Split the guest so a runner bump or a template's tool list does not rebuild and repush the whole VM. The
 two-stage shape the operator named — lean stage 1 booting the runner and mounting a stage 2 filesystem,
 with the runner jailing a forked child into stage 2 to exec Claude/Codex — is one option, with the
 squashfs-disk and split-`containerDisk` shapes in the decision node beside it. KubeVirt is not assumed and
 Firecracker stays open; what must not change is that the state volume and its ownership rules survive
 (`STATE_VOLUME_BLOCK`, and the `107:107` virtiofs constraint). Halted containerDisk replacement already
-works, so the update path exists. Landed: the environment processes and CLI are published as their own
-`containerDisk` (`//agentplane/env/images:disk_image`), which the `environment-vm` template attaches as a
-second read-only disk. The guest mounts it at `/run/agentplane/environment` and runs Environment Runtime
-and the CLI from it, leaving the guest root disk without those binaries (a Sandbox on `agentplane-testing`
-booted this way). Remaining: the tools disk is not split yet.
+works, so the update path exists. The environment processes and CLI already ship as their own
+`containerDisk` ([VM Sandboxes](../docs/vm_sandboxes.md)); the tools disk is not split yet.
 Preserve the shipped typed guest resource policy when splitting layers: stage 1 owns the OS
 reserve and service caps, and native workloads and the executor keep their separate budgets.
 Deliver a lean bootable guest: a bare root filesystem with the runner and harnesses available from
@@ -2226,7 +2365,8 @@ listed three Sessions as blockers even though all three were already archived:
 `d76abba7-10d1-4f77-9d40-3a828c2f75c7`.
 
 The operator's proposed behavior is to prevent a Session from continuing while archived and
-release its bindings, including its claim on the Identity. Decide which bindings archive
+release its bindings, including its claim on the Identity. The Identity half is the teardown's first step in
+[Identity ownership](#identity_ownership_design--who-owns-an-identity-and-what-binds-to-it). Decide which bindings archive
 releases, how cleanup recognizes other Sessions that still use a shared Identity, and what Identity
 an explicit unarchive would require if the original has since been deleted. The design should
 preserve History and cover Sessions already archived under the current behavior.
@@ -2468,6 +2608,7 @@ flowchart TD
     SESSION_ACTIVITY_STREAM[Unscheduled: deliver on a Session's idle time, section 7]
     NOTIFICATION_COMMAND_OUTCOME_DESIGN[Unscheduled: notice delivery without reading history, section 2]
     THREAD_READ_POLICY[Blocked: scoped archive reads, section 3]
+    SESSION_SUMMARY_WATCH_503[Unscheduled: the unfiltered summary watch returns 503 at page load]
 ```
 
 Revisit replacing `ReadSessionEvents` with `FollowSession` and `follow = false` once callers can
@@ -2575,7 +2716,7 @@ a feature such as driver-hosted tools crosses the common set.
 
 Electric replicates two History tables, `thread_entity` and `thread_payload_chunk`, per Thread and
 projection epoch, through the app's authorizing [proxy](../app/internal/electricproxy/electric.go), for
-the thread view alone ([`electric_sync.tsx`](../app/frontend/sessions/electric_sync.tsx)). Every
+the thread view alone ([`electric/sync.tsx`](../app/frontend/sessions/electric/sync.tsx)). Every
 other live browser view already follows gRPC watches through the app facade
 ([`watch_stream.ts`](../app/frontend/transport/watch_stream.ts)). Its costs are:
 
@@ -2599,6 +2740,15 @@ electric" ([`JOURNAL_REPRESENTATION_DESIGN`](#journal_representation_design--his
 watch facade, and build it once against whichever History representation is chosen rather than
 first over the fold tables. **Question for review:** build the replacement now over the fold, or
 after the History representation decision, over journal records?
+
+### `SESSION_SUMMARY_WATCH_503` — the unfiltered summary watch returns 503 at page load
+
+**Observed 2026-11-26; cause not diagnosed.** The notification-mode `session-summaries:watch` (no
+selection; `sessions/electric/sync.tsx`) returned 503 on three staging page loads and showed no retry
+within about 8 s. Fetched by hand afterwards, the same URL streamed normally, and History's logs showed
+nothing, so the 503 may come from the app gateway or from load-time state. That watch is what triggers
+`#scopeChanged` to re-resolve the Thread scope. Check whether `followWatch` retries it and what produced
+the 503. **Exit:** the cause is fixed, or recorded as benign.
 
 ## 13. Delivery boundaries, APIs and harness identity
 
@@ -2638,6 +2788,7 @@ flowchart LR
     CENTRAL_SESSION_NOTIFICATIONS[Blocked: environment-independent Session inbox delivery]
     DELIVERY_DESTINATION_AUTHORITY_DESIGN[Decision: send authority and internal fencing]
     COMMAND_ADMISSION_REFUSAL_DESIGN[Decision: authoritative command admission refusals]
+    SAMPLER_BLOCK_CAUSE_DESIGN[Decision: machine-readable sampler block causes]
     SESSION_AND_INBOX_LIFETIME[Decision: Session and inbox lifetimes after environment deletion]
     DELIVERY_DESTINATION_CONTRACT[In progress: Session-ID command addressing]
     SESSION_HISTORY_PRESENTATION[Blocked: Session history and environment presentation]
@@ -3128,7 +3279,7 @@ reshuffle is not a prerequisite.
 
 **Exit:** end-to-end create, retry, send, provider-only continuation and History reads with zero
 Environments; owner-unavailable, missing-target, authorization and restart/unknown-outcome coverage.
-No full multi-attachment UI or broader identity-provider integration is required.
+No full multi-attachment UI or broader crossplane-provider-agentplane integration is required.
 
 ### `SESSION_ENV_ATTACHMENTS` — attach and detach Environments
 
@@ -3274,6 +3425,24 @@ or choose another receiver-owned mechanism that provides the same late-arrival a
 wins before a delayed earlier attempt, the reverse admission-wins case, lost replies, conflicting
 payloads, ambiguous commits, mixed writers and changed admission authority.
 
+### `SAMPLER_BLOCK_CAUSE_DESIGN` — represent blocked Session causes
+
+**Decision; unscheduled.** A staging sampler shutdown left a Session blocked with no unresolved
+work; its `blocked_reason` described the shutdown but is human-facing text, not a safe SQL recovery
+selector. The operator deferred this design and will request manual recovery after the shutdown
+mechanism is fixed. See the [sampler TODO](../sampler/TODO.md#decide-how-to-represent-blocked-session-causes).
+
+**Recommendation for review:** evaluate a durable typed cause and evidence alongside the display
+text, reusing the HarnessHost typed `Blocked` vocabulary where its semantics fit. Compare that with
+deriving the current blocker from the journal. Distinguish the original failure from current
+unsettled effects; identify unknown legacy state and prove owner/host fencing before any automatic
+recovery. A different replica's host ID alone does not prove the old host has stopped.
+
+**Question for review:** which causes and evidence must be persisted versus derived, who owns them,
+and which, if any, authorize automatic recovery? **Exit:** a reviewed contract covering API and
+storage representation, legacy records, mixed writers, and recovery tests. No implementation is
+authorized by this node.
+
 ### `DELIVERY_DESTINATION_CONTRACT` — send commands to a Session ID
 
 **In progress.** Dispatcher submit/model/effort/interrupt requests address the Session by UUID;
@@ -3351,6 +3520,14 @@ do not silently discard data or treat app archive as deletion. A central sampler
 run and receive notices with no Sandbox attached, so missing attachment alone must not disable its
 inbox or subscriptions. Coordinate the decision with `SESSION_LIFETIME_IMPLEMENTATION` and
 `CENTRAL_SESSION_NOTIFICATIONS`, and with the proposed lifetime contract in #15436.
+
+No cleanup path for a stranded inbox, 2026-11-26: `RetireInbox` admits only the inbox owner (the
+Session's Sandbox Identity) and the operator-reader services are read-only, so once the owner is
+gone nothing short of a database edit stops the retries. Staging then had two inboxes
+(`94515635-d0eb-4f72-a702-9dcf74eeb8d7`, `778b996c-273a-4de7-966f-7ff99b622ba9`) logging
+`DispatcherNotFoundError` every retry interval. The resolution needs an operator-authorized retire,
+or retirement driven by confirmed Session deletion; it is one of the cross-service ownership seams in
+Identity and agent teardown (#20202).
 
 While a Session's recorded `Identity` is absent, the operator's direction is human-operator-only
 inspection and administration through an operator-authenticated entry point, such as the app, and
@@ -3535,7 +3712,23 @@ Cross-Identity inbox target semantics and Identity `CreateSession` remain separa
 flowchart LR
     STANDING_WORKLOAD_IDENTITY[Standing workloads run as Identities; proxy observation remains]
     APP_IDENTITIES_UI[Paused: remaining identity slices in the app]
-    IDENTITY_CLEANUP_REFERENCE_DECISION[Decision: Identity cleanup reference guarantees]
+    IDENTITY_OWNERSHIP_DESIGN[Decision: Identity binding and agent teardown]
+    RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service]
+    POLICY_SUBJECTS_IDENTITY_ONLY[Unscheduled decision: retire Sandbox-scoped grants and ServiceAccount subjects]
+    IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
+    POLICY_SUBJECTS_IDENTITY_ONLY -. launcher grant shape .-> ORCHESTRATION_V1_BACKEND_GRANTS
+    SANDBOX_IDENTITY_SURFACES[Unscheduled: Sandbox page and CLI read and show the Identity, not a ServiceAccount]
+    ACTION_POLICY_IDENTITY_SUBJECT[Unscheduled decision: read an Identity's Action policy]
+    POLICY_SUBJECTS_IDENTITY_ONLY -. ServiceAccount subject shape .-> ACTION_POLICY_IDENTITY_SUBJECT
+    ACTION_POLICY_IDENTITY_SUBJECT -. Policies tab Action section .-> SANDBOX_IDENTITY_SURFACES
+    IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
+    IDENTITY_CROSSPLANE_PROVIDER[Exercise the Identity provider against PolicyService in k3s]
+    IDENTITY_DB_CUTOVER[Verify Identity consumers on staging]
+    IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
+    SANDBOX_RECORD_DB[Design the database records that replace the durable Sandbox record]
+    SANDBOX_RECORD_DB -. if registration and Identity share a database .-> IDENTITY_CLAIMS_RETIRE
+    KUBERNETES_DECOUPLING_DESIGN -. same direction .-> SANDBOX_RECORD_DB
+    RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
     SESSION_SUBAGENT_DELEGATION[Design: a Session creates and messages a sub-Session]
     SESSION_ACCESS_GROUPING_DESIGN --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox target, grant and migration]
     SESSION_IDENTITY_AUTHZ --> SESSION_CROSS_IDENTITY_AUTHORITY[Deferred: acting on another Identity's Sessions]
@@ -3556,23 +3749,146 @@ not a claim that rollout is blocked or that the source migration remains unfinis
 existing staging decision log records the expected Identity decision, or the operator records an
 explicit waiver.
 
-### `IDENTITY_CLEANUP_REFERENCE_DECISION` — decide cleanup reference guarantees
+### `IDENTITY_OWNERSHIP_DESIGN` — who owns an Identity and what binds to it
 
-**Decision; independent of the other app slices.** #15444's Sandbox-delete dialog scans the live
-Sandbox inventory, PolicyBindings and retained Sessions before it calls `DeleteIdentity`. The
-Policy Controller separately checks unowned PolicyBindings and WorkloadCredentials whose Identity
-subject has the same name and either no UID or the current UID. Neither scan is atomic with creating
-a reference. A Sandbox or Session can begin naming the Identity
-after the browser scan. The [operator UI plan](identity_and_kubernetes_accounts.md#operator-ui)
-currently accepts an advisory check, with a concurrent launch failing closed if the Identity is
-gone. Decide whether that failure and the recovery of a stranded reference are acceptable, or
-whether to coordinate creation and deletion at backend owners. Recommendation: preserve the
-accepted advisory contract until reviewed; a UID/resourceVersion precondition on the Identity alone
-does not serialize references in Kubernetes and Dispatcher.
+The [ownership plan](identity_ownership.md) records the current binding model and deletion rules.
+Decide who finishes agent teardown after a partial failure and how a Session changes its own Identity.
+Session release also depends on the [archive contract](#session_archive_contract--what-archiving-a-session-means).
+The [record colocation decision](#record_colocation_design--which-records-share-a-database-or-service)
+covers which live references should block deletion.
 
-Cover already referenced, concurrently created, removed and same-name replacement cases, as well
-as failures and recovery. **Exit:** a reviewed reference contract and
-independently actionable follow-ups, without changing the existing rule by implication.
+### `IDENTITY_CROSSPLANE_PROVIDER` — exercise the Identity provider in k3s
+
+The provider reconciles declared Identities through PolicyService. Its unit tests use a fake service.
+The remaining [provider test](../../cluster/providers/agentplane/README.md#todo) runs against the real
+services in k3s. Apply a declaration, compare its reported UID to the record, and reapply it. The UID
+must stay stable. While a live claim blocks deletion, the finalizer must hold. Release the claim and
+verify reconciliation finishes.
+
+### `IDENTITY_DB_CUTOVER` — verify Identity consumers on staging
+
+The database flip landed in [#21106](https://github.com/agentydragon/ducktape/pull/21106).
+[#21211](https://github.com/agentydragon/ducktape/pull/21211) reports the replacement declarations
+Ready and Synced. Use existing evidence where available for the remaining consumer checks:
+
+- Verify that the `claude-ai` Connection is bound to the post-cutover UID.
+- Check that `claude-ai` and `haku-agent` Sandboxes receive working credentials for their new
+  Identity UIDs, and that the standing `haku-ui` and `haku-ci-egress` callers still authenticate.
+  `STANDING_WORKLOAD_IDENTITY` owns the relay decision-log observation.
+- Check the launcher's Identity-create, grant and Environment-create flow and the intended
+  same-principal Session creation path under its required grant.
+
+The k3s provider test owns UID stability on reapply and refusal and release under a claim.
+For the five staging Identity declarations, confirm each reported UID matches the PolicyService record.
+
+### `IDENTITY_CLAIMS_RETIRE` — retire the Identity claims mechanism
+
+The Sandbox Controller, Dispatcher and MCP edge register claims because their bindings live outside
+the Identity database. `RECORD_COLOCATION_DESIGN` decides which references should block deletion and
+which owner can enforce that rule. Retire each owner's claim and repair loop once its chosen rule
+works under concurrent binding and deletion. After the last owner moves, remove the claims table,
+RPCs, clients, settings and fixtures.
+
+### `SANDBOX_RECORD_DB` — design the database records that replace the durable Sandbox record
+
+**Storage direction agreed, December 2. Implementation unscheduled.** Today the Sandbox CR
+holds the Environment UID, acting Identity binding and desired state. Move the durable record,
+in whatever shape the review selects, into an Agentplane database. Kubernetes continues to own
+the Pods, VMs and volumes that its provisioner manages. A Crossplane declaration could
+express Git-authored intent through the Agentplane API.
+
+The open decision is which facts belong together. Trace a managed Pod and an externally
+started runtime through registration, credential rotation, disconnect and teardown. Identify
+what Sessions must still be able to address after a roll, which observations can be rebuilt
+and who can replace the runtime. Compare keeping optional provisioning intent on the Environment
+with giving it its own record. Choose the API objects, their writers and database allocation
+from those use cases. If registration shares a database with Identity, a reference could
+replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`).
+[Architecture review and Environment sketch](https://github.com/agentydragon/ducktape/pull/21162)
+
+Check EnvironmentService, the app, History, PVC ownership and garbage collection. Complete the
+inventory of every reader of the CRD before any slice. Related: `KUBERNETES_DECOUPLING_DESIGN`.
+
+### `POLICY_SUBJECTS_IDENTITY_ONLY` — retire Sandbox-scoped grants and ServiceAccount subjects
+
+**Unscheduled decision, raised by the operator 2026-11-26.** Direction: PolicyBindings name only
+Identities. Today three other shapes remain:
+
+- **Sandbox-scoped operator grants** (`GrantSandboxPolicyBinding`): owned by one Sandbox incarnation, but
+  the subject is the Sandbox's Identity by name. Any Sandbox or Session sharing that Identity gets the
+  grant while the Sandbox lives. The RPC comment still describes a ServiceAccount check.
+- **Launcher grants** (`orchestration_v1`, `<sandbox>.launcher`): a Sandbox-owned PolicySet whose rules are
+  pinned to that Sandbox's UID, bound to the launcher as a ServiceAccount or an Identity.
+- **ServiceAccount subjects** (`Subject{namespace, name}`): ServiceAccount callers and the
+  `WatchPolicyBindings` `subject` selector.
+
+What exactly replaces each is TBD. Inventory first: every writer and reader of each shape, its live
+staging objects, and what a caller loses if the shape goes. Then decide per shape: an Identity grant
+with an expiry or owner, a rule scoped by Sandbox or Session instead of a subject, or drop it. Remaining
+ServiceAccount callers need an Identity first (`STANDING_WORKLOAD_IDENTITY`). Coordinate the launcher
+grant with `ORCHESTRATION_V1_BACKEND_GRANTS` and `SESSION_ACCESS_GROUPING_DESIGN`, and the owner/lifetime
+question with `RECORD_COLOCATION_DESIGN`.
+**Exit:** operator decision per shape, recorded with the inventory; implementation and contract nodes
+follow from it.
+
+### `RECORD_COLOCATION_DESIGN` — which records share a database or service
+
+**Decided for Identity (operator, 2026-11-30):** the Policy Controller's PolicyService owns the
+Identity record in its own PostgreSQL database; owners register claims in it for the delete rule
+([Identity ownership](identity_ownership.md#2-where-the-identity-record-lives)). The other edges below
+remain open.
+
+**Decided in direction (operator, 2026-11-30): services keep their code boundaries but may share one
+PostgreSQL database.** Services started with one database each, conservatively; relations between
+entities (Identity references, Session → inbox) then made multi-entity transactions and foreign keys worth
+more than per-service databases. Shape: one database, one schema and one role per service, references only
+from an owner's tables to the Identity table (`REFERENCES` privilege on its key, not `SELECT`), a goose
+version table per schema. A reference that must not outlive the record uses `ON DELETE RESTRICT`, which
+replaces that owner's claims ([`IDENTITY_CLAIMS_RETIRE`](#identity_claims_retire--retire-the-identity-claims-mechanism)).
+A finished Session keeps its Identity UID as a plain historical column and holds a separate nullable
+foreign key only while open (an FK cannot be conditional; Identity ownership decision 4). Order and
+data migration per owner are still open; MCP edge Connections are the simplest first (only
+`bound_identity` is claimed). Costs to design for: restoring one service's data alone, shared blast radius,
+and owners no longer going through PolicyService for the bind checks (same-Identity, fail-closed), which
+become constraints or stay RPC checks before the commit. Amends the one-database-per-service rule in
+[service boundaries](../docs/service_boundaries.md).
+
+**Requirement (operator, 2026-11-30): keep a non-Agentplane container able to talk to the central proxy as an
+Agentplane Identity, with a SPIFFE ID.** An Identity must stay usable without any Sandbox or Session holding
+it (standing workloads such as `haku-ci-egress` already do this through an Identity-subject
+`WorkloadCredential`; see `STANDING_WORKLOAD_IDENTITY`). So the Identity record, `WorkloadCredential` issuance
+and proxy authentication must not depend on an owner row existing, and a `WorkloadCredential` is not a claim
+owner today: deleting an Identity does not check it. Decide whether a standing credential holds its Identity
+(a reference or claim) or is revoked with it.
+
+**Open (operator, 2026-11-30): whether Identity deletion is blocked at all.** Alternatives: (A) blocking claims, as
+built (4.5, 4.7); (B) no blocking: delete is revoke, dependents already fail closed on a missing or changed UID, and
+a stopped Session is refused on resume until rebound (decision 4); with an advisory impact preview at delete time
+(owners are asked what names the Identity; it never blocks); (C) foreign keys with `RESTRICT` in the shared database
+for owners that move into it. B makes delete usable for revoking a compromised Identity and drops the registration,
+sync and fence machinery, but a delete can end live Sessions mid-turn and there is no undo (a recreated name gets a new
+UID). Not decided; the claim code stays and its `identity_claims` settings stay per owner until it is. Credential issuance for a container outside the cluster is
+**UNVERIFIED**: only in-cluster Pods using a ServiceAccount and the workload CA were read from code.
+
+**Unscheduled, raised by the operator 2026-11-26.** Decide which Agentplane records live in the same
+database, and behind the same service, so that invariants spanning them can be checked in one
+transaction instead of straddling authorities. Seams seen so far:
+
+- Session deletion vs its Notification inbox and subscriptions: nothing retires an inbox whose owner is
+  gone, so retries go on forever (`SESSION_AND_INBOX_LIFETIME`, stranded inboxes 2026-11-26).
+- Teardown order across Identity, Sandbox and Session, and the delete rule's reference check, which
+  spans Kubernetes and the Dispatcher non-transactionally (`IDENTITY_OWNERSHIP_DESIGN`).
+- Sandbox-owned launcher grants and Session-owned inbox, History and receipts: decide how deletion
+  reaches each owner. Identity-owned policy bindings already retire in the Identity transaction.
+- Read-your-writes across services: a watch-fed reader misses a just-created Identity (#20298).
+
+For each edge, choose either to put both records in one store with one owner (transactional), or a named
+cross-service protocol: owner-driven cascade with fencing, tombstones, or an outbox. Do not move any
+record before deciding. Feeds `KUBERNETES_DECOUPLING_DESIGN`; the reference inventory in
+[Identity ownership](identity_ownership.md#follow-ups) is its first input. Related:
+`NOTIFICATION_SERVICE_SPLIT`.
+**Exit:** a table of record kinds → owning service and store, the ownership edges between them, and
+the mechanism chosen per edge.
 
 ### `IDENTITY_SYSTEM_TESTS` — finish automated identity-boundary acceptance
 
@@ -3635,6 +3951,57 @@ running rebind cases and the credential-refused cleanup/retry path. Identity-sys
 cutover scenarios; missing live evidence alone is not a separate gate when suitable automated
 evidence exists.
 
+### `SANDBOX_IDENTITY_SURFACES` — Sandbox page and CLI read and show the Identity
+
+**Unscheduled; found 2026-11-26 by an audit prompted by the blank Egress log tab.** Since #15742 a
+Sandbox runs as an Identity and has no execution ServiceAccount (`executionAccount` is null on staging
+for `public-coder-ducktape-1`; `spec.identity` is set). These surfaces still read or show a
+ServiceAccount. The Egress log tab is fixed separately in #20501 (reads `filter.identity.name`).
+
+- **Policies tab** (`sandboxes/sandbox_page.tsx`, `usePolicyResources`): queries bindings by the
+  ServiceAccount selector, so it stays on "Waiting for policy resources…" (observed on staging).
+  `GrantSandboxPolicyBinding` already binds the Identity (`policy_controller/internal/rpc/sandbox_bindings.go`),
+  so a grant made here would not list. Read by the `identity` selector; fix the ServiceAccount labels
+  in `sandboxes/policy_bindings.tsx`.
+- **Status tab "ServiceAccount" row** (`sandboxes/sandbox_status_view.tsx`): falls back to the
+  Sandbox's own name, naming an account that does not exist; its help text ("the subject its policy
+  bindings name") describes the Identity. The Identity is already shown above it by
+  `EnvironmentIdentity`; drop or relabel the row.
+- **Langfuse links** (Sandbox menu in `sandbox_page.tsx`, Thread menu in `sessions/conversation.tsx`):
+  filter on `agentplane.namespace` and `agentplane.service_account`, but LLM ingress attributes an
+  Identity caller by `agentplane.identity` and `agentplane.identity_uid` instead
+  (`llm_ingress/internal/server/config.go`). The Sandbox menu falls back to the Sandbox name and the
+  Thread menu passes empty strings. Needs an Identity metadata-key setting (`app/settings.py`,
+  `frontend_config.go`; add the setting in code before a manifest sets it). Derived from code, not
+  yet checked against Langfuse.
+- **CLI** (`cli/internal/environments/environments.go`, `environmentText`): prints a blank
+  `account=/ uid=`; print the Identity name.
+- **Fixtures:** the visual harness's `ready-sandbox` still carries an `executionAccount`, and its
+  `BINDINGS` name that ServiceAccount as subject; `FakeEgressAdmin` and `app/test_live.py` filter only
+  by ServiceAccount, which is why no test saw the blank tab. The delete-confirmation scenarios share
+  the `referenced-identity` binding query; rerun them when re-subjecting `BINDINGS`.
+
+**Exit:** each surface above reads or shows the Identity; pr-visuals images reviewed for the Policies
+and Status tabs; one Langfuse link opened against a real Identity Sandbox's traces. Independent of
+`POLICY_SUBJECTS_IDENTITY_ONLY`, which covers the backend shapes, not these readers; the
+[Identity UI](#app_identities_ui--identities-in-the-app) slices share the screens.
+
+### `ACTION_POLICY_IDENTITY_SUBJECT` — read an Identity's effective Action policy
+
+**Unscheduled decision, found 2026-11-26 in the same audit.** `GetActionPolicyRequest.subject` and
+`/upstream/actions/v1/action-policy:watch` accept only a ServiceAccount
+(`action_service/api/contracts/action_service.proto`), so the Policies tab's Action policy section
+(`actions/policy.tsx`, `ActionPolicyWatch`) has nothing to ask for an Identity Sandbox. It is hidden
+today only because the tab stops earlier (`SANDBOX_IDENTITY_SURFACES`). Needs a backend contract change.
+
+**Question for review:** does reading an Identity's policy follow the ServiceAccount form's
+authorization? Recommendation: yes, one rule for both subject kinds, since the policy is derived from the
+same bindings. Alternatives: operator-only reads, or the Identity form for callers' own policy only.
+Coordinate with `POLICY_SUBJECTS_IDENTITY_ONLY`: if ServiceAccount subjects retire, the ServiceAccount
+form leaves after the Identity form lands. **Exit:** decision recorded; the Action Service contract and
+[SPEC](../action_service/SPEC.md) accept an Identity subject, and the Policies tab shows an Identity
+Sandbox's effective Action policy.
+
 ### `SESSION_SUBAGENT_DELEGATION` — a Session creates and messages a sub-Session
 
 Identity `CreateSession` is admitted only for an `environment_hosted` Session under a current
@@ -3677,8 +4044,13 @@ every other caller is refused. An orchestrator that wants to submit input to, re
 environments to or detach them from Sessions of another Identity (worker Sessions it did not create
 itself) needs a rule naming that Identity. The likely shape is a `session` rule targeting Sessions by
 their Identity (`identities: [{name: worker}]`), never by creator, with no operation that changes a
-Session's Identity. Picked up when an orchestration use needs it. **Exit:** a decided design and the
-PRs it implies.
+Session's Identity. Picked up when an orchestration use needs it. The
+[`session_delegation`](../action_service/session_delegation/README.md) Action group is same-principal
+until then (operator, 2026-11-30): every Session operation, including `sessions/create` (which names
+the caller's own Identity to the Dispatcher), works only on Sessions and Sandboxes of the caller's own
+Identity. Creating on a Sandbox that runs as another Identity also needs a source for that Identity's
+UID in the executor (a PolicyService `GetIdentity` read, or the UID in the Environment descriptor).
+**Exit:** a decided design and the PRs it implies.
 
 ### `WAKE_ON_DELIVERY_DESIGN` — whether delivering Session work wakes its environment
 
@@ -3735,7 +4107,7 @@ has no gate, or a gate met on devel; **Blocked** names the node, PR or merge it 
 the gate and the source; a removal a track's own node lists is linked, not copied, and feature or
 design nodes stay in their sections. Not cleanups: fakes kept to inject faults the real API server
 cannot produce (named at the fake); the delta settlement flag (operator, 2026-10-13 PDT);
-upstream-gated tombstones with a verifiable condition in code (`keepingOffset` in `electric_sync.tsx`
+upstream-gated tombstones with a verifiable condition in code (`keepingOffset` in `electric/shape.ts`
 against `@electric-sql/client` 1.5.28, the jsdom pragma in `markdown.test.tsx`). Doing one still
 needs the gate observed on devel and every reader found. The service-SVID authentication cutover is complete. Method-specific component authority uses exact
 service SVID admission; Kubernetes API credentials and historical account attribution remain separate.
@@ -3751,16 +4123,6 @@ flowchart LR
 ### Unblocked
 
 Dispatchable now. "Unscheduled" is the operator's priority statement, not a gate.
-
-#### Sessions and Environments cutover leftovers
-
-- **Sessions image rollout.** Once the image containing the [renamed Sessions executable](https://github.com/agentydragon/ducktape/pull/19313)
-  reaches `agentplane-staging-delivery`, confirm the Deployment is Ready and a Dispatcher RPC succeeds.
-- **Transitional Sessions Pod label.** After the [Service selector change](https://github.com/agentydragon/ducktape/pull/19319)
-  reaches `agentplane-staging`, verify that the live Service selects `app.kubernetes.io/name=sessions`
-  and its Ready EndpointSlice Pod UIDs match the ready name-selected Pods. Then remove
-  `app.kubernetes.io/component=sessions` from the separately owned `agentplane-staging-delivery`
-  Pod template, regenerate its manifest and recheck endpoints after the Pods roll.
 
 #### `ACTION_BOX_RENAME` — Action boxes stop being called sandboxes
 
@@ -3823,10 +4185,9 @@ Grouped by the node, PR or merge each waits for.
   network-policy identities. The remaining check is the staging proxy decision log naming the
   `haku-ci` relay's Identity for the expected egress decision; this does not imply that rollout is
   blocked today.
-- **`DELIVERY_DESTINATION_CONTRACT` (in progress):** the browser's legacy command-destination records
-  (`LocalCommand` with `target` null or `sessionAddressed` false, `app/frontend/sessions/local_commands.ts`)
-  are retired once every retained record is Session-addressed; preserve unconfirmed saved input and
-  its Sandbox UID fence, and never replay an uncertain command. Source: [app TODO](../app/TODO.md).
+- **`DELIVERY_DESTINATION_CONTRACT` (in progress):** current browser command records are Session-addressed;
+  unsupported legacy records are rejected rather than replayed. The remaining work is the broader sender,
+  receiver and wake authority contract described below.
 
 #### `K3S_TEST_GUEST_RETIRE` — delete the k3s test guest
 

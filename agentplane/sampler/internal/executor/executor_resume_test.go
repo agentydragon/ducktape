@@ -336,7 +336,7 @@ func TestExecCommandExpectedIncarnationReadFenceAbandonsWithoutReplay(t *testing
 	}
 	executor := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{scope: &executorpb.ExecutionScope{Destination: request.Executor, ExpectedIncarnationUid: "original", SessionId: request.SessionId}})
 	executor.environment = map[string]string{}
-	_, err := executor.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo started once","yield_time_ms":250,"expected_incarnation_uid":"original"}`))
+	_, err := executor.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo started once","expected_incarnation_uid":"original"}`))
 	var outcome *ToolOutcomeError
 	if !errors.As(err, &outcome) {
 		t.Fatalf("exec error=%v, want structured process/read fence", err)

@@ -32,7 +32,7 @@ JavaScript host is the pinned upstream Codex binary. Python is used only by the 
 `internal/sessionstore` owns durable Session state, transactions, request preparation and recovery.
 The runtime supplies a concrete provider-request recipe; the Store prepares and commits it under
 the existing ownership and context fences before the runtime performs network I/O. History's
-integration tests use the sampler-owned `testing/exportfixture` source without importing Store
+integration tests use the sampler-owned `testing/exporttest` source without importing Store
 internals.
 
 `internal/residentruntime` owns replica scheduling, capacity, recovery scans and coordinated drain.
@@ -73,19 +73,18 @@ For an explicit migration-only run, set `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL
 `--migrate-only` as the sole argument. Normal service startup performs the same migration before
 it serves.
 
-Migration 21 adds the sampler journal's block table. With `event_block_writes` enabled, a
-background worker packs completed 32-cursor windows, including windows from before a restart.
-Migration 22 records each Session's last processed window. The worker reads and verifies frame
-bytes before acquiring the Session lock for the atomic replacement. Each block compresses up to
-32 consecutive exact event frames and decodes to at most 2 MiB. The incomplete tail, oversized
-frames and groups with no compression savings stay in standalone rows. The exporter and
-recovery read both forms.
-
-Enable `event_block_writes` once every replica can read blocks. To stop background packing,
-remove the setting and roll the sampler. An earlier block-capable image can still read the
-journal and pack inline with the setting enabled. Check event follow, provider recovery and
-History export checkpoints after a roll. Keep migration 21 and a block-capable reader while
-blocks exist.
+Migrations 21–24 add journal blocks, record background compaction progress, allow APB blocks
+of up to 256 entries, and index command-admission response metadata. Migration 25 adds an
+attempt-keyed projection for sampling recovery: dispatch
+turn/sequence, source sequences attached to started items, and deduplicated started item IDs. It
+stores no provider payloads or conversation content. Complete projected attempts recover without
+scanning journal blocks; legacy attempts and projections invalidated by an older writer fall back to
+the journal, which remains authoritative. Settlement removes the projection in the same transaction
+that no longer needs it. During a mixed-version roll, an older binary's journal append clears the
+projection's completeness marker so a new owner cannot mistake partial metadata for a complete
+report. Image rollback leaves the journal intact for the older recovery path. See
+[journal packing and verification](#apb-v1-journal-repacking-and-verification) for writer settings,
+rollback and manual maintenance.
 
 `context_source_writes` enables sourced context entries. Deploy the reader to every sampler
 replica before enabling writes. With the setting omitted, the sampler reads both formats and
@@ -186,47 +185,81 @@ when the shared host exits.
 TODO: Evaluate a stronger kernel-enforced isolation boundary for cells or Sessions if aggregate
 container limits stop meeting the production resource contract.
 
-## Historical journal packing
+## APB v1 journal repacking and verification
 
-For the APB writer rollout, see [Verify new journal blocks](../eventblock/rollout.md).
+Sampler stores a journal event as a standalone protobuf row until it can pack it into an APB v1
+block. For rows of at least 4 KiB, it tries gzip and keeps the result only if it saves space.
+The live APB writer unwraps those rows before compressing the framed protobuf bytes with zstd.
 
-The sampler image provides `compact-journal` for an online backfill of retained standalone rows.
-It takes `--session ID` or `--all`, and requires an explicit `--dry-run` or `--apply`. Run it
-after migration 21 and the rollout of block-capable readers to every sampler replica. The Job
-image must also contain the maintenance command. Backfill works independently of the live
-`event_block_writes` setting.
+With `event_block_v2_writes` enabled, each append checks the bounded journal tail in the same
+transaction. It seals a contiguous run when the byte or entry target is reached, or a gap or
+unpackable frame ends the run. It writes the block only if it is smaller than the source rows.
+An event larger than the byte target can still fit; the hard limit is 8 MiB including framing.
+A partial tail can remain in standalone rows when a Session goes idle.
 
-From the repo root, create a staging Job using the deployed image and the existing sampler
-database Secret. This Bash function prints the Job name:
+The `compact-journal` command repacks retained rows and APB blocks with the configured profile.
+For each Session, it captures a fixed opening cursor and processes batches
+of at most 256 entries and 8 MiB. Its cursor exists only in process memory and advances after each
+batch commits. The repacker prepares frames and compresses them outside the Session lock. Under
+the lock, it matches the exact source rows and payloads before replacing them in one transaction.
+By default each transaction installs at most four APB blocks. Set `--max-blocks-per-txn=1`
+to commit one output block at a time. The existing entry and byte limits still apply.
+Set `--lock-wait` (default 5s) for acquisition and `--lock-hold` (default 250ms) for work after acquisition.
+Both accept whole milliseconds from 1ms to 1m. On restart, it scans from the beginning and skips batches whose stored bytes already
+match the profile. After the short `--busy-retries` are exhausted, a single-Session command waits
+5 seconds and retries from its last committed batch. Consecutive waits double up to 5 minutes.
+`--all` finishes its keyset scan before revisiting only the busy Sessions in rounds with the same
+backoff. Both modes release the transaction before waiting and stop on cancellation.
 
-```bash
-sampler_pack() (
-  set -euo pipefail
-  k=(kubectl -n agentplane-staging)
-  image=$("${k[@]}" get deployment central-sampler \
-    -o jsonpath='{.spec.template.spec.containers[?(@.name=="central-sampler")].image}')
-  "${k[@]}" create --dry-run=client -f agentplane/sampler/ops/compact-journal-job.yaml -o json |
-    jq --arg image "$image" --args '
-      .spec.template.spec.containers[0] |=
-        (.image = $image | .args = (["compact-journal"] + $ARGS.positional))
-    ' -- "$@" |
-    "${k[@]}" create -f - -o name
-)
-job=$(sampler_pack --all --dry-run)
-kubectl -n agentplane-staging logs -f "$job" --pod-running-timeout=5m
-kubectl -n agentplane-staging wait --for=condition=complete --timeout=1m "$job"
+Sampler and History share the nested `event_block_profile` settings. The base profile targets 64 KiB
+with zstd level 3 and 128 entries for Sampler or 32 for History. History can override the byte
+target by event kind.
+
+The Sampler reads its journal in pages. Configure the following settings independently of the
+on-disk block profile; none changes the event format or the cursor used to resume.
+
+| Setting                         | Default | Meaning                                                                                       |
+| ------------------------------- | ------: | --------------------------------------------------------------------------------------------- |
+| `history_export_page_entries`   |      16 | Maximum events read and sent before the exporter waits for the page acknowledgement (1–4096). |
+| `history_export_pages_per_turn` |      16 | Maximum pages before a worker yields the Session to the queue (positive integer).             |
+| `follow_events_page_entries`    |     256 | Maximum events fetched per admin stream read (1–4096). Each event is streamed separately.     |
+
+For example, 64 export entries × 4 pages keeps the existing 256-event ceiling per turn and
+reduces catch-up round trips. A larger page can retain more bytes in memory per active worker;
+the exporter reads available events immediately without waiting to fill a page. See the
+[sequential read model](../debug/2026_11_25_postgres_event_compaction.md#sampler-sequential-read-model).
+
+Set the repack flags `--event-block-target-bytes`, `--event-block-target-entries` and
+`--event-block-level` to match the live writer’s `target_bytes`, `target_entries` and `level`. The
+`codec` setting accepts zstd.
+
+A maintenance page seals its final partial block. Preview and apply compare the complete output
+(including ordinary rows) with the original stored payloads. If the page would grow,
+the repacker keeps the original layout.
+Compare `output_bytes` with `stored_bytes`; `packed_bytes` counts block payloads only.
+The size comparison covers a completed page: an interrupted multi-transaction page can still have
+temporary standalone suffix rows until replay resumes.
+
+Preview a canary, then apply the same scope:
+
+```text
+compact-journal --session ID --dry-run
+compact-journal --session ID --apply
+compact-journal --all --apply
 ```
 
-The per-Session summary counts the events and blocks selected, the existing stored frame bytes,
-and the packed payload bytes. Indexes, row overhead and released filesystem space are separate
-measurements. Preview a Session with `sampler_pack --session "$session_id" --dry-run`, then use
-`--apply` on the same scope. Use `sampler_pack --all --apply` for all Sessions. The command
-bounds each Session's pass by its starting cursor and leaves the incomplete tail for live writes.
-Progress logs report the current cursor during long sessions. Apply pauses 50 ms between changed
-windows. To stop it, delete the Job; a later run skips rows already moved into committed blocks.
-Watch CNPG free space,
-replication lag and WAL archival while it runs, especially if History maintenance shares the cluster.
-See the [staging Job template](ops/compact-journal-job.yaml).
+The command requires an explicit `--dry-run` or `--apply`. Optional delay and pause-file settings
+control pacing. Each invocation processes its full opening watermark. For a manual Kubernetes
+run, set the image in the
+[`compact-journal` Job template](ops/compact-journal-job.yaml) or
+[`verify-journal` Job template](ops/verify-journal-job.yaml) to the deployed Sampler image.
+Verification inventories every owner and Session in one repeatable-read snapshot. It reports
+coverage gaps and rejects unsupported encodings, invalid records, overlaps and out-of-range entries.
+
+Before deploying this APB-only block reader, disable the old gzip block writer on every replica.
+Use the previous mixed-format image to repack and verify all retained journals, confirm zero legacy
+blocks, account for any gaps, and verify replay from a supported backup restore. Use that image for
+restores that still contain legacy blocks. See the [rollout checks](../eventblock/rollout.md).
 
 ## Agentplane opt in
 
@@ -457,16 +490,11 @@ respective RPC services and require `listen_tls.client_ca_file`. Both default em
 no caller. RPCs require a verified client SVID and do not accept bearer tokens or perform
 account/Pod lookup.
 
-Sampler Session ownership distinguishes service SPIFFE IDs from ServiceAccount UIDs. Migration 18
-adds a separate service owner column without rewriting existing rows. A service cannot reopen or
-read Sessions owned by an old account or another service. Before the Sessions caller switches to its
-SVID, existing account-owned Sessions need an explicit ownership cutover; no certificate is implicitly
-mapped to a Kubernetes UID.
-
-The `central-sampler` image carries the ownership cutover as one-off commands, so no second image or
-manual SQL is needed. Run one as a Job from the `central-sampler` Deployment's image, with
-`AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` taken from that Deployment's Secret (staging:
-`postgres-central-sampler`, key `uri`). `--account-uid` is the legacy ServiceAccount's UID, not its name.
+Sessions authenticates to Sampler as `spiffe://agentplane/sessions`. To give it access to Sessions
+still owned by a legacy ServiceAccount UID, use the ownership commands in the `central-sampler`
+Deployment's image. Run the command as a Job with `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` from
+the Deployment's Secret (in staging, key `uri` in `postgres-central-sampler`). Pass the legacy
+ServiceAccount's UID to `--account-uid`.
 
 ```text
 central-sampler ownership inventory --account-uid <account-uid>
@@ -474,21 +502,20 @@ central-sampler ownership forward --account-uid <account-uid> --manifest <sessio
 central-sampler ownership reverse --account-uid <account-uid> --manifest <session-ids.json>
 ```
 
-- `inventory` prints one JSON array of the account's Session IDs, ordered by ID; `[]` means there is
-  nothing to forward. Review the array and retain it as the manifest (the rollback scope), for example
-  in a uniquely named ConfigMap mounted as the `--manifest` file.
-- `forward` assigns exactly the manifest's Sessions to the Sessions service
-  (`spiffe://agentplane/sessions`). Under a `sampler_session` table lock (other writers can wait
-  briefly) it requires the manifest to equal the complete account-owned set and otherwise fails before
-  changing anything. Repeating a committed `forward` is a no-op while the account owns no Sessions and
-  every manifest Session is still service-owned. Afterwards `inventory` for the same UID must print
-  `[]`: a listed ID was created after the lock was released and is outside the manifest.
-- `reverse` is the rollback. It validates every listed owner, restores only the manifest's Sessions to
-  the account, and is safe to repeat. Sessions created under the SVID after the switch are outside the
-  manifest and need their own reviewed manifest before a bearer-only caller is restored.
+- `inventory` prints the account's Session IDs as a sorted JSON array. An empty array means there is
+  nothing to forward. Review and save the array as the rollback manifest, for example in a uniquely
+  named ConfigMap mounted at `--manifest`.
+- `forward` assigns the listed Sessions to the Sessions service. It locks `sampler_session` against
+  concurrent writers and requires the manifest to match the entire account-owned set. A retry succeeds
+  if the account owns no Sessions and the Sessions service owns every listed ID. Check that inventory
+  still prints `[]` after commit. Review any IDs created after the lock was released separately.
+- `reverse` restores the listed Sessions to the account. Each must belong to the Sessions service or
+  already belong to the account. Preserve a separate reviewed manifest for Sessions created under the
+  service identity if a bearer-only caller needs access to them after rollback.
 
-Both rewrites change only `account_uid` and `service_spiffe_id`; they never delete Sessions or
-conversation data.
+Both commands update only `account_uid` and `service_spiffe_id` and preserve conversation data.
+Rolling back [migration 18](migrations/schema/0018_service_session_owners.sql) requires restoring
+every service-owned Session first.
 
 Keep the Job's Pod outside the sampler's selectors: the Service matches the Deployment's
 `cdk8s.io/metadata.addr`, while the PDB and the sampler's `CiliumNetworkPolicy` match

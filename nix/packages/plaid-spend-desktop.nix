@@ -34,6 +34,7 @@ python314Packages.buildPythonApplication {
     dbus-fast
     httpx
     httpx2
+    platformdirs
     pydantic
     pyyaml
     networkMonitor

@@ -7,7 +7,7 @@
 # trusts it through the standard SSL_CERT_FILE/CURL_CA_BUNDLE/... contract.
 services:
   agent:
-    image: ${WAYBACK_AGENT_IMAGE:-python:3.14-slim}
+    image: ${WAYBACK_AGENT_IMAGE:-python:3.15-slim}
     init: true
     command: tail -f /dev/null
     networks: [sandbox]

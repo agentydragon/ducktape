@@ -56,6 +56,8 @@ func (s *Server) CodeExchange(ctx context.Context, r *op.ClientRequest[oidc.Acce
 	var response *op.Response
 	// replayed is the refusal of a replay, which commits the revocation.
 	var replayed error
+	// activation is the Connection bind the transaction made; it ends once the transaction has.
+	var activation *connections.Activation
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
 		var (
 			id                                   uuid.UUID
@@ -89,7 +91,7 @@ func (s *Server) CodeExchange(ctx context.Context, r *op.ClientRequest[oidc.Acce
 		if err := op.AuthorizeCodeChallenge(r.Data.CodeVerifier, challenge); err != nil {
 			return err
 		}
-		if err := s.connections.Activate(ctx, tx, id, s.approver); err != nil {
+		if activation, err = s.connections.Activate(ctx, tx, id, s.approver); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE oauth_authorization SET exchanged_at = $2 WHERE id = $1`, id, time.Now()); err != nil {
@@ -99,6 +101,7 @@ func (s *Server) CodeExchange(ctx context.Context, r *op.ClientRequest[oidc.Acce
 		response, err = issue(ctx, tx, id, upstreamExpiresAt, refreshable)
 		return err
 	})
+	activation.Finish(ctx, err == nil)
 	switch {
 	case err != nil:
 		return nil, tokenError(err)

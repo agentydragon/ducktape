@@ -30,6 +30,8 @@ type Launch struct {
 	Stdin   *os.File
 	Stdout  *os.File
 	Stderr  *os.File
+	// ExtraFiles are inherited as descriptors 3, 4, ... in order.
+	ExtraFiles []*os.File
 }
 
 // Exit is the immutable result of reaping the child leader. FenceError records
@@ -82,6 +84,7 @@ func (r *Reaper) Start(launch Launch) (*Child, error) {
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Dir, cmd.Env = launch.Dir, environment
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = launch.Stdin, launch.Stdout, launch.Stderr
+	cmd.ExtraFiles = launch.ExtraFiles
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	r.mu.Lock()

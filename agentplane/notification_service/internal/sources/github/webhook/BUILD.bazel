@@ -11,7 +11,7 @@ go_library(
         "//agentplane/notification_service/internal/sources/github/publication/fanout",
         "//agentplane/notification_service/internal/sources/github/settings",
         "//agentplane/notification_service/internal/sources/github/state",
-        "@com_github_google_go_github_v88//github",
+        "@com_github_google_go_github_v93//github",
         "@com_github_google_uuid//:uuid",
     ],
 )
@@ -26,10 +26,11 @@ go_test(
     embed = [":webhook"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/notification_service/internal/inbox",
+        "//agentplane/notification_service/internal/mailbox/testing",
         "//agentplane/notification_service/internal/sources/github/publication/fanout",
         "//agentplane/notification_service/internal/sources/github/settings",
         "//agentplane/notification_service/internal/sources/github/state",
+        "//agentplane/notification_service/internal/subscriptionstore",
         "//agentplane/notification_service/internal/transaction",
         "//agentplane/notification_service/internal/wakeup",
         "//agentplane/notification_service/migrations",

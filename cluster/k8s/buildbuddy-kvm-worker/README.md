@@ -27,7 +27,7 @@ the disks, verifies its runtime inputs, and uses its SMBIOS UUID as its executor
 hostname. SSH is disabled. Guest journals reach the existing KubeVirt console
 log collector; do not type credentials into the root serial console.
 
-Each member gets an 80 GiB work disk for Docker/containerd stores, action
+Each member gets a 120 GiB work disk for Docker/containerd stores, action
 workspaces, file cache and nested K3s data. CDI creates its blank image on a
 filesystem PVC from `piraeus-ssd-local-delete`. It is a single local copy whose
 contents are regenerable, and it keeps the member on that node. The guest

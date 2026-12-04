@@ -1,15 +1,16 @@
 package sessionstore
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
-	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
@@ -20,7 +21,7 @@ type journalQueryer interface {
 func (s *Store) Events(ctx context.Context, id string, after uint64, limit int) ([]*eventlogpb.EventEntry, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	if limit <= 0 || limit > 4096 {
+	if limit <= 0 || limit > settings.MaxJournalPageEntries {
 		return nil, protocol.ErrInvalid
 	}
 	if after >= math.MaxInt32 {
@@ -52,29 +53,73 @@ func readJournalRange(ctx context.Context, q journalQueryer, sessionID string, f
 	}
 	var entries []*eventlogpb.EventEntry
 	for _, frame := range frames {
-		entry := &eventlogpb.EventEntry{}
-		if err := eventcodec.Decode(frame.wire, entry); err != nil {
-			return nil, fmt.Errorf("decode event at cursor %d: %w", frame.sequence, err)
-		}
-		if entry.GetCursor() != frame.sequence {
-			return nil, fmt.Errorf("event at cursor %d contains cursor %d", frame.sequence, entry.GetCursor())
+		entry, err := decodeJournalEvent(frame.wire, frame.sequence)
+		if err != nil {
+			return nil, err
 		}
 		entries = append(entries, entry)
 	}
 	return entries, nil
 }
 
+func decodeJournalEvent(wire []byte, sequence uint64) (*eventlogpb.EventEntry, error) {
+	entry := &eventlogpb.EventEntry{}
+	if err := eventcodec.Decode(wire, entry); err != nil {
+		return nil, fmt.Errorf("decode event at cursor %d: %w", sequence, err)
+	}
+	if entry.GetCursor() != sequence {
+		return nil, fmt.Errorf("event at cursor %d contains cursor %d", sequence, entry.GetCursor())
+	}
+	return entry, nil
+}
+
+// Check the APB frame count against the PostgreSQL interval during replay
+// and before either writer installs a new block.
+func decodeAPBJournalBlock(wire []byte, first, last uint64) ([][]byte, error) {
+	frames, err := eventblock.Decode(wire)
+	if err != nil {
+		return nil, err
+	}
+	if uint64(len(frames)) != last-first+1 {
+		return nil, fmt.Errorf("event block %d–%d contains %d frames", first, last, len(frames))
+	}
+	return frames, nil
+}
+
+func decodeJournalBlock(wire []byte, first, last uint64) ([][]byte, JournalClassification, error) {
+	if last < first {
+		return nil, journalInvalid, fmt.Errorf("reversed block interval %d–%d", first, last)
+	}
+	if !eventblock.IsBlock(wire) {
+		return nil, journalUnsupported, fmt.Errorf("unsupported event block encoding at cursors %d–%d", first, last)
+	}
+	frames, err := decodeAPBJournalBlock(wire, first, last)
+	if errors.Is(err, eventblock.ErrUnsupportedVersion) {
+		return nil, journalUnsupported, fmt.Errorf("event block %d–%d: %w", first, last, err)
+	}
+	if err != nil {
+		return nil, journalInvalid, fmt.Errorf("decode event block %d–%d: %w", first, last, err)
+	}
+	return frames, journalCurrent, nil
+}
+
+// Replay must find any stored APB block intersecting [first, last].
+// The lower bound on first_sequence keeps the lookup on the primary key.
+const overlappingJournalBlocks = `session_id=$1 AND first_sequence BETWEEN $4 AND $3 AND last_sequence >= $2`
+
+func earliestJournalBlockStart(first uint64) uint64 {
+	return max(first, eventblock.MaxEntries) - eventblock.MaxEntries + 1
+}
+
 func journalFrames(ctx context.Context, q journalQueryer, sessionID string, first, last uint64) ([]journalFrame, error) {
 	// One MVCC snapshot sees either a sealed block or all its former standalone rows.
-	// The maximum span lets both parts of the union use their session/sequence index.
-	oldestBlock := max(first, eventcodec.MaxBlockEntries) - eventcodec.MaxBlockEntries + 1
 	rows, err := q.QueryContext(ctx, `
 		SELECT sequence,sequence,entry FROM sampler_event
 		WHERE session_id=$1 AND sequence BETWEEN $2 AND $3
 		UNION ALL
 		SELECT first_sequence,last_sequence,payload FROM sampler_event_block
-		WHERE session_id=$1 AND first_sequence BETWEEN $4 AND $3 AND last_sequence >= $2
-		ORDER BY 1`, sessionID, first, last, oldestBlock)
+		WHERE `+overlappingJournalBlocks+`
+		ORDER BY 1`, sessionID, first, last, earliestJournalBlockStart(first))
 	if err != nil {
 		return nil, err
 	}
@@ -91,97 +136,19 @@ func journalFrames(ctx context.Context, q journalQueryer, sessionID string, firs
 			return nil, fmt.Errorf("overlapping journal storage at cursor %d", start)
 		}
 		previous = end
-		if start == end {
+		// Replay also recovers readable singletons stored in the wrong table.
+		// Maintenance uses the physical row kind before it may replace storage.
+		if start == end && !eventblock.IsBlock(wire) {
 			frames = append(frames, journalFrame{sequence: start, wire: wire})
 			continue
 		}
-		block, err := eventcodec.UnpackBlock(wire, int(end-start+1))
+		block, _, err := decodeJournalBlock(wire, start, end)
 		if err != nil {
-			return nil, fmt.Errorf("decode event block %d–%d: %w", start, end, err)
+			return nil, err
 		}
 		for cursor := max(first, start); cursor <= min(last, end); cursor++ {
 			frames = append(frames, journalFrame{sequence: cursor, wire: block[cursor-start]})
 		}
 	}
 	return frames, rows.Err()
-}
-
-type sealedJournalBlock struct {
-	first, last uint64
-	payload     []byte
-	storedBytes int
-	versions    []string
-}
-
-func prepareJournalBlocks(ctx context.Context, q journalQueryer, sessionID string, first, last uint64) ([]sealedJournalBlock, error) {
-	rows, err := q.QueryContext(ctx, `
-		SELECT sequence, xmin::text, CASE WHEN octet_length(entry) <= $4 THEN entry END FROM sampler_event
-		WHERE session_id=$1 AND sequence BETWEEN $2 AND $3 ORDER BY sequence`, sessionID, first, last, eventcodec.MaxBlockBytes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var blocks []sealedJournalBlock
-	var frames [][]byte
-	var versions []string
-	var start uint64
-	var rawSize, storedSize int
-	flush := func() error {
-		if len(frames) > 1 {
-			payload, err := eventcodec.PackBlock(frames)
-			if err != nil {
-				return err
-			}
-			if len(payload) < storedSize {
-				verified, err := eventcodec.UnpackBlock(payload, len(frames))
-				if err != nil {
-					return err
-				}
-				if !slices.EqualFunc(frames, verified, bytes.Equal) {
-					return fmt.Errorf("packed frames differ from originals at cursor %d", start)
-				}
-				blocks = append(blocks, sealedJournalBlock{
-					first: start, last: start + uint64(len(frames)) - 1,
-					payload: payload, storedBytes: storedSize, versions: versions,
-				})
-			}
-		}
-		frames, versions, rawSize, storedSize = nil, nil, 0, 0
-		return nil
-	}
-	for rows.Next() {
-		var sequence uint64
-		var version string
-		var stored []byte
-		if err := rows.Scan(&sequence, &version, &stored); err != nil {
-			return nil, err
-		}
-		frame, err := eventcodec.UnpackBlockEntry(stored)
-		if err != nil {
-			return nil, fmt.Errorf("prepare event at cursor %d: %w", sequence, err)
-		}
-		size := len(frame) + eventcodec.FrameHeaderBytes
-		if len(frame) == 0 || rawSize+size > eventcodec.MaxBlockBytes || sequence != start+uint64(len(frames)) {
-			if err := flush(); err != nil {
-				return nil, err
-			}
-		}
-		if len(frame) == 0 {
-			continue
-		}
-		if len(frames) == 0 {
-			start = sequence
-		}
-		frames = append(frames, frame)
-		versions = append(versions, version)
-		rawSize += size
-		storedSize += len(stored)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := flush(); err != nil {
-		return nil, err
-	}
-	return blocks, nil
 }

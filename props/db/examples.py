@@ -18,7 +18,8 @@ from sqlalchemy.orm import Mapped, Query, Session, mapped_column, relationship
 from props.core.ids import SnapshotSlug
 from props.core.models.examples import ExampleKind, ExampleSpec, SingleFileSetExample, WholeSnapshotExample
 from props.core.splits import Split
-from props.db.models import EXAMPLE_KIND_ENUM_TYPE, Base, Snapshot, SnapshotSlugColumn
+from props.db.column_types import EXAMPLE_KIND_ENUM_TYPE, SnapshotSlugColumn
+from props.db.models import Base, Snapshot
 
 
 class Example(Base):

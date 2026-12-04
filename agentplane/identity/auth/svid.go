@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
@@ -17,28 +18,35 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// SVIDResolver resolves an already verified workload leaf to the subject its WorkloadCredential
-// names. Its reader must read the API server directly: a certificate never preserves the authority
-// of a deleted record or a replaced credential ID.
+// SVIDResolver resolves an already verified workload leaf to the subject its live
+// WorkloadCredential names.
 type SVIDResolver struct {
-	records *resolver.Resolver
+	records resolver.PeerResolver
 }
 
-func NewSVIDResolver(objects client.Reader, namespaces []string, identities *resolver.Identities) (*SVIDResolver, error) {
+// NewSVIDResolverWithRecords uses an authoritative registration reader selected at startup.
+func NewSVIDResolverWithRecords(records resolver.PeerResolver) (*SVIDResolver, error) {
+	if records == nil {
+		return nil, errors.New("a live WorkloadCredential resolver is required")
+	}
+	return &SVIDResolver{records: records}, nil
+}
+
+func NewSVIDResolver(objects client.Reader, namespaces []string, identities IdentityUIDReader) (*SVIDResolver, error) {
 	records, err := resolver.New(objects, namespaces, identities)
 	if err != nil {
 		return nil, err
 	}
-	return &SVIDResolver{records: records}, nil
+	return NewSVIDResolverWithRecords(records)
 }
 
 // NewKubernetesSVIDResolver creates an uncached reader for a service's SVID boundary.
-func NewKubernetesSVIDResolver(config *rest.Config, namespaces []string, identities *resolver.Identities) (*SVIDResolver, error) {
+func NewKubernetesSVIDResolver(config *rest.Config, namespaces []string, identities IdentityUIDReader) (*SVIDResolver, error) {
 	records, err := resolver.NewKubernetes(config, namespaces, identities)
 	if err != nil {
 		return nil, err
 	}
-	return &SVIDResolver{records: records}, nil
+	return NewSVIDResolverWithRecords(records)
 }
 
 // ResolveSubject authenticates a gRPC TLS peer. The listener must use the transport
@@ -99,6 +107,8 @@ func svidStatus(ctx context.Context, err error) error {
 	case ctx.Err() != nil:
 		return status.FromContextError(ctx.Err()).Err()
 	case errors.Is(err, ErrUnavailable):
+		// The caller sees only UNAVAILABLE; this log keeps which lookup failed and why.
+		slog.WarnContext(ctx, "workload SVID resolution unavailable", "error", err)
 		return status.Error(codes.Unavailable, "workload SVID authentication unavailable")
 	default:
 		return status.Error(codes.Unauthenticated, "invalid workload SVID")

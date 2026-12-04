@@ -42,6 +42,7 @@ from cluster.cdk8s.agentplane import (
     sandbox_pod,
     telemetry,
 )
+from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.cert_manager import cluster_ca
@@ -152,7 +153,6 @@ def environment_chart(
         env,
         electric=electric.service(env.namespace),
         database_url=app_database_url,
-        environment_service_endpoint=environment_service.environments_service(env.namespace),
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     ).add_platform_resources()
@@ -166,6 +166,7 @@ def environment_chart(
         image=environment_tools_image,
         key_files=environment_runtime_key_files,
         image_pull_secret_name=sandbox_pod.SECRET_NAME,
+        codex_config_values=PRODUCTION_CONFIG,
     )
     if env.vm_sandboxes:
         relay_settings = runner_template.add_launcher_relay_settings(name="launcher-relay-egress-sidecar")
@@ -182,7 +183,10 @@ def environment_chart(
             "environment-vm-config",
             metadata=ApiObjectMetadata(name=f"{environment_vm.NAME}-config", namespace=env.namespace),
             data=environment_guest.guest_config_data(
-                env, gateway=launcher_relay.GUEST_GATEWAY, block_devices=("/dev/disk/by-id/virtio-workspace",)
+                env,
+                gateway=launcher_relay.GUEST_GATEWAY,
+                block_devices=("/dev/disk/by-id/virtio-workspace",),
+                codex_config_values=PRODUCTION_CONFIG,
             ),
         )
         environment_vm.EnvironmentVmTemplate(
@@ -205,6 +209,7 @@ def environment_chart(
             storage_class=env.vm_storage_class or runner_template.storage_class,
             runner_image=environment_vm.RUNNER_DISK_IMAGE,
             image_pull_secret_name=sandbox_pod.SECRET_NAME,
+            codex_config_values=PRODUCTION_CONFIG,
         )
     runner_template.add_platform_resources(runner_scope)
     sandbox_controller.SandboxController(
@@ -245,7 +250,6 @@ def environment_chart(
         env,
         database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
         actions=actions.service(env.namespace),
-        history=history_service.service(env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),
         callers=[app_component.service(env.namespace).pods],
         placement=node_scheduling.HIL_OVH,

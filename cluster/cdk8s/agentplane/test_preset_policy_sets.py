@@ -10,7 +10,13 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
     DUCKTAPE_PR_FAILED_JOBS_SET,
     GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
 )
-from cluster.cdk8s.agentplane.egress import BASIC_POLICY, PUBLIC_INTERNET_POLICY
+from cluster.cdk8s.agentplane.egress import (
+    BASIC_POLICY,
+    BUILDBUDDY_POLICY,
+    GITHUB_AGENTYDRAGON_AGENT_POLICY,
+    GITHUB_CLONE_POLICY,
+    PUBLIC_INTERNET_POLICY,
+)
 from cluster.cdk8s.testing.manifests import find_resource
 
 
@@ -53,18 +59,34 @@ def test_haku_preset_binds_what_its_account_binding_names(staging_manifests: lis
     action_sets = {
         doc["metadata"]["name"]
         for doc in staging_manifests
-        if doc["kind"] == "PolicySet" and any(rule["type"] == "action_auto_approve" for rule in doc["spec"]["rules"])
+        if doc["kind"] == "PolicySet"
+        and any(rule["type"] == "action_auto_approve" for rule in doc["spec"]["forProvider"]["rules"])
     }
-    bound = set(binding["spec"]["policySets"]) & action_sets
+    bound = set(binding["spec"]["forProvider"]["policySets"]) & action_sets
     assert DUCKTAPE_PR_FAILED_JOBS_SET not in bound
     assert set(preset) & action_sets == bound | {BASIC_POLICY, DUCKTAPE_PR_FAILED_JOBS_SET}
+
+
+def test_ducktape_presets_keep_fork_and_remote_build_contract() -> None:
+    assert staging.ENV.app is not None
+    cfg = staging.ENV.app.config
+    expected_policies = {GITHUB_AGENTYDRAGON_AGENT_POLICY, GITHUB_CLONE_POLICY, BUILDBUDDY_POLICY}
+    for name in ("public-coder-ducktape", "public-coder-ducktape-ssd"):
+        preset = cfg.sandbox_presets[name]
+        assert expected_policies <= set(preset.policy_sets), name
+        thread = cfg.thread_presets[preset.thread_preset]
+        assert "agent-fork" in thread.setup_script, name
+        assert "remote.pushDefault" in thread.setup_script, name
+        assert "buildbuddy.remote-bazel-remote-name" in thread.setup_script, name
+    assert cfg.sandbox_presets["public-coder-ducktape"].template == staging.POD_TEMPLATE
+    assert cfg.sandbox_presets["public-coder-ducktape-ssd"].template == staging.SSD_POD_TEMPLATE
 
 
 @pytest.mark.parametrize("policy_set", ["quest-scheduler-read", "thrive-read"])
 def test_read_policy_grants(staging_manifests: list[dict[str, Any]], policy_set: str) -> None:
     for name in ("haku-agent", "claude-ai"):
         binding = find_resource(staging_manifests, "PolicyBinding", name)
-        assert policy_set in binding["spec"]["policySets"]
+        assert policy_set in binding["spec"]["forProvider"]["policySets"]
     assert staging.ENV.app is not None
     assert {
         name for name, preset in staging.ENV.app.config.sandbox_presets.items() if policy_set in preset.policy_sets
@@ -73,7 +95,7 @@ def test_read_policy_grants(staging_manifests: list[dict[str, Any]], policy_set:
 
 def test_haku_and_claude_account_policy_order(staging_manifests: list[dict[str, Any]]) -> None:
     bindings = {
-        doc["metadata"]["name"]: doc["spec"]["policySets"]
+        doc["metadata"]["name"]: doc["spec"]["forProvider"]["policySets"]
         for doc in staging_manifests
         if doc["kind"] == "PolicyBinding" and doc["metadata"]["name"] in {"haku-agent", "claude-ai"}
     }

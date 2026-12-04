@@ -101,6 +101,7 @@ py_test(
     requires_docker = True,
     deps = [
         ":conftest",
+        ":errors",
         ":link_store",
         "//:conftest",
         "//util:db_url",
@@ -161,6 +162,8 @@ py_library(
     data = glob(["migrations/**"]),
     visibility = ["//finance/plaid:__subpackages__"],
     deps = [
+        ":account_deletion",
+        ":errors",
         ":models",
         ":products",
         "//finance/plaid:models",
@@ -184,6 +187,7 @@ py_library(
     visibility = ["//finance/plaid:__subpackages__"],
     deps = [
         ":client",
+        ":errors",
         ":link_store",
         ":products",
         ":secret_store",
@@ -251,4 +255,22 @@ py_test(
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],
+)
+
+py_library(
+    name = "account_deletion",
+    srcs = ["account_deletion.py"],
+    visibility = ["//finance/plaid:__subpackages__"],
+    deps = [
+        ":errors",
+        ":models",
+        "//finance/plaid:models",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "errors",
+    srcs = ["errors.py"],
+    visibility = ["//finance/plaid:__subpackages__"],
 )

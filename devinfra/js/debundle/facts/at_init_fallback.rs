@@ -1,19 +1,20 @@
 use super::*;
-use crate::facts::abstract_domain::builtins::member_call_row;
-use crate::facts::abstract_domain::heap::sees_only_element;
+use analysis_domain::builtins::member_call_row;
+use js_ast::item_var_decl;
+use purity::heap::sees_only_element;
 
 /// Plain-array roots an at-init statement iterates only through
 /// `%Array.prototype%` `forEach`/`map`/`filter` with call-free callbacks
 /// that run no user code on the elements, so nothing reachable through the
 /// array runs and the array adds nothing to the statement's fallback reach.
-pub(crate) fn safe_plain_array_at_init_fallback_sources(
+pub fn safe_plain_array_at_init_fallback_sources(
     item: &ModuleItem,
     shadowed: &BTreeSet<&'static str>,
     graph: &ChunkCodeGraph,
 ) -> BTreeSet<Id> {
     let arrays = PlainArrays { graph };
     let mut out = BTreeSet::new();
-    if let Some(var) = var_decl_of_item(item) {
+    if let Some(var) = item_var_decl(item) {
         for decl in &var.decls {
             let Some(init) = decl.init.as_deref() else {
                 continue;
@@ -47,10 +48,7 @@ fn object_from_entries_plain_array_chain_root(
     if call.args.len() != 1 || call.args[0].spread.is_some() || shadowed.contains("Object") {
         return None;
     }
-    let Callee::Expr(callee) = &call.callee else {
-        return None;
-    };
-    let Expr::Member(member) = callee.unwrap_parens() else {
+    let Some(Expr::Member(member)) = js_ast::callee_expr(call) else {
         return None;
     };
     if !matches!(
@@ -131,10 +129,7 @@ fn receiver_stage(call: &CallExpr, method: &[&str], graph: &PlainArrays<'_>) -> 
     if call.args.len() != 1 || call.args[0].spread.is_some() {
         return None;
     }
-    let Callee::Expr(callee) = &call.callee else {
-        return None;
-    };
-    let Expr::Member(member) = callee.unwrap_parens() else {
+    let Some(Expr::Member(member)) = js_ast::callee_expr(call) else {
         return None;
     };
     if !matches!(&member.prop, MemberProp::Ident(prop) if method.contains(&prop.sym.as_ref()))
@@ -495,10 +490,8 @@ impl Visit for SyncInvocationFinder {
 /// call site in [`assemble_statement_facts`] for the soundness
 /// rationale.
 struct OpaqueAtInitCallFinder<'a> {
-    shadowed: &'a BTreeSet<&'static str>,
-    hints: &'a AnalysisInputs,
+    scope: PurityScope<'a>,
     native_facts: &'a ValidatedNativeOperationFacts,
-    graph: &'a ChunkCodeGraph,
     found: bool,
     position: LazyPosition,
 }
@@ -525,14 +518,7 @@ impl Visit for OpaqueAtInitCallFinder<'_> {
                 {
                     false
                 }
-                Expr::Call(_) | Expr::New(_) => !classify_expr_purity(
-                    expr,
-                    self.shadowed,
-                    &BTreeSet::new(),
-                    &self.hints.assumptions.declared_pure,
-                    self.graph,
-                )
-                .is_pure(),
+                Expr::Call(_) | Expr::New(_) => !classify_expr_purity(expr, &self.scope).is_pure(),
                 // Tagged templates invoke the tag function; the
                 // classifier has no pure tag whitelist.
                 Expr::TaggedTpl(_) => true,
@@ -550,7 +536,7 @@ impl Visit for OpaqueAtInitCallFinder<'_> {
     impl_lazy_class_visits!();
 }
 
-pub(crate) fn has_opaque_at_init_call(
+pub fn has_opaque_at_init_call(
     item: &ModuleItem,
     shadowed: &BTreeSet<&'static str>,
     hints: &AnalysisInputs,
@@ -558,10 +544,10 @@ pub(crate) fn has_opaque_at_init_call(
     graph: &ChunkCodeGraph,
 ) -> bool {
     let mut finder = OpaqueAtInitCallFinder {
-        shadowed,
-        hints,
+        // The finder walks statement-level expressions, where no name is
+        // lexically shadowed.
+        scope: PurityScope::chunk_top(shadowed, &hints.assumptions.declared_pure, graph),
         native_facts,
-        graph,
         found: false,
         position: LazyPosition::default(),
     };
@@ -569,7 +555,7 @@ pub(crate) fn has_opaque_at_init_call(
     finder.found
 }
 
-pub(crate) fn has_untrusted_at_init_unresolved_inline_fn_call(
+pub fn has_untrusted_at_init_unresolved_inline_fn_call(
     item: &ModuleItem,
     hints: &AnalysisInputs,
 ) -> bool {
@@ -581,7 +567,7 @@ pub(crate) fn has_untrusted_at_init_unresolved_inline_fn_call(
     finder.found
 }
 
-pub(crate) fn no_sync_member_argument_fallback_sources(
+pub fn no_sync_member_argument_fallback_sources(
     item: &ModuleItem,
     hints: &AnalysisInputs,
 ) -> PositionBucketed<BTreeSet<Id>> {
@@ -596,11 +582,11 @@ pub(crate) fn no_sync_member_argument_fallback_sources(
 
 /// Whether a builtin member row covers the call and invokes none of its
 /// arguments synchronously.
-pub(crate) fn member_row_invokes_no_argument(callee: &Expr, args: &[ExprOrSpread]) -> bool {
+pub fn member_row_invokes_no_argument(callee: &Expr, args: &[ExprOrSpread]) -> bool {
     member_call_row(callee, args).is_some_and(|row| row.invokes.is_empty())
 }
 
-pub(crate) fn is_no_sync_callback_member_call(
+pub fn is_no_sync_callback_member_call(
     callee: &Expr,
     no_sync_callback_members: &BTreeMap<String, BTreeSet<String>>,
 ) -> bool {

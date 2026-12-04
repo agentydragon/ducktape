@@ -7,7 +7,7 @@
 //! per-chunk assignment analysis (`chunk_analysis`,
 //! `assignment_analysis`). The shared ESM import ordering consumed by
 //! both the gate's simulator and the emitter lives in
-//! `esm_import_order`.
+//! the `esm_schedule` crate.
 
 use std::path::PathBuf;
 
@@ -15,10 +15,6 @@ use serde::Serialize;
 
 mod assignment_analysis;
 mod assignment_inputs;
-#[cfg(test)]
-mod counted_digraph;
-mod esm_import_order;
-mod esm_schedule;
 mod realizability;
 mod report_builders;
 mod validation;
@@ -32,10 +28,6 @@ pub use assignment_analysis::{
     ValidatedAssignment, tv_audit_dir,
 };
 pub use assignment_inputs::AssignmentInputs;
-pub use esm_import_order::EsmImportOrder;
-#[cfg(test)]
-pub use esm_schedule::ScheduleObstruction;
-pub use esm_schedule::{EsmImportSchedule, ImportScheduleError};
 pub use realizability::{
     AssignmentConstraints, CrossRebindEdge, EffectConflictCell, EffectConflictDiagnosticRow,
     EffectConflictDisposition, EffectConflictRow, EffectCoverageReport, EffectOpacity,
@@ -46,17 +38,15 @@ pub use realizability::{
     assignment_constraining_cycles, check_realizability_with_priority,
     check_realizability_with_schedule, project_assignment_constraints,
 };
-#[cfg(test)]
-pub use realizability::{
-    LadderDecision, ModuleAssignmentBatch, ModuleAssignmentDelta, QuotientConstraints,
-    QuotientTopologyDelta, RealizabilityIndex, check_realizability, check_realizability_touching,
+pub use validation::render::{
+    initializer_reason, render_atomic_group_conflict_summary, render_binding_pairs,
+    render_cycle_summary,
 };
-pub use validation::{
+pub use validation::report::{
     AssignmentReport, AssignmentValidation, AtInitReadPosition, BlockingRejection,
-    BlockingSccEntry, CutEdgeExplanation, CycleEdge, CycleReport, initializer_reason,
-    render_atomic_group_conflict_summary, render_binding_pairs, render_cycle_summary,
-    validate_assignment_with_priority, validate_assignment_with_schedule,
+    BlockingSccEntry, CutEdgeExplanation, CycleEdge, CycleReport,
 };
+pub use validation::validate_assignment_with_priority;
 #[cfg(test)]
 pub use validation::{validate_assignment, validate_assignment_with_verdict};
 
@@ -84,7 +74,7 @@ pub enum GateVerdict {
 }
 
 /// A chunk the realizability gate rejected but lowering continued for, under
-/// `debundle run --emit-on-rejection`. Its files are readable, not runnable.
+/// `debundle-run --emit-on-rejection`. Its files are readable, not runnable.
 #[derive(Debug, Clone)]
 pub struct ChunkGateRejection {
     pub chunk_id: String,

@@ -23,6 +23,8 @@ Follow the [parsimony levels in STYLE.md](../../STYLE.md#parsimony-levels).
 - Keep each function and file small enough to understand and change by itself. A very large one is a sign that several responsibilities need separating.
 - Converge on one set of conventions for each language or area. Weigh the recurring savings against the cost of migration and added dependencies. Let a concrete requirement justify an exception, and document it where future maintainers will encounter it. [Code style guide](../../STYLE.md)
 
+Look for layers that only translate one component’s output into a form the consumer already accepts. When Attic moved its cache from S3 to a volume, a separate PostgreSQL database (`attic_local`) let the two caches run side by side. After cutover, five Kubernetes resources still existed just to copy a connection URI and rewrite its database name from `attic` to `attic_local`. Attic could select `attic_local` directly and read the username and password from CloudNativePG’s existing Secret. Removing the translation kept the live cache and its credentials intact and eliminated a failure mode in Secret refresh. [Attic cleanup PR](https://github.com/agentydragon/ducktape/pull/21836)
+
 ## Keep tests that catch meaningful failures
 
 Exercise important user flows, project-owned behavior, boundary contracts, and regressions that could recur. Keep tests of integrations where our use of a library can fail. Trim tests that merely exercise library basics, restate a declaration, or duplicate existing coverage. When removing a test that catches a plausible regression, preserve that coverage at the appropriate boundary. [Testing guidance](../../STYLE.md#testing)

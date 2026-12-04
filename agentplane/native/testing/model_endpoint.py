@@ -259,7 +259,9 @@ class ModelEndpoint[RequestT: StreamableRequest]:
         try:
             unsettled = [exchange for exchange in self._exchanges if exchange._settled_by is None]
             if unsettled:
-                raise AssertionError(f"unsettled model exchanges: {len(unsettled)}")
+                # Name each request so a retry is distinguishable from an unscripted follow-up step.
+                requests = "\n".join(repr(exchange.request)[:4000] for exchange in unsettled)
+                raise AssertionError(f"unsettled model exchanges: {len(unsettled)}\n{requests}")
         finally:
             if self._runner is not None:
                 await self._runner.cleanup()

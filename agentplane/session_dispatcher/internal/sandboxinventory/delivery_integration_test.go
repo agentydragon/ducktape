@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -25,6 +26,7 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/migrations"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -47,9 +49,11 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(func() int {
-		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error { deliveryAPI = server; return nil })
-	}, migrations.Up, &deliveryDatabase))
+	os.Exit(policyservicetesting.RunTests(func() int {
+		return postgres.RunIntegrationTests(func() int {
+			return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error { deliveryAPI = server; return nil })
+		}, migrations.Up, &deliveryDatabase)
+	}))
 }
 
 type observedCatalog struct {
@@ -106,7 +110,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 			t.Fatal(err)
 		}
 	}
-	objects, err := client.New(deliveryAPI.Config, client.Options{Scheme: scheme})
+	objects, err := client.NewWithWatch(deliveryAPI.Config, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,10 +118,8 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}); err != nil {
 		t.Fatal(err)
 	}
-	identity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "test-execution"}, Spec: policyapi.IdentitySpec{Description: "test execution identity"}}
-	if err := objects.Create(ctx, identity); err != nil {
-		t.Fatal(err)
-	}
+	policy := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI)
+	identity := policy.CreateIdentityAndWait(t, "test-execution")
 	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "test-delivery", Namespace: namespace}, Spec: sandboxapi.SandboxSpec{Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name}}}
 	if err := objects.Create(ctx, sandbox); err != nil {
 		t.Fatal(err)
@@ -130,7 +132,8 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog, err := NewKubernetesSandboxes(inventory, objects, namespace)
+	identities := policy.View()
+	catalog, err := NewKubernetesSandboxes(inventory, objects, namespace, identities)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +163,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	dsn := deliveryDatabase.Clone(t)
 	return &deliveryFixture{
 		ctx: ctx, queueStore: store.NewStore(postgres.Open(t, dsn), 256), dsn: dsn, objects: objects, sandbox: sandbox,
-		identity: &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}, runtime: receiver,
+		identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, runtime: receiver,
 		catalog: &observedCatalog{KubernetesSandboxes: catalog}, sender: &dispatcher.HarnessHostClient{Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target, GatewayTLS: &peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.SessionDispatcherURI, ClientURI: peertls.SessionsURI, CertFile: senderCertificate.CertFile, KeyFile: senderCertificate.KeyFile}},
 	}
 }
@@ -203,7 +206,7 @@ func (f *deliveryFixture) create(t *testing.T) string {
 	t.Helper()
 	id := uuid.NewString()
 	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: f.sandbox.Name, Uid: string(f.sandbox.UID)}, Harness: sessionpb.Harness_HARNESS_CODEX}}}}
-	_, err := f.queueStore.CreateSessionWithPlacementForCaller(f.ctx, id, f.sandbox.Name, string(f.sandbox.UID), spec, nil, nil, store.SessionExecution{Identity: f.identity}, store.ServiceCaller{SPIFFEID: peertls.AppURI})
+	_, err := f.queueStore.CreateSessionWithAdmissionCheck(f.ctx, id, f.sandbox.Name, string(f.sandbox.UID), placement.PlacementOf(spec), spec, nil, store.SessionExecution{Identity: f.identity}, store.ServiceCaller{SPIFFEID: peertls.AppURI}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +216,7 @@ func (f *deliveryFixture) create(t *testing.T) string {
 func (f *deliveryFixture) command(t *testing.T, session string) string {
 	t.Helper()
 	id := uuid.NewString()
-	_, err := f.queueStore.EnqueueForCaller(f.ctx, session, f.sandbox.Name, string(f.sandbox.UID), &commandpb.Command{CommandId: id, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test input"}}}, nil, store.ServiceCaller{SPIFFEID: peertls.AppURI})
+	_, err := f.queueStore.Enqueue(f.ctx, session, f.sandbox.Name, string(f.sandbox.UID), &commandpb.Command{CommandId: id, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test input"}}}, store.ServiceCaller{SPIFFEID: peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +397,7 @@ func TestSandboxDeletionCleansQueuedWorkAndFencesReplacement(t *testing.T) {
 		row, err := f.queueStore.GetDispatch(ctx, command)
 		return err == nil && row.State == store.FailedState && row.Reason == "sandbox_deleted" && row.SandboxUID == string(f.sandbox.UID), err
 	})
-	if _, err := f.queueStore.EnqueueForCaller(f.ctx, session, f.sandbox.Name, string(f.sandbox.UID), &commandpb.Command{CommandId: uuid.NewString(), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test stale input"}}}, nil, store.ServiceCaller{SPIFFEID: peertls.AppURI}); !errors.Is(err, store.ErrSandboxDeleted) {
+	if _, err := f.queueStore.Enqueue(f.ctx, session, f.sandbox.Name, string(f.sandbox.UID), &commandpb.Command{CommandId: uuid.NewString(), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test stale input"}}}, store.ServiceCaller{SPIFFEID: peertls.AppURI}); !errors.Is(err, store.ErrSandboxDeleted) {
 		t.Fatalf("deleted UID admitted work: %v", err)
 	}
 	if got := f.catalog.scans.Load(); got != scans {

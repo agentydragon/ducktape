@@ -15,10 +15,12 @@ exports_files(
 
 _TOOLS = [
     "//devinfra/js/debundle",
+    "//devinfra/js/debundle:debundle-run",
     "@nodejs_linux_amd64//:bin/node",
 ]
 
 _TOOL_ENV = {
+    "DEBUNDLE_RUN": "$(rlocationpath //devinfra/js/debundle:debundle-run)",
     "DEBUNDLE_ENGINE": "$(rlocationpath //devinfra/js/debundle)",
     "DEBUNDLE_NODE": "$(rlocationpath @nodejs_linux_amd64//:bin/node)",
 }

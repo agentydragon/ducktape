@@ -1,0 +1,5 @@
+[
+  { "source": "entry.mjs", "target": "shape.mjs", "units": [0] },
+  { "source": "entry.mjs", "target": "patches.mjs", "units": [1, 2], "importOrder": ["shape.mjs"] },
+  { "source": "entry.mjs", "target": "square.mjs", "units": [3], "importOrder": ["shape.mjs"] }
+]

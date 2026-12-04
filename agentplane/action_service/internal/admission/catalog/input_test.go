@@ -21,7 +21,7 @@ type testInput struct {
 }
 
 func TestInputAdvertisementAndTypedDecode(t *testing.T) {
-	input, err := NewInput[testInput](InputOptions{Name: "run", Description: "Run a task"})
+	input, err := NewInput[testInput](InputOptions{PatternBudget: testPatternBudget, Name: "run", Description: "Run a task"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestInputAdvertisementAndTypedDecode(t *testing.T) {
 		`{"place":{"name":"a"},"other":{"name":"b"},"count":60,"cwd":null}`,
 		`{"place":{"name":"a"},"other":{"name":"b"},"count":60,"cwd":"/tmp"}`,
 	} {
-		decoded, err := input.Decode(json.RawMessage(payload))
+		decoded, err := input.Decode(t.Context(), json.RawMessage(payload))
 		if err != nil || decoded.Count != 60 || decoded.Place.Name != "a" || decoded.Other.Name != "b" {
 			t.Errorf("Decode(%s) = %+v, %v", payload, decoded, err)
 		}
@@ -71,25 +71,25 @@ func TestInputAdvertisementAndTypedDecode(t *testing.T) {
 		`{"place":{"name":"a"},"other":{"name":"b"},"count":null}`,
 		`{broken`,
 	} {
-		if _, err := input.Decode(json.RawMessage(payload)); !errors.Is(err, ErrInvalidArguments) {
+		if _, err := input.Decode(t.Context(), json.RawMessage(payload)); !errors.Is(err, ErrInvalidArguments) {
 			t.Errorf("Decode(%s) error = %v, want ErrInvalidArguments", payload, err)
 		}
 	}
 	// A schema default is only an annotation: the decoder does not fill absent data.
 	optional, err := NewInput[struct {
 		Count int `json:"count,omitempty" jsonschema:"default=3"`
-	}](InputOptions{Name: "optional", Description: "Optional count"})
+	}](InputOptions{PatternBudget: testPatternBudget, Name: "optional", Description: "Optional count"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := optional.Decode(json.RawMessage(`{}`))
+	decoded, err := optional.Decode(t.Context(), json.RawMessage(`{}`))
 	if err != nil || decoded.Count != 0 {
 		t.Fatalf("default filled missing data: %+v, %v", decoded, err)
 	}
 }
 
 func TestInputBindingIsolation(t *testing.T) {
-	options := InputOptions{Name: "bounded", Description: "Bounded input"}
+	options := InputOptions{PatternBudget: testPatternBudget, Name: "bounded", Description: "Bounded input"}
 	newBounded := func(maximum string) Input[struct {
 		Count int `json:"count"`
 	}] {
@@ -114,23 +114,24 @@ func TestInputBindingIsolation(t *testing.T) {
 	low, high := newBounded("10"), newBounded("100")
 	validForBoth := json.RawMessage(`{"count":10}`)
 	validForHigh := json.RawMessage(`{"count":20}`)
-	if _, err := low.Decode(validForBoth); err != nil {
+	if _, err := low.Decode(t.Context(), validForBoth); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := high.Decode(validForHigh); err != nil {
+	if _, err := high.Decode(t.Context(), validForHigh); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := low.Decode(validForHigh); !errors.Is(err, ErrInvalidArguments) {
+	if _, err := low.Decode(t.Context(), validForHigh); !errors.Is(err, ErrInvalidArguments) {
 		t.Fatalf("low binding accepted value above its cap: %v", err)
 	}
 }
 
 func TestNewInputRejectsInvalidContracts(t *testing.T) {
 	for _, options := range []InputOptions{
-		{Name: "", Description: "Valid description"},
-		{Name: "Invalid", Description: "Valid description"},
-		{Name: "valid", Description: ""},
-		{Name: "valid", Description: "Valid description", Configure: func(schema *jsonschema.Schema) error {
+		{Name: "valid", Description: "Valid description"},
+		{PatternBudget: testPatternBudget, Name: "", Description: "Valid description"},
+		{PatternBudget: testPatternBudget, Name: "Invalid", Description: "Valid description"},
+		{PatternBudget: testPatternBudget, Name: "valid", Description: ""},
+		{PatternBudget: testPatternBudget, Name: "valid", Description: "Valid description", Configure: func(schema *jsonschema.Schema) error {
 			schema.Ref = "https://example.invalid/foreign-schema"
 			return nil
 		}},
@@ -139,7 +140,7 @@ func TestNewInputRejectsInvalidContracts(t *testing.T) {
 			t.Errorf("NewInput(%+v) succeeded", options)
 		}
 	}
-	if _, err := NewInput[string](InputOptions{Name: "valid", Description: "Valid description"}); err == nil {
+	if _, err := NewInput[string](InputOptions{PatternBudget: testPatternBudget, Name: "valid", Description: "Valid description"}); err == nil {
 		t.Fatal("non-object input succeeded")
 	}
 }

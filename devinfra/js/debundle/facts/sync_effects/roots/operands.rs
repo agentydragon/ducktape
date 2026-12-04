@@ -2,28 +2,32 @@
 //! selected ordered initializer an owner executes with. Preparatory
 //! classifier proofs that read the prefix run here, before the body.
 
-use super::super::execution_index::{
-    Call, CallKind, ExecutionIndex, object_own_data_read_property,
-};
 use super::super::interpreter::{
     CheckedLocalConstructorFactory, Executor, Outcome, ValidatedMetadataDecoration, unknown,
 };
-use super::super::local_operations::{LocalBody, RootStore};
 use super::super::native::array_iteration::{admitted_callback, supported_row};
-use super::super::noninvoking_initialization::{InitializationSourceIdentity, OriginalInitializer};
-use super::super::own_data_transfer::resolve_writable_slot;
-use super::super::value_model::{AbstractValue, CallSite, Context, MemberKey, ValueExpr, Values};
-use crate::execution_evidence::ConstructionRejection;
-use crate::facts::OwnerInitializationCoverageRefusalReason;
-use crate::facts::abstract_domain::value::{Kind, Value};
-use crate::facts::local_effect_targets::MetadataDecorateCall;
-use crate::facts::statement_facts::{StatementFacts, StatementKind};
-use crate::reports::schema::{LocalRecordFactoryRejection, RecordFactoryRejectionReason};
+use analysis::facts::initialization_effects::OwnerInitializationCoverageRefusalReason;
+use analysis::facts::local_effect_targets::MetadataDecorateCall;
+use analysis::facts::statement_facts::StatementFacts;
+use analysis_domain::item_views::StatementKind;
+use analysis_vocabulary::execution_evidence::ConstructionRejection;
+use analysis_vocabulary::report_schema::{
+    LocalRecordFactoryRejection, RecordFactoryRejectionReason,
+};
+use analysis_vocabulary::value::{Kind, Value};
+use execution_index::intrinsic_roots::object_own_data_read_property;
+use execution_index::noninvoking_initialization::{
+    InitializationSourceIdentity, OriginalInitializer,
+};
+use execution_index::{Call, CallKind, ExecutionIndex};
 use source_identity::SourceUnitOrdinal;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use swc_common::Span;
 use swc_ecma_ast::*;
+use value_model::local_operations::{LocalBody, RootStore};
+use value_model::own_data_transfer::resolve_writable_slot;
+use value_model::{AbstractValue, CallSite, Context, MemberKey, ValueExpr, Values};
 
 pub(super) struct RootOperands<'source> {
     pub(super) owner: SourceUnitOrdinal,
@@ -736,7 +740,7 @@ impl Executor<'_, '_> {
     /// Why a root statement may not store to this top-level binding at the
     /// current prefix, decided before anything is recorded. `None` admits the
     /// store: `SetMutableBinding` then has no global, heap or host effect.
-    pub(in crate::facts::sync_effects) fn module_binding_store_refusal(
+    pub(crate) fn module_binding_store_refusal(
         &self,
         binding: &Id,
     ) -> Option<OwnerInitializationCoverageRefusalReason> {

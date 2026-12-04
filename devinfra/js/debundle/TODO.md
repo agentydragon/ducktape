@@ -1,8 +1,5 @@
 # Debundler — Open Work Items
 
-Forward-looking gaps in the Rust debundler. Items are written to be removed
-once closed; this file is not a changelog.
-
 ## Active work queue
 
 This file is the dispatch queue, not a design record or changelog. Detailed
@@ -18,7 +15,7 @@ plans and evidence live here:
 - <plans/native_receiver_identity.md> — native receiver identity and its
   descriptor, alias, method-receiver and initialization proof obligations.
 - <plans/convergence_landing.md> — gate-migration debt, discrepancy controls
-  and exit gates; draft #14552 is optional reference material.
+  and exit gates; closed #14552 is optional reference material.
 - <plans/analysis_consolidation.md> — devel-based keep/extend/delete decisions
   for existing analyses; shared dataflow/effects, bounded cross-chunk propagation,
   ordered proof refinement and polynomial cost obligations. No dependency on #16762.
@@ -63,7 +60,7 @@ The sections below hold details, not competing priority queues.
    facts and operation semantics above. Delete each superseded decision path
    with its last consumer; name any remaining legacy authority and removal
    gate. Additional coverage and the effect-gate flip retain the independent
-   obligations in <plans/convergence_landing.md>. Neither draft #14552 nor
+   obligations in <plans/convergence_landing.md>. Neither closed #14552 nor
    #16762 is a prerequisite.
 4. **Single-input spec assistance.** Keep selector synthesis and repair
    diagnostics scoped to one configured input program and one exact spec.
@@ -105,16 +102,16 @@ The sections below hold details, not competing priority queues.
 
 ### Architecture review follow-ups
 
-**Split selector resolution from placement checking.** Both the Rust and Lean
-workflows need Rust's [selector resolver](docs/selector_resolution.md).
-Starting from `spec resolve-placement`, make it a standalone binary: given
-the pinned source and the authored selectors, produce the requested plan
-(source digest, resolved unit identities, destination modules and authored
-import priority). It should report missing or ambiguous selectors on its own.
-A successful resolution says where the author wants the units to go.
+**Give the Rust gate a separate binary.** Both workflows consume Rust's
+selector resolver, which already stands on its own: `debundle spec
+resolve-placement` and `//devinfra/js/debundle:debundle_resolve_placement`
+produce the requested plan (source digest, resolved unit identities,
+destination modules and authored import priority) and report missing or
+ambiguous selectors without a gate run
+(<docs/selector_resolution.md> § Exporting resolved ownership).
 
-Give the Rust gate a separate binary. It and the [Lean splitter](x/split_proof/PLAN.md)
-must consume the same versioned placement interface. Write one resolved plan
+The gate binary and the [Lean splitter](lean/PLAN.md) must consume the
+same versioned placement interface. Write one resolved plan
 to disk and pass that very file to each binary with the pinned source and its
 checker-specific assumptions. Keep selectors and checker verdicts out of this
 interface. Lean must check placement, observable behavior and its own
@@ -183,37 +180,30 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   and current-prefix primitive-return checks without replay
   (<docs/inference.md>). Remaining families include writers, source calls,
   foreign callbacks, captured environments and heap operations.
-  `invoke_callback_pool_once` in <facts/sync_effects/interpreter.rs> supplies
+  `invoke_callback_pool_once` in <facts/sync_effects/interpreter/callback_promotion.rs> supplies
   other callbacks as possible arguments, evaluates against evolving state, and
   falls back at depth, expansion and pool limits. Reduce repeated cross-product
   exploration with proved callee/reach summaries and shared effect composition;
   keep global/unknown behavior explicit. Also distinguish a callback's
-  primitive argument from its collection receiver: for a fresh dense array
-  with an own data index, a callback that only passes and returns that primitive
-  must not taint the array merely because the primitive reaches opaque code.
-  Retain the later own-index fact only with an interpreter proof, across every
-  reachable callback execution, that the receiver does not escape, is not
-  written, and has no descriptor or prototype change. With that proof, a later
-  read of the same index must remain an ordinary own-data read without the
-  possible-getter/callback fallback; if any proof obligation is incomplete,
-  keep the current conservative taint and fallback. The algorithm and bounded
-  summary structure are owned by <plans/analysis_consolidation.md>; capability and
-  effect-authority work also follows <plans/abstract_interpreter.md> and
-  <plans/synchronous_execution_fallback.md>.
-  Close with a neutral positive CLI case for that shape and adversarial negatives
-  for receiver escape, receiver writes, changed descriptors or prototype,
-  replaced callback-producing methods, getters or proxies, recursion, dynamic
-  scope and truncated execution. Each negative must retain conservative
-  behavior; the positive must pass the ordinary realizability gate and
-  original/emitted translation validation. Also retain controls around the
-  current limits, callback order and reentry, plus a real profiler comparison
-  on identical inputs. Exhaustion must retain conservative effects, dependencies
+  primitive argument from its collection receiver
+  (`e2e/callbacks/iteration_receiver.rs`): the receiver-preservation proof, its
+  consumers and acceptance criteria are in
+  <plans/analysis_consolidation.md#next-bounded-callback-slice> and
+  <debug/2026_11_17_receiver_confinement.md>. Capability and effect-authority
+  work also follows <plans/abstract_interpreter.md> and
+  <plans/synchronous_execution_fallback.md>. Close with that slice's positive
+  CLI case and adversarial negatives (receiver escape or writes, changed
+  descriptors or prototype, replaced callback-producing methods, getters or
+  proxies, recursion, dynamic scope,
+  truncated execution), each keeping conservative behavior. Also retain
+  controls around the current limits, callback order and reentry, plus a real
+  profiler comparison on identical inputs. Exhaustion must retain conservative effects, dependencies
   and precision-loss evidence. Increasing limits alone is not a resolution; the
   rejected global-prefix fixpoint in <docs/design.md> needs new evidence before
   reconsideration.
 
 - **AR3 — Compose callable capabilities and initialization availability.**
-  `CallableSummary` in <analysis_inputs.rs> and <cross_module_purity.rs> still
+  `CallableSummary` in <analysis_vocabulary/inputs.rs> and <cross_module_purity/> still
   distribute return, callback, capture and availability proofs across
   specialized paths. Source initialization sites and summary eligibility share
   the flow census (<docs/inference.md>); reached-prefix readiness remains
@@ -230,14 +220,14 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   preconditions rather than declaration-form shortcuts.
 
 - **AR4 — Give execution data, runtime state and orchestration separate owners.**
-  The interpreter no longer nests under <facts/sync_effects/execution_index.rs>
+  The interpreter no longer nests under <facts/sync_effects/execution_index/mod.rs>
   (#15073), and the kernel, `world/` and both `adapters/` are peers, but
   interpreter-read `ExecutionIndex` fields are `pub(super)` rather than an
   interface. <lowering/mod.rs> also prepares whole-program summaries and loads
   analysis. Extract immutable execution program/index interfaces. Put phase
   orchestration above those services; finish moving
-  semantic records still owned by `reports/schema.rs` to domain owners, retaining
-  <execution_evidence.rs> and report projections. Close when real callers use
+  semantic records still owned by `analysis_vocabulary/report_schema.rs` to domain owners, retaining
+  <analysis_vocabulary/execution_evidence.rs> and report projections. Close when real callers use
   those interfaces without reverse ownership, with unchanged semantic facts,
   report/saved fields, proof provenance, gate results and staged replay. File
   moves alone do not establish that boundary. PS1/PS2 in
@@ -245,7 +235,7 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   pass-contract and sealed-input handoffs.
 
 - **AR5 — Reuse one prepared source/index across analysis phases.**
-  <frontend_elaboration/elaboration.rs> and <staged_analysis/chunk_facts.rs>
+  <frontend_elaboration/source_sites.rs> and <staged_analysis/chunk_facts.rs>
   recollect structural facts. Prepared syntax now survives through the selected
   static provider closure; consolidate the remaining censuses. Extend
   `SourceProgram`/manifest ownership so selectors, provider analysis and local
@@ -288,7 +278,7 @@ shared import order, explicit saved DTOs, and validated writer boundary.
 
 - **AR8 — Separate qualified module identity from author spelling and output paths.**
   `ModulePath::parse` in <spec/spec.rs> folds case and accepts chunk-qualified
-  spellings; `logical_module_path` in <selectors/resolution/selector_resolve.rs>
+  spellings; `logical_module_path` in <selectors/resolution/selector_resolve/>
   and <lowering/materialize/plan_builder.rs> independently split qualified
   strings. Use a typed chunk-qualified logical reference between services and
   convert to author/wire spelling or physical output paths only at boundaries.
@@ -409,7 +399,7 @@ closure`, conflating unresolved host requests, missing captured chunks,
   Retain an explicit diagnostic discriminator through graph/report and gate
   explanations while preserving the current ordering and projection rules.
 
-- **F4 — Explain callback-fallback read provenance.** A pool-limit report names
+- **F7 — Explain callback-fallback read provenance.** A pool-limit report names
   the pool size and promoted read without a path from an actual callback seed
   through the static source-owner closure. Add a bounded predecessor witness
   with callable creation/initialization availability and the first cache
@@ -419,7 +409,7 @@ closure`, conflating unresolved host requests, missing captured chunks,
   hypothesis until a neutral failing fixture establishes it.
 - **F6 — Expose a read-only bulk resolved-claim inventory.** `coverage`
   resolves every non-empty module claim set in one joint call, but emits only
-  module-level binding/atomic-group summaries (<peel/plan.rs>).
+  module-level binding/atomic-group summaries (<peel/patch_plan.rs>).
   `modules.json` describes materialized selected claims. Add a source-only,
   provenance-checked query such as
   `debundle claims inventory` that reports every authored claim in the scoped
@@ -479,7 +469,7 @@ Their priority stays in the dispatch order above.
   while changes to the selected declaration, source or effect contract still
   invalidate them.
 
-Placement-gate, `debundle run` (report opt-out, chunk-level incremental
+Placement-gate, `debundle-run` (report opt-out, chunk-level incremental
 rebuilds, codegen cache), and materialize-stage performance work lives in
 <perf/pipeline.md>.
 
@@ -491,9 +481,7 @@ rebuilds, codegen cache), and materialize-stage performance work lives in
    That AST is also consulted by `module_output::anonymous_statement_comments_by_span`
    and carries source maps/hygiene into output. A draining split is therefore
    an ownership-boundary change, not a local `iter()` → `into_iter()` edit.
-   The residual-item helper now returns `Option<ModuleItem>` (no temporary
-   result vector or fictitious error path). Profile the remaining required
-   copies before redesigning source ownership.
+   Profile the remaining required copies before redesigning source ownership.
 
 ### Read-off minimizer polish
 
@@ -532,7 +520,7 @@ rebuilds, codegen cache), and materialize-stage performance work lives in
 
 The ignored `inferred_pure_collection_constructors_with_literal_args_emit_no_s_cycle`
 fixture is a deferred **RegExp admission feature**, not a contradictory classifier
-bug. The `RegExp` row in `facts/abstract_domain/builtins.rs` throws on pattern
+bug. The `RegExp` row in `analysis_domain/builtins.rs` throws on pattern
 values, so purity needs static ECMA-262 pattern validation before admitting
 literal `RegExp` construction; the active classifier test correctly expects
 Unknown today. Keep the future test ignored until that precondition is
@@ -618,8 +606,7 @@ paths and source-unit IDs belong in the consuming repo.
   a whole-spec assignment replay. Reuse the source-only validation mode where
   it supplies that context; close any missing tree/global-context support.
   Include a deleted-anchor example caught before full analysis. Use bounded
-  `describe` output first; the concise explain mode below covers missing compact
-  diagnostics.
+  `describe` output first.
 - **W4 — Avoid unrelated rebuilds and unnecessary full graphs.** Investigate
   chunk-scoped selector/projection reuse and runtime-fixture invalidation so an
   ownership edit does not regenerate independent whole-program fixtures.
@@ -666,16 +653,7 @@ paths and source-unit IDs belong in the consuming repo.
   is intrinsically impossible or hide it with purity assertions.
 
 - **W9 — Complete downstream explicit-order adoption and extraction acceptance.**
-  Follow <plans/explicit_import_order.md>. Bound the source-analysis fact-store
-  memory before resuming large consumer runs. Migrate and validate
-  every configured downstream consumer with its reviewed complete priority;
-  preserve diagnostic and passing controls as distinct inputs. Update maintained
-  downstream guidance and land the production pin only after the final engine
-  passes fresh configured validation and emitted-runtime checks. Demonstrate
-  useful unseeded discovery, check, preview, application and behavior on that pin.
-  Selected-view semantic premises and selector anchors remain grounded in the
-  full authored tree while the selected placement view is edited; do not
-  substitute a rejected canonical graph or weaken full-context constraints.
+  Follow <plans/explicit_import_order.md>.
 
 - **W10 — Prove additional useful residual families.** The first complete
   constructor only moves true-entry atoms to one fresh owner while retaining the
@@ -700,6 +678,17 @@ reuse before removing raw YAML from graph export inputs.
 
 ## Deferred architecture decisions
 
+- **Strict selector resolution: only mode or revert.** `--no-elimination`
+  (<docs/selector_resolution.md> § Strict resolution) is opt-in. Decide whether
+  it becomes the resolver's only mode (dropping `resolved_by: elimination` and
+  `referenced_by`) or the flag is reverted. Decided by the count of
+  entities that fail under the flag in the Excalidraw and Tana web specs after
+  rewriting them with their own context or use-site anchors: zero, or a few with
+  a documented reason, makes strict the only mode. Baseline (2026-12-04, PR
+  adding the flag): Excalidraw 2 of 474 (`isBindingElementType` by
+  elimination, `vectorMagnitudeSq` by `referenced_by`); Tana web 78d928dca7
+  main chunk 1 of 9,701 (`isAudioCaptureErrorKind`, a `cross_ref` selector the
+  default mode reports as `own_selector`).
 - **Serialization for generated spec types.** Check whether protobuf-aware
   serialization can replace `spec_wire_serde_enums` in `BUILD.bazel` while keeping
   authored YAML and JSON field presence, unknown-field rejection and snake_case
@@ -710,6 +699,12 @@ reuse before removing raw YAML from graph export inputs.
   [A11 obligation](docs/design.md#conditions-on-the-input-chunk-assumptions-a1a11).
   Measure the cost and reach of a mandatory whole-chunk check before changing
   that contract. Purity consumers follow <plans/abstract_interpreter.md>.
+- **Above-chunk-root import paths.** `lowering/imports/imports_runtime.rs:198-203`
+  rebases an unresolved relative specifier (extra-file asset) with
+  `"../".repeat(depth)` + `normalize_relative_module_specifier`, not an artifact
+  path helper. Open: are specifiers that climb above the chunk root supported?
+  No → reject them and use the shared helper. Yes → add `rebase_relative_specifier`
+  to `artifacts/paths.rs` and call it here. Results differ only above the root.
 
 ## Retained spec capabilities
 

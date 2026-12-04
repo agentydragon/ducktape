@@ -8,24 +8,59 @@
 //! callables it invokes (`SynchronousCalls::heap_contents`), and an execution
 //! it cannot complete is a heap-frontier barrier in the graph emitter.
 
-use super::value_flow::Values;
+use super::statement_facts::{EffectCell, HeapContentCells, StatementFacts};
 use super::*;
-use crate::facts::abstract_domain::value::{Kind, Value};
+use analysis_domain::allocation_roots::{ArrayOriginCollector, array_candidate_roots_from_origins};
+use analysis_vocabulary::value::{Kind, Value};
+use js_ast::item_var_decl;
 use rustc_hash::{FxHashMap, FxHashSet};
+use value_flow::values::Values;
 
-pub(crate) struct HeapContentProofs<'a> {
+/// Native-read evidence the synchronous interpreter prepared for the chunk.
+pub trait NativeHeapReads {
+    /// The proof, author input (when not census-backed) and premises of a
+    /// native own-data read at `span`.
+    fn native_own_data_read(
+        &self,
+        span: Span,
+    ) -> Option<(
+        analysis_vocabulary::provenance::InferenceUse,
+        Option<analysis_vocabulary::inputs::NativeOperationInputEvidence>,
+        analysis_vocabulary::inputs::ProofDependencies,
+    )>;
+
+    /// Premises under which a direct native `Map` over a primitive entry
+    /// literal touches no existing heap content.
+    fn primitive_map_literal_heap_proof(
+        &self,
+        construction: &NewExpr,
+        flow: &ChunkValueFlow,
+        shadowed: &BTreeSet<&'static str>,
+    ) -> Option<analysis_vocabulary::inputs::ProofDependencies>;
+}
+
+/// Exact native freeze calls on fresh records the synchronous interpreter
+/// certified.
+pub trait FreshFreezeInputs {
+    /// The author input certifying `call`, if the proof covers it.
+    fn input_evidence(
+        &self,
+        call: &CallExpr,
+    ) -> Option<&analysis_vocabulary::inputs::NativeOperationInputEvidence>;
+}
+
+pub struct HeapContentProofs<'a> {
     pub local_class: &'a LocalClassHeapProof,
     pub set_iterable: &'a SetIterableProof,
-    pub fresh_freeze: &'a sync_effects::interpreter::synchronous_calls::FreshRecordFreezeHeapProof,
-    pub native_reads:
-        &'a sync_effects::interpreter::synchronous_calls::PreparedSynchronousCallIndex,
+    pub fresh_freeze: &'a dyn FreshFreezeInputs,
+    pub native_reads: &'a dyn NativeHeapReads,
     pub native_facts: &'a ValidatedNativeOperationFacts,
     pub shadowed: &'a BTreeSet<&'static str>,
 }
 
 /// The heap-content cells of a chunk's bodies, and the report uses of the
 /// native-read certificates the collection consumed per statement.
-pub(crate) struct ChunkHeapContents {
+pub struct ChunkHeapContents {
     /// First-order pre-await body cells of each callable, keyed like the
     /// execution index's callables (the body's span start).
     pub callables: BTreeMap<u32, HeapContentCells>,
@@ -33,12 +68,12 @@ pub(crate) struct ChunkHeapContents {
     /// removed. Used only after that exact call earns a heap-local receipt.
     pub checked_factory_arguments: BTreeMap<u32, HeapContentCells>,
     pub native_read_uses: Vec<(
-        Vec<crate::analysis_provenance::InferenceUse>,
-        Vec<crate::reports::schema::NativeOperationInputUse>,
+        Vec<analysis_vocabulary::provenance::InferenceUse>,
+        Vec<analysis_vocabulary::report_schema::NativeOperationInputUse>,
     )>,
 }
 
-pub(crate) fn annotate_heap_contents(
+pub fn annotate_heap_contents(
     body: &[TopLevelItemView<'_>],
     value_flow: &ChunkValueFlow,
     proofs: HeapContentProofs<'_>,
@@ -61,7 +96,7 @@ pub(crate) fn annotate_heap_contents(
     let mut checked_factory_arguments = BTreeMap::new();
     let mut native_read_uses = Vec::with_capacity(body.len());
     for (item, fact) in body.iter().zip(facts) {
-        let single_initializer = var_decl_of_item(item.as_module_item()).and_then(|declaration| {
+        let single_initializer = item_var_decl(item.as_module_item()).and_then(|declaration| {
             let [declarator] = declaration.decls.as_slice() else {
                 return None;
             };
@@ -78,30 +113,16 @@ pub(crate) fn annotate_heap_contents(
         // Keep transient hash sets scoped to this source unit. Repeated body
         // keys in the item still union here before one ordered merge below.
         let mut item_callables = FxHashMap::default();
-        let mut collector = ArrayContentCollector {
+        let mut collector = ArrayContentCollector::for_statement(
             value_flow,
-            statement_owner: fact.ordinal,
-            local_class_heap_proof: proofs.local_class,
-            set_iterable_proof: proofs.set_iterable,
-            fresh_freeze_proof: proofs.fresh_freeze,
-            native_reads: proofs.native_reads,
-            native_facts: proofs.native_facts,
-            shadowed: proofs.shadowed,
-            array_reachability: &reachability,
-            array_origins: &origins.0,
-            eager: HeapContentBuilder::default(),
-            callables: &mut item_callables,
-            deferred_allocations: BTreeSet::new(),
-            collect_one_shot_arrays: single_initializer.is_some(),
-            one_shot_allocations: BTreeSet::new(),
-            bodies: Vec::new(),
-            heap_native_integrity_uses: BTreeSet::new(),
-            native_read_inferences: BTreeMap::new(),
-            native_read_inputs: BTreeMap::new(),
-            position: LazyPosition::default(),
-            checked_factory_call: None,
-            direct_root_new_site,
-        };
+            fact.ordinal,
+            &proofs,
+            &reachability,
+            &origins.0,
+            &mut item_callables,
+        );
+        collector.collect_one_shot_arrays = single_initializer.is_some();
+        collector.direct_root_new_site = direct_root_new_site;
         item.as_module_item().visit_with(&mut collector);
         // A local export list wires live bindings without evaluating their
         // values or executing a heap operation. Export reentry and callback
@@ -158,7 +179,7 @@ pub(crate) fn annotate_heap_contents(
         // Prepare an argument-evaluation projection only for the small direct
         // fresh-record call shape. Its own collector cannot change generic
         // callable summaries, deferred allocations, or native observations.
-        if let Some(span) = var_decl_of_item(item.as_module_item()).and_then(|declaration| {
+        if let Some(span) = item_var_decl(item.as_module_item()).and_then(|declaration| {
             match declaration.decls.as_slice() {
                 [declarator] if matches!(declarator.name, Pat::Ident(_)) => {
                     match declarator.init.as_deref()?.unwrap_parens() {
@@ -179,30 +200,15 @@ pub(crate) fn annotate_heap_contents(
             }
         }) {
             let mut unused_callables = FxHashMap::default();
-            let mut projection = ArrayContentCollector {
+            let mut projection = ArrayContentCollector::for_statement(
                 value_flow,
-                statement_owner: fact.ordinal,
-                local_class_heap_proof: proofs.local_class,
-                set_iterable_proof: proofs.set_iterable,
-                fresh_freeze_proof: proofs.fresh_freeze,
-                native_reads: proofs.native_reads,
-                native_facts: proofs.native_facts,
-                shadowed: proofs.shadowed,
-                array_reachability: &reachability,
-                array_origins: &origins.0,
-                eager: HeapContentBuilder::default(),
-                callables: &mut unused_callables,
-                deferred_allocations: BTreeSet::new(),
-                collect_one_shot_arrays: false,
-                one_shot_allocations: BTreeSet::new(),
-                bodies: Vec::new(),
-                heap_native_integrity_uses: BTreeSet::new(),
-                native_read_inferences: BTreeMap::new(),
-                native_read_inputs: BTreeMap::new(),
-                position: LazyPosition::default(),
-                checked_factory_call: Some(span),
-                direct_root_new_site: None,
-            };
+                fact.ordinal,
+                &proofs,
+                &reachability,
+                &origins.0,
+                &mut unused_callables,
+            );
+            projection.checked_factory_call = Some(span);
             item.as_module_item().visit_with(&mut projection);
             checked_factory_arguments.insert(span, std::mem::take(&mut projection.eager).finish());
         }
@@ -211,32 +217,6 @@ pub(crate) fn annotate_heap_contents(
         callables,
         checked_factory_arguments,
         native_read_uses,
-    }
-}
-
-pub(crate) fn array_candidate_roots(body: &[TopLevelItemView<'_>]) -> BTreeSet<Value> {
-    let mut origins = ArrayOriginCollector::default();
-    for item in body {
-        item.as_module_item().visit_with(&mut origins);
-    }
-    array_candidate_roots_from_origins(&origins.0)
-}
-
-fn array_candidate_roots_from_origins(origins: &BTreeSet<u32>) -> BTreeSet<Value> {
-    origins
-        .iter()
-        .copied()
-        .map(|site| Value::Alloc(Kind::Object, site))
-        .collect()
-}
-
-#[derive(Default)]
-struct ArrayOriginCollector(BTreeSet<u32>);
-
-impl Visit for ArrayOriginCollector {
-    fn visit_array_lit(&mut self, node: &ArrayLit) {
-        self.0.insert(node.span.lo.0);
-        node.visit_children_with(self);
     }
 }
 
@@ -310,10 +290,8 @@ struct ArrayContentCollector<'a> {
     statement_owner: source_identity::SourceUnitOrdinal,
     local_class_heap_proof: &'a LocalClassHeapProof,
     set_iterable_proof: &'a SetIterableProof,
-    fresh_freeze_proof:
-        &'a sync_effects::interpreter::synchronous_calls::FreshRecordFreezeHeapProof,
-    native_reads:
-        &'a super::sync_effects::interpreter::synchronous_calls::PreparedSynchronousCallIndex,
+    fresh_freeze_proof: &'a dyn FreshFreezeInputs,
+    native_reads: &'a dyn NativeHeapReads,
     native_facts: &'a ValidatedNativeOperationFacts,
     shadowed: &'a BTreeSet<&'static str>,
     array_reachability: &'a CandidateObjectIndex<'a>,
@@ -335,12 +313,52 @@ struct ArrayContentCollector<'a> {
     /// invoke as a callable. A class member's eager parts run in the
     /// enclosing body although its entry is already pushed.
     bodies: Vec<(Option<u32>, u32)>,
-    heap_native_integrity_uses: BTreeSet<crate::reports::schema::NativeIntegrityUse>,
-    native_read_inferences: BTreeMap<u32, crate::analysis_provenance::InferenceUse>,
-    native_read_inputs: BTreeMap<u32, crate::reports::schema::NativeOperationInputUse>,
+    heap_native_integrity_uses: BTreeSet<analysis_vocabulary::report_schema::NativeIntegrityUse>,
+    native_read_inferences: BTreeMap<u32, analysis_vocabulary::provenance::InferenceUse>,
+    native_read_inputs: BTreeMap<u32, analysis_vocabulary::report_schema::NativeOperationInputUse>,
     position: LazyPosition,
     checked_factory_call: Option<u32>,
     direct_root_new_site: Option<u32>,
+}
+
+impl<'a> ArrayContentCollector<'a> {
+    /// One walk of one source-unit statement. The proofs, reachability index
+    /// and origin set are the same for every walk of a statement, so they come
+    /// in together; what a particular walk collects stays at its call site,
+    /// and every other field starts from the collector's own empty state.
+    fn for_statement(
+        value_flow: &'a ChunkValueFlow,
+        statement_owner: source_identity::SourceUnitOrdinal,
+        proofs: &HeapContentProofs<'a>,
+        array_reachability: &'a CandidateObjectIndex<'a>,
+        array_origins: &'a BTreeSet<u32>,
+        callables: &'a mut FxHashMap<u32, HeapContentBuilder>,
+    ) -> Self {
+        Self {
+            value_flow,
+            statement_owner,
+            local_class_heap_proof: proofs.local_class,
+            set_iterable_proof: proofs.set_iterable,
+            fresh_freeze_proof: proofs.fresh_freeze,
+            native_reads: proofs.native_reads,
+            native_facts: proofs.native_facts,
+            shadowed: proofs.shadowed,
+            array_reachability,
+            array_origins,
+            eager: HeapContentBuilder::default(),
+            callables,
+            deferred_allocations: BTreeSet::new(),
+            collect_one_shot_arrays: false,
+            one_shot_allocations: BTreeSet::new(),
+            bodies: Vec::new(),
+            heap_native_integrity_uses: BTreeSet::new(),
+            native_read_inferences: BTreeMap::new(),
+            native_read_inputs: BTreeMap::new(),
+            position: LazyPosition::default(),
+            checked_factory_call: None,
+            direct_root_new_site: None,
+        }
+    }
 }
 
 impl ArrayContentCollector<'_> {
@@ -532,12 +550,12 @@ impl ArrayContentCollector<'_> {
     /// proofs at sites this collector also visits, so this record covers it.
     fn record_native_input_use(
         &mut self,
-        evidence: crate::analysis_inputs::NativeOperationInputEvidence,
+        evidence: analysis_vocabulary::inputs::NativeOperationInputEvidence,
         span: swc_common::Span,
     ) {
         self.native_read_inputs.insert(
             span.lo.0,
-            crate::reports::schema::NativeOperationInputUse {
+            analysis_vocabulary::report_schema::NativeOperationInputUse {
                 evidence,
                 source_location: None,
                 span,
@@ -551,7 +569,7 @@ impl ArrayContentCollector<'_> {
             if let Some(evidence) = evidence {
                 self.native_read_inputs.insert(
                     member.span.lo.0,
-                    crate::reports::schema::NativeOperationInputUse {
+                    analysis_vocabulary::report_schema::NativeOperationInputUse {
                         evidence,
                         source_location: None,
                         span: member.span,
@@ -745,8 +763,8 @@ impl Visit for ArrayContentCollector<'_> {
             )
         {
             self.heap_native_integrity_uses
-                .insert(crate::reports::schema::NativeIntegrityUse {
-                    guard: crate::reports::schema::NativeIntegrityGuard::NativeCallIdentity,
+                .insert(analysis_vocabulary::report_schema::NativeIntegrityUse {
+                    guard: analysis_vocabulary::report_schema::NativeIntegrityGuard::NativeCallIdentity,
                     value_input_refs: dependencies.value_inputs,
                     no_accessor_install_refs: dependencies.no_accessor_install_callables,
                     program_premises: dependencies.program_premises,
@@ -783,8 +801,9 @@ impl Visit for ArrayContentCollector<'_> {
                 .dependencies_for_constructor(node.span)
             {
                 self.heap_native_integrity_uses.insert(
-                    crate::reports::schema::NativeIntegrityUse {
-                        guard: crate::reports::schema::NativeIntegrityGuard::SetIterable,
+                    analysis_vocabulary::report_schema::NativeIntegrityUse {
+                        guard:
+                            analysis_vocabulary::report_schema::NativeIntegrityGuard::SetIterable,
                         value_input_refs: dependencies.value_inputs.clone(),
                         no_accessor_install_refs: dependencies
                             .no_accessor_install_callables
@@ -799,7 +818,7 @@ impl Visit for ArrayContentCollector<'_> {
             {
                 self.native_read_inputs.insert(
                     node.span.lo.0,
-                    crate::reports::schema::NativeOperationInputUse {
+                    analysis_vocabulary::report_schema::NativeOperationInputUse {
                         evidence: evidence.clone(),
                         source_location: None,
                         span: node.span,
@@ -818,8 +837,8 @@ impl Visit for ArrayContentCollector<'_> {
         {
             if !dependencies.is_empty() {
                 self.heap_native_integrity_uses.insert(
-                    crate::reports::schema::NativeIntegrityUse {
-                        guard: crate::reports::schema::NativeIntegrityGuard::LocalClassConstruction,
+                    analysis_vocabulary::report_schema::NativeIntegrityUse {
+                        guard: analysis_vocabulary::report_schema::NativeIntegrityGuard::LocalClassConstruction,
                         value_input_refs: dependencies.value_inputs.clone(),
                         no_accessor_install_refs: dependencies
                             .no_accessor_install_callables

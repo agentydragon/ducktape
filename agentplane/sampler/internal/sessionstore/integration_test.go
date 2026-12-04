@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +27,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
-	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wirefixture"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -511,7 +513,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	conversation.ActiveContext = conversation.Context()
-	if err := store.transaction(t.Context(), func(ctx context.Context, tx *sql.Tx) error { return store.updateConversation(ctx, tx, conversation) }); err != nil {
+	if err := store.transaction(t.Context(), "sampler.test_fixture", func(ctx context.Context, tx *sql.Tx) error { return store.updateConversation(ctx, tx, conversation) }); err != nil {
 		t.Fatal(err)
 	}
 
@@ -757,6 +759,16 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const partialItemID = "interrupted-sampling-item"
+	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(),
+		protocol.WireBytes{Bytes: []byte("provider response prefix")}, true,
+		&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: partialItemID}}}); err != nil {
+		t.Fatal(err)
+	}
+	var dispatchSequence int64
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT dispatch_sequence FROM sampler_intent WHERE id=$1`, intentID).Scan(&dispatchSequence); err != nil {
+		t.Fatal(err)
+	}
 	activeCommand := commandID
 	if err := store.FailExecution(t.Context(), owner, session.ID, &activeCommand, errors.New("provider stream interrupted")); err != nil {
 		t.Fatal(err)
@@ -793,6 +805,30 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 	if result["status"] != "abandoned" || result["remote_outcome"] != "unknown" || result["automatic_replay"] != false ||
 		result["provider_completion_unknown"] != true || result["output_committed"] != false {
 		t.Fatalf("sampling abandonment result=%v", result)
+	}
+	events, err := store.Events(t.Context(), session.ID, 0, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reconciliation *eventpb.ConversationReconciled
+	var reconciliationSources []uint64
+	for _, entry := range events {
+		if candidate := entry.GetEvent().GetConversationReconciled(); candidate != nil {
+			reconciliation = candidate
+			reconciliationSources = entry.GetEvent().GetSourceSequences()
+		}
+	}
+	if reconciliation == nil || reconciliation.GetTurnId() != commandID || len(reconciliation.GetItems()) != 1 ||
+		reconciliation.GetItems()[0].GetItemId() != partialItemID ||
+		reconciliation.GetItems()[0].GetDisposition() != eventpb.RecoveryDisposition_RECOVERY_DISPOSITION_ABSENT ||
+		!slices.Contains(reconciliationSources, uint64(dispatchSequence)) {
+		t.Fatalf("interrupted sampling reconciliation=%+v, dispatch sequence=%d", reconciliation, dispatchSequence)
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent_source WHERE intent_id=$1`, intentID); got != 0 {
+		t.Fatalf("interrupted sampling recovery retained source projection rows: %d", got)
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent_started_item WHERE intent_id=$1`, intentID); got != 0 {
+		t.Fatalf("interrupted sampling recovery retained item projection rows: %d", got)
 	}
 	command, err := store.GetCommand(t.Context(), session.ID, commandID)
 	if err != nil || command.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN {
@@ -1284,6 +1320,29 @@ func TestStoreLargeEvidenceIsFragmentedAndReconstructed(t *testing.T) {
 	}
 }
 
+func TestStoreEmptyProcessOutputRemainsNonNull(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	if err := store.RegisterProcess(t.Context(), owner, "empty-output", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RetainProcessOutput(t.Context(), owner, "empty-output", 1, nil, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ProcessResult(t.Context(), owner, "empty-output", nil, executionstate.ProcessRunning, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AbandonProcess(t.Context(), owner, "empty-output", nil, outputbuffer.New(outputbuffer.MaxBytes), NestedUnknown, ""); err != nil {
+		t.Fatal(err)
+	}
+	var length int
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT octet_length(buffered_output) FROM sampler_process WHERE id=$1`, "empty-output").Scan(&length); err != nil {
+		t.Fatal(err)
+	}
+	if length != 0 {
+		t.Fatalf("empty output has %d bytes", length)
+	}
+}
+
 func TestStoreUnreadProcessOutputKeepsHeadAndTail(t *testing.T) {
 	store, _, owner := claimedSession(t)
 	if err := store.RegisterProcess(t.Context(), owner, "process-output", false); err != nil {
@@ -1681,7 +1740,7 @@ func TestGooseInitializationPreservesRetainedState(t *testing.T) {
 	session := openSessionForStore(t, store, "")
 	admitInput(t, store, session.ID, "stored-command", "stored input")
 	owner := claim(t, store, session)
-	if err := store.transaction(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+	if err := store.transaction(t.Context(), "sampler.test_fixture", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -1983,7 +2042,7 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	// Stored and freshly built items serialize their keys in different orders.
 	normalized := func(item responses.Item) string {
 		var fields map[string]any
-		if err := json.Unmarshal([]byte(string(wirefixture.MustMarshalJSON(t, item))), &fields); err != nil {
+		if err := json.Unmarshal([]byte(string(wiretest.MustMarshalJSON(t, item))), &fields); err != nil {
 			t.Fatal(err)
 		}
 		encoded, err := json.Marshal(fields)

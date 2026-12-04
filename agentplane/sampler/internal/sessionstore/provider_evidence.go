@@ -21,7 +21,7 @@ func (e *ResponseEvidence) Record(ctx context.Context, payload protocol.Provider
 	if semanticProgress && e.ProgressLease <= 0 {
 		return protocol.ErrInvalid
 	}
-	return e.Store.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	return e.Store.transaction(ctx, "sampler.record_provider_evidence", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerHeader(ctx, tx, e.Owner)
 		if err != nil {
 			return err
@@ -65,6 +65,11 @@ func (e *ResponseEvidence) Record(ctx context.Context, payload protocol.Provider
 		sources, err := e.Store.recordEvidenceWithSources(ctx, tx, conversation, session, e.IntentID, payload.Kind(), eventpb.ExecutionProgress_PHASE_RECEIVED, payload)
 		if err != nil {
 			return err
+		}
+		if conversation.Pending.Kind == PendingIntentSampling {
+			if err := recordSamplingStartedItems(ctx, tx, e.IntentID, sources, observations); err != nil {
+				return err
+			}
 		}
 		for _, observation := range observations {
 			if observation == nil {

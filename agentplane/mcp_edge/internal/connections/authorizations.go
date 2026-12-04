@@ -32,7 +32,6 @@ const (
 	refusedCaller      Refusal = "Identity is missing or no longer current"
 	refusedGrant       Refusal = "grant is not authorized"
 	refusedUnbound     Refusal = "Connection requires an Identity binding"
-	refusedLegacy      Refusal = "legacy ServiceAccount binding requires operator Identity rebind"
 )
 
 // enrollmentWindow is how long an authorization has for consent, the upstream sign-in and the code exchange.
@@ -72,7 +71,20 @@ func (s *Store) CreateEnrollment(ctx context.Context, tx *sql.Tx, e NewEnrollmen
 // Activate turns the allowed enrollment into the active grant of the same id, once: it creates the Connection the
 // consent named, or replaces the authority of the one it reconnects, and claims the enrollment so it issues no
 // second grant. The consent must be live, decided by the approver, and its exact Identity must still be live.
-func (s *Store) Activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver Operator) error {
+//
+// With claims on, the bound Identity is claimed before the row is written. On success the caller must call Finish on
+// the returned Activation once its transaction has committed or rolled back; on error Activate has compensated and
+// the Activation is nil.
+func (s *Store) Activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver Operator) (*Activation, error) {
+	a := &Activation{claimer: s.claims, end: s.claims.bind()}
+	if err := s.activate(ctx, tx, id, approver, a); err != nil {
+		a.Finish(ctx, false)
+		return nil, err
+	}
+	return a, nil
+}
+
+func (s *Store) activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver Operator, a *Activation) error {
 	e, err := lockEnrollmentWhere(ctx, tx, "id", id)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -108,6 +120,13 @@ func (s *Store) Activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver
 			if c.version != allowed.expectedVersion {
 				return false, refusedChanged
 			}
+			a.connectionID = c.id
+			if c.boundIdentity == nil || *c.boundIdentity != *g.identity {
+				if err := s.claims.register(ctx, c.id, *g.identity); err != nil {
+					return false, err
+				}
+				a.registered, a.replaced = g.identity, c.boundIdentity
+			}
 			if _, err := tx.ExecContext(ctx, `
 				UPDATE external_connection_grant SET status = $2, revoked_at = $3 WHERE connection_id = $1 AND status <> $2`,
 				c.id, grantRevoked, activatedAt); err != nil {
@@ -118,11 +137,15 @@ func (s *Store) Activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver
 				g.revision = c.grants[len(c.grants)-1].revision + 1
 			}
 			c.boundIdentity = g.identity
-			c.identityBindingRequired = false
 			return true, insertGrant(ctx, tx, g)
 		})
 	case newConnection:
 		g.connectionID, g.revision = uuid.New(), 1
+		a.connectionID = g.connectionID
+		if err = s.claims.register(ctx, g.connectionID, *g.identity); err != nil {
+			return err
+		}
+		a.registered = g.identity
 		err = createConnection(ctx, tx, g, allowed.displayName)
 	}
 	if err != nil {
@@ -142,9 +165,8 @@ func createConnection(ctx context.Context, tx *sql.Tx, g grant, displayName stri
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO external_connection (id, display_name, bound_identity, identity_binding_required, binding_version,
-			version, created_at, updated_at)
-		VALUES ($1, $2, $3::jsonb, false, 0, 1, $4, $4)`, g.connectionID, displayName, bound, g.createdAt); err != nil {
+		INSERT INTO external_connection (id, display_name, bound_identity, binding_version, version, created_at, updated_at)
+		VALUES ($1, $2, $3::jsonb, 0, 1, $4, $4)`, g.connectionID, displayName, bound, g.createdAt); err != nil {
 		return err
 	}
 	if err := insertGrant(ctx, tx, g); err != nil {
@@ -177,20 +199,18 @@ type ResolvedGrant struct {
 	Identity     auth.Identity
 }
 
-// ResolveGrant resolves an active OAuth grant to its Connection's live Identity. Legacy ServiceAccount bindings are
-// retained for operator review but can never be returned as an effective caller.
+// ResolveGrant resolves an active OAuth grant to its Connection's live Identity.
 func (s *Store) ResolveGrant(ctx context.Context, tx *sql.Tx, id uuid.UUID, issuer, clientID string) (ResolvedGrant, error) {
 	var status grantStatus
 	var grantIssuer, grantClientID string
 	var connectionID uuid.UUID
 	var bound []byte
-	var identityBindingRequired bool
 	err := tx.QueryRowContext(
 		ctx, `
-		SELECT g.status, g.issuer, g.client_id, g.connection_id, c.bound_identity, c.identity_binding_required
+		SELECT g.status, g.issuer, g.client_id, g.connection_id, c.bound_identity
 		FROM external_connection_grant g JOIN external_connection c ON c.id = g.connection_id
 		WHERE g.id = $1`, id,
-	).Scan(&status, &grantIssuer, &grantClientID, &connectionID, &bound, &identityBindingRequired)
+	).Scan(&status, &grantIssuer, &grantClientID, &connectionID, &bound)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return ResolvedGrant{}, refusedGrant
@@ -199,9 +219,6 @@ func (s *Store) ResolveGrant(ctx context.Context, tx *sql.Tx, id uuid.UUID, issu
 	case status != grantActive || grantIssuer != issuer || grantClientID != clientID:
 		return ResolvedGrant{}, refusedGrant
 	case bound == nil:
-		if identityBindingRequired {
-			return ResolvedGrant{}, refusedLegacy
-		}
 		return ResolvedGrant{}, refusedUnbound
 	}
 	identity, err := decodeIdentity(bound)

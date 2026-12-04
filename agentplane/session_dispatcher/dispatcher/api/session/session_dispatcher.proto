@@ -33,11 +33,26 @@ service SessionDispatcher {
   rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse) {
     option (google.api.http) = {post: "/v1/sessions/{session_id}:interruptTurn" body: "*"};
   }
+  // Closes the Session's admission, for the app only (any other caller is refused). A closed Session
+  // refuses new commands, mailbox appends and mailbox acknowledgements with `FAILED_PRECONDITION`, and
+  // holds every command already queued: delivery skips it, each queued dispatch carries the
+  // `SESSION_CLOSED` delivery blocker, and no wake is requested. The Dispatcher also interrupts the
+  // turn the Session is running, if its activity shows one. Mailbox reads and watches keep working.
+  // Closing a closed Session changes nothing.
+  rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse) {
+    option (google.api.http) = {post: "/v1/sessions/{session_id}:close" body: "*"};
+  }
+  // Reopens the Session's admission, for the app only. Held commands resume delivery in their
+  // original order, inbox notices resume, and the `SESSION_CLOSED` blockers clear. Reopening an open
+  // Session changes nothing.
+  rpc ReopenSession(ReopenSessionRequest) returns (ReopenSessionResponse) {
+    option (google.api.http) = {post: "/v1/sessions/{session_id}:reopen" body: "*"};
+  }
   // Stores the request and answers with the Session in waiting materialization; creation is delivered once the Sandbox is `Ready`, before any
   // command for the Session. The selected placement must include its exact Sandbox UID; a missing Sandbox fails
   // `NOT_FOUND`, and a different current UID fails `FAILED_PRECONDITION` before recording. `session_id` must be a
-  // canonical lowercase UUID and is the idempotency key: a retry with the same placement, exact execution target and request answers
-  // with the same Session;
+  // canonical lowercase UUID and is the idempotency key: a retry with the same placement, exact execution target, named
+  // Identity and request answers with the same Session;
   // conflicting requests under that ID fail `ALREADY_EXISTS`.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
     option (google.api.http) = {post: "/v1/sessions" body: "*"};
@@ -81,6 +96,44 @@ service SessionDispatcher {
   rpc CancelDispatch(CancelDispatchRequest) returns (CancelDispatchResponse) {
     option (google.api.http) = {post: "/v1/dispatches/{command_id}:cancel" body: "*"};
   }
+  // Session mailbox. Reads, watches and acknowledgements use ListSessions' retained owner scope.
+  // Event appends are for Dispatcher service callers (the Notification Service) and carry the provenance
+  // they verified. A Session created before mailboxes has none: every call fails `FAILED_PRECONDITION`.
+  rpc ReadMailbox(ReadMailboxRequest) returns (ReadMailboxResponse) {}
+  // Entries after `after_cursor` in cursor order, then new ones; the stream ends with
+  // `reconnect_required` when its lease expires. Reconnect from the last cursor received.
+  rpc WatchMailbox(WatchMailboxRequest) returns (stream WatchMailboxResponse) {
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/mailbox/entries:watch"};
+  }
+  // Advances the acknowledged cursor; an older cursor changes nothing. A cursor beyond the
+  // last entry fails `OUT_OF_RANGE`.
+  rpc AcknowledgeMailbox(AcknowledgeMailboxRequest) returns (AcknowledgeMailboxResponse) {}
+  // Current mailbox counters and notice delivery state, resent when they change. Operator
+  // diagnostics: entries come from `WatchMailbox`. The stream ends with `reconnect_required` when
+  // its lease expires.
+  rpc WatchMailboxStatus(WatchMailboxStatusRequest) returns (stream WatchMailboxStatusResponse) {
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/mailbox/status:watch"};
+  }
+  // The mailbox's current status, as `WatchMailboxStatus` sends it. Session owner scope.
+  rpc GetMailboxStatus(GetMailboxStatusRequest) returns (GetMailboxStatusResponse) {}
+  // A message as its sender sees it: where it went and how far the recipient has moved past it, never
+  // the mailbox's other entries. Only the sending Identity, or a Dispatcher service caller, may read it;
+  // another caller sees `NOT_FOUND`.
+  rpc GetMailboxMessage(GetMailboxMessageRequest) returns (GetMailboxMessageResponse) {}
+  // Appends a provider event. A replay of the same `provider` and `source_event_key` with the same
+  // payload answers with the existing entry, its `subscription_ids` united with the replay's; another
+  // payload under that key fails `ALREADY_EXISTS`. For Dispatcher service callers.
+  rpc AppendMailboxEvent(AppendMailboxEventRequest) returns (AppendMailboxEventResponse) {}
+  // Appends a direct message. A retry under the same sender and `idempotency_key` with the same
+  // body answers with the existing entry; other content fails `ALREADY_EXISTS`. A sender with too
+  // many unacknowledged messages fails `RESOURCE_EXHAUSTED`.
+  //
+  // An Identity workload sends as itself: its credential names the sender and its Sandbox, and the
+  // request names neither (`INVALID_ARGUMENT` if it does). A Session takes messages from its own
+  // Identity without a grant; any other Identity needs a `session_inbox_access` rule allowing
+  // `send_message` to the Session's Sandbox, else `PERMISSION_DENIED`. A Dispatcher service caller
+  // names an already verified sender instead.
+  rpc AppendMailboxMessage(AppendMailboxMessageRequest) returns (AppendMailboxMessageResponse) {}
 }
 
 // Where a Dispatch is. The one vocabulary of every dispatch.
@@ -324,6 +377,11 @@ message CreateSessionRequest {
   optional string setup_script = 4;  // selected only at creation
   reserved 6, 7, 8;
   reserved "environment_hosted", "central_sampler", "initial_executor";
+  // The exact Identity incarnation (name and UID, both required) the Session is created with. Dispatcher checks it
+  // equals the Identity the Session will run as: the Identity the placement's Sandbox names now. A different
+  // Identity fails `FAILED_PRECONDITION`; a retry under the same `session_id` naming another Identity fails
+  // `ALREADY_EXISTS`. The caller still needs authority to create a Session as that Identity.
+  agentplane.proto.Identity identity = 9;
 }
 
 // The current materialization of a Session by its placement owner. Acceptance is durable owner
@@ -349,6 +407,13 @@ message SessionStatus {
   // The exact Environment selected at creation. DELETED never adopts a same-name replacement.
   RequiredEnvironment required_environment = 5;
   SessionActivity activity = 6;
+  // Whether the Session admits new commands and mailbox appends; see `CloseSession`.
+  Admission admission = 7;
+  enum Admission {
+    ADMISSION_UNSPECIFIED = 0;
+    ADMISSION_OPEN = 1;
+    ADMISSION_CLOSED = 2;
+  }
 }
 
 message SessionActivity {
@@ -396,6 +461,22 @@ message Session {
   agentplane.proto.Identity identity = 16;
 }
 
+message CloseSessionRequest {
+  string session_id = 1;
+}
+
+message CloseSessionResponse {
+  Session session = 1;
+}
+
+message ReopenSessionRequest {
+  string session_id = 1;
+}
+
+message ReopenSessionResponse {
+  Session session = 1;
+}
+
 message CreateSessionResponse {
   Session session = 1;
 }
@@ -438,4 +519,169 @@ message WatchSessionsResponse {
   // Checkpoint after this frame. Intermediate writes may coalesce into the latest record.
   // Listener reconnect replays a full snapshot, including records before this cursor.
   string resume_token = 3;
+}
+
+message Mailbox {
+  string session_id = 1;
+  string mailbox_id = 2;
+  // Highest assigned entry cursor. Entries are numbered from 1 without gaps.
+  int64 last_cursor = 3;
+  // Highest cursor the Session has acknowledged.
+  int64 acknowledged = 4;
+  // Highest cursor an inbox notice has named to the Session.
+  int64 covered = 5;
+}
+
+message MailboxEntry {
+  int64 cursor = 1;
+  google.protobuf.Timestamp created_at = 2;
+  oneof content {
+    MailboxEvent event = 3;
+    MailboxMessage message = 4;
+  }
+}
+
+// An immutable provider payload the Notification Service matched to subscriptions.
+message MailboxEvent {
+  string provider = 1;
+  // The provider's own key for the event, unique per Session and provider.
+  string source_event_key = 2;
+  repeated string subscription_ids = 3;
+  bytes payload = 4;
+}
+
+message MailboxMessage {
+  // Assigned by the Dispatcher; ignored in an append request.
+  string message_id = 1;
+  // The verified sender Identity and the Sandbox its credential is controlled by.
+  agentplane.proto.Identity sender = 2;
+  string sender_sandbox = 3;
+  // Unique per sender and Session mailbox.
+  string idempotency_key = 4;
+  // 1 to 32768 UTF-8 bytes.
+  string body = 5;
+  // The sender's own label for the Session it writes from; nothing verifies it.
+  optional string from_session = 6;
+}
+
+message ReadMailboxRequest {
+  string session_id = 1;
+  int64 after_cursor = 2;
+  // 1-100; zero selects 50.
+  uint32 limit = 3;
+}
+
+message ReadMailboxResponse {
+  Mailbox mailbox = 1;
+  repeated MailboxEntry entries = 2;
+}
+
+message WatchMailboxRequest {
+  string session_id = 1;
+  int64 after_cursor = 2;
+}
+
+message WatchMailboxResponse {
+  oneof frame {
+    MailboxEntry entry = 1;
+    // Every entry through the cursor of the last entry frame has been sent. May repeat.
+    CaughtUp caught_up = 2;
+    google.protobuf.Empty reconnect_required = 3;
+  }
+}
+
+message AcknowledgeMailboxRequest {
+  string session_id = 1;
+  int64 through_cursor = 2;
+}
+
+message AcknowledgeMailboxResponse {
+  Mailbox mailbox = 1;
+}
+
+message AppendMailboxEventRequest {
+  string session_id = 1;
+  MailboxEvent event = 2;
+}
+
+message AppendMailboxEventResponse {
+  MailboxEntry entry = 1;
+}
+
+message AppendMailboxMessageRequest {
+  string session_id = 1;
+  MailboxMessage message = 2;
+}
+
+message AppendMailboxMessageResponse {
+  MailboxEntry entry = 1;
+}
+
+// Why the next inbox notice has not been sent yet.
+enum MailboxNoticeWait {
+  MAILBOX_NOTICE_WAIT_UNSPECIFIED = 0;
+  MAILBOX_NOTICE_WAIT_NONE = 1;               // every entry has been announced or acknowledged
+  MAILBOX_NOTICE_WAIT_DEBOUNCE = 2;           // unannounced entries are inside the debounce window
+  MAILBOX_NOTICE_WAIT_NOTICE_IN_FLIGHT = 3;   // the previous notice is still being delivered
+  MAILBOX_NOTICE_WAIT_DUE = 4;                // due now; a lasting DUE means the notice worker is stuck
+}
+
+message MailboxNotice {
+  string command_id = 1;
+  // The last entry the notice names.
+  int64 through_cursor = 2;
+  // The notice command's delivery state; unspecified when its receipt no longer exists.
+  DeliveryState state = 3;
+  optional string reason = 4;
+}
+
+message MailboxStatus {
+  Mailbox mailbox = 1;
+  // Absent before the first notice.
+  MailboxNotice latest_notice = 2;
+  // Entries beyond the covered and acknowledged cursors.
+  int64 unannounced_count = 3;
+  // Entries beyond the acknowledged cursor.
+  int64 unacknowledged_count = 4;
+  // When the unannounced entries become due for a notice; absent when there are none.
+  google.protobuf.Timestamp notice_due_at = 5;
+  MailboxNoticeWait wait = 6;
+}
+
+message WatchMailboxStatusRequest {
+  string session_id = 1;
+}
+
+message WatchMailboxStatusResponse {
+  oneof frame {
+    MailboxStatus status = 1;
+    google.protobuf.Empty reconnect_required = 2;
+  }
+}
+
+message GetMailboxStatusRequest {
+  string session_id = 1;
+}
+
+message GetMailboxStatusResponse {
+  MailboxStatus status = 1;
+}
+
+message GetMailboxMessageRequest {
+  string message_id = 1;
+}
+
+message GetMailboxMessageResponse {
+  MailboxSentMessage message = 1;
+}
+
+message MailboxSentMessage {
+  string message_id = 1;
+  string session_id = 2;
+  string idempotency_key = 3;
+  google.protobuf.Timestamp accepted_at = 4;
+  // An inbox notice has named the message to the Session.
+  bool covered = 5;
+  // The Session acknowledged its mailbox through the message.
+  bool acknowledged = 6;
 }

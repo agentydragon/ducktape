@@ -3,11 +3,11 @@ use std::collections::{BTreeSet, HashMap};
 
 use swc_ecma_ast::Id;
 
-use crate::StatementKind;
-use crate::analysis_inputs::CommutingStatementsRef;
-use crate::execution_evidence::SourceLocation;
-use crate::facts::CallbackFactoryBarrierFact;
-use crate::purity::Purity;
+use analysis::facts::statement_facts::CallbackFactoryBarrierFact;
+use analysis_domain::item_views::StatementKind;
+use analysis_vocabulary::execution_evidence::SourceLocation;
+use analysis_vocabulary::inputs::CommutingStatementsRef;
+use analysis_vocabulary::purity::Purity;
 
 use super::edge::{DependencyEdge, DependencyEdgeId, EdgeReason, EdgeRole};
 
@@ -59,10 +59,11 @@ pub struct SourceUnit {
     pub kind: StatementKind,
     pub purity: Purity,
     pub callback_factory_barriers: Vec<CallbackFactoryBarrierFact>,
-    pub heap_native_integrity_uses: Vec<crate::reports::schema::NativeIntegrityUse>,
-    pub synchronous_execution: Option<crate::reports::schema::SynchronousExecutionReport>,
-    pub callback_factory_uses: Vec<crate::facts::CallbackFactoryUseFact>,
-    pub returned_record_uses: Vec<crate::facts::ReturnedRecordUseFact>,
+    pub heap_native_integrity_uses: Vec<analysis_vocabulary::report_schema::NativeIntegrityUse>,
+    pub synchronous_execution:
+        Option<analysis_vocabulary::report_schema::SynchronousExecutionReport>,
+    pub callback_factory_uses: Vec<analysis::facts::statement_facts::CallbackFactoryUseFact>,
+    pub returned_record_uses: Vec<analysis::facts::statement_facts::ReturnedRecordUseFact>,
 }
 
 /// Declaration-based classification, independent of syntax kind and destination.
@@ -166,7 +167,7 @@ impl DependencyGraph {
     /// dropping such edges would hand the planner-side gate a weaker
     /// graph than the one the report described.
     pub(super) fn from_report(
-        report: &crate::DependencyGraphReport,
+        report: &crate::report::DependencyGraphReport,
     ) -> Result<(Self, HashMap<String, SourceUnitId>), GraphReportIdError> {
         let mut by_id = HashMap::with_capacity(report.nodes.len());
         let mut nodes = Vec::with_capacity(report.nodes.len());

@@ -5,17 +5,18 @@
 //! layout and YAML comments are not an editing contract.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, anyhow, bail};
 use clap::Args as ClapArgs;
 use serde::Serialize;
-use spec::{BindingAnnotation, LogicalModule, ModulePath};
+use spec::annotations::BindingAnnotation;
+use spec::{LogicalModule, ModulePath};
 use spec_modules::read_module_file;
 
-use crate::binding::resolve_unambiguous;
+use binding::resolve_unambiguous;
 use yaml_edit::write_yaml_atomic;
 
 /// Args for `debundle bindings comment <sym> [...]`.
@@ -60,7 +61,7 @@ struct CommentArgs {
     /// Output format for read mode. Default `text` on tty, `json`
     /// on pipe.
     #[arg(long, value_enum)]
-    format: Option<peel::OutputFormat>,
+    format: Option<peel::output_format::OutputFormat>,
 
     /// Validate (or simulate) but do not modify any file.
     #[arg(long)]
@@ -103,7 +104,7 @@ pub fn run_binding_comment_cmd(
         mode,
         args.comment.dry_run,
     )?;
-    let format = peel::OutputFormat::resolve(args.comment.format);
+    let format = peel::output_format::OutputFormat::resolve(args.comment.format);
     write_comment_outcome(output, &outcome, format)
 }
 
@@ -165,10 +166,10 @@ enum Locator<'a> {
 fn write_comment_outcome(
     output: &mut dyn std::io::Write,
     outcome: &CommentOutcome,
-    format: peel::OutputFormat,
+    format: peel::output_format::OutputFormat,
 ) -> Result<()> {
     match format {
-        peel::OutputFormat::Text => {
+        peel::output_format::OutputFormat::Text => {
             // Text keeps the bare-line shape: an unset comment prints an
             // empty line. The null/"" distinction lives in JSON.
             command_output::write_line(
@@ -176,7 +177,7 @@ fn write_comment_outcome(
                 format_args!("{}", outcome.comment.as_deref().unwrap_or("")),
             )?;
         }
-        peel::OutputFormat::Json | peel::OutputFormat::Ndjson => {
+        peel::output_format::OutputFormat::Json | peel::output_format::OutputFormat::Ndjson => {
             let locator = match outcome.kind {
                 OutcomeKind::Binding => Locator::Binding(&outcome.locator),
                 OutcomeKind::Module => Locator::Module(&outcome.locator),
@@ -186,9 +187,12 @@ fn write_comment_outcome(
                 comment: outcome.comment.as_deref(),
                 action: outcome.action,
             };
-            command_output::write_report(&payload, peel::OutputFormat::Ndjson, output, |_, _| {
-                Ok(())
-            })?;
+            command_output::write_report(
+                &payload,
+                peel::output_format::OutputFormat::Ndjson,
+                output,
+                |_, _| Ok(()),
+            )?;
         }
     }
     Ok(())
@@ -239,7 +243,7 @@ pub fn run_module_comment_cmd(
         mode,
         args.comment.dry_run,
     )?;
-    let format = peel::OutputFormat::resolve(args.comment.format);
+    let format = peel::output_format::OutputFormat::resolve(args.comment.format);
     write_comment_outcome(output, &outcome, format)
 }
 
@@ -331,43 +335,42 @@ fn run_editor(current: &str) -> Result<String> {
         .or_else(|| std::env::var("VISUAL").ok().filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "vi".to_string());
 
-    let dir = std::env::temp_dir();
-    let pid = std::process::id();
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let path = dir.join(format!("debundle-comment-{pid}-{nanos}.txt"));
-
-    {
-        let mut f = fs::File::create(&path)
-            .with_context(|| format!("creating tempfile {}", path.display()))?;
-        f.write_all(current.as_bytes())
-            .with_context(|| format!("writing tempfile {}", path.display()))?;
-    }
+    let mut draft = tempfile::Builder::new()
+        .prefix("debundle-comment-")
+        .suffix(".txt")
+        .tempfile()
+        .context("creating comment draft")?;
+    draft
+        .write_all(current.as_bytes())
+        .context("writing comment draft")?;
+    // The editor may replace the file when saving. Keep its path until we
+    // have read the new contents; a failed edit leaves the draft recoverable.
+    let path = draft
+        .into_temp_path()
+        .keep()
+        .context("keeping comment draft")?;
 
     // Split editor on whitespace so users can set `EDITOR="code -w"`.
     let mut parts = editor.split_whitespace();
     let prog = parts.next().ok_or_else(|| anyhow!("empty $EDITOR"))?;
-    let extra: Vec<&str> = parts.collect();
     let status = Command::new(prog)
-        .args(&extra)
+        .args(parts)
         .arg(&path)
         .status()
-        .with_context(|| format!("spawning editor {editor}"))?;
+        .with_context(|| format!("spawning editor {editor} for {}", path.display()))?;
     if !status.success() {
-        bail!("editor {editor} exited with status {status}");
+        bail!(
+            "editor {editor} exited with status {status}. Comment draft: {}",
+            path.display()
+        );
     }
 
-    let mut s = String::new();
-    fs::File::open(&path)
-        .with_context(|| format!("reopening tempfile {}", path.display()))?
-        .read_to_string(&mut s)
-        .with_context(|| format!("reading tempfile {}", path.display()))?;
+    let mut s = fs::read_to_string(&path)
+        .with_context(|| format!("reading comment draft {}", path.display()))?;
     let _ = fs::remove_file(&path);
     // Strip a single trailing newline (most editors append one).
-    if let Some(stripped) = s.strip_suffix('\n') {
-        s = stripped.to_string();
+    if s.ends_with('\n') {
+        s.pop();
     }
     Ok(s)
 }

@@ -12,18 +12,18 @@ import (
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/client"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 )
 
 var _ sources.Provider = (*Provider)(nil)
 
 // Provider is GitHub as a subscription source: it authorizes a source when a subscription is created, and reads a
-// due subscription's deliveries into its inbox.
+// due subscription's deliveries into its Session's mailbox.
 //
 // Every call to GitHub is made with no lock held. What a call learns is recorded on the shared row it refreshed,
 // under a lease that an invalidating event or a takeover cancels, so that however many subscriptions need an
@@ -41,10 +41,10 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 	}
 }
 
-// Process reads the deliveries a due GitHub subscription is owed into the claimed inbox, one page at a time. It
+// Process reads the deliveries a due GitHub subscription is owed into the claimed Session's mailbox, one page at a time. It
 // refreshes the access the subscription was authorized under, and the subject, first; if GitHub cannot be asked
 // now, the source is deferred, and the cause shows on the shared row that failed rather than on the subscription.
-func (p *Provider) Process(ctx context.Context, claim inboxstore.Claim, due inboxstore.DueSubscription) error {
+func (p *Provider) Process(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription) error {
 	source, sourceOK := due.Source.(sourceadapter.GitHubSource)
 	state, stateOK := due.SourceState.(sourceadapter.GitHubDueState)
 	if !sourceOK || !stateOK {
@@ -61,7 +61,7 @@ func (p *Provider) Process(ctx context.Context, claim inboxstore.Claim, due inbo
 	return err
 }
 
-func (p *Provider) reconcile(ctx context.Context, claim inboxstore.Claim, due inboxstore.DueSubscription, source githubmodel.Source, binding githubstate.AccessKey) error {
+func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription, source githubmodel.Source, binding githubstate.AccessKey) error {
 	base, err := p.refreshAccess(ctx, binding)
 	if err != nil {
 		return err
@@ -135,7 +135,7 @@ func (p *Provider) reconcile(ctx context.Context, claim inboxstore.Claim, due in
 	}
 
 	deliveries, err := p.fanout.Deliveries(ctx, fanout.Match{
-		SubscriptionID: due.ID, InboxID: claim.ID, AppID: binding.AppID, Subject: subject,
+		SubscriptionID: due.ID, AppID: binding.AppID, Subject: subject,
 		Filters: source.Filters(), Fences: fences,
 		ObserveCheckRuns:      source.CheckRunObservationsSelected(),
 		ObserveCommitStatuses: source.CommitStatusObservationsSelected(),

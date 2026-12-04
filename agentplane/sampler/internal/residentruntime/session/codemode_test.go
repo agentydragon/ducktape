@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime/pprof"
 	"strings"
 	"testing"
 	"time"
@@ -23,12 +24,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
-	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wirefixture"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 )
 
 func TestJSONExecPreparesNativeCodeWithoutChangingSource(t *testing.T) {
 	source := "// @exec: is just a JavaScript comment in JSON code\nconst value = `quotes: \" and ${1 + 2}`;\ntext(value);"
-	input := string(wirefixture.MustMarshalJSON(t, map[string]any{"code": source, "yield_time_ms": 0, "max_output_tokens": 123}))
+	input := string(wiretest.MustMarshalJSON(t, map[string]any{"code": source, "yield_time_ms": 0, "max_output_tokens": 123}))
 	manager, _ := newFakeCodeModeManager(t)
 	runtime := openFakeSession(t, manager, "fixture")
 	prepared, err := runtime.prepareCall(context.Background(), protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "call", Input: input})
@@ -690,7 +691,7 @@ func TestCodeModeOperationalFailuresDoNotBecomeToolOutputs(t *testing.T) {
 			}
 			advanceDone := make(chan error, 1)
 			go func() {
-				_, err := runtime.advance(t.Context(), owner, live, nil, session)
+				_, err := runtime.advance(t.Context(), owner, live, session)
 				advanceDone <- err
 			}()
 			request := runtimetesting.ReceiveCodeOperationRequest(t, peer, live.code.ID(), "session/execute")
@@ -779,7 +780,7 @@ func newCodeModeAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*ses
 		},
 		RPCTimeoutSeconds: 2,
 	}
-	runtime := &Driver{store: store, settings: settings, codeHost: manager, slot: testSlot{}}
+	runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), codeHost: manager, slot: testSlot{}}
 	return store, owner, runtime, &liveHost{code: code, executor: &executor.Executor{}}, code, peers()[0]
 }
 
@@ -793,30 +794,29 @@ func advanceWithFakeOperation(
 	respond func(int64),
 ) (sessionstore.TurnResult, error) {
 	t.Helper()
-	done := make(chan struct {
+	type outcome struct {
 		result sessionstore.TurnResult
 		err    error
-	}, 1)
+	}
+	done := make(chan outcome, 1)
 	session, err := runtime.store.GetSessionForConversation(t.Context(), code.owner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	go func() {
-		result, err := runtime.advance(t.Context(), code.owner, live, nil, session)
-		done <- struct {
-			result sessionstore.TurnResult
-			err    error
-		}{result: result, err: err}
+		result, err := runtime.advance(t.Context(), code.owner, live, session)
+		done <- outcome{result: result, err: err}
 	}()
-	request := runtimetesting.ReceiveCodeOperationRequest(t, peer, code.ID(), wantMethod)
-	respond(request.ID)
-	select {
-	case result := <-done:
-		return result.result, result.err
-	case <-time.After(3 * time.Second):
-		t.Fatal("advance did not return after the host response")
-		return "", nil
+	// advance has no deadline for issuing the operation; its durable writes before the request can
+	// take seconds on a loaded executor. Wait for the request or for advance itself. A wedge ends at the
+	// test timeout, whose goroutine dump shows where advance is blocked.
+	request, issued := runtimetesting.ReceiveCodeOperationRequestBefore(t, peer, code.ID(), wantMethod, done)
+	if !issued {
+		t.Fatalf("advance returned before issuing %s", wantMethod)
 	}
+	respond(request.ID)
+	finished := <-done
+	return finished.result, finished.err
 }
 
 // runtimetesting.ReceiveCodeOperationRequest returns the next request for method; an empty sessionID matches
@@ -1055,7 +1055,11 @@ func TestCodeModeObservationBudgetsBoundWedgedHostWithoutExpiringCaller(t *testi
 					t.Fatalf("caller expired: %v", ctx.Err())
 				}
 			case <-ctx.Done():
-				t.Fatal("request did not respect phase budget")
+				// The phase budgets bound this request at about 3x rpcTimeout plus journal writes; show
+				// where it is still blocked.
+				var stacks strings.Builder
+				_ = pprof.Lookup("goroutine").WriteTo(&stacks, 2)
+				t.Fatalf("request did not respect phase budget; goroutines:\n%s", stacks.String())
 			}
 			if phase != "execute_ack" {
 				state, err := store.ExecutionState(t.Context(), owner)

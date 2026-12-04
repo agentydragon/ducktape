@@ -1,42 +1,46 @@
 //! Prepares source-backed synchronous-call evidence and annotates call effects.
 
-use super::super::execution_index::{
-    Call, CallKind, ExecutionIndex, native_call_identity_key, native_own_data_read_slots,
-};
-use super::super::value_model::{
-    AbstractValue, CallSite, CaptureInterner, MemberKey, ValueExpr, Values,
-};
-use super::super::world::prefix_values::{PrefixValues, TopBindings};
-use super::super::world::{World, WorldScope};
 use super::{
     CallbackFallbackSummary, ExecutionInputs, ExecutionState, ExportCallbackMemos, Outcome,
 };
-use crate::analysis_inputs::{AnalysisInputs, NativeInputKind, NativeIntrinsic, ProofDependencies};
-use crate::facts::abstract_domain::integrity::IntrinsicSlot;
-use crate::facts::abstract_domain::value::{Kind, Value};
-use crate::facts::callable_inference::CallableInferenceInputs;
-use crate::facts::item_views::TopLevelItemView;
-use crate::facts::semantic_inference::SemanticFacts;
-use crate::facts::source_unit_read_closure::SourceUnitReadClosure;
-use crate::facts::statement_facts::{
+use analysis::facts::analyze::ExportReentryPolicy;
+use analysis::facts::purity_classification::{NativeOwnDataReadDiagnostic, StatementPurityContext};
+use analysis::facts::source_unit_read_closure::SourceUnitReadClosure;
+use analysis::facts::statement_facts::DataflowOpacityCause;
+use analysis::facts::statement_facts::{
     CallbackFactoryBarrierFact, CallbackFactoryBarrierRejection, HeapContentCells, StatementFacts,
 };
-use crate::facts::value_flow::{ChunkValueFlow, Values as FlowValues};
-use crate::facts::{
-    DataflowOpacityCause, ExportReentryPolicy, LocalClassConstructionProof,
-    LocalClassConstructionShapes, NativeIterableOperandOrigin, NativeOwnDataReadDiagnostic,
-    SetIterableProof, SetIterableShapes, StableArraySpreadShapes, StatementPurityContext,
+use analysis_domain::integrity::IntrinsicSlot;
+use analysis_domain::item_views::TopLevelItemView;
+use analysis_vocabulary::inputs::{
+    AnalysisInputs, NativeInputKind, NativeIntrinsic, ProofDependencies,
+};
+use analysis_vocabulary::purity::Effects;
+use analysis_vocabulary::value::{Kind, Value};
+use execution_index::intrinsic_roots::native_own_data_read_slots;
+use execution_index::{Call, CallKind, ExecutionIndex, native_call_identity_key};
+use imbl::OrdMap;
+use inference::{FactContext, IterativeInference, IterativeRules};
+use purity::ChunkCodeGraph;
+use purity::callable_inference::CallableInferenceInputs;
+use purity::semantic_inference::SemanticFacts;
+use purity::{
+    LocalClassConstructionProof, LocalClassConstructionShapes, NativeIterableOperandOrigin,
+    SetIterableProof, SetIterableShapes, StableArraySpreadShapes,
     TopLevelNativeIterableOperandSite,
 };
-use crate::inference::{FactContext, IterativeInference, IterativeRules};
-use crate::purity::{ChunkCodeGraph, Effects};
-use imbl::OrdMap;
 use rustc_hash::{FxHashMap, FxHashSet};
 use source_identity::SourceUnitOrdinal;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use swc_common::Span;
 use swc_ecma_ast::*;
+use value_flow::ChunkValueFlow;
+use value_flow::values::Values as FlowValues;
+use value_model::WorldScope;
+use value_model::{AbstractValue, CallSite, CaptureInterner, MemberKey, ValueExpr, Values};
+use world::World;
+use world::prefix_values::{PrefixValues, TopBindingOrdinal, TopBindings};
 
 pub(super) struct TopLevelEffectView<'source> {
     pub(super) reads: Vec<&'source Id>,
@@ -102,7 +106,7 @@ fn captured_local_bindings(index: &ExecutionIndex) -> FxHashSet<Id> {
             if index
                 .callable_spans
                 .get(owner)
-                .is_some_and(|outer| outer.lo <= span.lo && span.hi <= outer.hi)
+                .is_some_and(|outer| outer.contains(*span))
             {
                 captured.insert(binding.clone());
             }
@@ -214,15 +218,15 @@ fn callback_source_units_for_signature(
 /// Prove the narrow return-only wrapper shape using the same execution index
 /// as call promotion. Whole-chunk flow must contain exactly that function;
 /// aliases with unknown/reassigned targets and dynamic scopes remain opaque.
-pub(crate) struct SynchronousCallProofs<'a> {
-    pub(crate) set_iterable: &'a SetIterableProof,
-    pub(crate) graph: &'a ChunkCodeGraph,
-    pub(crate) purity: &'a StatementPurityContext<'a>,
-    pub(crate) callable_heap_contents: &'a BTreeMap<u32, HeapContentCells>,
-    pub(crate) index: PreparedSynchronousCallIndex,
+pub struct SynchronousCallProofs<'a> {
+    pub set_iterable: &'a SetIterableProof,
+    pub graph: &'a ChunkCodeGraph,
+    pub purity: &'a StatementPurityContext<'a>,
+    pub callable_heap_contents: &'a BTreeMap<u32, HeapContentCells>,
+    pub index: PreparedSynchronousCallIndex,
 }
 
-pub(crate) struct PreparedSynchronousCallIndex {
+pub struct PreparedSynchronousCallIndex {
     index: ExecutionIndex,
     set_iterable_proof: SetIterableProof,
     native_own_data_read_candidates: BTreeMap<SourceUnitOrdinal, Vec<NativeOwnDataReadCandidate>>,
@@ -241,27 +245,37 @@ enum NativeOwnDataReadCandidate {
 
 /// Exact native calls whose own heap action cannot observe an existing array
 /// or Set. Argument evaluation remains the collector's responsibility.
-pub(crate) struct FreshRecordFreezeHeapProof {
+pub struct FreshRecordFreezeHeapProof {
     /// Each certified call site and the `native_call_identity_inputs` entry
     /// that certified it.
-    sites: BTreeMap<(u32, u32), crate::analysis_inputs::NativeOperationInputEvidence>,
+    sites: BTreeMap<(u32, u32), analysis_vocabulary::inputs::NativeOperationInputEvidence>,
 }
 
-impl FreshRecordFreezeHeapProof {
-    /// The author input certifying `call`, if the proof covers it.
-    pub(crate) fn input_evidence(
+impl analysis::facts::heap_contents::FreshFreezeInputs for FreshRecordFreezeHeapProof {
+    fn input_evidence(
         &self,
         call: &CallExpr,
-    ) -> Option<&crate::analysis_inputs::NativeOperationInputEvidence> {
+    ) -> Option<&analysis_vocabulary::inputs::NativeOperationInputEvidence> {
         self.sites.get(&(call.span.lo.0, call.span.hi.0))
     }
 }
 
-impl PreparedSynchronousCallIndex {
+impl analysis::facts::heap_contents::NativeHeapReads for PreparedSynchronousCallIndex {
+    fn native_own_data_read(
+        &self,
+        span: Span,
+    ) -> Option<(
+        analysis_vocabulary::provenance::InferenceUse,
+        Option<analysis_vocabulary::inputs::NativeOperationInputEvidence>,
+        ProofDependencies,
+    )> {
+        PreparedSynchronousCallIndex::native_own_data_read(self, span)
+    }
+
     /// A direct native Map consumes only private, dense entry arrays here.
     /// The complete-program census must protect every native protocol step;
     /// ordinary purity of the constructor does not establish heap locality.
-    pub(crate) fn primitive_map_literal_heap_proof(
+    fn primitive_map_literal_heap_proof(
         &self,
         construction: &NewExpr,
         flow: &ChunkValueFlow,
@@ -323,8 +337,10 @@ impl PreparedSynchronousCallIndex {
             )
             .dependencies()
     }
+}
 
-    pub(crate) fn native_own_data_read_diagnostics(
+impl PreparedSynchronousCallIndex {
+    pub fn native_own_data_read_diagnostics(
         &self,
         owner: SourceUnitOrdinal,
     ) -> Vec<NativeOwnDataReadDiagnostic> {
@@ -398,32 +414,32 @@ impl PreparedSynchronousCallIndex {
         }
     }
 
-    pub(crate) fn resolved_native_operation_inputs(
+    pub fn resolved_native_operation_inputs(
         &self,
-    ) -> Vec<crate::analysis_inputs::ResolvedNativeOperationInput> {
+    ) -> Vec<analysis_vocabulary::inputs::ResolvedNativeOperationInput> {
         self.index.validated_native_operation_inputs()
     }
 
-    pub(crate) fn locate_native_integrity_witnesses(
+    pub fn locate_native_integrity_witnesses(
         &mut self,
-        locate: impl FnMut(Span) -> Option<crate::execution_evidence::SourceLocation>,
+        locate: impl FnMut(Span) -> Option<analysis_vocabulary::execution_evidence::SourceLocation>,
     ) {
         self.index.locate_native_integrity_witnesses(locate);
     }
 
-    pub(crate) fn set_iterable_proof(&self) -> &SetIterableProof {
+    pub fn set_iterable_proof(&self) -> &SetIterableProof {
         &self.set_iterable_proof
     }
 
-    pub(crate) fn local_class_construction_proof(&self) -> &LocalClassConstructionProof {
+    pub fn local_class_construction_proof(&self) -> &LocalClassConstructionProof {
         &self.index.local_class_construction_proof
     }
 
-    pub(crate) fn local_class_heap_proof(&self) -> crate::facts::LocalClassHeapProof {
+    pub fn local_class_heap_proof(&self) -> purity::LocalClassHeapProof {
         self.index.local_class_construction_proof.heap_proof()
     }
 
-    pub(crate) fn fresh_record_freeze_heap_proof(&self) -> FreshRecordFreezeHeapProof {
+    pub fn fresh_record_freeze_heap_proof(&self) -> FreshRecordFreezeHeapProof {
         let sites = self
             .index
             .resolved_native_operation_inputs
@@ -450,8 +466,8 @@ impl PreparedSynchronousCallIndex {
         &self,
         span: Span,
     ) -> Option<(
-        crate::analysis_provenance::InferenceUse,
-        Option<crate::analysis_inputs::NativeOperationInputEvidence>,
+        analysis_vocabulary::provenance::InferenceUse,
+        Option<analysis_vocabulary::inputs::NativeOperationInputEvidence>,
         ProofDependencies,
     )> {
         let premise = self.index.native_own_data_read_premise(span)?;
@@ -469,7 +485,37 @@ impl PreparedSynchronousCallIndex {
     }
 }
 
-pub(crate) fn prepare_synchronous_call_index(
+/// Shape-proof refinement for purity code graphs built outside full chunk
+/// analysis: prepares the synchronous call index under default inputs.
+pub struct SynchronousShapeRefinement;
+
+impl purity::ShapeProofRefinement for SynchronousShapeRefinement {
+    fn refine(
+        &self,
+        body: &[TopLevelItemView<'_>],
+        value_flow: &ChunkValueFlow,
+        plain_array_bindings: &BTreeSet<String>,
+        local_class_construction: &LocalClassConstructionShapes,
+        set_iterable_shapes: SetIterableShapes,
+        shadowed: &BTreeSet<&'static str>,
+    ) -> (LocalClassConstructionProof, SetIterableProof) {
+        let prepared = prepare_synchronous_call_index(
+            body,
+            value_flow,
+            &AnalysisInputs::default(),
+            plain_array_bindings,
+            local_class_construction,
+            set_iterable_shapes,
+            shadowed,
+        );
+        (
+            prepared.local_class_construction_proof().clone(),
+            prepared.set_iterable_proof().clone(),
+        )
+    }
+}
+
+pub fn prepare_synchronous_call_index(
     body: &[TopLevelItemView<'_>],
     flow: &ChunkValueFlow,
     hints: &AnalysisInputs,
@@ -493,15 +539,15 @@ pub(crate) fn prepare_synchronous_call_index(
     )
 }
 
-pub(crate) struct PreparedSyncShapeInputs<'a> {
-    pub(crate) local_class_construction: &'a LocalClassConstructionShapes,
-    pub(crate) set_iterable_shapes: SetIterableShapes,
-    pub(crate) stable_array_spread_shapes: StableArraySpreadShapes,
-    pub(crate) shadowed: &'a BTreeSet<&'static str>,
-    pub(crate) source_facts: Option<&'a Arc<SemanticFacts>>,
+pub struct PreparedSyncShapeInputs<'a> {
+    pub local_class_construction: &'a LocalClassConstructionShapes,
+    pub set_iterable_shapes: SetIterableShapes,
+    pub stable_array_spread_shapes: StableArraySpreadShapes,
+    pub shadowed: &'a BTreeSet<&'static str>,
+    pub source_facts: Option<&'a Arc<SemanticFacts>>,
 }
 
-pub(crate) fn prepare_synchronous_call_index_with_source_facts(
+pub fn prepare_synchronous_call_index_with_source_facts(
     body: &[TopLevelItemView<'_>],
     flow: &ChunkValueFlow,
     hints: &AnalysisInputs,
@@ -529,7 +575,7 @@ pub(crate) fn prepare_synchronous_call_index_with_source_facts(
     let facts = index.prepare_semantic_facts(
         flow,
         shadowed,
-        super::super::execution_index::SemanticShapeInputs {
+        execution_index::SemanticShapeInputs {
             classes,
             sets: set_iterable_shapes,
             array_spreads: &stable_array_spread_shapes,
@@ -755,7 +801,7 @@ fn close_prefix_needed_bindings(
         .collect()
 }
 
-pub(crate) fn annotate_synchronous_calls(
+pub fn annotate_synchronous_calls(
     flow: &ChunkValueFlow,
     proofs: SynchronousCallProofs<'_>,
     shadowed: &BTreeSet<&'static str>,
@@ -763,8 +809,201 @@ pub(crate) fn annotate_synchronous_calls(
     export_reentry_policy: &ExportReentryPolicy,
     facts: &mut [StatementFacts],
     metrics: &work_metrics::WorkMetrics,
-) -> Vec<crate::facts::CompletedPurity> {
+) -> Vec<analysis::facts::purity_classification::CompletedPurity> {
     let index = proofs.index.index;
+    record_callback_factory_barriers(&index, flow, facts);
+    let (needed, statement_effects) =
+        prefix_needed_bindings(&index, flow, proofs.purity, proofs.graph, facts);
+    let single_writer_bindings = single_writer_bindings(facts);
+    let source_unit_read_closure = SourceUnitReadClosure::new(facts);
+    let prefix_effects: Vec<_> = facts
+        .iter()
+        .map(|fact| {
+            index.owner_callable_prefix_effects[fact.ordinal.0]
+                .as_ref()
+                .filter(|effects| {
+                    !index.dynamic_scope_owners.contains(&fact.ordinal)
+                        && !index
+                            .uncovered_callable_effect_owners
+                            .contains(&fact.ordinal)
+                        && fact.reads.first_order_lazy.is_subset(&effects.reads)
+                        && fact.rebinds.first_order_lazy.is_subset(&effects.rebinds)
+                })
+        })
+        .collect();
+    let synchronous_owner_adjacency = source_unit_read_closure.synchronous_adjacency(
+        facts,
+        &prefix_effects
+            .iter()
+            .map(|effects| effects.map(|effects| &effects.reads))
+            .collect::<Vec<_>>(),
+    );
+    for (fact, effects) in facts.iter_mut().zip(&prefix_effects) {
+        fact.synchronous_prefix_effects =
+            effects.map(|effects| (effects.reads.clone(), effects.rebinds.clone()));
+    }
+    let mut deferred_read_binding = vec![None; facts.len()];
+    for (binding, owner) in flow.lexical_read_guards() {
+        deferred_read_binding[owner.0] = Some(binding.clone());
+    }
+    let (reentry_bindings, reentry_default, exported_owners, initial_export_roots) =
+        export_reentry_roots(&index, export_reentry_policy, &source_unit_read_closure);
+    let top_bindings: FxHashSet<_> = facts
+        .iter()
+        .flat_map(|fact| fact.declared.iter().cloned())
+        .collect();
+    let var_bindings: BTreeSet<_> = facts
+        .iter()
+        .flat_map(|fact| fact.var_declared.iter().cloned())
+        .collect();
+    let changed_member_roots = changed_member_roots(&index, facts);
+    let prefix_bindings = Arc::new(TopBindings::new(
+        top_bindings
+            .iter()
+            .chain(index.hoisted_bindings.keys())
+            .cloned(),
+    ));
+    let mut initial_values = PrefixValues::new(prefix_bindings.clone());
+    let mut initialized_bindings = BTreeSet::new();
+    for (binding, key) in &index.hoisted_bindings {
+        initial_values.insert(
+            binding,
+            Values::from([AbstractValue::Value(Value::Alloc(Kind::Function, *key))]),
+        );
+        initialized_bindings.insert(binding.clone());
+    }
+    let stale_locals = stale_locals(&index, &top_bindings);
+    let untracked_locals = untracked_locals(&index, &top_bindings);
+    let synchronous_owner_top_effects = facts
+        .iter()
+        .zip(&prefix_effects)
+        .map(|(fact, synchronous)| OwnerLazyEffectViews {
+            synchronous: synchronous.map(|effects| {
+                top_level_effect_view(&effects.reads, &effects.rebinds, &top_bindings)
+            }),
+            incomplete: top_level_effect_view(&fact.reads.lazy, &fact.rebinds.lazy, &top_bindings),
+        })
+        .collect();
+    let inputs = ExecutionInputs {
+        metrics: metrics.clone(),
+        index: &index,
+        graph: proofs.graph,
+        facts,
+        statement_effects,
+        flow,
+        set_iterable_proof: proofs.set_iterable,
+        shadowed,
+        imported_values: &hints.imported_values,
+        imported_primitive_reads: &hints.imported_primitive_reads,
+        initializer_call_effect_inputs: &hints.assumptions.initializer_call_effect_inputs,
+        declared_pure_initializers: &hints.assumptions.declared_pure_initializers,
+        callable_heap_contents: proofs.callable_heap_contents,
+        callable_prefix_reads: callable_prefix_reads(&index, &prefix_bindings),
+        prefix_binding_count: prefix_bindings.len(),
+        top_bindings,
+        binding_owner: facts
+            .iter()
+            .flat_map(|fact| fact.declared.iter().cloned().map(|id| (id, fact.ordinal)))
+            .collect(),
+        source_unit_read_closure,
+        synchronous_owner_adjacency,
+        synchronous_effect_closure: std::sync::OnceLock::new(),
+        deferred_read_binding,
+        synchronous_owner_top_effects,
+        synchronous_owner_effects: prefix_effects,
+        exported_owners,
+        reentry_bindings,
+        reentry_default,
+        call_site_owners: call_site_owners(&index),
+        reads_arguments: callables_reading_arguments(&index),
+        class_captured_reads: class_captured_reads(&index),
+        mutable_captures: index
+            .callables
+            .values()
+            .flat_map(|callable| callable.rebinds.iter().cloned())
+            .collect(),
+        stale_locals,
+        untracked_locals,
+        captured_local_bindings: captured_local_bindings(&index),
+        var_bindings,
+        changed_member_roots,
+        export_reentry_enabled: *export_reentry_policy
+            != ExportReentryPolicy::NoStaticImporterReentry,
+        needed_bindings: needed,
+        single_writer_bindings,
+        unknown_callee_owners: unknown_callee_owners(&index, flow),
+        reaches_unknown_callee: std::sync::OnceLock::new(),
+    };
+    let state = initial_execution_state(
+        &index,
+        initial_values,
+        initialized_bindings,
+        initial_export_roots,
+    );
+    let results =
+        super::super::runtime_inference::infer_synchronous_execution(&inputs, state, facts.len());
+    drop(inputs);
+    results
+        .into_iter()
+        .zip(facts.iter_mut())
+        .map(|((calls, purity), fact)| {
+            fact.synchronous_calls = Some(calls);
+            purity
+        })
+        .collect()
+}
+
+/// The export bindings importers may reenter through, whether the default
+/// export is among them, the owners they reach and the hoisted-function
+/// owners among those that seed reachability.
+fn export_reentry_roots(
+    index: &ExecutionIndex,
+    export_reentry_policy: &ExportReentryPolicy,
+    source_unit_read_closure: &SourceUnitReadClosure,
+) -> (
+    BTreeSet<Id>,
+    bool,
+    BTreeSet<SourceUnitOrdinal>,
+    BTreeSet<SourceUnitOrdinal>,
+) {
+    let (reentry_bindings, reentry_default) = match export_reentry_policy {
+        ExportReentryPolicy::Conservative => (index.exported_bindings.clone(), true),
+        ExportReentryPolicy::NoStaticImporterReentry => (BTreeSet::new(), false),
+        ExportReentryPolicy::ReentryThrough(names) => (
+            names
+                .iter()
+                .filter_map(|name| index.exported_names.get(name).cloned())
+                .collect(),
+            names.contains("default"),
+        ),
+    };
+    let mut exported_owners = BTreeSet::new();
+    if *export_reentry_policy == ExportReentryPolicy::Conservative {
+        exported_owners.extend(index.exported_declaration_owners.iter().copied());
+    }
+    if reentry_default {
+        exported_owners.extend(index.default_export_owners.iter().copied());
+    }
+    exported_owners.extend(source_unit_read_closure.source_units_for_bindings(&reentry_bindings));
+    let initial_export_roots = exported_owners
+        .intersection(&index.hoisted_function_owners)
+        .copied()
+        .collect();
+    (
+        reentry_bindings,
+        reentry_default,
+        exported_owners,
+        initial_export_roots,
+    )
+}
+
+/// Records a barrier fact for every applicable overload of each top-level
+/// retained-callback call whose namespace member is not an audited factory.
+fn record_callback_factory_barriers(
+    index: &ExecutionIndex,
+    flow: &ChunkValueFlow,
+    facts: &mut [StatementFacts],
+) {
     for candidate in index.retained_callback_calls.values() {
         if candidate.caller.is_some() {
             continue;
@@ -848,10 +1087,63 @@ pub(crate) fn annotate_synchronous_calls(
                 });
         }
     }
-    // Every top-level call is executed by `top_calls`, regardless of whether
-    // its result is retained. Keep an initializer's value only if a later
-    // call may read it, directly or through another initializer/function.
-    // This avoids re-evaluating thousands of unused factory results.
+}
+
+/// The bindings whose prefix values the interpreter retains, with each
+/// statement's effects.
+fn prefix_needed_bindings(
+    index: &ExecutionIndex,
+    flow: &ChunkValueFlow,
+    purity: &StatementPurityContext<'_>,
+    graph: &ChunkCodeGraph,
+    facts: &[StatementFacts],
+) -> (BTreeSet<Id>, Vec<Effects>) {
+    let mut needed = initially_needed_bindings(index);
+    let (dependencies, member_write_receivers) =
+        prefix_binding_dependencies(index, flow, &mut needed);
+    // A coercion resolves against the values of its operand bindings at the
+    // statement's program point.
+    let statement_effects: Vec<Effects> = facts
+        .iter()
+        .map(|fact| purity.statement_effects(fact))
+        .collect();
+    for effects in &statement_effects {
+        effects.coerce_bindings(&mut needed);
+    }
+    // A statement whose reads a global-object alias may reach resolves them
+    // against their settled values.
+    needed.extend(
+        facts
+            .iter()
+            .filter(|fact| {
+                fact.havoc
+                    .contains(&DataflowOpacityCause::GlobalObjectAliasEscape)
+            })
+            .flat_map(|fact| fact.reads.eager.iter())
+            .cloned(),
+    );
+    // Member reads of a `PlainData` binding resolve against its settled
+    // allocations' own properties.
+    needed.extend(
+        facts
+            .iter()
+            .flat_map(|fact| fact.declared.iter())
+            .filter(|binding| graph.is_plain_data(binding.0.as_ref()))
+            .cloned(),
+    );
+    needed = close_prefix_needed_bindings(&needed, &dependencies, &member_write_receivers, flow);
+    // These indexes only build the needed-binding closure. Release them before
+    // retaining the interpreter's prefix state and per-statement outcomes.
+    drop(dependencies);
+    drop(member_write_receivers);
+    (needed, statement_effects)
+}
+
+/// Every top-level call is executed by `top_calls`, regardless of whether
+/// its result is retained. Keep an initializer's value only if a later call
+/// may read it, directly or through another initializer/function. This
+/// avoids re-evaluating thousands of unused factory results.
+fn initially_needed_bindings(index: &ExecutionIndex) -> BTreeSet<Id> {
     let mut needed: BTreeSet<Id> = index
         .callables
         .values()
@@ -894,6 +1186,17 @@ pub(crate) fn annotate_synchronous_calls(
             expression.bindings(&mut needed);
         }
     }
+    needed
+}
+
+/// The bindings each top-level assignment and member-value write reads, and
+/// the receiver aliases of each written object. Global-object writes add
+/// their value's bindings to `needed` directly.
+fn prefix_binding_dependencies(
+    index: &ExecutionIndex,
+    flow: &ChunkValueFlow,
+    needed: &mut BTreeSet<Id>,
+) -> (BTreeMap<Id, BTreeSet<Id>>, BTreeMap<Value, BTreeSet<Id>>) {
     let mut dependencies: BTreeMap<Id, BTreeSet<Id>> = BTreeMap::new();
     for assignments in &index.top_assignments {
         for (id, expression) in assignments {
@@ -909,7 +1212,7 @@ pub(crate) fn annotate_synchronous_calls(
                 // Global-object writes are potential callback escape roots at
                 // every later opaque call, even when the receiver alias is
                 // not mentioned by a statically visible callee.
-                expression.bindings(&mut needed);
+                expression.bindings(needed);
             } else {
                 expression.bindings(dependencies.entry(receiver.clone()).or_default());
                 // A later call may read an object through a different local
@@ -927,41 +1230,11 @@ pub(crate) fn annotate_synchronous_calls(
             }
         }
     }
-    // A coercion resolves against the values of its operand bindings at the
-    // statement's program point.
-    let statement_effects: Vec<Effects> = facts
-        .iter()
-        .map(|fact| proofs.purity.statement_effects(fact))
-        .collect();
-    for effects in &statement_effects {
-        effects.coerce_bindings(&mut needed);
-    }
-    // A statement whose reads a global-object alias may reach resolves them
-    // against their settled values.
-    needed.extend(
-        facts
-            .iter()
-            .filter(|fact| {
-                fact.havoc
-                    .contains(&DataflowOpacityCause::GlobalObjectAliasEscape)
-            })
-            .flat_map(|fact| fact.reads.eager.iter())
-            .cloned(),
-    );
-    // Member reads of a `PlainData` binding resolve against its settled
-    // allocations' own properties.
-    needed.extend(
-        facts
-            .iter()
-            .flat_map(|fact| fact.declared.iter())
-            .filter(|binding| proofs.graph.is_plain_data(binding.0.as_ref()))
-            .cloned(),
-    );
-    needed = close_prefix_needed_bindings(&needed, &dependencies, &member_write_receivers, flow);
-    // These indexes only build the needed-binding closure. Release them before
-    // retaining the interpreter's prefix state and per-statement outcomes.
-    drop(dependencies);
-    drop(member_write_receivers);
+    (dependencies, member_write_receivers)
+}
+
+/// Bindings declared or rebound by exactly one top-level statement.
+fn single_writer_bindings(facts: &[StatementFacts]) -> BTreeSet<Id> {
     let mut writers = BTreeMap::<&Id, BTreeSet<SourceUnitOrdinal>>::new();
     for fact in facts.iter() {
         for binding in fact
@@ -973,74 +1246,17 @@ pub(crate) fn annotate_synchronous_calls(
             writers.entry(binding).or_default().insert(fact.ordinal);
         }
     }
-    let single_writer_bindings: BTreeSet<Id> = writers
+    writers
         .into_iter()
         .filter(|(_, owners)| owners.len() == 1)
         .map(|(binding, _)| binding.clone())
-        .collect();
-    let source_unit_read_closure = SourceUnitReadClosure::new(facts);
-    let prefix_effects: Vec<_> = facts
-        .iter()
-        .map(|fact| {
-            index.owner_callable_prefix_effects[fact.ordinal.0]
-                .as_ref()
-                .filter(|effects| {
-                    !index.dynamic_scope_owners.contains(&fact.ordinal)
-                        && !index
-                            .uncovered_callable_effect_owners
-                            .contains(&fact.ordinal)
-                        && fact.reads.first_order_lazy.is_subset(&effects.reads)
-                        && fact.rebinds.first_order_lazy.is_subset(&effects.rebinds)
-                })
-        })
-        .collect();
-    let synchronous_owner_adjacency = source_unit_read_closure.synchronous_adjacency(
-        facts,
-        &prefix_effects
-            .iter()
-            .map(|effects| effects.map(|effects| &effects.reads))
-            .collect::<Vec<_>>(),
-    );
-    for (fact, effects) in facts.iter_mut().zip(&prefix_effects) {
-        fact.synchronous_prefix_effects =
-            effects.map(|effects| (effects.reads.clone(), effects.rebinds.clone()));
-    }
-    let mut deferred_read_binding = vec![None; facts.len()];
-    for (binding, owner) in flow.lexical_read_guards() {
-        deferred_read_binding[owner.0] = Some(binding.clone());
-    }
-    let (reentry_bindings, reentry_default) = match export_reentry_policy {
-        ExportReentryPolicy::Conservative => (index.exported_bindings.clone(), true),
-        ExportReentryPolicy::NoStaticImporterReentry => (BTreeSet::new(), false),
-        ExportReentryPolicy::ReentryThrough(names) => (
-            names
-                .iter()
-                .filter_map(|name| index.exported_names.get(name).cloned())
-                .collect(),
-            names.contains("default"),
-        ),
-    };
-    let mut exported_owners = BTreeSet::new();
-    if *export_reentry_policy == ExportReentryPolicy::Conservative {
-        exported_owners.extend(index.exported_declaration_owners.iter().copied());
-    }
-    if reentry_default {
-        exported_owners.extend(index.default_export_owners.iter().copied());
-    }
-    exported_owners.extend(source_unit_read_closure.source_units_for_bindings(&reentry_bindings));
-    let initial_export_roots = exported_owners
-        .intersection(&index.hoisted_function_owners)
-        .copied()
-        .collect();
-    let top_bindings: FxHashSet<_> = facts
-        .iter()
-        .flat_map(|fact| fact.declared.iter().cloned())
-        .collect();
-    let var_bindings: BTreeSet<_> = facts
-        .iter()
-        .flat_map(|fact| fact.var_declared.iter().cloned())
-        .collect();
-    let changed_member_roots: BTreeSet<_> = if index.top_metadata_decorations.iter().any(|call| {
+        .collect()
+}
+
+/// Member-write roots and rebound bindings, when any metadata decoration
+/// decorates a member; otherwise empty.
+fn changed_member_roots(index: &ExecutionIndex, facts: &[StatementFacts]) -> BTreeSet<Id> {
+    if index.top_metadata_decorations.iter().any(|call| {
         call.as_ref()
             .is_some_and(|call| !call.member_decorators.is_empty())
     }) {
@@ -1056,23 +1272,13 @@ pub(crate) fn annotate_synchronous_calls(
             .collect()
     } else {
         BTreeSet::new()
-    };
-    let prefix_bindings = Arc::new(TopBindings::new(
-        top_bindings
-            .iter()
-            .chain(index.hoisted_bindings.keys())
-            .cloned(),
-    ));
-    let mut initial_values = PrefixValues::new(prefix_bindings.clone());
-    let mut initialized_bindings = BTreeSet::new();
-    for (binding, key) in &index.hoisted_bindings {
-        initial_values.insert(
-            binding,
-            Values::from([AbstractValue::Value(Value::Alloc(Kind::Function, *key))]),
-        );
-        initialized_bindings.insert(binding.clone());
     }
-    let stale_locals: BTreeSet<Id> = index
+}
+
+/// Non-top-level bindings a callable writes from a capture or reads before
+/// assigning.
+fn stale_locals(index: &ExecutionIndex, top_bindings: &FxHashSet<Id>) -> BTreeSet<Id> {
+    index
         .callables
         .values()
         .flat_map(|callable| {
@@ -1085,145 +1291,121 @@ pub(crate) fn annotate_synchronous_calls(
                 .collect::<Vec<_>>()
         })
         .filter(|binding| !top_bindings.contains(binding))
+        .collect()
+}
+
+/// Non-top-level bindings written through captures, captured while some
+/// callable rebinds them, or used as a source before assignment.
+fn untracked_locals(index: &ExecutionIndex, top_bindings: &FxHashSet<Id>) -> BTreeSet<Id> {
+    let rebound: BTreeSet<&Id> = index
+        .callables
+        .values()
+        .flat_map(|callable| &callable.rebinds)
         .collect();
-    let untracked_locals: BTreeSet<Id> = {
-        let rebound: BTreeSet<&Id> = index
-            .callables
-            .values()
-            .flat_map(|callable| &callable.rebinds)
-            .collect();
-        index
-            .callables
-            .values()
-            .flat_map(|callable| {
-                let (_, sources) = callable.reads_before_assignment();
-                callable
-                    .captured_writes()
-                    .into_iter()
-                    .cloned()
-                    .chain(
-                        callable
-                            .captured_reads()
-                            .into_iter()
-                            .filter(|binding| rebound.contains(binding))
-                            .cloned(),
-                    )
-                    .chain(sources)
-                    .collect::<Vec<_>>()
-            })
-            .filter(|binding| !top_bindings.contains(binding))
-            .collect()
-    };
-    let synchronous_owner_top_effects = facts
-        .iter()
-        .zip(&prefix_effects)
-        .map(|(fact, synchronous)| OwnerLazyEffectViews {
-            synchronous: synchronous.map(|effects| {
-                top_level_effect_view(&effects.reads, &effects.rebinds, &top_bindings)
-            }),
-            incomplete: top_level_effect_view(&fact.reads.lazy, &fact.rebinds.lazy, &top_bindings),
-        })
-        .collect();
-    let inputs = ExecutionInputs {
-        metrics: metrics.clone(),
-        index: &index,
-        graph: proofs.graph,
-        facts,
-        statement_effects,
-        flow,
-        set_iterable_proof: proofs.set_iterable,
-        shadowed,
-        imported_values: &hints.imported_values,
-        imported_primitive_reads: &hints.imported_primitive_reads,
-        initializer_call_effect_inputs: &hints.assumptions.initializer_call_effect_inputs,
-        declared_pure_initializers: &hints.assumptions.declared_pure_initializers,
-        callable_heap_contents: proofs.callable_heap_contents,
-        callable_prefix_reads: index
-            .callables
-            .iter()
-            .map(|(key, callable)| {
-                (
-                    *key,
+    index
+        .callables
+        .values()
+        .flat_map(|callable| {
+            let (_, sources) = callable.reads_before_assignment();
+            callable
+                .captured_writes()
+                .into_iter()
+                .cloned()
+                .chain(
                     callable
-                        .reads
-                        .iter()
-                        .filter_map(|binding| prefix_bindings.ordinal(binding))
-                        .collect(),
+                        .captured_reads()
+                        .into_iter()
+                        .filter(|binding| rebound.contains(binding))
+                        .cloned(),
                 )
-            })
-            .collect(),
-        prefix_binding_count: prefix_bindings.len(),
-        top_bindings,
-        binding_owner: facts
-            .iter()
-            .flat_map(|fact| fact.declared.iter().cloned().map(|id| (id, fact.ordinal)))
-            .collect(),
-        source_unit_read_closure,
-        synchronous_owner_adjacency,
-        synchronous_effect_closure: std::sync::OnceLock::new(),
-        deferred_read_binding,
-        synchronous_owner_top_effects,
-        synchronous_owner_effects: prefix_effects,
-        exported_owners,
-        reentry_bindings,
-        reentry_default,
-        call_site_owners: index
-            .top_calls
-            .iter()
-            .flatten()
-            .chain(
-                index
-                    .callables
-                    .values()
-                    .flat_map(|callable| callable.calls.iter()),
-            )
-            .map(|call| (CallSite::from(call.span), (call.owner, call.span)))
-            .collect(),
-        reads_arguments: index
-            .callable_spans
-            .iter()
-            .filter(|(_, span)| {
-                index.callable_spans.iter().any(|(inner, inner_span)| {
-                    span.lo <= inner_span.lo
-                        && inner_span.hi <= span.hi
-                        && index.callables.get(inner).is_some_and(|callable| {
-                            callable.reads.iter().any(|id| id.0 == "arguments")
-                        })
-                })
-            })
-            .map(|(key, _)| *key)
-            .collect(),
-        class_captured_reads: index
-            .class_spans
-            .iter()
-            .map(|(class, span)| {
-                let reads = index
-                    .callable_spans
+                .chain(sources)
+                .collect::<Vec<_>>()
+        })
+        .filter(|binding| !top_bindings.contains(binding))
+        .collect()
+}
+
+/// Each callable's reads of prefix bindings, by prefix ordinal.
+fn callable_prefix_reads(
+    index: &ExecutionIndex,
+    prefix_bindings: &TopBindings,
+) -> FxHashMap<u32, Vec<TopBindingOrdinal>> {
+    index
+        .callables
+        .iter()
+        .map(|(key, callable)| {
+            (
+                *key,
+                callable
+                    .reads
                     .iter()
-                    .filter(|(_, callable)| span.lo <= callable.lo && callable.hi <= span.hi)
-                    .filter_map(|(key, _)| index.callables.get(key))
-                    .flat_map(|callable| callable.captured_reads().into_iter().cloned())
-                    .collect();
-                (*class, reads)
+                    .filter_map(|binding| prefix_bindings.ordinal(binding))
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+/// The owner and span of every top-level and callable call site.
+fn call_site_owners(index: &ExecutionIndex) -> BTreeMap<CallSite, (SourceUnitOrdinal, Span)> {
+    index
+        .top_calls
+        .iter()
+        .flatten()
+        .chain(
+            index
+                .callables
+                .values()
+                .flat_map(|callable| callable.calls.iter()),
+        )
+        .map(|call| (CallSite::from(call.span), (call.owner, call.span)))
+        .collect()
+}
+
+/// Callables that read `arguments` themselves or through a nested callable.
+fn callables_reading_arguments(index: &ExecutionIndex) -> BTreeSet<u32> {
+    index
+        .callable_spans
+        .iter()
+        .filter(|(_, span)| {
+            index.callable_spans.iter().any(|(inner, inner_span)| {
+                span.contains(*inner_span)
+                    && index
+                        .callables
+                        .get(inner)
+                        .is_some_and(|callable| callable.reads.iter().any(|id| id.0 == "arguments"))
             })
-            .collect(),
-        mutable_captures: index
-            .callables
-            .values()
-            .flat_map(|callable| callable.rebinds.iter().cloned())
-            .collect(),
-        stale_locals,
-        untracked_locals,
-        captured_local_bindings: captured_local_bindings(&index),
-        var_bindings,
-        changed_member_roots,
-        export_reentry_enabled: *export_reentry_policy
-            != ExportReentryPolicy::NoStaticImporterReentry,
-        needed_bindings: needed,
-        single_writer_bindings,
-        unknown_callee_owners: unknown_callee_owners(&index, flow),
-        reaches_unknown_callee: std::sync::OnceLock::new(),
-    };
+        })
+        .map(|(key, _)| *key)
+        .collect()
+}
+
+/// The captured reads of every callable inside each class.
+fn class_captured_reads(index: &ExecutionIndex) -> BTreeMap<u32, BTreeSet<Id>> {
+    index
+        .class_spans
+        .iter()
+        .map(|(class, span)| {
+            let reads = index
+                .callable_spans
+                .iter()
+                .filter(|(_, callable)| span.contains(**callable))
+                .filter_map(|(key, _)| index.callables.get(key))
+                .flat_map(|callable| callable.captured_reads().into_iter().cloned())
+                .collect();
+            (*class, reads)
+        })
+        .collect()
+}
+
+/// The application world with hoisted prefix values and exported hoisted
+/// functions, and an execution state rooted at the initial export roots.
+fn initial_execution_state(
+    index: &ExecutionIndex,
+    initial_values: PrefixValues,
+    initialized_bindings: BTreeSet<Id>,
+    initial_export_roots: BTreeSet<SourceUnitOrdinal>,
+) -> ExecutionState {
     let mut world = World::new(WorldScope::Application);
     world.module.prefix_values = initial_values;
     world.module.initialized_bindings = initialized_bindings;
@@ -1233,7 +1415,7 @@ pub(crate) fn annotate_synchronous_calls(
         .copied()
         .map(|key| AbstractValue::Value(Value::Alloc(Kind::Function, key)))
         .collect();
-    let state = ExecutionState {
+    ExecutionState {
         world: Arc::new(world),
         native_point_effects: index.initial_native_point_effects.clone(),
         activated_native_effects: BTreeSet::new(),
@@ -1265,16 +1447,5 @@ pub(crate) fn annotate_synchronous_calls(
         active: BTreeSet::new(),
         invocation_memos: OrdMap::new(),
         export_callback_memos: ExportCallbackMemos::default(),
-    };
-    let results =
-        super::super::runtime_inference::infer_synchronous_execution(&inputs, state, facts.len());
-    drop(inputs);
-    results
-        .into_iter()
-        .zip(facts.iter_mut())
-        .map(|((calls, purity), fact)| {
-            fact.synchronous_calls = Some(calls);
-            purity
-        })
-        .collect()
+    }
 }

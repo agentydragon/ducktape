@@ -31,21 +31,19 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
-	owner := workloadauthtesting.NewIdentityWorkload(t, kube, policyNamespace, "svid-"+uuid.NewString(), policyNamespace).Workload
-	other := workloadauthtesting.NewIdentityWorkload(t, kube, policyNamespace, "svid-"+uuid.NewString(), policyNamespace).Workload
+	policy := actionsPolicyForTest(t)
+	owner := workloadauthtesting.NewIdentityWorkload(t, kube, policy, policyNamespace, "svid-"+uuid.NewString()).Workload
+	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, policyNamespace, "svid-"+uuid.NewString()).Workload
 	set := "test-identity-set-" + uuid.NewString()
-	if err := owner.Objects.Create(t.Context(), &policyapi.PolicySet{
+	policy.SeedPolicies(t, &policyapi.PolicySet{
 		ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
 			Type: string(store.PolicyExactActions), Actions: map[string]policyapi.ActionNames{"test-group": {"test-action"}},
 		}}}},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	for _, workload := range []workloadauthtesting.Workload{owner, other} {
 		binding := &policyapi.PolicyBinding{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-identity-binding-" + uuid.NewString()},
@@ -53,9 +51,7 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 				Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: workload.Identity.Name}}, PolicySets: []string{set},
 			},
 		}
-		if err := workload.Objects.Create(t.Context(), binding); err != nil {
-			t.Fatal(err)
-		}
+		policy.SeedPolicies(t, binding)
 	}
 	ca := transporttesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
@@ -94,7 +90,9 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 		conn := dialServiceAs(t, service.address, ca, workload.URI)
 		ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 		defer cancel()
-		response, err := action_servicepb.NewActionServiceClient(conn).ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
+		actions := action_servicepb.NewActionServiceClient(conn)
+		waitAdmitted(t, actions)
+		response, err := actions.ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
 		if err != nil || len(response.GetActionRequests()) != 0 {
 			t.Fatalf("Identity caller %s claimed a same-named ServiceAccount request: %v, %v", workload.Identity.Name, response, err)
 		}
@@ -167,10 +165,12 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 // An Identity-subject SVID caller is admitted while a PolicyBinding names its Identity, is decided by those bindings,
 // and owns what it submits as that Identity.
 func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
-	bound := workloadauthtesting.NewIdentityWorkload(t, kube, policyNamespace, "identity-"+uuid.NewString(), policyNamespace)
-	unbound := workloadauthtesting.NewIdentityWorkload(t, kube, policyNamespace, "identity-"+uuid.NewString(), policyNamespace)
+	policyFixture := actionsPolicyForTest(t)
+	bound := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, policyNamespace, "identity-"+uuid.NewString())
+	unbound := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, policyNamespace, "identity-"+uuid.NewString())
 	set := "test-identity-set-" + uuid.NewString()
-	for _, object := range []client.Object{
+	policyFixture.SeedPolicies(
+		t,
 		&policyapi.PolicySet{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set},
 			Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
@@ -183,15 +183,13 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 				Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Identity.Name}}, PolicySets: []string{set},
 			},
 		},
-	} {
-		if err := bound.Objects.Create(t.Context(), object); err != nil {
-			t.Fatal(err)
-		}
-	}
+	)
 	groups := newCatalog(t, `{"test-mcp": `+mcpGroup(echoUpstream(t, new(atomic.Bool)))+`}`)
 	ca := transporttesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
 	service := startConfigured(t, kube.Config, groups, func(c *config, _ *deps) {
+		c.PolicyService = policyFixture.Peer()
+		c.ResolveWorkloadsViaPolicyService = true
 		c.ConnectionDelegationService = peertls.MCPEdgeURI
 		c.SessionDelegationService = peertls.CentralSamplerURI
 		c.RPC = listener.Config{
@@ -226,16 +224,18 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	}
 
 	caller := connect(bound)
-	var submitted *action_servicepb.SubmitActionRequestResponse
-	// The index may not yet hold the binding the caller is admitted by.
+	waitAdmitted(t, caller)
 	if err := wait.PollUntilContextTimeout(ctx, 20*time.Millisecond, callDeadline, true, func(ctx context.Context) (bool, error) {
-		var err error
-		submitted, err = caller.SubmitActionRequest(ctx, &action_servicepb.SubmitActionRequestRequest{
-			IdempotencyKey: "test-identity-submit", Action: &action_servicepb.ActionIdentity{Group: "test-mcp", Name: "test_echo"},
-			Arguments: &structpb.Struct{}, Title: "test identity request",
-		})
-		return status.Code(err) != codes.Unauthenticated, err
+		policy, err := caller.GetActionPolicy(ctx, &action_servicepb.GetActionPolicyRequest{})
+		return len(policy.GetActionPolicy().GetAutoApproveIf()) == 1, err
 	}); err != nil {
+		t.Fatalf("the bound Identity's rule never arrived: %v", err)
+	}
+	submitted, err := caller.SubmitActionRequest(ctx, &action_servicepb.SubmitActionRequestRequest{
+		IdempotencyKey: "test-identity-submit", Action: &action_servicepb.ActionIdentity{Group: "test-mcp", Name: "test_echo"},
+		Arguments: &structpb.Struct{}, Title: "test identity request",
+	})
+	if err != nil {
 		t.Fatalf("the bound Identity's submission: %v", err)
 	}
 	receipt := submitted.GetActionRequest()
@@ -414,6 +414,10 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 			}
 		})
 	}
+	bound.Revoke(t)
+	if _, err := caller.ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("revoked workload still read Actions with a live Identity and policy binding: %v", err)
+	}
 }
 
 func TestServiceReaderAdmissionIsReadOnlyAndNotAnOperator(t *testing.T) {
@@ -456,18 +460,22 @@ func TestServiceReaderAdmissionIsReadOnlyAndNotAnOperator(t *testing.T) {
 	}
 }
 
-// workloadCaller connects with a live Identity SVID and an empty PolicyBinding grant.
-func (r running) workloadCaller(t *testing.T) (action_servicepb.ActionServiceClient, auth.Identity) {
+// newWorkloadCaller creates a live Identity SVID workload and an empty PolicyBinding grant. Create it before the
+// service starts: the service follows Identities through PolicyService and a test cannot wait on that view.
+func newWorkloadCaller(t *testing.T) workloadauthtesting.IdentityWorkload {
 	t.Helper()
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policyNamespace, "caller-"+uuid.NewString(), policyNamespace)
+	workload := workloadauthtesting.NewIdentityWorkload(t, kube, actionsPolicyForTest(t), policyNamespace, "caller-"+uuid.NewString())
 	set := "caller-set-" + uuid.NewString()
-	for _, object := range []client.Object{
+	actionsPolicyForTest(t).SeedPolicies(
+		t,
 		&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{Type: string(store.PolicyExactActions), Actions: map[string]policyapi.ActionNames{"fixture-unused": {"none"}}}}}}},
 		&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "caller-binding-" + uuid.NewString()}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: workload.Identity.Name}}, PolicySets: []string{set}}},
-	} {
-		if err := workload.Objects.Create(t.Context(), object); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return action_servicepb.NewActionServiceClient(dialServiceAs(t, r.address, r.ca, workload.URI)), workload.Subject.Identity
+	)
+	return workload
+}
+
+// connectAs connects to the service with workload's Identity SVID.
+func (r running) connectAs(t *testing.T, workload workloadauthtesting.IdentityWorkload) action_servicepb.ActionServiceClient {
+	t.Helper()
+	return action_servicepb.NewActionServiceClient(dialServiceAs(t, r.address, r.ca, workload.URI))
 }

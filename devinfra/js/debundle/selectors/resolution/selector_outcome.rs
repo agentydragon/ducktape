@@ -1,5 +1,5 @@
 //! The per-entity selector outcome record, shared by every command that
-//! resolves selectors: `debundle run --dry-run` (per-chunk
+//! resolves selectors: `debundle-run --dry-run` (per-chunk
 //! `selector_diagnostics.json` and its stderr report), `debundle spec validate`
 //! (both modes) and `debundle spec match-selector`. Each command emits a
 //! [`SelectorOutcomeReport`], and every human line comes from
@@ -12,8 +12,8 @@
 
 mod selector_invalid;
 pub use selector_invalid::{
-    AnnotationField, BindingClaimant, ClaimOperation, ClaimValidationError, DuplicateBinding,
-    InvalidSelectorError, InvalidSelectorReport, ProjectionError,
+    BindingClaimant, ClaimOperation, ClaimValidationError, DuplicateBinding, InvalidSelectorError,
+    InvalidSelectorReport, ProjectionError,
 };
 
 use std::cmp::Ordering;
@@ -22,7 +22,7 @@ use std::fmt::Write;
 
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
-use spec::MemberSelectorSpec;
+use spec::member_selectors::MemberSelectorSpec;
 
 /// A selector the shape matcher places at more than this many places is
 /// [`Outcome::TooBroad`], rejected without a solve: a selector that loose names

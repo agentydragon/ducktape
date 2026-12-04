@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 )
@@ -28,8 +29,10 @@ const (
 // Service caller grants contain exact SPIFFE IDs.
 type config struct {
 	Namespace string `mapstructure:"sandbox_namespace"`
-	// PolicyNamespace holds the Identities a workload SVID may name.
-	PolicyNamespace             string                        `mapstructure:"policy_namespace"`
+	// PolicyNamespace is the namespace of the PolicyService records this Dispatcher enforces.
+	PolicyNamespace string `mapstructure:"policy_namespace"`
+	// PolicyService serves Identity reads and workload authentication.
+	PolicyService               *identitycache.Peer           `mapstructure:"policy_service"`
 	DispatcherDatabaseURL       string                        `mapstructure:"-"`
 	RunnerTokenFile             string                        `mapstructure:"runner_token_file"`
 	Kubeconfig                  string                        `mapstructure:"kubeconfig"`
@@ -42,7 +45,18 @@ type config struct {
 	DispatcherServiceDelegation *auth.ServiceDelegationConfig `mapstructure:"dispatcher_service_delegation"`
 	QueueCap                    int                           `mapstructure:"max_queued_per_session"`
 	WatchLeaseSeconds           int                           `mapstructure:"dispatcher_watch_lease_seconds"`
+	MailboxMessageBodyBytes     int                           `mapstructure:"mailbox_message_body_limit_bytes"`
+	MailboxMessagesPerSender    int                           `mapstructure:"unacknowledged_mailbox_messages_per_sender"`
+	MailboxNoticeQuietSeconds   float64                       `mapstructure:"mailbox_notice_quiet_seconds"`
+	MailboxNoticeMaxWaitSeconds float64                       `mapstructure:"mailbox_notice_max_wait_seconds"`
 	RunnerTimeoutSeconds        int                           `mapstructure:"runner_request_timeout_seconds"`
+	// IdentityClaims is "enabled" or "disabled". Required. Enabled, the Dispatcher claims the Identity of every open
+	// Session at PolicyService; disabled, it makes no claim call.
+	IdentityClaims string `mapstructure:"identity_claims"`
+	// IdentityClaimSyncIntervalSeconds and IdentityClaimTimeoutSeconds are required when claims are enabled and
+	// rejected when disabled. The timeout bounds each release, compensation and sync run.
+	IdentityClaimSyncIntervalSeconds *int `mapstructure:"identity_claim_sync_interval_seconds"`
+	IdentityClaimTimeoutSeconds      *int `mapstructure:"identity_claim_timeout_seconds"`
 
 	CentralSampler *dispatcher.CentralTarget `mapstructure:"central_sampler"`
 }
@@ -51,6 +65,8 @@ func defaultConfig() config {
 	return config{
 		RunnerControlTargetTemplate: sandboxapi.RuntimeProxyTargetTemplate(),
 		QueueCap:                    1000, WatchLeaseSeconds: 300, RunnerTimeoutSeconds: 10,
+		MailboxMessageBodyBytes: 32 * 1024, MailboxMessagesPerSender: 128,
+		MailboxNoticeQuietSeconds: 2, MailboxNoticeMaxWaitSeconds: 10,
 	}
 }
 
@@ -126,6 +142,15 @@ func (c *config) validate() error {
 	if err := c.GatewayTLS.ValidateCaller(c.RunnerTokenFile, peertls.SessionsURI); err != nil {
 		return fmt.Errorf("gateway_tls caller authentication: %w", err)
 	}
+	if err := c.validateIdentityClaims(); err != nil {
+		return err
+	}
+	if c.PolicyService == nil {
+		return errors.New("policy_service is required")
+	}
+	if err := c.PolicyService.Validate(peertls.SessionsURI); err != nil {
+		return err
+	}
 	if math.IsNaN(float64(c.KubernetesClientQPS)) || math.IsInf(float64(c.KubernetesClientQPS), 0) {
 		return errors.New("kubernetes_client_qps must be finite")
 	}
@@ -138,14 +163,23 @@ func (c *config) validate() error {
 	}{
 		{"max_queued_per_session", c.QueueCap},
 		{"dispatcher_watch_lease_seconds", c.WatchLeaseSeconds},
+		{"mailbox_message_body_limit_bytes", c.MailboxMessageBodyBytes},
+		{"unacknowledged_mailbox_messages_per_sender", c.MailboxMessagesPerSender},
 		{"runner_request_timeout_seconds", c.RunnerTimeoutSeconds},
 	} {
 		if positive.value < 1 {
 			return fmt.Errorf("%s must be positive", positive.name)
 		}
 	}
+	if c.MailboxNoticeQuietSeconds < 0 || c.MailboxNoticeQuietSeconds > 3600 {
+		return errors.New("mailbox_notice_quiet_seconds must be 0 to 3600")
+	}
+	if c.MailboxNoticeMaxWaitSeconds <= 0 || c.MailboxNoticeMaxWaitSeconds > 3600 {
+		return errors.New("mailbox_notice_max_wait_seconds must be above 0 and at most 3600")
+	}
 	for _, service := range c.WakeServiceCallers {
-		if !slices.Contains(c.DispatcherServiceCallers, service) {
+		// The Dispatcher's own identity attributes its mailbox notices in-process; it is never an RPC caller.
+		if service != peertls.SessionsURI && !slices.Contains(c.DispatcherServiceCallers, service) {
 			return fmt.Errorf("wake service caller %s is not a Dispatcher service caller", service)
 		}
 	}
@@ -161,5 +195,39 @@ func (c *config) validate() error {
 		}
 	}
 
+	return nil
+}
+
+const (
+	identityClaimsEnabled  = "enabled"
+	identityClaimsDisabled = "disabled"
+)
+
+func (c *config) validateIdentityClaims() error {
+	switch c.IdentityClaims {
+	case identityClaimsEnabled:
+		for _, setting := range []struct {
+			name  string
+			value *int
+		}{
+			{"identity_claim_sync_interval_seconds", c.IdentityClaimSyncIntervalSeconds},
+			{"identity_claim_timeout_seconds", c.IdentityClaimTimeoutSeconds},
+		} {
+			if setting.value == nil || *setting.value < 1 {
+				return fmt.Errorf("%s is required and positive when identity_claims is enabled", setting.name)
+			}
+		}
+		if *c.IdentityClaimTimeoutSeconds > *c.IdentityClaimSyncIntervalSeconds {
+			return errors.New("identity_claim_timeout_seconds must not exceed identity_claim_sync_interval_seconds")
+		}
+	case identityClaimsDisabled:
+		if c.IdentityClaimSyncIntervalSeconds != nil || c.IdentityClaimTimeoutSeconds != nil {
+			return errors.New("identity_claim_sync_interval_seconds and identity_claim_timeout_seconds require identity_claims enabled")
+		}
+	case "":
+		return errors.New("identity_claims is required (enabled or disabled)")
+	default:
+		return errors.New("identity_claims must be enabled or disabled")
+	}
 	return nil
 }

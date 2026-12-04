@@ -66,7 +66,7 @@ def _server(chart: Chart) -> None:
                     containers=[
                         k8s.Container(
                             name=NAME,
-                            image="ghcr.io/atuinsh/atuin:18.22.0",
+                            image="ghcr.io/atuinsh/atuin:18.25.1",
                             args=["start"],
                             ports=[SERVER.k8s_container_port()],
                             env=[

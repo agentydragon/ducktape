@@ -1,0 +1,7 @@
+[
+  { "source": "entry.mjs", "target": "errors.mjs", "units": [0] },
+  { "source": "entry.mjs", "target": "patch.mjs", "units": [1], "importOrder": ["errors.mjs"] },
+  { "source": "entry.mjs", "target": "span.mjs", "units": [2] },
+  { "source": "entry.mjs", "target": "point.mjs", "units": [3], "importOrder": ["span.mjs"] },
+  { "source": "entry.mjs", "target": "failure.mjs", "units": [4] }
+]

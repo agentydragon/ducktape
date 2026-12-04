@@ -10,6 +10,9 @@ a field a harness adds sends every such call to the JSON view while the tests st
 
 ## Thread view UX
 
+The [October disclosure review](../../debug/thread_view_weirdness.md) records remaining feedback on
+wrapped output counts, failure indicators, and the raw-frame layout.
+
 - **Consider squashing the "observation" naming layer**: not remembered as a deliberate design choice. `Event`
   (`agentplane/proto/event.proto`)'s payload is a `oneof` field literally named `observation`; that name then propagated
   outward into Runtime's observation handling, History's `ReadSessionObservations` and
@@ -37,7 +40,7 @@ tool's JSON); decide whether they also need inline markers or an approval-card w
 
 ## Bound reading thread bodies ahead by size
 
-A window reads the bodies of every row it holds (`PayloadShape.readAhead` in `sessions/electric_sync.tsx`), but a
+A window reads the bodies of every row it holds (`PayloadShape.readAhead` in `sessions/electric/shape.ts`), but a
 payload reference carries `chunk_count` and no byte size, so the only bound on a read ahead is 20 bodies per
 read. A large tool output is read, and kept in memory with its thread's retained window, whether or not it is
 ever opened. Consider putting `content_bytes`, which the payload manifest already stores, on the reference so the

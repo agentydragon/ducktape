@@ -99,6 +99,7 @@ function readableHtml(html: string): string {
     ALLOWED_ATTR: [],
     RETURN_DOM_FRAGMENT: true,
   });
+  if (body === null) return "";
   for (const br of body.querySelectorAll("br")) br.replaceWith("\n");
   for (const block of body.querySelectorAll("p, div, li, blockquote, tr")) block.append("\n");
   for (const cell of body.querySelectorAll("td")) cell.append(" ");

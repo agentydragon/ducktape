@@ -16,9 +16,6 @@ import (
 var integrationDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	if runtimetesting.RunCodeModePeer() {
-		return
-	}
 	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &integrationDatabase))
 }
 

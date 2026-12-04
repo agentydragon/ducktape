@@ -3,16 +3,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use analysis::DependencyGraphInput;
 use anyhow::{Context, Result, bail, ensure};
+use graph::DependencyGraphInput;
 use graph_provenance::VerifiedGraphSourceContext;
 use ownership_subset::OwnershipSubset;
 use peel::assignment::{AssignmentProblem, accepted};
-use selector_codemod::{SourceUnitSelectorRequest, SourceUnitSelectorSynthesis};
-use spec::{LogicalModule, ModulePath, SourceMatchBinding, SourceMatchBindingDetail};
+use selector_codemod::source_unit::{SourceUnitSelectorRequest, SourceUnitSelectorSynthesis};
+use spec::annotations::SourceMatchBinding;
+use spec::{LogicalModule, ModulePath, SourceMatchBindingDetail};
 
-use crate::outcome::{GateOutcome, MutationAction, MutationOutcome, MutationVerb};
 use crate::source_unit_apply::{SelectorOverride, SourceUnitApplyOptions, SourceUnitApplyOutcome};
+use outcome::{GateOutcome, MutationAction, MutationOutcome, MutationVerb};
 
 pub(super) fn selected_provenance(
     context: &VerifiedGraphSourceContext,
@@ -274,7 +275,7 @@ fn realize_change(
     let source = session.source(chunk_id)?;
     let body_statements =
         js_ast::statements_for_source_unit_ordinals(&source.module.body, &anonymous_ordinals);
-    let mut module = selector_codemod::with_source_unit_selector_synthesizer(
+    let mut module = selector_codemod::source_unit::with_source_unit_selector_synthesizer(
         &source.module,
         |synthesizer| {
             let mut module = LogicalModule::default();
@@ -298,10 +299,13 @@ fn realize_change(
                     }
                     Some(SelectorOverride::Relational(selector)) => {
                         ensure!(
-                            !matches!(selector.validate()?, spec::MemberSelectorSpec::Binding(_)),
+                            !matches!(
+                                selector.validate()?,
+                                spec::member_selectors::MemberSelectorSpec::Binding(_)
+                            ),
                             "relational override cannot use a binding name pin"
                         );
-                        module.members.push(spec::Member {
+                        module.members.push(spec::member_selectors::Member {
                             name: Some(readable),
                             selector: *selector,
                         });
@@ -342,17 +346,19 @@ fn realize_change(
                         "anonymous source ordinal {ordinal} has no uniquely proven structural selector"
                     );
                 };
-                module.anonymous_statements.push(spec::AnonymousStatement {
-                    match_source: None,
-                    source_match: Some(spec::SourceMatch {
-                        identifiers: selector.claim.identifiers,
-                        match_source: selector.claim.match_source,
-                        target_binding: None,
-                    }),
-                    no_reentry_call: None,
-                    note: None,
-                    comment: None,
-                });
+                module
+                    .anonymous_statements
+                    .push(spec::annotations::AnonymousStatement {
+                        match_source: None,
+                        source_match: Some(spec::annotations::SourceMatch {
+                            identifiers: selector.claim.identifiers,
+                            match_source: selector.claim.match_source,
+                            target_binding: None,
+                        }),
+                        no_reentry_call: None,
+                        note: None,
+                        comment: None,
+                    });
             }
             Ok(module)
         },
@@ -400,11 +406,7 @@ fn realize_change(
     Ok(SourceUnitApplyOutcome {
         outcome: MutationOutcome::ownership_edit(
             MutationVerb::Apply,
-            if dry_run {
-                MutationAction::DryRun
-            } else {
-                MutationAction::Applied
-            },
+            MutationAction::for_write(dry_run),
             GateOutcome::ClaimsChecked,
             None,
             vec![

@@ -1,7 +1,7 @@
 """Shared models for critic run and grading APIs.
 
 These models are used by both:
-- Backend routes (props/backend/routes/runs.py — critic run endpoints)
+- Backend routes (props/backend/routes/run_triggers.py — critic run endpoints)
 - Container agents (props/agents/critic_dev/loop.py — the critic-run tools)
 
 This ensures consistent serialization/deserialization between backend and containers.

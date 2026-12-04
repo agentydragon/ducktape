@@ -3,21 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import ClassVar, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
+from agentplane.eventblock.settings import EventBlockProfile
 from agentplane.identity.auth.delegation import ServiceDelegation
 from agentplane.identity.auth.listener import Listener
-from agentplane.net.peertls.config import ServiceSPIFFEID
-
-
-class EventBlockProfile(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    target_bytes: int = Field(default=65536, ge=1, le=8 << 20)
-    target_entries: int = Field(default=32, ge=1, le=256)
-    codec: Literal["zstd"] = "zstd"
-    level: int = Field(default=3, ge=1, le=4)
+from agentplane.net.peertls.config import HISTORY_SERVICE_URI, PolicyServicePeer, ServiceSPIFFEID
 
 
 class IngressSettings(BaseModel):
@@ -39,17 +32,6 @@ class IngressSettings(BaseModel):
         default=True,
         description="Remove an item's streamed delta entries from stored history once its retained "
         "completion provably holds their concatenation. Turn off to keep every entry for debugging.",
-    )
-    compact_deltas: bool = Field(
-        default=False,
-        description="Pack native frames and streamed deltas into bounded compressed blocks before completion. "
-        "Preserves all original events and cursors. Disabling affects new writes only.",
-    )
-    compact_execution_evidence: bool = Field(
-        default=False,
-        exclude_if=lambda value: not value,
-        description="Pack BoundaryRecord and ExecutionProgress events into blocks. Enable only after all "
-        "History readers support these block kinds.",
     )
 
     @field_serializer("writer_namespaces")
@@ -77,7 +59,12 @@ class Settings(BaseModel):
     migration_timeout_s: float = Field(default=600, ge=0.001, le=86400)
     rpc: Listener
     kubeconfig: Path | None = None
-    policy_namespace: str = Field(min_length=1, description="Namespace holding the Identities a Sandbox SVID may name.")
+    resolve_workloads_via_policy_service: bool = Field(
+        default=False,
+        exclude_if=lambda enabled: not enabled,
+        description="Use the live PolicyService WorkloadCredential lookup for this listener.",
+    )
+    policy_service: PolicyServicePeer = Field(description="PolicyService serving every Identity this service resolves.")
     ingress: IngressSettings
     fold_concurrency: int = Field(default=4, ge=1, le=64)
     # A backfill advances each Session one page per cycle; the history store serves at most 1000.
@@ -93,3 +80,8 @@ class Settings(BaseModel):
     @field_serializer("reader_service_callers")
     def sorted_reader_service_callers(self, value: frozenset[ServiceSPIFFEID]) -> list[ServiceSPIFFEID]:
         return sorted(value)
+
+    @model_validator(mode="after")
+    def policy_service_as_history(self) -> Self:
+        self.policy_service.tls.validate_caller(None, HISTORY_SERVICE_URI)
+        return self

@@ -1,10 +1,10 @@
 # Policy sets and bindings
 
 A `PolicySet` is a named, subject-free list of typed rules. A `PolicyBinding` assigns sets to
-one Identity or namespaced ServiceAccount. Egress, Action, Session inbox and Kubernetes readers
-each enforce the rule types they understand. Native Kubernetes RBAC binds ServiceAccounts.
-The [Policy Controller contract](../policy_controller/SPEC.md#grants) covers subjects, grants
-and reconciliation.
+one Identity or namespaced ServiceAccount. PolicyService stores both. Egress, Action, Session
+mailbox and Kubernetes readers each enforce the rule types they understand. Native Kubernetes RBAC
+binds ServiceAccounts. The [Policy Controller contract](../policy_controller/SPEC.md#grants) covers
+subjects, grants and reconciliation.
 
 A person picks a set such as `shared-diagnostics` for a preset or a launch, instead of hundreds of
 per-namespace RoleBindings. Kubernetes still needs one RoleBinding per role and namespace, which the

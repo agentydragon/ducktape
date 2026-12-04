@@ -2,6 +2,7 @@
 
 A Sandbox presents its workload credential to the egress proxy. The proxy resolves its Identity,
 reads that subject's live bindings and evaluates the egress rules in their PolicySets.
+PolicyService owns the [policy sets and bindings](../policy/v1/policy_service.proto).
 [Egress contract](../egress/SPEC.md#decision) · [Policy sets](adr_policy_sets.md)
 
 ## The shape
@@ -13,10 +14,12 @@ reads that subject's live bindings and evaluates the egress rules in their Polic
   many rules across many sets and has no such N:1 relation to any of them. Naming it is also
   what makes its placeholder unique: the placeholder is `agentplane-credential-<name>`, derived and
   never authored, and detection is namespace-global.
-- **`PolicyBinding.spec.policySets`** is an array of set names, in precedence order. A binding may
-  name many sets and a set may be named by many bindings: n:m.
-- **`PolicyBinding.spec.subject`** names one Identity or namespaced ServiceAccount. A subject may
-  hold several independent bindings. All Sandboxes acting as the same Identity use its grants.
+- **`PolicyBinding.spec.forProvider.policySets`** is an array of set names, in precedence order. A
+  binding may name many sets and a set may be named by many bindings: n:m.
+- **`PolicyBinding.spec.forProvider.subject`** names one Identity or namespaced ServiceAccount. A
+  subject may hold several independent bindings. All Sandboxes acting as the same Identity use its
+  grants. Kubernetes rules need a ServiceAccount subject; an Identity subject selecting them reports
+  `SubjectNotServiceAccount` ([the Identity cutover](sandbox_identity_cutover_2026_11_12/README.md)).
 
 A set grants access only through a live binding. The shared policy reader enforces the binding's
 expiry even while the Policy Controller is down. [Expiry](../policy_controller/SPEC.md#expiry)
@@ -34,15 +37,17 @@ researcher-4m9tz    subject: researcher    policySets: [github-agentydragon-agen
 "Extra on top" is a longer set list, not a second mechanism:
 
 ```yaml
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
 metadata:
   generateName: researcher-
+  namespace: agentplane-staging
 spec:
-  subject:
-    identity:
-      name: researcher
-  policySets: [github-agentydragon-agent, public-internet]
+  forProvider:
+    subject:
+      identity:
+        name: researcher
+    policySets: [github-agentydragon-agent, public-internet]
 ```
 
 The credentialed set can appear in either position. A presented credential placeholder selects
@@ -56,14 +61,15 @@ all defaults, presets and standing bindings. An operator must grant it explicitl
 `PolicyBinding`; merely creating the set grants nothing. No client is opted in automatically.
 
 ```yaml
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: public-internet
 spec:
-  rules:
-    - type: egress
-      hosts: ["*"]
+  forProvider:
+    rules:
+      - type: egress
+        hosts: ["*"]
 ```
 
 This is blanket **HTTP(S)** access, not raw TCP/UDP access. It deliberately permits public data
@@ -118,10 +124,10 @@ reusable bundle across rule types is a `PolicySet`, and a launch preset only nam
 
 The app calls PolicyService to grant selected sets through a running Sandbox. The new binding's
 subject is the Sandbox's current Identity. Other Sandboxes using that Identity share the grant.
-The Kubernetes API generates a binding name for each request, so a later grant can expire or be
+PolicyService generates a binding name for each request, so a later grant can expire or be
 revoked independently of the launch-time sets. PolicyService checks that the requested sets
-exist. A subsequent deletion can leave a missing set, which the proxy reports in `EgressReady`.
-[Grant and revoke contract](../policy_controller/SPEC.md#grants)
+exist. A subsequent deletion can leave a missing set, which PolicyService's binding diagnostics
+show. [Grant and revoke contract](../policy_controller/SPEC.md#grants)
 
 ## Where a binding came from, and what ends it
 

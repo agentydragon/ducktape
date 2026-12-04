@@ -3,7 +3,6 @@
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 NAME = "sessions"
-SESSIONS_ROUTING_LABELS = {"app.kubernetes.io/component": "sessions"}
 
 
 def sessions_service(namespace: str) -> ServiceRef:

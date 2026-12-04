@@ -70,6 +70,20 @@ func prefixValidationError(prefix string, err error) error {
 }
 
 func (s Settings) Validate() error {
+	for name, entries := range map[string]int{
+		"history_export_page_entries": s.ExportPageEntries(),
+		"follow_events_page_entries":  s.FollowPageEntries(),
+	} {
+		if entries < 1 || entries > MaxJournalPageEntries {
+			return invalidSetting(name, fmt.Sprintf("must be between 1 and %d", MaxJournalPageEntries))
+		}
+	}
+	if s.ExportPagesPerTurn() < 1 {
+		return invalidSetting("history_export_pages_per_turn", "must be positive")
+	}
+	if err := s.PackingProfile().Validate(); err != nil {
+		return invalidSetting("event_block_profile", err.Error())
+	}
 	if len(s.EnvironmentNamespace) > 63 || !executorDNSLabel.MatchString(s.EnvironmentNamespace) {
 		return invalidSetting("environment_namespace", "must be a nonempty Kubernetes namespace DNS label")
 	}
@@ -259,6 +273,9 @@ func (s Settings) Validate() error {
 	if s.ProviderRetryInitialBackoff() > s.ProviderRetryMaxBackoff() {
 		return invalidSetting("provider_retry_initial_backoff_seconds", "must not exceed provider_retry_max_backoff_seconds")
 	}
+	if seconds := s.ProviderCapacityRetryWindowSeconds; seconds != nil && (*seconds < 0 || int64(*seconds) > maxExecutorInitializeTimeoutSeconds) {
+		return invalidSetting("provider_capacity_retry_window_seconds", "must be nonnegative and fit in time.Duration")
+	}
 	if budget := s.ProviderAttemptLimit(); budget < 1 || budget > MaxProviderAttemptBudget {
 		return invalidSetting("provider_attempt_budget", fmt.Sprintf("must be between 1 and %d", MaxProviderAttemptBudget))
 	}
@@ -381,6 +398,13 @@ func (s Settings) ProviderRetryBackoff(attempt int, hint time.Duration) time.Dur
 		delay += min(delay, limit-delay)
 	}
 	return min(max(delay, hint), limit)
+}
+
+func (s Settings) ProviderCapacityRetryWindow() time.Duration {
+	if s.ProviderCapacityRetryWindowSeconds == nil {
+		return 10 * time.Minute
+	}
+	return time.Duration(*s.ProviderCapacityRetryWindowSeconds) * time.Second
 }
 
 func (s Settings) ProviderAttemptLimit() int {

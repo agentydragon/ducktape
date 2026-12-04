@@ -467,7 +467,15 @@ impl GraphFixture {
 
     /// Configure only this child process, including optional editor overrides.
     pub fn process(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(debundler_path());
+        self.process_with(&debundler_path(), args)
+    }
+
+    pub fn runner_process(&self, args: &[&str]) -> Command {
+        self.process_with(&runner_path(), args)
+    }
+
+    fn process_with(&self, binary: &Path, args: &[&str]) -> Command {
+        let mut command = Command::new(binary);
         command
             .args(args)
             .env("DEBUNDLE_MODULES", &self.modules)
@@ -564,8 +572,7 @@ impl GraphFixture {
     fn run_current_spec(&self, out_root: &Path) -> std::process::Output {
         let root = self.run.root();
         debundle_fixture_output(
-            Command::new(debundler_path())
-                .arg("run")
+            Command::new(runner_path())
                 .arg("--graphs")
                 .args(tree_spec_args(root, out_root)),
             root,

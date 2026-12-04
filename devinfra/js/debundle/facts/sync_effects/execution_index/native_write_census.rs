@@ -3,15 +3,15 @@
 //! Array-spread integrity uses a premise-relative closure that stays separate
 //! from ordinary native-integrity inference.
 
+use super::ValueExpr;
+use super::intrinsic_roots::{IntrinsicRoots, NativeReceiverRoot, NativeReceiverRoots};
 use super::property_keys::{PropertyKeyDomain, PropertyKeyExpr};
-use super::{IntrinsicRoots, NativeReceiverRoot, NativeReceiverRoots, ValueExpr};
-use crate::analysis_inputs::{HostBehaviorKey, NativeIntegrity, NativeIntrinsic};
-use crate::inference::{FactContext, IterativeInference, IterativeRules};
-use crate::reports::schema::{
+use analysis_vocabulary::inputs::{HostBehaviorKey, NativeIntegrity, NativeIntrinsic};
+use analysis_vocabulary::report_schema::{
     NativeMutationOperation, NativeMutationWitness, NativePropertyKey, NativePrototypeMutation,
     NativeReceiverPath, NativeWriteSlot,
 };
-use binding_targets;
+use inference::{FactContext, IterativeInference, IterativeRules};
 use source_identity::SourceUnitOrdinal;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -247,7 +247,7 @@ pub(super) fn source_slot_overlap<'a>(
 }
 
 #[derive(Debug)]
-pub(in crate::facts::sync_effects) struct IntrinsicWriteTarget {
+pub struct IntrinsicWriteTarget {
     pub(super) owner: SourceUnitOrdinal,
     pub(super) activation_callable: Option<u32>,
     /// The constructor whose `this` a direct member operation writes.
@@ -255,7 +255,7 @@ pub(in crate::facts::sync_effects) struct IntrinsicWriteTarget {
     pub(super) constructor_this: Option<u32>,
     pub(super) span: Span,
     pub(super) operation: NativeMutationOperation,
-    pub(in crate::facts::sync_effects) receiver: ValueExpr,
+    pub receiver: ValueExpr,
     pub(super) key: Option<PropertyKeyExpr>,
     pub(super) additional_keys: Vec<PropertyKeyExpr>,
     /// The value an assignment stores; `None` for every other operation.
@@ -266,15 +266,15 @@ pub(in crate::facts::sync_effects) struct IntrinsicWriteTarget {
 /// This deliberately has no within-body ordering: all of a body's writes
 /// precede its first modeled native guard.
 #[derive(Clone, Default)]
-pub(in crate::facts::sync_effects) struct NativePointEffects {
-    pub(in crate::facts::sync_effects) roots: IntrinsicRoots,
+pub struct NativePointEffects {
+    pub roots: IntrinsicRoots,
     prototype_site_count: usize,
     prototype_any_key: usize,
     prototype_known_keys: BTreeMap<String, usize>,
 }
 
 impl NativePointEffects {
-    pub(in crate::facts::sync_effects) fn extend(&mut self, other: &Self) {
+    pub fn extend(&mut self, other: &Self) {
         self.roots.extend(&other.roots);
         self.prototype_site_count += other.prototype_site_count;
         self.prototype_any_key += other.prototype_any_key;
@@ -300,10 +300,7 @@ impl NativePointEffects {
         }
     }
 
-    pub(in crate::facts::sync_effects) fn blocking_prototype_mutations(
-        &self,
-        property: Option<&str>,
-    ) -> usize {
+    pub fn blocking_prototype_mutations(&self, property: Option<&str>) -> usize {
         match property {
             Some(property) => {
                 self.prototype_any_key
@@ -349,7 +346,7 @@ pub(super) fn intrinsic_write_target(
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct NativeWriteCensus {
+pub struct NativeWriteCensus {
     pub(super) unconditional: IntrinsicRoots,
     /// Host claims a receiver discharge consumed.
     pub(super) host_behavior: BTreeSet<HostBehaviorKey>,
@@ -361,7 +358,7 @@ pub(crate) struct NativeWriteCensus {
 /// A premise-relative view used only to decide whether a selected Array-spread
 /// input is contradicted by a source-known iterator protocol write. Its root
 /// closure never feeds ordinary native-integrity inference.
-pub(crate) struct ArraySpreadProtocolIntegrity {
+pub struct ArraySpreadProtocolIntegrity {
     pub(super) mutated: IntrinsicRoots,
     pub(super) global_array_binding_mutated: bool,
     pub(super) premise_authorized_next_writes: BTreeSet<ArrayIteratorNextWriteId>,
@@ -439,7 +436,7 @@ impl IterativeRules for NativeIntegrityRootRules<'_> {
 /// affected families. Propagate invalidation to a fixed point, including writes
 /// in deferred bodies. This is a closed-write invariant, not self-certification
 /// from the absence of a fact produced by the same candidate.
-pub(crate) fn resolve_native_integrity<'a>(
+pub fn resolve_native_integrity<'a>(
     censuses: impl IntoIterator<Item = &'a NativeWriteCensus>,
 ) -> NativeIntegrity {
     let censuses: Vec<_> = censuses.into_iter().collect();
@@ -530,11 +527,11 @@ pub(crate) fn resolve_native_integrity<'a>(
 /// slots hold whatever the census witnesses, so they leave `mutated` and each
 /// witness reaching them joins the audit list. A witness writing such a family
 /// on its exact object refutes the premise; every such site is returned.
-pub(crate) fn apply_intrinsics_never_written(
+pub fn apply_intrinsics_never_written(
     integrity: &mut NativeIntegrity,
     families: &BTreeSet<NativeIntrinsic>,
 ) -> std::result::Result<(), Vec<String>> {
-    use crate::reports::schema::{NeverWrittenOverride, NeverWrittenReach};
+    use analysis_vocabulary::report_schema::{NeverWrittenOverride, NeverWrittenReach};
     let exact_family = |slot: &NativeWriteSlot| match &slot.receiver {
         NativeReceiverPath::Constructor(family) | NativeReceiverPath::Prototype(family) => {
             families.contains(family).then_some(*family)
@@ -675,7 +672,7 @@ fn source_global_array_binding_write(censuses: &[&NativeWriteCensus]) -> bool {
     })
 }
 
-pub(crate) fn resolve_array_spread_protocol_integrity<'a>(
+pub fn resolve_array_spread_protocol_integrity<'a>(
     censuses: impl IntoIterator<Item = &'a NativeWriteCensus>,
 ) -> ArraySpreadProtocolIntegrity {
     let source_censuses: Vec<_> = censuses.into_iter().collect();
@@ -704,10 +701,10 @@ mod native_integrity_closure_tests {
         NativeSlotOverlap, NativeWriteCensus, array_spread_protocol_slot_overlap,
         resolve_array_spread_protocol_integrity, resolve_native_integrity, source_slot_overlap,
     };
-    use crate::analysis_inputs::{
+    use analysis_vocabulary::inputs::{
         CallbackFactoryEvidence, CallbackObjectArguments, NativeIntrinsic,
     };
-    use crate::reports::schema::{
+    use analysis_vocabulary::report_schema::{
         NativeMutationOperation, NativeMutationWitness, NativePropertyKey, NativeReceiverPath,
         NativeUnreachableBranch, NativeWriteSlot,
     };
@@ -1069,13 +1066,12 @@ mod native_integrity_closure_tests {
         );
 
         let mut input_dependent = array_iterator_next_candidate(3);
-        input_dependent
-            .witness
-            .value_input_refs
-            .insert(crate::analysis_inputs::ValueInputRef {
+        input_dependent.witness.value_input_refs.insert(
+            analysis_vocabulary::inputs::ValueInputRef {
                 defining_chunk: "test".to_owned(),
                 input_index: 0,
-            });
+            },
+        );
         let input_census = NativeWriteCensus {
             conditional: vec![input_dependent],
             ..NativeWriteCensus::default()

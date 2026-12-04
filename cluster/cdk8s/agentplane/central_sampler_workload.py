@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from cdk8s import ApiObjectMetadata, Duration, Size
-from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources, PathMapping, Secret, Volume
+from cdk8s_plus_34 import (
+    ContainerResources,
+    Cpu,
+    CpuResources,
+    DeploymentStrategy,
+    EnvValue,
+    MemoryResources,
+    PathMapping,
+    PercentOrAbsolute,
+    Secret,
+    Volume,
+)
 from constructs import Construct
 
 from agentplane.net.peertls.config import (
@@ -90,9 +102,14 @@ class CentralSampler(Construct):
             gateway_tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=CENTRAL_SAMPLER_URI),
             max_live_sessions=props.max_live_sessions,
             context_source_writes=props.context_source_writes,
-            event_block_writes=props.event_block_writes,
+            event_block_v2_writes=props.event_block_v2_writes,
+            history_export_page_entries=props.history_export_page_entries,
+            history_export_pages_per_turn=props.history_export_pages_per_turn,
+            follow_events_page_entries=props.follow_events_page_entries,
+            event_block_profile=props.event_block_profile,
             rpc_timeout_seconds=props.rpc_timeout_seconds,
             executor_initialize_timeout_seconds=props.executor_initialize_timeout_seconds,
+            executor_reconnect_timeout_seconds=props.executor_reconnect_timeout_seconds,
             lease_seconds=props.lease_seconds,
             turn_timeout_seconds=props.turn_timeout_seconds,
         )
@@ -123,9 +140,19 @@ class CentralSampler(Construct):
                 cpu=CpuResources(request=Cpu.millis(100), limit=Cpu.millis(2000)),
                 memory=MemoryResources(request=Size.mebibytes(512), limit=Size.gibibytes(4)),
             ),
+            # The sampler has two replicas in steady state, but it can temporarily
+            # run with one during a rollout when the placement pool has no surge
+            # capacity.
+            replica_profile=replace(
+                env.replicas,
+                strategy=DeploymentStrategy.rolling_update(
+                    max_surge=PercentOrAbsolute.absolute(0), max_unavailable=PercentOrAbsolute.absolute(1)
+                ),
+            ),
             termination_grace=Duration.seconds(60),
             placement=placement,
             registry_secret_name=registry_secret_name,
+            telemetry_enabled=True,
         )
         settings_file.mount_into(workload.container, env=Settings.config_file_env)
         workload.container.mount(_LOGS_PATH, Volume.from_empty_dir(self, "logs-volume", "logs"))

@@ -1,48 +1,36 @@
 //! Explicit conversion for analysis-only inputs. Authored types use spec_wire.
-use analysis::analysis_inputs::{
+use analysis_projection_wire_proto::debundle::analysis_projection as pb;
+use analysis_vocabulary::inputs::{
     AnalysisAssumptions, AnalysisImportedPrimitiveArrayOperand,
     AnalysisImportedPrimitiveArraySpreadInput, BundleGlobalNames, KnownEffect, LocalEffectPolicy,
     NativeOperationSelectorProvenance, NoAccessorInstallRef, SourceDeclaration,
 };
-use analysis_projection_wire_proto::debundle::analysis_projection as pb;
 use anyhow::{Context, Result, ensure};
-use spec_wire::{required, unique_map, unique_set};
+use spec_wire::{decode_map, encode_map, required, try_encode_map, unique_map, unique_set};
 use std::collections::BTreeMap;
 
 fn source_declarations_to_wire(
     value: &BTreeMap<String, Vec<SourceDeclaration>>,
 ) -> Result<BTreeMap<String, pb::ChunkSourceDeclarations>> {
-    value
-        .iter()
-        .map(|(key, declarations)| {
-            Ok((
-                key.clone(),
-                pb::ChunkSourceDeclarations {
-                    declarations: declarations
-                        .iter()
-                        .map(encode_declaration)
-                        .collect::<Result<_>>()?,
-                },
-            ))
+    try_encode_map(value, |declarations| {
+        Ok(pb::ChunkSourceDeclarations {
+            declarations: declarations
+                .iter()
+                .map(encode_declaration)
+                .collect::<Result<_>>()?,
         })
-        .collect()
+    })
 }
 fn source_declarations_from_wire(
     value: BTreeMap<String, pb::ChunkSourceDeclarations>,
 ) -> Result<BTreeMap<String, Vec<SourceDeclaration>>> {
-    value
-        .into_iter()
-        .map(|(key, value)| {
-            Ok((
-                key,
-                value
-                    .declarations
-                    .into_iter()
-                    .map(decode_declaration)
-                    .collect::<Result<_>>()?,
-            ))
-        })
-        .collect()
+    decode_map(value, |entry| {
+        entry
+            .declarations
+            .into_iter()
+            .map(decode_declaration)
+            .collect::<Result<Vec<_>>>()
+    })
 }
 
 fn encode_statement_callbacks(
@@ -82,7 +70,7 @@ fn validate_analysis_paths(value: &crate::AnalysisSpec) -> Result<()> {
             .context("analysis projection path is not UTF-8")?;
     }
     for vendor in value.vendor.values() {
-        if let spec::VendorLevel::BundledPartialSwap(mark) = &vendor.level {
+        if let spec::vendor_marks::VendorLevel::BundledPartialSwap(mark) = &vendor.level {
             mark.bundle
                 .path
                 .to_str()
@@ -98,45 +86,25 @@ pub(super) fn encode_projection(value: &crate::AnalysisSpec) -> Result<pb::Analy
         inputs: Some(spec_wire::encode_load_js_chunks_args(&value.inputs)),
         host_behavior: Some(spec_wire::encode_host_behavior(&value.host_behavior)),
         program_premises: Some(spec_wire::encode_program_premises(&value.program_premises)),
-        vendor: value
-            .vendor
-            .iter()
-            .map(|(key, value)| (key.clone(), spec_wire::encode_vendor_mark(value)))
-            .collect(),
-        chunk_export_purity: value
-            .chunk_export_purity
-            .iter()
-            .map(|(key, value)| (key.clone(), spec_wire::encode_chunk_export_purity(value)))
-            .collect(),
-        chunk_analysis_inputs: value
-            .chunk_analysis_inputs
-            .iter()
-            .map(|(key, value)| Ok((key.clone(), encode_chunk_inputs(value)?)))
-            .collect::<Result<_>>()?,
+        vendor: encode_map(&value.vendor, spec_wire::vendor_marks::encode_vendor_mark),
+        chunk_export_purity: encode_map(
+            &value.chunk_export_purity,
+            spec_wire::encode_chunk_export_purity,
+        ),
+        chunk_analysis_inputs: try_encode_map(&value.chunk_analysis_inputs, encode_chunk_inputs)?,
         analysed_chunks: value.analysed_chunks.clone(),
         entry_file: value.entry_file.clone(),
         prune_other_chunks: Some(value.prune_other_chunks),
-        declared_assumptions: value
-            .declared_assumptions
-            .iter()
-            .map(|(key, value)| Ok((key.clone(), encode_assumptions(value)?)))
-            .collect::<Result<_>>()?,
+        declared_assumptions: try_encode_map(&value.declared_assumptions, encode_assumptions)?,
         source_sites: Some(encode_source_sites(&value.source_sites)?),
-        native_operation_inputs: value
-            .native_operation_inputs
-            .iter()
-            .map(|(key, inputs)| {
-                Ok((
-                    key.clone(),
-                    pb::ChunkNativeOperationInputs {
-                        inputs: inputs
-                            .iter()
-                            .map(encode_native_input)
-                            .collect::<Result<_>>()?,
-                    },
-                ))
+        native_operation_inputs: try_encode_map(&value.native_operation_inputs, |inputs| {
+            Ok(pb::ChunkNativeOperationInputs {
+                inputs: inputs
+                    .iter()
+                    .map(encode_native_input)
+                    .collect::<Result<_>>()?,
             })
-            .collect::<Result<_>>()?,
+        })?,
     })
 }
 pub(super) fn decode_projection(v: pb::AnalysisSpec) -> Result<crate::AnalysisSpec> {
@@ -144,44 +112,24 @@ pub(super) fn decode_projection(v: pb::AnalysisSpec) -> Result<crate::AnalysisSp
         inputs: spec_wire::decode_load_js_chunks_args(required(v.inputs)?)?,
         host_behavior: spec_wire::decode_host_behavior(required(v.host_behavior)?)?,
         program_premises: spec_wire::decode_program_premises(required(v.program_premises)?)?,
-        vendor: v
-            .vendor
-            .into_iter()
-            .map(|(key, value)| Ok((key, spec_wire::decode_vendor_mark(value)?)))
-            .collect::<Result<_>>()?,
-        chunk_export_purity: v
-            .chunk_export_purity
-            .into_iter()
-            .map(|(key, value)| Ok((key, spec_wire::decode_chunk_export_purity(value)?)))
-            .collect::<Result<_>>()?,
-        chunk_analysis_inputs: v
-            .chunk_analysis_inputs
-            .into_iter()
-            .map(|(key, value)| Ok((key, decode_chunk_inputs(value)?)))
-            .collect::<Result<_>>()?,
+        vendor: decode_map(v.vendor, spec_wire::vendor_marks::decode_vendor_mark)?,
+        chunk_export_purity: decode_map(
+            v.chunk_export_purity,
+            spec_wire::decode_chunk_export_purity,
+        )?,
+        chunk_analysis_inputs: decode_map(v.chunk_analysis_inputs, decode_chunk_inputs)?,
         analysed_chunks: v.analysed_chunks,
         entry_file: v.entry_file,
         prune_other_chunks: required(v.prune_other_chunks)?,
-        declared_assumptions: v
-            .declared_assumptions
-            .into_iter()
-            .map(|(key, value)| Ok((key, decode_assumptions(value)?)))
-            .collect::<Result<_>>()?,
+        declared_assumptions: decode_map(v.declared_assumptions, decode_assumptions)?,
         source_sites: decode_source_sites(required(v.source_sites)?)?,
-        native_operation_inputs: v
-            .native_operation_inputs
-            .into_iter()
-            .map(|(key, value)| {
-                Ok((
-                    key,
-                    value
-                        .inputs
-                        .into_iter()
-                        .map(decode_native_input)
-                        .collect::<Result<_>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?,
+        native_operation_inputs: decode_map(v.native_operation_inputs, |entry| {
+            entry
+                .inputs
+                .into_iter()
+                .map(decode_native_input)
+                .collect::<Result<Vec<_>>>()
+        })?,
     };
     validate_analysis_paths(&result)?;
     Ok(result)
@@ -196,33 +144,33 @@ fn encode_chunk_inputs(value: &crate::ChunkAnalysisInputs) -> Result<pb::ChunkAn
             &value.non_reentrant_global_membership,
         ),
         local_effect_policy: Some(value.local_effect_policy as i32),
-        admission_overrides: Some(spec_wire::encode_admission_overrides(
+        admission_overrides: Some(spec_wire::contracts::encode_admission_overrides(
             &value.admission_overrides,
         )),
         value_inputs: value
             .value_inputs
             .iter()
-            .map(spec_wire::encode_value_input_contract)
+            .map(spec_wire::contracts::encode_value_input_contract)
             .collect(),
         native_call_identity_inputs: value
             .native_call_identity_inputs
             .iter()
-            .map(spec_wire::encode_native_call_identity_input_contract)
+            .map(spec_wire::contracts::encode_native_call_identity_input_contract)
             .collect(),
         initializer_call_effect_inputs: value
             .initializer_call_effect_inputs
             .iter()
-            .map(spec_wire::encode_initializer_call_effect_input_contract)
+            .map(spec_wire::contracts::encode_initializer_call_effect_input_contract)
             .collect(),
         argument_inputs: value
             .argument_inputs
             .iter()
-            .map(spec_wire::encode_argument_input_contract)
+            .map(spec_wire::contracts::encode_argument_input_contract)
             .collect(),
         no_accessor_install_callables: value
             .no_accessor_install_callables
             .iter()
-            .map(spec_wire::encode_no_accessor_install_callable_contract)
+            .map(spec_wire::contracts::encode_no_accessor_install_callable_contract)
             .collect(),
     })
 }
@@ -239,33 +187,33 @@ fn decode_chunk_inputs(v: pb::ChunkAnalysisInputs) -> Result<crate::ChunkAnalysi
             v.local_effect_policy
                 .context("missing local effect policy")?,
         )?,
-        admission_overrides: spec_wire::decode_admission_overrides(required(
+        admission_overrides: spec_wire::contracts::decode_admission_overrides(required(
             v.admission_overrides,
         )?)?,
         value_inputs: v
             .value_inputs
             .into_iter()
-            .map(spec_wire::decode_value_input_contract)
+            .map(spec_wire::contracts::decode_value_input_contract)
             .collect::<Result<_>>()?,
         native_call_identity_inputs: v
             .native_call_identity_inputs
             .into_iter()
-            .map(spec_wire::decode_native_call_identity_input_contract)
+            .map(spec_wire::contracts::decode_native_call_identity_input_contract)
             .collect::<Result<_>>()?,
         initializer_call_effect_inputs: v
             .initializer_call_effect_inputs
             .into_iter()
-            .map(spec_wire::decode_initializer_call_effect_input_contract)
+            .map(spec_wire::contracts::decode_initializer_call_effect_input_contract)
             .collect::<Result<_>>()?,
         argument_inputs: v
             .argument_inputs
             .into_iter()
-            .map(spec_wire::decode_argument_input_contract)
+            .map(spec_wire::contracts::decode_argument_input_contract)
             .collect::<Result<_>>()?,
         no_accessor_install_callables: v
             .no_accessor_install_callables
             .into_iter()
-            .map(spec_wire::decode_no_accessor_install_callable_contract)
+            .map(spec_wire::contracts::decode_no_accessor_install_callable_contract)
             .collect::<Result<_>>()?,
     })
 }
@@ -359,10 +307,7 @@ fn encode_assumptions(value: &AnalysisAssumptions) -> Result<pb::AnalysisAssumpt
         declared_pure_initializers: declared_pure_initializers.iter().cloned().collect(),
         declared_pure_members: spec_wire::member_names_to_proto(declared_pure_members),
         no_sync_callback_members: spec_wire::member_names_to_proto(no_sync_callback_members),
-        known_effects: known_effects
-            .iter()
-            .map(|(binding, effect)| (binding.clone(), *effect as i32))
-            .collect(),
+        known_effects: encode_map(known_effects, |effect| *effect as i32),
         trusted_dataflow_summaries: Some(*trusted_dataflow_summaries),
         inline_callback_factories: inline_callback_factories.iter().cloned().collect(),
         callback_factory_members: spec_wire::member_names_to_proto(callback_factory_members),
@@ -411,11 +356,7 @@ fn decode_assumptions(v: pb::AnalysisAssumptions) -> Result<AnalysisAssumptions>
         declared_pure_initializers: unique_set(v.declared_pure_initializers.into_iter().map(Ok))?,
         declared_pure_members: spec_wire::member_names_from_proto(v.declared_pure_members)?,
         no_sync_callback_members: spec_wire::member_names_from_proto(v.no_sync_callback_members)?,
-        known_effects: v
-            .known_effects
-            .into_iter()
-            .map(|(binding, effect)| Ok((binding, KnownEffect::try_from(effect)?)))
-            .collect::<Result<_>>()?,
+        known_effects: decode_map(v.known_effects, |effect| Ok(KnownEffect::try_from(effect)?))?,
         trusted_dataflow_summaries: required(v.trusted_dataflow_summaries)?,
         inline_callback_factories: unique_set(v.inline_callback_factories.into_iter().map(Ok))?,
         callback_factory_members: spec_wire::member_names_from_proto(v.callback_factory_members)?,
@@ -465,7 +406,7 @@ fn encode_array_operand(
         selector_local: Some(value.selector_local.clone()),
         consumer_binding: Some(value.consumer_binding.clone()),
         provider_chunk: Some(value.provider_chunk.clone()),
-        provider_source_match: Some(spec_wire::encode_source_match_claim(
+        provider_source_match: Some(spec_wire::selectors::encode_source_match_claim(
             &value.provider_source_match,
         )),
         provider_declaration: Some(encode_declaration(&value.provider_declaration)?),
@@ -479,7 +420,7 @@ fn decode_array_operand(
         selector_local: required(v.selector_local)?,
         consumer_binding: required(v.consumer_binding)?,
         provider_chunk: required(v.provider_chunk)?,
-        provider_source_match: spec_wire::decode_source_match_claim(required(
+        provider_source_match: spec_wire::selectors::decode_source_match_claim(required(
             v.provider_source_match,
         )?)?,
         provider_declaration: decode_declaration(required(v.provider_declaration)?)?,
@@ -495,7 +436,9 @@ fn encode_array_input(
     );
     Ok(pb::AnalysisImportedPrimitiveArraySpreadInput {
         consumer_declaration: Some(encode_declaration(&value.consumer_declaration)?),
-        source_match: Some(spec_wire::encode_source_match_claim(&value.source_match)),
+        source_match: Some(spec_wire::selectors::encode_source_match_claim(
+            &value.source_match,
+        )),
         audited_source_sha256: Some(value.audited_source_sha256.clone()),
         operands: value
             .operands
@@ -503,7 +446,9 @@ fn encode_array_input(
             .map(encode_array_operand)
             .collect::<Result<_>>()?,
         lifetime: Some(
-            spec_wire::encode_imported_primitive_array_lifetime_contract(&value.lifetime),
+            spec_wire::contracts::encode_imported_primitive_array_lifetime_contract(
+                &value.lifetime,
+            ),
         ),
     })
 }
@@ -512,16 +457,16 @@ fn decode_array_input(
 ) -> Result<AnalysisImportedPrimitiveArraySpreadInput> {
     Ok(AnalysisImportedPrimitiveArraySpreadInput {
         consumer_declaration: decode_declaration(required(v.consumer_declaration)?)?,
-        source_match: spec_wire::decode_source_match_claim(required(v.source_match)?)?,
+        source_match: spec_wire::selectors::decode_source_match_claim(required(v.source_match)?)?,
         audited_source_sha256: required(v.audited_source_sha256)?,
         operands: v
             .operands
             .into_iter()
             .map(decode_array_operand)
             .collect::<Result<_>>()?,
-        lifetime: spec_wire::decode_imported_primitive_array_lifetime_contract(required(
-            v.lifetime,
-        )?)?,
+        lifetime: spec_wire::contracts::decode_imported_primitive_array_lifetime_contract(
+            required(v.lifetime)?,
+        )?,
         note: None,
     })
 }
@@ -539,21 +484,17 @@ fn encode_source_sites(value: &crate::AnalysisSourceSites) -> Result<pb::Analysi
         no_accessor_install_callables: source_declarations_to_wire(
             &value.no_accessor_install_callables,
         )?,
-        imported_primitive_array_spread_inputs: value
-            .imported_primitive_array_spread_inputs
-            .iter()
-            .map(|(key, inputs)| {
-                Ok((
-                    key.clone(),
-                    pb::ChunkImportedPrimitiveArrayInputs {
-                        inputs: inputs
-                            .iter()
-                            .map(encode_array_input)
-                            .collect::<Result<_>>()?,
-                    },
-                ))
-            })
-            .collect::<Result<_>>()?,
+        imported_primitive_array_spread_inputs: try_encode_map(
+            &value.imported_primitive_array_spread_inputs,
+            |inputs| {
+                Ok(pb::ChunkImportedPrimitiveArrayInputs {
+                    inputs: inputs
+                        .iter()
+                        .map(encode_array_input)
+                        .collect::<Result<_>>()?,
+                })
+            },
+        )?,
     })
 }
 fn decode_source_sites(v: pb::AnalysisSourceSites) -> Result<crate::AnalysisSourceSites> {
@@ -568,20 +509,16 @@ fn decode_source_sites(v: pb::AnalysisSourceSites) -> Result<crate::AnalysisSour
         no_accessor_install_callables: source_declarations_from_wire(
             v.no_accessor_install_callables,
         )?,
-        imported_primitive_array_spread_inputs: v
-            .imported_primitive_array_spread_inputs
-            .into_iter()
-            .map(|(key, value)| {
-                Ok((
-                    key,
-                    value
-                        .inputs
-                        .into_iter()
-                        .map(decode_array_input)
-                        .collect::<Result<_>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?,
+        imported_primitive_array_spread_inputs: decode_map(
+            v.imported_primitive_array_spread_inputs,
+            |entry| {
+                entry
+                    .inputs
+                    .into_iter()
+                    .map(decode_array_input)
+                    .collect::<Result<Vec<_>>>()
+            },
+        )?,
     })
 }
 fn encode_native_selector(
@@ -591,7 +528,7 @@ fn encode_native_selector(
     Ok(pb::NativeOperationSelectorProvenance {
         kind: Some(match value {
             NativeOperationSelectorProvenance::SourceMatch(claim) => {
-                Kind::SourceMatch(spec_wire::encode_source_match_claim(claim))
+                Kind::SourceMatch(spec_wire::selectors::encode_source_match_claim(claim))
             }
             NativeOperationSelectorProvenance::Declaration(declaration) => {
                 Kind::Declaration(encode_declaration(declaration)?)
@@ -608,7 +545,7 @@ fn decode_native_selector(
     use pb::native_operation_selector_provenance::Kind;
     Ok(match required(value.kind)? {
         Kind::SourceMatch(claim) => NativeOperationSelectorProvenance::SourceMatch(
-            spec_wire::decode_source_match_claim(claim)?,
+            spec_wire::selectors::decode_source_match_claim(claim)?,
         ),
         Kind::Declaration(declaration) => {
             NativeOperationSelectorProvenance::Declaration(decode_declaration(declaration)?)

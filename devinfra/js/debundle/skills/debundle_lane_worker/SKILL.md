@@ -28,3 +28,11 @@ including actual check results and skipped work. The commit transports the edit;
 it does not replace snapshot validation. Route unclear architecture to the
 architect, broad source discovery to intake, and unsupported tooling through the
 [bug reproduction workflow](references/docs/bug_reproductions.md).
+
+When this worker runs through Agentplane, follow the root public ducktape handoff and
+`cluster/cdk8s/agentplane/ducktape_pr_instructions.md`: use the exact supplied base and unique
+`agent-fork` branch, prefer the reviewed SSD preset, run `bbr` with its configured fork remote,
+then commit and push before returning. Report the pushed SHA, `git status`, exact test labels,
+BuildBuddy invocation IDs, and any evidence gap. For split proof, state whether the change belongs
+to recipe authoring or generation, or to checking or realization, and identify the boundary the
+next worker can consume.

@@ -21,6 +21,8 @@ def render(
     include_app: bool,
     include_mcp_edge: bool = False,
     include_central_sampler: bool = False,
+    guest_root_host_disk: bool = False,
+    executor_reconnect_timeout_seconds: int | None = None,
 ) -> RenderedFixture:
     models = MODEL_PLACEHOLDERS[backend]
     if include_central_sampler:
@@ -43,7 +45,13 @@ def render(
         if include_app
         else None
     )
-    sampler_props = fixture_chart.central_sampler_props(routes.central_sampler) if include_central_sampler else None
+    sampler_props = (
+        fixture_chart.central_sampler_props(
+            routes.central_sampler, executor_reconnect_timeout_seconds=executor_reconnect_timeout_seconds
+        )
+        if include_central_sampler
+        else None
+    )
     env = fixture_chart.environment(
         runtime=runtime,
         routes=routes,
@@ -85,7 +93,7 @@ def render(
     if runtime is SandboxRuntime.FIRECRACKER:
         fixture_chart.add_firecracker_template(chart, env, runner)
     elif runtime is SandboxRuntime.KUBEVIRT:
-        fixture_chart.add_vm_templates(chart, env, runner)
+        fixture_chart.add_vm_templates(chart, env, runner, guest_root_host_disk=guest_root_host_disk)
     boxes = fixture_chart.add_command_templates(chart, env)
     fixture_chart.add_svid_box_template(boxes, env)
     fixture_chart.add_model_credentials(chart, env, models=models)

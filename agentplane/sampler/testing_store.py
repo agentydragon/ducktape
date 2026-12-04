@@ -2,6 +2,7 @@
 
 import gzip
 import json
+from compression import zstd
 from dataclasses import dataclass
 from itertools import batched
 from typing import Any
@@ -346,10 +347,10 @@ class Store:
             entries = (
                 await connection.execute(
                     text(
-                        "SELECT sequence, sequence, entry FROM sampler_event "
+                        "SELECT sequence, sequence, entry, FALSE FROM sampler_event "
                         "WHERE session_id=:session_id AND sequence BETWEEN :first AND :last "
                         "UNION ALL "
-                        "SELECT first_sequence, last_sequence, payload FROM sampler_event_block "
+                        "SELECT first_sequence, last_sequence, payload, TRUE FROM sampler_event_block "
                         "WHERE session_id=:session_id AND first_sequence BETWEEN :oldest_block AND :last "
                         "AND last_sequence >= :first ORDER BY 1"
                     ),
@@ -357,19 +358,23 @@ class Store:
                         "session_id": session_id,
                         "first": after + 1,
                         "last": after + limit,
-                        "oldest_block": max(1, after - 30),
+                        "oldest_block": max(1, after + 2 - 256),
                     },
                 )
             ).all()
         decoded = []
-        for first, last, entry in entries:
+        for first, last, entry, is_block in entries:
             raw = bytes(entry)
-            if raw.startswith(b"\x1f\x8b"):
-                raw = gzip.decompress(raw)
-            if first == last:
+            if not is_block:
+                if raw.startswith(b"\x1f\x8b"):
+                    raw = gzip.decompress(raw)
                 decoded.append(event_log_pb2.EventEntry.FromString(raw))
                 continue
-            # Block framing is specified in migration 0021.
+            assert raw.startswith(b"APB\x01")
+            decoded_size = int.from_bytes(raw[4:8], "big")
+            assert 4 <= decoded_size <= 8 << 20
+            raw = zstd.decompress(raw[8:])
+            assert len(raw) == decoded_size
             offset = 0
             for cursor in range(first, last + 1):
                 size = int.from_bytes(raw[offset : offset + 4], "big")
