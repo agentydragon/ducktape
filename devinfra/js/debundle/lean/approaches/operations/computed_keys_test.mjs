@@ -23,7 +23,7 @@ test("move an object literal with computed primitive keys ahead of a host call",
   const consumer = path.join(fixture, "consumer.mjs");
   const original = observeModule(consumer, host);
   assert.deepEqual(original, {
-    output: '["s","l"]\n{"6":"six","s":100,"l":1000,"null":true} 6,s,l,null\n',
+    output: '["sizes"]\n{"6":"six","s":100,"l":1000,"null":true} 6,s,l,null\n',
     exports: {},
   });
   const emittedConsumer = path.join(out, "consumer.mjs");
@@ -41,10 +41,11 @@ function checkMove(source, move) {
 }
 
 test("refuse a computed key that reads a binding before its initialization", () => {
+  // The worker runs first and reads `key` before the entry declares it.
   const source =
-    'const key = "k"; const independent = 2 * 3; const table = { [key]: 1 }; export { table, independent };';
-  const verdict = checkMove(source, { units: [2], importOrder: ["entry.mjs"] });
-  assert.match(verdict.reason, /units 0 and 2/);
+    '!(function () { globalThis.seen = "prologue"; })(); const key = "k"; const table = { [key]: 1 }; export { table, key };';
+  const verdict = checkMove(source, { units: [2] });
+  assert.match(verdict.reason, /unit 2 may read a binding before its initialization \(TDZ\)/);
 });
 
 for (const kind of ["const", "var"]) {

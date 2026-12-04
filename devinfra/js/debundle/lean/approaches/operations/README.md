@@ -810,7 +810,7 @@ exports `result = 43`.
 
 The [computed-keys fixture](fixtures/computed_keys/) moves
 `var sizes = { [small]: 100, [large]: 1e3, [2 * 3]: "six", [null]: true }`
-ahead of `report(small, large)`. A computed key may be a primitive literal,
+ahead of `report("sizes")`. A computed key may be a primitive literal,
 literal arithmetic, or a read of a binding that holds a primitive other than a
 symbol: as linked, or from its declarer's literal initializer. `ToPropertyKey`
 on an object runs user code, so a key binding holding an object is refused.
