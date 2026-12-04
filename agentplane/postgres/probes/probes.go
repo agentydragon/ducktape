@@ -1,5 +1,5 @@
-// Package probes is the standard gRPC health service of a service that answers from PostgreSQL and follows its
-// NOTIFY channels, for Kubernetes' native probes.
+// Package probes is the standard gRPC health service of an Agentplane service, for Kubernetes' native
+// probes: liveness while the process answers, and readiness while the conditions the service owns hold.
 package probes
 
 import (
@@ -22,19 +22,39 @@ const LivenessService = "livez"
 // queryBound bounds the readiness query, so a database that hangs fails the probe rather than holds it.
 const queryBound = 5 * time.Second
 
-// Probes admits every caller, because the kubelet sends no bearer.
-//
-// The empty service is readiness: SERVING while the LISTEN connection is up and a query succeeds, until Drain.
-// The `livez` service is liveness: SERVING while the process answers, so a database outage is waited out instead
-// of restarting the service. Watch is not served.
-type Probes struct {
-	healthpb.UnimplementedHealthServer
-	db       *sql.DB
-	hub      *wakeups.Hub
-	draining atomic.Bool
+// Dependency is one condition a service adds to readiness, named for the log line that reports its refusal.
+type Dependency struct {
+	Name string
+	// Ready is the condition, read at the moment of the Check.
+	Ready func() bool
+	// Facts adds what the dependency says about itself to a refusal log; nil adds nothing.
+	Facts func() []any
 }
 
-func New(db *sql.DB, hub *wakeups.Hub) *Probes { return &Probes{db: db, hub: hub} }
+// Probes admits every caller, because the kubelet sends no bearer.
+//
+// The empty service is readiness: the base verdict of New or NewReadiness together with every Dependency.
+// The livez service is liveness: SERVING while the process answers, so an outage is waited out instead of
+// restarting the service. Watch is not served.
+type Probes struct {
+	healthpb.UnimplementedHealthServer
+	db        *sql.DB
+	hub       *wakeups.Hub
+	readiness func(context.Context) bool
+	deps      []Dependency
+	draining  atomic.Bool
+}
+
+// New serves readiness from PostgreSQL: the LISTEN connection is up and a query succeeds, until Drain.
+func New(db *sql.DB, hub *wakeups.Hub, dependencies ...Dependency) *Probes {
+	return &Probes{db: db, hub: hub, deps: dependencies}
+}
+
+// NewReadiness serves readiness from a predicate the service owns, for a process that answers from
+// something other than PostgreSQL: a policy index, its own decision writes, an Identity view.
+func NewReadiness(ready func(context.Context) bool, dependencies ...Dependency) *Probes {
+	return &Probes{readiness: ready, deps: dependencies}
+}
 
 // Drain makes readiness NOT_SERVING from now on, so that the service gets no new callers while it stops.
 func (p *Probes) Drain() { p.draining.Store(true) }
@@ -43,7 +63,7 @@ func (p *Probes) Check(ctx context.Context, request *healthpb.HealthCheckRequest
 	var serving bool
 	switch request.GetService() {
 	case "":
-		serving = p.ready(ctx)
+		serving = p.ready(ctx) && p.dependenciesReady(ctx)
 	case LivenessService:
 		serving = true
 	default:
@@ -59,6 +79,9 @@ func (p *Probes) ready(ctx context.Context) bool {
 	if p.draining.Load() {
 		return false
 	}
+	if p.readiness != nil {
+		return p.readiness(ctx)
+	}
 	// The error text can carry the connection string; the type names the failure.
 	if err := p.hub.Ping(); err != nil {
 		slog.WarnContext(ctx, "PostgreSQL wakeups unavailable", "error_type", fmt.Sprintf("%T", err))
@@ -71,4 +94,23 @@ func (p *Probes) ready(ctx context.Context) bool {
 		return false
 	}
 	return true
+}
+
+// dependenciesReady logs the first dependency that refuses, with what it says about itself, if any.
+func (p *Probes) dependenciesReady(ctx context.Context) bool {
+	for _, dependency := range p.deps {
+		if dependency.Ready() {
+			continue
+		}
+		slog.WarnContext(ctx, "readiness dependency unavailable", append([]any{"dependency", dependency.Name}, dependency.facts()...)...)
+		return false
+	}
+	return true
+}
+
+func (d Dependency) facts() []any {
+	if d.Facts == nil {
+		return nil
+	}
+	return d.Facts()
 }
