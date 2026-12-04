@@ -313,7 +313,11 @@ func (s *Policy) identityEligibility(ctx context.Context, view *sandboxapi.Sandb
 		return nil, status.Error(codes.Unavailable, "environment policy is unavailable")
 	}
 	policyCaller := reader.Identity{Name: caller.GetName(), UID: types.UID(caller.GetUid())}
-	grant := access.Evaluate(s.environmentRules, policyCaller, "resume", view)
+	environment := access.Environment{Name: view.Name, UID: view.UID}
+	if view.Spec.Identity != nil {
+		environment.Identity = &view.Spec.Identity.Name
+	}
+	grant := access.Evaluate(s.environmentRules, policyCaller, "resume", environment)
 	granted := grant != access.Denied
 	if grant == access.GrantedViaBoundIdentity {
 		bound, found, err := s.sandboxes.ExecutionIdentity(ctx, &sandboxreader.Identity{

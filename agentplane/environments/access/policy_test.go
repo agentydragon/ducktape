@@ -8,7 +8,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -33,7 +32,7 @@ func TestEvaluateMatchesEachSelectorAsAnAndAndTheListAsAnOr(t *testing.T) {
 		t.Fatal("a Sandbox matching both fields of one selector was refused")
 	}
 
-	for name, sandbox := range map[string]*sandboxapi.Sandbox{
+	for name, sandbox := range map[string]Environment{
 		"wrong incarnation":      sandbox("test-target", otherUID, "test-worker"),
 		"wrong bound Identity":   sandbox("test-target", testTarget, "test-other"),
 		"missing bound Identity": sandbox("test-target", testTarget, ""),
@@ -74,7 +73,7 @@ func TestEvaluateRequiresAValidSupportedOperationAndIdentityCaller(t *testing.T)
 	for name, args := range map[string]struct {
 		caller    reader.Identity
 		operation string
-		sandbox   *sandboxapi.Sandbox
+		sandbox   Environment
 	}{
 		"unsupported operation":  {caller: caller(), operation: "bind_session", sandbox: target},
 		"caller without a grant": {caller: reader.Identity{Name: "test-other", UID: otherUID}, operation: resume, sandbox: target},
@@ -142,10 +141,10 @@ func TestUnsupportedRulesAreRefusedByTheSharedReaderAndGrantNothing(t *testing.T
 
 func caller() reader.Identity { return reader.Identity{Name: testCaller, UID: testUID} }
 
-func sandbox(name string, uid types.UID, identity string) *sandboxapi.Sandbox {
-	result := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: name, UID: uid}}
+func sandbox(name string, uid types.UID, identity string) Environment {
+	result := Environment{Name: name, UID: uid}
 	if identity != "" {
-		result.Spec.Identity = &sandboxapi.IdentityRef{Name: identity}
+		result.Identity = &identity
 	}
 	return result
 }

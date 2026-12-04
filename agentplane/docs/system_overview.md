@@ -150,7 +150,7 @@ flowchart LR
     policy -->|PolicySets, PolicyBindings, Identities and claims| policydb
     sandboxctl --> k8s
     sandboxctl -->|Quiesce and suspend admission: service SVID mTLS to every-replica proxy| sandboxctl
-    gw -->|HarnessHost creation, commands + WatchSessions via environments:8082, Sessions SVID mTLS| sandboxctl
+    gw -->|EnvironmentService inventory + uncached reads; HarnessHost creation, commands + WatchSessions via environments:8082, Sessions SVID mTLS| sandboxctl
     sandboxctl -->|proxy / Executor: runtime-proxy SVID; independent watches and fenced calls| runtime
     sandboxctl -->|proxy / Executor: runtime-proxy SVID; independent watches and fenced calls| vmruntime
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
@@ -274,8 +274,8 @@ PostgreSQL notifications for resident Session work and History export wakeups.
 
 The App sends Sandbox management requests to EnvironmentService. Every Environments replica
 can write Sandbox desired state. The elected Controller reconciles it, owns `Sandbox.status` and
-waits for Runtime to seal its Sessions before deleting the Sandbox. Notifications and Sessions
-read Sandbox inventory from Kubernetes. Sessions admits and delivers Dispatcher commands. The App
+waits for Runtime to seal its Sessions before deleting the Sandbox. Sessions reads Sandbox
+inventory through EnvironmentService and patches Sandboxes only for automatic wake. Sessions admits and delivers Dispatcher commands. The App
 reads live Runtime diagnostics through Environments, which verifies the current Sandbox,
 incarnation and boot. Runtime starts and resumes its local harnesses.
 
@@ -317,16 +317,15 @@ flowchart LR
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| dispatcher
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| history
     app -->|EnvironmentService: inventory + on-demand diagnostics| sandboxctl
-    dispatcher -->|Sessions SVID mTLS: HarnessHost creation, commands + WatchSessions| sandboxctl
+    dispatcher -->|Sessions SVID mTLS: EnvironmentService inventory + uncached reads; HarnessHost creation, commands + WatchSessions| sandboxctl
     dispatcher -->|central HarnessHost creation, commands + WatchSessions: Sessions SVID mTLS :8083| central
     sandboxctl -->|every-replica inventory and guarded desired-state writes| k8s
     sandboxctl -->|Controller SVID mTLS: Quiesce via every-replica proxy| sandboxctl
     sandboxctl -->|every-replica proxy: runtime-proxy SVID; independent watches and fenced calls| runtime
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
-    dispatcher -->|resolve workload credential: Sessions SVID mTLS| policy[PolicyService]
+    dispatcher -->|resolve workload credential, environment-policy watches: Sessions SVID mTLS| policy[PolicyService]
     sandboxctl -->|workload resolution: Sandbox Controller SVID mTLS| policy
     policy -->|native registration lookup| k8s
-    dispatcher -->|Sandbox + independent environment-policy watches| k8s
     dispatcher -->|automatic wake: budget + guarded running/generation update| k8s
     pod -.->|Session gRPC over HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| sidecar
     guest -.->|Session gRPC over HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| relay

@@ -88,7 +88,7 @@ func run() error {
 			TLS:           &listener.TLS{CertFile: os.Getenv("ENVIRONMENTS_TEST_CERT"), KeyFile: os.Getenv("ENVIRONMENTS_TEST_KEY")},
 			Auth:          []*listener.SPIFFEAuth{{CAFile: os.Getenv("ENVIRONMENTS_TEST_CA")}},
 		},
-		ServiceReaders: callers, ServiceManagers: callers, ServiceOperators: callers,
+		ServiceReaders: split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
 		RuntimeProxy: runtimeProxy,
 	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), nil)
 	if err != nil {

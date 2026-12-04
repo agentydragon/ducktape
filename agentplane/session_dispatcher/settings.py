@@ -97,6 +97,13 @@ class Settings(BaseModel):
         min_length=1,
         description="Stable Environments Service target or template used for each Sandbox Runtime proxy.",
     )
+    environment_service_target: str | None = Field(
+        default=None,
+        min_length=1,
+        exclude_if=lambda value: value is None,
+        description="EnvironmentService target or {namespace} template, dialed with gateway_tls; omitted, the "
+        "Environments Service in sandbox_namespace.",
+    )
     dispatcher_service_delegation: ServiceDelegation | None = Field(default=None, exclude_if=lambda value: not value)
     dispatcher_service_callers: Set[ServiceSPIFFEID] = Field(
         default_factory=frozenset,

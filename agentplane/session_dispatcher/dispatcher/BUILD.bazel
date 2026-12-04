@@ -32,6 +32,7 @@ go_library(
     deps = [
         "//agentplane/environments/access",
         "//agentplane/environments/lifecycle",
+        "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/grpc/bearer",
         "//agentplane/grpc/streaming",
         "//agentplane/harness_host",
@@ -156,6 +157,7 @@ go_test(
     deps = [
         "//agentplane/environments/access",
         "//agentplane/environments/lifecycle",
+        "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/harness_host",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",

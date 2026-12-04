@@ -8,8 +8,10 @@ PolicyService Identity view has completed its first snapshot, so a caller authen
 refused as UNAVAILABLE; a later PolicyService outage does not change it.
 
 The listener verifies workload certificates locally and resolves registrations through PolicyService
-using the Sessions service SVID, scoped to the Sandbox namespace. The Dispatcher uses its Kubernetes
-client for Sandbox inventory, wake and execution-account checks.
+using the Sessions service SVID, scoped to the Sandbox namespace. The Dispatcher reads Sandboxes
+through EnvironmentService as a service reader: a `WatchEnvironments` inventory for delivery and
+uncached `GetEnvironment` and `ListEnvironments` reads for authorization, execution Identity and
+cleanup. Its Kubernetes client remains only for automatic wake.
 
 To roll back across the workload reader migration, first deploy the preceding PolicyService-only
 image with the current settings. After it is serving, restore
@@ -53,7 +55,7 @@ contract; Dispatcher delivery uses a timed per-Session PostgreSQL lease.
 Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setup,
 `internal/app/` owns deployment settings, startup, migrations and server composition,
 `dispatcher/` owns Session admission/delivery, `internal/store/` owns persistence, and
-`internal/sandboxinventory/` owns its live Sandbox catalog. CI publishes the image as
+`internal/sandboxinventory/` owns its Sandbox catalog over EnvironmentService. CI publishes the image as
 `agentplane-sessions`.
 
 - `cmd/main.go`, `internal/app/` implement process and listener wiring. The process loads strict
@@ -62,7 +64,9 @@ Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setu
   `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` Secret input. The independent
   `dispatcher_service_delegation` policy scopes each service actor to exact Dispatcher RPC
   methods. Environments owns its own roles and delegation settings.
-- `internal/sandboxinventory/`: informer-backed Sandbox reads, with Identity lookups through the PolicyService view, that supply the Dispatcher contract.
+- `internal/sandboxinventory/`: a `WatchEnvironments` inventory and uncached EnvironmentService reads, with
+  Identity lookups through the PolicyService view, that supply the Dispatcher contract. It dials
+  `environment_service_target` (default: the Environments Service in the Sandbox namespace) with `gateway_tls`.
 - `dispatcher/`: durable admission, watch, delivery, guarded wake and scheduling ownership.
 - `internal/store/`: Session and dispatch persistence, leases, retention and notification reads.
 - `migrations/`: Goose migrations for the Dispatcher database.

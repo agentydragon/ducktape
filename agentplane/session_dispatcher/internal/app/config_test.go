@@ -195,6 +195,20 @@ kubeconfig: /tmp/fake-kubeconfig
 	}
 }
 
+func TestEnvironmentServiceTargetDefaultsToTheEnvironmentsServiceInTheSandboxNamespace(t *testing.T) {
+	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.environmentServiceTarget(); got != "environments.agentplane.svc:8082" {
+		t.Fatalf("default EnvironmentService target = %q", got)
+	}
+	path := configtest.WriteSettings(t, requiredFile+"environment_service_target: '{sandbox}.test.invalid:8082'\n")
+	if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err == nil {
+		t.Fatal("accepted a per-Sandbox EnvironmentService target")
+	}
+}
+
 func TestKubernetesClientQPSFlowsFromSettingsToRESTConfig(t *testing.T) {
 	kubeconfig := configtest.WriteSettings(t, `apiVersion: v1
 kind: Config

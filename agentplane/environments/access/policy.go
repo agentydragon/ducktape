@@ -8,7 +8,7 @@ import (
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 const (
@@ -24,7 +24,7 @@ var Ready = reader.Condition{
 }
 
 // Rule is an environment rule this package can enforce. Its selectors are evaluated against the
-// current Sandbox on every lookup, so boundIdentity:self follows the caller's Identity.
+// current Environment on every lookup, so boundIdentity:self follows the caller's Identity.
 type Rule struct {
 	Operations   []string
 	Environments []policyapi.EnvironmentSelector
@@ -91,10 +91,18 @@ const (
 	Granted
 )
 
-// Evaluate reports how the caller's current Identity grants operation on this Sandbox.
+// Environment is what a selector matches: the exact Environment and the Identity it is bound to.
+type Environment struct {
+	Name string
+	UID  types.UID
+	// Identity names the Identity the Environment is bound to; nil while it is bound to none.
+	Identity *string
+}
+
+// Evaluate reports how the caller's current Identity grants operation on this Environment as it is now.
 // Callers check policy readiness and live target/Identity facts separately.
-func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation string, sandbox *sandboxapi.Sandbox) Grant {
-	if index == nil || sandbox == nil || caller.Name == "" || caller.UID == "" || (operation != resume && operation != bindSession) {
+func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation string, environment Environment) Grant {
+	if index == nil || environment.Name == "" || environment.UID == "" || caller.Name == "" || caller.UID == "" || (operation != resume && operation != bindSession) {
 		return Denied
 	}
 	grant := Denied
@@ -106,7 +114,7 @@ func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation strin
 				}
 				for _, selector := range numbered.Rule.Environments {
 					switch {
-					case !matches(selector, caller.Name, sandbox):
+					case !matches(selector, caller.Name, environment):
 					case selector.BoundIdentity == nil:
 						return Granted
 					default:
@@ -119,22 +127,22 @@ func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation strin
 	return grant
 }
 
-func matches(selector policyapi.EnvironmentSelector, caller string, sandbox *sandboxapi.Sandbox) bool {
+func matches(selector policyapi.EnvironmentSelector, caller string, environment Environment) bool {
 	if selector.Sandbox != nil {
 		target := selector.Sandbox
-		if sandbox.Name != target.Name || (target.UID != "" && target.UID != sandbox.UID) {
+		if environment.Name != target.Name || (target.UID != "" && target.UID != environment.UID) {
 			return false
 		}
 	}
 	if selector.BoundIdentity != nil {
-		if sandbox.Spec.Identity == nil {
+		if environment.Identity == nil {
 			return false
 		}
 		identity := selector.BoundIdentity.Name
 		if selector.BoundIdentity.Self {
 			identity = caller
 		}
-		if sandbox.Spec.Identity.Name != identity {
+		if *environment.Identity != identity {
 			return false
 		}
 	}
