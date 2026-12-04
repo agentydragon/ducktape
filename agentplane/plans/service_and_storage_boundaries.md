@@ -43,6 +43,27 @@ registrations in its existing database. The durable Sandbox record will move to 
 database. Its successor objects and their database allocation remain open.
 [Credential migration](#where-does-workload-registration-end-and-provisioning-begin) · [Environment model](#what-is-an-environment-across-backends)
 
+**When a record leaves Kubernetes.** Once the owning API has taken over reads, writes and
+cleanup, retire the native CRs and CRD, including owner references, generated clients,
+watches, direct-reader switches and RBAC used only for that kind. When a service loses its
+last Kubernetes operation, remove its client, kubeconfig bootstrap, API server network access
+and token mount. Verify its normal startup and an authenticated request with no API server or
+kubeconfig. A Kubernetes backend that still provisions a Pod or a Certificate needs a client
+for that work.
+
+**Git-provisioned Identities.** Keep the Crossplane `Identity` managed resource. Crossplane
+watches the declaration and calls PolicyService's ordinary Identity API. PolicyService writes
+the authoritative Identity and its UID to PostgreSQL. Crossplane copies that UID into status.
+Kubernetes belongs on the Crossplane side of this path. Agentplane must be able to create, read
+and delete an Identity through the same API with Crossplane and Kubernetes absent.
+[Crossplane Identity reconciler](../../cluster/providers/agentplane/internal/identity/identity.go) ·
+[API-only catalog](../policy_controller/README.md#running-the-catalog-without-kubernetes)
+
+One staging dependency remains on deletion. While Kubernetes owns workload registrations,
+PolicyService checks them for references before deleting an Identity. Once PostgreSQL owns them,
+the database must enforce that check in the deletion transaction and the native lookup can go.
+[Identity deletion](https://github.com/agentydragon/ducktape/blob/d8e7d14345aebb9d713878cfbc852fc77c65ee91/agentplane/policy_controller/internal/rpc/identities.go#L42) · [Registration handoff](https://github.com/agentydragon/ducktape/blob/d8e7d14345aebb9d713878cfbc852fc77c65ee91/agentplane/docs/workload_registration_cutover.md)
+
 Each extra deployment has startup, configuration, migration or service-identity costs. A shared
 process also shares its privileges and failures. An Identity and its grants can share a transaction
 while the proxy enforcing those grants runs under a separate identity.
