@@ -43,13 +43,23 @@ registrations in its existing database. The durable Sandbox record will move to 
 database. Its successor objects and their database allocation remain open.
 [Credential migration](#where-does-workload-registration-end-and-provisioning-begin) · [Environment model](#what-is-an-environment-across-backends)
 
-**When a record leaves Kubernetes.** Once the owning API has taken over reads, writes and
-cleanup, retire the native CRs and CRD, including owner references, generated clients,
-watches, direct-reader switches and RBAC used only for that kind. When a service loses its
-last Kubernetes operation, remove its client, kubeconfig bootstrap, API server network access
-and token mount. Verify its normal startup and an authenticated request with no API server or
-kubeconfig. A Kubernetes backend that still provisions a Pod or a Certificate needs a client
-for that work.
+**When a record leaves Kubernetes.** Run the replacement in `agentplane-staging` and verify
+that the owning API serves reads, writes and cleanup there. For workload credentials, exercise
+an existing Session on a fresh connection and verify it can complete its next turn. After that
+cutover, delete the native readers, writers, reconcilers, watches and generated clients. Remove
+the migration switches from deployed configuration, then remove the options from the binaries.
+Transfer any owner references on objects that must survive. Remove the native CRs and CRD
+from Git, retire their RBAC, and confirm both the instances and the API kind are gone from
+the cluster.
+
+When a service loses its last Kubernetes operation, remove its client, kubeconfig bootstrap,
+API server network access and token mount. Verify its normal startup and an authenticated
+request with no API server or kubeconfig. A Kubernetes backend that still provisions a Pod or
+a Certificate needs a client for that work.
+
+**Later database cleanup.** Once the cutovers have settled, squash the accumulated Goose
+migrations in a separate change. Verify both a fresh database and startup against the schema
+and Goose version already deployed in staging. [Goose migration contract](../postgres/migrate/README.md)
 
 **Git-provisioned Identities.** Keep the Crossplane `Identity` managed resource. Crossplane
 watches the declaration and calls PolicyService's ordinary Identity API. PolicyService writes
