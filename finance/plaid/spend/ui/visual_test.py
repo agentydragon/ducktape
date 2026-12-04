@@ -396,7 +396,11 @@ async def test_partial_spending_shows_recent_reports_and_account_warning(
     async def serve_partial(route: Route) -> None:
         await route.continue_(url=f"{dashboard_url}/api/v2/events?partial=true")
 
+    async def serve_partial_history(route: Route) -> None:
+        await route.continue_(url=f"{route.request.url}&partial=true")
+
     await page.route("**/api/v2/events*", serve_partial)
+    await page.route("**/api/v1/spending-history?*", serve_partial_history)
     await page.goto(dashboard_url, wait_until="domcontentloaded")
     await expect(page.get_by_text("Recorded flexible spending · partial coverage")).to_be_visible()
     await expect(page.get_by_text("Example Checking is missing from the latest Plaid account list.")).to_be_visible()
@@ -404,6 +408,8 @@ async def test_partial_spending_shows_recent_reports_and_account_warning(
     await expect(page.get_by_text("Last 30 days", exact=True)).to_be_visible()
     await expect(page.get_by_label("Hypothetical flexible purchase")).to_have_count(0)
     await expect(page.get_by_text("Card statements", exact=True)).to_be_visible()
+    await expect(page.get_by_text("Incomplete history", exact=True)).to_be_visible()
+    await expect(page.locator("canvas[data-incomplete-days]")).to_have_attribute("data-incomplete-days", "5")
     await view.capture(
         "dashboard-partial-spending", label="Recorded spending with one account detached", full_page=True
     )

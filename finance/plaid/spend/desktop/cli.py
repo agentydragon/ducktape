@@ -256,18 +256,31 @@ def _sparkline(history: PaceHistory, window: str, days: int, scale: str, color: 
     reference = history.daily_reference_minor_units
     chars = []
     graph = sparklines(values, minimum=lower, maximum=upper)[0]
-    for value, char in zip(values, graph, strict=True):
+    for point, value, char in zip(points, values, graph, strict=True):
         if value is None:
             chars.append("·")
             continue
         if color and reference > 0:
-            code = 31 if value * 5 > reference * 6 else 33 if value > reference else 32
+            code = (
+                33
+                if not point.coverage_complete
+                else 31
+                if value * 5 > reference * 6
+                else 33
+                if value > reference
+                else 32
+            )
             chars.append(f"\x1b[{code}m{char}\x1b[0m")
         else:
             chars.append(char)
     range_label = f"{_format_money(lower, history.currency)} to {_format_money(upper, history.currency)}/day"
     gaps = " · gaps: unknown" if len(present) != len(values) else ""
-    return f"{window} pace · last {len(values)} days: {''.join(chars)}  ({range_label}{gaps})"
+    prefix = f"{window} pace · last {len(values)} days: "
+    line = f"{prefix}{''.join(chars)}  ({range_label}{gaps})"
+    if any(not point.coverage_complete for point in points):
+        marks = "".join("!" if not point.coverage_complete else " " for point in points)
+        line += f"\n{' ' * len(prefix)}{marks}  (! incomplete coverage)"
+    return line
 
 
 def _recorded_lines(recent: RecentSpending) -> list[str]:
@@ -307,9 +320,7 @@ def _nonactive_spending(spending: SpendingView) -> list[str]:
     return []
 
 
-def _allowance_summary(
-    allowance: ActiveAllowance, recent: RecentSpending, window: str, history_line: str | None
-) -> list[str]:
+def _allowance_summary(allowance: ActiveAllowance, recent: RecentSpending, window: str) -> list[str]:
     lines = [f"Available: {_format_money(allowance.available_minor_units, allowance.currency)} · advisory allowance"]
     report = next((p for p in recent.periods if p.period.id == f"rolling_{window}"), None)
     observed = report.observed_daily_minor_units if report else None
@@ -331,8 +342,6 @@ def _allowance_summary(
         lines.append(
             f"Unmatched: {unmatched.count} ({_format_money(unmatched.amount_minor_units, allowance.currency)})"
         )
-    if history_line:
-        lines.append(history_line)
     return lines
 
 
@@ -340,9 +349,11 @@ def _format_summary(view: SpendView, status: str, last_error: str, window: str, 
     lines = ["Plaid Spend"]
     spending = view.spending
     if spending.status == "complete" and spending.allowance.status == "active":
-        lines.extend(_allowance_summary(spending.allowance, spending.recent, window, history_line))
+        lines.extend(_allowance_summary(spending.allowance, spending.recent, window))
     else:
         lines.extend(_nonactive_spending(spending))
+    if history_line:
+        lines.append(history_line)
     for card in view.cards:
         spend = _format_money(card.spend_minor_units, card.currency)
         if card.statement_period.kind == "statement":
@@ -436,12 +447,7 @@ async def _run(
             return
         history_line = None
         spending = parsed.spending
-        if (
-            show_sparkline
-            and status == "ready"
-            and spending.status == "complete"
-            and spending.allowance.status == "active"
-        ):
+        if show_sparkline and status == "ready" and spending.status != "unconfigured":
             history_line = await _history_line(bus, window, history_days, scale, color)
         print(_format_summary(parsed, status, last_error, window, history_line))
     finally:

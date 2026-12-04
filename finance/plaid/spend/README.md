@@ -52,12 +52,15 @@ corrections, using [`finance.yaml_decimal`](../../yaml_decimal.py).
   recorded value. Optional `estimate_period_id=rolling_7d|rolling_30d` selects the complete allowance forecast
   and spending signal. Omission uses the policy default.
 - `GET /api/v1/pace-history` returns 30 daily points for 7- and 30-day recorded flexible-purchase averages and the
-  current daily leash. A point is null when its full window lacks account-history coverage, and an unavailable or
-  stale spending source has no series. It uses the same positive-purchase accounting as the allowance, including
+  current daily leash. Each point marks whether its full window has account-history coverage. An incomplete window
+  with recorded purchases shows their total divided by the full window length. An incomplete window with no recorded
+  purchases has a null pace. It uses the same positive-purchase accounting as the allowance, including
   pending and provisional purchases and holding unconfirmed credits outside spend. The latest incomplete day is
   included. The series is reconstructed with current rules and reconciliations, not saved historical snapshots;
-  earlier values can change. Coverage is inferred from first recorded activity unless stronger account evidence is
-  configured, and provider data can lag. The endpoint returns null if no allowance is configured.
+  earlier values can change. Coverage starts at first recorded activity unless stronger account evidence is configured.
+  A detached account marks coverage incomplete from the inferred detach or last-sync day, whichever is earlier. An
+  inactive or stale account uses its last-sync day. Missing accounts and gaps without a date mark all days incomplete.
+  Dates use the policy time zone. The endpoint returns null if no allowance is configured.
 - `GET /api/v1/spending-history?history_days=90` exposes the same pace calculation for an explicit 7, 30, 90, or
   365-day graph, with per-day category totals and account-coverage flags. The parameter is required.
 - `GET /api/v2/transactions?period=rolling_30d` returns transaction explanations and a period summary. If a requested

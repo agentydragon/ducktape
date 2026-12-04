@@ -321,7 +321,9 @@ async def test_purchase_days_match_allowance_and_list_without_changing_statement
     history_7d = next(window for window in history.windows if window.period_id == PeriodId.ROLLING_7D)
     view_7d = next(period for period in view.spending.recent.periods if period.period.id == PeriodId.ROLLING_7D)
     assert history_7d.points[-1].observed_daily_minor_units == view_7d.observed_daily_minor_units
-    assert history.windows[1].points[-1].observed_daily_minor_units is None
+    point_30d = history.windows[1].points[-1]
+    assert point_30d.observed_daily_minor_units == 3_300 // 30
+    assert not point_30d.coverage_complete
     assert view.spending.allowance.posted_minor_units == 2_200
     assert view.spending.allowance.pending_minor_units == 0
     assert view.cards[0].posted_minor_units == 2_600  # original posting dates: 11 + 9 + 6
@@ -555,15 +557,17 @@ async def test_allowance_account_coverage_and_freshness_gate(connection: asyncpg
         history = await service.read_pace_history(history_days=30)
         assert history is not None
         assert history.status == Status.ACTIVE
-        assert all(point.observed_daily_minor_units is None for window in history.windows for point in window.points)
+        assert all(window.points[-1].observed_daily_minor_units is not None for window in history.windows)
+        assert all(not window.points[-1].coverage_complete for window in history.windows)
         await connection.execute("UPDATE public.links SET status = 'removed' WHERE item_id = 'item-checking'")
         partial_view = (await service.read_view()).spending
         assert partial_view.status == "partial"
         assert partial_view.recent.periods[0].recorded_spend_minor_units == 1_200
         history = await service.read_pace_history(history_days=30)
         assert history is not None
-        assert history.status == Status.UNAVAILABLE
-        assert history.windows == []
+        assert history.status == Status.ACTIVE
+        assert all(window.points[-1].observed_daily_minor_units is not None for window in history.windows)
+        assert not history.daily[-1].coverage_complete
         await connection.execute(
             "UPDATE public.links SET status = 'active', last_synced_at = $1 WHERE item_id = 'item-checking'",
             now - timedelta(days=4),
@@ -573,8 +577,9 @@ async def test_allowance_account_coverage_and_freshness_gate(connection: asyncpg
         assert partial_view.recent.periods[0].recorded_spend_minor_units == 1_200
         history = await service.read_pace_history(history_days=30)
         assert history is not None
-        assert history.status == Status.UNAVAILABLE
-        assert history.windows == []
+        assert history.status == Status.ACTIVE
+        assert all(window.points[-1].observed_daily_minor_units is not None for window in history.windows)
+        assert not history.daily[-1].coverage_complete
 
         await connection.execute("UPDATE public.links SET status = 'revoked' WHERE item_id = 'item-card'")
         unavailable = (await service.read_view()).spending
@@ -1261,7 +1266,13 @@ async def test_transactions_api_classifies_retained_rows_with_incomplete_coverag
         assert current["status"] == "partial"
         assert set(current) == {"status", "account_issues", "recent"}
         assert current == response.json()["spending"]
-        assert (await client.get("/api/v1/pace-history")).json()["windows"] == []
+        pace = (await client.get("/api/v1/pace-history")).json()
+        assert pace["daily"][-1]["coverage_complete"] is False
+        assert all(window["points"][-1]["coverage_complete"] is False for window in pace["windows"])
+        assert (
+            pace["windows"][0]["points"][-1]["observed_daily_minor_units"]
+            == current["recent"]["periods"][0]["observed_daily_minor_units"]
+        )
         if account_state == "detached":
             await connection.execute(
                 "UPDATE public.accounts SET detached_at = NULL WHERE account_id = $1", other_account_id

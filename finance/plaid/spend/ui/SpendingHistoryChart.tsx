@@ -13,11 +13,11 @@ import {
 } from "@mantine/core";
 import { chartPalette, mountChart, movingAverageColor } from "./chart";
 import { ChartLegend, toggleLegendItem } from "./chart_legend";
-import type { ActiveAllowance, PaceHistory } from "./schema";
+import type { PaceHistory } from "./schema";
 import { HelpTooltip } from "../../../../util/frontend/help_tooltip";
 import { money } from "./spend_display";
 
-export function SpendingHistoryChart({ allowance, revision }: { allowance: ActiveAllowance; revision: string }) {
+export function SpendingHistoryChart({ revision }: { revision: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [days, setDays] = useState("30");
   const [history, setHistory] = useState<PaceHistory | null>(null);
@@ -32,6 +32,7 @@ export function SpendingHistoryChart({ allowance, revision }: { allowance: Activ
   const scheme = useComputedColorScheme("light");
   const average7Color = movingAverageColor(scheme, 7);
   const average30Color = movingAverageColor(scheme, 30);
+  const incompleteFill = scheme === "dark" ? "rgba(245, 172, 43, 0.23)" : "rgba(235, 149, 15, 0.18)";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -103,6 +104,13 @@ export function SpendingHistoryChart({ allowance, revision }: { allowance: Activ
           pointRadius: 0,
           pointHitRadius: 8,
           spanGaps: false,
+          segment: {
+            borderDash: ({ p0DataIndex, p1DataIndex }: { p0DataIndex: number; p1DataIndex: number }) =>
+              window.points[p0DataIndex]?.coverage_complete === false ||
+              window.points[p1DataIndex]?.coverage_complete === false
+                ? [4, 3]
+                : undefined,
+          },
           stack: window.period_id,
           order: -2,
         })),
@@ -119,21 +127,50 @@ export function SpendingHistoryChart({ allowance, revision }: { allowance: Activ
         order: -1,
       },
     ];
-    return { labels, datasets, categories, total: categories.reduce((sum, category) => sum + category.total, 0) };
+    return {
+      labels,
+      datasets,
+      categories,
+      total: categories.reduce((sum, category) => sum + category.total, 0),
+      incompleteDays: history.daily.map((day) => !day.coverage_complete),
+    };
   }, [history, highlighted, show7, show30, showBars, scheme, average7Color, average30Color]);
 
   useEffect(() => {
-    if (!canvasRef.current || !chart) return;
+    if (!canvasRef.current || !chart || !history) return;
     return mountChart(canvasRef.current, {
       type: "bar",
       data: { labels: chart.labels, datasets: chart.datasets },
+      plugins: [
+        {
+          id: "coverage-bands",
+          beforeDatasetsDraw: ({ ctx, chartArea, scales }) => {
+            const x = scales.x;
+            if (!x) return;
+            const { top, bottom, left, right } = chartArea;
+            const edge = (index: number) =>
+              index === 0
+                ? left
+                : index === chart.labels.length
+                  ? right
+                  : (x.getPixelForValue(index - 1) + x.getPixelForValue(index)) / 2;
+            ctx.save();
+            ctx.fillStyle = incompleteFill;
+            chart.incompleteDays.forEach((incomplete, index) => {
+              if (incomplete) ctx.fillRect(edge(index), top, edge(index + 1) - edge(index), bottom - top);
+            });
+            ctx.restore();
+          },
+        },
+      ],
       options: {
         plugins: {
           tooltip: {
             filter: (context) => Number(context.parsed.y ?? 0) > 0,
             callbacks: {
-              label: (context) =>
-                `${context.dataset.label}: ${money(Number(context.parsed.y ?? 0), allowance.currency)}`,
+              label: (context) => `${context.dataset.label}: ${money(Number(context.parsed.y ?? 0), history.currency)}`,
+              afterBody: (items) =>
+                chart.incompleteDays[items[0]?.dataIndex ?? -1] ? "Incomplete account coverage" : undefined,
             },
           },
         },
@@ -143,17 +180,20 @@ export function SpendingHistoryChart({ allowance, revision }: { allowance: Activ
             stacked: true,
             beginAtZero: true,
             title: { display: true, text: "Flexible spending per day" },
-            ticks: { callback: (value) => money(Number(value), allowance.currency) },
+            ticks: { callback: (value) => money(Number(value), history.currency) },
           },
         },
       },
     });
-  }, [allowance.currency, chart]);
+  }, [history, chart, incompleteFill]);
 
-  const incomplete = history?.daily.some((day) => !day.coverage_complete) ?? false;
-  const summary = chart
-    ? `${money(chart.total, allowance.currency)} recorded flexible spending over ${days} days${incomplete ? "; account history is incomplete for some days" : ""}.`
-    : "Spending history is loading.";
+  const incomplete =
+    history?.daily.some((day) => !day.coverage_complete) ||
+    history?.windows.some((window) => window.points.some((point) => point.coverage_complete === false));
+  const summary =
+    chart && history
+      ? `${money(chart.total, history.currency)} recorded flexible spending over ${days} days${incomplete ? "; account history is incomplete for some days" : ""}.`
+      : "Spending history is loading.";
   return (
     <Card component="section" aria-labelledby="spending-history-title" withBorder radius="lg" padding="xl">
       <Stack gap="md">
@@ -163,7 +203,7 @@ export function SpendingHistoryChart({ allowance, revision }: { allowance: Activ
               Spending over time
             </Title>
             <Text size="xs" c="dimmed">
-              Daily flexible purchases · {allowance.time_zone}
+              Daily flexible purchases{history && ` · ${history.time_zone}`}
             </Text>
           </div>
           <Stack gap={4}>
@@ -248,8 +288,8 @@ export function SpendingHistoryChart({ allowance, revision }: { allowance: Activ
             </Text>
             {incomplete && (
               <Alert color="yellow" title="Incomplete history">
-                Some days lack complete account coverage. Bars show recorded purchases; moving averages have gaps where
-                coverage is unknown.
+                Shaded days have incomplete account coverage. Dashed moving averages include incomplete days and use
+                recorded purchases. A gap means no pace could be estimated.
               </Alert>
             )}
             <div style={{ height: 250, minWidth: 0 }}>
@@ -258,6 +298,7 @@ export function SpendingHistoryChart({ allowance, revision }: { allowance: Activ
                 role="img"
                 aria-label={summary}
                 aria-describedby="spending-history-summary"
+                data-incomplete-days={chart.incompleteDays.filter(Boolean).length}
                 data-highlighted-categories={[...highlighted].sort().join(",")}
               />
             </div>
@@ -266,7 +307,7 @@ export function SpendingHistoryChart({ allowance, revision }: { allowance: Activ
               <ChartLegend
                 items={chart.categories.map((category) => ({
                   ...category,
-                  label: `${category.label} · ${money(category.total, allowance.currency)}`,
+                  label: `${category.label} · ${money(category.total, history.currency)}`,
                 }))}
                 selected={selected}
                 onToggle={(id) => setSelected((current) => toggleLegendItem(current, id))}
@@ -274,7 +315,7 @@ export function SpendingHistoryChart({ allowance, revision }: { allowance: Activ
               />
               <Text size="xs" c="dimmed" mt="xs">
                 Select categories to highlight them; select again to clear each one. Leash level:{" "}
-                {money(history.daily_reference_minor_units, allowance.currency)}/day.
+                {money(history.daily_reference_minor_units, history.currency)}/day.
               </Text>
             </details>
             <details>

@@ -24,6 +24,7 @@ from finance.plaid.db.models import async_session_factory
 from finance.plaid.spend.allowance import (
     AccountingPolicy,
     AccountingPreparationCache,
+    AllowancePolicy,
     CreditTreatment,
     Disposition,
     EstimatePeriodId,
@@ -96,6 +97,14 @@ class _TransactionHistory:
     card_transactions: list[Transaction] = field(default_factory=list)
     statement_decisions: dict[tuple[str, str], tuple[StatementReason, int]] = field(default_factory=dict)
     details: dict[tuple[str, str], PlaidTransactionDetails] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _SpendingLedger:
+    rows: Sequence[RowMapping]
+    account_issues: list[TransactionCoverageIssue]
+    coverage_gaps_from: dict[str, date]
+    last_synced_at: datetime | None
 
 
 class SpendService:
@@ -366,65 +375,107 @@ class SpendService:
             transaction_details=history.details,
         )
 
+    async def _read_spending_ledger(
+        self, policy: AllowancePolicy, now: datetime, history: _TransactionHistory | None = None
+    ) -> _SpendingLedger:
+        account_ids = sorted(policy.spending_account_ids)
+        coverage_issues: list[TransactionCoverageIssue] = []
+        coverage_gaps_from: dict[str, date] = {}
+        async with self._require_read_sessions()() as session, session.begin():
+            await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
+            accounts = (
+                (await session.execute(select_policy_accounts(account_ids, scope=AccountScope.RETAINED)))
+                .mappings()
+                .all()
+            )
+            healthy_syncs: list[datetime] = []
+            by_id = {row["account_id"]: row for row in accounts}
+            configured_labels = self._configuration.account_labels | {
+                card.account_id: card.label for card in self._configuration.cards
+            }
+            max_sync_age = timedelta(hours=policy.max_sync_age_hours)
+            for account_id in account_ids:
+                row = by_id.get(account_id)
+                label = configured_labels.get(
+                    account_id, row["name"] if row is not None else "A configured spending account"
+                )
+                if history is not None and row is not None:
+                    history.account_labels.setdefault(account_id, label)
+                gap_from = date.min
+                if row is None:
+                    reason = TransactionCoverageReason.MISSING
+                elif row["type"] not in ("credit", "depository"):
+                    reason = TransactionCoverageReason.UNSUPPORTED
+                else:
+                    synced_at = _as_utc(row["last_synced_at"])
+                    detached_at = _as_utc(row["detached_at"])
+                    cutoff: datetime | None
+                    if detached_at is not None:
+                        reason = TransactionCoverageReason.DETACHED
+                        # Item-level sync can continue for the account's attached siblings.
+                        cutoff = min(detached_at, synced_at) if synced_at is not None else detached_at
+                    elif row["link_status"] != "active":
+                        reason = TransactionCoverageReason.INACTIVE
+                        cutoff = synced_at
+                    elif synced_at is None or now - synced_at > max_sync_age:
+                        reason = TransactionCoverageReason.STALE
+                        cutoff = synced_at
+                    else:
+                        healthy_syncs.append(synced_at)
+                        continue
+                    if cutoff is not None:
+                        gap_from = self.report_day(cutoff)
+                coverage_gaps_from[account_id] = gap_from
+                coverage_issues.append(TransactionCoverageIssue(account_label=label, reason=reason))
+
+            # Full retained history lets accounting resolve cross-window reversals and pending replacements.
+            eligible_ids = [row["account_id"] for row in accounts if row["type"] in ("credit", "depository")]
+            scope = AccountScope.RETAINED if coverage_issues else AccountScope.CURRENT
+            rows = (
+                (
+                    await session.execute(
+                        select_policy_transactions(eligible_ids, scope=scope, include_raw_json=history is not None)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+        return _SpendingLedger(rows, coverage_issues, coverage_gaps_from, min(healthy_syncs, default=None))
+
     async def read_pace_history(self, history_days: int) -> PaceHistory | None:
         policy = self._configuration.allowance
         if policy is None:
             return None
         now = datetime.now(UTC)
-        synced: list[datetime | None] = []
         try:
-            async with self._require_read_sessions()() as session, session.begin():
-                await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
-                accounts = (
-                    (await session.execute(select_policy_accounts(sorted(policy.spending_account_ids))))
-                    .mappings()
-                    .all()
-                )
-                synced = [_as_utc(row["last_synced_at"]) for row in accounts]
-                valid = len(accounts) == len(policy.spending_account_ids) and all(
-                    row["type"] in ("credit", "depository")
-                    and value is not None
-                    and now - value <= timedelta(hours=policy.max_sync_age_hours)
-                    for row, value in zip(accounts, synced, strict=True)
-                )
-                if valid:
-                    rows = (
-                        (
-                            await session.execute(
-                                select_policy_transactions(sorted(policy.spending_account_ids), include_raw_json=False)
-                            )
-                        )
-                        .mappings()
-                        .all()
-                    )
-                    transactions = [Transaction.model_validate(dict(row)) for row in rows]
-                    prepared = self._accounting_cache.prepare(
-                        transactions,
-                        allowance=policy,
-                        time_zone=self._configuration.time_zone,
-                        today=self.report_day(now),
-                    )
-                    return pace_history(
-                        policy,
-                        transactions,
-                        time_zone=self._configuration.time_zone,
-                        now=now,
-                        last_synced_at=min(value for value in synced if value is not None),
-                        account_history=self._configuration.account_history,
-                        history_days=history_days,
-                        prepared=prepared,
-                    )
+            ledger = await self._read_spending_ledger(policy, now)
         except SQLAlchemyError:
             logger.warning("Could not read pace history from the spending source")
-        return PaceHistory(
-            generated_at=now,
-            time_zone=self._configuration.time_zone.key,
-            currency=policy.currency,
-            status=Status.UNAVAILABLE,
-            last_synced_at=min((value for value in synced if value is not None), default=None),
-            daily_reference_minor_units=round_minor_units(daily_reference(policy.monthly_minor_units), precision=0),
-            windows=[],
-            issues=["Spending account coverage or freshness is unavailable."],
+            return PaceHistory(
+                generated_at=now,
+                time_zone=self._configuration.time_zone.key,
+                currency=policy.currency,
+                status=Status.UNAVAILABLE,
+                last_synced_at=None,
+                daily_reference_minor_units=round_minor_units(daily_reference(policy.monthly_minor_units), precision=0),
+                windows=[],
+                issues=["The spending source could not be read."],
+            )
+
+        transactions = [Transaction.model_validate(dict(row)) for row in ledger.rows]
+        prepared = self._accounting_cache.prepare(
+            transactions, allowance=policy, time_zone=self._configuration.time_zone, today=self.report_day(now)
+        )
+        return pace_history(
+            policy,
+            transactions,
+            time_zone=self._configuration.time_zone,
+            now=now,
+            last_synced_at=ledger.last_synced_at,
+            account_history=self._configuration.account_history,
+            history_days=history_days,
+            prepared=prepared,
+            coverage_gaps_from=ledger.coverage_gaps_from,
         )
 
     async def _read_spending(
@@ -435,61 +486,15 @@ class SpendService:
             return UnconfiguredSpending()
 
         today = self.report_day(now)
-        account_ids = sorted(policy.spending_account_ids)
-        coverage_issues: list[TransactionCoverageIssue] = []
         try:
-            async with self._require_read_sessions()() as session, session.begin():
-                await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
-                accounts = (
-                    (await session.execute(select_policy_accounts(account_ids, scope=AccountScope.RETAINED)))
-                    .mappings()
-                    .all()
-                )
-                healthy_syncs: list[datetime] = []
-                by_id = {row["account_id"]: row for row in accounts}
-                configured_labels = self._configuration.account_labels | {
-                    card.account_id: card.label for card in self._configuration.cards
-                }
-                max_sync_age = timedelta(hours=policy.max_sync_age_hours)
-                for account_id in account_ids:
-                    row = by_id.get(account_id)
-                    label = configured_labels.get(
-                        account_id, row["name"] if row is not None else "A configured spending account"
-                    )
-                    if history is not None and row is not None:
-                        history.account_labels.setdefault(account_id, label)
-                    if row is None:
-                        reason = TransactionCoverageReason.MISSING
-                    elif row["detached_at"] is not None:
-                        reason = TransactionCoverageReason.DETACHED
-                    elif row["link_status"] != "active":
-                        reason = TransactionCoverageReason.INACTIVE
-                    elif row["type"] not in ("credit", "depository"):
-                        reason = TransactionCoverageReason.UNSUPPORTED
-                    elif (synced_at := _as_utc(row["last_synced_at"])) is None or now - synced_at > max_sync_age:
-                        reason = TransactionCoverageReason.STALE
-                    else:
-                        healthy_syncs.append(synced_at)
-                        continue
-                    coverage_issues.append(TransactionCoverageIssue(account_label=label, reason=reason))
-
-                # Full retained history lets accounting resolve cross-window reversals and pending replacements.
-                eligible_ids = [row["account_id"] for row in accounts if row["type"] in ("credit", "depository")]
-                scope = AccountScope.RETAINED if coverage_issues else AccountScope.CURRENT
-                rows = (
-                    (
-                        await session.execute(
-                            select_policy_transactions(eligible_ids, scope=scope, include_raw_json=history is not None)
-                        )
-                    )
-                    .mappings()
-                    .all()
-                )
+            ledger = await self._read_spending_ledger(policy, now, history)
         except SQLAlchemyError:
             logger.warning("Could not read the spending ledger")
-            return UnavailableSpending(reason="source_unavailable", account_issues=coverage_issues)
+            return UnavailableSpending(reason="source_unavailable", account_issues=[])
 
-        last_synced = min(healthy_syncs, default=None)
+        rows = ledger.rows
+        coverage_issues = ledger.account_issues
+        last_synced = ledger.last_synced_at
         if history is not None:
             history.details.update(
                 {(row["account_id"], row["transaction_id"]): _plaid_details(row["raw_json"]) for row in rows}
@@ -502,7 +507,7 @@ class SpendService:
         if coverage_issues or today < policy.activation_at:
             activity = allowance_activity(policy, prepared, today=today, decisions=decisions)
             periods = activity.recorded_pace_periods
-            if coverage_issues and not healthy_syncs:
+            if coverage_issues and last_synced is None:
                 last_observed_day = max(
                     (entry.report_day for entry in prepared.entries if entry.report_day <= today), default=date.min
                 )
