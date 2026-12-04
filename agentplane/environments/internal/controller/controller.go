@@ -3,6 +3,7 @@ package sandboxcontroller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -61,6 +62,8 @@ type Reconciler struct {
 	client.Client
 	// Uncached reads establish ownership even when a child lacks the cache's label.
 	Objects client.Reader
+	// Namespace holds the Sandboxes this controller owns; its Role grants nothing outside it.
+	Namespace string
 	// Whether the cluster serves KubeVirt's API. Without it VM Sandboxes stay unready and Pod
 	// Sandboxes are unaffected.
 	KubeVirt bool
@@ -1041,6 +1044,9 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	changes := make(chan event.GenericEvent)
 	if err := mgr.Add(identityChangeSource{view: r.Identities, objects: r.Client, changes: changes}); err != nil {
 		return err
+	}
+	if r.Claims.Enabled() && r.Namespace == "" {
+		return errors.New("the Identity claim sync needs the Sandbox namespace")
 	}
 	if err := mgr.Add(claimSync{reconciler: r}); err != nil {
 		return err

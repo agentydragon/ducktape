@@ -132,7 +132,7 @@ func run(c config) error {
 		return err
 	}
 	reconciler := &sandboxcontroller.Reconciler{
-		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: kubeVirt,
+		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Namespace: c.Namespace, KubeVirt: kubeVirt,
 		Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 		Suspender:         runtimecontrol.GatewaySuspender{Target: c.RunnerGatewayTarget, TokenFile: c.RunnerGatewayTokenFile, TLS: c.RunnerGatewayTLS},
