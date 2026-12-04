@@ -743,15 +743,13 @@ image_manifest(
     pki = PKI_IMAGES,
 )
 
+_COMPATIBLE_POLICY_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-policy-controller:workload-handoff"
+
 image_manifest(
     name = "workload_registration_handoff_images",
     testonly = True,
-    fixture = {
-        target: reference
-        for target, reference in BACKEND_SERVICE_IMAGES.items()
-        if target != "//agentplane/policy_controller:image"
-    } | {
-        "//agentplane/policy_controller:workload_handoff_fixture_image": BACKEND_SERVICE_IMAGES["//agentplane/policy_controller:image"],
+    fixture = BACKEND_SERVICE_IMAGES | {
+        "//agentplane/policy_controller:workload_handoff_fixture_image": _COMPATIBLE_POLICY_IMAGE,
     } | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
     pki = PKI_IMAGES,
 )
@@ -770,6 +768,8 @@ py_test(
         "@cert_manager_v1_21_3_release//file",
     ],
     env = {
+        "COMPATIBLE_POLICY_IMAGE": _COMPATIBLE_POLICY_IMAGE,
+        "NATIVE_POLICY_IMAGE": BACKEND_SERVICE_IMAGES["//agentplane/policy_controller:image"],
         "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
         "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath :pod_native_manifests.json)",
