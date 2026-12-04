@@ -12591,6 +12591,10 @@ data:
         - agentplane-staging
       spiffe://agentplane/notifications:
         - agentplane-staging
+      spiffe://agentplane/sandbox-controller:
+        - agentplane-staging
+      spiffe://agentplane/sessions:
+        - agentplane-staging
     workload_issuer: agentplane-workload
     workload_namespaces:
       - agentplane-staging

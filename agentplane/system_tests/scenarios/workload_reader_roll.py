@@ -14,9 +14,11 @@ from agentplane.crd_group import GROUP
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     EGRESS_PROXY_URI,
+    GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     NOTIFICATIONS_URI,
+    SANDBOX_CONTROLLER_URI,
 )
 from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
@@ -325,9 +327,11 @@ async def live_session_continues_after_the_reader_roll(
                     # This grant is staged without rolling or switching the Actions client.
                     ACTIONS_URI: [cluster.namespace],
                     EGRESS_PROXY_URI: [cluster.namespace],
+                    GATEWAY_SESSIONS_URI: [cluster.namespace],
                     HISTORY_SERVICE_URI: [cluster.namespace],
                     LLM_INGRESS_URI: [cluster.namespace],
                     NOTIFICATIONS_URI: [cluster.namespace],
+                    SANDBOX_CONTROLLER_URI: [cluster.namespace],
                 }
             },
         ):
@@ -339,6 +343,7 @@ async def live_session_continues_after_the_reader_roll(
             # Service endpoints. Restore the fixture replica count before probing traffic
             # through the stable Service address.
             await restore_policy_replicas()
+            # Sessions and Environments still use the direct readers while their grants are staged.
             await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
             # Only the resolver changes; keep the box lifecycle RBAC and use it for rollback.
             async with _roll_settings(cluster, "actions", "actions-settings", "settings.yaml", choose_policy):
