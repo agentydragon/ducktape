@@ -315,13 +315,14 @@ def test_monthly_spend_history_uses_selected_snapshot(
     view = to_view(quotas, quotas.fetched_at).providers[0]
     assert view.monthly_extra_spend is not None
     assert view.monthly_extra_spend.used_usd == 25.5
-    assert view.extra_status == "informational"
-    assert not view.currently_over_plan
+    assert view.extra_status == ("active" if fixture_name == "extra_spend_fallback" else "informational")
+    assert view.currently_over_plan == (fixture_name == "extra_spend_fallback")
     rendered = human.render(quotas, now=quotas.fetched_at, tz=UTC)
     assert "Extra spend this month: $26 of $100 limit" in rendered
     assert "No quota or credit data available" not in rendered
     if fixture_name == "extra_spend_fallback":
-        assert "Stale data" in rendered
+        assert "Stale data" not in rendered
+        assert "extra usage enabled" in rendered
         assert "Refresh failed" in rendered
 
 

@@ -365,11 +365,14 @@ def test_monthly_spend_is_history_even_when_disabled_or_refresh_failed(
             assert positions["spend"] < positions["window"]
         finally:
             session.close_menu()
-    assert "extra usage enabled" not in popup.status
-    assert "⚡" not in popup.panel
     if fixture_name == "extra_spend_fallback":
-        assert "Stale · observation" in popup.status
+        assert "Stale · observation" not in popup.status
         assert "Refresh failed" in popup.status
+        assert "extra usage enabled" in popup.text("GetSpendText")
+        assert "⚡" in popup.panel
+    else:
+        assert "extra usage enabled" not in popup.status
+        assert "⚡" not in popup.panel
 
 
 @pytest.mark.parametrize("fixture_name", ["multi_window_reset_pending", "stale_paid_signals"])
