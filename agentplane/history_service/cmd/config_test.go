@@ -61,16 +61,6 @@ func TestSettingsLoadFromTheFileAndRuntimeSecretWithTheirDefaults(t *testing.T) 
 	}
 }
 
-func TestLegacyWorkloadReaderSettingsRemainDecodableDuringRollout(t *testing.T) {
-	c, err := loadTestConfig(t, requiredFile+"kubeconfig: /run/legacy/kubeconfig\nresolve_workloads_via_policy_service: true\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Kubeconfig != "/run/legacy/kubeconfig" || !c.ResolveWorkloadsViaPolicyService {
-		t.Fatalf("legacy workload reader settings were not decoded: kubeconfig=%q policy=%t", c.Kubeconfig, c.ResolveWorkloadsViaPolicyService)
-	}
-}
-
 func TestServiceReaderAndDelegationTrustRequireExactSPIFFECallers(t *testing.T) {
 	const spiffe = `rpc:
   listen_address: 0.0.0.0:8080
@@ -199,6 +189,8 @@ func TestMigrationTimeoutIsReadFromTheSettingsFile(t *testing.T) {
 func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	for name, file := range map[string]string{
 		"unknown key":                      requiredFile + "bogus: 1\n",
+		"retired kubeconfig":               requiredFile + "kubeconfig: /run/legacy/kubeconfig\n",
+		"retired reader selector":          requiredFile + "resolve_workloads_via_policy_service: false\n",
 		"runtime secret in file":           requiredFile + "database_url: postgres://file.invalid/history\n",
 		"no writer namespaces":             strings.Replace(requiredFile, "  writer_namespaces: [test-agentplane]\n", "", 1),
 		"request timeout too long":         requiredFile + "request_timeout_s: 61\n",

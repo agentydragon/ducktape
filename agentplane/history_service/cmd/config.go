@@ -33,15 +33,11 @@ type config struct {
 	ReaderServiceCallers []string                      `mapstructure:"reader_service_callers"`
 	ServiceDelegation    *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
 	// RequestTimeoutSeconds bounds a call's backend work and each write to a watch stream.
-	RequestTimeoutSeconds float64         `mapstructure:"request_timeout_s"`
-	RPC                   listener.Config `mapstructure:"rpc"`
-	// Kubeconfig and the selector remain decoded for older manifests during a rollout. History ignores both:
-	// it does not construct a Kubernetes client and always resolves workload SVIDs through PolicyService.
-	Kubeconfig                       string             `mapstructure:"kubeconfig"`
-	PolicyService                    identitycache.Peer `mapstructure:"policy_service"`
-	ResolveWorkloadsViaPolicyService bool               `mapstructure:"resolve_workloads_via_policy_service"`
-	Ingress                          ingressConfig      `mapstructure:"ingress"`
-	FoldConcurrency                  int                `mapstructure:"fold_concurrency"`
+	RequestTimeoutSeconds float64            `mapstructure:"request_timeout_s"`
+	RPC                   listener.Config    `mapstructure:"rpc"`
+	PolicyService         identitycache.Peer `mapstructure:"policy_service"`
+	Ingress               ingressConfig      `mapstructure:"ingress"`
+	FoldConcurrency       int                `mapstructure:"fold_concurrency"`
 	// FoldPageSize is how many entries a cycle folds per Session; the history store serves at most 1000.
 	FoldPageSize             int     `mapstructure:"fold_page_size"`
 	FoldIntervalSeconds      float64 `mapstructure:"fold_interval_s"`

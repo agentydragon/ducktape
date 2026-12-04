@@ -354,7 +354,6 @@ func duplicateListenerFD(t *testing.T, listener net.Listener) int {
 	return fd
 }
 
-// run is the production startup path. A missing legacy kubeconfig must not prevent normal History startup.
 func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
 	readerListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -366,8 +365,6 @@ func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	c := svidConfig(t, ca)
 	c.RPC.ListenAddress = fmt.Sprintf("fd:%d", readerFD)
-	c.Kubeconfig = filepath.Join(t.TempDir(), "missing-kubeconfig")
-	c.ResolveWorkloadsViaPolicyService = false
 	// The PolicyService is never dialed successfully; the view only starts.
 	policyClient := ca.Issue(t, peertls.HistoryIngressURI)
 	c.PolicyService = identitycache.Peer{Target: "127.0.0.1:1", TLS: peertls.ClientTLS{
