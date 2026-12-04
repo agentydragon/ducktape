@@ -275,15 +275,11 @@ func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 	}
 }
 
-func TestEnvironmentServiceAcceptsDeployedWorkloadReaderKey(t *testing.T) {
-	for _, legacySetting := range []string{"", "  resolve_workloads_via_policy_service: true\n"} {
-		t.Run(fmt.Sprintf("legacy key present=%t", legacySetting != ""), func(t *testing.T) {
-			settings := validSettings + environmentServiceSettings + legacySetting
-			t.Setenv(configFileEnv, configtest.WriteSettings(t, settings))
-			if _, err := loadConfig(); err != nil {
-				t.Fatalf("EnvironmentService settings rejected during transition: %v", err)
-			}
-		})
+func TestEnvironmentServiceRejectsRetiredWorkloadReaderKey(t *testing.T) {
+	settings := validSettings + environmentServiceSettings + "  resolve_workloads_via_policy_service: true\n"
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, settings))
+	if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "resolve_workloads_via_policy_service") {
+		t.Fatalf("expected a decode error for the retired EnvironmentService workload reader key, got %v", err)
 	}
 }
 
