@@ -17,7 +17,6 @@ from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.crd_group import GROUP
-from agentplane.environments.v1 import environment_service_pb2
 from agentplane.system_tests.deployment.pytest_plugin import load_stack_inputs
 from agentplane.system_tests.deployment.stack import StackInputs
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
@@ -506,10 +505,7 @@ async def _assert_native_registration_lifecycle(
     binding = {"podUID": view.kubernetes_diagnostics.pod.uid}
     assert registration["spec"]["binding"] == registration["status"]["acceptedBinding"] == binding
     assert _ready(registration["status"])
-    inspect_request = environment_service_pb2.GetEnvironmentRequest(target=view.target)
-    inspect = platform.environment.stub.GetEnvironmentIdentityRecord
-    current = await platform.environment.unary(inspect, inspect_request)
-    assert current.identity == identity
+    assert await platform.environment.get_environment_identity_record(view.target) == identity
 
     # Revocation must remove the registration while the exact owner still exists, not via owner GC.
     await platform.environment.suspend_environment(view.target)
@@ -521,8 +517,7 @@ async def _assert_native_registration_lifecycle(
     owner = json.loads(await cluster.kubectl("get", "sandbox", name, "-o", "json"))
     assert owner["metadata"]["uid"] == view.target.uid
     assert "deletionTimestamp" not in owner["metadata"]
-    revoked = await platform.environment.unary(inspect, inspect_request)
-    assert not revoked.HasField("identity")
+    assert await platform.environment.get_environment_identity_record(view.target) is None
 
 
 @asynccontextmanager
