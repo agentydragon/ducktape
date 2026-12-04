@@ -421,7 +421,7 @@ def test_static_assets_are_served_with_their_own_content_types() -> None:
     assert js.headers["content-type"].startswith("text/javascript")
     # The per-link row actions are rendered by the script, not present in the served HTML; its click
     # handler dispatches on `data-action`.
-    for action in ("repair", "sync", "remove", "update"):
+    for action in ("repair", "select_accounts", "sync", "remove", "update"):
         assert f'data-action="{action}"' in js.text
 
 
@@ -889,6 +889,23 @@ def test_create_update_link_token_requests_additional_consented_products_only() 
             "user": {"client_user_id": "owner"},
         }
     ]
+
+
+def test_manage_shared_accounts_enables_account_selection_on_existing_item() -> None:
+    api = _FakePlaidApi()
+
+    with _client(api=api) as client:
+        response = client.post("/api/links/item_123/update-link-token", json={"reason": "select_accounts"})
+        repair = client.post("/api/links/item_123/update-link-token", json={})
+
+    assert response.status_code == 200
+    assert response.json()["products"] == ["transactions", "liabilities"]
+    assert api.link_token_requests[0]["access_token"] == "access-sandbox-existing"
+    assert api.link_token_requests[0]["update"] == {"account_selection_enabled": True}
+    assert "products" not in api.link_token_requests[0]
+    assert "additional_consented_products" not in api.link_token_requests[0]
+    assert repair.status_code == 200
+    assert "update" not in api.link_token_requests[1]
 
 
 def test_exchange_public_token_uses_sdk_request() -> None:

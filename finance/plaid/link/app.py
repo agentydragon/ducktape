@@ -98,7 +98,7 @@ class InstitutionProductsResponse(BaseModel):
 
 
 class LinkUpdateTokenRequest(BaseModel):
-    reason: Literal["repair", "add_scope"] = "repair"
+    reason: Literal["repair", "add_scope", "select_accounts"] = "repair"
     products: list[Product] | None = None
 
 
@@ -566,6 +566,7 @@ def create_app(
                 redirect_uri=settings.redirect_uri,
                 client_user_id="owner",
                 additional_products=additional if body.reason == "add_scope" else None,
+                account_selection_enabled=body.reason == "select_accounts",
             )
         except PlaidClientError as exc:
             raise HTTPException(502, exc.public_detail()) from exc
@@ -750,7 +751,7 @@ def _secret_name_for_item(item_id: str) -> str:
 
 
 def _requested_products_for_update(link: StoredLink, body: LinkUpdateTokenRequest) -> list[str]:
-    if body.reason == "repair" or body.products is None:
+    if body.reason != "add_scope" or body.products is None:
         return link.products_requested
     return [product.value for product in body.products]
 

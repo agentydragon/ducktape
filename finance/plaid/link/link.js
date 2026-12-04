@@ -210,6 +210,7 @@ async function refreshLinks() {
         <div class="actions">
           ${addProductsButton(link)}
           <button class="secondary" data-action="repair">Repair link</button>
+          <button class="secondary" data-action="select_accounts">Manage shared accounts</button>
           <button class="secondary" data-action="sync" ${link.sync_running ? "disabled" : ""}>${
             link.sync_running ? "Syncing…" : "Sync data"
           }</button>
@@ -445,25 +446,27 @@ document.getElementById("links").addEventListener("click", async (event) => {
   }
   // The button carries exactly the products it named, so consenting grants what the label said.
   const body =
-    action === "update" ? { reason: "add_scope", products: button.dataset.addable.split(",") } : { reason: "repair" };
-  await withStatus(
-    action === "repair" ? "Opening Plaid repair flow..." : "Opening Plaid consent for the new products...",
-    async () => {
-      const token = await apiFetch(`/api/links/${encodeURIComponent(item)}/update-link-token`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const pending = {
-        mode: "update",
-        item_id: item,
-        products: token.products,
-        link_token: token.link_token,
-      };
-      sessionStorage.setItem(pendingKey, JSON.stringify(pending));
-      openPlaid(pending);
-    }
-  );
+    action === "update" ? { reason: "add_scope", products: button.dataset.addable.split(",") } : { reason: action };
+  const status = {
+    repair: "Opening Plaid repair flow...",
+    select_accounts: "Select every account you want to share, including any you already share.",
+    update: "Opening Plaid consent for the new products...",
+  }[action];
+  await withStatus(status, async () => {
+    const token = await apiFetch(`/api/links/${encodeURIComponent(item)}/update-link-token`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const pending = {
+      mode: "update",
+      item_id: item,
+      products: token.products,
+      link_token: token.link_token,
+    };
+    sessionStorage.setItem(pendingKey, JSON.stringify(pending));
+    openPlaid(pending);
+  });
 });
 document.getElementById("account-inventory").addEventListener("click", async (event) => {
   const button = event.target.closest('button[data-action="delete-account-data"]');
