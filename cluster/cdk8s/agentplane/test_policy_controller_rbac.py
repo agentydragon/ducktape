@@ -6,9 +6,9 @@ import pytest
 import pytest_bazel
 
 from agentplane.crd_group import GROUP, VERSION
-from agentplane.net.peertls.config import CROSSPLANE_PROVIDER_AGENTPLANE_URI, EGRESS_PROXY_URI
+from agentplane.net.peertls.config import CROSSPLANE_PROVIDER_AGENTPLANE_URI, EGRESS_PROXY_URI, LLM_INGRESS_URI
 from agentplane.policy_controller.settings import Settings
-from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac, uncovered
+from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane import policy_controller
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.testing.manifests import config_map_yaml
@@ -89,18 +89,22 @@ def test_only_crossplane_manages_the_catalog(settings: Settings) -> None:
     assert settings.policy_manager_services == {CROSSPLANE_PROVIDER_AGENTPLANE_URI}
 
 
-def test_workload_resolution_grant_matches_egress_registration_access(
+def test_workload_resolution_grants_match_existing_registration_reads(
     settings: Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
     egress_settings = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
     assert egress_settings["resolve_workloads_via_policy_service"] is True
     assert egress_settings["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
-    assert settings.workload_reader_services == {EGRESS_PROXY_URI}
-    egress_permissions = Rbac(staging_manifests).identity("ServiceAccount", "egress", STAGING_NAMESPACE)
-    required = {
-        Permission(namespace, GROUP, "workloadcredentials", "get") for namespace in settings.workload_namespaces
+    assert not settings.workload_reader_services
+    assert settings.workload_reader_namespaces == {
+        EGRESS_PROXY_URI: {STAGING_NAMESPACE, "haku-sandbox", "haku-ci"},
+        LLM_INGRESS_URI: {STAGING_NAMESPACE},
     }
-    assert not uncovered(required, egress_permissions)
+    rbac = Rbac(staging_manifests)
+    for service, account in ((EGRESS_PROXY_URI, "egress"), (LLM_INGRESS_URI, "llm-ingress")):
+        permissions = rbac.identity("ServiceAccount", account, STAGING_NAMESPACE)
+        namespaces = _allowed(permissions, GROUP, "workloadcredentials", "get")
+        assert namespaces == settings.workload_reader_namespaces[service]
 
 
 @pytest.mark.parametrize(
