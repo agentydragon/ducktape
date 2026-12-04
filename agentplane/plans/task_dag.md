@@ -1535,6 +1535,39 @@ fail with `22P05` when writing `sampler_intent.result`. The turn failed with unr
 intents; the next owner abandoned them without replay and unblocked the Session. The command was
 read-only, but its exit status was not durably recorded.
 
+**Source-traced boundaries, 2026-12-04:** The result failure above is observed in staging; the
+other paths below are code findings, not end-to-end reproductions. Prioritize:
+
+- Sampler `sampler_intent.request`: nested tool inputs are decoded as JSON and journaled before
+  dispatch, so agent-generated strings can reach `jsonb`. `sampler_interrupt.result` can include
+  output read while cleaning up processes. Both share the risk seen in `sampler_intent.result`.
+  See [tool dispatch](../sampler/internal/residentruntime/session/codemode_host.go) and
+  [interrupt cleanup](../sampler/internal/executor/processes.go).
+- Action Service `action_request.arguments` accepts a caller's JSON object and
+  `action_execution.result` accepts an executor's JSON result; an MCP result can carry arbitrary
+  server content after an external effect. Action schema/admission may constrain a particular input.
+  `action_execution.error` also stores a message, although the worker messages examined are fixed;
+  audit its other producers. See [validation](../action_service/internal/store/models.go),
+  [execution writes](../action_service/internal/store/executions.go) and
+  [MCP result retention](../action_service/internal/mcpexec/tools.go).
+- History `thread_entity.state` contains event metadata and lifecycle events, while
+  `thread_history_summary.attached` contains a Session spec including caller-supplied strings. Check
+  earlier validation and reproduce reachability. Message bodies, tool arguments and outputs already
+  use separate `json` chunks that explicitly preserve NUL; retain that property. Audit
+  `thread_history_summary.end` and its producers too. See [entity types](../history_service/api/history/history_service.proto)
+  and [payload storage](../history_service/internal/projection/payloads.go).
+- Policy `policy_object.object` can include caller-supplied argument schemas; MCP edge
+  `oauth_registered_client.metadata` contains dynamically registered client metadata. Action OAuth
+  `mcp_linkage_flow.scopes`, `mcp_oauth_token_state.scope` and `mcp_server_linkage.scopes` can use
+  configuration or remote discovery. Check their validation and actual NUL reachability.
+
+Also check sampler `environment_context` (Session cwd and executor shell). The sampler's pending and
+context-control fields, MCP connection caller/identity fields, Dispatcher service attribution,
+workload registration and browser-session payload appear structural or generated; verify their
+producer constraints before excluding them. GitHub notification payloads are lower priority: the
+operator considers GitHub a reasonably trusted source. PostgreSQL text fields also reject NUL.
+UTF-8 lossy conversion does not remove it: NUL is valid UTF-8.
+
 Audit Agentplane persistence of agent-, tool- and provider-controlled JSON, including other `jsonb`
 and text boundaries, and choose representations that preserve supported values rather than silently
 dropping or replacing bytes. Preserve any required querying and recovery semantics. **Exit:** affected
