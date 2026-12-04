@@ -46,13 +46,13 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
             "policy-controller-settings",
             "config.yaml",
             {
-                "workload_reader_services": [
-                    "spiffe://agentplane/actions",
-                    "spiffe://agentplane/egress-proxy",
-                    "spiffe://agentplane/history-ingress",
-                    "spiffe://agentplane/llm-ingress",
-                    "spiffe://agentplane/sessions",
-                ],
+                "workload_reader_namespaces": {
+                    "spiffe://agentplane/actions": [inputs.fixture.namespace],
+                    "spiffe://agentplane/egress-proxy": [inputs.fixture.namespace],
+                    "spiffe://agentplane/history-ingress": [inputs.fixture.namespace],
+                    "spiffe://agentplane/llm-ingress": [inputs.fixture.namespace],
+                    "spiffe://agentplane/sessions": [inputs.fixture.namespace],
+                },
                 "workload_writer_namespaces": {"sandbox_controller": [inputs.fixture.namespace]},
             },
         ),

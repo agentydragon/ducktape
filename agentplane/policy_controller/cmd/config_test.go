@@ -133,17 +133,12 @@ func TestPolicyServiceServiceAllowlistRequiresExplicitClientCA(t *testing.T) {
 	}
 }
 
-func TestWorkloadReaderServicesRequireClientTrust(t *testing.T) {
+func TestRetiredWorkloadReaderServicesSettingIsRejected(t *testing.T) {
 	settings := requiredSettings()
 	settings["workload_reader_services"] = []string{"spiffe://agentplane/egress-proxy"}
 	writeSettings(t, settings)
 	if _, err := loadConfig(); err == nil {
-		t.Fatal("accepted a workload lookup reader without grpc_tls.client_ca_file")
-	}
-	settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
-	writeSettings(t, settings)
-	if c, err := loadConfig(); err != nil || !slices.Equal(c.WorkloadReaderServices, []string{"spiffe://agentplane/egress-proxy"}) {
-		t.Fatalf("workload reader services = %v, %v", c.WorkloadReaderServices, err)
+		t.Fatal("accepted the retired workload_reader_services setting")
 	}
 }
 
@@ -159,13 +154,11 @@ func TestScopedWorkloadReaderSettings(t *testing.T) {
 		{"empty scope", scopedCaller, nil, true, false},
 		{"unknown namespace", scopedCaller, []string{"other"}, true, false},
 		{"workload URI", "spiffe://agentplane/agents/worker/test-id", []string{"agents"}, true, false},
-		{"overlapping flat and scoped grant", "spiffe://agentplane/egress-proxy", []string{"agents"}, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			settings := requiredSettings()
 			settings["workload_issuer"] = "test-issuer"
 			settings["workload_namespaces"] = []string{"agents", "tools"}
-			settings["workload_reader_services"] = []string{"spiffe://agentplane/egress-proxy"}
 			settings["workload_reader_namespaces"] = map[string][]string{tc.caller: tc.namespaces}
 			if tc.trust {
 				settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"

@@ -195,6 +195,7 @@ PolicyService exposes native gRPC `ResolveWorkloadCredential`. The
 `workload_reader_namespaces` setting maps each verified service SPIFFE ID to its allowed workload
 namespaces. Each scope contains at least one namespace from `workload_namespaces`. PolicyService
 parses the workload URI and checks the calling service's grant before reading the registration.
+Every reader must have an explicit namespace scope; there is no service-wide fallback.
 This controls receiver access to the namespace in existing Kubernetes registration addresses.
 The scope of a future non-Kubernetes registration authority is a separate design decision.
 The verifier still verifies the presenting TLS peer and checks its own
@@ -237,17 +238,6 @@ address. Check the running Session's next turn as well as egress authorization b
 For rollback, remove the receiver setting while it still runs an image that understands the
 setting. Restore any direct registration permissions before the receiver starts on the direct
 reader. Remove the PolicyService grant after all replicas have switched back.
-
-During the settings migration, `workload_reader_services` grants its listed services all issuer
-namespaces. A service may appear in only one of the two settings. First roll out a PolicyService
-binary that accepts both keys while the staging file still uses the flat allowlist. After all replicas
-have that binary, replace the flat egress entry with a namespace scope covering `agentplane-staging`,
-`haku-sandbox`, and `haku-ci`. This preserves the same egress grant during the configuration roll.
-Wait for every replica to load the scoped configuration before enabling another receiver. Grant each
-receiver only its existing registration read scope. Once deployed settings and fixtures no longer
-use the flat key, remove it in a separate binary release. A rollback to a binary that accepts only
-the flat key needs the earlier file first. Switch newly enabled receivers back to their direct readers
-before that rollback, and restore only the original flat egress grant.
 
 ### Receiver proof and WorkloadCredential access
 

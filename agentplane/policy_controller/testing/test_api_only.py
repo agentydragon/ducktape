@@ -39,7 +39,6 @@ async def catalog(
             directory=tmp_path / "policy-service",
             client_uris={WRITER_URI, EGRESS_PROXY_URI},
             writer_uris=frozenset({WRITER_URI, ACTIONS_URI}),
-            workload_reader_uris=frozenset({EGRESS_PROXY_URI}),
             database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
         ) as controller:
             yield controller

@@ -17,9 +17,9 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// ValidateWorkloadReaders rejects overlapping grants and scopes outside the issuer's inventory.
-func ValidateWorkloadReaders(legacy []string, scoped map[string][]string, issuerNamespaces []string) error {
-	if err := auth.ValidateServiceCallers(slices.Concat(legacy, slices.Sorted(maps.Keys(scoped)))); err != nil {
+// ValidateWorkloadReaders rejects invalid service callers and scopes outside the issuer's inventory.
+func ValidateWorkloadReaders(scoped map[string][]string, issuerNamespaces []string) error {
+	if err := auth.ValidateServiceCallers(slices.Sorted(maps.Keys(scoped))); err != nil {
 		return fmt.Errorf("invalid PolicyService workload reader grants: %w", err)
 	}
 	for caller, namespaces := range scoped {
@@ -35,16 +35,13 @@ func ValidateWorkloadReaders(legacy []string, scoped map[string][]string, issuer
 	return nil
 }
 
-// ConfigureWorkloadResolution installs the resolver and its separate service allowlist before serving.
+// ConfigureWorkloadResolution installs the resolver and its separate per-service namespace grants before serving.
 // The Kubernetes client reads the authoritative registration directly, never from the manager cache.
-func (s *Service) ConfigureWorkloadResolution(legacy []string, scoped map[string][]string) error {
-	if err := ValidateWorkloadReaders(legacy, scoped, s.workloadNamespaces); err != nil {
+func (s *Service) ConfigureWorkloadResolution(scoped map[string][]string) error {
+	if err := ValidateWorkloadReaders(scoped, s.workloadNamespaces); err != nil {
 		return err
 	}
-	s.workloadReaderNamespaces = make(map[string][]string, len(legacy)+len(scoped))
-	for _, caller := range legacy {
-		s.workloadReaderNamespaces[caller] = s.workloadNamespaces
-	}
+	s.workloadReaderNamespaces = make(map[string][]string, len(scoped))
 	for caller, namespaces := range scoped {
 		s.workloadReaderNamespaces[caller] = slices.Clone(namespaces)
 	}
