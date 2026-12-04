@@ -74,7 +74,7 @@ class InteractiveBrowserRuntime:
         initial_url: str | None = None,
         owner_token: str,
         launch_options: Mapping[str, Any] | None = None,
-        launch_mode: Literal["playwright", "cdp"] = "playwright",
+        launch_mode: Literal["playwright", "cdp", "desktop"] = "playwright",
         on_viewer_connect: Callable[[], Awaitable[None] | None] | None = None,
         on_viewer_disconnect: Callable[[], Awaitable[None] | None] | None = None,
         xvfb_executable: str = "Xvfb",
@@ -94,12 +94,12 @@ class InteractiveBrowserRuntime:
         options = dict(launch_options or {})
         if any(key in options for key in ("headless", "env", "viewport", "user_data_dir")):
             raise ValueError("launch_options cannot override browser isolation settings")
-        if launch_mode not in ("playwright", "cdp"):
+        if launch_mode not in ("playwright", "cdp", "desktop"):
             raise ValueError("unknown browser launch mode")
-        if launch_mode == "cdp":
+        if launch_mode in ("cdp", "desktop"):
             if initial_url is not None:
                 raise ValueError("CDP launch requires owner-admitted navigation via run_viewer_sync")
-            validate_options(options)
+            validate_options(options, persistent_desktop=launch_mode == "desktop")
         self._profile_dir = profile_dir
         self._initial_url = initial_url
         self._owner_token = owner_token
@@ -456,13 +456,14 @@ class InteractiveBrowserRuntime:
         def serve() -> None:
             try:
                 with sync_playwright() as playwright, ExitStack() as resources:
-                    if self._launch_mode == "cdp":
+                    if self._launch_mode in ("cdp", "desktop"):
                         self._cdp_browser = CdpBrowser(
                             playwright=playwright,
                             profile_dir=self._profile_dir,
                             display=self._display or "",
                             options=self._launch_options,
                             timeout_seconds=self._startup_timeout_seconds,
+                            persistent_desktop=self._launch_mode == "desktop",
                         )
                         context = resources.enter_context(self._cdp_browser)
                     else:
@@ -500,7 +501,7 @@ class InteractiveBrowserRuntime:
             raise RuntimeError("Chromium did not start") from failure[0]
 
     def _next_work(self, context: BrowserContext) -> _Work | None:
-        if self._launch_mode != "cdp":
+        if self._launch_mode == "playwright":
             return self._jobs.get()
         while True:
             try:
@@ -530,8 +531,10 @@ class InteractiveBrowserRuntime:
         )
 
     def _prepare_initial_page(self, context: BrowserContext) -> None:
-        # Quiesce the tabs Playwright currently exposes. CDP restoration can continue
-        # later; its permanent context guards keep those additional tabs denied.
+        if self._launch_mode == "desktop":
+            return
+        # Quiesce currently exposed tabs. Guarded CDP restoration can continue later;
+        # its permanent context guards keep additional tabs denied.
         if self._initial_url is None:
             pages = context.pages
             if not pages:
