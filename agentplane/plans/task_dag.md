@@ -190,7 +190,6 @@ flowchart LR
         STANDING_WORKLOAD_IDENTITY[Standing workload proxy evidence]
         SESSION_ACCESS_GROUPING_DESIGN[Review Session access grouping] --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox send target]
         SESSION_SUBAGENT_DELEGATION[Identity CreateSession design]
-        IDENTITY_SYSTEM_TESTS[Remaining automated identity-boundary acceptance]
         SANDBOX_IDENTITY_CHANGE_CHECKPOINT[Deferred VM checkpoint transition]
     end
     subgraph PRIORITY_ONE[P1 of the ended sprint: delegation usability]
@@ -3582,7 +3581,6 @@ flowchart LR
     SESSION_IDENTITY_AUTHZ --> SESSION_CROSS_IDENTITY_AUTHORITY[Deferred: acting on another Identity's Sessions]
     CROSS_IDENTITY_SESSION_BINDING[Deferred: binding a Session to another Identity's environment]
     WAKE_ON_DELIVERY_DESIGN[Deferred decision: send to a suspended Session, Session and Sandbox states, wakeOnSend]
-    IDENTITY_SYSTEM_TESTS[Remaining automated identity-boundary acceptance]
     SANDBOX_IDENTITY_CHANGE_CHECKPOINT[Deferred: restart after Identity change]
 ```
 
@@ -3703,11 +3701,10 @@ become constraints or stay RPC checks before the commit. Amends the one-database
 
 **Requirement (operator, 2026-11-30): keep a non-Agentplane container able to talk to the central proxy as an
 Agentplane Identity, with a SPIFFE ID.** An Identity must stay usable without any Sandbox or Session holding
-it (standing workloads such as `haku-ci-egress` already do this through an Identity-subject
-`WorkloadCredential`; see `STANDING_WORKLOAD_IDENTITY`). So the Identity record, `WorkloadCredential` issuance
-and proxy authentication must not depend on an owner row existing, and a `WorkloadCredential` is not a claim
-owner today: deleting an Identity does not check it. Decide whether a standing credential holds its Identity
-(a reference or claim) or is revoked with it.
+it. Standing workloads such as `haku-ci-egress` use Identity-subject registrations. Issuance and proxy
+authentication must work without a Session or Environment record. A live workload registration currently
+blocks Identity deletion through a reference check. Decide whether to retain that rule or revoke the
+registration on Identity deletion.
 
 **Open (operator, 2026-11-30): whether Identity deletion is blocked at all.** Alternatives: (A) blocking claims, as
 built (4.5, 4.7); (B) no blocking: delete is revoke, dependents already fail closed on a missing or changed UID, and
@@ -3738,18 +3735,6 @@ record before deciding. Feeds `KUBERNETES_DECOUPLING_DESIGN`; the reference inve
 `NOTIFICATION_SERVICE_SPLIT`.
 **Exit:** a table of record kinds → owning service and store, the ownership edges between them, and
 the mechanism chosen per edge.
-
-### `IDENTITY_SYSTEM_TESTS` — finish automated identity-boundary acceptance
-
-**Remaining coverage: cascading deletion of owned account grants and credentials.** The
-[automated acceptance record](../docs/sandbox_identity_cutover_2026_11_12/README.md#automated-acceptance)
-covers the egress hop, platform route, Kubernetes use-rule refusal and isolation, account expiry
-and native-role revocation, Identity-owned PolicyBinding cleanup, and Firecracker relay
-authentication. Exercise the remaining ownership chain using real Kubernetes garbage collection.
-Preserve unrelated ServiceAccount grants and retained History. This is independent of
-`STANDING_WORKLOAD_IDENTITY`'s deployment observation. **Exit:** one deterministic test or
-existing passing evidence showing expiry and Identity deletion remove their respective owned
-authorization objects.
 
 ### `SANDBOX_IDENTITY_CHANGE_CHECKPOINT` — safely restart a VM after Identity change
 
