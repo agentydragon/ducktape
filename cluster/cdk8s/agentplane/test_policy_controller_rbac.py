@@ -184,8 +184,8 @@ def test_actions_uses_the_scoped_policy_service_reader(
             assert _allowed(permissions, "", resource, verb) == {STAGING_NAMESPACE}
     for verb in ("get", "list", "watch"):
         assert _allowed(permissions, "", "serviceaccounts", verb) == caller_namespaces
-    for verb in ("get", "list"):
-        assert _allowed(permissions, GROUP, "sandboxes", verb) == caller_namespaces
+    # orchestration_v1 reads Sandboxes through EnvironmentService.
+    assert not _allowed(permissions, GROUP, "sandboxes", "get")
     # Action box credentials remain readable only in Actions' own namespace; caller lookup is through PolicyService.
     assert _allowed(permissions, GROUP, "workloadcredentials", "get") == {STAGING_NAMESPACE}
 

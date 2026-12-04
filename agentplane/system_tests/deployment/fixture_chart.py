@@ -690,7 +690,6 @@ def add_backend_services(
         env,
         dispatcher_callers=gateway_callers | orchestration_caller,
         orchestration_callers=orchestration_caller,
-        wake_service_callers=sandbox_controller.WAKE_SERVICE_CALLERS,
         delegation_actor=environment_service_delegation_actor,
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
         sessions_image="git.allegedly.works/ducktape-ci/agentplane-sessions:unset",

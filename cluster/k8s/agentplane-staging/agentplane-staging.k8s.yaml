@@ -9021,13 +9021,6 @@ rules:
       - list
       - watch
   - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes
-    verbs:
-      - get
-      - list
-  - apiGroups:
       - ""
     resources:
       - podtemplates
@@ -9094,13 +9087,6 @@ rules:
       - get
       - list
       - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes
-    verbs:
-      - get
-      - list
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

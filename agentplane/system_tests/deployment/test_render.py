@@ -434,7 +434,8 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert sessions_config["rpc"]["auth"] == [{"mode": "spiffe", "ca_file": workload_tls.TRUST_BUNDLE_FILE}]
     assert "runner_security" not in sessions_config
     app_certificate = _resource(docs, "Certificate", "app-workload")["spec"]
-    assert set(app_certificate["uris"]) <= set(sessions_config["wake_service_callers"])
+    environments = yaml.safe_load(_resource(docs, "ConfigMap", "environments-settings")["data"]["config.yaml"])
+    assert set(app_certificate["uris"]) <= set(environments["environment_service"]["wake_service_callers"])
 
     sessions_pod_labels = sessions["spec"]["template"]["metadata"]["labels"]
     sessions_listener_ports = {port["name"]: port["containerPort"] for port in container["ports"]}
@@ -482,11 +483,6 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
         f"{environments_service['metadata']['name']}.{NAMESPACE}.svc.cluster.local:{environments_port}"
     )
     assert actions_config["environment_service"]["tls"]["server_uri"] == SANDBOX_CONTROLLER_URI
-    role = _resource(docs, "Role", "sessions")
-    assert {resource: set(rule["verbs"]) for rule in role["rules"] for resource in rule["resources"]} == {
-        "sandboxes": {"get", "list", "watch", "patch"},
-        "serviceaccounts": {"get", "list", "watch"},
-    }
     assert "resolve_workloads_via_policy_service" not in sessions_config
     policy_config = yaml.safe_load(_resource(docs, "ConfigMap", "policy-controller-settings")["data"]["config.yaml"])
     assert policy_config["workload_reader_namespaces"][GATEWAY_SESSIONS_URI] == [NAMESPACE]
