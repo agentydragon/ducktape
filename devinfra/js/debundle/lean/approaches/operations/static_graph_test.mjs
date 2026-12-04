@@ -88,8 +88,8 @@ test("split a relative .js provider under an ESM package scope", async () => {
 });
 
 for (const [name, change, refusal] of [
-  ["empty-log", () => [], /expected at least one move/],
-  ["bare-move-object", ([first]) => first, /expected a JSON array of moves/],
+  ["empty-log", () => [], /expected at least one operation/],
+  ["bare-move-object", ([first]) => first, /expected a JSON array of operations/],
   [
     "stale-owner",
     (requests) => [...requests, { source: "lib/api.mjs", target: "stale.mjs", units: [1] }],

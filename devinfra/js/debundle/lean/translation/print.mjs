@@ -1,4 +1,6 @@
 import { EXPRESSIONS_PRECEDENCE, GENERATOR, NEEDS_PARENTHESES, generate } from "astring";
+import { acorn, eslintScope } from "./parser.mjs";
+import { parseModule, resolveIdentifiers } from "./scope_metadata.mjs";
 
 function writeNode(node, state) {
   state.generator[node.type](node, state);
@@ -43,20 +45,32 @@ function rewrittenSpecifiers(node, source, out = []) {
   return out;
 }
 
-/** The source text of a callable with a source range, with its rewritten import() specifiers. */
-export function callableText(node, source) {
+/** The source text of a callable with a source range, with its rewritten import() specifiers
+ * and its renamed identifiers (`renamedIdentifiers`). */
+export function callableText(node, source, identifiers = []) {
+  const inside = identifiers.filter(({ start, end }) => start >= node.start && end <= node.end);
   let text = "";
   let at = node.start;
-  for (const literal of rewrittenSpecifiers(node, source).toSorted((a, b) => a.start - b.start)) {
-    if (literal.start < at || literal.end > node.end)
-      throw new Error("expected a rewritten import() specifier inside the callable");
-    text += source.slice(at, literal.start) + literal.raw;
-    at = literal.end;
+  for (const edit of [...rewrittenSpecifiers(node, source), ...inside].toSorted((a, b) => a.start - b.start)) {
+    if (edit.start < at || edit.end > node.end) throw new Error("expected a rewrite inside the callable");
+    text += source.slice(at, edit.start) + edit.raw;
+    at = edit.end;
   }
   return text + source.slice(at, node.end);
 }
 
-export function printProgram(program, source) {
+/** The source ranges of module-scope binding identifiers that `renames` (identity -> display) respells. */
+export function renamedIdentifiers(source, renames) {
+  if (Object.keys(renames).length === 0) return [];
+  const parsed = parseModule(source, acorn.parse, eslintScope);
+  const out = [];
+  for (const [id, { cls }] of resolveIdentifiers(parsed, () => true))
+    if (cls === "T" && Object.hasOwn(renames, id.name))
+      out.push({ start: id.start, end: id.end, raw: renames[id.name] });
+  return out;
+}
+
+export function printProgram(program, source, identifiers = []) {
   if (program.type !== "Program" || program.sourceType !== "module")
     throw new Error("expected an ESTree module Program");
 
@@ -67,7 +81,7 @@ export function printProgram(program, source) {
     const { start, end } = node;
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > source.length)
       throw new Error(`expected a source range for ${node.type}`);
-    state.write(callableText(node, source));
+    state.write(callableText(node, source, identifiers));
   }
 
   const generator = {

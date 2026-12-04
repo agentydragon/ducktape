@@ -296,9 +296,8 @@ something of that kind, not necessarily that code or syntax.
       units are matched by ordinal only. Sketch: export each unit's source span
       and have the CLI check that each span is exactly one of its units.
 - [ ] **More operation kinds.** Readable output needs more than moves:
-      rename a binding (alpha-equivalence plus public export names), rename
-      or merge modules. The existing Rust spec for the probed app carries
-      thousands of renames.
+      rename or merge modules. Binding renames of functions and classes
+      wait on [the presentation in CoreJS](plans/binding_identities.md).
 - [ ] **Whole placements.** A complete module assignment may check faster as
       one transition than as thousands of moves; decide after the scale
       measurement.

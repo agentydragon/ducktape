@@ -5,7 +5,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { dumpParsed } from "./annotated_estree.mjs";
 import { acorn, dump, eslintScope, loadSnapshot } from "./parser.mjs";
-import { callableText } from "./print.mjs";
+import { callableText, renamedIdentifiers } from "./print.mjs";
 import { literalKey, needsPrintRange, parseModule, topLevelStatements } from "./scope_metadata.mjs";
 import { summarize } from "./stand_in_summary.mjs";
 
@@ -72,7 +72,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const writeJson = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
 
 const ignoredAstFields = new Set(["start", "end", "loc", "range"]);
-function callableSource(node, source, description) {
+function callableSource(node, source, description, identifiers) {
   if (
     !Number.isInteger(node.start) ||
     !Number.isInteger(node.end) ||
@@ -81,18 +81,19 @@ function callableSource(node, source, description) {
     node.end > source.length
   )
     throw new Error(`${description}: expected source offsets for ${node.type}`);
-  return callableText(node, source);
+  return callableText(node, source, identifiers);
 }
 
-function comparableAst(node, source, description, taggedTemplateQuasi = false) {
-  if (Array.isArray(node)) return node.map((child) => comparableAst(child, source, description, taggedTemplateQuasi));
+function comparableAst(node, source, description, identifiers = [], taggedTemplateQuasi = false) {
+  if (Array.isArray(node))
+    return node.map((child) => comparableAst(child, source, description, identifiers, taggedTemplateQuasi));
   if (!node || typeof node !== "object") return node;
 
   // The literal key retains the JavaScript value, including numeric type and
   // isolated surrogates that do not survive the Lean JSON round trip.
   const lit = node.type === "Literal" ? (node.lit ?? literalKey(node)) : undefined;
   const comparable = lit === undefined ? {} : { lit };
-  if (needsPrintRange(node)) comparable.callableSource = callableSource(node, source, description);
+  if (needsPrintRange(node)) comparable.callableSource = callableSource(node, source, description, identifiers);
   for (const [key, value] of Object.entries(node)) {
     const isAnnotation =
       (node.type === "Program" && (key === "sourceText" || key === "annotationVersion")) ||
@@ -112,7 +113,7 @@ function comparableAst(node, source, description, taggedTemplateQuasi = false) {
     const childIsTaggedQuasi =
       (node.type === "TaggedTemplateExpression" && key === "quasi") ||
       (node.type === "TemplateLiteral" && taggedTemplateQuasi && key === "quasis");
-    comparable[key] = comparableAst(value, source, description, childIsTaggedQuasi);
+    comparable[key] = comparableAst(value, source, description, identifiers, childIsTaggedQuasi);
   }
   return comparable;
 }
@@ -150,7 +151,8 @@ function checkOutput(manifestPath, dir, checkedPath) {
   }
 
   const files = Object.create(null);
-  for (const { programs, source, verbatim, standIn } of parts) {
+  for (const { programs, source, verbatim, standIn, renames = {} } of parts) {
+    const identifiers = verbatim ? [] : renamedIdentifiers(source, renames);
     for (const [name, ast] of Object.entries(programs)) {
       if (verbatim) {
         // The checker holds the annotated ESTree of these input bytes, so only
@@ -166,7 +168,7 @@ function checkOutput(manifestPath, dir, checkedPath) {
       const { program: parsed, writtenImports } = readProgram(actual[name], readOutputProgram);
       Object.assign(parsed, hashbangLine(parsed.sourceText));
       files[name] = { ...parsed, writtenImports };
-      const planned = comparableAst(ast, source, `manifest module ${name}`);
+      const planned = comparableAst(ast, source, `manifest module ${name}`, identifiers);
       const observed = comparableAst(parsed, parsed.sourceText, `output module ${name}`);
       if (isDeepStrictEqual(planned, observed)) continue;
 
@@ -187,12 +189,13 @@ function checkOutput(manifestPath, dir, checkedPath) {
 try {
   const [mode, ...args] = process.argv.slice(2);
   if (mode === "--print") {
-    const [manifest, dir, sourceFile] = args;
+    const [manifest, dir, sourceFile, renamesFile] = args;
     const { printProgram } = await import("./print.mjs");
     const source = fs.readFileSync(sourceFile, "utf8");
+    const identifiers = renamesFile === undefined ? [] : renamedIdentifiers(source, readJson(renamesFile));
     const modules = Object.entries(readJson(manifest)).map(([name, ast]) => ({
       file: outputPath(dir, name),
-      code: printProgram(ast, source),
+      code: printProgram(ast, source, identifiers),
     }));
     for (const { file, code } of modules) {
       fs.mkdirSync(path.dirname(file), { recursive: true });

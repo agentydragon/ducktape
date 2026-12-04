@@ -558,7 +558,11 @@ js_library(
 js_library(
     name = "print",
     srcs = ["print.mjs"],
-    deps = [":node_modules/astring"],
+    deps = [
+        ":node_modules/astring",
+        ":parser",
+        ":scope_metadata",
+    ],
 )
 
 js_library(

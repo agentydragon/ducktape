@@ -159,12 +159,19 @@ the reread file: the frontend parses equal bytes to equal trees. -/
   /-- A verbatim module the checker modeled as an opaque stand-in from a
   summary of the same bytes; the frontend only compares its bytes. -/
   standIn : Bool := false
+  /-- Printed names of renamed module-scope bindings, `(identity, display)`.
+  `programs` already spells them; the printer also rewrites them in the
+  source text it copies for callables. -/
+  renames : List (String × String) := []
 
 /-- The reread output modules, by path, with their declaration units as the body. -/
 structure Readback where
   files : ESTree.Files
   /-- Imported bindings each module assigns, which `module_io.mjs` records apart from the ESTree. -/
   writtenImports : Std.TreeMap String (List String)
+
+private def renamesJson (renames : List (String × String)) : Json :=
+  Json.mkObj (renames.map fun (identity, display) => (identity, Json.str display))
 
 /-- Reparse the output tree and check its syntax and scope annotations. -/
 private def compareDirectory (parts : List (OutputPart × Option System.FilePath)) (dir work : System.FilePath) :
@@ -179,7 +186,7 @@ private def compareDirectory (parts : List (OutputPart × Option System.FilePath
         | some file => [("programsFile", toJson file.toString)]
         | none => [("programs", Json.mkObj (part.programs.keys.map (·, Json.null)))]
       Json.mkObj (programs ++ [("source", toJson part.source), ("verbatim", toJson part.verbatim),
-        ("standIn", toJson part.standIn)])
+        ("standIn", toJson part.standIn), ("renames", renamesJson part.renames)])
   IO.FS.writeFile manifest (Json.mkObj [("parts", toJson descriptors)]).compress
   let checked := work / "checked-output.json"
   javascript #["--check-output"] #[manifest, dir, checked]
@@ -248,7 +255,9 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
             IO.FS.createDirAll (file.parent.getD stage)
             IO.FS.writeFile file part.source
           | some manifest =>
-            javascript #["--print"] #[manifest, stage, part.input]
+            let renames : System.FilePath := ⟨manifest.toString ++ ".renames.json"⟩
+            IO.FS.writeFile renames (renamesJson part.renames).compress
+            javascript #["--print"] #[manifest, stage, part.input, renames]
     let result ← verify stage
     if result.isOk then
       timePhase timings "output_publication" fun _ => do

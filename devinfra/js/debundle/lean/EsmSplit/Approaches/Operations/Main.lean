@@ -12,7 +12,15 @@ open EsmSplit.SplitFiles
 
 namespace EsmSplit.Approaches.Operations
 
-private def operation (json : Json) : Except String MoveOperation := do
+private def operation (json : Json) : Except String Operation := do
+  match json.getObjValAs? String "op" with
+  | .ok "rename" =>
+    return .rename {
+      module := ← json.getObjValAs? String "module"
+      binding := ← json.getObjValAs? String "binding"
+      to := ← json.getObjValAs? String "to" }
+  | .ok "move" | .error _ => pure ()
+  | .ok other => throw s!"unknown operation `{other}`"
   let source ← json.getObjValAs? String "source"
   let target ← json.getObjValAs? String "target"
   let units ← json.getObjValAs? (List Nat) "units"
@@ -20,14 +28,14 @@ private def operation (json : Json) : Except String MoveOperation := do
     match json.getObjVal? "importOrder" with
     | .ok value => value.getArr? >>= (·.toList.mapM (·.getStr?))
     | .error _ => pure []
-  return { source, target, units, importOrder }
+  return .move { source, target, units, importOrder }
 
 private def verdict (status : String) (fields : List (String × Json)) : Json :=
   Json.mkObj (("status", .str status) :: fields)
 
-private def operations (json : Json) : Except String (List MoveOperation) := do
-  let .arr rows := json | throw "expected a JSON array of moves"
-  if rows.isEmpty then throw "expected at least one move"
+private def operations (json : Json) : Except String (List Operation) := do
+  let .arr rows := json | throw "expected a JSON array of operations"
+  if rows.isEmpty then throw "expected at least one operation"
   rows.toList.zipIdx.mapM fun (item, i) =>
     (operation item).mapError fun why => s!"operation {i + 1}: {why}"
 
@@ -35,35 +43,51 @@ private def operations (json : Json) : Except String (List MoveOperation) := do
 template sites takes the one-file graph route, which installs one. `nodes` are
 the units of the input at path `name`; units that use `import()` or
 `import.meta` stay in it. -/
-private def standalone? (name : String) (nodes : Array ESTree.TopLevel) (requests : List MoveOperation) :
+private def standalone? (name : String) (nodes : Array ESTree.TopLevel) (requests : List Operation) :
     Except String (Option (CoreJS.LinkedInput.DecodedSource × LocationUses)) := do
-  let first :: _ := requests | throw "expected at least one move"
+  let first :: _ := requests | throw "expected at least one operation"
   let uses ← LocationUses.scan [(name, nodes)]
-  if uses.dependent && first.source != name then
-    throw s!"the operation source `{first.source}` must name the input `{name}`, which uses import() or import.meta"
-  let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes first.source
+  if uses.dependent && first.module != name then
+    throw s!"the operation module `{first.module}` must name the input `{name}`, which uses import() or import.meta"
+  let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes first.module
   return if source.hasTemplates then none else some (source, uses)
 
-/-- `existing` is as for `checkedGraph`. -/
+/-- `existing` is as for `checkedGraph`. Renames change only the display
+table of the input's bindings, which is returned beside the program. -/
 private def checked (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
-    (requests : List MoveOperation) (existing : List String) : Except String CoreJS.Program := do
+    (requests : List Operation) (existing : List String) : Except String (CoreJS.Program × Renames) := do
   let (source, uses) := source
+  let facts := RenameFacts.ofNodes source.nodes
   let mut state ← initialDecoded source
-  for (request, i) in requests.zipIdx do
-    state ← (do
-      uses.checkTarget existing request.target
-      applyChecked state request).mapError fun why => s!"operation {i + 1}: {why}"
-  return state.program
+  let mut renames : Renames := []
+  for (operation, i) in requests.zipIdx do
+    match operation with
+    | .move request =>
+      state ← (do
+        uses.checkTarget existing request.target
+        applyChecked state request).mapError fun why => s!"operation {i + 1}: {why}"
+    | .rename op =>
+      let identity ← (do
+        let some current := state.program.find op.module |
+          throw s!"the rename module `{op.module}` does not name a current module"
+        op.check facts renames fun unit => current.body.any (·.1 == unit)).mapError
+          fun why => s!"operation {i + 1}: {why}"
+      renames := renames.set identity op.to
+  return (state.program, renames)
 
 /-- `pinned` names the original modules, which keep their paths and may hold
-units that use `import()` or `import.meta`. -/
+units that use `import()` or `import.meta`. `restore` maps the spellings of a reread module back to binding identities
+(`restoreProgram`) before its CoreJS is compared with `program`. -/
 private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.OriginalUnits) (out work : System.FilePath)
-    (program : CoreJS.Program) (pinned : List String := []) (standIns : List CoreJS.Module := []) :
+    (program : CoreJS.Program) (restore : String → ESTree.Program → ESTree.Program)
+    (pinned : List String := []) (standIns : List CoreJS.Module := []) :
     IO Unit := do
   let result ← certifyOutput parts out work false false fun readback => do
+    let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
+      files.insert name (restore name p)
     let verified : Except String Unit := do
       CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
-      let _ ← CoreJS.ConstructedOutput.checkConstructedOutput readback.files program .openWorldReferences
+      let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
         (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns)
       return ()
     pure (verified.mapError fun reason => { reason })
@@ -128,7 +152,7 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
   return result
 
 /-- Check `requests` against the graph read from entry `name` and publish the result to `out`. -/
-private def publishGraph (name : String) (files : GraphInput) (requests : List MoveOperation)
+private def publishGraph (name : String) (files : GraphInput) (requests : List Operation)
     (existing : List String) (out work : System.FilePath) : IO CoreJS.Program := do
   let graph ← IO.ofExcept (checkedGraph name files requests existing)
   let mut parts := #[]
@@ -139,15 +163,23 @@ private def publishGraph (name : String) (files : GraphInput) (requests : List M
     let programs ← if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast)
       else do
         IO.FS.writeFile input file.source
-        IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source (some file.name))
+        IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source (some file.name)
+          part.renames.display)
     parts := parts.push
-      ({ programs, source := file.source, input, work, verbatim, standIn := part.standIn } : OutputPart)
+      ({ programs, source := file.source, input, work, verbatim, standIn := part.standIn, renames := part.renames } :
+        OutputPart)
   let paths := graph.parts.toArray.flatMap fun part => part.file.nodes.map fun _ => part.file.name
-  publish parts.toList { nodes := graph.nodes, paths } out work graph.program (graph.parts.map (·.file.name))
+  let restore (module : String) (p : ESTree.Program) : ESTree.Program :=
+    match graph.parts.find? (·.modules.any (·.name == module)) with
+    | some part =>
+      restoreProgram part.renames.restore
+        (fun name => name != part.file.name && part.modules.any (·.name == name)) module p
+    | none => p
+  publish parts.toList { nodes := graph.nodes, paths } out work graph.program restore (graph.parts.map (·.file.name))
     (graph.parts.filterMap fun part => if part.standIn then some part.original else none)
   return graph.program
 
-private def runSource (path out work : System.FilePath) (requests : List MoveOperation) (standIns : Bool) :
+private def runSource (path out work : System.FilePath) (requests : List Operation) (standIns : Bool) :
     IO CoreJS.Program := do
   let source ← IO.FS.readFile path
   let input := work / "input.mjs"
@@ -157,16 +189,18 @@ private def runSource (path out work : System.FilePath) (requests : List MoveOpe
   let entry ← IO.ofExcept (GraphModule.fromAST name ast)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
   let root := path.parent.getD "."
-  let existing ← requests.filterM fun request => (root / request.target).pathExists
-  let existing := existing.map (·.target)
+  let targets := requests.filterMap fun | .move request => some request.target | .rename _ => none
+  let existing ← targets.filterM fun (target : String) => (root / target).pathExists
   if deps.isEmpty then
     if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests) then
-      let program ← IO.ofExcept (checked decoded requests existing)
-      let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source (some name))
-      publish [{ programs, source, input, work }] (.single name entry.nodes) out work program [name]
+      let (program, renames) ← IO.ofExcept (checked decoded requests existing)
+      let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source (some name) renames.display)
+      let worker (module : String) := module != name && (program.find module).isSome
+      publish [{ programs, source, input, work, renames }] (.single name entry.nodes) out work program
+        (restoreProgram renames.restore worker) [name]
       return program
   IO.ofExcept (validateModulePaths [name])
-  let files ← discover entry deps root work standIns (requests.map (·.source)) []
+  let files ← discover entry deps root work standIns (requests.map (·.module)) []
   publishGraph name files requests existing out work
 
 /-- Moves from resolver exports (`Resolved.moves`); `chunks` pairs each export
@@ -191,7 +225,7 @@ private def runResolved (path out work : System.FilePath) (chunks : List (String
   moves.set resolved
   let requests := resolved.map (·.operation)
   let existing ← requests.filterM fun request => (root / request.target).pathExists
-  publishGraph name files requests (existing.map (·.target)) out work
+  publishGraph name files (requests.map .move) (existing.map (·.target)) out work
 
 /-- Resolved-mode options: resolver outputs, `ID=MODULE` bindings of each chunk ID
 to its module path relative to the entry, and `(chunk ID, owner)` pairs to leave
@@ -259,19 +293,19 @@ def main (args : List String) : IO UInt32 := do
       | none =>
         let ast ← readProgram sourcePath
         let nodes ← IO.ofExcept (ESTreeUnits.nodes ast)
-        let some first := requests.head? | throw (IO.userError "expected at least one move")
-        -- Without a deployment, the first operation's source names the input.
-        match ← IO.ofExcept (standalone? first.source nodes requests) with
-        | some decoded => IO.ofExcept (checked decoded requests [])
+        let some first := requests.head? | throw (IO.userError "expected at least one operation")
+        -- Without a deployment, the first operation's module names the input.
+        match ← IO.ofExcept (standalone? first.module nodes requests) with
+        | some decoded => return (← IO.ofExcept (checked decoded requests [])).1
         | none =>
-          let file ← IO.ofExcept (GraphModule.fromAST first.source ast)
+          let file ← IO.ofExcept (GraphModule.fromAST first.module ast)
           let input ← IO.ofExcept (({} : GraphInput).push file)
-          return (← IO.ofExcept (checkedGraph first.source input requests)).program
+          return (← IO.ofExcept (checkedGraph first.module input requests)).program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
         runSource sourcePath out work requests standIns
     let single := match requests with
-      | [request] => [("source", Json.str request.source), ("target", Json.str request.target)]
+      | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
       | _ => []
     IO.println (verdict "accepted" (single ++ [("modules", Lean.toJson (program.modules.map (·.name)))])).compress
     pure 0
