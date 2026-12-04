@@ -165,35 +165,59 @@ Handling ideas below are untested sketches, not decisions.
   - 2 array holes, 1 unsupported
     literal, 1 non-direct `super` call shape.
 - [ ] **Scale.** Each move relinks and rechecks the whole graph, and
-      publication reparses the full tree. Fine at 1,373 units (22 moves,
+      publication reparses the changed modules. Fine at 1,373 units (22 moves,
       2.7 s). A real log has thousands of moves over ~47k units, so per-move
       cost must not be O(graph). Measure a synthetic graph of that size; then
       decide between incremental checking and
       [transition certificates](README.md#certificates-for-expensive-transitions).
-      One trivial move on the ~30k-unit entry graph (6.6 MB entry, 9.7 MB
-      vendor), 2026-11-30, after #21124–#21127, #21136 and decoding each
-      module as it is read: accepted ~54 s wall, 50 s user, 2.35 GB (was 88–128 s, 69–78 s user,
-      3.3 GB); refused in the entry ~10 s, 0.9 GB (was 22–29 s, 1.75 GB).
-      Accepted-run stack samples:
-  - 26%: frontend children. Node parses the entry and vendor (~4 s, ~5 s),
-    prints the moved modules (~2 s), and reparses them (~4 s).
-  - 30%: `Json.parse` of ~180 MB of annotated ESTree. This is
-    allocation-bound: a byte-level parser returning the same values was no
-    faster. Options: leave out fields Lean never reads, or use a denser
-    transport.
-  - 18%: output decode, which relowers every module, the unchanged vendor
-    included, one task per module. An unchanged module is lowered twice, by
-    `decodeOperationsModule` on input and by `parseLinkedModuleWithOrdinals` on
-    output. One decoder for both, or a lemma that they agree on the same
-    nodes, would drop the second lowering.
-  - 10%: input decode. 11%: linking and checking both layouts.
+
+  Profile at devel `067ba2eaac`, 2026-12-04, on `wyrm2` (32 cores, shared
+  with other jobs, so wall times vary ±20%). Tana: one trivial move
+  (`[{"source":"index-DI2GynTv.js","target":"zz_probe_worker.mjs","units":[0]}]`)
+  on the entry graph (6.6 MB entry; the 9.7 MB vendor chunk is now an opaque
+  stand-in by default, #21182). It runs `operations ENTRY.js OPS.json OUT` on a
+  copy of the snapshot's chunks. Excalidraw: `operations --keep-going
+--placements spec_placements.json --chunk main=main.js --chunk
+editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
+  run. Times come from `/usr/bin/time`, phases from `perf record` and Node
+  `--cpu-prof`.
+
+  - Tana accepted move: 29–44 s wall, 1.15 GB peak RSS. Up to 17 s of that
+    was kernel time. The Lean runtime's mimalloc requests transparent huge
+    pages, so on this fragmented host each fault stalled in direct
+    compaction. #21948 sets `MIMALLOC_ALLOW_THP=0` in the launcher, which
+    brings it to 3–7 s of system time. With THP off, the phases of a 36.5 s
+    run are:
+    - 14%: Node parses the entry and writes 80 MB of annotated ESTree.
+    - 9%: Lean reads and decodes it.
+    - 7%: waiting for Node's vendor stand-in summary.
+    - 22%: linking and checking both layouts.
+    - 4%: emitting and encoding the output manifest.
+    - 6%: Node prints the output.
+    - 23%: Node `--check-output`. Of its 10 s of CPU, reparsing and
+      annotating take 3.1 s, `comparableAst` 2.2 s (1.1 s of it rescanning
+      nested callables in `rewrittenSpecifiers`), `writeJson` 1.4 s and GC
+      1.8 s.
+    - 15%: Lean reads the readback, relowers it, compares and exits.
+  - The JSON transport is no longer a bottleneck. Don't retry these
+    measurements. With THP off, Lean's `Json.parse` of the 80 MB entry
+    ESTree takes ~1.0 s of user time. Dropping every `false` and `null`
+    field with `jq` (80→68 MB), and also shortening node type names
+    (→55 MB), saves at most 0.15 s. Compression cannot help: reading the
+    files takes ~14 ms (`strace -c`). The model reads every field the dumper
+    writes (`test_estree_round_trip`), so there are no unread fields to
+    trim. The 2026-11-30 30% `Json.parse` share was mostly fault stalls in
+    the kernel.
+  - Excalidraw: 61 owner moves in one `--keep-going` run, 64.5 s here, 95 s
+    in #21945's run: ~1–1.3 s per check, accepted or refused. Each check
+    relinks the unchanged original graph again. Linking it once saves ~5%
+    (64.5 → 61.1 s). The self time goes to recomputed name lists:
+    `Stmt.varNames`, `varNamesOf`, `lexDecls`, list reversal and
+    `frameIndex` (`Module.scope` rebuilds a hash map per resolved import),
+    ~45% together.
 
   The remaining cost is proportional to the graph, not the move; see "Lower
   only what a move needs".
-  The Excalidraw pilot (`integration/excalidraw:operations_resolved`) checks
-  61 owner moves in one `--keep-going` run in 95 s (was 556 s as 53 strict
-  reruns), about 1.3 s per move after reading: each check, accepted or
-  refused, relinks and compares the whole graph.
 
 - [ ] **Classic-script chunks.** Worker-style chunks are IIFE scripts (one
       unit, no exports); e.g. the PDF worker's URL is built with
