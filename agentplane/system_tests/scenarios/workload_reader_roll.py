@@ -1,4 +1,4 @@
-"""Roll the egress and inference readers with a running fixture Sandbox and Session."""
+"""Roll workload readers with a running fixture Sandbox and Session."""
 
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -141,7 +141,13 @@ async def live_session_continues_after_the_reader_roll(
     async with (
         _overlapping_policy_replicas(cluster) as restore_policy_replicas,
         live_workload_session(
-            cluster, platform, create, scripted, sandbox_prefix="systest-workload-reader", reconnect_egress=True
+            cluster,
+            platform,
+            create,
+            scripted,
+            sandbox_prefix="systest-workload-reader",
+            reconnect_egress=True,
+            reconnect_history=True,
         ) as (sandbox_name, check_next_turn),
     ):
 
@@ -165,6 +171,7 @@ async def live_session_continues_after_the_reader_roll(
             {
                 "workload_reader_namespaces": {
                     "spiffe://agentplane/egress-proxy": [cluster.namespace],
+                    "spiffe://agentplane/history-service": [cluster.namespace],
                     "spiffe://agentplane/llm-ingress": [cluster.namespace],
                 }
             },
@@ -178,6 +185,11 @@ async def live_session_continues_after_the_reader_roll(
             # through the stable Service address.
             await restore_policy_replicas()
             await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
+            async with _roll_settings(
+                cluster, "history-service", "history-service-config", "config.yaml", choose_policy
+            ):
+                assert await credential_id() == original_credential_id
+                await check_next_turn("after-history-reader-roll", "Read the marker after the History reader rollout.")
             async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy):
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-egress-reader-roll", "Read the marker after the egress reader rollout.")
