@@ -29,9 +29,6 @@ use anyhow::{Result, bail, ensure};
 use artifact::paths::join_module_path;
 use artifact::reports::SelectedModuleLowering;
 use artifact::{FileMetadata, FileRole, JsFile, JsFileBody};
-use frontend_elaboration::source_ast::{
-    RuntimeImportFacts, RuntimeImportInfo, RuntimeImportKind, runtime_import_bindings,
-};
 use gate::AssignmentAnalysis;
 use js_ast::top_level_id;
 use js_ast::{
@@ -39,6 +36,9 @@ use js_ast::{
 };
 use output_layout::{CHUNK_REPORT, REPORTS_DIR, TREE_DIR};
 use rename_ledger::{RenameLedger, RenameScope, ScopeOccupancy, SealValidation};
+use selector_ownership::source_ast::{
+    RuntimeImportFacts, RuntimeImportInfo, RuntimeImportKind, runtime_import_bindings,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use swc_ecma_ast::*;
 use swc_ecma_visit::{VisitMutWith, VisitWith};

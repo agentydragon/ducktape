@@ -18,11 +18,11 @@ images:
   - name: git.allegedly.works/ducktape-ci/agentplane-sessions
     newTag: devel-20261204101013-81ce682 # {"$imagepolicy": "flux-system:agentplane-sessions:tag"}
   - name: git.allegedly.works/ducktape-ci/environment-tools
-    newTag: devel-20261203114220-ead1b96 # {"$imagepolicy": "flux-system:environment-tools:tag"}
+    newTag: devel-20261204154955-24aeee2 # {"$imagepolicy": "flux-system:environment-tools:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-sandbox
-    newTag: devel-20261204043516-f8c02f7 # {"$imagepolicy": "flux-system:agentplane-sandbox:tag"}
+    newTag: devel-20261204153339-24aeee2 # {"$imagepolicy": "flux-system:agentplane-sandbox:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-sandbox-build
-    newTag: devel-20261204045150-dec9623 # {"$imagepolicy": "flux-system:agentplane-sandbox-build:tag"}
+    newTag: devel-20261204153603-24aeee2 # {"$imagepolicy": "flux-system:agentplane-sandbox-build:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-egress-sidecar
     newTag: devel-20261203101542-634ecac # {"$imagepolicy": "flux-system:agentplane-egress-sidecar:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-mcp-edge
@@ -34,11 +34,11 @@ images:
   - name: git.allegedly.works/ducktape-ci/agentplane-history-service
     newTag: devel-20261204065740-8f3aa66 # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-environment-firecracker
-    newTag: devel-20261203114225-ead1b96 # {"$imagepolicy": "flux-system:agentplane-environment-firecracker:tag"}
+    newTag: devel-20261204155655-24aeee2 # {"$imagepolicy": "flux-system:agentplane-environment-firecracker:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-firecracker-launcher
     newTag: devel-20261203101610-634ecac # {"$imagepolicy": "flux-system:agentplane-firecracker-launcher:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-environment-vm
-    newTag: devel-20261203114357-ead1b96 # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
+    newTag: devel-20261204155632-24aeee2 # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
   # The `agentplane` command disk beside the VM guest and as an image volume in the environment Pod.
   - name: git.allegedly.works/ducktape-ci/agentplane-runner-disk
     newTag: devel-20261204041010-776b390 # {"$imagepolicy": "flux-system:agentplane-runner-disk:tag"}

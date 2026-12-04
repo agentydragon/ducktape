@@ -1,7 +1,7 @@
-use super::MemberClaimProjection;
 use analysis_vocabulary::inputs::AnalysisAssumptions;
 use anyhow::{Result, bail};
 use binding_targets::binding_names;
+use selector_ownership::MemberClaimProjection;
 use source_identity::StatementId;
 use spec::ChunkRenames;
 use spec_resolution::LogicalRequest;

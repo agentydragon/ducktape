@@ -14,7 +14,6 @@ use analysis_projection::{AnalysisProjection, ChunkGraphInputs};
 use anyhow::{Context, Result, ensure};
 use artifact::JsFile;
 use frontend_elaboration::ResolvedMemberSite;
-use frontend_elaboration::chunk_ast::{ChunkAstAnalysis, SourceExportIdentity};
 use gate::AssignmentAnalysis;
 use graph::assignment_assembly::assemble_assignment;
 use graph::placement_projection::SourceUnitLayout;
@@ -23,6 +22,7 @@ use js_ast::ParsedJsModule;
 use js_ast::top_level_id;
 use ownership_subset::SelectedModule;
 use rename_ledger::{RenameLedger, SealValidation};
+use selector_ownership::chunk_ast::{ChunkAstAnalysis, SourceExportIdentity};
 use source_identity::{ChunkId, StatementId};
 use spec::{ChunkRenames, UnassignedMode};
 use spec_resolution::LogicalRequest;
@@ -160,7 +160,7 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
             &UnassignedMode::InlineInEntry,
             chunk_id,
         )?;
-        let member_indices = frontend_elaboration::eligible_member_indices(
+        let member_indices = selector_ownership::eligible_member_indices(
             chunk_id,
             &placement_requests,
             &ast_analysis,
@@ -173,7 +173,7 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
         let resolution = source.resolve_placement(&modules, anchors, &occupied)?;
         let mut warnings = Vec::new();
         let claims =
-            frontend_elaboration::project_member_claims(frontend_elaboration::MemberClaimInput {
+            selector_ownership::project_member_claims(selector_ownership::MemberClaimInput {
                 chunk_id,
                 requests: &placement_requests,
                 resolution: &resolution,

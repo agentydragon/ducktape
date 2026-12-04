@@ -4,7 +4,7 @@
 //! paired with its source binding Id before any import/export planner sees it.
 
 use binding_targets::{ExportReferences, ReferenceCollector};
-use frontend_elaboration::chunk_ast::top_level_declaration_ids;
+use selector_ownership::chunk_ast::top_level_declaration_ids;
 use std::collections::{BTreeMap, HashSet};
 use std::ops::ControlFlow;
 use swc_common::SyntaxContext;

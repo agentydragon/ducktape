@@ -212,16 +212,13 @@ either error. A service with no grant or a grant that does not cover a served na
 `PERMISSION_DENIED`. An unserved namespace receives `NOT_FOUND` and incurs no lookup. Both reader
 settings default to empty.
 
-Receivers that still support the migration selector choose their reader at startup. Without
-`resolve_workloads_via_policy_service`, those receivers use the direct Kubernetes reader. With the
-setting enabled, a failed lookup denies the request even when the receiver still has Kubernetes read
-permissions. Actions, Notifications, Session Dispatcher, EnvironmentService and Egress always
-resolve caller workload credentials through PolicyService. Egress still renders the legacy selector.
-EnvironmentService, Actions, Notifications and Session Dispatcher omit the selector from generated
-settings and reject it in older settings files. Notifications' selector and decoder, direct-reader Role, and Kubernetes API-server egress
-path have been removed. Actions no longer has a direct WorkloadCredential read grant. Its
-`ACTIONS_URI` entry in `workload_reader_namespaces` remains required for PolicyService lookup.
-Remove obsolete caller registration permissions only if no other operation needs them. Embedded
+All seven staging receivers resolve caller workload credentials through PolicyService.
+Egress, EnvironmentService, Actions, Notifications and Session Dispatcher have removed their
+authentication reader selector. Standalone inference also uses only PolicyService, but its decoder
+still accepts the legacy selector. History selects its reader at startup. With PolicyService
+selected, a failed lookup denies the request. Notifications has removed its direct-reader Role
+and API-server egress. Actions uses its `ACTIONS_URI` namespace grant for authentication. Box
+lifecycle operations still require native registration access in `agentplane-staging`. Embedded
 inference uses the egress process's PolicyService client when both listeners run together. Standalone
 inference uses the inference service client. Authorize the actual calling service in
 `workload_reader_namespaces`.
@@ -245,19 +242,15 @@ The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
 | Session Dispatcher       | `sessions`                                                                 |
 | EnvironmentService       | `sandbox-controller`                                                       |
 
-First release a PolicyService that understands the RPC and receiver images that accept the new
-setting. Keep the setting absent until all replicas of each receiver understand it and every
-PolicyService replica serves the route for that receiver. Enable receivers one at a time and
-verify requests from an already-running Sandbox using its existing credential. An egress replica
-roll closes its idle CONNECT tunnels. Clients can open a new tunnel at the existing service
-address. Check the running Session's next turn as well as egress authorization before proceeding.
-For receivers that still support both readers, remove the receiver setting while it still runs an
-image that understands the setting. Restore any direct registration permissions before the receiver
-starts on the direct reader. Remove the PolicyService grant after all replicas have switched back.
+While Kubernetes remains authoritative, rolling a receiver back to direct lookup requires a
+compatible image, its selector settings and its registration permissions before it starts. Verify
+the original workload can open a fresh connection and its Session can complete another turn.
+Keep the PolicyService grant for every replica that still calls it. After the database handoff,
+rollback must use the current authority. [Registration rollback](workload_registration_cutover.md#rollback)
+
 An Actions rollback to a pre-cutover image must use that image's matching legacy settings with
 `resolve_workloads_via_policy_service: true` and keep the `ACTIONS_URI` PolicyService namespace grant.
-The current Actions image rejects the retired key, and the current Role has no direct
-WorkloadCredential read grant.
+The current image rejects that key. Staging has retired the remote registration GET grant in `haku-sandbox`.
 
 Before rolling EnvironmentService back to an older image that selects its reader, restore
 `environment_service.resolve_workloads_via_policy_service: true` and keep its PolicyService

@@ -25,7 +25,8 @@ The operator listed these directions without ranking them. There is also a curre
   The first implementation slice is a central Session that can continue with zero attachments.
 - [Kubernetes decoupling](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
   PolicyService stores Identities, policy sets and bindings in PostgreSQL. The durable Sandbox
-  record will also move to an Agentplane database. Its shape and workload credential storage are open.
+  record will also move to an Agentplane database. Its shape remains open.
+  [Workload credential registrations will move to PolicyService](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin).
 - [Organization work on GitHub Pages](#17-two-binaries-and-the-go-layout). The Go plan has no
   selected file moves left. Settings parity and test selection have concrete experiments.
 - [Authored Thread and diagnostic History](#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
@@ -3559,6 +3560,7 @@ Cross-Identity inbox target semantics and Identity `CreateSession` remain separa
 ```mermaid
 flowchart LR
     STANDING_WORKLOAD_IDENTITY[Standing workloads run as Identities; proxy observation remains]
+    POLICY_WATCH_FRESHNESS[Decide how long services may use policy after losing their watch]
     APP_IDENTITIES_UI[Paused: remaining identity slices in the app]
     IDENTITY_OWNERSHIP_DESIGN[Decision: Identity binding and agent teardown]
     RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service]
@@ -3583,6 +3585,14 @@ flowchart LR
     WAKE_ON_DELIVERY_DESIGN[Deferred decision: send to a suspended Session, Session and Sandbox states, wakeOnSend]
     SANDBOX_IDENTITY_CHANGE_CHECKPOINT[Deferred: restart after Identity change]
 ```
+
+### `POLICY_WATCH_FRESHNESS` — decide how long services may use policy after losing their watch
+
+Choose how long egress, Actions and controller operations may rely on their last policy snapshot
+when they cannot reach PolicyService. Define what confirms freshness, what happens to new and
+ongoing operations after the bound, and where the operator configures it. Egress already enforces
+observed revocations and known expiries on open traffic.
+[Review question](service_and_storage_boundaries.md#proxy-revocation-requirement) · [Egress behavior](../egress/SPEC.md#live-revocation)
 
 ### `STANDING_WORKLOAD_IDENTITY` — standing workloads run as Identities
 

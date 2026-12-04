@@ -1,6 +1,6 @@
 //! Reconstruction helpers for emitting runtime import specifiers in moved modules.
 
-use frontend_elaboration::source_ast::{RuntimeImportInfo, RuntimeImportKind};
+use selector_ownership::source_ast::{RuntimeImportInfo, RuntimeImportKind};
 use swc_common::DUMMY_SP;
 use swc_ecma_ast::*;
 

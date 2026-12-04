@@ -17,6 +17,8 @@ The operator listed the directions without ranking them. The DAG also tracks the
   credentials, background compaction, dynamic tools and optional Langfuse export
 - [Central sampler workflow gaps](../sampler/plans/codex_parity.md) — concrete reliability
   regressions and remaining delegation usability/exposure, followed by Codex feature candidates
+- [Service and storage boundary review](service_and_storage_boundaries.md) — which records need
+  a common authority, which capabilities can run alone, and where a process boundary earns its cost
 - [Architecture overview](architecture_overview.md) — four whole directions for where Agentplane's
   objects and data live, the operator's workflows through each, what Agentplane borrows from
   Kubernetes and what each direction keeps or replaces, what is right under every direction, and the
@@ -24,7 +26,8 @@ The operator listed the directions without ranking them. The DAG also tracks the
   in its current map
 - [Decoupling from Kubernetes](kubernetes_decoupling.md) — what ties Agentplane to Kubernetes, which
   tests need it, and four composable options (API-server-only test tier, seams behind service APIs,
-  environments without Kubernetes, moving the record store); no direction chosen
+  environments without Kubernetes, moving the record store). A useful cluster-free workflow is
+  required. Database-backed Sandbox records are agreed and their shape is under review.
 - [Identity ownership](identity_ownership.md) — how Sessions and Sandboxes bind to an Identity, where
   its record lives, when it may be deleted, and the agent teardown order; the PostgreSQL store and
   Crossplane declaration path are implemented, while binding and teardown questions remain open

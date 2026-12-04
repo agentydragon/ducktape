@@ -32,10 +32,10 @@ workspace PVC "should be disposable without history disappearing", while its har
 independently, I think". So the lifetime axis is about what is left once the compute and the
 workspace are gone, which suspending and a [workspace drop](#right-under-every-direction) dispose of
 on their own. Only suspending exists today: the Sandbox owns its workspace PVC and a missing one
-blocks the next start, so deleting the Sandbox is the one way to free its storage. Sandbox workloads
-run on Kubernetes in every direction
-([principles](../docs/principles.md): Kubernetes is a shared baseline); what differs is where records
-and retained data live.
+blocks the next start, so deleting the Sandbox is the one way to free its storage.
+The four directions below compare storage and retention for Kubernetes-hosted Sandboxes.
+The [boundary review](service_and_storage_boundaries.md#what-agentplane-must-support) also considers
+workflows with no Kubernetes cluster.
 
 Where a record lives does not change what deleting its Sandbox does to it. On a second plane or in a
 database, whatever names a deleted Sandbox still dangles unless the store keeps a record of that
@@ -508,8 +508,10 @@ want it stated as a target yet. The shape:
 Reasons given: no apiserver load from Agentplane's traffic, indexing and queries over records, and
 no hard Kubernetes dependency. The operator's bar: move first where today's straddling ownership is
 "obviously wrong", suspecting Identity, WorkloadCredentials and Sandboxes; Identity they called "a
-pretty clear case" ([Identity ownership](identity_ownership.md)). `docs/principles.md` ("Kubernetes is a
-shared baseline") predates this and stays until a direction is chosen.
+pretty clear case" ([Identity ownership](identity_ownership.md)). The [principles](../docs/principles.md) now
+require a useful installation without Kubernetes. On December 2 the operator selected an Agentplane
+database for the durable Sandbox record. The object boundaries and database allocation are open.
+[Environment model](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 
 ## Assumed by a lane and never confirmed
 

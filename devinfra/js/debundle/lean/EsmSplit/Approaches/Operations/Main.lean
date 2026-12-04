@@ -310,33 +310,49 @@ private def runResolved (intrinsics : List CoreJS.StableIntrinsic) (path out wor
   let requests := resolved.map (·.operation)
   let operations := if options.sequential then requests.map .move
     else if requests.isEmpty then [] else [.batch requests]
+  -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
+  let explain (applied : List Resolved.Move) (refused : List ((String × String) × String)) (why : Refusal) :=
+    ({ excluded, applied := applied.map fun m => (m.chunk, m.owner), refused } : Resolved.Progress).explainRefusal
+      chunks resolved why
+  -- A batch puts every owner in the checked layout; a sequential log those before the refused move.
+  let explainLog {σ : Type} (result : Except LogRefusal σ) : Except String (Except LogRefusal σ) :=
+    match result with
+    | .ok state => pure (.ok state)
+    | .error r => do
+      let applied := if options.sequential then resolved.take (r.operation - 1) else resolved
+      return .error { r with refusal := ← explain applied [] r.refusal }
   unless keepGoing do
     moves.set resolved
     let renames := renamesOf resolved
     renamed.set renames
-    let state ← ofLog refusal (applyAll (·.apply · existing) init operations)
+    let state ← ofLog refusal (← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)))
     -- Renames are numbered after the moves, one per move even in a batch.
     let state ← ofLog refusal (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
       (rename renames state next).mapError fun (why : RenameRefusal) =>
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
     return ← publishGraph state.checked out work
+  -- The state also holds each refused owner and its refusal, for later explanations.
   let step (move : Resolved.Move) :
-      StateT (GraphState × Array Resolved.Move × KeepGoingReport) (Except String) Bool := do
-    let (state, accepted, report) ← get
+      StateT (GraphState × Array Resolved.Move × KeepGoingReport × Array ((String × String) × String))
+        (Except String) Bool := do
+    let (state, accepted, report, owners) ← get
     let number := report.accepted.length + report.refused.length + 1
     match state.apply (.move move.operation) existing with
     | .ok next =>
-      set (next, accepted.push move, { report with accepted := report.accepted ++ [number] })
+      set (next, accepted.push move, { report with accepted := report.accepted ++ [number] }, owners)
       return true
     | .error why =>
+      let why ← explain accepted.toList owners.toList why
       let refused := refusalJson { operation := number, refusal := why } move.toJson
-      set (state, accepted, { report with refused := report.refused ++ [refused] })
+      set (state, accepted, { report with refused := report.refused ++ [refused] },
+        owners.push ((move.chunk, move.owner), why.reason))
       return false
   let sequential : IO (GraphState × Array Resolved.Move × KeepGoingReport) := do
-    let ((), result) ← IO.ofExcept ((Resolved.convert files chunks excluded step).run (init, #[], {}))
-    pure result
+    let ((), (state, accepted, checked, _)) ←
+      IO.ofExcept ((Resolved.convert files chunks excluded step).run (init, #[], {}, #[]))
+    pure (state, accepted, checked)
   let (state, accepted, checked) ← if options.sequential then sequential else
-    match applyAll (·.apply · existing) init operations with
+    match ← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)) with
     | .ok state => pure (state, resolved.toArray, { accepted := (List.range resolved.length).map (· + 1) })
     | .error refused => do
       batchRefusal.set (some refused)

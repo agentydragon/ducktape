@@ -1,20 +1,19 @@
 # Decoupling Agentplane from Kubernetes
 
-**No direction chosen.** On Nov 22 the operator named the Kubernetes-backed Identity as a candidate
-if the decoupling track is selected. The operator asked for this plan (UTC): Agentplane "might
-be more decoupleable from kubernetes that way which could mean e.g. lighter integration tests. flux
-could still configure with reconciliation via eg crossplane or such. with uncertainty of course, not
-sure if that's a good idea" (01:10); "i'm pretty sure we could even make it possible to execute
-commands in environments without k8s" (01:21). Decision node:
-[`KUBERNETES_DECOUPLING_DESIGN`](task_dag.md#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
+Agentplane must support a useful configuration with no Kubernetes cluster. The choice of the first
+workflow, its dependencies and the scope of that configuration is open. The
+[boundary review](service_and_storage_boundaries.md#what-agentplane-must-support) records the
+requirements and the external MCP Action test that already runs without an API server. The
+comparison below describes the earlier Kubernetes-backed implementation. PolicyService now
+owns Identities, policy sets, bindings, Kubernetes account and grant intent, and egress
+credential definitions in PostgreSQL. All seven staging authentication receivers resolve
+workload credentials through PolicyService, and the Sandbox writer uses its API. Kubernetes
+still holds the authoritative registrations. [Remaining handoff](service_and_storage_boundaries.md#postgresql-handoff-and-retirement)
 
-The [architecture overview](architecture_overview.md) prices where records live (D1–D4) and assumes
-Sandbox workloads run on Kubernetes in every direction, as does the
-[principles](../docs/principles.md) baseline ("Kubernetes is a shared baseline"). This plan adds two
-motives that overview does not weigh, test weight and environments off Kubernetes, and the second one
-would reopen that baseline. A third motive is giving Agentplane ownership of Identity lifetimes. It does not repeat the overview's record-machinery analysis.
+The durable record now held in the Sandbox CR will also move to an Agentplane
+database. The review is deciding its shape. [Environment model](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 
-## What ties Agentplane to Kubernetes today
+## Kubernetes dependencies in the original comparison
 
 Checked on `devel` `a2c0b74e3`.
 
@@ -27,7 +26,7 @@ Checked on `devel` `a2c0b74e3`.
 | Placement and ownership            | The Dispatcher's ownership Lease ([`session_lease.go`](../session_dispatcher/internal/store/session_lease.go)); History, Notifications and the sampler already use [`postgres/lease`](../postgres/lease).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | API addresses                      | `EnvironmentTarget` is namespace, name and UID; `SubmitInput` and `InterruptTurn` address a Session and accept an optional `expected_sandbox_uid`; `Dispatch` names a Sandbox; Runtime proxy callers use the `environments:8082` Service and send the `x-agentplane-sandbox*` identity headers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
-## What tests need today
+## Test dependencies in the original comparison
 
 - **k3s system suites** ([system tests](../system_tests/README.md)) each start a stack. A Pod stack
   became ready 50–150 s after k3s started and a VM stack about 200 s, mostly image import
@@ -136,12 +135,6 @@ than tofu-controller or an importer.
 
 ## Recommendation (proposal, not a decision)
 
-If the operator selects Identity ownership, start with the O2 reader/writer trace. Then compare
-the CR-backed API with an Agentplane-owned record and a reconciler for Flux-authored Identities.
-Specify one writable authority, UID continuity for existing Sessions and grants, deletion and
-recreation, and who cleans up credentials and grants after failures. The service API can be useful
-with either store. A database migration needs its own benefit and rollout decision.
-
-For lighter tests, measure O1 with the existing process fixtures. For environments outside
-Kubernetes, price O3 against a concrete host and workload. Neither the zero-Environment Session
-design nor the staging Firecracker canary requires moving Identity storage.
+Choose one end-to-end workflow to run with no API server. Trace its runtime dependencies, including
+startup and workload authentication. An external MCP client already completes an Action against the cluster-free
+[PolicyService catalog](service_and_storage_boundaries.md#where-a-test-can-already-omit-the-api-server). An API-server-only fixture (O1) remains useful for Kubernetes semantics.

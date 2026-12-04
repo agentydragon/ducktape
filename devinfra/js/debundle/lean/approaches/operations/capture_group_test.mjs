@@ -25,32 +25,37 @@ function split(input, units, expectedExit) {
 
 for (const [label, input, units] of [
   [
-    "a const capturer and its captured const",
+    "a const capturer and its captured const ahead of an effect",
     `${effect} const first = () => second(); const second = () => "v"; console.log(first());`,
     [1, 2],
   ],
   [
-    "a var capturer and its captured var",
+    "a var capturer and its captured var ahead of an effect",
     `${effect} var first = () => second(); var second = () => "v"; console.log(first());`,
     [1, 2],
   ],
   [
-    "a var list whose first declarator captures the second",
+    "a var list whose first declarator captures the second, ahead of an effect",
     `${effect} var first = () => second(), second = () => "v"; console.log(first());`,
     [1, 2],
   ],
   [
-    "a capturer gathered past an unrequested const",
+    "a capturer gathered past an unrequested const, ahead of an effect",
     `${effect} const first = () => second(); const middle = [1]; const second = () => "v"; console.log(first(), middle);`,
     [1, 3],
   ],
   [
-    "a var capturer gathered past an unrequested var",
+    "a var capturer gathered past an unrequested var, ahead of an effect",
     `${effect} var first = () => second(); var middle = [1]; var second = () => "v"; console.log(first(), middle);`,
     [1, 3],
   ],
+  [
+    "a capturer that stays in order, gathered past an unrequested var",
+    `var first = () => second(); var middle = [1]; var second = () => "v"; console.log(first(), middle);`,
+    [0, 2],
+  ],
 ]) {
-  test(`move ${label} ahead of an effect`, () => {
+  test(`move ${label}`, () => {
     const { entry, out, verdict } = split(input, units, 0);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
