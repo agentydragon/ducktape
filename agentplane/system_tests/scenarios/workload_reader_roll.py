@@ -18,6 +18,7 @@ from agentplane.net.peertls.config import (
     LLM_INGRESS_URI,
     NOTIFICATIONS_URI,
 )
+from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
@@ -253,35 +254,51 @@ async def _subscription_probe(cluster: Cluster, running: LiveWorkloadSession) ->
     return check
 
 
-async def _list_launch_presets(cluster: Cluster, running: LiveWorkloadSession, identity_name: str) -> None:
-    async def actions(*args: str) -> str:
-        return await cluster.exec(
-            running.pod_name, CLI, "--json", "actions", *args, container=ENVIRONMENT_RUNTIME_CONTAINER
-        )
+async def _check_actions_workload(cluster: Cluster, running: LiveWorkloadSession, identity_name: str) -> None:
+    async def cli(*args: str) -> str:
+        return await cluster.exec(running.pod_name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER)
 
     async def read_policy() -> action_service_pb2.CallerActionPolicy:
-        return Parse(await actions("policy"), action_service_pb2.CallerActionPolicy())
+        return Parse(await cli("actions", "policy"), action_service_pb2.CallerActionPolicy())
+
+    async def submit(group: str, action: str, arguments: dict[str, str]) -> action_service_pb2.ActionRequest:
+        receipt = Parse(
+            await cli(*submission(group, action, arguments, title=f"Exercise {group}/{action}", wait=True)),
+            action_service_pb2.ActionRequest(),
+        )
+        assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, receipt
+        assert receipt.decision.WhichOneof("decider") == "policy"
+        return receipt
 
     async with PolicyObjects(cluster) as policies:
-        name = f"{running.sandbox_name}-presets"
+        name = f"{running.sandbox_name}-actions"
         await policies.create_policy_set(
-            name, [{"type": "exact_actions", "actions": {"orchestration_v1": ["list_launch_presets"]}}]
+            name,
+            [
+                {
+                    "type": "exact_actions",
+                    "actions": {"orchestration_v1": ["list_launch_presets"], "sandbox": ["create", "get", "dispose"]},
+                }
+            ],
         )
         await policies.create_identity_binding(name, identity_name=identity_name, policy_sets=[name])
         await policies.wait_for_effective_policy(read_policy, identity_name=identity_name, binding_sets={name: {name}})
-        result = Parse(
-            await cluster.exec(
-                running.pod_name,
-                CLI,
-                "--json",
-                *submission("orchestration_v1", "list_launch_presets", {}, title="List launch presets", wait=True),
-                container=ENVIRONMENT_RUNTIME_CONTAINER,
-            ),
-            action_service_pb2.ActionRequest(),
-        )
-        assert result.state == action_service_pb2.ACTION_STATE_SUCCEEDED
-        assert result.decision.WhichOneof("decider") == "policy"
+        result = await submit("orchestration_v1", "list_launch_presets", {})
         assert name in {binding.name for binding in result.decision.policy.evidence.bindings}
+        box = {"name": f"rbac-{uuid4().hex[:8]}"}
+
+        async def dispose() -> None:
+            result = await submit("sandbox", "dispose", box)
+            assert result.execution.result.struct_value.fields["existed"].bool_value
+
+        try:
+            await submit("sandbox", "create", {**box, "template": svid_box.TEMPLATE})
+            await submit("sandbox", "get", box)
+        except BaseException as error:
+            await cleanup_without_masking(error, dispose)
+            raise
+        else:
+            await dispose()
 
 
 async def live_session_continues_after_the_reader_roll(
@@ -340,15 +357,19 @@ async def live_session_continues_after_the_reader_roll(
             # through the stable Service address.
             await restore_policy_replicas()
             await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
-            # Only the resolver changes; keep the box lifecycle RBAC and use it for rollback.
-            async with _roll_settings(cluster, "actions", "actions-settings", "settings.yaml", choose_policy):
+            # Restore the standalone caller-read grant before rolling the direct reader back.
+            async with (
+                _roll_settings(cluster, "actions", "actions-settings", "settings.yaml", choose_policy),
+                _without_direct_registration_read(cluster, "role/actions"),
+            ):
+                assert await credential_id() == original_credential_id
                 rules = json.loads(
                     await cluster.exec(
                         running.pod_name, CLI, "--json", "egress", "rules", container=ENVIRONMENT_RUNTIME_CONTAINER
                     )
                 )
-                await _list_launch_presets(cluster, running, rules["identity"]["name"])
-                await check_next_turn("after-actions-reader-roll", "Read the marker after the Actions reader rollout.")
+                await _check_actions_workload(cluster, running, rules["identity"]["name"])
+                await check_next_turn("after-actions-rbac", "Read the marker after Actions RBAC cleanup.")
             assert await credential_id() == original_credential_id
             await check_next_turn(
                 "after-actions-reader-rollback", "Read the marker after restoring the Actions reader."

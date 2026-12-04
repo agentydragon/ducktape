@@ -644,6 +644,7 @@ py_library(
         "//agentplane:crd_group",
         "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/net/peertls:config",
+        "//agentplane/system_tests/deployment:svid_box",
         "//agentplane/system_tests/driver:action_cli",
         "//agentplane/system_tests/driver:cleanup_diagnostics",
         "//agentplane/system_tests/driver:cluster",
