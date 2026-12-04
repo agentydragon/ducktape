@@ -11,7 +11,9 @@ requests for different checkpoints can race with a switch. Matching prompt
 prefixes can be restored from the NVMe cache after the switch.
 
 Ducktape builds the [constrained tool-call fork](https://github.com/agentydragon/tabbyAPI/tree/tool-call-correctness-v3)
-with its CUDA 12 Dockerfile. The [image workflow](../../../.github/workflows/tabbyapi-image.yml) pins the fork commit.
+as a [source image](tabbyapi-image/Dockerfile). An init container copies the pinned source into
+`/app`. The serving container uses the upstream parent commit’s CUDA 12 image for Python,
+PyTorch and ExLlamaV3. When updating the fork, check its runtime requirements against that image.
 Both Qwen checkpoints enable constrained sampling when a Chat Completions request supplies tools.
 
 TabbyAPI uses an 8 GiB pinned RAM prefix cache and a 16 GiB persistent NVMe

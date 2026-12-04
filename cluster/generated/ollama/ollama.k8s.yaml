@@ -1025,7 +1025,7 @@ spec:
         - env:
             - name: CUDA_DEVICE_ORDER
               value: PCI_BUS_ID
-          image: git.allegedly.works/ducktape-ci/tabbyapi:unset
+          image: ghcr.io/theroyallab/tabbyapi@sha256:d6f076aca377b98869909b7f8ac809c672713476bdf4fa93be0a04bd11ed98ee
           name: tabbyapi
           ports:
             - containerPort: 5000
@@ -1058,6 +1058,8 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 2
           volumeMounts:
+            - mountPath: /app
+              name: app
             - mountPath: /models/qwen38-exl3-268
               name: weights
               readOnly: true
@@ -1082,6 +1084,28 @@ spec:
               name: shm
       imagePullSecrets:
         - name: forgejo-images-creds
+      initContainers:
+        - command:
+            - cp
+            - -a
+            - /app/.
+            - /work/
+          image: git.allegedly.works/ducktape-ci/tabbyapi:unset
+          name: install-tabbyapi
+          resources:
+            limits:
+              memory: 64Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /work
+              name: app
       nodeSelector:
         kubernetes.io/hostname: wyrm2
       runtimeClassName: nvidia
@@ -1089,6 +1113,8 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       volumes:
+        - emptyDir: {}
+          name: app
         - name: weights
           persistentVolumeClaim:
             claimName: tabbyapi-flash-next
