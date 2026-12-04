@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import yaml
 
+from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.native_platform import NativePlatformClients
@@ -170,9 +171,9 @@ async def live_session_continues_after_the_reader_roll(
             "config.yaml",
             {
                 "workload_reader_namespaces": {
-                    "spiffe://agentplane/egress-proxy": [cluster.namespace],
-                    "spiffe://agentplane/history-service": [cluster.namespace],
-                    "spiffe://agentplane/llm-ingress": [cluster.namespace],
+                    EGRESS_PROXY_URI: [cluster.namespace],
+                    HISTORY_SERVICE_URI: [cluster.namespace],
+                    LLM_INGRESS_URI: [cluster.namespace],
                 }
             },
         ):
