@@ -169,7 +169,7 @@ impl<'m> Chunk<'m> {
                 import.export_name
             );
             ensure!(
-                imported_bindings.contains_key(&import.imported_binding),
+                imported_bindings.contains(&import.imported_binding),
                 "frozen import anchor {}::{} names non-import binding {:?}",
                 import.logical_module,
                 import.export_name,

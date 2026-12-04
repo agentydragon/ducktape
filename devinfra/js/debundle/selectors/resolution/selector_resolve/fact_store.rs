@@ -68,48 +68,23 @@ fn push_relational_facts(
     program: &SelectorProgram,
     chunk: &Chunk<'_>,
 ) {
-    let mut reads_member = false;
-    let mut consumes_module_member = false;
     let mut needs = RelationalFactNeeds::default();
     for atom in &program.atoms {
         match atom {
             SelectorAtom::ReadsMember { .. } | SelectorAtom::ReadsMemberOfSourceUnit { .. } => {
-                reads_member = true;
-            }
-            SelectorAtom::ConsumesModuleMember { .. } => consumes_module_member = true,
-            SelectorAtom::PassedToCall { .. } | SelectorAtom::PassedToCallOfSourceUnit { .. } => {
-                needs.call_arguments = true;
+                needs.member_reads = true;
             }
             SelectorAtom::MakesDecorateCallForSourceUnit { .. } => needs.decorate_calls = true,
             SelectorAtom::IntrinsicAlias { .. } => needs.intrinsic_aliases = true,
             _ => {}
         }
     }
-    needs.member_reads = reads_member || consumes_module_member;
     let facts = extract_relational_facts(chunk.module, needs);
-    let imports = consumes_module_member.then(|| &chunk.places().imports);
     for (statement_ordinal, read) in facts.member_reads {
-        if let Some(import) = imports.and_then(|imports| imports.get(read.object.as_ref()?)) {
-            store.push(SelectorFact::ModuleMemberUse {
-                statement_ordinal,
-                module: import.source.clone(),
-                member: read.member.clone(),
-            });
-        }
-        if reads_member {
-            store.push(SelectorFact::MemberRead {
-                statement_ordinal,
-                object: read.object,
-                member: read.member,
-            });
-        }
-    }
-    for call in facts.call_arguments {
-        store.push(SelectorFact::CallArgumentUse {
-            argument: call.argument,
-            callee_object: call.callee_object,
-            callee_member: call.callee_member,
-            arg_index: call.arg_index,
+        store.push(SelectorFact::MemberRead {
+            statement_ordinal,
+            object: read.object,
+            member: read.member,
         });
     }
     for call in facts.decorate_calls {

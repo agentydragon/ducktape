@@ -61,8 +61,8 @@ ranked menu rather than an automatic accept list.
 ## Relational selectors
 
 `source_matches[]` pins an entity by its own AST shape. When that shape is not
-distinctive — and for shapeless delegators, empty subclasses, registry targets
-and bundler-helper copies it never is — pin the entity by an invariant
+distinctive — and for shapeless delegators, empty subclasses and bundler-helper
+copies it never is — pin the entity by an invariant
 **relation** instead. These live under `members[].selector` and are one-of with
 `binding`; each names another spec member by its readable `name:`, written
 `@Name` in prose. They match through facts derived from the chunk, not through
@@ -76,8 +76,6 @@ repeat across modules.
 | --------------------- | ----------------------------------------------------------- | --------------------------- |
 | `cross_ref`           | references `@Anchor`                                        | `references`                |
 | `reads_member`        | reads `.member` (optionally off `@object`)                  | `member`                    |
-| `member_of_module`    | consumes `<module>.<member>` at a use site                  | `module`, `member`          |
-| `passed_to_call`      | is passed as an argument to `.callee_member`                | `callee_member`             |
 | `makes_decorate_call` | is the callee decorating `@class`                           | `class`                     |
 | `intrinsic_alias`     | aliases `Object.<property>` and is read by `@referenced_by` | `property`, `referenced_by` |
 
@@ -94,19 +92,17 @@ members:
         references: transcriptionRegistry
         kind: function_declaration
 
-  # A registry target whose only identity is an external registration call.
+  # An empty subclass whose only identity is its superclass read.
   - name: DocumentAccessor
     selector:
-      passed_to_call:
-        callee_member: register
-        object: accessorRegistry
+      reads_member:
+        member: DocumentBase
         kind: class_declaration
 ```
 
 Why these and not a neighbour-borrowed `source_match`: the fields are things a
-bundler does not rewrite — property names, import specifiers, export names,
-intrinsic method names — while adjacency to an unrelated declaration is exactly
-what a rebuild destroys.
+bundler does not rewrite — property names, intrinsic method names — while
+adjacency to an unrelated declaration is exactly what a rebuild destroys.
 
 What the relational language cannot express yet: negation, counting/uniqueness,
 transitive reachability, a relational selector kind combined with a shape in

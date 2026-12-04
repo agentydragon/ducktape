@@ -4,11 +4,15 @@ logical_modules:
       members:
         - name: CardsViewAccessor
           selector:
-            member_of_module:
-              module: "./accessors.js"
+            reads_member:
               member: CardsBase
               kind: class_declaration
+        - name: TreeViewAccessor
+          selector:
+            reads_member:
+              member: TreeBase
+              kind: class_declaration
 import_order:
-  static/app: [accessors, residual]
+  static/app: [accessors]
 unassigned_mode:
   static/app: { kind: catchall_file }

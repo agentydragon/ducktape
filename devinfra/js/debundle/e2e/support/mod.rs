@@ -1145,7 +1145,7 @@ pub fn run_synthesize_selectors(modules: &Path, extra: &[&str]) -> std::process:
 pub fn write_yaml_file<T: Serialize + ?Sized>(path: &Path, value: &T) {
     // `serde_json` is built with `arbitrary_precision` workspace-wide (feature
     // unification), which makes `serde_yaml` emit a `serde_json::Value::Number`
-    // as a map — so a spec carrying a number (e.g. `passed_to_call.arg_index`)
+    // as a map — so a spec carrying a number (e.g. `no_reentry_call.callback_arguments`)
     // round-trips as garbage. Serialize to JSON first (serde_json serializes its
     // own arbitrary-precision numbers correctly), then re-emit as YAML. JSON is a
     // YAML subset, so the debundler's serde_yaml reader parses it unchanged.
