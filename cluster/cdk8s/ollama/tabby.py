@@ -25,8 +25,8 @@ _SOURCE_IMAGE = "git.allegedly.works/ducktape-ci/tabbyapi:unset"
 _CUDA_IMAGE = "ghcr.io/theroyallab/tabbyapi@sha256:d6f076aca377b98869909b7f8ac809c672713476bdf4fa93be0a04bd11ed98ee"
 _ABLITERATED_MODEL = TABBYAPI_QWEN_ABLITERATED.upstream_model
 assert _ABLITERATED_MODEL is not None
+assert TABBYAPI_QWEN_318.upstream_model is not None
 _MODEL_318 = TABBYAPI_QWEN_318.upstream_model
-assert _MODEL_318 is not None
 _REVISION_318 = "2bfc9dade6be0b5b42e2b381d7a6cc160c1d409c"
 STAGING_NAMESPACE = "tabbyapi-checkpoints"
 _MODELS_ROOT = "/games/llm-models"
