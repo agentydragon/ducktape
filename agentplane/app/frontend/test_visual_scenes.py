@@ -446,6 +446,9 @@ async def test_sandbox_status_unmet_conditions(view: VisualPage, app: Agentplane
 @DESKTOP_AND_MOBILE
 async def test_sandbox_policy(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes/ready-sandbox?tab=policy")
+    await expect(
+        view.page.get_by_text("Action policy details are unavailable for Identity-backed Sandboxes.", exact=True)
+    ).to_be_visible()
     await expect(view.page.get_by_role("img", name="Binding has issues", exact=True)).to_have_count(1)
     await expect(view.page.get_by_role("img", name="Diagnostics pending", exact=True)).to_have_count(1)
     stale = view.page.get_by_role("row").filter(has_text="ready-sandbox-stale-refusal")

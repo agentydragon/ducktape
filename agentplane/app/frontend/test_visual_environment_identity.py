@@ -15,7 +15,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 async def test_running_environment_shows_identity_without_change(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes/ready-sandbox?tab=status")
     panel = view.page.get_by_role("region", name="Environment identity")
-    await expect(panel.get_by_text("Credential at last check: referenced-identity")).to_be_visible()
+    await expect(panel.get_by_text("Credential at last check: sandbox-policy-identity")).to_be_visible()
     await expect(panel.get_by_role("button", name="Change identity")).to_have_count(0)
     await view.check(context="running identity and credential record loaded")
     await view.capture(target=panel)
