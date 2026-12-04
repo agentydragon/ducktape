@@ -857,7 +857,8 @@ from cert-manager and deliver keys through Secrets.
 Egress, inference, Actions, History, Notifications, Session Dispatcher and EnvironmentService
 support `ResolveWorkloadCredential`. Notifications always uses the RPC. The other six
 default to direct Kubernetes reads.
-Staging uses the RPC for central egress, standalone inference, History, Notifications and Actions. After
+Central egress, standalone inference, History, Notifications, Actions and Session Dispatcher
+use the RPC in staging. EnvironmentService still reads registrations directly. After
 the egress rollout, an existing Sandbox read its Rules as the same Identity and made a fresh
 credentialed GitHub request. After both inference replicas rolled, the same Sandbox fetched the
 model catalog at the existing hostname and an existing hosted Session completed its next turn. After both History
@@ -865,7 +866,7 @@ replicas switched, an existing hosted Session accepted a fresh input. History re
 and the matching completed turn. After both Notifications replicas switched, the same Sandbox
 opened a fresh connection and retrieved an existing subscription by ID. A stream on a departing
 inference pod can still be cut off at its shutdown deadline. PolicyService still reads registrations
-from Kubernetes. Session Dispatcher and EnvironmentService still read them directly.
+from Kubernetes.
 [Staging egress switch](https://github.com/agentydragon/ducktape/pull/21844) · [Staging inference switch](https://github.com/agentydragon/ducktape/pull/21850) ·
 [Staging History switch](https://github.com/agentydragon/ducktape/pull/21857) ·
 [Staging Notifications switch](https://github.com/agentydragon/ducktape/pull/21872) ·
@@ -880,8 +881,12 @@ Sessions and Environments can read only `agentplane-staging`.
 
 Both staging PolicyService replicas grant scoped lookups to all seven receivers. Session
 Dispatcher presents `spiffe://agentplane/sessions` and EnvironmentService presents
-`spiffe://agentplane/sandbox-controller`. Both have grants only for `agentplane-staging`
-and still use their direct readers. [Dispatcher and Environments grants](https://github.com/agentydragon/ducktape/pull/21896)
+`spiffe://agentplane/sandbox-controller`. Both grants cover only `agentplane-staging`.
+After both new Dispatcher replicas were Ready and serving, a Sandbox listed its existing
+Sessions and submitted one marked input. History recorded one admission, the expected reply
+and the matching completed turn. The Session retained its Identity, Sandbox, incarnation and
+first event. [Dispatcher and Environments grants](https://github.com/agentydragon/ducktape/pull/21896) ·
+[Staging Dispatcher switch and rollback test](https://github.com/agentydragon/ducktape/pull/21899)
 
 History presents `spiffe://agentplane/history-ingress` and Notifications
 presents `spiffe://agentplane/notifications`. Each can resolve registrations only in
@@ -916,14 +921,16 @@ Flux pruned them. The live network policy dropped its API server egress rule. Bo
 Notifications Pods now run the binary with the Kubernetes reader removed and have no
 Kubernetes API token mounted. After both became Ready, an existing Sandbox read a retained
 subscription and an existing Session received a fresh GitHub event through its subscription.
-The deployed settings still include the obsolete reader selector. Remove the key from the
-manifests, then retire it from the parser after the new settings reach staging. Restoring a
+Staging has since dropped the reader selector from the settings manifest. Both new replicas
+were Ready and serving when a Sandbox retrieved its pre-existing subscription for the same
+Session. The decode-only field and the obsolete chart option can now be removed. Restoring a
 direct reader would require its earlier binary, token mount, RBAC and API server egress.
 [Staging reader grants](https://github.com/agentydragon/ducktape/pull/21849) ·
 [Inference Role and rollout test](https://github.com/agentydragon/ducktape/pull/21851) ·
 [History Role and rollback test](https://github.com/agentydragon/ducktape/pull/21864) ·
 [Notifications RBAC, egress and rollback test](https://github.com/agentydragon/ducktape/pull/21876) ·
 [Notifications reader and token removal](https://github.com/agentydragon/ducktape/pull/21886) ·
+[Notifications settings manifest cleanup](https://github.com/agentydragon/ducktape/pull/21900) ·
 [Flat reader grant retirement](https://github.com/agentydragon/ducktape/pull/21854)
 
 Here, namespace means the location of a Kubernetes `WorkloadCredential`. It is part of the
