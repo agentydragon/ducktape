@@ -233,7 +233,8 @@ func TestDisposeDoesNotDeleteABoxWhoseRegistrationHasChanged(t *testing.T) {
 	f.issuance.Settle(t)
 	pod := f.pod(t, f.caller, "box")
 	record := f.record(t, f.caller, "box")
-	record.Status.CredentialID = "rotated-credential"
+	rotatedCredential := strings.Repeat("a", 32)
+	record.Status.CredentialID = rotatedCredential
 	if err := objects.Status().Update(t.Context(), record); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +245,7 @@ func TestDisposeDoesNotDeleteABoxWhoseRegistrationHasChanged(t *testing.T) {
 	if kept := f.pod(t, f.caller, "box"); kept.UID != pod.UID {
 		t.Fatalf("Dispose deleted the box with changed registration: Pod UID %s, want %s", kept.UID, pod.UID)
 	}
-	if kept := f.record(t, f.caller, "box"); kept.UID != record.UID || kept.Status.CredentialID != "rotated-credential" {
+	if kept := f.record(t, f.caller, "box"); kept.UID != record.UID || kept.Status.CredentialID != rotatedCredential {
 		t.Fatalf("Dispose changed the rotated registration: %+v", kept)
 	}
 }
