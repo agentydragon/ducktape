@@ -134,12 +134,17 @@ def test_history_uses_policy_service_for_staging_workloads(staging_manifests: li
     assert history["ingress"]["writer_namespaces"] == [STAGING_NAMESPACE]
 
 
+def test_notifications_uses_policy_service_for_staging_workloads(staging_manifests: list[dict[str, Any]]) -> None:
+    settings = config_map_yaml(staging_manifests, "notifications-settings", "settings.yaml")
+    assert settings["resolve_workloads_via_policy_service"] is True
+    assert settings["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
+
+
 @pytest.mark.parametrize(
     ("name", "filename", "section"),
     [
         ("actions-settings", "settings.yaml", None),
         ("environments-settings", "config.yaml", "environment_service"),
-        ("notifications-settings", "settings.yaml", None),
         ("sessions-settings", "settings.yaml", None),
     ],
 )

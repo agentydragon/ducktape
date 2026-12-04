@@ -251,6 +251,7 @@ class Environment:
     # subresource. Only meaningful with `vm_sandboxes`.
     vm_console_autologin: bool = False
     notifications_github: GitHubAppProps | None = None
+    notifications_resolve_workloads_via_policy_service: bool = False
     # Binding scopes delegated (binding_delegation.py) after their catalog entries are removed, so
     # the bindings existing Sandboxes still hold can be cleaned up.
     kubernetes_binding_cleanup_namespaces: frozenset[str] = frozenset()

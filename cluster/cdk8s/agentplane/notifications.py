@@ -125,6 +125,7 @@ class Notifications(Construct):
         )
         settings_model = Settings(
             namespace=env.namespace,
+            resolve_workloads_via_policy_service=env.notifications_resolve_workloads_via_policy_service,
             operator_reader_services=[APP_URI],
             actions=ActionsSettings(
                 url=AnyHttpUrl(f"https://{actions.authority}"),
@@ -155,7 +156,7 @@ class Notifications(Construct):
             metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
             rules=[
                 RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-                # A caller's SVID names its WorkloadCredential, read live on every request.
+                # The direct workload reader needs this grant, including on a reader rollback.
                 RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
             ],
         )
