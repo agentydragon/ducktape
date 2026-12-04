@@ -65,6 +65,23 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	}
 }
 
+func TestLegacyWorkloadResolutionSelectorIsStillAccepted(t *testing.T) {
+	for _, test := range []struct {
+		name, value string
+		want        bool
+	}{{name: "disabled", value: "false", want: false}, {name: "enabled", value: "true", want: true}} {
+		t.Run(test.name, func(t *testing.T) {
+			c, err := loadTestConfig(t, requiredFile+"resolve_workloads_via_policy_service: "+test.value+"\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.ResolveWorkloadsViaPolicyService != test.want {
+				t.Fatalf("legacy selector = %t, want %t", c.ResolveWorkloadsViaPolicyService, test.want)
+			}
+		})
+	}
+}
+
 func TestSessionDelegationServiceIsOptionalAndNamesOnlyTheCentralSampler(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
 	if err != nil {

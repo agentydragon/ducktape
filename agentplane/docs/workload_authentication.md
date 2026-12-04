@@ -213,13 +213,15 @@ either error. A service with no grant or a grant that does not cover a served na
 settings default to empty.
 
 Receivers that still support the migration selector choose their reader at startup. Without
-`resolve_workloads_via_policy_service`, they use the direct Kubernetes reader. With the setting
-enabled, a failed lookup denies the request even when the receiver still has Kubernetes read
-permissions. Notifications always resolves workload credentials through PolicyService; its old
-selector is being removed from deployment settings, while the Go decoder retains the field until
-the updated manifest is live. Embedded inference uses the egress process's PolicyService client
-when both listeners run together. Standalone inference uses the inference service client.
-Authorize the actual calling service in `workload_reader_namespaces`.
+`resolve_workloads_via_policy_service`, those receivers use the direct Kubernetes reader. With the
+setting enabled, a failed lookup denies the request even when the receiver still has Kubernetes read
+permissions. Actions and Notifications always resolve workload credentials through PolicyService.
+Actions retains the old selector in its decoder while staging settings still emit it; the selector no
+longer changes the reader. Remove it from generated Actions settings after the new image is deployed,
+then remove the decoder field and conditional direct-reader RBAC after that manifest is live.
+Notifications follows the same staged settings cleanup. Embedded inference uses the egress process's
+PolicyService client when both listeners run together. Standalone inference uses the inference
+service client. Authorize the actual calling service in `workload_reader_namespaces`.
 The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
 
 | Receiver                 | PolicyService client                                                       |
@@ -238,9 +240,11 @@ PolicyService replica serves the route for that receiver. Enable receivers one a
 verify requests from an already-running Sandbox using its existing credential. An egress replica
 roll closes its idle CONNECT tunnels. Clients can open a new tunnel at the existing service
 address. Check the running Session's next turn as well as egress authorization before proceeding.
-For rollback, remove the receiver setting while it still runs an image that understands the
-setting. Restore any direct registration permissions before the receiver starts on the direct
-reader. Remove the PolicyService grant after all replicas have switched back.
+For receivers that still support both readers, remove the receiver setting while it still runs an
+image that understands the setting. Restore any direct registration permissions before the receiver
+starts on the direct reader. Remove the PolicyService grant after all replicas have switched back.
+Actions no longer has a direct caller-registration reader: rollback to its previous staging image
+must keep the deployed PolicyService selector enabled and the Actions reader grant in place.
 
 ### Receiver proof and WorkloadCredential access
 

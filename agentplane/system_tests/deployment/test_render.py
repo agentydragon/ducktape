@@ -25,6 +25,7 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     MCP_EDGE_URI,
+    NOTIFICATIONS_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
@@ -607,6 +608,11 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     controller = yaml.safe_load(_resource(docs, "ConfigMap", "policy-controller-settings")["data"]["config.yaml"])
     assert "identity_store" not in controller
     assert controller["database_max_connections"] == 8
+    assert controller["workload_reader_namespaces"] == {
+        ACTIONS_URI: [NAMESPACE],
+        GATEWAY_SESSIONS_URI: [NAMESPACE],
+        NOTIFICATIONS_URI: [NAMESPACE],
+    }
     policy = _resource(docs, "PolicySet", "mcp-edge-test-caller-session-delegation")
     assert policy["spec"]["forProvider"]["rules"] == [
         {

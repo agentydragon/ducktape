@@ -24,6 +24,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/oauthprovider"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/identity/credentials/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -69,6 +70,21 @@ var (
 	readerToken   string
 )
 
+// actionsPolicyForTest gives the receiver the same namespace-scoped workload lookup as staging.
+// Tests and the Action Service share its PolicyService identity store.
+var actionTestPolicy *policyservice.Fixture
+
+func actionsPolicyForTest(t *testing.T) *policyservice.Fixture {
+	t.Helper()
+	if actionTestPolicy == nil {
+		actionTestPolicy, _ = workloadauthtesting.PolicyWithWorkloadReader(
+			t, kube, policyNamespace, peertls.ActionsURI, peertls.ActionsURI, []string{readerAccount.Namespace},
+		)
+		t.Cleanup(func() { actionTestPolicy = nil })
+	}
+	return actionTestPolicy
+}
+
 func useAPIServer(server *kubeapiserver.Server) (err error) {
 	kube = server
 	readerToken, err = server.WorkloadToken(context.Background(), readerAccount, testAudience)
@@ -111,7 +127,7 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	c.CallerServiceAccountNamespaces = []string{readerAccount.Namespace}
 	c.PolicyNamespace = policyNamespace
 	// PolicyService reads the real API server even when kubeConfig is one the service itself cannot reach.
-	c.PolicyService = policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI).Peer()
+	c.PolicyService = actionsPolicyForTest(t).Peer()
 	cluster := deps{Kube: kubeConfig}
 	configure(&c, &cluster)
 	db := postgres.Open(t, c.DatabaseURL)
@@ -334,7 +350,7 @@ func TestTheServiceFailsAnActionNoExecutorRuns(t *testing.T) {
 func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 	namespace := sandboxNamespace(t, kube, true)
 	objects := workloadCredentials(t)
-	live := policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI).CreateIdentityAndWait(t, "box-"+uuid.NewString())
+	live := actionsPolicyForTest(t).CreateIdentityAndWait(t, "box-"+uuid.NewString())
 	service := start(t, kube.Config, sandboxGroups(t, namespace, "null"))
 	caller := store.IdentityPrincipal{Identity: store.Identity{Name: live.Name, UID: live.UID}}
 	id := service.allow(t, caller, store.ActionIdentity{Group: "test-sandbox", Name: "create"},
@@ -657,7 +673,7 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 	caller := workload.Subject.Identity
 	service := start(t, kube.Config, &catalog.Catalog{})
 	service.actions = service.connectAs(t, workload)
-	policy := policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI)
+	policy := actionsPolicyForTest(t)
 	policy.SeedPolicies(
 		t,
 		&policyapi.PolicySet{
