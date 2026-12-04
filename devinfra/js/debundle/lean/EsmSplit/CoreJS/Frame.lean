@@ -657,12 +657,12 @@ theorem allocOnly_keeps (n : Nat) :
         cases p with
         | init k
           v =>
-          cases k <;> simp only [allocOnlyProps, Bool.and_eq_true, Bool.false_eq_true] at he
-          rename_i key
+          simp only [allocOnlyProps, Bool.and_eq_true] at he
           unfold evalProps
-          refine keeps_bind (ihE env (.str key) base s rfl hb) fun kv s1 _ hb1 => ?_
+          refine keeps_bind (ihE env k base s (Expr.allocOnly_of_propertyKey he.1.1) hb)
+            fun kv s1 _ hb1 => ?_
           refine keeps_bind ((inert_lift _).keeps hb1) fun name s2 _ hb2 => ?_
-          refine keeps_bind (ihE env v base s2 he.1 hb2) fun vv s3 _ hb3 => ?_
+          refine keeps_bind (ihE env v base s2 he.1.2 hb2) fun vv s3 _ hb3 => ?_
           exact
             keeps_bind (defineOwn_keeps a name _ hb3 ha) fun _ s4 _ hb4 =>
               ihP env a ps base s4 he.2 hb4 ha

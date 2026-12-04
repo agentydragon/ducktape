@@ -944,32 +944,38 @@ private theorem replay_allocOnly {source target : World} :
       | cons prop rest =>
         cases prop with
         | init key value =>
-          cases key with
-          | str name =>
-            cases fuel with
-            | zero =>
-              simp only [evalProps, evalExpr]
-              exact replay_outOfFuel
-            | succ fuel =>
-              simp only [allocOnlyProps, Bool.and_eq_true] at allocOnly
-              rcases noClass with ⟨noClassValue, noClassRest⟩
-              have resolvedValue : NamesResolved env value.readsNow := by
-                apply NamesResolved.of_subset resolved
-                intro name member
-                simp [readsNowProps, member]
-              have resolvedRest : NamesResolved env (readsNowProps rest) := by
-                apply NamesResolved.of_subset resolved
-                intro name member
-                simp [readsNowProps, member]
-              simp only [evalProps, evalExpr, M.pure_bind]
-              apply replay_bind (replay_toKey_string name)
-              intro key
-              apply replay_bind (ihExpr env value allocOnly.1 noClassValue resolvedValue)
-              intro initValue
-              apply replay_bind (replay_createData addr key initValue)
-              intro _
-              exact ihProps env addr rest allocOnly.2 noClassRest resolvedRest
-          | _ => simp only [allocOnlyProps, Bool.false_eq_true] at allocOnly
+          cases fuel with
+          | zero =>
+            simp only [evalProps, evalExpr]
+            exact replay_outOfFuel
+          | succ fuel =>
+            simp only [allocOnlyProps, Bool.and_eq_true] at allocOnly
+            rcases noClass with ⟨noClassValue, noClassRest⟩
+            have noClassKey : noClassExpr key := by
+              cases key <;> simp_all [Expr.propertyKey, noClassExpr]
+            have resolvedKey : NamesResolved env key.readsNow := by
+              apply NamesResolved.of_subset resolved
+              intro name member
+              simp [readsNowProps, member]
+            have resolvedValue : NamesResolved env value.readsNow := by
+              apply NamesResolved.of_subset resolved
+              intro name member
+              simp [readsNowProps, member]
+            have resolvedRest : NamesResolved env (readsNowProps rest) := by
+              apply NamesResolved.of_subset resolved
+              intro name member
+              simp [readsNowProps, member]
+            simp only [evalProps]
+            apply replay_bind (ihExpr env key (Expr.allocOnly_of_propertyKey allocOnly.1.1)
+              noClassKey resolvedKey)
+            intro keyValue
+            apply replay_bind (replay_lift _)
+            intro key
+            apply replay_bind (ihExpr env value allocOnly.1.2 noClassValue resolvedValue)
+            intro initValue
+            apply replay_bind (replay_createData addr key initValue)
+            intro _
+            exact ihProps env addr rest allocOnly.2 noClassRest resolvedRest
         | method key f =>
           cases key with
           | str name =>

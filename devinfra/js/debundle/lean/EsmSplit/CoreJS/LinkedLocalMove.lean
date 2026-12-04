@@ -15,7 +15,8 @@ theorem literalAllocs (xs : List (String × String)) :
   induction xs with
   | nil => rfl
   | cons x xs ih =>
-    simpa only [List.map_cons, allocOnlyProps, literalField, Expr.allocOnly, Bool.true_and] using ih
+    simpa only [List.map_cons, allocOnlyProps, literalField, Expr.propertyKey, Expr.allocOnly,
+      Bool.true_and] using ih
 
 /-- The declaration initializes a cell in its own region and cannot read a cell
 in the other unit's region, even through another local name for the same cell. -/

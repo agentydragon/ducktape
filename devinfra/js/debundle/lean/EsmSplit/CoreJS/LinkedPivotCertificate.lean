@@ -185,9 +185,14 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
       unless readyPivot pivot.unit do
         throw (.unclassified
           s!"unit {pivot.unit.id} reads bindings in an initializer that may throw ahead of crossed units")
-      let some ⟨init⟩ := checkInit? ready pre pivot.unit |
+      let tdz := StructuralRefusal.unclassified
+        s!"unit {pivot.unit.id} may read a binding before its initialization (TDZ)"
+      unless (foreignReads pivot.unit).all (cellReady ready (pre.map (·.unit))) do
+        throw tdz
+      unless keysReady ready (pre.map (·.unit)) pivot.unit do
         throw (.unclassified
-          s!"unit {pivot.unit.id} may read a binding before its initialization (TDZ)")
+          s!"unit {pivot.unit.id} reads a computed key that may not hold a primitive")
+      let some ⟨init⟩ := checkInit? ready pre pivot.unit | throw tdz
       let ⟨checks⟩ ← checkReads ready pre crossed pivot.unit (foreignReads pivot.unit)
       let some ⟨done⟩ :=
         (if h : completionChecked intrinsics ready (foreignReads pivot.unit) pivot.unit = true then

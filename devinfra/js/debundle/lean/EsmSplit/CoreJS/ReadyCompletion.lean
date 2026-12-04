@@ -333,10 +333,95 @@ def staticMemberNames : List ClassMember → List String
     k.keyName?.toList ++ staticMemberNames ms
   | _ :: ms => staticMemberNames ms
 
+/-- A value `ToPropertyKey` converts to a string key: a primitive other than
+a symbol or a string with an isolated surrogate. -/
+def Val.keyable : Val → Bool
+  | .undef | .null | .bool _ | .num _ => true
+  | .str s => s.toString?.isSome
+  | _ => false
+
+theorem toKey_keyable {v : Val} (h : v.keyable = true) (s : State W) :
+    ∃ name, toKey v s = .ok (.str name) s := by
+  cases v <;> simp only [Val.keyable, Bool.false_eq_true] at h
+  case str str =>
+    obtain ⟨name, hn⟩ := Option.isSome_iff_exists.mp h
+    exact ⟨name, toKey_literal hn s⟩
+  case bool b => cases b <;> exact ⟨_, rfl⟩
+  all_goals exact ⟨_, rfl⟩
+
+/-- Each name resolves to an initialized binding whose value is `keyable`. -/
+def Keyed (s : State W) (env : Env) (names : List Name) : Prop :=
+  ∀ x ∈ names, ∃ c b v, env.vars.lookup x = some c ∧ s.cellAt c = some b ∧ b.value = some v ∧
+    v.keyable = true
+
+theorem Keyed.of_cells {s s' : State W} {env names} (h : Keyed s env names)
+    (cells : ∀ c b, s.cellAt c = some b → s'.cellAt c = some b) : Keyed s' env names :=
+  fun x hx =>
+    let ⟨c, b, v, hl, hc, hv, hk⟩ := h x hx
+    ⟨c, b, v, hl, cells c b hc, hv, hk⟩
+
+theorem Keyed.sub {s : State W} {env names names'} (h : Keyed s env names)
+    (sub : ∀ x ∈ names', x ∈ names) : Keyed s env names' :=
+  fun x hx => h x (sub x hx)
+
+mutual
+/-- The bindings read as computed object literal keys. Static class field
+initializers in the total fragment read nothing. -/
+def Expr.keyReads : Expr → List Name
+  | .obj props => keyReadsProps props
+  | .arr elems => keyReadsAll elems
+  | _ => []
+def keyReadsAll : List Expr → List Name
+  | [] => []
+  | e :: es => e.keyReads ++ keyReadsAll es
+def keyReadsProps : List PropDef → List Name
+  | [] => []
+  | .init k v :: ps => k.readsNow ++ v.keyReads ++ keyReadsProps ps
+  | _ :: ps => keyReadsProps ps
+end
+
+/-- A computed key that completes once a binding it reads holds a `keyable` value. -/
+def Expr.keyTotal : Expr → Bool
+  | .str s => s.toString?.isSome
+  | .undef | .null | .bool _ | .num _ | .var _ => true
+  | e@(.binary ..) => e.literalArithmetic
+  | _ => false
+
+/-- An initializer whose value is `keyable`: a primitive literal other than a
+string with an isolated surrogate, or literal arithmetic. -/
+def Expr.keyLiteral (e : Expr) : Bool :=
+  e.isLiteral && e.keyTotal || e.literalArithmetic
+
+theorem keyLiteral_keyable {e : Expr} (h : e.keyLiteral = true) {n : Nat} {env : Env}
+    {s t : State W} {v : Val} (run : evalExpr n env e s = .ok v t) : v.keyable = true := by
+  cases n with
+  | zero => simp [evalExpr, outOfFuel] at run
+  | succ n =>
+    unfold Expr.keyLiteral at h
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with ⟨literal, key⟩ | arith
+    · cases e <;> simp only [Expr.isLiteral, Bool.false_eq_true] at literal
+      all_goals
+        simp only [evalExpr] at run
+        cases run
+      all_goals first | rfl | exact key
+    · rcases evalExpr_literalArithmetic (W := W) (n + 1) env e arith with hf | ⟨x, hx⟩
+      · rw [hf] at run; simp [outOfFuel] at run
+      · rw [hx] at run; cases run; rfl
+
+/-- Data properties with `keyTotal` keys and primitive literal or literal
+arithmetic values. The keys may repeat: each definition replaces a
+configurable property whose value is plain. -/
+def keyedProps : List PropDef → Bool
+  | [] => true
+  | .init k v :: ps => k.keyTotal && (v.isLiteral || v.literalArithmetic) && keyedProps ps
+  | _ :: _ => false
+
 mutual
 /-- The fragment proven to complete: as `Expr.ready`, with decodable literal
-keys, distinct object literal keys, `!` only on literals, and static class
-fields with distinct names that read nothing. -/
+keys, `!` only on literals, and static class fields with distinct names that
+read nothing. An object literal has distinct string literal keys, or
+`keyedProps`. -/
 def Expr.total : Expr → Bool
   | .undef | .null | .bool _ | .num _ | .str _ | .var _ | .host _ | .this | .func _
   | .regexp _ => true
@@ -347,7 +432,7 @@ def Expr.total : Expr → Bool
       (staticFieldNames members).all fun x =>
         !(staticMemberNames members).contains x && !["length", "name", "prototype"].contains x
   | .arr elems => totalAll elems
-  | .obj props => totalProps props && (propNames props).Nodup
+  | .obj props => totalProps props && (propNames props).Nodup || keyedProps props
   | _ => false
 def totalAll : List Expr → Bool
   | [] => true
@@ -363,7 +448,9 @@ def totalMembers : List ClassMember → Bool
   | .setter static (.str k) _ :: ms =>
     k.toString?.isSome && (!static || k.toString? != some "prototype") && totalMembers ms
   | .field static (.str k) init :: ms =>
-    k.toString?.isSome && (!static || (init.total && init.readsNow.isEmpty)) && totalMembers ms
+    k.toString?.isSome &&
+        (!static || (init.total && init.readsNow.isEmpty && init.keyReads.isEmpty)) &&
+      totalMembers ms
   | _ :: _ => false
 end
 
@@ -381,7 +468,7 @@ def needAll : List Expr → Nat
   | e :: es => max e.need (needAll es) + 1
 def needProps : List PropDef → Nat
   | [] => 1
-  | .init _ v :: ps => max (max v.need 1) (needProps ps) + 1
+  | .init k v :: ps => max (max v.need k.need) (needProps ps) + 1
   | _ :: ps => max 1 (needProps ps) + 1
 def needStatic : List ClassMember → Nat
   | [] => 0
@@ -615,7 +702,8 @@ theorem staticSteps_names (ms : List ClassMember) :
     | _ => simpa [staticSteps, staticFieldNames] using ih
 
 theorem staticSteps_mem {ms : List ClassMember} (h : totalMembers ms = true) {step : String × Expr}
-    (hs : step ∈ staticSteps ms) : step.2.total = true ∧ step.2.readsNow = [] := by
+    (hs : step ∈ staticSteps ms) :
+    step.2.total = true ∧ step.2.readsNow = [] ∧ step.2.keyReads = [] := by
   induction ms with
   | nil => simp [staticSteps] at hs
   | cons m ms ih =>
@@ -630,7 +718,7 @@ theorem staticSteps_mem {ms : List ClassMember} (h : totalMembers ms = true) {st
       · simp only [staticSteps, List.mem_append, List.mem_map] at hs
         rcases hs with ⟨x, _, rfl⟩ | later
         · simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, List.isEmpty_iff] at h
-          exact ⟨h.1.2.1, h.1.2.2⟩
+          exact ⟨h.1.2.1.1, h.1.2.1.2, h.1.2.2⟩
         · exact ih h.2 later
     | staticBlock body => simp [totalMembers] at h
 
@@ -724,29 +812,112 @@ private theorem literal_eval {n : Nat} {env : Env} {e : Expr} (h : e.isLiteral =
       simp_all [unop, toBoolean, toNumber, localUnaryOperand, Functor.map, Except.map, pure,
         Except.pure]
 
+/-- A `keyTotal` key evaluates to a `keyable` value without changing the state. -/
+theorem key_completes {k : Expr} (hk : k.keyTotal = true) {n : Nat} (hn : k.need ≤ n)
+    (env : Env) (s : State W) (keyed : Keyed s env k.readsNow) :
+    ∃ kv, evalExpr n env k s = .ok kv s ∧ kv.keyable = true := by
+  obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by have := k.need_pos; omega⟩
+  cases k <;> simp only [Expr.keyTotal, Bool.false_eq_true] at hk
+  case binary op a b =>
+    obtain ⟨x, hx⟩ := evalExpr_literalArithmetic_ok (W := W) env (m + 1) _ hk
+      (by simpa [Expr.need] using hn)
+    exact ⟨.num x, by rw [hx]; rfl, rfl⟩
+  case var x =>
+    obtain ⟨c, ⟨value, mutable⟩, v, hl, hc, hv, key⟩ := keyed x (by simp [Expr.readsNow])
+    simp only at hv
+    subst hv
+    refine ⟨v, ?_, key⟩
+    change readVar env x s = _
+    unfold readVar
+    simp only [hl, M.bind_apply, getState, hc]
+    rfl
+  case str str => exact ⟨.str str, rfl, hk⟩
+  all_goals exact ⟨_, rfl, rfl⟩
+
+/-- A data definition of a plain value on a plain open object completes and keeps it so. -/
+theorem createData_plainOpen {a : Addr} {name : String} {v : Val} {s : State W}
+    (h : PlainOpen s a []) (hv : v.plain = true) (hs : Sized s) :
+    ∃ t, createData a (.str name) v s = .ok () t ∧ Sized t ∧ t.cells = s.cells ∧
+      PlainOpen t a [] := by
+  obtain ⟨o, ho, frozen, array, props⟩ := h
+  have cur : ∀ p, o.props.lookup (.str name) = some p →
+      p.configurable = true ∧ p.plain = true := by
+    intro p hp
+    obtain ⟨conf, pl⟩ := props _ (props_lookup_mem hp)
+    rcases conf with conf | ⟨_, hk, _⟩
+    · exact ⟨conf, pl⟩
+    · simp at hk
+  obtain ⟨p, hp, pconf, pplain⟩ :=
+    applyDesc_ok cur (d := dataDesc v) rfl (by simp [Desc.plain, hv])
+  obtain ⟨t, run, ht, cells, _, hobj⟩ := defineOwn_total ho frozen array hs hp
+  refine ⟨t, run, ht, cells, _, hobj, frozen, array, fun q hq => ?_⟩
+  rcases mem_setOwn hq with hq | hq
+  · exact props q hq
+  · rw [hq]; exact ⟨Or.inl pconf, pplain⟩
+
+/-- Object literal entries with computed keys and literal values complete once
+each binding a key reads holds a `keyable` value. -/
+theorem keyedProps_completes (env : Env) (a : Addr) :
+    ∀ (ps : List PropDef) (n : Nat) (s : State W), keyedProps ps = true → needProps ps ≤ n →
+      Sized s → Keyed s env (keyReadsProps ps) → PlainOpen s a [] →
+        ∃ t, evalProps n env a ps s = .ok () t ∧ Sized t
+  | [], n, s, _, hn, hs, _, _ => by
+    obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by simp [needProps] at hn; omega⟩
+    exact ⟨s, rfl, hs⟩
+  | .init k v :: ps, n, s, hr, hn, hs, keyed, opened => by
+    simp only [keyedProps, Bool.and_eq_true, Bool.or_eq_true] at hr
+    obtain ⟨⟨hk, hv⟩, rest⟩ := hr
+    simp only [needProps] at hn
+    obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+    obtain ⟨kv, hkv, keyable⟩ := key_completes hk (n := m) (by omega) env s
+      (keyed.sub fun z hz => by simp [keyReadsProps, hz])
+    obtain ⟨name, hname⟩ := toKey_keyable keyable s
+    obtain ⟨vv, hvv, plain⟩ : ∃ vv, evalExpr m env v s = .ok vv s ∧ vv.plain = true := by
+      rcases hv with literal | arith
+      · obtain ⟨vv, run, plain, _⟩ := literal_eval (W := W) (env := env) literal
+          (n := m) (by have := v.need_pos; omega) s
+        exact ⟨vv, run, plain⟩
+      · obtain ⟨x, hx⟩ := evalExpr_literalArithmetic_ok (W := W) env m v arith (by
+          have : v.need = v.arithDepth := by cases v <;> simp_all [Expr.literalArithmetic, Expr.need, Expr.arithDepth]
+          omega)
+        exact ⟨.num x, by rw [hx]; rfl, rfl⟩
+    obtain ⟨t, created, ht, cells, openT⟩ := createData_plainOpen (name := name) opened plain hs
+    obtain ⟨u, final, hu⟩ := keyedProps_completes env a ps m t rest (by omega) ht
+      ((keyed.sub fun z hz => by simp [keyReadsProps, hz]).of_cells
+        fun c b hc => by rw [State.cellAt, cells]; exact hc) openT
+    refine ⟨u, ?_, hu⟩
+    unfold evalProps
+    simp only [M.bind_apply, hkv, hname, hvv, created]
+    exact final
+  | .method .. :: _, _, _, hr, _, _, _, _ | .getter .. :: _, _, _, hr, _, _, _, _
+  | .setter .. :: _, _, _, hr, _, _, _, _ | .proto .. :: _, _, _, hr, _, _, _, _
+  | .spread .. :: _, _, _, hr, _, _, _, _ => by simp [keyedProps] at hr
+
 /-- The total fragment completes above its fuel bound, from a state whose
-running region has rows and whose read bindings are initialized. -/
+running region has rows, whose read bindings are initialized, and whose
+bindings read as computed keys hold `keyable` values. -/
 theorem total_completes (n : Nat) :
     (∀ env e (s : State W), e.total = true → e.allocOnly = true → e.need ≤ n → Sized s →
-        Initialized s env e.readsNow → ∃ v t, evalExpr n env e s = .ok v t ∧ Sized t) ∧
+        Initialized s env e.readsNow → Keyed s env e.keyReads →
+          ∃ v t, evalExpr n env e s = .ok v t ∧ Sized t) ∧
       (∀ env es (s : State W), totalAll es = true → allocOnlyAll es = true → needAll es ≤ n →
-        Sized s → Initialized s env (readsNowAll es) →
+        Sized s → Initialized s env (readsNowAll es) → Keyed s env (keyReadsAll es) →
           ∃ vs t, evalArgs n env es s = .ok vs t ∧ Sized t) ∧
       (∀ env a ps (s : State W), totalProps ps = true → allocOnlyProps ps = true →
         needProps ps ≤ n → Sized s → Initialized s env (readsNowProps ps) →
-          Fresh s a (propNames ps) → (propNames ps).Nodup →
+          Keyed s env (keyReadsProps ps) → Fresh s a (propNames ps) → (propNames ps).Nodup →
           ∃ t, evalProps n env a ps s = .ok () t ∧ Sized t) := by
   induction n with
   | zero =>
-    refine ⟨fun _ e _ _ _ hn _ _ => ?_, fun _ es _ _ _ hn _ _ => ?_,
-      fun _ _ ps _ _ _ hn _ _ _ _ => ?_⟩
+    refine ⟨fun _ e _ _ _ hn _ _ _ => ?_, fun _ es _ _ _ hn _ _ _ => ?_,
+      fun _ _ ps _ _ _ hn _ _ _ _ _ => ?_⟩
     · have := e.need_pos; omega
     · have := needAll_pos es; omega
     · have := needProps_pos ps; omega
   | succ n ih =>
     obtain ⟨ihE, ihA, ihP⟩ := ih
-    refine ⟨fun env e s hr he hn hs hi => ?_, fun env es s hr he hn hs hi => ?_,
-      fun env a ps s hr he hn hs hi fresh nodup => ?_⟩
+    refine ⟨fun env e s hr he hn hs hi hk => ?_, fun env es s hr he hn hs hi hk => ?_,
+      fun env a ps s hr he hn hs hi hk fresh nodup => ?_⟩
     · cases e <;> simp only [Expr.total, Bool.false_eq_true] at hr
       all_goals try unfold evalExpr
       case undef | null | bool | num | str | host | this => exact ⟨_, s, rfl, hs⟩
@@ -773,19 +944,26 @@ theorem total_completes (n : Nat) :
         exact ⟨r, s, by rw [M.bind_apply, hv]; simp [hrv, lift, pure], hs⟩
       case arr elems =>
         simp only [Expr.need] at hn
-        refine ok_bind (ihA env elems s hr he (by omega) hs (by simpa [Expr.readsNow] using hi))
-          fun vs t _ ht => ?_
+        refine ok_bind (ihA env elems s hr he (by omega) hs (by simpa [Expr.readsNow] using hi)
+          (by simpa [Expr.keyReads] using hk)) fun vs t _ ht => ?_
         exact ok_bind ((total_alloc _).run ht) fun a u _ hu => ⟨_, u, rfl, hu.1⟩
       case obj props =>
-        simp only [Bool.and_eq_true] at hr
+        simp only [Bool.or_eq_true, Bool.and_eq_true] at hr
         simp only [Expr.need] at hn
         refine ok_bind ((total_alloc _).run hs) fun a t h1 ht => ?_
-        have fresh : Fresh t a (propNames props) :=
-          ⟨_, alloc_objAt h1, rfl, rfl, fun _ _ => rfl⟩
-        obtain ⟨u, hu, hsu⟩ := ihP env a props t hr.1 he (by omega) ht.1
-          ((by simpa [Expr.readsNow] using hi : Initialized s env _).of_cells
-            (alloc_ok h1).2.cells) fresh (of_decide_eq_true hr.2)
-        exact ok_bind (Q := fun _ u => Sized u) ⟨(), u, hu, hsu⟩ fun _ u' _ hu' => ⟨_, u', rfl, hu'⟩
+        have keys : Keyed t env (keyReadsProps props) :=
+          (by simpa [Expr.keyReads] using hk : Keyed s env _).of_cells (alloc_ok h1).2.cells
+        rcases hr with hr | keyed
+        · have fresh : Fresh t a (propNames props) :=
+            ⟨_, alloc_objAt h1, rfl, rfl, fun _ _ => rfl⟩
+          obtain ⟨u, hu, hsu⟩ := ihP env a props t hr.1 he (by omega) ht.1
+            ((by simpa [Expr.readsNow] using hi : Initialized s env _).of_cells
+              (alloc_ok h1).2.cells) keys fresh (of_decide_eq_true hr.2)
+          exact ok_bind (Q := fun _ u => Sized u) ⟨(), u, hu, hsu⟩ fun _ u' _ hu' => ⟨_, u', rfl, hu'⟩
+        · have opened : PlainOpen t a [] := ⟨_, alloc_objAt h1, rfl, rfl, by simp⟩
+          obtain ⟨u, hu, hsu⟩ := keyedProps_completes env a props n t keyed (by omega) ht.1 keys
+            opened
+          exact ok_bind (Q := fun _ u => Sized u) ⟨(), u, hu, hsu⟩ fun _ u' _ hu' => ⟨_, u', rfl, hu'⟩
       case cls name self ctor members =>
         simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true', List.contains_eq_mem,
           decide_eq_false_iff_not] at hr
@@ -832,7 +1010,7 @@ theorem total_completes (n : Nat) :
         obtain ⟨t, run⟩ := staticInits_total (steps := staticSteps members)
           (eval := evalExpr n { env1 with this := .obj c, home := some c })
           (fun init ⟨x, hx⟩ st hst => by
-            obtain ⟨ready, reads⟩ := staticSteps_mem hm hx
+            obtain ⟨ready, reads, keyReads⟩ := staticSteps_mem hm hx
             have alloc : init.allocOnly = true :=
               (staticInitializers_allocOnly classAlloc (fieldKeys members)
                 (step := (some (PropertyKey.str x), init))
@@ -842,6 +1020,7 @@ theorem total_completes (n : Nat) :
               simp only at this
               omega
             obtain ⟨v, t, run, ht⟩ := ihE _ init st ready alloc needs hst (by simp [reads, Initialized])
+              (by simp [keyReads, Keyed])
             have k := (allocOnly_keeps n).1 { env1 with this := .obj c, home := some c } init st st
               alloc (Extends.refl st)
             rw [run] at k
@@ -856,7 +1035,8 @@ theorem total_completes (n : Nat) :
         simp only [needAll] at hn
         simp only [evalArgs, Expr.argument_of_allocOnly he.1, Bool.false_eq_true, ↓reduceIte]
         refine ok_bind (ihE env e s hr.1 he.1 (by omega) hs
-          (hi.sub fun z hz => by simp [readsNowAll, hz])) fun v s1 h1 hs1 => ?_
+          (hi.sub fun z hz => by simp [readsNowAll, hz])
+          (hk.sub fun z hz => by simp [keyReadsAll, hz])) fun v s1 h1 hs1 => ?_
         have keep : Extends s s1 := by
           have k := (allocOnly_keeps n).1 env e s s he.1 (Extends.refl s)
           rw [h1] at k
@@ -865,6 +1045,7 @@ theorem total_completes (n : Nat) :
         cases h2
         obtain ⟨vs, t, run, ht⟩ := ihA env es s1 hr.2 he.2 (by omega) hs1
           ((hi.sub fun z hz => by simp [readsNowAll, hz]).of_cells keep.cells)
+          ((hk.sub fun z hz => by simp [keyReadsAll, hz]).of_cells keep.cells)
         exact ok_bind (Q := fun _ u => Sized u) ⟨vs, t, run, ht⟩ fun _ u _ hu => ⟨_, u, rfl, hu⟩
     · cases ps with
       | nil => unfold evalProps; exact ⟨s, rfl, hs⟩
@@ -890,10 +1071,11 @@ theorem total_completes (n : Nat) :
           rw [toKey_literal hname] at h2
           injection h2 with hnm hs12
           subst hnm hs12
-          refine ok_bind (ihE env v s1 hr.1.2 he.1 (by omega) hs2
-            (hi.sub fun z hz => by simp [readsNowProps, hz])) fun vv s3 h3 hs3 => ?_
+          refine ok_bind (ihE env v s1 hr.1.2 he.1.2 (by omega) hs2
+            (hi.sub fun z hz => by simp [readsNowProps, hz])
+            (hk.sub fun z hz => by simp [keyReadsProps, hz])) fun vv s3 h3 hs3 => ?_
           have keep : Extends s1 s3 := by
-            have k := (allocOnly_keeps (m + 1)).1 env v s1 s1 he.1 (Extends.refl s1)
+            have k := (allocOnly_keeps (m + 1)).1 env v s1 s1 he.1.2 (Extends.refl s1)
             rw [h3] at k
             exact k
           obtain ⟨o, ho, frozen, array, absent⟩ := fresh
@@ -905,6 +1087,8 @@ theorem total_completes (n : Nat) :
           cases hu
           obtain ⟨w, final, hw⟩ := ihP env a ps t hr.2 he.2 (by omega) ht
             (((hi.sub fun z hz => by simp [readsNowProps, hz]).of_cells keep.cells).of_cells
+              fun c b hc => by rw [State.cellAt, cells]; exact hc)
+            (((hk.sub fun z hz => by simp [keyReadsProps, hz]).of_cells keep.cells).of_cells
               fun c b hc => by rw [State.cellAt, cells]; exact hc) freshT nodup.2
           exact ⟨(), w, final, hw⟩
         | method k f =>
@@ -944,6 +1128,8 @@ theorem total_completes (n : Nat) :
           cases hu
           obtain ⟨w, final, hw⟩ := ihP env a ps t hr.2 he (by omega) ht
             (((by simpa [readsNowProps] using hi : Initialized s1 env _).of_cells keep.cells).of_cells
+              fun c b hc => by rw [State.cellAt, cells]; exact hc)
+            (((by simpa [keyReadsProps] using hk : Keyed s1 env _).of_cells keep.cells).of_cells
               fun c b hc => by rw [State.cellAt, cells]; exact hc) freshT nodup.2
           exact ⟨(), w, final, hw⟩
         | getter _ _ | setter _ _ | proto _ | spread _ => simp [totalProps] at hr
@@ -966,11 +1152,12 @@ def DeclReady (env : Env) (kind : DeclKind) (x : Name) (s : State W) : Prop :=
 /-- A declaration of a total initializer completes above its fuel bound. -/
 theorem decl_completes {kind : DeclKind} {x : Name} {e : Expr} (hr : e.total = true)
     (ha : e.allocOnly = true) {n : Nat} (hn : e.need + 1 ≤ n) (env : Env) (s : State W)
-    (hs : Sized s) (hi : Initialized s env e.readsNow) (own : DeclReady env kind x s) :
+    (hs : Sized s) (hi : Initialized s env e.readsNow) (hk : Keyed s env e.keyReads)
+    (own : DeclReady env kind x s) :
     ∃ f t, execStmt n env (.decl kind x e) s = .ok f t ∧ Sized t := by
   obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
   obtain ⟨a, hl, writable⟩ := own
-  obtain ⟨v, s1, h1, hs1⟩ := (total_completes n).1 env e s hr ha (by omega) hs hi
+  obtain ⟨v, s1, h1, hs1⟩ := (total_completes n).1 env e s hr ha (by omega) hs hi hk
   have keep : Extends s s1 := by
     have k := (allocOnly_keeps n).1 env e s s ha (Extends.refl s)
     rw [h1] at k

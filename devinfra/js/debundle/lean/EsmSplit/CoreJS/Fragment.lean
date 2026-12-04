@@ -62,9 +62,18 @@ def Expr.literalArithmetic : Expr → Bool
   | .binary op a b => op.numberArithmetic && a.literalArithmetic && b.literalArithmetic
   | _ => false
 
+/-- An object literal key whose evaluation reads at most one binding and
+whose `ToPropertyKey` calls no user code: in the model it converts a primitive
+and gives up on an object or host value. -/
+def Expr.propertyKey : Expr → Bool
+  | .undef | .null | .bool _ | .num _ | .str _ | .var _ => true
+  | e@(.binary ..) => e.literalArithmetic
+  | _ => false
+
 mutual
-/-- An expression that only allocates: literals, names, functions, named object properties,
-arrays, fixed-key classes with allocation-only static initializers, and supported operators. -/
+/-- An expression that only allocates: literals, names, functions, object literals
+with `propertyKey` keys, arrays, fixed-key classes with allocation-only static
+initializers, and supported operators. -/
 def Expr.allocOnly : Expr → Bool
   | .undef | .null | .bool _ | .num _ | .str _ | .var _ | .host _ | .this | .func _ => true
   -- The literal allocates with the realm's intrinsic prototype. It reads no
@@ -81,7 +90,7 @@ def allocOnlyAll : List Expr → Bool
   | e :: es => e.allocOnly && allocOnlyAll es
 def allocOnlyProps : List PropDef → Bool
   | [] => true
-  | .init (.str _) v :: ps => v.allocOnly && allocOnlyProps ps
+  | .init k v :: ps => k.propertyKey && v.allocOnly && allocOnlyProps ps
   | .method (.str _) _ :: ps => allocOnlyProps ps
   | _ :: _ => false
 /-- Instance initializers are deferred; static initializers run at class creation. -/
@@ -106,6 +115,10 @@ theorem allocOnlyClassMembers_literal {ms : List ClassMember}
     | getter static key f
     | setter static key f => cases key <;> simp_all [allocOnlyClassMembers, literalClassMembers]
     | staticBlock body => simp [allocOnlyClassMembers] at h
+
+theorem Expr.allocOnly_of_propertyKey {k : Expr} (h : k.propertyKey = true) :
+    k.allocOnly = true := by
+  cases k <;> simp_all [Expr.propertyKey, Expr.allocOnly]
 
 theorem Expr.argument_of_allocOnly {e : Expr} (h : e.allocOnly = true) :
     e.argument = (false, e) := by
@@ -183,7 +196,7 @@ def readsNowAll : List Expr → List Name
   | e :: es => e.readsNow ++ readsNowAll es
 def readsNowProps : List PropDef → List Name
   | [] => []
-  | .init _ v :: ps => v.readsNow ++ readsNowProps ps
+  | .init k v :: ps => k.readsNow ++ v.readsNow ++ readsNowProps ps
   | _ :: ps => readsNowProps ps
 def readsNowClassMembers : List ClassMember → List Name
   | [] => []

@@ -1158,6 +1158,7 @@ lean_library(
     deps = [
         ":corejs_linked_pivot_reads",
         ":corejs_quiet_ahead",
+        ":corejs_ready_completion",
     ],
 )
 
