@@ -2,6 +2,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 import pytest_bazel
 
@@ -179,7 +180,30 @@ async def test_remote_refresh_falls_back_to_stale_local_snapshot(tmp_path: Path)
         raise OSError("offline")
 
     view = await cache.fetch_remote_view(unavailable, force_refresh=True)
-    assert view.connection_error == "offline"
+    assert view.connection_error == "OSError: offline"
+    assert view.fetched_at == cached.fetched_at
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (httpx.ReadTimeout(""), "ReadTimeout"),
+        (httpx.ConnectError("DNS lookup failed"), "ConnectError: DNS lookup failed"),
+        (httpx.InvalidURL("bad URL"), "InvalidURL: bad URL"),
+    ],
+)
+async def test_remote_error_preserves_exception_type_and_message(
+    tmp_path: Path, error: Exception, expected: str
+) -> None:
+    cache = QuotaCache(path=tmp_path / "cache.json")
+    cached = AllQuotas(providers=[], fetched_at=datetime.now(UTC))
+    cache.write(cached)
+
+    async def unavailable() -> AllQuotasView:
+        raise error
+
+    view = await cache.fetch_remote_view(unavailable, force_refresh=True)
+    assert view.connection_error == expected
     assert view.fetched_at == cached.fetched_at
 
 
@@ -297,7 +321,7 @@ async def test_remote_view_cache_preserves_server_selection(tmp_path: Path) -> N
         raise OSError("offline")
 
     offline = await cache.fetch_remote_view(unavailable, force_refresh=True)
-    assert offline.connection_error == "offline"
+    assert offline.connection_error == "OSError: offline"
     assert offline.providers[0].display == view.providers[0].display
     assert offline.providers[0].display_windows == []
     assert cache.read() is not None  # the desktop's raw-cache reader remains compatible

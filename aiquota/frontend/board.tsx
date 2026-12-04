@@ -493,8 +493,7 @@ function BurnSummary({ burn, now }: { burn: BurnStatus; now: number }): JSX.Elem
 function ConnectionError({ error }: { error: string }): JSX.Element {
   return (
     <div className="aiquota-source-error">
-      <p>Quota data source connection failed.</p>
-      <ErrorDetails summary="Source error details" detail={error} />
+      <p>Quota data source connection failed: {error}</p>
     </div>
   );
 }

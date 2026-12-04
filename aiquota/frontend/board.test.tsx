@@ -228,9 +228,7 @@ describe("QuotaBoard", () => {
     expect(grantDetails?.textContent).toContain("Original amount");
     expect(grantDetails?.textContent).toContain("$100.00");
     expect(grantDetails?.textContent).toContain("Exact remaining$25.75");
-    expect(container.querySelector(".aiquota-source-error .aiquota-error-details pre")?.textContent).toBe(
-      "quota transport timed out"
-    );
+    expect(container.querySelector(".aiquota-source-error")?.textContent).toContain("quota transport timed out");
     expect(container.querySelector(".aiquota-card .aiquota-error-details pre")?.textContent).toBe(
       "401 invalid_token returned from the provider"
     );

@@ -545,7 +545,7 @@ const QuotaIndicator = GObject.registerClass(
       else this._statusRow._summaryLabel.remove_style_class_name("quota-stream-live");
       if (this._streamStatus === "connected") {
         this._statusRow._summaryLabel.set_text(
-          this._viewConnectionError ? "Connected · quota refresh failed" : "Connected"
+          this._viewConnectionError ? `Connected · quota refresh error: ${this._viewConnectionError}` : "Connected"
         );
       } else if (this._streamStatus === "disconnected") {
         const now = this._testNow ?? nowMs() / 1000;
@@ -564,7 +564,9 @@ const QuotaIndicator = GObject.registerClass(
           this._streamStatus === "disconnected" && this._streamError
             ? `Desktop sync error: ${this._streamError}`
             : null,
-          this._viewConnectionError ? `Quota refresh error: ${this._viewConnectionError}` : null,
+          this._streamStatus !== "connected" && this._viewConnectionError
+            ? `Quota refresh error: ${this._viewConnectionError}`
+            : null,
         ].filter(Boolean)
       );
     }

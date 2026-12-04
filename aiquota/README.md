@@ -162,7 +162,8 @@ intervals, whichever is longer. A failed provider refresh or server connection i
 separately and does not by itself make a recent observation stale. Claude prepaid
 balance observations have their own timestamps and use the same age threshold.
 Transport connection state is separate from provider freshness. CLI server failures retain the selected cached reading,
-show an offline warning, and refresh countdowns without fetching providers or choosing a
+show an offline warning with the exception type and message,
+and refresh countdowns without fetching providers or choosing a
 different snapshot. Stale forecasts are suppressed. Current paid/extra signals, including
 compact `⚡` markers, also stop when the reading is stale or any displayed window is awaiting
 updated usage. Positive reported extra spend this month remains visible from the selected
