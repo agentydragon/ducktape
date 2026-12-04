@@ -228,12 +228,14 @@ def _values() -> dict[str, object]:
                 # Cold Rails startup exceeded the five-minute liveness delay on HDD workers.
                 "livenessProbe": {"initialDelaySeconds": 900},
                 "deployment": {
+                    # Two replicas cannot surge when worker memory requests fill the nodes.
+                    "strategy": {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}},
                     "annotations": _vpa_annotations(
                         ContainerPolicy.cpu_and_memory_requests_only(
                             "sidekiq", cpu_floor="25m", memory_floor="3Gi", memory_ceiling="4Gi"
                         ),
                         mode=Vpa.AUTO,
-                    )
+                    ),
                 },
             },
             "toolbox": {
