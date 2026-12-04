@@ -56,8 +56,12 @@ async def test_ephemeral_credentials_are_session_local() -> None:
 
 
 async def test_stream_views_are_emitted_through_the_dbus_interface() -> None:
-    first = {"generated_at": "2026-10-18T12:00:00Z", "cards": []}
-    second = {"generated_at": "2026-10-18T12:01:00Z", "cards": [{"label": "Updated card"}]}
+    first = {"generated_at": "2026-10-18T12:00:00Z", "cards": [], "spending": {"status": "unconfigured"}}
+    second = {
+        "generated_at": "2026-10-18T12:01:00Z",
+        "cards": [{"label": "Updated card"}],
+        "spending": {"status": "unconfigured"},
+    }
     requests: list[httpx.Request] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -81,7 +85,7 @@ async def test_stream_views_are_emitted_through_the_dbus_interface() -> None:
     finally:
         await daemon.close()
 
-    assert [request.url.path for request in requests] == ["/api/v1/events"]
+    assert [request.url.path for request in requests] == ["/api/v2/events"]
     assert requests[0].headers["authorization"] == "Bearer test-token"
     assert [json.loads(call.args[0]) for call in bus_interface.view_changed.call_args_list] == [first, second]
     assert daemon.view == second
@@ -89,7 +93,11 @@ async def test_stream_views_are_emitted_through_the_dbus_interface() -> None:
 
 
 async def test_view_survives_daemon_restart_and_is_marked_cached(tmp_path: Path) -> None:
-    view = {"generated_at": "2026-10-18T12:00:00Z", "cards": [{"label": "Cached card"}]}
+    view = {
+        "generated_at": "2026-10-18T12:00:00Z",
+        "cards": [{"label": "Cached card"}],
+        "spending": {"status": "unconfigured"},
+    }
     path = tmp_path / "view.json"
     daemon = PlaidSpendDaemon(view_cache_path=path)
     try:

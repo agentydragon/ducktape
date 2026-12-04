@@ -13,11 +13,11 @@ import {
 } from "@mantine/core";
 import { chartPalette, mountChart, movingAverageColor } from "./chart";
 import { ChartLegend, toggleLegendItem } from "./chart_legend";
-import type { AllowanceView, PaceHistory } from "./schema";
+import type { ActiveAllowance, PaceHistory } from "./schema";
 import { HelpTooltip } from "../../../../util/frontend/help_tooltip";
 import { money } from "./spend_display";
 
-export function SpendingHistoryChart({ allowance, revision }: { allowance: AllowanceView; revision: string }) {
+export function SpendingHistoryChart({ allowance, revision }: { allowance: ActiveAllowance; revision: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [days, setDays] = useState("30");
   const [history, setHistory] = useState<PaceHistory | null>(null);

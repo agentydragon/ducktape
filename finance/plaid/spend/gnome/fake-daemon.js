@@ -37,7 +37,7 @@ daemon.run(
       pending.invocation.return_value(new GLib.Variant("(s)", [pending.history]));
     },
     SetTiming(lastAttemptAt, nextRetryAt) {
-      daemon.setTiming("works.allegedly.PlaidSpend1", lastAttemptAt, nextRetryAt);
+      daemon.setTiming("works.allegedly.PlaidSpend2", lastAttemptAt, nextRetryAt);
     },
   }
 );

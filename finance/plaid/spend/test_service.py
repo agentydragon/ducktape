@@ -314,15 +314,16 @@ async def test_purchase_days_match_allowance_and_list_without_changing_statement
         history = await service.read_pace_history(history_days=30)
         transactions = await service.read_transactions(period=PeriodId.CREDIT_CYCLE)
         rolling = await service.read_transactions(period=PeriodId.ROLLING_30D)
-    assert view.allowance is not None
+    assert view.spending.status == "complete"
+    assert view.spending.allowance.status == "active"
     assert history is not None
     assert history.status == Status.ACTIVE
     history_7d = next(window for window in history.windows if window.period_id == PeriodId.ROLLING_7D)
-    view_7d = next(period for period in view.allowance.recorded_pace_periods if period.period.id == PeriodId.ROLLING_7D)
+    view_7d = next(period for period in view.spending.recent.periods if period.period.id == PeriodId.ROLLING_7D)
     assert history_7d.points[-1].observed_daily_minor_units == view_7d.observed_daily_minor_units
     assert history.windows[1].points[-1].observed_daily_minor_units is None
-    assert view.allowance.posted_minor_units == 2_200
-    assert view.allowance.pending_minor_units == 0
+    assert view.spending.allowance.posted_minor_units == 2_200
+    assert view.spending.allowance.pending_minor_units == 0
     assert view.cards[0].posted_minor_units == 2_600  # original posting dates: 11 + 9 + 6
     assert view.cards[0].pending_minor_units == 0  # posted replacement supersedes pending
     assert transactions.summary.net_allowance_spend_minor_units == 2_200
@@ -547,18 +548,18 @@ async def test_allowance_account_coverage_and_freshness_gate(connection: asyncpg
     service = SpendService(postgres_url, config, dashboard_url="https://spend.example.test")
     async with service.lifespan():
         result = await service.read_view()
-        assert result.allowance is not None
-        assert result.allowance.available_minor_units == 8_800
-        assert result.allowance.daily_reference_minor_units == 329
+        assert result.spending.status == "complete"
+        assert result.spending.allowance.status == "active"
+        assert result.spending.allowance.available_minor_units == 8_800
+        assert result.spending.allowance.daily_reference_minor_units == 329
         history = await service.read_pace_history(history_days=30)
         assert history is not None
         assert history.status == Status.ACTIVE
         assert all(point.observed_daily_minor_units is None for window in history.windows for point in window.points)
         await connection.execute("UPDATE public.links SET status = 'removed' WHERE item_id = 'item-checking'")
-        unavailable = (await service.read_view()).allowance
-        assert unavailable is not None
-        assert unavailable.status == Status.UNAVAILABLE
-        assert unavailable.daily_reference_minor_units == 329
+        partial_view = (await service.read_view()).spending
+        assert partial_view.status == "partial"
+        assert partial_view.recent.periods[0].recorded_spend_minor_units == 1_200
         history = await service.read_pace_history(history_days=30)
         assert history is not None
         assert history.status == Status.UNAVAILABLE
@@ -567,10 +568,9 @@ async def test_allowance_account_coverage_and_freshness_gate(connection: asyncpg
             "UPDATE public.links SET status = 'active', last_synced_at = $1 WHERE item_id = 'item-checking'",
             now - timedelta(days=4),
         )
-        unavailable = (await service.read_view()).allowance
-        assert unavailable is not None
-        assert unavailable.status == Status.UNAVAILABLE
-        assert unavailable.daily_reference_minor_units == 329
+        partial_view = (await service.read_view()).spending
+        assert partial_view.status == "partial"
+        assert partial_view.recent.periods[0].recorded_spend_minor_units == 1_200
         history = await service.read_pace_history(history_days=30)
         assert history is not None
         assert history.status == Status.UNAVAILABLE
@@ -589,13 +589,15 @@ async def test_prior_purchases_are_queried_for_pace_but_not_balance(
 
     service = SpendService(postgres_url, config, dashboard_url="https://spend.example.test")
     async with service.lifespan():
-        allowance = (await service.read_view()).allowance
+        spending = (await service.read_view()).spending
         transactions = await service.read_transactions(period=PeriodId.ROLLING_30D)
-    assert allowance is not None
+    assert spending.status == "complete"
+    allowance = spending.allowance
+    assert allowance.status == "active"
     assert transactions.rows
     assert all(row.statement.amount_minor_units is None and row.statement.reason is None for row in transactions.rows)
     assert allowance.available_minor_units == 10_000
-    observed = {report.period.id: report.observed_daily_minor_units for report in allowance.recorded_pace_periods}
+    observed = {report.period.id: report.observed_daily_minor_units for report in spending.recent.periods}
     assert observed[PeriodId.ROLLING_7D] == 1_000
     assert observed[PeriodId.ROLLING_30D] == 10_000 // 30
     assert allowance.forecast.daily_pace_minor_units == 1_000
@@ -635,10 +637,11 @@ async def test_reversal_uses_old_retained_original_and_preserves_card_statement(
     async with spend_service.lifespan():
         view = await spend_service.read_view()
         transactions = await spend_service.read_transactions(period=PeriodId.ROLLING_30D)
-    assert view.allowance is not None
-    assert view.allowance.posted_minor_units == 9_000
-    assert view.allowance.unmatched_refunds_minor_units == 0
-    assert view.allowance.note is None
+    assert view.spending.status == "complete"
+    assert view.spending.allowance.status == "active"
+    assert view.spending.allowance.posted_minor_units == 9_000
+    assert view.spending.allowance.unmatched_refunds_minor_units == 0
+    assert view.spending.allowance.note is None
     assert view.cards[0].posted_minor_units == 1_000  # Statement still sees the actual -80 credit and +90 debit.
     assert len(transactions.rows) == 2  # Original is outside the displayed period, but still reconciled.
     credit = next(row for row in transactions.rows if row.transaction.amount_minor_units < 0)
@@ -1160,16 +1163,15 @@ async def test_detached_spending_account_makes_allowance_and_sustainability_unav
 
     monkeypatch.setattr(service, "_read_current_portfolio", read_portfolio)
     async with service.lifespan():
-        allowance = (await service.read_view()).allowance
+        spending = (await service.read_view()).spending
         sustainability = await service.read_sustainability()
 
     retained = await connection.fetchrow(
         "SELECT amount, removed FROM public.transactions WHERE transaction_id = $1", transaction_id
     )
-    assert allowance is not None
-    assert allowance.status == Status.UNAVAILABLE
-    assert allowance.available_minor_units is None
-    assert allowance.forecast.projected_cycle_end_minor_units is None
+    assert spending.status == "partial"
+    assert spending.account_issues[0].reason == "detached"
+    assert all(period.recorded_spend_minor_units == 0 for period in spending.recent.periods)
     assert sustainability.status == "unavailable"
     assert sustainability.annualized_spending_minor_units is None
     assert sustainability.spending_minor_units == 0
@@ -1228,22 +1230,27 @@ async def test_transactions_api_classifies_retained_rows_with_incomplete_coverag
         reader.lifespan(),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://spend.test") as client,
     ):
-        response = await client.get("/api/v1/transactions", params={"period": "credit_cycle"})
+        response = await client.get("/api/v2/transactions", params={"period": "credit_cycle"})
         assert response.status_code == 200
         result = SpendTransactionsView.model_validate(response.json())
-        current = (await client.get("/api/v1/view")).json()["allowance"]
-        assert current["available_minor_units"] is None
+        current = (await client.get("/api/v2/view")).json()["spending"]
+        assert current["status"] == "partial"
+        assert set(current) == {"status", "account_issues", "recent"}
+        assert current == response.json()["spending"]
         assert (await client.get("/api/v1/pace-history")).json()["windows"] == []
+        if account_state == "detached":
+            await connection.execute(
+                "UPDATE public.accounts SET detached_at = NULL WHERE account_id = $1", other_account_id
+            )
+            restored = (await client.get("/api/v2/view")).json()["spending"]
+            assert restored["status"] == "complete"
+            assert restored["allowance"]["available_minor_units"] == 6_500
+            assert restored["recent"] == current["recent"]
 
     assert other_account_id not in response.text
     assert result.period.id == PeriodId.ROLLING_30D
-    assert result.allowance is not None
-    assert result.allowance.status == Status.UNAVAILABLE
-    assert result.allowance.available_minor_units is None
-    assert result.allowance.forecast.projected_cycle_end_minor_units is None
-    assert current["note"] == result.allowance.note == result.coverage_issues[0].explanation()
-    assert result.allowance.spend_periods == []
-    assert [issue.model_dump() for issue in result.coverage_issues] == [
+    assert result.spending.status == "partial"
+    assert [issue.model_dump() for issue in result.spending.account_issues] == [
         {"account_label": "Checking", "reason": "missing" if account_state == "revoked" else account_state}
     ]
 
@@ -1263,7 +1270,12 @@ async def test_transactions_api_classifies_retained_rows_with_incomplete_coverag
         assert purchase.allowance.disposition == Disposition.COUNTED
         assert purchase.allowance.rule_number == 1
         assert purchase.allowance.rule == _SHOPPING_RULE
-    assert result.summary.net_allowance_spend_minor_units == (3_500 if retained else 1_000)
+    expected_spend = 3_500 if retained else 1_000
+    assert result.summary.net_allowance_spend_minor_units == expected_spend
+    for report in result.spending.recent.periods:
+        assert report.recorded_spend_minor_units == expected_spend
+        assert report.period.id.rolling_days is not None
+        assert report.observed_daily_minor_units == expected_spend // report.period.id.rolling_days
 
 
 class _ConnectedRequest:

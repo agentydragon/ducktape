@@ -132,13 +132,14 @@ def test_transaction_summary_matches_shown_rows(period: TransactionPeriodId) -> 
 @pytest.mark.parametrize("period", [PeriodId.CREDIT_CYCLE, PeriodId.ROLLING_7D, PeriodId.ROLLING_30D])
 def test_allowance_matches_transaction_ledger(period: TransactionPeriodId) -> None:
     view = transactions.view(period)
-    allowance = view.allowance
-    assert allowance is not None
+    assert view.spending.status == "complete"
+    allowance = view.spending.allowance
+    assert allowance.status == "active"
     spend = next(entry for entry in allowance.spend_periods if entry.period.id == period)
     assert spend.spend_minor_units == view.summary.net_allowance_spend_minor_units
     assert spend.counted_from == max(spend.period.start, allowance.activation_at)
     if period.rolling_days is not None:
-        pace = next(entry for entry in allowance.recorded_pace_periods if entry.period.id == period)
+        pace = next(entry for entry in view.spending.recent.periods if entry.period.id == period)
         effects = [
             effect.amount_minor_units
             for row in view.rows
@@ -153,8 +154,9 @@ def test_allowance_matches_transaction_ledger(period: TransactionPeriodId) -> No
 
 def test_allowance_balance_matches_current_cycle() -> None:
     view = transactions.view(PeriodId.CREDIT_CYCLE)
-    allowance = view.allowance
-    assert allowance is not None
+    assert view.spending.status == "complete"
+    allowance = view.spending.allowance
+    assert allowance.status == "active"
     assert allowance.posted_minor_units == sum(
         row.allowance.amount_minor_units for row in view.rows if not row.transaction.pending
     )
@@ -169,19 +171,19 @@ def test_allowance_balance_matches_current_cycle() -> None:
 
 
 def test_allowance_scenarios_are_calculated_from_valid_inputs() -> None:
-    warming = dashboard.spend_view(warmup=True).allowance
-    exhausted = dashboard.spend_view(monthly_minor_units=49999).allowance
-    assert warming is not None
-    assert warming.available_minor_units == 70000
-    assert all(period.observed_daily_minor_units is None for period in warming.recorded_pace_periods)
-    assert exhausted is not None
-    assert exhausted.available_minor_units == -1
+    warming = dashboard.spend_view(warmup=True).spending
+    exhausted = dashboard.spend_view(monthly_minor_units=49999).spending
+    assert warming.status == exhausted.status == "complete"
+    assert warming.allowance.status == exhausted.allowance.status == "active"
+    assert warming.allowance.available_minor_units == 70000
+    assert all(period.observed_daily_minor_units is None for period in warming.recent.periods)
+    assert exhausted.allowance.available_minor_units == -1
 
 
 def test_pre_activation_purchase_informs_pace_without_allowance_debt() -> None:
     view = transactions.view(PeriodId.ROLLING_30D)
-    assert view.allowance is not None
-    history = [row for row in view.rows if row.transaction.date < view.allowance.activation_at]
+    assert view.spending.status == "complete"
+    history = [row for row in view.rows if row.transaction.date < view.spending.allowance.activation_at]
     assert len(history) == 1
     assert history[0].allowance.disposition == Disposition.PACE_ONLY
     assert history[0].allowance.amount_minor_units == 0

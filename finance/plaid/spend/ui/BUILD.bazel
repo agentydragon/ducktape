@@ -109,6 +109,7 @@ ts_library(
     srcs = ["spend_display.tsx"],
     tsconfig = ":tsconfig",
     deps = [
+        ":schema",
         ":types",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",

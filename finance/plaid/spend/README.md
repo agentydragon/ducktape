@@ -43,8 +43,14 @@ corrections, using [`finance.yaml_decimal`](../../yaml_decimal.py).
   selectors still use the original Plaid `date`, exposed as `transaction.plaid_date` in the
   transaction row and its expandable details. A change to an existing policy
   shifts its next monthly credit instant; review that effect before rollout.
-- `GET /api/v1/view` returns the card and allowance view. Optional `estimate_period_id=rolling_7d|rolling_30d`
-  selects the allowance forecast and spending signal; omission uses the policy default.
+- `GET /api/v2/view` returns card statements alongside a tagged `spending` state.
+  `complete` carries recent spending plus an active or scheduled allowance. `partial` carries recent spending
+  and issues by account display label. `unavailable` carries a reason when the ledger cannot be read or has no
+  usable recent activity. `unconfigured` means the policy has no allowance.
+  Recent periods report recorded positive flexible purchases, including retained purchases on detached accounts.
+  During partial coverage, an omitted period has no usable observations. A zero in a reported period is a
+  recorded value. Optional `estimate_period_id=rolling_7d|rolling_30d` selects the complete allowance forecast
+  and spending signal. Omission uses the policy default.
 - `GET /api/v1/pace-history` returns 30 daily points for 7- and 30-day recorded flexible-purchase averages and the
   current daily leash. A point is null when its full window lacks account-history coverage, and an unavailable or
   stale spending source has no series. It uses the same positive-purchase accounting as the allowance, including
@@ -54,14 +60,14 @@ corrections, using [`finance.yaml_decimal`](../../yaml_decimal.py).
   configured, and provider data can lag. The endpoint returns null if no allowance is configured.
 - `GET /api/v1/spending-history?history_days=90` exposes the same pace calculation for an explicit 7, 30, 90, or
   365-day graph, with per-day category totals and account-coverage flags. The parameter is required.
-- `GET /api/v1/transactions?period=rolling_30d` returns transaction explanations and a period summary. If a requested
+- `GET /api/v2/transactions?period=rolling_30d` returns transaction explanations and a period summary. If a requested
   credit cycle is unavailable, the response identifies the actual `rolling_30d` period. Each row groups displayed
   transaction data under `transaction`, allowance classification and effects under `allowance`, and card statement
   effects under `statement`. Both effect objects are present even when their fields are unavailable or do not apply.
   The Transactions view applies the current allowance policy to retained history of configured spending accounts,
   including detached accounts on nonrevoked Items. It excludes transactions marked as removed. If an expected
-  spending account is missing, detached, inactive, unsupported, or overdue for a sync, `coverage_issues` lists
-  the reasons and display labels. The summary then describes only the retained rows in the report period.
+  spending account is missing, detached, inactive, unsupported, or overdue for a sync, `spending.account_issues`
+  lists the reasons and display labels. The summary then describes the retained rows in the report period.
   The current allowance balance and forecast require complete, fresh account coverage.
 - `GET /api/v1/net-worth` returns daily assets, debt and net worth using the mirror's existing balance snapshots
   for currently linked USD depository, investment, credit and loan accounts. Dated account history covers days
@@ -70,10 +76,11 @@ corrections, using [`finance.yaml_decimal`](../../yaml_decimal.py).
   one hour apart have null totals. Capture timestamps record when the mirror observed provider balances.
 - `GET /api/v1/configuration` returns the loaded policy for the read-only Configuration tab without Plaid account IDs.
 - Allowance views mark relevant unresolved full reversal pairs as `Provisional:` in their existing note field;
-  transaction rows identify both matched legs. The active/unavailable lifecycle and wire shape stay compatible
-  with terminal clients. The allowance's dependencies include carryforward since activation and recent pace.
-- `GET /api/v1/events` accepts the same optional estimate period and sends a complete `view` SSE event immediately and
-  after `plaid_spend_changed` notifications; idle streams send heartbeat comments.
+  transaction rows identify both matched legs. The active allowance depends on carryforward since activation
+  and recent pace.
+- `GET /api/v2/events` accepts the same optional estimate period and sends a complete `view` SSE event immediately and
+  after `plaid_spend_changed` notifications. Idle streams send heartbeat comments.
+  Upgrade the server and the desktop daemon, CLI, and GNOME extension together for the v2 cutover.
 
 Each API route accepts the browser's signed session cookie or a Bearer token from the Authentik `plaid-spend-desktop`
 OIDC client. The same handler serves both. Configuration is global to the service, so every authorized identity sees the

@@ -97,6 +97,7 @@ class RecordedPacePeriod(AllowanceModel):
     """Positive recorded purchases can include history before allowance activation."""
 
     period: Period
+    recorded_spend_minor_units: int
     observed_daily_minor_units: int | None
     unmatched_charges: UnmatchedCharges | None = None
 
@@ -264,27 +265,30 @@ class TransactionDecision:
         return self.rule.kind if self.rule is not None else None
 
 
-class AllowanceView(AllowanceModel):
-    status: Status
+class ActiveAllowance(AllowanceModel):
+    status: Literal[Status.ACTIVE] = Status.ACTIVE
     currency: str
     monthly_minor_units: int
     daily_reference_minor_units: int
     activation_at: date_type
     time_zone: str
-    available_minor_units: int | None
-    next_credit_at: datetime | None
+    available_minor_units: int
+    next_credit_at: datetime
     posted_minor_units: int
     pending_minor_units: int
     review_minor_units: int
     review_transaction_count: int
     unmatched_refunds_minor_units: int
     spend_periods: list[AllowanceSpendPeriod]
-    recorded_pace_periods: list[RecordedPacePeriod]
     forecast: ForecastView
     spending_signal: PaceAlert
     last_synced_at: datetime | None
     note: str | None = None
     prior_carry_minor_units: int = 0
+
+
+class AllowanceView(ActiveAllowance):
+    recorded_pace_periods: list[RecordedPacePeriod]
 
 
 @dataclass(frozen=True)
@@ -587,39 +591,27 @@ def accounting_disposition(entry: PreparedTransaction, policy: AccountingPolicy)
     return Disposition.COUNTED
 
 
-def calculate(
-    policy: AllowancePolicy,
-    transactions: list[Transaction],
-    *,
-    time_zone: ZoneInfo,
-    now: datetime,
-    last_synced_at: datetime | None,
-    decisions: list[TransactionDecision] | None = None,
-    estimate_period_id: EstimatePeriodId | None = None,
-    prepared: PreparedAccounting | None = None,
-) -> AllowanceCalculation:
-    if now.utcoffset() is None:
-        raise ValueError("now must be timezone-aware")
-    now = now.astimezone(UTC)
-    zone = time_zone
-    local_now = now.astimezone(zone)
-    start = datetime.combine(policy.activation_at, datetime.min.time(), tzinfo=zone)
-    if start > now:
-        raise ValueError("allowance start date cannot be in the future")
+@dataclass(frozen=True)
+class AllowanceActivity:
+    included: list[Purchase]
+    held_refunds_minor_units: int
+    recorded_pace_periods: list[RecordedPacePeriod]
 
-    credits = 0
-    while month_anniversary(start, credits) <= now:
-        credits += 1
-    next_credit = month_anniversary(start, credits)
-    if prepared is None:
-        prepared = prepare_accounting(transactions, allowance=policy, time_zone=zone, today=local_now.date())
+
+def allowance_activity(
+    policy: AllowancePolicy,
+    prepared: PreparedAccounting,
+    *,
+    today: date_type,
+    decisions: list[TransactionDecision] | None = None,
+) -> AllowanceActivity:
+    """Calculate recorded activity without making claims about account coverage."""
     accounting_policy = AccountingPolicy(
         currency=policy.currency, counted_kinds=frozenset({Kind.FLEXIBLE, Kind.REVIEW}), credits=CreditTreatment.HOLD
     )
     # Keep each included purchase once, with its category and posting state.
     included: list[Purchase] = []
     rolling_periods = tuple(period_id for period_id in PeriodId if period_id.rolling_days is not None)
-    today = local_now.date()
     rolling_starts = {period_id: period_id.start(today) for period_id in rolling_periods}
     positive_by_period = dict.fromkeys(rolling_periods, 0)
     unmatched_count_by_period = dict.fromkeys(rolling_periods, 0)
@@ -651,13 +643,13 @@ def calculate(
     for entry in prepared.entries:
         transaction = entry.transaction
         day = entry.report_day
-        if not min(start.date(), *rolling_starts.values()) <= day <= today:
+        if not min(policy.activation_at, *rolling_starts.values()) <= day <= today:
             continue
         disposition = accounting_disposition(entry, accounting_policy)
         amount = entry.amount_minor_units
         rule = entry.rule
         if disposition != Disposition.COUNTED:
-            if disposition == Disposition.HELD_REFUND and day >= start.date():
+            if disposition == Disposition.HELD_REFUND and day >= policy.activation_at:
                 unmatched += -amount
             # Preserve the API's absence of a rule on transport-ineligible rows.
             reported_rule = (
@@ -679,7 +671,7 @@ def calculate(
             if effect and (rule is None or rule.kind == Kind.REVIEW):
                 unmatched_count_by_period[period_id] += 1
                 unmatched_minor_units_by_period[period_id] += effect
-        if day >= start.date():
+        if day >= policy.activation_at:
             included.append(
                 Purchase(
                     transaction=transaction, minor_units=amount, needs_review=rule is None or rule.kind == Kind.REVIEW
@@ -688,11 +680,62 @@ def calculate(
         record(
             entry,
             rule,
-            Disposition.COUNTED if day >= start.date() else Disposition.PACE_ONLY,
-            allowance_minor_units=amount if day >= start.date() else 0,
+            Disposition.COUNTED if day >= policy.activation_at else Disposition.PACE_ONLY,
+            allowance_minor_units=amount if day >= policy.activation_at else 0,
             pace_effects_minor_units=pace_effects,
         )
 
+    days_since_start = (today - policy.activation_at).days + 1
+    recorded_pace_periods: list[RecordedPacePeriod] = []
+    for period_id in rolling_periods:
+        days = period_id.rolling_days
+        assert days is not None
+        positive = positive_by_period[period_id]
+        observed = positive // days if positive else 0 if days_since_start >= days else None
+        recorded_pace_periods.append(
+            RecordedPacePeriod(
+                period=Period.for_id(period_id, today),
+                recorded_spend_minor_units=positive,
+                observed_daily_minor_units=observed,
+                unmatched_charges=UnmatchedCharges(
+                    count=unmatched_count_by_period[period_id],
+                    amount_minor_units=unmatched_minor_units_by_period[period_id],
+                ),
+            )
+        )
+    return AllowanceActivity(included, unmatched, recorded_pace_periods)
+
+
+def calculate(
+    policy: AllowancePolicy,
+    transactions: list[Transaction],
+    *,
+    time_zone: ZoneInfo,
+    now: datetime,
+    last_synced_at: datetime | None,
+    decisions: list[TransactionDecision] | None = None,
+    estimate_period_id: EstimatePeriodId | None = None,
+    prepared: PreparedAccounting | None = None,
+) -> AllowanceCalculation:
+    if now.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+    now = now.astimezone(UTC)
+    zone = time_zone
+    local_now = now.astimezone(zone)
+    start = datetime.combine(policy.activation_at, datetime.min.time(), tzinfo=zone)
+    if start > now:
+        raise ValueError("allowance start date cannot be in the future")
+
+    credits = 0
+    while month_anniversary(start, credits) <= now:
+        credits += 1
+    next_credit = month_anniversary(start, credits)
+    if prepared is None:
+        prepared = prepare_accounting(transactions, allowance=policy, time_zone=zone, today=local_now.date())
+    today = local_now.date()
+    activity = allowance_activity(policy, prepared, today=today, decisions=decisions)
+    included = activity.included
+    recorded_pace_periods = activity.recorded_pace_periods
     posted = sum(p.minor_units for p in included if not p.transaction.pending)
     pending = sum(p.minor_units for p in included if p.transaction.pending)
     review = sum(p.minor_units for p in included if p.needs_review and p.minor_units > 0)
@@ -706,29 +749,14 @@ def calculate(
         for period in (Period.for_id(period_id, today, cycle_start) for period_id in PeriodId)
     ]
     days_since_start = (today - start.date()).days + 1
-    recorded_pace_periods: list[RecordedPacePeriod] = []
-    for period_id in rolling_periods:
-        days = period_id.rolling_days
-        assert days is not None
-        positive = positive_by_period[period_id]
-        observed = positive // days if positive else 0 if days_since_start >= days else None
-        recorded_pace_periods.append(
-            RecordedPacePeriod(
-                period=Period.for_id(period_id, today),
-                observed_daily_minor_units=observed,
-                unmatched_charges=UnmatchedCharges(
-                    count=unmatched_count_by_period[period_id],
-                    amount_minor_units=unmatched_minor_units_by_period[period_id],
-                ),
-            )
-        )
     forecast_basis = estimate_period_id or policy.forecast_basis_period_id
     basis_days = forecast_basis.rolling_days
     assert basis_days is not None
-    recent_positive = positive_by_period[forecast_basis]
+    basis_report = next(report for report in recorded_pace_periods if report.period.id == forecast_basis)
+    recent_positive = basis_report.recorded_spend_minor_units
     elapsed_days = min(basis_days, days_since_start)
     since_start_positive = sum(
-        max(0, p.minor_units) for p in included if p.transaction.report_day(zone) >= rolling_starts[forecast_basis]
+        max(0, p.minor_units) for p in included if p.transaction.report_day(zone) >= basis_report.period.start
     )
     # History can inform the pace without becoming an opening allowance debt.
     # Early post-start bursts should not disappear into the full-window average.
@@ -747,9 +775,7 @@ def calculate(
         else PaceAlert.NORMAL
     )
     reference_rate = daily_reference(policy.monthly_minor_units)
-    basis_observed = next(
-        period.observed_daily_minor_units for period in recorded_pace_periods if period.period.id == forecast_basis
-    )
+    basis_observed = basis_report.observed_daily_minor_units
     signal = (
         PaceAlert.EXCEEDED
         if available <= 0
@@ -762,7 +788,9 @@ def calculate(
     current_cycle_spend = next(
         report.spend_minor_units for report in spend_periods if report.period.id == PeriodId.CREDIT_CYCLE
     )
-    reconciliation = prepared.reconciliation.for_period(start=min(start.date(), *rolling_starts.values()), end=today)
+    reconciliation = prepared.reconciliation.for_period(
+        start=min(start.date(), PeriodId.ROLLING_30D.start(today)), end=today
+    )
     view = AllowanceView(
         status=Status.ACTIVE,
         currency=policy.currency,
@@ -776,7 +804,7 @@ def calculate(
         pending_minor_units=pending,
         review_minor_units=review,
         review_transaction_count=sum(1 for p in included if p.needs_review and p.minor_units > 0),
-        unmatched_refunds_minor_units=unmatched,
+        unmatched_refunds_minor_units=activity.held_refunds_minor_units,
         spend_periods=spend_periods,
         recorded_pace_periods=recorded_pace_periods,
         forecast=ForecastView(

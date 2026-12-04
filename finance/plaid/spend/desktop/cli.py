@@ -18,13 +18,13 @@ from dbus_fast.constants import MessageType
 from dbus_fast.errors import DBusError
 from sparklines import sparklines
 
-from finance.plaid.spend.allowance import AllowanceView, Status
-from finance.plaid.spend.models import CardView, SpendView
+from finance.plaid.spend.allowance import ActiveAllowance
+from finance.plaid.spend.models import CardView, RecentSpending, SpendingView, SpendView
 from finance.plaid.spend.pace_history_models import PaceHistory
 
 BUS_NAME = "works.allegedly.PlaidSpend"
 OBJECT_PATH = "/works/allegedly/PlaidSpend"
-INTERFACE_NAME = "works.allegedly.PlaidSpend1"
+INTERFACE_NAME = "works.allegedly.PlaidSpend2"
 PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties"
 
 
@@ -122,14 +122,8 @@ def _format_timestamp(value: datetime | None, *, now: datetime | None = None, tz
     return label
 
 
-def _format_allowance(allowance: AllowanceView) -> str:
+def _format_allowance(allowance: ActiveAllowance, recent: RecentSpending) -> str:
     lines = ["", "Flexible allowance · advisory, not a bank limit"]
-    if allowance.status != Status.ACTIVE:
-        lines.append(f"  Status: {allowance.status}")
-        if allowance.note:
-            lines.append(f"  {allowance.note}")
-        return "\n".join(lines)
-
     currency = allowance.currency
     lines.append(f"  Available: {_format_money(allowance.available_minor_units, currency)}")
     lines.append(f"  Monthly credit: {_format_money(allowance.monthly_minor_units, currency)}")
@@ -140,7 +134,7 @@ def _format_allowance(allowance: AllowanceView) -> str:
     lines.append(f"  Pending (included): {_format_money(allowance.pending_minor_units, currency)}")
     lines.append(f"  Provisional leash signal: {allowance.spending_signal.replace('_', ' ')}")
     for period_id, label, short_label in (("rolling_7d", "7-day", "7d"), ("rolling_30d", "30-day", "30d")):
-        report = next((report for report in allowance.recorded_pace_periods if report.period.id == period_id), None)
+        report = next((report for report in recent.periods if report.period.id == period_id), None)
         lines.append(
             f"  {label} recorded flexible pace: "
             f"{_format_money(report.observed_daily_minor_units if report else None, currency)}/day"
@@ -159,7 +153,7 @@ def _format_allowance(allowance: AllowanceView) -> str:
         f"  Estimated balance before next credit: {_format_money(allowance.forecast.projected_cycle_end_minor_units, currency)}"
     )
     lines.append(f"  Next credit: {_format_timestamp(allowance.next_credit_at)}")
-    if allowance.available_minor_units is not None and allowance.available_minor_units <= 0:
+    if allowance.available_minor_units <= 0:
         exhaustion = "already exhausted"
     elif allowance.forecast.estimated_exhaustion_at:
         exhaustion = _format_timestamp(allowance.forecast.estimated_exhaustion_at)
@@ -182,10 +176,13 @@ def _format_allowance(allowance: AllowanceView) -> str:
 def _format_view(view: SpendView, status: str, last_error: str) -> str:
     lines: list[str] = []
     cards = view.cards
-    if view.allowance:
-        lines.append(_format_allowance(view.allowance))
-        if view.dashboard_url:
-            lines.append(f"  Check a purchase / dashboard: {view.dashboard_url}")
+    spending = view.spending
+    if spending.status == "complete" and spending.allowance.status == "active":
+        lines.append(_format_allowance(spending.allowance, spending.recent))
+    else:
+        lines.extend(_nonactive_spending(spending))
+    if spending.status != "unconfigured" and view.dashboard_url:
+        lines.append(f"  Check a purchase / dashboard: {view.dashboard_url}")
     if not cards:
         lines.append("No card data is available.")
         if status == "authentication-required":
@@ -273,12 +270,48 @@ def _sparkline(history: PaceHistory, window: str, days: int, scale: str, color: 
     return f"{window} pace · last {len(values)} days: {''.join(chars)}  ({range_label}{gaps})"
 
 
-def _allowance_summary(allowance: AllowanceView, window: str, history_line: str | None) -> list[str]:
-    if allowance.status != Status.ACTIVE:
-        return [f"Allowance: {allowance.status}", *([allowance.note] if allowance.note else [])]
+def _recorded_lines(recent: RecentSpending) -> list[str]:
+    lines = []
+    for report in recent.periods:
+        label = report.period.id.removeprefix("rolling_")
+        total = _format_money(report.recorded_spend_minor_units, recent.currency)
+        daily = report.observed_daily_minor_units
+        pace = f"{_format_money(daily, recent.currency)}/day" if daily is not None else "pace unavailable"
+        unmatched = report.unmatched_charges
+        line = f"{label} recorded: {total} · {pace}"
+        if unmatched and unmatched.count:
+            line += f" · {unmatched.count} unmatched ({_format_money(unmatched.amount_minor_units, recent.currency)})"
+        lines.append(line)
+    return lines
 
+
+def _nonactive_spending(spending: SpendingView) -> list[str]:
+    match spending.status:
+        case "partial":
+            return [
+                "Recorded flexible spending · partial coverage",
+                *(issue.explanation() for issue in spending.account_issues),
+                "Allowance balance and forecast unavailable",
+                *_recorded_lines(spending.recent),
+            ]
+        case "unavailable":
+            detail = (
+                "The spending source could not be read."
+                if spending.reason == "source_unavailable"
+                else "No recent spending data is available."
+            )
+            return ["Spending unavailable", *(issue.explanation() for issue in spending.account_issues), detail]
+        case "complete":
+            if spending.allowance.status == "pending_activation":
+                return [f"Allowance starts {spending.allowance.activation_at}", *_recorded_lines(spending.recent)]
+    return []
+
+
+def _allowance_summary(
+    allowance: ActiveAllowance, recent: RecentSpending, window: str, history_line: str | None
+) -> list[str]:
     lines = [f"Available: {_format_money(allowance.available_minor_units, allowance.currency)} · advisory allowance"]
-    report = next((p for p in allowance.recorded_pace_periods if p.period.id == f"rolling_{window}"), None)
+    report = next((p for p in recent.periods if p.period.id == f"rolling_{window}"), None)
     observed = report.observed_daily_minor_units if report else None
     reference = allowance.daily_reference_minor_units
     pace = f"{_format_money(observed, allowance.currency)}/day" if observed is not None else "unavailable"
@@ -305,8 +338,11 @@ def _allowance_summary(allowance: AllowanceView, window: str, history_line: str 
 
 def _format_summary(view: SpendView, status: str, last_error: str, window: str, history_line: str | None) -> str:
     lines = ["Plaid Spend"]
-    if view.allowance:
-        lines.extend(_allowance_summary(view.allowance, window, history_line))
+    spending = view.spending
+    if spending.status == "complete" and spending.allowance.status == "active":
+        lines.extend(_allowance_summary(spending.allowance, spending.recent, window, history_line))
+    else:
+        lines.extend(_nonactive_spending(spending))
     for card in view.cards:
         spend = _format_money(card.spend_minor_units, card.currency)
         if card.statement_period.kind == "statement":
@@ -327,8 +363,8 @@ def _format_summary(view: SpendView, status: str, last_error: str, window: str, 
     if status != "ready":
         lines.append("Showing cached view; it may be stale.")
     sync_times = [card.last_synced_at for card in view.cards]
-    if view.allowance:
-        sync_times.append(view.allowance.last_synced_at)
+    if spending.status in ("complete", "partial"):
+        sync_times.append(spending.recent.last_synced_at)
     if sync_times:
         present_syncs = [value for value in sync_times if value is not None]
         oldest = min(present_syncs) if len(present_syncs) == len(sync_times) else None
@@ -399,7 +435,13 @@ async def _run(
             print(_format_view(parsed, status, last_error))
             return
         history_line = None
-        if show_sparkline and status == "ready" and parsed.allowance and parsed.allowance.status == Status.ACTIVE:
+        spending = parsed.spending
+        if (
+            show_sparkline
+            and status == "ready"
+            and spending.status == "complete"
+            and spending.allowance.status == "active"
+        ):
             history_line = await _history_line(bus, window, history_days, scale, color)
         print(_format_summary(parsed, status, last_error, window, history_line))
     finally:
