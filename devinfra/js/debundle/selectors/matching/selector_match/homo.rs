@@ -164,6 +164,25 @@ pub(crate) fn homo(
     match_children_in_scope(needle, nid, nkind, subject, sid, mode, bindings)
 }
 
+/// A necessary condition for [`homo`] at (`nid`, `sid`) that reads no alpha
+/// state: false only where `homo` rejects on node kind or an invariant literal
+/// before consulting bindings. Lets backtracking callers skip a candidate
+/// before snapshotting [`Bindings`].
+pub(crate) fn root_may_match(needle: &Index, nid: NodeId, subject: &Index, sid: NodeId) -> bool {
+    is_single_node_hole(needle, nid)
+        || regex_predicate_pattern(needle, nid).is_some()
+        || descendant_string_pattern(needle, nid).is_some()
+        || (shorthand_property_view(needle, nid).is_some()
+            && shorthand_property_view(subject, sid).is_some())
+        || (needle.kind_of(nid) == subject.kind_of(sid)
+            && needle.str_lit_of(nid) == subject.str_lit_of(sid)
+            && needle.num_lit_of(nid) == subject.num_lit_of(sid)
+            && needle.bool_lit_of(nid) == subject.bool_lit_of(sid)
+            && needle.prop_name_of(nid) == subject.prop_name_of(sid)
+            && needle.operator_of(nid) == subject.operator_of(sid)
+            && needle.regex_of(nid) == subject.regex_of(sid))
+}
+
 /// The `homo` verdict for a needle predicate call, or `None` when `nid` is not
 /// a predicate. Checked before the kind comparison: the needle is a `Call`.
 fn match_predicate(
