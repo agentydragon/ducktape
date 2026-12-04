@@ -643,6 +643,7 @@ py_library(
         ":workload_session",
         "//agentplane:crd_group",
         "//agentplane/net/peertls:config",
+        "//agentplane/system_tests/driver:action_cli",
         "//agentplane/system_tests/driver:cleanup_diagnostics",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:native_platform",

@@ -5,13 +5,14 @@ import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, nullcontext
-from uuid import uuid4
+from dataclasses import dataclass
+from uuid import UUID, uuid4
 
 from tenacity import AsyncRetrying, before_sleep_log, retry_if_exception, wait_fixed
 
 from agentplane.proto import session_pb2
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
-from agentplane.system_tests.driver.action_cli import CLI, submission
+from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import NativePlatformClients, native_history_client
@@ -28,6 +29,14 @@ _EGRESS_RECONNECT_TIMEOUT = 10
 _LOG = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class LiveWorkloadSession:
+    sandbox_name: str
+    pod_name: str
+    session_id: UUID
+    check_next_turn: Callable[[str, str], Awaitable[None]]
+
+
 @asynccontextmanager
 async def live_workload_session(
     cluster: Cluster,
@@ -38,8 +47,8 @@ async def live_workload_session(
     sandbox_prefix: str,
     reconnect_egress: bool = False,
     reconnect_history: bool = False,
-) -> AsyncIterator[tuple[str, Callable[[str, str], Awaitable[None]], Callable[[], Awaitable[None]]]]:
-    """Complete a turn and create a subscription before yielding probes for the running Session."""
+) -> AsyncIterator[LiveWorkloadSession]:
+    """Complete a turn, then yield the running workload and a checked next-turn operation."""
     view = await create(f"{sandbox_prefix}-{uuid4().hex[:8]}")
     pod = view.kubernetes_diagnostics.pod
     assert pod.name
@@ -104,46 +113,11 @@ async def live_workload_session(
     )
     assert baseline.input_confirmed
     prefix = await platform.history.read_session_events(str(session.session_id), limit=1000)
-    # The fixture exposes the orchestration catalog. The subscription only needs an owned request.
-    action = await cli(
-        *submission("orchestration_v1", "list_launch_presets", {}, title="List launch presets", wait=False)
-    )
-    assert isinstance(action, dict)
-    request_id = action["id"]
-    subscription_key = str(uuid4())
-    subscription_request = {
-        "sessionId": str(session.session_id),
-        "idempotencyKey": subscription_key,
-        # This probe reads the subscription without replaying Action events into the scripted Session.
-        "source": {"actions": {"requestId": request_id, "afterSequence": 2147483647}},
-    }
-    subscription = json.loads(
-        await cluster.exec(
-            pod.name,
-            "sh",
-            "-c",
-            'printf "%s" "$1" | "$2" --json notifications subscribe create --request-file -',
-            "subscribe",
-            json.dumps(subscription_request),
-            CLI,
-            container=ENVIRONMENT_RUNTIME_CONTAINER,
-        )
-    )
-    subscription_id = subscription["id"]
 
     async def check_incarnation() -> None:
         current = await platform.environment.get_environment(view.target)
         assert current.kubernetes_diagnostics.pod.uid == pod.uid
         assert await credential_id() == id_before
-
-    async def check_subscription() -> None:
-        await check_incarnation()
-        current = await cli("notifications", "subscription", subscription_id)
-        assert isinstance(current, dict)
-        assert current["id"] == subscription_id
-        assert current["source"]["actions"]["requestId"] == request_id
-        assert current["idempotencyKey"] == subscription_key
-        assert not current.get("cancelled", False)
 
     async def check_next_turn(command_id: str, prompt: str) -> None:
         nonlocal session
@@ -187,8 +161,7 @@ async def live_workload_session(
             assert terminal["event"]["turnCompleted"]["status"] == "TURN_STATUS_COMPLETED"
         command_ids.append(command_id)
 
-    await check_subscription()
-    yield view.target.name, check_next_turn, check_subscription
+    yield LiveWorkloadSession(view.target.name, pod.name, session.session_id, check_next_turn)
 
     await check_incarnation()
     async with native_history_client(cluster) if reconnect_history else nullcontext(platform.history) as history:
