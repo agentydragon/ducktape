@@ -161,12 +161,22 @@ function tree(dir) {
   );
 }
 
+test("owner by owner, the moves publish the same modules as one batch", () => {
+  const batch = split("batch");
+  const sequential = split("sequential", undefined, ["--sequential"]);
+  assert.equal(sequential.status, 0, JSON.stringify(sequential.verdict));
+  assert.deepEqual(sequential.verdict.moves, batch.verdict.moves);
+  assert.deepEqual(tree(sequential.out), tree(batch.out));
+});
+
 test("--keep-going leaves a refused owner in its chunk, as --exclude does", () => {
   // With `area` excluded, `describe` needs a back edge into the chunk and is refused.
   const excluded = ["--exclude", "main::geometry/area"];
   const kept = split("keep-going", undefined, excluded, ["--keep-going", "--renames=off"]);
   assert.equal(kept.status, 2, JSON.stringify(kept.verdict));
   assert.equal(kept.verdict.status, "partial");
+  // The whole batch is refused first and implicates `describe`; the owners are then checked one at a time.
+  assert.deepEqual(kept.verdict.batchRefusal.implicated, [2]);
   assert.deepEqual(kept.verdict.accepted, [1]);
   assert.deepEqual(
     kept.verdict.refused.map(({ operation, request }) => [operation, request.owner, request.units]),

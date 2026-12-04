@@ -1738,15 +1738,22 @@ lean_proof_test(
     name = "operations_axioms_test",
     allow_empty = True,
     modules = [
+        "EsmSplit.Approaches.Operations.Graph",
         "EsmSplit.Approaches.Operations.Hoisted",
         "EsmSplit.Approaches.Operations.Move",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.apply",
+        "EsmSplit.Approaches.Operations.GraphState.preservesBaseline",
         "EsmSplit.Approaches.Operations.acceptedTransitionPreserves",
         "EsmSplit.Approaches.Operations.applyChecked",
         "EsmSplit.Approaches.Operations.checkLinkedMove",
+        "EsmSplit.Approaches.Operations.checkLinkedMoveNaming",
     ],
-    deps = [":operations_move"],
+    deps = [
+        ":operations_graph",
+        ":operations_move",
+    ],
 )
 
 # Design draft for binding identities and renames; contains `sorry` and is in no proof test.
