@@ -52,28 +52,35 @@ private def standalone? (name : String) (nodes : Array ESTree.TopLevel) (request
   let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes first.module
   return if source.hasTemplates then none else some (source, uses)
 
-/-- `existing` is as for `checkedGraph`. Renames change only the display
-table of the input's bindings, which is returned beside the program. -/
+/-- Apply operations in order. Without `keepGoing` the first refusal refuses
+the log (`applyAll`); with it, refused operations are skipped and returned
+(`applyKeepGoing`). -/
+private def applyOperations {σ α : Type} (keepGoing : Bool) (step : σ → α → Except String σ) (init : σ)
+    (operations : List α) : Except String (σ × List (Nat × String)) :=
+  if keepGoing then pure (applyKeepGoing step init operations)
+  else return (← applyAll step init operations, [])
+
+/-- One operation on an import-free input. `existing` is as for `checkedGraph`.
+Renames change only the display table of the input's bindings, which is kept
+beside the proven program. -/
+private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : List String)
+    (state : ProvenCoreJS × Renames) : Operation → Except String (ProvenCoreJS × Renames)
+  | .move request => do
+    uses.checkTarget existing request.target
+    return (← applyChecked state.1 request, state.2)
+  | .rename op => do
+    let some current := state.1.program.find op.module |
+      throw s!"the rename module `{op.module}` does not name a current module"
+    let identity ← op.check facts state.2 fun unit => current.body.any (·.1 == unit)
+    return (state.1, state.2.set identity op.to)
+
 private def checked (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
-    (requests : List Operation) (existing : List String) : Except String (CoreJS.Program × Renames) := do
+    (requests : List Operation) (existing : List String) (keepGoing : Bool) :
+    Except String ((CoreJS.Program × Renames) × List (Nat × String)) := do
   let (source, uses) := source
-  let facts := RenameFacts.ofNodes source.nodes
-  let mut state ← initialDecoded source
-  let mut renames : Renames := []
-  for (operation, i) in requests.zipIdx do
-    match operation with
-    | .move request =>
-      state ← (do
-        uses.checkTarget existing request.target
-        applyChecked state request).mapError fun why => s!"operation {i + 1}: {why}"
-    | .rename op =>
-      let identity ← (do
-        let some current := state.program.find op.module |
-          throw s!"the rename module `{op.module}` does not name a current module"
-        op.check facts renames fun unit => current.body.any (·.1 == unit)).mapError
-          fun why => s!"operation {i + 1}: {why}"
-      renames := renames.set identity op.to
-  return (state.program, renames)
+  let ((state, renames), refused) ← applyOperations keepGoing
+    (checkedStep uses (RenameFacts.ofNodes source.nodes) existing) (← initialDecoded source, []) requests
+  return ((state.program, renames), refused)
 
 /-- `pinned` names the original modules, which keep their paths and may hold
 units that use `import()` or `import.meta`. `restore` maps the spellings of a reread module back to binding identities
@@ -151,10 +158,8 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
         layer := layer.push file
   return result
 
-/-- Check `requests` against the graph read from entry `name` and publish the result to `out`. -/
-private def publishGraph (name : String) (files : GraphInput) (requests : List Operation)
-    (existing : List String) (out work : System.FilePath) : IO CoreJS.Program := do
-  let graph ← IO.ofExcept (checkedGraph name files requests existing)
+/-- Publish a checked graph to `out`. -/
+private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) : IO CoreJS.Program := do
   let mut parts := #[]
   for (part, i) in graph.parts.zipIdx do
     let file := part.file
@@ -179,8 +184,10 @@ private def publishGraph (name : String) (files : GraphInput) (requests : List O
     (graph.parts.filterMap fun part => if part.standIn then some part.original else none)
   return graph.program
 
-private def runSource (path out work : System.FilePath) (requests : List Operation) (standIns : Bool) :
-    IO CoreJS.Program := do
+/-- `record` receives the refused operations once all are checked, before
+anything is published. -/
+private def runSource (path out work : System.FilePath) (requests : List Operation) (standIns keepGoing : Bool)
+    (record : List (Nat × String) → IO Unit) : IO CoreJS.Program := do
   let source ← IO.FS.readFile path
   let input := work / "input.mjs"
   IO.FS.writeFile input source
@@ -193,7 +200,8 @@ private def runSource (path out work : System.FilePath) (requests : List Operati
   let existing ← targets.filterM fun (target : String) => (root / target).pathExists
   if deps.isEmpty then
     if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests) then
-      let (program, renames) ← IO.ofExcept (checked decoded requests existing)
+      let ((program, renames), refused) ← IO.ofExcept (checked decoded requests existing keepGoing)
+      record refused
       let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source (some name) renames.display)
       let worker (module : String) := module != name && (program.find module).isSome
       publish [{ programs, source, input, work, renames }] (.single name entry.nodes) out work program
@@ -201,14 +209,30 @@ private def runSource (path out work : System.FilePath) (requests : List Operati
       return program
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root work standIns (requests.map (·.module)) []
-  publishGraph name files requests existing out work
+  let (state, refused) ← IO.ofExcept (applyOperations keepGoing (·.apply · existing)
+    (← IO.ofExcept (GraphState.init name files)) requests)
+  record refused
+  publishGraph state.checked out work
+
+/-- A `--keep-going` refusal: the operation's number (from 1), its request and why it was refused. -/
+private def refusal (number : Nat) (request : Json) (reason : String) : Json :=
+  Json.mkObj [("operation", Lean.toJson number), ("request", request), ("reason", .str reason)]
+
+/-- What a `--keep-going` run reports before it publishes. -/
+private structure KeepGoingReport where
+  /-- Numbers (from 1) of the accepted operations. -/
+  accepted : List Nat := []
+  refused : List Json := []
 
 /-- Moves from resolver exports (`Resolved.moves`); `chunks` pairs each export
-with its chunk's module path relative to the entry. `moves` receives the
-converted moves before they are checked. -/
+with its chunk's module path relative to the entry. Without `keepGoing`,
+`moves` receives the converted moves before they are checked. With it, each
+move is converted after the previous one is checked (`Resolved.convert`), so a
+refused owner's units stay in its chunk exactly as with `--exclude`; `moves`
+receives the accepted moves and `report` the operation numbers and refusals. -/
 private def runResolved (path out work : System.FilePath) (chunks : List (String × Json))
-    (excluded : List (String × String)) (standIns : Bool) (moves : IO.Ref (List Resolved.Move)) :
-    IO CoreJS.Program := do
+    (excluded : List (String × String)) (standIns keepGoing : Bool) (moves : IO.Ref (List Resolved.Move))
+    (report : IO.Ref KeepGoingReport) : IO CoreJS.Program := do
   let chunks ← IO.ofExcept (chunks.mapM fun (file, placement) => do
     return (← placement.getObjValAs? String "chunk_id", file, placement))
   let digests ← IO.ofExcept (chunks.mapM fun (_, file, placement) => do
@@ -222,10 +246,31 @@ private def runResolved (path out work : System.FilePath) (chunks : List (String
   let root := path.parent.getD "."
   let files ← discover entry deps root work standIns (chunks.map (·.2.1)) digests
   let resolved ← IO.ofExcept (Resolved.moves files chunks excluded)
-  moves.set resolved
-  let requests := resolved.map (·.operation)
-  let existing ← requests.filterM fun request => (root / request.target).pathExists
-  publishGraph name files (requests.map .move) (existing.map (·.target)) out work
+  -- Targets do not depend on which earlier moves were applied.
+  let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
+  let init ← IO.ofExcept (GraphState.init name files)
+  unless keepGoing do
+    moves.set resolved
+    let state ← IO.ofExcept (applyAll (·.apply · existing) init (resolved.map (.move ·.operation)))
+    return ← publishGraph state.checked out work
+  let step (move : Resolved.Move) :
+      StateT (GraphState × Array Resolved.Move × KeepGoingReport) (Except String) Bool := do
+    let (state, accepted, report) ← get
+    let number := report.accepted.length + report.refused.length + 1
+    match state.apply (.move move.operation) existing with
+    | .ok next =>
+      set (next, accepted.push move, { report with accepted := report.accepted ++ [number] })
+      return true
+    | .error why =>
+      set (state, accepted, { report with refused := report.refused ++ [refusal number move.toJson why] })
+      return false
+  let ((), (state, accepted, checked)) ←
+    IO.ofExcept ((Resolved.convert files chunks excluded step).run (init, #[], {}))
+  moves.set accepted.toList
+  report.set checked
+  if checked.accepted.isEmpty && !checked.refused.isEmpty then
+    throw (IO.userError "every operation was refused")
+  publishGraph state.checked out work
 
 /-- Resolved-mode options: resolver outputs, `ID=MODULE` bindings of each chunk ID
 to its module path relative to the entry, and `(chunk ID, owner)` pairs to leave
@@ -245,20 +290,37 @@ private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except S
   | rest => pure (acc, rest)
 
 private def usage : String :=
-  "usage: operations [--lower-all] SOURCE.js OPERATION.json OUT, operations AST.json OPERATION.json, or " ++
-    "operations [--lower-all] (--placements RESOLVED.json)+ (--chunk ID=MODULE)+ (--exclude ID::OWNER)* ENTRY.js OUT"
+  "usage: operations [--lower-all] [--keep-going] SOURCE.js OPERATION.json OUT, " ++
+    "operations AST.json OPERATION.json, or operations [--lower-all] [--keep-going] " ++
+    "(--placements RESOLVED.json)+ (--chunk ID=MODULE)+ (--exclude ID::OWNER)* ENTRY.js OUT"
 
+/-- Leading `--lower-all` and `--keep-going`, in either order. -/
+private partial def flags (standIns keepGoing : Bool) : List String → Bool × Bool × List String
+  | "--lower-all" :: rest => flags false keepGoing rest
+  | "--keep-going" :: rest => flags standIns true rest
+  | rest => (standIns, keepGoing, rest)
+
+/-- Exit codes: 0 when every operation is accepted, 2 when `--keep-going`
+published the accepted operations and refused others, 1 when nothing was
+published (a refused input, operation log or output, or every operation refused). -/
 def main (args : List String) : IO UInt32 := do
   let moves ← IO.mkRef ([] : List Resolved.Move)
+  let kept ← IO.mkRef ({} : KeepGoingReport)
+  -- Graph dependencies that no operation names as a source are read as
+  -- opaque stand-ins (`CoreJS.StandIn`); `--lower-all` lowers them instead.
+  let (standIns, keepGoing, args) := flags true false args
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let converted ← moves.get
-    return if converted.isEmpty then fields else fields ++ [("moves", .arr (converted.map (·.toJson)).toArray)]
+    let fields := if converted.isEmpty then fields else fields ++ [("moves", .arr (converted.map (·.toJson)).toArray)]
+    let checked ← kept.get
+    return if keepGoing then
+        fields ++ [("accepted", Lean.toJson checked.accepted), ("refused", .arr checked.refused.toArray)]
+      else fields
+  let finish (fields : List (String × Json)) : IO UInt32 := do
+    let refusedAny := !(← kept.get).refused.isEmpty
+    IO.println (verdict (if refusedAny then "partial" else "accepted") (← report fields)).compress
+    return if refusedAny then 2 else 0
   try
-    -- Graph dependencies that no operation names as a source are read as
-    -- opaque stand-ins (`CoreJS.StandIn`); `--lower-all` lowers them instead.
-    let (standIns, args) := match args with
-      | "--lower-all" :: rest => (false, rest)
-      | _ => (true, args)
     if args.head? == some "--placements" then
       let (options, rest) ← IO.ofExcept (resolvedArgs {} args)
       let [entry, out] := rest | throw (IO.userError usage)
@@ -278,37 +340,46 @@ def main (args : List String) : IO UInt32 := do
         throw (IO.userError "a --chunk binding names no resolved chunk")
       let outDir ← IO.ofExcept (outputDirectory out)
       let program ← IO.FS.withTempDir fun work =>
-        runResolved entry outDir work chunks.toList options.excluded.toList standIns moves
-      IO.println (verdict "accepted"
-        (← report [("modules", Lean.toJson (program.modules.map (·.name)))])).compress
-      return 0
+        runResolved entry outDir work chunks.toList options.excluded.toList standIns keepGoing moves kept
+      return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
     let (sourcePath, operationPath, output) ←
       match args with
       | [ast, op] => pure (ast, op, none)
       | [js, op, out] => pure (js, op, some out)
       | _ => throw (IO.userError usage)
-    let requests ← IO.ofExcept (operations (← readJson operationPath))
+    let log ← readJson operationPath
+    let requests ← IO.ofExcept (operations log)
+    let rows := match log with
+      | .arr rows => rows
+      | _ => #[]
+    let record (refused : List (Nat × String)) : IO Unit := do
+      kept.set {
+        accepted := (List.range requests.length).filterMap fun i =>
+          if refused.any (·.1 == i + 1) then none else some (i + 1)
+        refused := refused.map fun (number, why) => refusal number rows[number - 1]! why }
+      if !refused.isEmpty && refused.length == requests.length then
+        throw (IO.userError "every operation was refused")
     let program ← IO.FS.withTempDir fun work => do
       match output with
       | none =>
+        if keepGoing then throw (IO.userError "--keep-going needs an output directory")
         let ast ← readProgram sourcePath
         let nodes ← IO.ofExcept (ESTreeUnits.nodes ast)
         let some first := requests.head? | throw (IO.userError "expected at least one operation")
         -- Without a deployment, the first operation's module names the input.
         match ← IO.ofExcept (standalone? first.module nodes requests) with
-        | some decoded => return (← IO.ofExcept (checked decoded requests [])).1
+        | some decoded => return (← IO.ofExcept (checked decoded requests [] false)).1.1
         | none =>
           let file ← IO.ofExcept (GraphModule.fromAST first.module ast)
           let input ← IO.ofExcept (({} : GraphInput).push file)
           return (← IO.ofExcept (checkedGraph first.module input requests)).program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
-        runSource sourcePath out work requests standIns
+        runSource sourcePath out work requests standIns keepGoing record
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
       | _ => []
-    IO.println (verdict "accepted" (single ++ [("modules", Lean.toJson (program.modules.map (·.name)))])).compress
-    pure 0
+    finish (single ++ [("modules", Lean.toJson (program.modules.map (·.name)))])
   catch e =>
     IO.println (verdict "rejected" (← report [("reason", .str e.toString)])).compress
     pure 1

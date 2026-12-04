@@ -449,6 +449,19 @@ js_test(
 )
 
 js_test(
+    name = "keep_going_test",
+    data = [
+        "fixtures/keep_going/consumer.mjs",
+        "fixtures/keep_going/entry.mjs",
+        "fixtures/keep_going/operations.json",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "keep_going_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "var_binding_test",
     data = [
         "fixtures/var_binding/consumer.mjs",

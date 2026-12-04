@@ -47,16 +47,19 @@ private def memberNames (unit : Json) : Except String (List (String × String)) 
 private def directory (file : String) : String :=
   String.join ((file.splitOn "/").dropLast.map (· ++ "/"))
 
-/-- Moves for each `(chunk ID, graph module path, export)` in order. `excluded`
-lists `(chunk ID, owner)` pairs whose units stay in their chunk. Targets are
-`<chunk directory>/<chunk ID>/<owner>.mjs`. -/
-def moves (input : GraphInput) (chunks : List (String × String × Json))
-    (excluded : List (String × String)) : Except String (List Move) := do
+/-- Convert each `(chunk ID, graph module path, export)` in order and pass
+each move to `accept`, which says whether it was applied. `excluded` lists
+`(chunk ID, owner)` pairs whose units stay in their chunk. A move that `accept`
+does not apply leaves its owner's units in the chunk too, so the rest of the
+chunk converts exactly as with that owner in `excluded`. Targets are
+`<chunk directory>/<chunk ID>/<owner>.mjs` either way. -/
+def convert {σ : Type} (input : GraphInput) (chunks : List (String × String × Json))
+    (excluded : List (String × String)) (accept : Move → StateT σ (Except String) Bool) :
+    StateT σ (Except String) Unit := do
   for (chunk, owner) in excluded do
     unless chunks.any fun (id, _, placement) =>
         id == chunk && ((placement.getObjValAs? (List String) "import_order").toOption.getD []).contains owner do
       throw s!"excluded owner {chunk}::{owner} is not in any resolved import order"
-  let mut result := #[]
   for (chunk, file, placement) in chunks do
     let some index := input.files.findIdx? (·.1.name == file)
       | throw s!"chunk {chunk}: module {file} is not reached from the entry"
@@ -95,12 +98,20 @@ def moves (input : GraphInput) (chunks : List (String × String × Json))
       let homes := mentioned.filterMap fun name => (declared.getD name []).head?.bind fun unit =>
         if selected.contains unit then none else some (placed.getD unit file)
       let importOrder := providers ++ targets.toList.filter homes.contains ++ (if homes.contains file then [file] else [])
-      for i in selected do placed := placed.insert i target
-      targets := targets.push target
-      result := result.push {
+      let applied ← accept {
         chunk, owner
         operation := { source := file, target, units := selected, importOrder }
         members := selected.filterMap fun i => let names := members[i]!; if names.isEmpty then none else some (i, names) }
+      if applied then
+        for i in selected do placed := placed.insert i target
+        targets := targets.push target
+
+/-- Every converted move, each as if all earlier ones were applied. -/
+def moves (input : GraphInput) (chunks : List (String × String × Json))
+    (excluded : List (String × String)) : Except String (List Move) := do
+  let ((), result) ← (convert input chunks excluded fun move => do
+    modify (·.push move)
+    return true).run #[]
   return result.toList
 
 end EsmSplit.Approaches.Operations.Resolved

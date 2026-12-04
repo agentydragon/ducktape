@@ -190,6 +190,10 @@ Handling ideas below are untested sketches, not decisions.
 
   The remaining cost is proportional to the graph, not the move; see "Lower
   only what a move needs".
+  The Excalidraw pilot (`integration/excalidraw:operations_resolved`) checks
+  61 owner moves in one `--keep-going` run in 95 s (was 556 s as 53 strict
+  reruns), about 1.3 s per move after reading: each check, accepted or
+  refused, relinks and compares the whole graph.
 
 - [ ] **Classic-script chunks.** Worker-style chunks are IIFE scripts (one
       unit, no exports); e.g. the PDF worker's URL is built with

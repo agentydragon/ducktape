@@ -64,6 +64,48 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 `a.mjs`. A refusal identifies the failing operation (starting at 1) and
 prevents publication of the output directory.
 
+### Keep going past refusals
+
+`--keep-going` (before the other arguments, with a request file or
+`--placements`, and an output directory) checks every operation and skips each
+refused one. The output holds the accepted operations. The verdict adds
+`accepted` (operation numbers) and `refused`, one
+`{"operation", "request", "reason"}` per refusal. `request` echoes the request
+row, or the converted move for `--placements`. Refusals have no codes; `reason`
+is the message a strict run prints after `operation N:`.
+
+| Exit | `status`   | Published                                                                        |
+| ---- | ---------- | -------------------------------------------------------------------------------- |
+| 0    | `accepted` | every operation                                                                  |
+| 2    | `partial`  | the accepted operations; `refused` is nonempty                                   |
+| 1    | `rejected` | nothing: the input, log or output was refused (`reason`), or every operation was |
+
+**Soundness.** A refused operation never changes the proven state, so the
+result equals the strict run of the log without the refused operations. Each
+step is a pure function from the current state to a new state or a refusal
+(`GraphState.apply`, the import-free `checkedStep`). `applyKeepGoing` keeps the
+input state on a refusal, and nothing outside that value is mutated or cached.
+Every check compares the current layout with the original program, never with
+an earlier operation. An operation that depends on a skipped one is checked
+against the state without it and refused, never reinterpreted. A move from or
+a rename in a skipped target refuses because the module does not exist. A move
+whose `importOrder` names a skipped target refuses because the order must list
+exactly the target's dependencies. The [keep-going test](keep_going_test.mjs)
+compares the output tree with the strict run of the accepted operations.
+
+Reading the input does not depend on which operations are refused. Dependencies
+that a request names as a source are lowered rather than read as stand-ins, and
+with a single input file the first operation names the entry. A request-file run
+therefore equals the strict run without its refused operations when that run
+reads the input the same way. For example, the refused operations' sources are
+named by other operations or `--lower-all` is set, and operation 1 was accepted.
+
+With `--placements`, a refused owner's units stay in their chunk, exactly as
+with `--exclude`. Each move is converted after the previous one is checked
+(`Resolved.convert`), so later owners' `importOrder` never names a refused
+target. The run equals the strict run with every refused owner excluded. The
+verdict's `moves` lists only the accepted moves.
+
 A move extracts single-name `const` and `let` declarations, function
 declarations (including async and generator functions), class declarations,
 class expressions bound by `const`, `let` or `var`, and whole top-level
