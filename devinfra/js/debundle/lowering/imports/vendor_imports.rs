@@ -14,7 +14,7 @@ use vendor::{
 };
 
 use artifact::ArtifactIndexes;
-use frontend_elaboration::source_ast::{RuntimeImportInfo, RuntimeImportKind};
+use selector_ownership::source_ast::{RuntimeImportInfo, RuntimeImportKind};
 use std::collections::BTreeMap;
 use swc_ecma_ast::*;
 

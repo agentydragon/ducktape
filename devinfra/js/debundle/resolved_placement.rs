@@ -2,10 +2,10 @@
 use anyhow::{Context, Result, ensure};
 use artifact::load_js_chunks;
 use clap::Args as ClapArgs;
-use frontend_elaboration::{CanonicalOwnership, ClaimSelector, resolve_ownership};
 use ownership_subset::OwnershipSubset;
 use prepare_chunks::prepare_js_chunks;
 use selector_outcome::SelectorOutcome;
+use selector_ownership::{CanonicalOwnership, ClaimSelector, resolve_ownership};
 use selector_resolve::Elimination;
 use serde::{Deserialize, Serialize};
 use spec::annotations::SourceMatchClaim;
