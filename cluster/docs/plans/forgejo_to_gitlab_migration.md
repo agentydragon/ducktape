@@ -123,8 +123,8 @@ the most permissive rule for most settings, so test the resulting permissions ra
    tested rather than assumed equivalent to Forgejo.
 3. Prove readiness and failure handling for each Gitaly failure domain, Praefect quorum, DB failover, pod and node loss,
    network interruption, recovery and replica verification. The prior single partition experiment is a starting point
-   only. Inventory backups of enabled categories, the Rails secrets, registry objects and the separately backed-up
-   Praefect metadata database. The six
+   only. Inventory backups of enabled categories, registry objects and the separately backed-up Praefect database.
+   [Escrow and verify the Rails and SSH host keys](../runbooks/gitlab_recovery_keys.md) before importing repositories. The six
    [skipped categories](../../debug/gitlab_spike/2026-11-03-migration-preflight.md#backup-preflight) were disabled in
    the spike; reassess backup coverage before enabling one. The operator chose not to rehearse a backup restore, so the
    resulting recovery procedure is unverified. Follow the chart's backup/restore guidance and account for separately
