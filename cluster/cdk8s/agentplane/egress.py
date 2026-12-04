@@ -680,11 +680,7 @@ class Egress(Construct):
                 uri=LLM_INGRESS_URI,
                 mount_path="/run/agentplane/egress-inference-tls",
             )
-            inference_static_settings = llm_ingress.settings_for(
-                env,
-                inference_tls,
-                litellm_url=inference_litellm_url,
-            )
+            inference_static_settings = llm_ingress.settings_for(env, inference_tls, litellm_url=inference_litellm_url)
             inference_settings = SettingsFile(
                 self,
                 "inference-settings",

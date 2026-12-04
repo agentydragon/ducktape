@@ -57,10 +57,7 @@ def proxied_url(namespace: str) -> str:
 
 
 def settings_for(
-    env: Environment,
-    serving_tls: workload_tls.MountedCertificate,
-    *,
-    litellm_url: str = litellm.API_BASE,
+    env: Environment, serving_tls: workload_tls.MountedCertificate, *, litellm_url: str = litellm.API_BASE
 ) -> Settings:
     """Build the same authenticated serving settings for the standalone and embedded handlers."""
     catalog_enabled = codex_catalog(env.llm_ingress.codex_routes) is not None
@@ -160,11 +157,7 @@ class LlmIngress(Construct):
         serving_tls = workload_tls.service_certificate(
             self, env, container=workload.container, name=_NAME, uri=LLM_INGRESS_URI
         )
-        static_settings = settings_for(
-            env,
-            serving_tls,
-            litellm_url=litellm_url,
-        )
+        static_settings = settings_for(env, serving_tls, litellm_url=litellm_url)
         settings = SettingsFile(
             self,
             "settings",
