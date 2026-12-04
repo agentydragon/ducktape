@@ -90,6 +90,13 @@ locals {
         "https://cli-proxy-api-admin.allegedly.works/v8/management/auth/oidc/callback",
       ]
     }
+    gitlab = {
+      name          = "gitlab-oauth2"
+      client_id     = "gitlab"
+      grant_types   = ["authorization_code"]
+      sub_mode      = "hashed_user_id"
+      callback_urls = ["https://gitlab.allegedly.works/users/auth/openid_connect/callback"]
+    }
     gitlab_spike = {
       name          = "gitlab-spike-oauth2"
       client_id     = "gitlab-spike"

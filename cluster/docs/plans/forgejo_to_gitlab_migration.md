@@ -1,19 +1,19 @@
 # Plan: move the cluster from Forgejo to GitLab
 
-Status: draft proposal, 2026-11-03. Production Forgejo remains authoritative. User scope: migrate Git repositories and
+Status: production installation selected, 2026-12-04. Production Forgejo remains authoritative. User scope: migrate Git repositories and
 current configuration; importing old Forgejo issues and pull requests is unnecessary. Inventory non-Git data and
 consumers before retiring the old installation; do not assume it is disposable.
 
 ## Starting point and architecture
 
-- Use the existing in-cluster GitLab spike as the starting point, not an automatic deployment of a new VM-based Git
-  service. GitLab web, registry, Shell, Sidekiq and Toolbox are up; three Gitaly and three Praefect replicas are Ready.
-  Its Flux stages and demo source are Ready at the time of the inventory. Decide separately whether to harden the spike
-  in place or deploy a clean production instance: the former saves effort; the latter allows a clean bootstrap. Preserve
-  existing spike data until inventoried.
-- The spike has three independent 50 GiB Piraeus local-HDD Gitaly PVCs, one per OVH worker, and replication at the
-  application level; database PVCs are local SSD. It is not using the SeaweedFS CSI mount for Gitaly, but GitLab object
-  storage uses SeaweedFS S3.
+- Retire the evaluation instance and its disposable data. Install a fresh `gitlab` release at
+  `gitlab.allegedly.works` with registry `registry-gitlab.allegedly.works`. Keep the existing Forgejo instance
+  authoritative until repository migration and consumer cutover. The [production rollout](../../cdk8s/gitlab/README.md)
+  describes the installation order and verification.
+- Production Gitaly uses three independent 50 GiB local SSD volumes, one per OVH control-plane node, with
+  replication factor three at the application layer. The evaluation used local HDDs on three OVH workers.
+  Keep separate Rails and Praefect databases on CNPG and use dedicated SeaweedFS S3 buckets for feature objects and
+  backups. Schedule one full GitLab archive daily and retain 30 archives in the dedicated backup bucket.
 - GitLab documents Praefect on Kubernetes as beta and not recommended for production; standalone Gitaly on Kubernetes is
   generally available but does not provide repository-level failover. The GitLab-recommended production-HA alternative
   is a hybrid deployment with Praefect/Gitaly outside Kubernetes. This is a support/maturity trade-off, not a technical
