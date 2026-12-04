@@ -56,6 +56,8 @@ _CONFIG_FILE_ENV = "AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE"
 _GRACE_SECONDS = 10
 # Bounds only a push or fold that stopped making progress.
 _PROGRESS_BOUND_SECONDS = 30
+# A fixture Policy Controller may not hold its issuer lease until its Kubernetes API is responsive.
+_WRITER_CREDENTIAL_TIMEOUT_SECONDS = 45
 # The ingress stores an announced snapshot only once history covers it, so a push meant to leave the feed state alone
 # announces one beyond any history a test writes.
 _UNCOVERED_CURSOR = 2**62
@@ -208,23 +210,31 @@ class GoHistoryService:
         )
 
         uri: str | None = None
-        async with asyncio.timeout(20):
-            while uri is None:
-                record = await custom.get_namespaced_custom_object(
-                    "agentplane.allegedly.works", "v1alpha1", writer.namespace, "workloadcredentials", workload_name
-                )
-                status = record.get("status", {})
-                credential_id = status.get("credentialID")
-                credential_uri = status.get("uri")
-                if (
-                    status.get("observedGeneration") == record["metadata"]["generation"]
-                    and status.get("acceptedBinding") == binding
-                    and isinstance(credential_id, str)
-                    and isinstance(credential_uri, str)
-                ):
-                    uri = credential_uri
-                    break
-                await asyncio.sleep(0.05)
+        last_observed: dict[str, object] | None = None
+        try:
+            async with asyncio.timeout(_WRITER_CREDENTIAL_TIMEOUT_SECONDS):
+                while uri is None:
+                    record = await custom.get_namespaced_custom_object(
+                        "agentplane.allegedly.works", "v1alpha1", writer.namespace, "workloadcredentials", workload_name
+                    )
+                    status = record.get("status", {})
+                    last_observed = {"generation": record["metadata"].get("generation"), "status": status}
+                    credential_id = status.get("credentialID")
+                    credential_uri = status.get("uri")
+                    if (
+                        status.get("observedGeneration") == record["metadata"]["generation"]
+                        and status.get("acceptedBinding") == binding
+                        and isinstance(credential_id, str)
+                        and isinstance(credential_uri, str)
+                    ):
+                        uri = credential_uri
+                        break
+                    await asyncio.sleep(0.05)
+        except TimeoutError as error:
+            raise TimeoutError(
+                f"timed out after {_WRITER_CREDENTIAL_TIMEOUT_SECONDS}s waiting for issuer to issue "
+                f"WorkloadCredential {writer.namespace}/{workload_name}; last observed state: {last_observed!r}"
+            ) from error
         assert uri is not None
 
         leaf_directory = self.directory / "history-writers" / writer_id
