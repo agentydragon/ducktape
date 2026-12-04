@@ -127,8 +127,22 @@ func TestWorkloadRegistrationRevocationAndRollbackStayFenced(t *testing.T) {
 	if _, err := store.WorkloadRegistration(ctx, kept.Namespace, kept.Name); !errors.Is(err, ErrRegistrationFenced) {
 		t.Fatalf("frozen registration still served: %v", err)
 	}
+	unexpectedWrite := func() error {
+		t.Error("fenced epoch reached the Kubernetes provisioning mutation")
+		return nil
+	}
+	if err := store.WithPostgresWorkloadAuthority(ctx, 2, unexpectedWrite); !errors.Is(err, ErrRegistrationFenced) {
+		t.Fatalf("frozen epoch was permitted to provision: %v", err)
+	}
 	if err := store.ResumeWorkloadRegistrations(ctx, 3); err != nil {
 		t.Fatal(err)
+	}
+	if err := store.WithPostgresWorkloadAuthority(ctx, 2, unexpectedWrite); !errors.Is(err, ErrRegistrationFenced) {
+		t.Fatalf("stale epoch was permitted to provision: %v", err)
+	}
+	wrote := false
+	if err := store.WithPostgresWorkloadAuthority(ctx, 4, func() error { wrote = true; return nil }); err != nil || !wrote {
+		t.Fatalf("resumed epoch could not provision: wrote=%v, error=%v", wrote, err)
 	}
 	if err := store.RevokeWorkloadRegistration(ctx, 2, read(kept.Name).Version); !errors.Is(err, ErrRegistrationFenced) {
 		t.Fatalf("old epoch changed restored authority: %v", err)
