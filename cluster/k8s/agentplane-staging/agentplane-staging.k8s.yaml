@@ -7291,6 +7291,7 @@ data:
             ca_file: /run/agentplane/workload-trust/ca-certificates.crt
       policy_namespace: agentplane-staging
       service_readers:
+        - spiffe://agentplane/actions
         - spiffe://agentplane/app
       service_managers:
         - spiffe://agentplane/app

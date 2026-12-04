@@ -49,6 +49,18 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 	if remoteMCP.needsKubernetes() {
 		t.Fatal("remote MCP-only configuration needs Kubernetes")
 	}
+	orchestration := remoteMCP
+	orchestration.ActionGroups = groupsFromYAML(t, `test-orchestration:
+    title: Test orchestration
+    description: EnvironmentService executor
+    executor:
+      kind: orchestration_v1
+      description: EnvironmentService executor
+      namespace: test-agentplane
+`)
+	if orchestration.needsKubernetes() {
+		t.Fatal("an orchestration_v1 group needs Kubernetes")
+	}
 	serviceOnly := remoteMCP
 	serviceOnly.CallerServiceAccountNamespaces = []string{"test-agentplane"}
 	if serviceOnly.RPC.HasSPIFFE() || serviceOnly.needsKubernetes() {
@@ -81,14 +93,6 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
       description: Kubernetes executor
       namespace: test-agentplane
       templates: {test-template: test-template}
-`,
-		"orchestration executor": `test-orchestration:
-    title: Test orchestration
-    description: Kubernetes executor
-    executor:
-      kind: orchestration_v1
-      description: Kubernetes executor
-      namespace: test-agentplane
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -127,17 +131,5 @@ func TestKubernetesBackedExecutorsFailClosedWithoutKubernetes(t *testing.T) {
 `)
 	if _, err := sandboxExecutors(t.Context(), pod, nil, time.Second, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
 		t.Fatalf("sandboxExecutors without Kubernetes = %v; want fail closed", err)
-	}
-
-	orches := groupsFromYAML(t, `test-orchestration:
-    title: Test orchestration
-    description: Kubernetes executor
-    executor:
-      kind: orchestration_v1
-      description: Kubernetes executor
-      namespace: test-agentplane
-`)
-	if _, err := orchestrationExecutors(orches, nil, nil, nil, nil, nil, 30*time.Second, time.Second); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
-		t.Fatalf("orchestrationExecutors without Kubernetes = %v; want fail closed", err)
 	}
 }

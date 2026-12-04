@@ -121,7 +121,7 @@ flowchart LR
     notif -->|Action history: gRPC mTLS, Notifications SVID| actions
     notif -->|Session validation + SubmitInput via sessions:8080: Notifications SVID mTLS| gw
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| gw
-    actions -->|environments:8082; EnvironmentService: Actions SVID mTLS; typed delegation for list/get/resume| sandboxctl
+    actions -->|environments:8082; EnvironmentService: Actions SVID mTLS for orchestration launches and reads; typed delegation for list/get/resume| sandboxctl
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| hs
     app -->|service SVID mTLS: admin reads| egress
     app --> electric
@@ -140,7 +140,7 @@ flowchart LR
     sampler -->|direct Anthropic Messages API| anthropic
     gw --> k8s
     notif -->|Workload credential resolution: Notifications SVID mTLS| policy
-    actions -->|Action Pods and launched Sandboxes| k8s
+    actions -->|Action Pods| k8s
     actions -->|policy watches, launcher grants, workload credential resolution: Actions SVID mTLS| policy
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
     hs -->|Identity watches and workload credential resolution: History SVID mTLS| policy
@@ -313,7 +313,7 @@ flowchart LR
     app -->|Session creation + commands| dispatcher
     app -->|plain browser proxy: Dispatch and Session watches; archive GetSession: gRPC| dispatcher
     app -->|EnvironmentService exact reader/manager/operator roles: App SVID mTLS| sandboxctl
-    actions -->|environments:8082; caller-delegated EnvironmentService list/get/resume; reviewed launches: Actions SVID mTLS| sandboxctl
+    actions -->|environments:8082; caller-delegated EnvironmentService list/get/resume; reviewed launches and orchestration reads: Actions SVID mTLS| sandboxctl
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| dispatcher
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| history
     app -->|EnvironmentService: inventory + on-demand diagnostics| sandboxctl
@@ -389,10 +389,10 @@ explicit operator resume. Dispatcher also configures Actions as a service wake b
 carrying its Action proof. The Environments service has a separate wake-caller list for its own
 assessments. Notification wake remains conditional on the target's wake-on-send policy.
 When `orchestration_v1` is configured, the exact `spiffe://agentplane/actions` SVID also receives
-Dispatcher component authority and EnvironmentService launcher authority. Both grants follow the
+Dispatcher component authority and EnvironmentService launcher and reader authority. These grants follow the
 existing `actions.orchestration_callers` map; session delegation alone does not enable them. The
 launcher handler allows template listing and environment creation with a complete Action launch
-origin, while the Dispatcher role remains separate from operator authority. History's exact reader
+origin, and the reader grant covers every Environment an orchestration Action names, while the Dispatcher role remains separate from operator authority. History's exact reader
 SVID list includes Actions. Actions presents that SVID for both direct orchestration and
 caller-delegated Dispatcher/History requests. Delegated calls retain their typed Action/Identity
 envelope and the receiver checks the effective caller's authority. Sessions and Environments use
@@ -405,7 +405,7 @@ flowchart LR
     actions[Action service] -->|sessions:8080; direct service mTLS: orchestration Dispatcher role| dispatcher[Dispatcher / Sessions role]
     actions -->|sessions:8080; service mTLS + typed Identity envelope: session delegation| dispatcher
     actions -->|service mTLS: direct orchestration reads or typed Identity envelope| history[History]
-    actions -->|environments:8082; direct service mTLS: orchestration launcher role| environments
+    actions -->|environments:8082; direct service mTLS: orchestration launcher and reader roles| environments
     actions -->|environments:8082; service mTLS + typed Identity envelope: session delegation| environments
     sessions[Sessions service role] -->|service mTLS: Runtime Session methods| proxy[Runtime proxy role]
     controller[Sandbox Controller service] -->|service mTLS: controller methods| proxy
