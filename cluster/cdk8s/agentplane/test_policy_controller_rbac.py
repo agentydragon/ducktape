@@ -6,7 +6,12 @@ import pytest
 import pytest_bazel
 
 from agentplane.crd_group import GROUP, VERSION
-from agentplane.net.peertls.config import CROSSPLANE_PROVIDER_AGENTPLANE_URI, EGRESS_PROXY_URI, LLM_INGRESS_URI
+from agentplane.net.peertls.config import (
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    EGRESS_PROXY_URI,
+    HISTORY_SERVICE_URI,
+    LLM_INGRESS_URI,
+)
 from agentplane.policy_controller.settings import Settings
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane import policy_controller
@@ -101,12 +106,18 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert inference_settings["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     assert settings.workload_reader_namespaces == {
         EGRESS_PROXY_URI: {STAGING_NAMESPACE, "haku-sandbox", "haku-ci"},
+        HISTORY_SERVICE_URI: {STAGING_NAMESPACE},
         LLM_INGRESS_URI: {STAGING_NAMESPACE},
     }
     rbac = Rbac(staging_manifests)
     egress_permissions = rbac.identity("ServiceAccount", "egress", STAGING_NAMESPACE)
     egress_namespaces = _allowed(egress_permissions, GROUP, "workloadcredentials", "get")
     assert egress_namespaces == settings.workload_reader_namespaces[EGRESS_PROXY_URI]
+    history_settings = config_map_yaml(staging_manifests, "history-service-config", "config.yaml")
+    assert history_settings["policy_service"]["tls"]["client_uri"] == HISTORY_SERVICE_URI
+    history_permissions = rbac.identity("ServiceAccount", "history-service", STAGING_NAMESPACE)
+    history_namespaces = _allowed(history_permissions, GROUP, "workloadcredentials", "get")
+    assert history_namespaces == settings.workload_reader_namespaces[HISTORY_SERVICE_URI]
     inference_permissions = rbac.identity("ServiceAccount", "llm-ingress", STAGING_NAMESPACE)
     assert not _allowed(inference_permissions, GROUP, "workloadcredentials", "get")
     assert _allowed(inference_permissions, GROUP, "sandboxes", "get") == {STAGING_NAMESPACE}

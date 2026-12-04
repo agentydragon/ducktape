@@ -12621,6 +12621,8 @@ data:
         - agentplane-staging
         - haku-ci
         - haku-sandbox
+      spiffe://agentplane/history-ingress:
+        - agentplane-staging
       spiffe://agentplane/llm-ingress:
         - agentplane-staging
     workload_issuer: agentplane-workload
