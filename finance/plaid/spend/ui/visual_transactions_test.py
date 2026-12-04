@@ -89,6 +89,33 @@ async def _capture_pending_empty_plaid_fields(page: Page, view: VisualPage, *, t
 
 
 @pytest.mark.asyncio
+async def test_retained_classification_with_incomplete_coverage(
+    page: Page, view: VisualPage, dashboard_url: str
+) -> None:
+    async def incomplete_coverage(route: Route) -> None:
+        response = await route.fetch()
+        payload = await response.json()
+        payload["spending"] = {
+            "status": "partial",
+            "account_issues": [{"account_label": "Example Checking", "reason": "detached"}],
+            "recent": payload["spending"]["recent"],
+        }
+        await route.fulfill(response=response, json=payload)
+
+    await page.route("**/api/v2/transactions*", incomplete_coverage)
+    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await select_spend_page(page, "Transactions")
+    await expect(page.get_by_text("Incomplete spending account coverage", exact=True)).to_be_visible()
+    await expect(
+        page.get_by_text("Example Checking is missing from the latest Plaid account list.", exact=True)
+    ).to_be_visible()
+    await expect(page.get_by_text("RECORDED ALLOWANCE SPEND", exact=True)).to_be_visible()
+    await expect(page.get_by_text("1 · $15", exact=True)).to_be_visible()
+    await expect(page.get_by_role("table").get_by_text("Document shipping", exact=True)).to_have_count(2)
+    await view.capture("transactions-incomplete-coverage", label="Retained transactions with incomplete coverage")
+
+
+@pytest.mark.asyncio
 async def test_copy_transaction_summary(page: Page, dashboard_url: str) -> None:
     await page.goto(dashboard_url, wait_until="domcontentloaded")
     await select_spend_page(page, "Transactions")
@@ -227,7 +254,7 @@ async def test_empty_policy_excluded_flows_render(page: Page, view: VisualPage, 
         payload["summary"]["excluded_flows"] = []
         await route.fulfill(response=response, json=payload)
 
-    await page.route("**/api/v1/transactions*", remove_excluded_flows)
+    await page.route("**/api/v2/transactions*", remove_excluded_flows)
     await page.goto(dashboard_url, wait_until="domcontentloaded")
     await select_spend_page(page, "Transactions")
     await page.get_by_text("No policy-excluded flows in this period.", exact=True).wait_for()

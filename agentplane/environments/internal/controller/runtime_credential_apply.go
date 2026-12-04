@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -17,11 +18,18 @@ func (r *Reconciler) runtimeCredentialRequests(ctx context.Context, sandbox *san
 	if err != nil {
 		return runtimecredentials.Requests{}, err
 	}
+	requests := runtimecredentials.Requests{Requester: r.Credentials, Identity: identity}
+	owner := runtimecredentials.Owner(sandbox)
+	if inspector, ok := r.Credentials.(requester.Inspector); ok {
+		requests.Record, err = inspector.Inspect(ctx, owner)
+		return requests, err
+	}
 	var record workloadapi.WorkloadCredential
 	if err := r.Objects.Get(ctx, client.ObjectKeyFromObject(sandbox), &record); err != nil {
-		return runtimecredentials.Requests{Requester: r.Credentials, Identity: identity}, client.IgnoreNotFound(err)
+		return requests, client.IgnoreNotFound(err)
 	}
-	return runtimecredentials.Requests{Requester: r.Credentials, Identity: identity, Record: &record}, nil
+	requests.Record = requester.InspectRecord(&record, owner)
+	return requests, nil
 }
 
 func credentialGate(gate *runtimecredentials.Gate) *unready {

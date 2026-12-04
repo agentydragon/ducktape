@@ -1,0 +1,20 @@
+package identitystore
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
+)
+
+//go:embed migrations/*.sql
+var scripts embed.FS
+
+// Table and LockID are part of the deployed database; see migrate.Schema.
+var schema = migrate.Schema{
+	Files: scripts, Dir: "migrations", Table: "policy_controller_goose_version", LockID: 0x5043_4944,
+}
+
+// Up applies the Policy Controller database's pending migrations. It is the up function migrate.Run takes.
+func Up(ctx context.Context, db *sql.DB) error { return schema.Up(ctx, db) }

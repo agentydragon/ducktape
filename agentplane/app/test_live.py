@@ -21,12 +21,11 @@ from agentplane.app.testing.egress_proxy import FakeEgressAdmin, decision
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.app.testing.thread_test_support import ThreadHTTP
-from agentplane.crd_group import GROUP, VERSION
 from agentplane.egress.api.admin import egress_admin_pb2, egress_admin_pb2_grpc
 from agentplane.grpc.serving import serving
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
+from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_KIND, SANDBOXES_PLURAL
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
@@ -40,7 +39,7 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
 @pytest.fixture
-async def seeded(namespace: SandboxNamespace) -> None:
+async def seeded(namespace: SandboxNamespace, policy_controllers: PolicyControllers) -> None:
     runner, _ = await namespace.runner("runner-1")
     await namespace.core_v1.create_namespaced_service_account(
         namespace.name,
@@ -60,9 +59,15 @@ async def seeded(namespace: SandboxNamespace) -> None:
         ),
     )
     await namespace.sandbox("shelved", running=False)
-    await namespace.egress_policy_set("github", [{"hosts": ["api.github.com"], "methods": ["GET"]}])
-    await namespace.policy_binding("runner-1-picked", subject=namespace.account("runner-1"), policy_sets=["github"])
-    await namespace.policy_binding("elsewhere", subject=namespace.account("shelved"), policy_sets=["github"])
+    policy = await policy_controllers.serving(namespace.name)
+    async with policy.client(POLICY_MANAGER_URI) as manager:
+        await manager.create_policy_set(
+            "github", {"rules": [{"type": "egress", "hosts": ["api.github.com"], "methods": ["GET"]}]}
+        )
+        for name, account in (("runner-1-picked", "runner-1"), ("elsewhere", "shelved")):
+            await manager.create_policy_binding(
+                name, {"subject": {"namespace": namespace.name, "name": account}, "policySets": ["github"]}
+            )
 
 
 @pytest.fixture
@@ -207,6 +212,7 @@ async def test_thread_metadata_watch_follows_replica_commits(
     app_config: dict[str, object],
     gateway_access: GatewayAccess,
     session_dispatcher: SessionDispatcherClient,
+    policy_controllers: PolicyControllers,
 ) -> None:
     async with (
         app_process(
@@ -230,18 +236,8 @@ async def test_thread_metadata_watch_follows_replica_commits(
             assert initial["changed"] == {}
             assert initial["updatesConnected"] is True
             thread_id = await event_logs.seed("shelved", "test-global-thread")
-            identity = await namespace.custom_objects.create_namespaced_custom_object(
-                GROUP,
-                VERSION,
-                namespace.name,
-                "identities",
-                {
-                    "apiVersion": f"{GROUP}/{VERSION}",
-                    "kind": "Identity",
-                    "metadata": {"name": "test-archive-identity"},
-                    "spec": {"description": "Test archive execution Identity"},
-                },
-            )
+            controller = await policy_controllers.serving(namespace.name)
+            identity = await controller.create_identity("test-archive-identity", "Test archive execution Identity")
             sandbox = await namespace.patch_status(SANDBOXES_PLURAL, "shelved", {"stopStage": "Stopped"})
             await namespace.patch(
                 SANDBOXES_PLURAL, "shelved", {"spec": {"identity": {"name": "test-archive-identity"}}}
@@ -250,7 +246,7 @@ async def test_thread_metadata_watch_follows_replica_commits(
                 session_dispatcher.stub.CreateSession,
                 session_dispatcher_pb2.CreateSessionRequest(
                     session_id=str(thread_id),
-                    identity=identity_pb2.Identity(name="test-archive-identity", uid=identity["metadata"]["uid"]),
+                    identity=identity_pb2.Identity(name=identity.identity.name, uid=identity.identity.uid),
                     spec=session_pb2.SessionSpec(
                         placement=session_pb2.SessionPlacement(
                             environment_hosted=session_pb2.EnvironmentHostedPlacement(

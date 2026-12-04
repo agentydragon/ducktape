@@ -63,9 +63,11 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
-		kube = server
-		return nil
+	os.Exit(policyservice.RunTests(func() int {
+		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
+			kube = server
+			return nil
+		})
 	}))
 }
 
@@ -126,9 +128,13 @@ type lab struct {
 	address        string
 	roots          *x509.CertPool
 	proxyClientTLS *tls.Config
+	proxyTLS       *tls.Config
+	authConfig     listener.Config
 	proxyCA        *transporttesting.CA
 	workload       workloadauthtesting.Workload
-	upstreamCA     tls.Certificate
+	// policy owns the Identity view the proxy's SVID resolver reads; an Identity created after the lab starts goes through it.
+	policy     *policyservice.Fixture
+	upstreamCA tls.Certificate
 	// lookup answers the proxy's DNS lookups; replace it before sending traffic.
 	lookup      func(host string) []netip.Addr
 	resolutions atomic.Int64
@@ -153,10 +159,16 @@ func newLab(t *testing.T) *lab {
 
 func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader) *lab {
 	t.Helper()
+	identityPolicy := policyservice.NewFromConfig(t, kube.Config, policyNamespace, peertls.EgressProxyURI)
+	return newLabWithPolicy(t, identityPolicy, idleTimeout, readHeaderTimeout, wrap)
+}
+
+func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader) *lab {
+	t.Helper()
 	intercept, interceptRoot := makeCA(t, "interception")
 	upstreamCA, upstreamRoot := makeCA(t, "upstream")
 	name := "runner-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, runner.Namespace, name, policyNamespace).Workload
+	workload := workloadauthtesting.NewIdentityWorkload(t, kube, identityPolicy, runner.Namespace, name).Workload
 	runner = workload.Principal.Account
 	runnerPod = &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: runner.Namespace, Name: workload.Principal.PodName, UID: types.UID(workload.Principal.PodUID),
@@ -178,7 +190,7 @@ func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap
 		t.Fatal(err)
 	}
 	proxyClientTLS.NextProtos = []string{"http/1.1"}
-	var identities auth.IdentityUIDReader = policyservice.New(t, workload.Objects, policyNamespace, peertls.SessionsURI).View()
+	var identities auth.IdentityUIDReader = identityPolicy.View()
 	if wrap != nil {
 		identities = wrap(identities)
 	}
@@ -191,29 +203,29 @@ func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap
 		records:        &records{},
 		roots:          interceptRoot,
 		proxyClientTLS: proxyClientTLS,
+		proxyTLS:       proxyTLS,
 		proxyCA:        proxyCA,
 		workload:       workload,
+		policy:         identityPolicy,
 		upstreamCA:     upstreamCA,
 		lookup:         func(string) []netip.Addr { return []netip.Addr{netip.MustParseAddr("127.0.0.1")} },
 	}
-	l.index.Health.MarkSynced()
-	l.index.Rules.PutIdentity(workload.Identity)
-	l.index.PutCredential(keyCredential)
-	l.index.PutSecret(resources.NewSecret("keys", map[string]string{"key": "real-secret"}))
-	l.allow(policyapi.Rule{
-		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, CredentialRef: &policyapi.CredentialRef{Name: "key"},
-		Paths: []string{"/allowed", "/stream", "/sse", "/ws", "/cancel"},
-	})
-	authentication, err := identity.NewAuthenticator(listener.Config{
+	l.seedEgress()
+	l.authConfig = listener.Config{
 		ListenAddress: "127.0.0.1:8888",
 		TLS:           &listener.TLS{CertFile: proxyLeaf.CertFile, KeyFile: proxyLeaf.KeyFile},
 		Auth:          []*listener.SPIFFEAuth{{CAFile: proxyCA.RootFile}},
-	}, svids)
+	}
+	authentication, err := identity.NewAuthenticator(l.authConfig, svids)
 	if err != nil {
 		t.Fatal(err)
 	}
 	l.options = Options{
-		CA: intercept, UpstreamRoots: upstreamRoot, Policy: l.index, Record: l.records.record,
+		CA: intercept, UpstreamRoots: upstreamRoot, Policy: l.index, RecordDenial: l.records.record,
+		CommitAdmission: func(_ context.Context, record decision.Record) error {
+			l.records.record(record)
+			return nil
+		},
 		Authentication: authentication, IdleTimeout: idleTimeout, ReadHeaderTimeout: readHeaderTimeout,
 		// Loopback addresses stand in for upstream hosts.
 		Upstream: upstream.NewResolver(
@@ -225,8 +237,19 @@ func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap
 			upstream.WithClock(func() time.Time { return time.Now().Add(time.Duration(l.skew.Load())) }),
 		),
 	}
-	l.start(t, proxyTLS)
+	l.start(t, "127.0.0.1:0")
 	return l
+}
+
+func (l *lab) seedEgress() {
+	l.index.Health.MarkSynced()
+	l.index.Rules.PutIdentity(l.workload.Identity)
+	l.index.PutCredential(keyCredential)
+	l.index.PutSecret(resources.NewSecret("keys", map[string]string{"key": "real-secret"}))
+	l.allow(policyapi.Rule{
+		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, CredentialRef: &policyapi.CredentialRef{Name: "key"},
+		Paths: []string{"/allowed", "/stream", "/sse", "/ws", "/cancel"},
+	})
 }
 
 func TestProxyTimeoutsApplyToForwardAndInterceptedServers(t *testing.T) {
@@ -269,19 +292,24 @@ func (l *lab) allow(rules ...policyapi.Rule) {
 	})
 }
 
-func (l *lab) start(t *testing.T, tlsConfig *tls.Config) {
+func (l *lab) start(t *testing.T, address string) {
 	t.Helper()
-	proxy, err := New(l.options)
+	l.proxy, l.address = startProxy(t, address, l.options, l.proxyTLS)
+}
+
+func startProxy(t *testing.T, address string, options Options, tlsConfig *tls.Config) (*Proxy, string) {
+	t.Helper()
+	proxy, err := New(options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.proxy, l.address = proxy, listener.Addr().String()
 	go proxy.Serve(tls.NewListener(listener, tlsConfig))
 	t.Cleanup(func() { proxy.Drain(context.Background()) })
+	return proxy, listener.Addr().String()
 }
 
 func (l *lab) upstream(t *testing.T, name string, tlsEnabled bool, handler http.Handler) (*httptest.Server, *countedListener) {
@@ -338,7 +366,12 @@ func (l *lab) tunnelPresenting(t *testing.T, port string, tlsEnabled bool, extra
 // tunnelWith opens a tunnel presenting the client certificate of proxyTLS.
 func (l *lab) tunnelWith(t *testing.T, proxyTLS *tls.Config, port string, tlsEnabled bool, extra string) (net.Conn, *http2.ClientConn) {
 	t.Helper()
-	connection, response := l.connectWithTLS(t, proxyTLS, fixtureHost+":"+port, extra)
+	return l.tunnelAt(t, l.address, proxyTLS, port, tlsEnabled, extra)
+}
+
+func (l *lab) tunnelAt(t *testing.T, addr string, proxyTLS *tls.Config, port string, tlsEnabled bool, extra string) (net.Conn, *http2.ClientConn) {
+	t.Helper()
+	connection, response := connectAt(t, addr, proxyTLS, fixtureHost+":"+port, extra)
 	if response.StatusCode != 200 {
 		t.Fatalf("CONNECT: %s", response.Status)
 	}
@@ -366,16 +399,33 @@ func (l *lab) connect(t *testing.T, authority, headers string) (net.Conn, *http.
 
 func (l *lab) connectWithTLS(t *testing.T, tlsConfig *tls.Config, authority, headers string) (net.Conn, *http.Response) {
 	t.Helper()
-	connection, err := tls.Dial("tcp", l.address, tlsConfig)
+	return connectAt(t, l.address, tlsConfig, authority, headers)
+}
+
+func connectAt(t *testing.T, addr string, tlsConfig *tls.Config, authority, headers string) (net.Conn, *http.Response) {
+	t.Helper()
+	return connectAtWithin(t, bounded(t), addr, tlsConfig, authority, headers)
+}
+
+func connectAtWithin(t *testing.T, ctx context.Context, addr string, tlsConfig *tls.Config, authority, headers string) (net.Conn, *http.Response) {
+	t.Helper()
+	connection, err := (&tls.Dialer{Config: tlsConfig}).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { connection.Close() })
+	deadline, _ := ctx.Deadline()
+	if err := connection.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := fmt.Fprintf(connection, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n%s\r\n", authority, authority, headers); err != nil {
 		t.Fatal(err)
 	}
 	response, err := http.ReadResponse(bufio.NewReader(connection), &http.Request{Method: "CONNECT"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := connection.SetDeadline(time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	return connection, response
@@ -733,12 +783,38 @@ func TestRevocationDuringDNSAndMixedForbiddenAnswersNeverDial(t *testing.T) {
 	}
 }
 
+func TestUnknownCommitAndRevocationDuringCommitNeverDial(t *testing.T) {
+	for _, scenario := range []string{"lost-acknowledgement", "revoked-during-commit"} {
+		t.Run(scenario, func(t *testing.T) {
+			l := newLab(t)
+			upstream, counted := l.upstream(t, fixtureHost, false, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				t.Error("refused admission reached upstream")
+			}))
+			l.proxy.options.CommitAdmission = func(_ context.Context, record decision.Record) error {
+				l.records.record(record)
+				if scenario == "lost-acknowledgement" {
+					return errors.New("test acknowledgement lost after commit")
+				}
+				l.index.Rules.DeleteBinding("runner")
+				return nil
+			}
+
+			response := l.send(t, "GET", portOf(upstream), "/allowed", nil, nil)
+			defer response.Body.Close()
+			records := l.records.all()
+			if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != "denied; reason=unavailable" ||
+				counted.accepts.Load() != 0 || len(records) != 1 || records[0].Outcome != decision.Allow {
+				t.Fatalf("status=%d TCP accepts=%d history=%+v", response.StatusCode, counted.accepts.Load(), records)
+			}
+		})
+	}
+}
+
 func TestExistingConnectionRevocationStalenessAndAuthCleanup(t *testing.T) {
 	for change, c := range map[string]struct {
 		status       int
 		first, later decision.Reason
 	}{
-		"binding":             {http.StatusForbidden, decision.NoBinding, decision.NoBinding},
 		"failing watch":       {http.StatusBadGateway, decision.Unavailable, decision.Unavailable},
 		"revoked credential":  {http.StatusForbidden, decision.TokenRejected, decision.TokenRejected},
 		"changed incarnation": {http.StatusForbidden, decision.TokenRejected, decision.TokenRejected},
@@ -752,8 +828,6 @@ func TestExistingConnectionRevocationStalenessAndAuthCleanup(t *testing.T) {
 				t.Fatalf("initial request=%d", got)
 			}
 			switch change {
-			case "binding":
-				l.index.Rules.DeleteBinding("runner")
 			case "failing watch":
 				failWatch(l, policy.Secrets)
 			case "revoked credential", "changed incarnation":

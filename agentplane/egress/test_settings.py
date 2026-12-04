@@ -58,6 +58,11 @@ def test_policy_service_rejects_another_caller() -> None:
         Settings.model_validate(_settings_data(policy_service=_peer(MCP_EDGE_URI)))
 
 
+def test_egress_settings_require_its_listener_and_policy_peer() -> None:
+    with pytest.raises(ValidationError):
+        Settings.model_validate({})
+
+
 @pytest.mark.parametrize("field", ["idle_timeout_seconds", "read_header_timeout_seconds"])
 def test_proxy_timeouts_are_required(field: str) -> None:
     data = _settings_data(policy_service=_peer(EGRESS_PROXY_URI))

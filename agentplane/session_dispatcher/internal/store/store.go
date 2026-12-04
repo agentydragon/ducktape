@@ -52,6 +52,8 @@ var (
 	ErrNotAuthorized      = errors.New("caller does not own the Session")
 	ErrSandboxDeleted     = errors.New("sandbox was deleted")
 	ErrSessionUnconfirmed = errors.New("Session is not confirmed")
+	// ErrSessionClosed refuses new commands, mailbox appends and mailbox acknowledgements while the Session is closed.
+	ErrSessionClosed = errors.New("Session admission is closed")
 )
 
 // SameIdentity compares Identity incarnations, nil meaning none.
@@ -246,6 +248,8 @@ type Session struct {
 	Traceparent          string
 	CreatedAt, UpdatedAt time.Time
 	EnvironmentDeletedAt *time.Time
+	// ClosedAt is when the Session was closed; nil while its admission is open.
+	ClosedAt *time.Time
 }
 
 type Store struct {
@@ -466,6 +470,9 @@ func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, sessionID, sandbo
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
+	if session.ClosedAt != nil {
+		return nil, ErrSessionClosed
+	}
 	if session.State == SessionFailedState || session.State == SessionUnknownState {
 		return nil, ErrSessionUnconfirmed
 	}
@@ -586,19 +593,20 @@ const sessionColumns = `session_id, sandbox_name, sandbox_uid::text, wake_from_i
 	spec, setup_script, COALESCE(state_value,0), reason, traceparent, created_at, updated_at,
 	delivery_blocker, wake_assessment, environment_deleted_at, execution_identity_name, execution_identity_uid::text,
 	creator_identity_name, creator_identity_uid, creator_identity_pod_name, creator_identity_pod_uid,
-	service_attribution, version, activity, COALESCE((sandbox_uid,activity_epoch) IN (SELECT sandbox_uid,stream_epoch FROM sandbox_activity_watch WHERE holder IS NOT NULL AND expires_at > clock_timestamp()) OR activity_epoch IN (SELECT stream_epoch FROM sandbox_activity_watch WHERE central_sampler AND holder IS NOT NULL AND expires_at > clock_timestamp()), false)`
+	service_attribution, version, activity, COALESCE((sandbox_uid,activity_epoch) IN (SELECT sandbox_uid,stream_epoch FROM sandbox_activity_watch WHERE holder IS NOT NULL AND expires_at > clock_timestamp()) OR activity_epoch IN (SELECT stream_epoch FROM sandbox_activity_watch WHERE central_sampler AND holder IS NOT NULL AND expires_at > clock_timestamp()), false),
+	closed_at`
 
 func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	o := &Session{}
 	var incarnation, script, reason sql.NullString
-	var wakeAt, environmentDeletedAt sql.NullTime
+	var wakeAt, environmentDeletedAt, closedAt sql.NullTime
 	var identityName, identityUID sql.NullString
 	var creatorIdentityName, creatorIdentityUID, creatorIdentityPodName, creatorIdentityPodUID sql.NullString
 	var spec, blockerBytes, wakeBytes, serviceBytes []byte
 	err := row.Scan(&o.SessionID, &o.SandboxName, &o.SandboxUID, &incarnation, &wakeAt, &spec, &script, &o.State,
 		&reason, &o.Traceparent, &o.CreatedAt, &o.UpdatedAt, &blockerBytes, &wakeBytes, &environmentDeletedAt,
 		&identityName, &identityUID, &creatorIdentityName, &creatorIdentityUID, &creatorIdentityPodName, &creatorIdentityPodUID,
-		&serviceBytes, &o.Version, &o.Activity, &o.ActivityLive)
+		&serviceBytes, &o.Version, &o.Activity, &o.ActivityLive, &closedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -626,6 +634,9 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	}
 	if environmentDeletedAt.Valid {
 		o.EnvironmentDeletedAt = &environmentDeletedAt.Time
+	}
+	if closedAt.Valid {
+		o.ClosedAt = &closedAt.Time
 	}
 	if script.Valid {
 		o.SetupScript = &script.String
@@ -851,7 +862,7 @@ func (s *Store) querySessions(ctx context.Context, query string, args ...any) ([
 // in-process queue never decides ordering or whether a Session is complete.
 func (s *Store) SessionHead(ctx context.Context, sessionID string) (*Session, *Dispatch, error) {
 	session, err := scanSession(s.DB.QueryRowContext(ctx,
-		"SELECT "+sessionColumns+" FROM session WHERE session_id=$1 AND state_value=$2", sessionID, SessionWaitingState))
+		"SELECT "+sessionColumns+" FROM session WHERE session_id=$1 AND state_value=$2 AND closed_at IS NULL", sessionID, SessionWaitingState))
 	if err == nil {
 		return session, nil, nil
 	}
@@ -862,7 +873,7 @@ func (s *Store) SessionHead(ctx context.Context, sessionID string) (*Session, *D
 		AND NOT EXISTS (SELECT 1 FROM dispatch earlier WHERE earlier.session_id=d.session_id
 			AND earlier.position<d.position AND earlier.state_value IN ($2,$3))
 		AND NOT EXISTS (SELECT 1 FROM session o WHERE o.session_id=d.session_id
-			AND o.state_value IN ($4,$5)) ORDER BY d.position LIMIT 1`, sessionID, QueueState, DeliveringState, SessionWaitingState, SessionInProgressState))
+			AND (o.state_value IN ($4,$5) OR o.closed_at IS NOT NULL)) ORDER BY d.position LIMIT 1`, sessionID, QueueState, DeliveringState, SessionWaitingState, SessionInProgressState))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, nil
 	}

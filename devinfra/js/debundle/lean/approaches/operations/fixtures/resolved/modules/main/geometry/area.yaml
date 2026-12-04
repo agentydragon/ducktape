@@ -1,0 +1,4 @@
+members:
+  - name: scaledArea
+    selector:
+      binding: { name: area, kind: variable_declarator }

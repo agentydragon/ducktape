@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
@@ -30,8 +33,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
-
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
 
 const (
@@ -75,16 +76,10 @@ func newReconciler(t *testing.T, running bool, objects ...client.Object) (*Recon
 	t.Helper()
 	scheme := testscheme.New(t)
 	addCertificateKind(scheme)
-	// A Sandbox acts as an Identity; the fixture's names a live one unless the test brings its own.
+	// A Sandbox acts as an Identity; the fixture's names a live one, created through PolicyService below.
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName, UID: "uid-sandbox"},
 		Spec:       sandboxapi.SandboxSpec{Template: templateName, Running: running, Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity}},
-	}
-	if !slices.ContainsFunc(objects, func(object client.Object) bool {
-		_, identity := object.(*policyapi.Identity)
-		return identity && object.GetName() == defaultTestIdentity
-	}) {
-		objects = append(objects, testIdentity(defaultTestIdentity, testIdentityUID))
 	}
 	// A tracker without managed fields: the fake client's default one cannot convert KubeVirt's
 	// uint64 fields.
@@ -111,20 +106,24 @@ func newReconciler(t *testing.T, running bool, objects ...client.Object) (*Recon
 			}
 			return fakeCertManagerCreate(ctx, c, obj, opts...)
 		}}).Build()
-	return &Reconciler{
+	policy := policyservicetesting.New(t, c, namespace, peertls.SandboxControllerURI)
+	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
+	r := &Reconciler{
+		Claims: sandboxclaims.Disabled(),
 		Client: c, Objects: c, KubeVirt: true, Quiescer: &fakeQuiescer{},
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
-		Credentials: testRequester(t, c), Identities: policyservicetesting.New(t, c, namespace, peertls.SandboxControllerURI).View(), Now: func() time.Time { return testNow },
-	}, c
+		Credentials: testRequester(t, c), Identities: policy.View(), Now: func() time.Time { return testNow },
+	}
+	registerIdentities(t, r, policy, identity)
+	return r, c
 }
 
-// deleteIdentity deletes identity as Flux pruning would and returns once r's view no longer holds it. It swaps r's view
-// for one the PolicyService fixture tracks, so the wait covers the view r reads afterwards.
-func deleteIdentity(t *testing.T, r *Reconciler, c client.WithWatch, identity *policyapi.Identity) {
+func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
+
+// deleteIdentity deletes identity as Flux pruning would and returns once r's view no longer holds it.
+func deleteIdentity(t *testing.T, r *Reconciler, identity auth.Identity) {
 	t.Helper()
-	policy := policyservicetesting.New(t, c, namespace, peertls.SandboxControllerURI)
-	r.Identities = policy.View()
-	policy.DeleteOutOfBandAndWait(t, auth.Identity{Name: identity.Name, UID: string(identity.UID)})
+	policyOf(t, r).DeleteOutOfBandAndWait(t, identity)
 }
 
 func reconcileOnce(t *testing.T, r *Reconciler) {
@@ -1182,6 +1181,7 @@ func TestFailedQuiesceWaitsAcrossNoStageEventsAndControllerRestart(t *testing.T)
 	// A controller restart and the status event from the attempt write both see the persisted deadline.
 	afterRestart := &fakeQuiescer{result: QuiesceResult{Quiescing: true}}
 	restarted := &Reconciler{
+		Claims: sandboxclaims.Disabled(),
 		Client: c, Objects: c, KubeVirt: true, Quiescer: afterRestart,
 		States:      NewRuntimeStates(nil, func() time.Time { return now }),
 		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return now },
@@ -1439,6 +1439,7 @@ func TestControllerTakeoverConservativelySealsAcceptedIncarnation(t *testing.T) 
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	quiescer.err = errors.New("Environment Runtime unavailable after controller takeover")
 	restarted := &Reconciler{
+		Claims: sandboxclaims.Disabled(),
 		Client: c, Objects: c, KubeVirt: true, Quiescer: quiescer,
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
 		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return testNow },

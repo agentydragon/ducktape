@@ -15,7 +15,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from agentplane_policyset_crds.works.allegedly.agentplane import PolicySet, PolicySetSpec, PolicySetSpecRulesMethods
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
+    PolicySet,
+    PolicySetSpec,
+    PolicySetSpecForProvider,
+    PolicySetSpecForProviderRulesMethods,
+)
 from cdk8s import ApiObjectMetadata, App, Chart, Size
 from cdk8s_plus_34 import (
     ConfigMap,
@@ -75,8 +80,10 @@ from agentplane.env.config import CodexReadiness, Executor, SystemdExecutorOwner
 from agentplane.env.runtime.harness import Harness
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.net.peertls.config import (
+    ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
@@ -87,7 +94,6 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
     TLS,
 )
-from agentplane.notification_service.settings import NoticeDebounceSettings
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
@@ -261,6 +267,7 @@ BACKEND_DATABASES = (
     Database.NOTIFICATIONS,
     Database.HISTORY,
     Database.SESSION_DISPATCHER,
+    Database.POLICY,
 )
 
 
@@ -439,7 +446,6 @@ def environment(
         replicas=_ONE_REPLICA,
         # These scenarios check delivery and acknowledgement; worker integration tests cover
         # debounce deadlines. Keep batching enabled without a minute-long wait per notice.
-        notifications_debounce=NoticeDebounceSettings(quiet_seconds=1, max_wait_seconds=2),
         runtime_catalog=runtime_catalog(routes),
         settle_deltas=True,
         central_sampler=central_sampler,
@@ -553,6 +559,7 @@ def configure_port_forward_tls(documents: list[dict[str, Any]]) -> None:
         "sessions-workload": runner_gateway.sessions_service(NAMESPACE).fqdn,
         "history-service-workload": f"history-service.{NAMESPACE}.svc.cluster.local",
         "environments-client-workload": environment_service.environments_service(NAMESPACE).fqdn,
+        "policy-controller-workload": policy_controller.tls_service(NAMESPACE).fqdn,
     }
     certificates = {
         document["metadata"]["name"]: document["spec"]
@@ -748,7 +755,6 @@ def add_backend_services(
         env,
         database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
         actions=actions.service(NAMESPACE),
-        history=history_service.service(NAMESPACE),
         dispatcher=runner_gateway.sessions_service(NAMESPACE),
         callers=list(notification_callers),
         placement=None,
@@ -805,27 +811,27 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
     PolicySet(
         chart,
         f"policy-set-{runtime_grant.POLICY_SET}",
-        metadata=ApiObjectMetadata(
-            name=runtime_grant.POLICY_SET,
-            namespace=NAMESPACE,
-            annotations={runtime_grant.PORT_ANNOTATION: str(APP_SERVICE.port.number)},
-        ),
+        metadata=ApiObjectMetadata(name=runtime_grant.POLICY_SET, namespace=NAMESPACE),
         spec=PolicySetSpec(
-            rules=[
-                Rule.egress(
-                    hosts=[APP_SERVICE.fqdn],
-                    cluster_internal=True,
-                    methods=[PolicySetSpecRulesMethods.GET],
-                    paths=["/test-runtime-grant"],
-                )
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    Rule.egress(
+                        hosts=[APP_SERVICE.fqdn],
+                        cluster_internal=True,
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/test-runtime-grant"],
+                    )
+                ]
+            )
         ),
     )
     PolicySet(
         chart,
         f"policy-set-{send_grant.POLICY_SET}",
         metadata=ApiObjectMetadata(name=send_grant.POLICY_SET, namespace=NAMESPACE),
-        spec=PolicySetSpec(rules=[Rule.send_message(inbox_tags=[send_grant.INBOX_TAG])]),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(rules=[Rule.send_message(inbox_tags=[send_grant.INBOX_TAG])])
+        ),
     )
     return AppFixture(
         construct=service,
@@ -1024,12 +1030,20 @@ def add_command_templates(chart: Chart, env: Environment) -> command_sandbox.Com
 
 
 def add_policy_controller(chart: Chart, env: Environment) -> None:
+    workload_tls.certificate(
+        chart,
+        "policy-manager-test-client",
+        env,
+        name="policy-manager-test-workload",
+        secret_name="policy-manager-test-workload-tls",
+        uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    )
     tool_config_grant = sandbox_pod.tool_config_grant(NAMESPACE)
     PolicySet(
         chart,
         f"policy-set-{sandbox_pod.TOOL_CONFIG_GRANT}",
         metadata=ApiObjectMetadata(name=sandbox_pod.TOOL_CONFIG_GRANT, namespace=NAMESPACE),
-        spec=PolicySetSpec(rules=access.rules_for_grants([tool_config_grant])),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=access.rules_for_grants([tool_config_grant]))),
     )
     controller = policy_controller.PolicyController(
         chart,
@@ -1037,6 +1051,15 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         env,
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
+        workload_reader_namespaces={
+            ACTIONS_URI: {NAMESPACE},
+            GATEWAY_SESSIONS_URI: {NAMESPACE},
+            NOTIFICATIONS_URI: {NAMESPACE},
+            SANDBOX_CONTROLLER_URI: {NAMESPACE},
+        },
+        database_url=Database.POLICY.url(chart, namespace=env.namespace),
+        policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
+        crossplane_provider_agentplane=None,
         placement=None,
         registry_secret_name=None,
         memory_request=Size.mebibytes(32),

@@ -29,6 +29,7 @@ pub struct CanonicalOwnership {
 pub fn resolve_ownership(
     artifact: &ChunkBundle,
     spec: &PlacementSpec,
+    elimination: selector_resolve::Elimination,
     diagnostics: &analysis::diagnostics::Diagnostics,
 ) -> Result<BTreeMap<String, CanonicalOwnership>> {
     let chunks = &spec.chunks;
@@ -47,6 +48,7 @@ pub fn resolve_ownership(
         &spec.unassigned_mode,
         &BTreeSet::new(),
         true,
+        elimination,
     )? {
         let claims = chunk.claims(
             &resolved.resolution,

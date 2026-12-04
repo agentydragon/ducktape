@@ -9,13 +9,14 @@ import re
 import sys
 from collections.abc import AsyncIterator, Callable, Coroutine
 from datetime import UTC, datetime, timedelta
-from importlib import resources
+from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Path as ApiPath, Query, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from finance.plaid.db.client import InstitutionDetail, PlaidClient, PlaidClientError, PlaidCreds
@@ -49,17 +50,7 @@ _SYNC_WEBHOOK_EVENTS = {
 _INSTITUTION_TTL = timedelta(hours=6)
 _institution_cache: dict[str, tuple[datetime, InstitutionDetail]] = {}
 
-# The Link UI is HTML, CSS and JS, and gets prettier, editor syntax highlighting and diffs that
-# mean something only while it lives in files with those extensions. Read once at import; these
-# are static assets, not templates.
-#
-# Named explicitly rather than via `__package__`: the container entrypoint (`server_bin`) runs this
-# file as `__main__` with an empty `__package__`, which resolves to no spec at all and crashes on
-# import. Tests and `app_cli` import it as a module and never see that.
-_ASSETS = resources.files("finance.plaid.link")
-_LINK_HTML = _ASSETS.joinpath("link.html").read_text("utf-8")
-_LINK_CSS = _ASSETS.joinpath("link.css").read_text("utf-8")
-_LINK_JS = _ASSETS.joinpath("link.js").read_text("utf-8")
+_UI_DIR = Path(__file__).parent / "ui" / "dist"
 
 
 class LinkTokenRequest(BaseModel):
@@ -98,7 +89,7 @@ class InstitutionProductsResponse(BaseModel):
 
 
 class LinkUpdateTokenRequest(BaseModel):
-    reason: Literal["repair", "add_scope"] = "repair"
+    reason: Literal["repair", "add_scope", "select_accounts"] = "repair"
     products: list[Product] | None = None
 
 
@@ -360,27 +351,14 @@ def create_app(
         )
         return {"status": disposition}
 
-    @app.get("/link", response_class=HTMLResponse)
-    async def link_ui() -> str:
-        return _LINK_HTML
-
-    @app.get("/link/callback", response_class=HTMLResponse)
-    async def link_callback() -> str:
-        return _LINK_HTML
-
     @app.get("/", response_class=HTMLResponse)
-    async def root() -> str:
-        return _LINK_HTML
+    @app.get("/link", response_class=HTMLResponse)
+    @app.get("/link/callback", response_class=HTMLResponse)
+    async def link_ui() -> FileResponse:
+        return FileResponse(_UI_DIR / "index.html", media_type="text/html")
 
-    # Explicit routes rather than a StaticFiles mount: the assets sit next to app.py, so mounting
-    # their directory would also serve the source.
-    @app.get("/static/link.css", include_in_schema=False)
-    async def link_css() -> Response:
-        return Response(_LINK_CSS, media_type="text/css")
-
-    @app.get("/static/link.js", include_in_schema=False)
-    async def link_js() -> Response:
-        return Response(_LINK_JS, media_type="text/javascript")
+    # Schema generation constructs the app before the frontend bundle exists.
+    app.mount("/static", StaticFiles(directory=_UI_DIR, check_dir=False), name="link-ui")
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon() -> Response:
@@ -566,6 +544,7 @@ def create_app(
                 redirect_uri=settings.redirect_uri,
                 client_user_id="owner",
                 additional_products=additional if body.reason == "add_scope" else None,
+                account_selection_enabled=body.reason == "select_accounts",
             )
         except PlaidClientError as exc:
             raise HTTPException(502, exc.public_detail()) from exc
@@ -750,7 +729,7 @@ def _secret_name_for_item(item_id: str) -> str:
 
 
 def _requested_products_for_update(link: StoredLink, body: LinkUpdateTokenRequest) -> list[str]:
-    if body.reason == "repair" or body.products is None:
+    if body.reason != "add_scope" or body.products is None:
         return link.products_requested
     return [product.value for product in body.products]
 

@@ -29,17 +29,17 @@ func TestSharedGitHubChangesWakeOnlyAffectedSessionWatches(t *testing.T) {
 	sub := first.follow(t, first.source(githubmodel.PullRequestSubject{Number: 7}), "first")
 	other.follow(t, other.source(githubmodel.PullRequestSubject{Number: 7}), "other")
 	const barrier = "notification_session_watch_barrier"
-	hub, err := wakeups.Listen(t.Context(), first.databaseURL, wakeup.InboxChannel, barrier)
+	hub, err := wakeups.Listen(t.Context(), first.databaseURL, wakeup.SubscriptionChannel, barrier)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer hub.Close()
-	firstSignal, stopFirst, err := hub.SubscribeKey(wakeup.InboxChannel, first.sessionID)
+	firstSignal, stopFirst, err := hub.SubscribeKey(wakeup.SubscriptionChannel, first.sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stopFirst()
-	otherSignal, stopOther, err := hub.SubscribeKey(wakeup.InboxChannel, other.sessionID)
+	otherSignal, stopOther, err := hub.SubscribeKey(wakeup.SubscriptionChannel, other.sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}

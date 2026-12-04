@@ -5,8 +5,9 @@ import {
   type PolicyBinding,
 } from "../../../policy/v1/policy_service_pb";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { create } from "@bufbuild/protobuf";
+import { clone, create } from "@bufbuild/protobuf";
 import { HOUR, ago } from "./clock";
+import { BINDINGS } from "./policies";
 
 function identityFixture(name: string, description: string, gitOrigin = false): Identity {
   return create(IdentitySchema, {
@@ -24,6 +25,7 @@ export let identities: Identity[] = [
   identityFixture("identity-with-an-expiring-binding", "Identity with an expiring binding it owns"),
   identityFixture("referenced-identity", "Referenced identity: an operator binding names it"),
   identityFixture("credential-referenced-identity", "Credential-referenced identity: a workload credential acts as it"),
+  identityFixture("sandbox-policy-identity", "Identity used by the Sandbox policy view"),
 ];
 
 export let identityBindings: PolicyBinding[] = [
@@ -42,34 +44,42 @@ export let identityBindings: PolicyBinding[] = [
     expires: ago(-2 * HOUR),
   },
   { name: "referenced-identity-operator-grant", identity: "referenced-identity", source: "operator", sets: ["pypi"] },
-].map(({ name, identity, source, sets, expires }) =>
-  create(PolicyBindingSchema, {
-    identity: { namespace: "agentplane-visual", name, uid: `binding-${name}` },
-    generation: 1n,
-    labels: source === "git" ? { "kustomize.toolkit.fluxcd.io/name": "harness" } : {},
-    ownerReferences:
-      source === "identity"
-        ? [
-            {
-              apiVersion: "agentplane.allegedly.works/v1alpha1",
-              kind: "Identity",
-              name: identity,
-              uid: `identity-${identity}`,
-            },
-          ]
-        : [],
-    spec: {
-      subject: { identity: { name: identity } },
-      policySets: sets,
-      ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
-    },
-    status: {
-      conditions: [
-        { type: "ActionsReady", status: "True", reason: "Valid", message: "spec accepted", observedGeneration: 1n },
-      ],
-    },
-  })
-);
+]
+  .map(({ name, identity, source, sets, expires }) =>
+    create(PolicyBindingSchema, {
+      identity: { namespace: "agentplane-visual", name, uid: `binding-${name}` },
+      generation: 1n,
+      labels: source === "git" ? { "kustomize.toolkit.fluxcd.io/name": "harness" } : {},
+      ownerReferences:
+        source === "identity"
+          ? [
+              {
+                apiVersion: "agentplane.allegedly.works/v1alpha1",
+                kind: "Identity",
+                name: identity,
+                uid: `identity-${identity}`,
+              },
+            ]
+          : [],
+      spec: {
+        subject: { identity: { name: identity } },
+        policySets: sets,
+        ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
+      },
+      status: {
+        conditions: [
+          {
+            type: "KubernetesReady",
+            status: "True",
+            reason: "Valid",
+            message: "spec accepted",
+            observedGeneration: 1n,
+          },
+        ],
+      },
+    })
+  )
+  .concat(BINDINGS.map((binding) => clone(PolicyBindingSchema, binding)));
 
 /** The WorkloadCredentials acting as an identity, which the page cannot see but the Policy Service refuses on. */
 const identityCredentials = [

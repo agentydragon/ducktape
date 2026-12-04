@@ -1,5 +1,4 @@
-"""Notification-owned persistence and workload API; Environments proxies Runtime calls, and
-receipts are read from the History Service."""
+"""Notification-owned persistence and workload API; Environments proxies Runtime calls."""
 
 from collections.abc import Mapping
 
@@ -21,7 +20,6 @@ from agentplane.crd_group import GROUP
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
-    HISTORY_SERVICE_URI,
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
@@ -30,7 +28,6 @@ from agentplane.net.peertls.config import (
 from agentplane.notification_service.settings import (
     ActionsSettings,
     GitHubSettings,
-    HistoryServiceSettings,
     SessionDispatcherSettings,
     Settings,
 )
@@ -81,7 +78,6 @@ class Notifications(Construct):
         *,
         database_url: EnvValue,
         actions: ServiceRef,
-        history: ServiceRef,
         dispatcher: ServiceRef,
         callers: list[Pods],
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
@@ -95,7 +91,6 @@ class Notifications(Construct):
         self.env = env
         self.callers = callers
         self.actions = actions
-        self.history = history
         self.dispatcher = dispatcher
         endpoint = service(env.namespace)
         http = webhook_service(env.namespace)
@@ -124,6 +119,7 @@ class Notifications(Construct):
             placement=placement,
             telemetry_enabled=True,
             registry_secret_name=registry_secret_name,
+            automount_service_account_token=False,
         )
         serving_tls = workload_tls.service_certificate(
             self, env, container=workload.container, name=NAME, uri=NOTIFICATIONS_URI
@@ -131,14 +127,9 @@ class Notifications(Construct):
         settings_model = Settings(
             namespace=env.namespace,
             operator_reader_services=[APP_URI],
-            notice_debounce=env.notifications_debounce,
             actions=ActionsSettings(
                 url=AnyHttpUrl(f"https://{actions.authority}"),
                 tls=workload_tls.service_client_tls(ACTIONS_URI, client_uri=NOTIFICATIONS_URI),
-            ),
-            history_service=HistoryServiceSettings(
-                target=history.authority,
-                tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=NOTIFICATIONS_URI),
             ),
             session_dispatcher=SessionDispatcherSettings(
                 target=dispatcher.authority,
@@ -159,28 +150,19 @@ class Notifications(Construct):
             path="/etc/agentplane-notifications/settings.yaml",
             content=yaml_config(settings_model, exclude_none=True),
         )
-        role = Role(
-            self,
-            "role",
-            metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
-            rules=[
-                # Resolving a destination reads its Sandbox, not the Pod.
-                RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list"]),
-                RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-                # A caller's SVID names its WorkloadCredential, read live on every request.
-                RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
-                # Authorizing a peer send watches the caller's session_inbox_access rules and reports
-                # a set it cannot parse on each binding that names it, as egress and Actions do.
-                RolePolicyRule(
-                    resources=[custom_resource(GROUP, resource) for resource in ("policysets", "policybindings")],
-                    verbs=["get", "list", "watch"],
-                ),
-                RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),
-            ],
-        )
-        RoleBinding(
-            self, "rolebinding", metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace), role=role
-        ).add_subjects(workload.account)
+        if not env.notifications_resolve_workloads_via_policy_service:
+            role = Role(
+                self,
+                "role",
+                metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
+                rules=[
+                    RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
+                    RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
+                ],
+            )
+            RoleBinding(
+                self, "rolebinding", metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace), role=role
+            ).add_subjects(workload.account)
         if github is not None:
             secret = SecretRef(namespace=env.namespace, name=github.secret_name)
             for name, key in [
@@ -206,9 +188,12 @@ class Notifications(Construct):
             egress=[
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_fqdns("api.github.com"),
-                EgressRule.to_entities(Entity.KUBE_APISERVER),
+                *(
+                    []
+                    if env.notifications_resolve_workloads_via_policy_service
+                    else [EgressRule.to_entities(Entity.KUBE_APISERVER)]
+                ),
                 self.actions.egress(),
-                self.history.egress(),
                 self.dispatcher.egress(),
                 policy_controller.tls_service(env.namespace).egress(),
                 database.egress(env.namespace),

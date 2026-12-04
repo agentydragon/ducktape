@@ -251,10 +251,8 @@ func (c *Cache) currentLocked() bool {
 
 // Run follows WatchIdentities, reconnecting with backoff, until ctx ends.
 func (c *Cache) Run(ctx context.Context) error {
-	backoff := func() retry.Backoff {
-		return retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
-	}
-	waits := backoff()
+	backoff := retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
+	var failures uint64
 	for {
 		synced, err := c.follow(ctx)
 		if ctx.Err() != nil {
@@ -262,9 +260,10 @@ func (c *Cache) Run(ctx context.Context) error {
 		}
 		slog.WarnContext(ctx, "Identity watch ended; reconnecting", "error", err)
 		if synced {
-			waits = backoff()
+			failures = 0
 		}
-		wait, _ := waits.Next()
+		wait, _ := backoff(failures)
+		failures++
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

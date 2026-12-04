@@ -13,18 +13,18 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// GetIdentity reads through the uncached client, so it sees an Identity as soon as CreateIdentity returns.
+// GetIdentity reads the store itself, not a watch view, so it sees an Identity as soon as CreateIdentity returns.
 func (s *Service) GetIdentity(ctx context.Context, request *policypb.GetIdentityRequest) (*policypb.GetIdentityResponse, error) {
 	if err := s.requireReader(ctx); err != nil {
 		return nil, err
@@ -36,12 +36,7 @@ func (s *Service) GetIdentity(ctx context.Context, request *policypb.GetIdentity
 	if err != nil {
 		return nil, err
 	}
-	message, err := identityMessage(identity)
-	if err != nil {
-		slog.ErrorContext(ctx, "PolicyService read an invalid Identity", "error", err)
-		return nil, status.Error(codes.Internal, "Identity response is invalid")
-	}
-	return &policypb.GetIdentityResponse{Identity: message}, nil
+	return &policypb.GetIdentityResponse{Identity: identityMessage(identity, s.namespace)}, nil
 }
 
 func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteIdentityRequest) (*policypb.DeleteIdentityResponse, error) {
@@ -55,82 +50,105 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 	if err != nil {
 		return nil, err
 	}
-	if string(identity.UID) != request.GetUid() || identity.ResourceVersion == "" {
+	if identity.UID != request.GetUid() {
 		return nil, status.Error(codes.Aborted, "Identity changed; refresh the identities view")
 	}
-	if _, fromFlux := identity.Labels[policyapi.FluxKustomizationNameLabel]; fromFlux {
-		return nil, status.Error(codes.FailedPrecondition, "Identity is managed by Flux")
+	if err := s.identities.protected(identity); err != nil {
+		return nil, err
 	}
-	var bindings policyapi.PolicyBindingList
-	if err := s.objects.List(ctx, &bindings, client.InNamespace(s.namespace)); err != nil {
-		slog.ErrorContext(ctx, "PolicyService PolicyBinding read failed", "error", err)
-		return nil, status.Error(codes.Unavailable, "PolicyBinding inventory is unavailable")
+	if err := s.checkNativeWorkloadIdentityReferences(ctx, identity); err != nil {
+		return nil, err
 	}
-	var referencing []string
-	for _, binding := range bindings.Items {
-		bound := binding.Spec.Subject.Identity
-		if bound == nil || bound.Name != identity.Name || ownedBy(binding.OwnerReferences, identity.UID) {
-			continue
+	revision, err := s.identities.remove(ctx, identity, request.GetValidateOnly())
+	if err != nil {
+		var references *identitystore.PolicyReferencesError
+		var workloadReferences *identitystore.WorkloadRegistrationReferencesError
+		if errors.As(err, &workloadReferences) {
+			return nil, workloadReferencesError(workloadReferences.Names)
 		}
-		referencing = append(referencing, binding.Name)
-	}
-	slices.Sort(referencing)
-	// Match the resolver: name-only subjects follow the live Identity.
-	var credentials []string
-	for _, namespace := range s.workloadNamespaces {
-		var list workloadapi.WorkloadCredentialList
-		if err := s.objects.List(ctx, &list, client.InNamespace(namespace)); err != nil {
-			slog.ErrorContext(ctx, "PolicyService WorkloadCredential read failed", "namespace", namespace, "error", err)
-			return nil, status.Error(codes.Unavailable, "WorkloadCredential inventory is unavailable")
+		if errors.As(err, &references) {
+			return nil, bindingReferencesError(references.Names)
 		}
-		for _, credential := range list.Items {
-			if subject := credential.Spec.Subject.Identity; subject != nil && subject.Name == identity.Name &&
-				(subject.UID == "" || subject.UID == identity.UID) {
-				credentials = append(credentials, credential.Namespace+"/"+credential.Name)
-			}
-		}
-	}
-	slices.Sort(credentials)
-	if len(referencing) > 0 || len(credentials) > 0 {
-		failure := &errdetails.PreconditionFailure{}
-		var named []string
-		if len(referencing) > 0 {
-			named = append(named, "PolicyBindings it does not own: "+strings.Join(referencing, ", "))
-		}
-		for _, name := range referencing {
-			failure.Violations = append(failure.Violations, &errdetails.PreconditionFailure_Violation{
-				Type: "PolicyBinding", Subject: name, Description: "names this Identity and is not owned by it",
-			})
-		}
-		if len(credentials) > 0 {
-			named = append(named, "WorkloadCredentials: "+strings.Join(credentials, ", "))
-		}
-		for _, name := range credentials {
-			failure.Violations = append(failure.Violations, &errdetails.PreconditionFailure_Violation{
-				Type: workloadapi.Kind, Subject: name, Description: "acts as this Identity",
-			})
-		}
-		refusal, err := status.New(codes.FailedPrecondition, "Identity is named by "+strings.Join(named, "; and by ")).WithDetails(failure)
-		if err != nil {
-			return nil, status.Error(codes.Internal, "Identity refusal could not be encoded")
-		}
-		return nil, refusal.Err()
+		return nil, err
 	}
 	if request.GetValidateOnly() {
 		return &policypb.DeleteIdentityResponse{}, nil
 	}
-	uid, resourceVersion := identity.UID, identity.ResourceVersion
-	if err := s.objects.Delete(ctx, identity, client.Preconditions{UID: &uid, ResourceVersion: &resourceVersion}); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, status.Error(codes.NotFound, "Identity not found")
+	return &policypb.DeleteIdentityResponse{Revision: revision}, nil
+}
+
+// In native mode Kubernetes owns the reference check. After import the database checks its
+// live registrations atomically in the same transaction as Identity deletion, even when paused.
+func (s *Service) checkNativeWorkloadIdentityReferences(ctx context.Context, identity identityRecord) error {
+	check := func() error {
+		var names []string
+		for _, namespace := range s.workloadNamespaces {
+			var list workloadapi.WorkloadCredentialList
+			if err := s.objects.List(ctx, &list, client.InNamespace(namespace)); err != nil {
+				slog.ErrorContext(ctx, "PolicyService WorkloadCredential read failed", "namespace", namespace, "error", err)
+				return status.Error(codes.Unavailable, "WorkloadCredential inventory is unavailable")
+			}
+			for _, credential := range list.Items {
+				// Match verification: name-only references follow the live Identity.
+				if subject := credential.Spec.Subject.Identity; subject != nil && subject.Name == identity.Name &&
+					(subject.UID == "" || string(subject.UID) == identity.UID) {
+					names = append(names, credential.Namespace+"/"+credential.Name)
+				}
+			}
 		}
-		if apierrors.IsConflict(err) {
-			return nil, status.Error(codes.Aborted, "Identity changed; refresh the identities view")
+		if len(names) != 0 {
+			slices.Sort(names)
+			return workloadReferencesError(names)
 		}
-		slog.ErrorContext(ctx, "PolicyService Identity deletion failed", "error", err)
-		return nil, status.Error(codes.Unavailable, "Identity could not be deleted")
+		return nil
 	}
-	return &policypb.DeleteIdentityResponse{}, nil
+	if !s.selectWorkloadAuthority {
+		return check()
+	}
+	authority, err := s.policies.RegistrationAuthority(ctx)
+	if err != nil {
+		return unavailable(ctx, err)
+	}
+	switch authority.Phase {
+	case "postgres", "frozen":
+		return nil
+	case "kubernetes":
+		err := s.policies.WithNativeWorkloadAuthority(ctx, authority.Epoch, check)
+		if errors.Is(err, identitystore.ErrRegistrationFenced) {
+			return status.Error(codes.Unavailable, "workload registration authority changed; retry Identity deletion")
+		}
+		return err
+	default:
+		return status.Error(codes.Unavailable, "workload registration authority is unavailable")
+	}
+}
+
+func workloadReferencesError(names []string) error {
+	failure := &errdetails.PreconditionFailure{}
+	for _, name := range names {
+		failure.Violations = append(failure.Violations, &errdetails.PreconditionFailure_Violation{
+			Type: workloadapi.Kind, Subject: name, Description: "acts as this Identity",
+		})
+	}
+	refusal, err := status.New(codes.FailedPrecondition, "Identity is named by WorkloadCredentials: "+strings.Join(names, ", ")).WithDetails(failure)
+	if err != nil {
+		return status.Error(codes.Internal, "Identity refusal could not be encoded")
+	}
+	return refusal.Err()
+}
+
+func bindingReferencesError(names []string) error {
+	failure := &errdetails.PreconditionFailure{}
+	for _, name := range names {
+		failure.Violations = append(failure.Violations, &errdetails.PreconditionFailure_Violation{
+			Type: "PolicyBinding", Subject: name, Description: "names this Identity and is not owned by it",
+		})
+	}
+	refusal, err := status.New(codes.FailedPrecondition, "Identity is named by PolicyBindings it does not own: "+strings.Join(names, ", ")).WithDetails(failure)
+	if err != nil {
+		return status.Error(codes.Internal, "Identity refusal could not be encoded")
+	}
+	return refusal.Err()
 }
 
 func (s *Service) CreateIdentity(ctx context.Context, request *policypb.CreateIdentityRequest) (*policypb.CreateIdentityResponse, error) {
@@ -142,65 +160,31 @@ func (s *Service) CreateIdentity(ctx context.Context, request *policypb.CreateId
 	}
 	unkeyed := proto.CloneOf(request)
 	unkeyed.IdempotencyKey = ""
-	record, err := idempotencyRecord(request.GetIdempotencyKey(), unkeyed)
+	keyed, err := keyedRequest(request.GetIdempotencyKey(), unkeyed)
 	if err != nil {
 		return nil, err
 	}
-	identity := &policyapi.Identity{
-		TypeMeta:   metav1.TypeMeta{APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "Identity"},
-		ObjectMeta: metav1.ObjectMeta{Namespace: s.namespace, Name: request.GetName(), Annotations: record},
-		Spec:       policyapi.IdentitySpec{Description: request.GetDescription()},
-	}
-	if err := s.objects.Create(ctx, identity); err != nil {
-		switch {
-		case apierrors.IsAlreadyExists(err) && record != nil:
-			if identity, err = s.retriedIdentity(ctx, request.GetName(), record); err != nil {
-				return nil, err
-			}
-		case apierrors.IsAlreadyExists(err):
-			return nil, status.Error(codes.AlreadyExists, "an Identity of that name exists")
-		case apierrors.IsInvalid(err):
-			return nil, status.Error(codes.InvalidArgument, "Identity is invalid")
-		default:
-			slog.ErrorContext(ctx, "PolicyService Identity creation failed", "error", err)
-			return nil, status.Error(codes.Unavailable, "Identity could not be created")
-		}
-	}
-	message, err := identityMessage(identity)
+	identity, err := s.identities.create(ctx, request.GetName(), request.GetDescription(), keyed)
 	if err != nil {
-		slog.ErrorContext(ctx, "PolicyService created an invalid Identity", "error", err)
-		return nil, status.Error(codes.Internal, "Identity response is invalid")
+		return nil, err
 	}
-	return &policypb.CreateIdentityResponse{Identity: message}, nil
+	return &policypb.CreateIdentityResponse{Identity: identityMessage(identity, s.namespace)}, nil
 }
 
 var errIdentityNotFound = status.Error(codes.NotFound, "Identity not found")
 
-// getIdentity reads the Identity of name in the policy namespace; missing is the error when there is none.
-func (s *Service) getIdentity(ctx context.Context, name string, missing error) (*policyapi.Identity, error) {
-	identity := &policyapi.Identity{}
-	if err := s.objects.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: name}, identity); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, missing
+// getIdentity reads the Identity of name; missing is the error when there is none.
+func (s *Service) getIdentity(ctx context.Context, name string, missing error) (identityRecord, error) {
+	identity, found, err := s.identities.get(ctx, name)
+	if err != nil {
+		if ctx.Err() != nil {
+			return identityRecord{}, status.FromContextError(ctx.Err()).Err()
 		}
 		slog.ErrorContext(ctx, "PolicyService Identity read failed", "error", err)
-		return nil, status.Error(codes.Unavailable, "Identity is unavailable")
+		return identityRecord{}, status.Error(codes.Unavailable, "Identity is unavailable")
 	}
-	return identity, nil
-}
-
-// retriedIdentity is the Identity of name that an earlier CreateIdentity carrying record created, while it is not
-// being deleted.
-func (s *Service) retriedIdentity(ctx context.Context, name string, record map[string]string) (*policyapi.Identity, error) {
-	identity, err := s.getIdentity(ctx, name, status.Error(codes.Aborted, "Identity changed; try again"))
-	if err != nil {
-		return nil, err
-	}
-	if !recorded(identity.Annotations, record) {
-		return nil, status.Error(codes.AlreadyExists, "an Identity of that name exists and is not this idempotency_key's")
-	}
-	if !identity.DeletionTimestamp.IsZero() {
-		return nil, status.Error(codes.AlreadyExists, "this idempotency_key's Identity is being deleted")
+	if !found {
+		return identityRecord{}, missing
 	}
 	return identity, nil
 }
@@ -216,7 +200,7 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	if string(identity.UID) != request.GetIdentityUid() || !identity.DeletionTimestamp.IsZero() {
+	if identity.UID != request.GetIdentityUid() || identity.DeletionRequested != nil {
 		return nil, status.Error(codes.NotFound, "Identity not found")
 	}
 	if err := s.requireKnownPolicySets(ctx, request.GetPolicySets()); err != nil {
@@ -228,18 +212,13 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	controller, blockOwnerDeletion := false, false
 	binding := &policyapi.PolicyBinding{
 		TypeMeta: metav1.TypeMeta{APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "PolicyBinding"},
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: s.namespace, GenerateName: identity.Name + "-", Annotations: record,
-			// Owned by the Identity incarnation: deleting it deletes this grant (DeleteIdentity does
-			// not count owned bindings), and a same-named successor inherits nothing.
-			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "Identity",
-				Name: identity.Name, UID: identity.UID,
-				Controller: &controller, BlockOwnerDeletion: &blockOwnerDeletion,
-			}},
+			// Owned by the Identity incarnation: DeleteIdentity does not count owned bindings and deletes them
+			// itself, and the sweeper removes any it missed; a same-named successor inherits nothing.
+			Labels: map[string]string{policyapi.IdentityUIDLabel: identity.UID},
 		},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name}},
@@ -249,11 +228,11 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 	if record != nil {
 		binding.GenerateName, binding.Name = "", keyedBindingName(identity, request.GetIdempotencyKey())
 	}
-	if err := s.createPolicyBinding(ctx, binding, request.GetExpiresAt()); err != nil {
+	if err := s.createPolicyBinding(ctx, binding, request.GetExpiresAt(), identity); err != nil {
 		if record == nil || !errors.Is(err, errBindingNameTaken) {
 			return nil, err
 		}
-		if binding, err = s.retriedIdentityBinding(ctx, binding.Name, identity.UID, record); err != nil {
+		if binding, err = s.retriedIdentityBinding(ctx, binding.Name, types.UID(identity.UID), record); err != nil {
 			return nil, err
 		}
 	}
@@ -268,8 +247,8 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 // keyedBindingName is the one name a grant keyed by key on identity takes, so that a retry meets the binding the
 // first call created. It derives from the Identity's UID as well, so a same-named successor's grants never collide
 // with a predecessor's that garbage collection has yet to remove.
-func keyedBindingName(identity *policyapi.Identity, key string) string {
-	sum := sha256.Sum256([]byte(string(identity.UID) + "\x00" + key))
+func keyedBindingName(identity identityRecord, key string) string {
+	sum := sha256.Sum256([]byte(identity.UID + "\x00" + key))
 	suffix := "-" + hex.EncodeToString(sum[:8])
 	prefix := identity.Name
 	if limit := validation.DNS1123SubdomainMaxLength - len(suffix); len(prefix) > limit {
@@ -281,15 +260,14 @@ func keyedBindingName(identity *policyapi.Identity, key string) string {
 // retriedIdentityBinding is the binding of name that an earlier grant carrying record created on the Identity
 // incarnation owner, while it is not being deleted.
 func (s *Service) retriedIdentityBinding(ctx context.Context, name string, owner types.UID, record map[string]string) (*policyapi.PolicyBinding, error) {
-	binding := &policyapi.PolicyBinding{}
-	if err := s.objects.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: name}, binding); err != nil {
-		if apierrors.IsNotFound(err) {
+	binding, err := s.getBinding(ctx, name)
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
 			return nil, status.Error(codes.Aborted, "PolicyBinding changed; try again")
 		}
-		slog.ErrorContext(ctx, "PolicyService PolicyBinding read failed", "error", err)
-		return nil, status.Error(codes.Unavailable, "PolicyBinding is unavailable")
+		return nil, err
 	}
-	if !ownedBy(binding.OwnerReferences, owner) || !recorded(binding.Annotations, record) {
+	if !binding.OwnedByIdentity(owner) || !recorded(binding.Annotations, record) {
 		return nil, status.Error(codes.AlreadyExists, "this idempotency_key granted the Identity another request")
 	}
 	if !binding.DeletionTimestamp.IsZero() {
@@ -298,19 +276,17 @@ func (s *Service) retriedIdentityBinding(ctx context.Context, name string, owner
 	return binding, nil
 }
 
-// idempotencyKeyAnnotation and requestDigestAnnotation are PolicyService's record, on an object a keyed request
-// created, of its idempotency_key and a digest of the rest of the request. They stand in for a uniqueness constraint
-// while Identities and PolicyBindings are custom resources; should the record move into a database, the key becomes
-// a unique key there and the digest a column beside it.
+// idempotencyKeyAnnotation and requestDigestAnnotation are PolicyService's record, on a PolicyBinding or a Kubernetes
+// Identity that a keyed request created, of its idempotency_key and a digest of the rest of the request. In the
+// database store the Identity's `idempotency_key` is a unique key and `request_digest` a column beside it.
 const (
 	idempotencyKeyAnnotation = "agentplane.allegedly.works/idempotency-key"
 	requestDigestAnnotation  = "agentplane.allegedly.works/request-digest"
 	maxIdempotencyKeyLength  = 200
 )
 
-// idempotencyRecord is the annotations recording a request keyed by key whose other fields are unkeyed, or nil
-// without a key.
-func idempotencyRecord(key string, unkeyed proto.Message) (map[string]string, error) {
+// keyedRequest is the idempotency record of a request keyed by key whose other fields are unkeyed, or nil without a key.
+func keyedRequest(key string, unkeyed proto.Message) (*identityKeyed, error) {
 	if key == "" {
 		return nil, nil
 	}
@@ -324,14 +300,24 @@ func idempotencyRecord(key string, unkeyed proto.Message) (map[string]string, er
 		return nil, status.Error(codes.Internal, "request could not be digested")
 	}
 	digest := sha256.Sum256(encoded)
-	return map[string]string{idempotencyKeyAnnotation: key, requestDigestAnnotation: hex.EncodeToString(digest[:])}, nil
+	return &identityKeyed{Key: key, Digest: hex.EncodeToString(digest[:])}, nil
+}
+
+// annotations is the Kubernetes form of the record; nil for no key.
+func (k *identityKeyed) annotations() map[string]string {
+	if k == nil {
+		return nil
+	}
+	return map[string]string{idempotencyKeyAnnotation: k.Key, requestDigestAnnotation: k.Digest}
+}
+
+// idempotencyRecord is the annotations recording a request keyed by key whose other fields are unkeyed, or nil without a key.
+func idempotencyRecord(key string, unkeyed proto.Message) (map[string]string, error) {
+	keyed, err := keyedRequest(key, unkeyed)
+	return keyed.annotations(), err
 }
 
 func recorded(annotations, record map[string]string) bool {
 	return annotations[idempotencyKeyAnnotation] == record[idempotencyKeyAnnotation] &&
 		annotations[requestDigestAnnotation] == record[requestDigestAnnotation]
-}
-
-func ownedBy(owners []metav1.OwnerReference, uid types.UID) bool {
-	return slices.ContainsFunc(owners, func(owner metav1.OwnerReference) bool { return owner.UID == uid })
 }

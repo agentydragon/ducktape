@@ -3,7 +3,7 @@
 > Discover your ServiceAccount's effective outbound access and credential presentation without obtaining real credentials.
 
 Run `agentplane egress rules` (`--json` prints the response unmodified). It shows your authenticated
-`subject` and effective policies: the hosts, methods and paths each rule allows, and any credential's
+`subject` (a ServiceAccount) or `identity` (name and UID; the values `session-dispatcher create --identity --identity-uid` takes) and effective policies: the hosts, methods and paths each rule allows, and any credential's
 identity, description, exact placeholder and presentation targets. A rule without a credential allows
 access without substituting one. No policies means no egress.
 

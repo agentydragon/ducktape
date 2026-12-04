@@ -20,7 +20,9 @@ from finance.plaid.spend.configuration import CardConfig, SpendConfiguration, co
 from finance.plaid.spend.models import (
     AlertState,
     CardView,
+    CompleteSpending,
     ProvisionalCardPeriod,
+    RecentSpending,
     SpendConfigurationView,
     SpendView,
     StatementCycle,
@@ -258,7 +260,18 @@ def scenario(
         transactions=transactions,
         decisions=decisions,
         statement_decisions=statement_decisions,
-        view=SpendView(generated_at=ledger.NOW, allowance=allowance, cards=cards),
+        view=SpendView(
+            generated_at=ledger.NOW,
+            spending=CompleteSpending(
+                recent=RecentSpending(
+                    currency=allowance.currency,
+                    last_synced_at=allowance.last_synced_at,
+                    periods=allowance.recorded_pace_periods,
+                ),
+                allowance=allowance,
+            ),
+            cards=cards,
+        ),
     )
 
 

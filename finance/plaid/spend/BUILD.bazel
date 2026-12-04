@@ -12,6 +12,12 @@ py_library(
 )
 
 py_library(
+    name = "account_mappings",
+    srcs = ["account_mappings.py"],
+    deps = ["@pypi//pydantic"],
+)
+
+py_library(
     name = "app",
     srcs = ["app.py"],
     deps = [
@@ -82,6 +88,8 @@ py_library(
     name = "service",
     srcs = ["service.py"],
     deps = [
+        ":account_history",
+        ":account_mappings",
         ":allowance",
         ":configuration",
         ":models",
@@ -109,6 +117,8 @@ py_library(
     name = "statement_queries",
     srcs = ["statement_queries.py"],
     deps = [
+        ":account_mappings",
+        ":policy_queries",
         "//finance/plaid/db:models",
         "@pypi//sqlalchemy",
     ],
@@ -119,6 +129,7 @@ py_library(
     srcs = ["net_worth.py"],
     deps = [
         ":account_history",
+        ":account_mappings",
         ":allowance",
         ":plaid_valuation",
         ":policy_queries",
@@ -236,6 +247,7 @@ py_test(
     requires_docker = True,
     deps = [
         ":account_history",
+        ":account_mappings",
         ":allowance",
         ":app",
         ":configuration",
@@ -249,6 +261,7 @@ py_test(
         ":transaction_views",
         "//:conftest",
         "@pypi//asyncpg",
+        "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
@@ -498,8 +511,10 @@ py_library(
     visibility = ["//finance/plaid/spend/testing:__pkg__"],
     deps = [
         ":account_history",
+        ":account_mappings",
         ":allowance",
         ":models",
+        ":portfolio_models",
         ":sustainability",
         "//finance:yaml_decimal",
         "@pypi//pydantic",
@@ -511,6 +526,7 @@ py_library(
     name = "policy_queries",
     srcs = ["policy_queries.py"],
     deps = [
+        ":account_mappings",
         "//finance/plaid/db:models",
         "@pypi//sqlalchemy",
     ],

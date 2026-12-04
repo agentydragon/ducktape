@@ -22,9 +22,20 @@ impl Projection {
         chunk: &Chunk<'_>,
         modules: &[SpecModule],
         result: &SolverResult,
+        exclusive: Option<&[Vec<SelectorTargetId>]>,
     ) -> Result<Resolution> {
+        let (result, collisions) = match exclusive {
+            None => (std::borrow::Cow::Borrowed(result), BTreeMap::new()),
+            Some(exclusive) => {
+                let (result, collisions) =
+                    self.forbid_elimination(chunk.module, result, exclusive)?;
+                (std::borrow::Cow::Owned(result), collisions)
+            }
+        };
+        let result = result.as_ref();
         let resolved_by = self.resolved_by(result);
         let mut unsatisfiable = self.unsatisfiable_outcomes(chunk.module, result)?;
+        unsatisfiable.extend(collisions);
         let Self {
             mut outcomes,
             members,
@@ -416,7 +427,7 @@ fn claim_outcome(module: &Module, outcome: &ClaimOutcome) -> Result<Outcome> {
 }
 
 /// Names a solver target the way its own outcome names it.
-fn target_entity_ref(target: &selector_ir::SelectorTarget) -> EntityRef {
+pub(crate) fn target_entity_ref(target: &selector_ir::SelectorTarget) -> EntityRef {
     EntityRef {
         logical_module: target.logical_module.clone(),
         entity: match &target.claim {

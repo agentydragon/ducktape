@@ -577,7 +577,9 @@ both views, use fresh output paths. In Bazel, pass the fragment labels and
 owners in `debundle_resolve_placement(proposal_fragments = {...})` for one
 chunk, or `debundle_resolve_placements(chunks = [...], proposal_fragments =
 {...})` for a batch; fragment values are `OWNER` and `CHUNK::OWNER`,
-respectively. The unfiltered output filename is set with `canonical_out`. The
+respectively. The unfiltered output filename is set with `canonical_out`. `--no-elimination`
+(rule attribute `no_elimination = True`) fails the command for a selector that
+is unique only by elimination (<selector_resolution.md> § Strict resolution). The
 normal Rust emitter uses its own authored tree and gate.
 
 ### Residual placement
@@ -840,6 +842,9 @@ declare is `no_match` in this mode but an unmatched claim in `run`.
 error severity. Warnings do not fail validation. Pass `--report-only` to keep
 the report but exit zero for selector errors, for example when collecting
 diagnostics across several chunks.
+Pass `--no-elimination` to require every selector to be unique on its own
+candidates; one unique only by elimination is then `ambiguous`
+(<selector_resolution.md> § Strict resolution).
 
 To list annotations the engine may already infer, run `debundle spec lint`
 with the same inputs as `spec validate`. It costs one validate pass, whatever

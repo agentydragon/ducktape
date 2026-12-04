@@ -16,7 +16,7 @@ import {
   type PayloadField,
   payloadFieldPaths,
   InvalidThreadEntityError,
-  electricThreadEntity,
+  parseThreadEntity,
 } from "./entity";
 import {
   PAGE,
@@ -249,7 +249,7 @@ export class EpochWindow extends Listeners {
         : { where: "entity_index < $1", params: { "1": this.#lowest.toString() }, orderBy: NEWEST_FIRST, limit }
     );
     for (const row of rows) {
-      const index = electricThreadEntity(row).entityIndex;
+      const index = parseThreadEntity(row).entityIndex;
       if (this.#lowest === null || index < this.#lowest) this.#lowest = index;
     }
     this.#exhausted = rows.length < limit || this.#lowest === 0n;
@@ -304,7 +304,7 @@ export class EpochWindow extends Listeners {
         // Every row is new at the tail. A change to one older than the reader has loaded is not
         // its concern: loading that page reads the row as it is by then.
         else if (message.headers.operation === "insert" || this.#rows.has(message.key)) {
-          this.#rows.set(message.key, electricThreadEntity(message.value));
+          this.#rows.set(message.key, parseThreadEntity(message.value));
           changed = true;
         }
       } else if (message.headers.control === "must-refetch") void this.#refetch();

@@ -36,6 +36,7 @@ from flux_receiver_crds.io.fluxcd.toolkit.notification import (
 )
 
 from cluster.cdk8s import flux
+from cluster.cdk8s.api_resource import as_api_resource
 from cluster.cdk8s.gitlab_spike import demo
 from cluster.cdk8s.gitlab_spike.app import DEMO_NAMESPACE, WEB
 from cluster.cdk8s.image_automation import newest_ci_tag_policy
@@ -120,10 +121,14 @@ def chart(app: App) -> Chart:
         metadata=ApiObjectMetadata(name=_NAME, namespace=DEMO_NAMESPACE),
         rules=[
             RolePolicyRule(
-                resources=[ApiResource.CONFIG_MAPS, ApiResource.SERVICES, ApiResource.DEPLOYMENTS],
+                resources=[
+                    as_api_resource(ApiResource.CONFIG_MAPS),
+                    as_api_resource(ApiResource.SERVICES),
+                    as_api_resource(ApiResource.DEPLOYMENTS),
+                ],
                 verbs=["get", "list", "watch", "create", "update", "patch", "delete"],
             ),
-            RolePolicyRule(resources=[ApiResource.REPLICA_SETS], verbs=["get", "list", "watch"]),
+            RolePolicyRule(resources=[as_api_resource(ApiResource.REPLICA_SETS)], verbs=["get", "list", "watch"]),
         ],
     )
     role.bind(reconciler)

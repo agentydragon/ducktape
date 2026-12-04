@@ -65,6 +65,23 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	}
 }
 
+func TestLegacyWorkloadResolutionSelectorIsStillAccepted(t *testing.T) {
+	for _, test := range []struct {
+		name, value string
+		want        bool
+	}{{name: "disabled", value: "false", want: false}, {name: "enabled", value: "true", want: true}} {
+		t.Run(test.name, func(t *testing.T) {
+			c, err := loadTestConfig(t, requiredFile+"resolve_workloads_via_policy_service: "+test.value+"\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.ResolveWorkloadsViaPolicyService != test.want {
+				t.Fatalf("legacy selector = %t, want %t", c.ResolveWorkloadsViaPolicyService, test.want)
+			}
+		})
+	}
+}
+
 func TestSessionDelegationServiceIsOptionalAndNamesOnlyTheCentralSampler(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
 	if err != nil {
@@ -186,6 +203,17 @@ caller_service_account_namespaces: [test-callers, test-more-callers]
 	}
 }
 
+func TestWorkloadCallerNamespacesAreOptionalForServiceOnlyInstallations(t *testing.T) {
+	file := strings.Replace(requiredFile, "caller_service_account_namespaces: [test-agentplane]\n", "", 1)
+	c, err := loadTestConfig(t, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.CallerServiceAccountNamespaces) != 0 {
+		t.Errorf("unset caller_service_account_namespaces = %v, want empty", c.CallerServiceAccountNamespaces)
+	}
+}
+
 // testWebPush is a deployment's Web Push settings but the private key, a Secret it sets in the environment.
 const testWebPush = `web_push:
   subject: mailto:test-vapid@agentplane.test
@@ -266,7 +294,6 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"unknown key":                    requiredFile + "test_unknown_setting: never-print-this\n",
 		"unknown listener key":           strings.Replace(requiredFile, "  listen_address: \"0.0.0.0:8080\"", "  unknown: never-print-this", 1),
 		"missing listener":               strings.Replace(requiredFile, requiredRPC, "", 1),
-		"no caller namespaces":           strings.Replace(requiredFile, "[test-agentplane]", "[]", 1),
 		"no policy namespace":            strings.Replace(requiredFile, "policy_namespace: test-agentplane\n", "", 1),
 		"database Secret in static file": requiredFile + "database_url: never-print-this\n",
 		"operator issuer without its audience": requiredFile + `operator_oidc:

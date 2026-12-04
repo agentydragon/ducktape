@@ -9,14 +9,14 @@ py_test(
         "//:conftest",
         "//openai_utils:api_shape",
         "//props:conftest",
+        "//testing:asgi",
         "@pypi//agent_framework_anthropic",  # keep: core's stub __init__ chains into it; mypy needs it present
         "@pypi//agent_framework_claude",  # keep: core's stub __init__ chains into it; mypy needs it present
         "@pypi//agent_framework_core",
         "@pypi//agent_framework_openai",  # keep: core's stub __init__ chains into it; mypy needs it present
-        "@pypi//httpx",
+        "@pypi//fastapi",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//respx",
     ],
 )
 

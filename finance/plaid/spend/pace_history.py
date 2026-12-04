@@ -1,10 +1,11 @@
 """Reconstruct recorded flexible-purchase pace without inventing coverage."""
 
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from finance.plaid.spend.account_history import AccountCoverage, AccountHistory
+from finance.plaid.spend.account_history import AccountCoverage, AccountHistory, CoverageGap
 from finance.plaid.spend.allowance import (
     AccountingPolicy,
     AllowancePolicy,
@@ -33,6 +34,7 @@ def pace_history(
     account_history: dict[str, AccountHistory],
     history_days: int,
     prepared: PreparedAccounting | None = None,
+    coverage_gaps: Mapping[str, Sequence[CoverageGap]] | None = None,
 ) -> PaceHistory:
     """Use today's ledger and rules to reconstruct each day's rolling purchase average.
 
@@ -70,9 +72,16 @@ def pace_history(
                     entry.rule.analysis_category if entry.rule and entry.rule.analysis_category else "unclassified"
                 )
                 daily_categories[entry.report_day][category] += amount
-    boundaries = [
-        AccountCoverage(first.get(account), account_history.get(account)) for account in policy.spending_account_ids
-    ]
+    gaps = coverage_gaps or {}
+    boundaries = {
+        account: AccountCoverage(first.get(account), account_history.get(account), tuple(gaps.get(account, ())))
+        for account in policy.spending_account_ids
+    }
+    # The first displayed 30-day point needs the preceding 29 days as well.
+    covered_days = {
+        day: not conflicted and all(boundary.covers(day) for boundary in boundaries.values())
+        for day in (today - timedelta(days=offset) for offset in range(history_days + 29))
+    }
     windows = []
     for period_id in (PeriodId.ROLLING_7D, PeriodId.ROLLING_30D):
         days = period_id.rolling_days
@@ -81,29 +90,27 @@ def pace_history(
         for offset in range(history_days - 1, -1, -1):
             end = today - timedelta(days=offset)
             dates = [end - timedelta(days=day) for day in range(days)]
-            covered = not conflicted and all(boundary.covers(day) for boundary in boundaries for day in dates)
+            covered = all(covered_days[day] for day in dates)
             positive = sum(daily[day] for day in dates)
             observed = (
                 positive // days
-                if covered and positive
+                if positive
                 else 0
                 if covered and (end != today or (end - policy.activation_at).days + 1 >= days)
                 else None
             )
-            points.append(PaceHistoryPoint(date=end, observed_daily_minor_units=observed))
+            points.append(PaceHistoryPoint(date=end, observed_daily_minor_units=observed, coverage_complete=covered))
         windows.append(PaceHistoryWindow(period_id=period_id, points=points))
     daily_points = []
     for offset in range(history_days - 1, -1, -1):
         day = today - timedelta(days=offset)
         daily_points.append(
-            PaceHistoryDay(
-                date=day,
-                categories=daily_categories.get(day, {}),
-                coverage_complete=not conflicted and all(boundary.covers(day) for boundary in boundaries),
-            )
+            PaceHistoryDay(date=day, categories=daily_categories.get(day, {}), coverage_complete=covered_days[day])
         )
     used_categories = {category for point in daily_points for category in point.categories}
     issues = ["History uses current classifications and inferred account coverage; provider data can lag."]
+    if gaps:
+        issues.append("Incomplete account coverage. Highlighted ranges show recorded flexible spending.")
     if conflicted:
         issues.append("A transaction predates account-opening evidence; history coverage is uncertain.")
     return PaceHistory(

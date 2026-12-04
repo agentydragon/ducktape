@@ -49,7 +49,9 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}); err != nil {
 				t.Fatal(err)
 			}
-			identity := &identitypb.Identity{Name: "fake-action-owner", Uid: "00000000-0000-4000-8000-000000000042"}
+			policy := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI)
+			created := policy.CreateIdentityAndWait(t, "fake-action-owner")
+			identity := &identitypb.Identity{Name: created.Name, Uid: created.UID}
 			const generation = int64(19)
 			idle := sandboxapi.SuspendedByIdle
 			sandbox := &sandboxapi.Sandbox{
@@ -73,7 +75,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			}
 
 			queueStore := testStore(t, 3)
-			identities := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI).View()
+			identities := policy.View()
 			managerOptions := wake.Options{Namespace: namespace, Objects: objects, Identities: identities, WakeBudget: queueStore}
 			if tc.broker {
 				managerOptions.WakeServiceCallers = []string{peertls.ActionsURI}

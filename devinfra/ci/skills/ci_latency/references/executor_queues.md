@@ -44,6 +44,10 @@ bb download "$ACTION_DIGEST" --type=Action > "$OUT/action.json"
 bb download "$COMMAND_DIGEST" --type=Command > "$OUT/command.json"
 ```
 
+Runner recycling and placement per execution (resumed snapshot and its age, cold boot,
+executor host, worker phases) come from `bbapi execution "$INVOCATION"`; `--runner` prints
+the full Firecracker `VMMetadata` and `ExecutionAuxiliaryMetadata`.
+
 Use the selected execution's `actionDigest` as `HASH/SIZE` for `ACTION_DIGEST`,
 then its decoded `commandDigest` for `COMMAND_DIGEST`. Inspect an allowlist of
 `Pool`, `use-self-hosted-executors`, `OSFamily`, `Arch`, isolation, CPU/memory/disk

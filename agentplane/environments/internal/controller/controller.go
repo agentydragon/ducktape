@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -70,6 +71,8 @@ type Reconciler struct {
 	Credentials requester.Requester
 	// Identities supplies whole Identity observations through PolicyService; required.
 	Identities *identitycache.Cache
+	// Claims holds the claim of each Sandbox on the Identity it names; required, and Disabled makes no claim.
+	Claims *sandboxclaims.Owner
 	// The current time, for observation freshness and idle timers.
 	Now func() time.Time
 	// FirecrackerStatus reads the launcher supervisor through the Kubernetes Pod proxy.
@@ -141,8 +144,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		r.idle.forget(req.NamespacedName)
 		if apierrors.IsNotFound(err) {
 			r.States.Forget(req.NamespacedName)
+			// The finalizer is off and the Sandbox is gone: only now does its claim go, because a deleted Sandbox
+			// that must run once more to seal needs its Identity until then.
+			return ctrl.Result{}, r.Claims.Drop(ctx, req.NamespacedName)
 		}
-		return ctrl.Result{}, client.IgnoreNotFound(err)
+		return ctrl.Result{}, err
 	}
 	w, err := r.workload(ctx, &sandbox)
 	if err != nil {
@@ -1034,6 +1040,9 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	// An Identity appearing or going retries the Sandboxes that name it, through the PolicyService view.
 	changes := make(chan event.GenericEvent)
 	if err := mgr.Add(identityChangeSource{view: r.Identities, objects: r.Client, changes: changes}); err != nil {
+		return err
+	}
+	if err := mgr.Add(claimSync{reconciler: r}); err != nil {
 		return err
 	}
 	setup = setup.WatchesRawSource(source.Channel(changes, r.sandboxesNaming(identityIndex)))

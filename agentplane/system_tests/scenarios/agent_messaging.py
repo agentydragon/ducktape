@@ -31,6 +31,7 @@ from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispa
 from agentplane.system_tests.deployment import send_grant
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.identity import get_identity
 from agentplane.system_tests.driver.sandbox import Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
@@ -103,8 +104,7 @@ async def an_agent_messages_another_which_reads_and_acknowledges_it(
     assert recipient.kubernetes_diagnostics.HasField("pod")
     assert sender.kubernetes_diagnostics.HasField("pod")
     assert sender.identity_name
-    sender_identity = json.loads(await cluster.kubectl("get", "identity", sender.identity_name, "-o", "json"))
-    sender_identity_uid = sender_identity["metadata"]["uid"]
+    sender_identity_uid = (await get_identity(cluster, sender.identity_name)).uid
     recipient_model = scripted.model(recipient.kubernetes_diagnostics.pod.name, harness)
     sender_model = scripted.model(sender.kubernetes_diagnostics.pod.name, harness)
     recipient_agent = await Agent.create(

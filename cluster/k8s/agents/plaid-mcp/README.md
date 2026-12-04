@@ -17,7 +17,7 @@ Browser -> https://plaid-mcp.allegedly.works/link
 Plaid -> https://plaid-mcp.allegedly.works/webhooks/plaid
   Gateway -> plaid-mcp webhook receiver (:8080) -> authenticated sync queue
 
-GNOME panel app -> https://plaid-spend.allegedly.works/api/v1/view and `/api/v1/events`
+GNOME panel app -> https://plaid-spend.allegedly.works/api/v2/view and `/api/v2/events`
   Gateway -> separate plaid-spend Deployment -> Plaid CNPG database
     - validates Authentik public OIDC access tokens from the desktop PKCE client
     - computes one shared view from the `plaid-spend-policy` Secret copied into `plaid-mcp`
@@ -124,6 +124,6 @@ Expected external behavior:
 - `plaid-mcp.allegedly.works` redirects unauthenticated browser requests to the app's Authentik OIDC login.
 - The UI and its `/api/*` endpoints require a valid signed app session; only `/healthz` and OIDC endpoints are public.
 - `plaid-spend.allegedly.works/` redirects to Authentik when the browser has no valid session. Its
-  view and event routes use that session; `/api/v1/view` and `/api/v1/events` independently require
+  view and event routes use that session; `/api/v2/view` and `/api/v2/events` independently require
   a valid desktop Bearer token.
 - The Plaid database has no public MCP endpoint; SQL access stays on the configured pgweb and in-cluster paths.

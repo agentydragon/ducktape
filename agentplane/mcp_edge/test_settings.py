@@ -38,6 +38,7 @@ def _settings_source() -> dict[str, object]:
             "audience": "test-edge",
             "jwks_uri": "https://operator.example/jwks",
         },
+        "identity_claims": {"mode": "off", "call_timeout_seconds": 5, "sync_period_seconds": 60},
     }
 
 
@@ -62,6 +63,20 @@ def test_identity_settings_are_typed() -> None:
     source["actions_token_file"] = "/var/run/actions"
     settings = Settings.model_validate(source)
     assert settings.actions_token_file == "/var/run/actions"
+
+
+def test_identity_claims_are_required_and_bounded() -> None:
+    source = _settings_source()
+    del source["identity_claims"]
+    with pytest.raises(ValidationError):
+        Settings.model_validate(source)
+    for claims in (
+        {"mode": "maybe", "call_timeout_seconds": 5, "sync_period_seconds": 60},
+        {"mode": "on", "call_timeout_seconds": 0, "sync_period_seconds": 60},
+        {"mode": "on", "call_timeout_seconds": 5},
+    ):
+        with pytest.raises(ValidationError):
+            Settings.model_validate({**_settings_source(), "identity_claims": claims})
 
 
 def test_tls_grpc_listener_is_required_and_plaintext_port_is_unknown() -> None:

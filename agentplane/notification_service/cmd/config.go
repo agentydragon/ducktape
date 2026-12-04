@@ -16,9 +16,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/worker"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 )
 
@@ -32,24 +31,22 @@ type config struct {
 	// Namespace is the workload credential, Identity and destination Sandbox namespace.
 	Namespace string `mapstructure:"namespace"`
 	// OperatorReaderServices are exact service SVIDs admitted to the same read-only diagnostic methods.
-	OperatorReaderServices []string          `mapstructure:"operator_reader_services"`
-	Quotas                 inboxstore.Quotas `mapstructure:"quotas"`
-	worker.Settings        `mapstructure:",squash"`
-	Actions                actionPeer `mapstructure:"actions"`
-	HistoryService         peer       `mapstructure:"history_service"`
-	SessionDispatcher      peer       `mapstructure:"session_dispatcher"`
+	OperatorReaderServices []string                 `mapstructure:"operator_reader_services"`
+	Quotas                 subscriptionstore.Quotas `mapstructure:"quotas"`
+	Actions                actionPeer               `mapstructure:"actions"`
+	SessionDispatcher      peer                     `mapstructure:"session_dispatcher"`
 	// Retention can be configured even when the source is disabled.
 	GitHub githubConfig `mapstructure:"github"`
 	// RequestTimeoutSeconds bounds a call's backend work and each write to a watch stream.
 	RequestTimeoutSeconds float64 `mapstructure:"request_timeout_s"`
-	// MessageBodyLimitBytes is the most UTF-8 bytes a message body may hold, at most inboxstore.MessageBodyCeiling.
-	MessageBodyLimitBytes int    `mapstructure:"message_body_limit_bytes"`
-	Host                  string `mapstructure:"host"`
+	Host                  string  `mapstructure:"host"`
 	// HTTPPort is reserved for the signed GitHub webhook.
 	HTTPPort int             `mapstructure:"http_port"`
 	RPC      listener.Config `mapstructure:"rpc"`
 	// PolicyService is where every Identity reader learns the live Identities.
 	PolicyService identitycache.Peer `mapstructure:"policy_service"`
+	// ResolveWorkloadsViaPolicyService is retained for older deployment files; Notifications always uses PolicyService.
+	ResolveWorkloadsViaPolicyService bool `mapstructure:"resolve_workloads_via_policy_service"`
 }
 
 // peer is another Agentplane service the service calls over gRPC as a workload.
@@ -116,17 +113,13 @@ type githubConfig struct {
 
 func defaultConfig() config {
 	return config{
-		Quotas: inboxstore.Quotas{
-			InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000, UnacknowledgedMessagesPerSender: 128,
+		Quotas: subscriptionstore.Quotas{
+			SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64,
 		},
-		Settings: worker.DefaultSettings(),
-		Actions:  actionPeer{RequestTimeoutSeconds: 5},
-		// A delivery reads a page of a Session's entries, which can be large.
-		HistoryService:        peer{RequestTimeoutSeconds: 20},
+		Actions:               actionPeer{RequestTimeoutSeconds: 5},
 		SessionDispatcher:     peer{RequestTimeoutSeconds: 15},
 		GitHub:                githubConfig{Settings: settings.DefaultSettings(), Retention: settings.DefaultRetention()},
 		RequestTimeoutSeconds: 15,
-		MessageBodyLimitBytes: 32 * 1024,
 		Host:                  "0.0.0.0",
 		RPC:                   listener.Config{ListenAddress: "0.0.0.0:8080"},
 		HTTPPort:              8081,
@@ -175,7 +168,6 @@ func (c *config) validate() error {
 		{"namespace", c.Namespace},
 		{"host", c.Host},
 		{"actions.url", c.Actions.URL},
-		{"history_service.target", c.HistoryService.Target},
 		{"session_dispatcher.target", c.SessionDispatcher.Target},
 	} {
 		if required.value == "" {
@@ -192,7 +184,6 @@ func (c *config) validate() error {
 		expectedServerURIs []string
 	}{
 		{name: "actions", tls: c.Actions.TLS, tokenFile: c.Actions.TokenFile, expectedServerURIs: []string{peertls.ActionsURI}},
-		{name: "history_service", tls: c.HistoryService.TLS, tokenFile: c.HistoryService.TokenFile, expectedServerURIs: []string{peertls.HistoryIngressURI}},
 		{name: "session_dispatcher", tls: c.SessionDispatcher.TLS, tokenFile: c.SessionDispatcher.TokenFile, expectedServerURIs: []string{peertls.SessionDispatcherURI}},
 	}
 	for _, caller := range callers {
@@ -219,10 +210,8 @@ func (c *config) validate() error {
 		name  string
 		value int
 	}{
-		{"quotas.inboxes_per_account", c.Quotas.InboxesPerAccount},
-		{"quotas.active_subscriptions_per_inbox", c.Quotas.ActiveSubscriptionsPerInbox},
-		{"quotas.entries_per_inbox", c.Quotas.EntriesPerInbox},
-		{"quotas.unacknowledged_messages_per_sender", c.Quotas.UnacknowledgedMessagesPerSender},
+		{"quotas.sessions_per_account", c.Quotas.SessionsPerAccount},
+		{"quotas.active_subscriptions_per_session", c.Quotas.ActiveSubscriptionsPerSession},
 	} {
 		if quota.value < 1 {
 			return fmt.Errorf("%s must be at least 1", quota.name)
@@ -233,7 +222,6 @@ func (c *config) validate() error {
 		value float64
 	}{
 		{"actions.request_timeout_s", c.Actions.RequestTimeoutSeconds},
-		{"history_service.request_timeout_s", c.HistoryService.RequestTimeoutSeconds},
 		{"session_dispatcher.request_timeout_s", c.SessionDispatcher.RequestTimeoutSeconds},
 		{"request_timeout_s", c.RequestTimeoutSeconds},
 	}
@@ -241,12 +229,6 @@ func (c *config) validate() error {
 		if !(timeout.value > 0) || math.IsInf(timeout.value, 0) {
 			return fmt.Errorf("%s must be a finite number above 0", timeout.name)
 		}
-	}
-	if c.MessageBodyLimitBytes < 1 || c.MessageBodyLimitBytes > inboxstore.MessageBodyCeiling {
-		return fmt.Errorf("message_body_limit_bytes must be 1 to %d", inboxstore.MessageBodyCeiling)
-	}
-	if err := c.Settings.Validate(); err != nil {
-		return err
 	}
 	if err := c.GitHub.Retention.Validate(); err != nil {
 		return err

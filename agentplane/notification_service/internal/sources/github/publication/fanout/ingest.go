@@ -12,7 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 )
 
-// Ingest stores a delivery and wakes every inbox following the App, and reports whether the delivery was
+// Ingest stores a delivery and wakes every Session following the App, and reports whether the delivery was
 // new. A redelivery with the same content stores nothing and wakes nothing; with other content it fails with
 // githubstate.ErrDeliveryReused.
 //
@@ -22,7 +22,7 @@ import (
 func (c *Coordinator) Ingest(ctx context.Context, ingest githubstate.Ingest) (bool, error) {
 	var created bool
 	err := c.runner.Run(ctx, func(tx transaction.Tx) error {
-		// Source facts commit under the GitHub lock before generic inboxes are woken.
+		// Source facts commit under the GitHub lock before generic subscriptions are woken.
 		newDelivery, err := githubstate.IngestTx(ctx, tx, ingest, now())
 		if err != nil || !newDelivery {
 			return err
@@ -117,7 +117,7 @@ func (c *Coordinator) CleanupPayloads(ctx context.Context, cutoff time.Time) err
 
 // Cleanup deletes bounded batches of raw receipts, generated events and obsolete commit facts
 // older than cutoff.
-// Expired transition rows are removed even if no inbox consumed them. Inbox entries and current pull-request
+// Expired transition rows are removed even if no mailbox consumed them. Mailbox entries and current pull-request
 // snapshots have independent lifetimes. The GitHub lock serializes this with ingestion and recording.
 func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
 	return c.runner.Run(ctx, func(tx transaction.Tx) error {
@@ -148,6 +148,13 @@ func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
 		_, err = tx.ExecContext(ctx, `DELETE FROM github_pr_state_event WHERE sequence IN (
 			SELECT sequence FROM github_pr_state_event WHERE created_at < $1 ORDER BY created_at, sequence LIMIT 1000
 		)`, cutoff)
+		if err != nil {
+			return err
+		}
+		// A checkpoint outlives the observation it names, so one is dropped only once that observation is gone.
+		_, err = tx.ExecContext(ctx, `DELETE FROM github_subscription_observation g WHERE g.created_at < $1
+			AND NOT EXISTS (SELECT 1 FROM github_commit_event e WHERE e.event = g.event AND e.sequence = g.sequence)
+			AND NOT EXISTS (SELECT 1 FROM github_pr_state_event e WHERE e.event = g.event AND e.sequence = g.sequence)`, cutoff)
 		if err != nil {
 			return err
 		}

@@ -87,10 +87,10 @@ def _web_login_config(settings: SpendSettings) -> LoginConfig:
         cookie_name="plaid-spend-session",
         public_paths={"/healthz"},
         auth_handled_paths={
-            "/api/v1/view",
-            "/api/v1/events",
+            "/api/v2/view",
+            "/api/v2/events",
             "/api/v1/configuration",
-            "/api/v1/transactions",
+            "/api/v2/transactions",
             "/api/v1/pace-history",
             "/api/v1/spending-history",
             "/api/v1/net-worth",
@@ -146,7 +146,7 @@ def build_app(*, lifespan: Lifespan[FastAPI] | None) -> FastAPI:
         running = reader.is_running
         return JSONResponse({"ok": running}, status_code=200 if running else status.HTTP_503_SERVICE_UNAVAILABLE)
 
-    @app.get("/api/v1/view", response_model=SpendView)
+    @app.get("/api/v2/view", response_model=SpendView)
     async def get_view(
         _access: SpendAccess, reader: SpendReader, estimate_period_id: EstimatePeriodId | None = None
     ) -> SpendView:
@@ -156,7 +156,7 @@ def build_app(*, lifespan: Lifespan[FastAPI] | None) -> FastAPI:
     async def get_configuration(_access: SpendAccess, reader: SpendReader) -> SpendConfigurationView:
         return reader.read_configuration()
 
-    @app.get("/api/v1/transactions", response_model=SpendTransactionsView)
+    @app.get("/api/v2/transactions", response_model=SpendTransactionsView)
     async def get_transactions(
         _access: SpendAccess, reader: SpendReader, period: TransactionPeriodId = PeriodId.ROLLING_30D
     ) -> SpendTransactionsView:
@@ -191,7 +191,7 @@ def build_app(*, lifespan: Lifespan[FastAPI] | None) -> FastAPI:
     async def get_sustainability_dashboard(_access: SpendAccess, reader: SpendReader) -> SustainabilityDashboard:
         return await reader.read_sustainability_dashboard()
 
-    @app.get("/api/v1/events")
+    @app.get("/api/v2/events")
     async def events(
         request: Request, _access: SpendAccess, reader: SpendReader, estimate_period_id: EstimatePeriodId | None = None
     ) -> StreamingResponse:

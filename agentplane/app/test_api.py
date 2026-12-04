@@ -13,7 +13,7 @@ import pytest_bazel
 from google.protobuf.json_format import MessageToDict, ParseDict
 
 from agentplane import sandbox_resource
-from agentplane.app.testing.replication_process import AppProcess, spawn_go_app
+from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, spawn_go_app
 from agentplane.crd_group import GROUP, VERSION
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.net.peertls.config import POLICY_CONTROLLER_URI
@@ -92,20 +92,9 @@ async def test_go_app_serves_environment_and_thread_views_from_generated_contrac
 
 
 async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
-    http: httpx.AsyncClient, sandbox: SandboxCluster
+    http: httpx.AsyncClient, sandbox: SandboxCluster, gateway_access: GatewayAccess
 ) -> None:
-    await sandbox.custom_objects.create_namespaced_custom_object(
-        GROUP,
-        VERSION,
-        sandbox.namespace,
-        "identities",
-        {
-            "apiVersion": f"{GROUP}/{VERSION}",
-            "kind": "Identity",
-            "metadata": {"name": "route-identity"},
-            "spec": {"description": "Environment API test identity"},
-        },
-    )
+    await gateway_access.policy_controller.create_identity("route-identity", "Environment API test identity")
     response = await http.post(
         "/upstream/environments/v1/environments",
         json={"name": "created", "template": "test-template", "identity": "route-identity"},

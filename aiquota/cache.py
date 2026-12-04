@@ -107,10 +107,12 @@ class QuotaCache:
             return refresh_view(cached)
         try:
             fresh = await fetcher()
-        except (httpx.HTTPError, OSError, ValueError) as exc:
+        except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:
             if cached is None:
                 raise
-            return refresh_view(cached, connection_error=str(exc))
+            message = str(exc)
+            error = f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+            return refresh_view(cached, connection_error=error)
         self.write(fresh)
         return refresh_view(fresh)
 

@@ -15,7 +15,7 @@ import { useCredentialMetadata } from "../egress/credential_watch";
 import { bindingState } from "./state";
 
 export const BINDING_GRANT_HELP =
-  "A binding grants the rules of its policy sets until it is deleted. The Policy Controller deletes expired bindings.";
+  "Valid sets can still grant access when another set is missing or invalid. Egress diagnostics describe catalog rules; check your proxy for actual access.";
 
 function provenance(binding: PolicyBinding): "git" | "sandbox" | "identity" | "operator" {
   if ("kustomize.toolkit.fluxcd.io/name" in binding.labels) return "git";
@@ -47,9 +47,11 @@ function targetLabel(target: Target): string {
 function PolicySetRules({
   policySet,
   credentials,
+  egressLabel,
 }: {
   policySet: PolicySet;
   credentials: ReadonlyMap<string, Credential> | null;
+  egressLabel: (index: number) => string;
 }): JSX.Element {
   return (
     <Stack gap={4}>
@@ -63,6 +65,7 @@ function PolicySetRules({
         <Stack key={index} gap={2} pl="sm">
           <Text size="xs" c="dimmed">
             rules[{index}] · {rule.type}
+            {rule.type === "egress" && ` · ${egressLabel(index)}`}
           </Text>
           {rule.type === "egress" ? (
             <Text size="sm" style={{ overflowWrap: "anywhere" }}>
@@ -136,15 +139,23 @@ export function BindingsTable({
           const name = binding.identity?.name ?? "";
           const source = provenance(binding);
           const state = bindingState(binding, sets);
+          const diagnostics = binding.egressDiagnostics;
+          const missing = (reference: string) => diagnostics?.missingSets.includes(reference) ?? !sets.has(reference);
+          const invalid = (reference: string) =>
+            diagnostics?.invalidSets.find((entry) => entry.identity?.name === reference);
           const expires = binding.spec?.expiresAt;
           const expiresAt = expires ? timestampDate(expires) : null;
           const references = binding.spec?.policySets ?? [];
           const labels = (
             <Group gap={4}>
               {references.map((reference) => (
-                <Badge key={reference} color={sets.has(reference) ? undefined : "red"} variant="light">
+                <Badge
+                  key={reference}
+                  color={missing(reference) || invalid(reference) ? "red" : undefined}
+                  variant="light"
+                >
                   {reference}
-                  {sets.has(reference) ? "" : "?"}
+                  {missing(reference) ? " · missing" : invalid(reference) ? " · invalid for egress" : ""}
                 </Badge>
               ))}
               <Button size="compact-xs" variant="subtle" onClick={() => toggle(name)}>
@@ -227,14 +238,55 @@ export function BindingsTable({
               <Table.Tr key={`${name}-rules`}>
                 <Table.Td colSpan={columns}>
                   <Stack gap="sm">
+                    <Text size="xs" c="dimmed">
+                      Egress catalog resolution does not verify credentials, proxy propagation, or access for a
+                      particular request.
+                    </Text>
                     {references.map((reference) => {
                       const set = sets.get(reference);
-                      return set ? (
-                        <PolicySetRules key={reference} policySet={set} credentials={credentials} />
-                      ) : (
-                        <Text key={reference} size="sm" c="red">
-                          {reference}: not present in the current PolicySet view
-                        </Text>
+                      const refusal = invalid(reference);
+                      const resolved = diagnostics?.resolvedSets.find((entry) => entry.identity?.name === reference);
+                      let egressLabel: (index: number) => string;
+                      if (
+                        refusal &&
+                        set &&
+                        set.identity?.uid === refusal.identity?.uid &&
+                        set.generation === refusal.generation
+                      ) {
+                        egressLabel = () => "does not grant egress";
+                      } else if (
+                        resolved &&
+                        set &&
+                        set.identity?.uid === resolved.identity?.uid &&
+                        set.generation === resolved.generation
+                      ) {
+                        egressLabel = (index) =>
+                          resolved.ruleIndices.includes(index) ? "resolves for egress" : "does not grant egress";
+                      } else {
+                        egressLabel = () => "resolution unavailable for this version";
+                      }
+                      return (
+                        <Stack key={reference} gap={4}>
+                          {missing(reference) && (
+                            <Text size="sm" c="red">
+                              {reference}: missing PolicySet
+                            </Text>
+                          )}
+                          {refusal && (
+                            <Text size="sm" c="red">
+                              {reference}: no egress rules resolve. {refusal.reason}
+                            </Text>
+                          )}
+                          {set && !missing(reference) && (
+                            <PolicySetRules policySet={set} credentials={credentials} egressLabel={egressLabel} />
+                          )}
+                          {!set && !missing(reference) && (
+                            <Text size="sm" c="dimmed">
+                              {reference}: rule details unavailable in the current PolicySet view.
+                              {resolved && ` ${resolved.ruleIndices.length} egress rules resolve in the catalog.`}
+                            </Text>
+                          )}
+                        </Stack>
                       );
                     })}
                   </Stack>

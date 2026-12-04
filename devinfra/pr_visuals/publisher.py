@@ -201,7 +201,7 @@ def _parse_cli(argv: Sequence[str] | None = None) -> tuple[PublicationConfig, st
 @dataclass
 class PublicationResult:
     summary: str = "No tests executed by Bazel CI exposed screenshot output records."
-    conclusion: Literal["success", "failure", "neutral"] = "neutral"
+    conclusion: Literal["success", "failure", "neutral", "skipped"] = "neutral"
     comment: CommentUpdate | None = None
     details_url: str | None = None
     ci_failures: list[str] = field(default_factory=list)
@@ -339,8 +339,29 @@ def _publish(
     result.diff = diff_check(review_tests)
 
 
+def superseding_attempt(config: PublicationConfig, *, github: Github) -> int | None:
+    """The CI run's current attempt, when a rerun has replaced the one being published."""
+    current = github.get_repo(config.repository).get_workflow_run(int(config.ci_run_id)).run_attempt
+    return current if current > int(config.ci_run_attempt) else None
+
+
 def _report(config: PublicationConfig, *, github: Github, result: PublicationResult) -> list[Exception]:
     errors: list[Exception] = []
+    # A failed attempt's publication waits out its abandoned invocation, so it often
+    # finishes after a rerun has already reported this head. Its stale verdict must not
+    # replace the rerun's comment or diff check.
+    try:
+        newer = superseding_attempt(config, github=github)
+    except Exception:
+        # Reporting this attempt's own verdict is the pre-rerun behavior; keep it.
+        logger.exception("Could not read the CI run's current attempt")
+        newer = None
+    if newer is not None:
+        logger.info("CI attempt %s superseded attempt %s", newer, config.ci_run_attempt)
+        result.conclusion = "skipped"
+        result.summary = f"Superseded by CI attempt {newer}, which reports this head's visual review."
+        result.diff = None
+        result.comment = None
     logger.info("Updating review comment and check")
     if result.diff is not None:
         diff_conclusion, diff_summary = result.diff

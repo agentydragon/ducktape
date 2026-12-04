@@ -20,11 +20,24 @@ spec:
         kind: HelmRepository
         name: gitlab-spike
         namespace: gitlab-spike
-      version: 10.5.1
+      version: 10.6.3
   install:
     remediation:
       retries: -1
   interval: 15m
+  postRenderers:
+    - kustomize:
+        patches:
+          - patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: gitlab-spike-webservice-default
+              spec:
+                progressDeadlineSeconds: 1800
+            target:
+              kind: Deployment
+              name: gitlab-spike-webservice-default
   timeout: 30m
   upgrade:
     remediation:
@@ -95,7 +108,7 @@ spec:
       webservice:
         deployment:
           startupProbe:
-            failureThreshold: 60
+            failureThreshold: 180
             httpGet:
               path: /-/liveness
               port: 8080

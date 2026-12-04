@@ -4,7 +4,6 @@ HTTPRoute, NetworkPolicy, and the app ServiceAccount.
 
 from __future__ import annotations
 
-from typing import cast
 from urllib.parse import urlsplit
 
 from cdk8s import ApiObjectMetadata, Duration, Size
@@ -14,7 +13,6 @@ from cdk8s_plus_34 import (
     Cpu,
     CpuResources,
     EnvValue,
-    IApiResource,
     MemoryResources,
     Role,
     RoleBinding,
@@ -42,7 +40,7 @@ from cluster.cdk8s.agentplane import (
 )
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
-from cluster.cdk8s.api_resource import custom_resource
+from cluster.cdk8s.api_resource import as_api_resource, custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.forgejo_registry.pull_credentials import forgejo_images_creds_external_secret
 from cluster.cdk8s.gateway import https_route
@@ -144,26 +142,12 @@ class App(Construct):
                 RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch"]),
                 # The app lists names to present in the operator's create form.
                 RolePolicyRule(resources=[custom_resource(GROUP, "sandboxtemplates")], verbs=["list"]),
-                RolePolicyRule(resources=[cast(IApiResource, ApiResource.PODS)], verbs=["get", "list", "watch"]),
+                RolePolicyRule(resources=[as_api_resource(ApiResource.PODS)], verbs=["get", "list", "watch"]),
                 # The operator's console stream attaches to the Sandbox VM's serial console.
                 RolePolicyRule(
                     resources=[custom_resource("subresources.kubevirt.io", "virtualmachineinstances/console")],
                     verbs=["get"],
                 ),
-                RolePolicyRule(
-                    resources=[
-                        custom_resource(GROUP, resource)
-                        for resource in (
-                            "egresscredentials",
-                            # The create form lists the sets; the live views watch both.
-                            "policysets",
-                            "policybindings",
-                        )
-                    ],
-                    verbs=["get", "list", "watch"],
-                ),
-                # Keep until every app Pod runs the PolicyService client and its old-image rollback window has ended.
-                RolePolicyRule(resources=[custom_resource(GROUP, "policybindings")], verbs=["create", "delete"]),
             ],
         )
         RoleBinding(

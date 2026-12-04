@@ -27,6 +27,7 @@ from cluster.cdk8s import (
     cpap_sync,
     crossplane,
     crossplane_forgejo_agentydragon,
+    crossplane_provider_agentplane,
     descheduler,
     dns_automation,
     ducktape_flux,
@@ -1108,11 +1109,11 @@ def generate_manifests(root: Path) -> None:
             seaweedfs_operator_kustomization,
         ),
     )
-    ollama_app_artifact = artifact("ollama-app", ollama_app.OUTPUT_DIR)
+    ollama_app_artifact = artifact("ollama-app", ollama_app.OUTPUT_DIR, ollama_app.PINS_DIR)
     ollama_kustomization = ollama_app.ollama(
         flux_chart,
         # No `namespace=`: that transformer would also rewrite the RoleBinding's `claude-sandbox` subject.
-        write_directory(root, ollama_app_artifact, ollama_app.chart),
+        write_directory(root, ollama_app_artifact, ollama_app.chart, include_copied_components=True),
         external_secrets_operator_kustomization,
         kyverno_kustomization,
         monitoring_crds_kustomization,
@@ -2329,6 +2330,22 @@ def generate_manifests(root: Path) -> None:
         litellm_kustomization,
         cert_manager_environment_kustomization,
     )
+    crossplane_provider_agentplane_artifact = artifact(
+        crossplane_provider_agentplane.NAME,
+        crossplane_provider_agentplane.OUTPUT_DIR,
+        crossplane_provider_agentplane.PINS_DIR,
+    )
+    crossplane_provider_agentplane_kustomization = crossplane_provider_agentplane.resources(
+        flux_chart,
+        write_directory(
+            root,
+            crossplane_provider_agentplane_artifact,
+            crossplane_provider_agentplane.chart,
+            include_copied_components=True,
+        ),
+        crossplane_provider_kustomization,
+        cert_manager_environment_kustomization,
+    )
     litellm_buildbuddy_crossplane_artifact = artifact(
         litellm_buildbuddy_crossplane.NAME, litellm_buildbuddy_crossplane.OUTPUT_DIR
     )
@@ -2375,6 +2392,7 @@ def generate_manifests(root: Path) -> None:
         kyverno_kustomization,
         monitoring_crds_kustomization,
         litellm_crossplane_keys_kustomization,
+        crossplane_provider_agentplane_kustomization,
     )
     archive_artifact = artifact(gaffer_archive.NAME, gaffer_archive.OUTPUT_DIR)
     flux.flux_kustomization(
@@ -2496,6 +2514,7 @@ def generate_manifests(root: Path) -> None:
             litellm_keys_tf_artifact,
             litellm_crossplane_keys_artifact,
             buildbuddy_provider_artifact,
+            crossplane_provider_agentplane_artifact,
             litellm_buildbuddy_crossplane_artifact,
             reflector_artifact,
             seaweedfs_cluster_artifact,

@@ -18,6 +18,29 @@ execution `error` object when present. These are the same error details included
 fallback and caller-authorized Action receipt; clients can inspect them without parsing text.
 An unknown outcome still requires inspecting effects before requesting another execution.
 
+## Identity claims
+
+With `identity_claims.mode: "on"`, each Connection's `bound_identity` holds a claim in PolicyService
+(owner kind `connection`, from the edge's `spiffe://agentplane/mcp-edge` SVID; key = Connection ID, fenced by the
+Identity UID), so PolicyService refuses to delete an Identity a Connection is bound to. Only `bound_identity` pins
+an incarnation. A grant's `original_identity` is consent history and an enrollment's `caller_identity` a consent not
+yet exchanged (`Activate` re-checks it); neither is claimed. A Connection whose grants are all revoked stays bound,
+so it keeps its claim until an unbind.
+
+- Register before the row commits: consent activation (new Connection, or reconnect to another Identity) and
+  operator rebind. A dead incarnation refuses the bind (`Identity is missing or no longer current`); an unreachable
+  PolicyService refuses it `UNAVAILABLE` (fail closed). Other calls never touch PolicyService.
+- Release after the commit that drops the old incarnation (rebind, reconnect, unbind), and after a failed commit
+  for the claim just registered. A failed release is logged; the sync repairs it.
+- `SyncClaims` runs at startup and every `identity_claims.sync_period_seconds`: it lists `external_connection`
+  after opening the sync stream and replaces the edge's claims with that set. A bind holds the read side of a
+  process-wide lock from its register to its commit; a sync holds the write side, so a sync never sweeps a claim
+  whose row is about to commit. Multiple replicas each sync their own view; each sees every committed row.
+- `mode: "off"` makes no claim call. All three `identity_claims` fields are required in both modes.
+- Roll: the manifest and the image roll separately. A new pod with the new manifest on the old image crash-loops
+  (unknown key), and one with the new image on the old manifest fails validation (required key); the rolling update
+  keeps the old pods serving until the image carrying the setting rolls, which the operator accepts.
+
 ## Agent guides
 
 `get_guide(name="index")` reads the workflow index; request `session_delegation` before launching

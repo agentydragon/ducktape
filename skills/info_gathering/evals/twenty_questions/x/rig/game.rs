@@ -21,13 +21,13 @@ use crate::docker_exec::ScratchContainer;
 use chrono::Utc;
 use guesser_tools::{AskYesNoQuestionTool, ExecTool, GuessAnswerTool, SimCallback};
 use prompts::{load_first_user_message, load_scratch_system_note, load_sim_prompt};
-use rig::client::{AgentClientExt, CompletionClient, ProviderClient};
-use rig::completion::Chat;
+use rig::DynModel;
+use rig::agent::{Agent, AgentBuilder};
 use rig::message::ToolChoice;
+use rig::operation::Completion;
+use rig::providers::{anthropic::Anthropic, openai::OpenAI};
 use runfiles::Runfiles;
-use simulator::{
-    SharedAction, SimAnswerTool, SimCorrectAnswerTool, SimInvalidInputTool, invoke_simulator_erased,
-};
+use simulator::{Simulator, invoke_simulator};
 use state::{GameState, RunSummary, SharedGameState};
 use std::fs;
 use std::io::Write;
@@ -57,8 +57,8 @@ struct GameConfig<'a> {
 
 /// Run the 20 Questions game.
 ///
-/// Creates a scratch container for the guesser's exec tool, builds both
-/// agents, runs the game loop, and cleans up the container afterwards.
+/// Creates a scratch container for the guesser's exec tool, runs the game,
+/// and cleans up the container afterwards.
 pub async fn run_game(
     model_name: &str,
     api: &str,
@@ -85,6 +85,12 @@ pub async fn run_game(
 
     let first_message = load_first_user_message(&r, variant.domain_description, variant.turn_limit);
 
+    let model = match api {
+        "openai" => OpenAI::from_env()?.responses(model_name).erase(),
+        "anthropic" => Anthropic::from_env()?.completion(model_name).erase(),
+        _ => anyhow::bail!("Unknown API provider: {api}. Use 'openai' or 'anthropic'."),
+    };
+
     // Create the scratch container for the guesser's exec tool.
     log::info!("Creating scratch container ({SCRATCH_IMAGE})...");
     let scratch = Arc::new(ScratchContainer::create(SCRATCH_IMAGE).await?);
@@ -100,33 +106,7 @@ pub async fn run_game(
         summary_path: &summary_path,
     };
 
-    let result = match api {
-        "openai" => {
-            let client = rig::providers::openai::Client::from_env()?;
-            run_with_client(
-                &client,
-                model_name,
-                &guesser_system,
-                &sim_system,
-                &scratch,
-                &config,
-            )
-            .await
-        }
-        "anthropic" => {
-            let client = rig::providers::anthropic::Client::from_env()?;
-            run_with_client(
-                &client,
-                model_name,
-                &guesser_system,
-                &sim_system,
-                &scratch,
-                &config,
-            )
-            .await
-        }
-        _ => anyhow::bail!("Unknown API provider: {api}. Use 'openai' or 'anthropic'."),
-    };
+    let result = run_with_model(model, &guesser_system, &sim_system, &scratch, &config).await;
 
     // Clean up the scratch container regardless of game outcome.
     log::info!("Cleaning up scratch container...");
@@ -137,62 +117,29 @@ pub async fn run_game(
     result
 }
 
-/// Build guesser and simulator agents from any provider client, then run the game loop.
-async fn run_with_client<C: CompletionClient>(
-    client: &C,
-    model_name: &str,
+/// Build the guesser and simulator with the selected completion model.
+async fn run_with_model(
+    model: DynModel<Completion>,
     guesser_system: &str,
     sim_system: &str,
     scratch: &Arc<ScratchContainer>,
     config: &GameConfig<'_>,
-) -> anyhow::Result<RunSummary>
-where
-    C::CompletionModel: 'static,
-{
-    // Shared state for capturing simulator tool calls.
-    let sim_action: SharedAction = Arc::new(Mutex::new(None));
-
-    // Shared game state for turn tracking.
+) -> anyhow::Result<RunSummary> {
     let game_state: SharedGameState = Arc::new(Mutex::new(GameState::new(config.turn_limit)));
-
-    // Build the simulator agent (used internally by game tools).
-    let sim = client
-        .agent(model_name)
-        .preamble(sim_system)
-        .tool(SimAnswerTool {
-            action: sim_action.clone(),
-        })
-        .tool(SimCorrectAnswerTool {
-            action: sim_action.clone(),
-        })
-        .tool(SimInvalidInputTool {
-            action: sim_action.clone(),
-        })
-        .tool_choice(ToolChoice::Required)
-        .build();
-
-    // Create the simulator callback that the guesser tools will invoke.
-    // We wrap the simulator in an Arc so the closure can capture it.
-    let sim = Arc::new(sim);
+    let sim = Arc::new(Simulator::new(model.clone(), sim_system));
     let invoke_sim: SimCallback = {
-        let sim = sim.clone();
         let game_state = game_state.clone();
-        let sim_action = sim_action.clone();
         Arc::new(move |player_message: &str| {
             let sim = sim.clone();
             let game_state = game_state.clone();
-            let sim_action = sim_action.clone();
             let msg = player_message.to_string();
-            Box::pin(
-                async move { invoke_simulator_erased(&sim, &game_state, &sim_action, &msg).await },
-            )
+            Box::pin(async move { invoke_simulator(&sim, &game_state, &msg).await })
         })
     };
 
     // Build the guesser agent with game tools and exec tool.
     // tool_choice=Required forces the guesser to always use a tool.
-    let guesser = client
-        .agent(model_name)
+    let guesser = AgentBuilder::new(model)
         .preamble(guesser_system)
         .default_max_turns(100)
         .tool(AskYesNoQuestionTool {
@@ -214,11 +161,11 @@ where
 
 /// Provider-agnostic game loop.
 ///
-/// The guesser uses `Chat` with `tool_choice=Required`. Rig's agent loop
+/// With `tool_choice=Required`, Rig's agent loop
 /// auto-executes tools (ask_yes_no_question, guess_answer, exec). The game
 /// tools internally invoke the simulator and update shared game state.
 async fn run_game_loop(
-    guesser: &(impl Chat + Sync),
+    guesser: &Agent,
     game_state: &SharedGameState,
     config: &GameConfig<'_>,
 ) -> anyhow::Result<RunSummary> {

@@ -11,13 +11,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"github.com/cosi-project/runtime/pkg/state/owned"
 )
 
 func initialSessionWaitRuntime(t *testing.T) *Runtime {
 	t.Helper()
-	store := state.WrapCore(namespaced.NewState(inmem.Build))
+	store := state.WrapCore(inmem.NewState())
 	return &Runtime{sessionWorkerDone: make(chan struct{}), changes: make(chan struct{}), lifecycleState: store, desired: lifecycle.EnvironmentDesired{Mode: lifecycle.Inactive, Generation: 1}}
 }
 

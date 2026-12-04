@@ -91,14 +91,17 @@ class Settings(BaseModel):
     )
     policy_namespace: str = Field(
         description="Kubernetes namespace whose PolicySets and PolicyBindings this service watches; "
-        "it writes `ActionsReady` conditions only on those bindings."
+        "it keeps a local policy index and derives its diagnostics from the rules used for admission."
     )
     policy_service: PolicyServicePeer = Field(
         description="PolicyService, the one source of every Identity this service reads outside orchestration_v1."
     )
     caller_service_account_namespaces: Set[str] = Field(
-        description="Kubernetes namespaces whose live WorkloadCredentials the SVID resolver reads; "
-        "it does not grant Action approval."
+        default_factory=frozenset,
+        exclude_if=lambda value: not value,
+        description="Kubernetes namespaces whose workload SVIDs may be resolved through PolicyService; "
+        "leave empty when this service accepts only service SVIDs and delegated service calls. "
+        "It does not grant Action approval.",
     )
     direct_wait_seconds: float = Field(
         default=DEFAULT_DIRECT_WAIT_SECONDS,

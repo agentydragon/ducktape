@@ -61,7 +61,7 @@ def chart(app: App) -> Chart:
         NAMESPACE,
         repository=repository,
         chart="cloudnative-pg",
-        version="0.29.1",
+        version="0.29.2",
         interval="30m",
         install=HelmReleaseSpecInstall(
             crds=HelmReleaseSpecInstallCrds.CREATE_REPLACE, remediation=HelmReleaseSpecInstallRemediation(retries=3)
@@ -75,7 +75,7 @@ def chart(app: App) -> Chart:
         NAMESPACE,
         repository=repository,
         chart=_BARMAN_CLOUD,
-        version="0.8.0",
+        version="0.9.0",
         interval="30m",
         install=HelmReleaseSpecInstall(
             crds=HelmReleaseSpecInstallCrds.CREATE_REPLACE, remediation=HelmReleaseSpecInstallRemediation(retries=3)

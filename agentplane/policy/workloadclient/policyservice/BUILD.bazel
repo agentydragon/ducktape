@@ -1,0 +1,20 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "policyservice",
+    srcs = ["client.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/identity/auth",
+        "//agentplane/identity/credentials/api/v1alpha1",
+        "//agentplane/identity/credentials/resolver",
+        "//agentplane/identity/credentials/workloadid",
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/types",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)

@@ -310,7 +310,7 @@ def recorder_containers() -> list[k8s.Container]:
         ),
         k8s.Container(
             name="upstream-recorder",
-            image="mitmproxy/mitmproxy:12.2.3",
+            image="mitmproxy/mitmproxy:12.3.1",
             # Start the recorder before providers dispatch their first probe.
             restart_policy="Always",
             command=[

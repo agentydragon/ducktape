@@ -40,7 +40,7 @@ func (a *commands) createSessionCommand() *cobra.Command {
 		Short: "Create a Session in an existing Sandbox",
 		Long: `Calls SessionDispatcher.CreateSession. SESSION_ID is a caller-supplied canonical UUID and is the idempotency key.
 --identity and --identity-uid name the exact Identity the Sandbox runs as (its spec.identity and that
-Identity's live UID); the Dispatcher refuses any other. Naming it grants nothing. --spec is a SessionSpec in ProtoJSON. --additional-instructions appends standing context to any
+Identity's live UID; "agentplane egress rules" prints both for the caller); the Dispatcher refuses any other. Naming it grants nothing. --spec is a SessionSpec in ProtoJSON. --additional-instructions appends standing context to any
 instructions in the spec, separated by a blank line. Creating a Session does not create a model turn:
 the caller must send it separately with submit-input. A setup script may execute during materialization, but
 is not model input. After an unknown outcome, use the sessions/get Action with the same SESSION_ID. The command

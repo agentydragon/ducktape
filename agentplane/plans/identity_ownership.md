@@ -23,6 +23,16 @@ case.
 Out of scope: deleting a Sandbox whose Runtime cannot recover
 ([`WEDGED_SESSION_AND_SANDBOX_RECOVERY`](task_dag.md#wedged_session_and_sandbox_recovery--archive-a-session-and-delete-a-sandbox-when-the-runtime-cannot-recover)).
 
+## End state
+
+**Stated by the operator, 2026-11-30.** Identities are never again authoritatively stored in Kubernetes;
+the only authoritative record is in PostgreSQL, behind PolicyService. A Kubernetes `Identity` object
+survives only as a **declaration** (a Crossplane-style managed resource in `agentplane.m.allegedly.works`,
+reconciled by `crossplane-provider-agentplane`): applying it causes an Agentplane Identity record to be
+reconciled to it, and its status reports the record's UID as a copy. Nothing reads the declaration as
+truth. Objects that name an Identity (`Sandbox.spec.identity`, `WorkloadCredential` and `PolicyBinding`
+subjects, the `identity-uid` label) refer to the PostgreSQL record.
+
 ## Why now
 
 - **2026-11-23, `public-coder-ducktape-3`:** the Sandbox delete dialog listed three archived Sessions
@@ -242,26 +252,59 @@ because the reference invariants (bindings, delete rule) need one transaction an
 across objects. Sessions stay in a database (volume; agent traces stay out of etcd). Portability away
 from Kubernetes is not the reason.
 
-Costs this accepts: a watch API replacing the `policy/reader` informers; a reconciler for declared
-intent; owned `PolicyBinding`s lose Kubernetes GC unless they move too (explicit cascade); no `kubectl`
-on the record; tests swap PolicyService fakes for the real service.
+PolicyService provides the watch API. Crossplane reconciles declared intent. Identity-owned policy
+bindings now share the Identity deletion transaction.
 
-Open:
+**Decided, operator 2026-11-30: the Policy Controller's PolicyService owns the record, in its own
+PostgreSQL database.** The Dispatcher's database would co-locate Session claims, but every service's
+authentication would then depend on it, and PolicyService is already the only reader and writer for
+callers, so the move stays behind its API. The inbox, History and Connection copies stay in their own
+databases as UID pins and learn "Identity gone" from the watch; they need no co-location.
 
-- **Database owner.** PolicyService has none. Dispatcher's database would co-locate Session claims, but
-  is a poor home for the record: every service's authentication would then depend on it
-  (`RECORD_COLOCATION_DESIGN`). The inbox, History and Connection copies stay in their own databases as
-  UID pins and learn "Identity gone" from the watch; they need no co-location.
-- **Name of the intent kind** and its reconciler's home.
-- **Migration and cutover:** existing Sessions and grants keep their UIDs
-  ([staging data rule](../AGENTS.md#preserve-staging-data-during-service-extractions)).
+**Decided, operator 2026-11-30: a claims table enforces the delete rule.** An owner (Sandbox
+Controller, Dispatcher, MCP edge) registers a claim on an Identity incarnation before it commits the
+row that names it, and releases it when the row goes. `DeleteIdentity` is one transaction that fails
+while claims exist; a reconciler repairs a claim left behind or missing after an owner crashes between
+the two steps, so the race between registering and committing stays advisory until it exists. This is
+a stopgap for objects that live outside this database: as more of them move into Agentplane's
+database (operator, 2026-11-30: "eventually things will likely converge"), their claims become
+ordinary references in one transaction and the table shrinks. Rejected: a two-phase delete (mark
+`deleting`, ask each owner), because it needs every owner reachable and cannot answer for a deleted
+and recreated owner.
 
-Readers behind PolicyService (below) keep the move internal to PolicyService: no caller reads the CRs.
+**Decided, operator 2026-11-30: `Sandbox.spec.identity` stays part of the Sandbox spec in Kubernetes
+for the time being; it may move later.** The Sandbox Controller registers and releases the claim when
+a Sandbox binds or unbinds.
+
+**Decided, operator 2026-11-30: the Kubernetes declaration keeps the kind `Identity`, in Agentplane's
+API group, as a Crossplane-style managed resource.** The object is the declared intent; Agentplane
+owns the record it reconciles into. The record carries no marker of the declaration, and no record is
+protected from `DeleteIdentity` (see the next decision). Following Crossplane's convention, the object's name is the
+external name by default, and the record's own UID is reported in the object's status: it is not the
+object's `metadata.uid`, which a re-applied manifest changes.
+
+The [cutover](https://github.com/agentydragon/ducktape/pull/21106) started with new UIDs.
+Pre-cutover UID pins in Sessions, inboxes, grants and Connections refer to the old Identities.
+History retains its attribution. Staging recovery is forward-only. The
+[remaining consumer checks](task_dag.md#identity_db_cutover--verify-identity-consumers-on-staging)
+cover credential issuance and Connection rebinding.
+
+**Decided, operator 2026-11-30: Crossplane has no special RPCs.** The provider reads, creates and deletes its
+records with `GetIdentity`, `CreateIdentity` (idempotency key from its object's UID) and `DeleteIdentity` (with the
+UID it recorded), as every writer does, and is listed in `reader_services` and `writer_services`. There is no
+`Identity.declared`, no `declaration` column, no `declaration_services` role and no rule that `DeleteIdentity`
+refuses a declared record: a non-Crossplane caller may delete a Crossplane-declared record, and the provider then
+reports the loss rather than recreating it. A record the object did not create (same name, other UID) is a
+conflict the provider reports and never adopts or deletes. `forProvider.description` is immutable for now (the
+provider refuses a change; changing it would need a new UID).
+
+**Decided, operator 2026-11-30: deleting a declaration deletes the Identity if it is deletable.**
+Crossplane's `Delete` management policy is honored. When Crossplane asks for the deletion, PolicyService
+deletes the record unless claims exist; while claims exist the object is held by its finalizer, which
+Agentplane does not release until nothing uses the Identity. A Flux prune of a declaration therefore
+waits for its claims, which is the intended behavior.
 
 ### Readers behind PolicyService
-
-Approved by the operator, 2026-11-26, as the step that pays off on either store: only PolicyService
-reads or writes Identity CRs, so a later store change is internal to it. Done.
 
 Operator choice, 2026-11-26: a shared client keeps one `WatchIdentities` stream per process and answers
 lookups locally (name to UID, deleting counts as gone), refusing when its stream is not current.
@@ -272,8 +315,7 @@ all authentication and adds a hop. Consequence: while its view is stale past the
 
 Read-your-writes: a watch view misses an Identity created moments ago, so a launcher's `CreateIdentity`
 then `CreateEnvironment` was refused (#20273 system tests). Interim fix (#20298, operator-approved
-2026-11-26): on a miss in a current view, the cache reads through a reader-only `GetIdentity` that reads
-the API server. Hits stay local; a stale view still refuses. A writer waits for its own views with
+2026-11-26): on a miss in a current view, the cache reads through a reader-only `GetIdentity` against the authoritative store. Hits stay local; a stale view still refuses. A writer waits for its own views with
 `Cache.WaitFor`, which needs no store revision (a Kubernetes `resourceVersion` is only comparable for equality).
 With the record in Agentplane's database a monotonic revision can ride on write responses and watch frames,
 but that does not let a writer wait for another process's view: a create in one service used in another still
@@ -282,15 +324,9 @@ needs no new wire field (`TODO` in `policy/identitycache/cache.go`).
 Stale view: every verifier stays fail-closed after the grace; the Sandbox Controller
 gates only starts (operator, 2026-11-30; #20889).
 
-**State, 2026-11-30.** Every Identity reader, the Sandbox Controller reconciler included, runs on the
-cache. Only the Policy Controller (`policy_controller/internal/rpc` reads the CRs for PolicyService) reads them,
-and of the roles only it holds `identities` RBAC. Rollout gotcha: services that restart before the Policy Controller's new
-allowlist is applied are refused (`PermissionDenied`, stale view) until it is; on staging that lasted
-about 30 seconds.
-
-Auth-path and RBAC steps follow [changes that can break staging](../AGENTS.md#changes-that-can-break-staging).
-`sandboxreader` reads a Sandbox's Identity from the policy namespace; staging uses one namespace for
-both, and the reader documents the assumption.
+Roll out PolicyService's reader allowlist before restarting clients that need it to populate their
+Identity view. `sandboxreader` resolves Sandbox Identities in the policy namespace; staging uses
+one namespace for both.
 
 ## 3. Deleting an Identity
 
@@ -347,7 +383,7 @@ that Identity's grants.
 
 | Decision            | Choice                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Still open                                                                                                                                                                         |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2. Store            | Identity record in Agentplane's database; the CR goes away; an optional Crossplane (or equivalent) controller may reconcile a Kubernetes-declared Identity into it ([section 2](#2-where-the-identity-record-lives)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Database owner; intent kind's name; migration and cutover.                                                                                                                         |
+| 2. Store            | Identity record in Agentplane's database; the CR goes away; an optional Crossplane (or equivalent) controller may reconcile a Kubernetes-declared Identity into it ([section 2](#2-where-the-identity-record-lives)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Remaining staging consumer checks.                                                                                                                                                 |
 | 1. Binding          | Hosting and attachment relations, the same-Identity invariant, bind/unbind on both sides, use-time check where possible, state rules for hosted Sessions, stopped-Session reference ([section 1](#1-binding-sessions-and-sandboxes-to-an-identity)).                                                                                                                                                                                                                                                                                                                                                                                                                                     | A Session's own Identity change; whether hosted `CreateSession` names the Identity; database home of `Sandbox.spec.identity`; hosted extra attachments; Sandbox incarnation field. |
 | 3. Delete rule      | Blocked while any Sandbox, open Session or Connection names the Identity ([section 3](#3-deleting-an-identity)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | The Connection check is advisory (may race) until the database holds the claims.                                                                                                   |
 | 4. Finished Session | Stopping a Session drops its claim on its Identity. Resuming a stopped Session whose Identity was deleted is refused until it is rebound to a live Identity. Stop is not the app archive flag.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Rebind is decision 1's Session bind. Past turns keep their Identity; History stays readable.                                                                                       |
@@ -358,18 +394,15 @@ that Identity's grants.
 
 - **1. Binding remainder:** the OPEN items in
   [section 1](#1-binding-sessions-and-sandboxes-to-an-identity).
-- **Database owner** (decision 2), with `RECORD_COLOCATION_DESIGN`.
-- **5. Teardown owner.** Not decided; depends on the durable owner named for decision 2's database.
+- **5. Teardown owner.** Not decided.
   Candidates: an app-driven checklist of idempotent steps (nothing new, no unattended finish), or a
   backend "finish agent" operation (resumable, unattended) owned by Dispatcher or by the database's
   owner. The app may not own it ([dependency rule](../docs/service_boundaries.md)). Delete-driven
   teardown (deleting the Identity finishes Sessions and deletes Sandboxes) is out: the delete rule
   blocks it.
-- **Migration and cutover design** (section 2).
 
 ## Follow-ups
 
-- Readers behind PolicyService (section 2): in flight; remaining steps listed there.
 - Sandbox delete dialog: use the dry run for "delete identity too" (decision 3); retire the
   name-matched Session check.
 - File nodes for rule enforcement, the Session stop state, the bind/unbind operations, the use-time

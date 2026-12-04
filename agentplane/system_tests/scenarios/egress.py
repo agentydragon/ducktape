@@ -21,7 +21,6 @@ empty history behind a green unit suite -- was caught by a person noticing.
 from __future__ import annotations
 
 import asyncio
-import json
 import textwrap
 from datetime import UTC, datetime
 
@@ -36,6 +35,9 @@ from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispa
 from agentplane.system_tests.deployment import runtime_grant
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.identity import sandbox_identity
+from agentplane.system_tests.driver.policy_objects import PolicyObjects
+from agentplane.system_tests.driver.policy_service import policy_manager_client
 from agentplane.system_tests.driver.sandbox import Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
@@ -45,7 +47,7 @@ from agentplane.system_tests.scenarios.egress_platform import (
     UNLISTED_HOST,
     create_kubernetes_probe,
     decision_for,
-    kubectl_create_binding,
+    wait_for_kubernetes_probe,
 )
 from agentplane.testing.scripted_model import Text
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
@@ -99,6 +101,13 @@ async def a_bound_sandbox_reaches_what_its_policy_names_and_nothing_else(
     the same Sandbox reaches a named public host and is refused elsewhere."""
     view = await sandbox(f"systest-probe-{harness}", policies=[GITHUB_CLONE])
     async with create_kubernetes_probe(cluster, view) as (configmap, namespace, expected_value, account, policy_set):
+
+        async def from_runner(*command: str) -> str:
+            return await cluster.exec(view.kubernetes_diagnostics.pod.name, *command, container="environment-runtime")
+
+        await wait_for_kubernetes_probe(
+            from_runner, configmap=configmap, namespace=namespace, value=expected_value, credential=policy_set
+        )
         agent = await Agent.create(
             client,
             dispatcher,
@@ -177,7 +186,10 @@ async def the_model_call_itself_goes_through_the_proxy(
 
     rules_command = "agentplane --json egress rules"
     rules_turn = await model.run_shell(agent.run, rules_command)
-    assert rules_turn.shell_json(rules_command).get("identity") == {"name": view.identity_name}, rules_turn.transcript
+    identity = await sandbox_identity(cluster, view)
+    assert rules_turn.shell_json(rules_command).get("identity") == {"name": identity.name, "uid": identity.uid}, (
+        rules_turn.transcript
+    )
     notifications_turn = await model.run_shell(
         agent.run, "agentplane notifications subscriptions --limit 1 >/dev/null && echo NOTIFICATIONS_GRPC_OK"
     )
@@ -197,10 +209,13 @@ async def the_model_call_itself_goes_through_the_proxy(
 
 async def _granted_request(cluster: Cluster) -> tuple[str, int, str]:
     """The intercepted destination the fixture's runtime-grant PolicySet admits."""
-    result = await cluster.kubectl("get", "policyset", runtime_grant.POLICY_SET, "-o", "json", timeout_s=20)
-    policy = json.loads(result)
-    rule = policy["spec"]["rules"][0]
-    return rule["hosts"][0], int(policy["metadata"]["annotations"][runtime_grant.PORT_ANNOTATION]), rule["paths"][0]
+    async with policy_manager_client(cluster) as manager:
+        policy = await manager.get_policy_set(runtime_grant.POLICY_SET)
+    assert policy is not None
+    (rule,) = policy.spec.rules
+    (host,) = rule.hosts
+    port = await cluster.kubectl("get", "service", "app", "-o", "jsonpath={.spec.ports[0].port}")
+    return host, int(port), rule.paths[0]
 
 
 async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
@@ -234,26 +249,29 @@ async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
     )
     assert refused.outcome == Decision.OUTCOME_DENY, f"an unbound sandbox was admitted: {refused!r}"
 
-    # Exercise a live Kubernetes policy update; app grant authorization has its own
-    # acceptance. The binding is owned by this exact Sandbox incarnation.
-    await kubectl_create_binding(cluster, view, runtime_grant.POLICY_SET)
-    # Observe the read-only request, not one replica's acknowledgement of the binding.
-    with tracer.start_as_current_span(
-        "system_test.egress.policy_binding.observe", record_exception=False, set_status_on_exception=False
-    ):
-        async for attempt in AsyncRetrying(stop=stop_after_delay(BINDING_SECONDS), wait=wait_fixed(1), reraise=True):
-            with attempt:
-                after = datetime.now(UTC)
-                turn = await model.run_shell(agent.run, command)
-                admitted = await decision_for(
-                    cluster,
-                    await client.get_environment(view.target),
-                    host,
-                    reader_svid_secret="app-workload-tls",
-                    after=after,
-                )
-                assert admitted.outcome == Decision.OUTCOME_ALLOW, f"{admitted!r}\n{turn.transcript}"
-                assert admitted.policy == runtime_grant.POLICY_SET, f"{admitted!r}"
+    async with PolicyObjects(cluster=cluster) as policies:
+        await policies.create_binding(
+            f"{view.target.name}-egress", sandbox=view, policy_sets=[runtime_grant.POLICY_SET]
+        )
+        # Observe the read-only request, not one replica's acknowledgement of the binding.
+        with tracer.start_as_current_span(
+            "system_test.egress.policy_binding.observe", record_exception=False, set_status_on_exception=False
+        ):
+            async for attempt in AsyncRetrying(
+                stop=stop_after_delay(BINDING_SECONDS), wait=wait_fixed(1), reraise=True
+            ):
+                with attempt:
+                    after = datetime.now(UTC)
+                    turn = await model.run_shell(agent.run, command)
+                    admitted = await decision_for(
+                        cluster,
+                        await client.get_environment(view.target),
+                        host,
+                        reader_svid_secret="app-workload-tls",
+                        after=after,
+                    )
+                    assert admitted.outcome == Decision.OUTCOME_ALLOW, f"{admitted!r}\n{turn.transcript}"
+                    assert admitted.policy == runtime_grant.POLICY_SET, f"{admitted!r}"
 
     current = await client.get_environment(view.target)
     assert current.target.uid == view.target.uid

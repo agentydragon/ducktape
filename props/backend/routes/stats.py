@@ -189,7 +189,7 @@ def get_definition_detail(image_digest: str, caller_db: CallerDb) -> DefinitionD
         return DefinitionDetailResponse(
             image_digest=definition.digest,
             display_name=definition.display_name,
-            agent_type=AgentType(definition.agent_type),
+            agent_type=definition.agent_type,
             created_at=definition.created_at,
             stats=dict(stats),
             examples=examples,

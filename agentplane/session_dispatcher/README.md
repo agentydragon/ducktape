@@ -7,6 +7,15 @@ SVIDs and explicitly scoped typed service delegation. Its health reports NOT_SER
 PolicyService Identity view has completed its first snapshot, so a caller authenticated earlier is not
 refused as UNAVAILABLE; a later PolicyService outage does not change it.
 
+The listener verifies workload certificates locally and resolves registrations through PolicyService
+using the Sessions service SVID, scoped to the Sandbox namespace. The Dispatcher uses its Kubernetes
+client for Sandbox inventory, wake and execution-account checks.
+
+To roll back across the workload reader migration, first deploy the preceding PolicyService-only
+image with the current settings. After it is serving, restore
+`resolve_workloads_via_policy_service: true` and wait for the settings rollout. Then deploy the
+older image that selects its workload reader.
+
 Native delivery calls HarnessHost through the [Environments](../environments/README.md) Service
 at `environments:8082`, presenting `spiffe://agentplane/sessions` and verifying the Sandbox
 Controller SVID. Central delivery calls the sampler. Both paths use the same HarnessHost client

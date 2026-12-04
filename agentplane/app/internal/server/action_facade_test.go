@@ -248,19 +248,13 @@ type generatedNotificationService struct {
 	notificationpb.UnimplementedNotificationsServer
 	sessionID     string
 	authorization []string
-	sendCalled    bool
 }
 
-func (s *generatedNotificationService) SendMessage(_ context.Context, _ *notificationpb.SendMessageRequest) (*notificationpb.SendMessageResponse, error) {
-	s.sendCalled = true
-	return &notificationpb.SendMessageResponse{}, nil
-}
-
-func (s *generatedNotificationService) WatchInbox(request *notificationpb.WatchInboxRequest, stream grpc.ServerStreamingServer[notificationpb.WatchInboxResponse]) error {
+func (s *generatedNotificationService) WatchSubscriptions(request *notificationpb.WatchSubscriptionsRequest, stream grpc.ServerStreamingServer[notificationpb.WatchSubscriptionsResponse]) error {
 	s.sessionID = request.GetSessionId()
 	md, _ := metadata.FromIncomingContext(stream.Context())
 	s.authorization = md.Get("authorization")
-	return stream.Send(&notificationpb.WatchInboxResponse{State: &notificationpb.WatchInboxResponse_Inbox{Inbox: &notificationpb.Inbox{SessionId: s.sessionID}}})
+	return stream.Send(&notificationpb.WatchSubscriptionsResponse{Frame: &notificationpb.WatchSubscriptionsResponse_Snapshot{Snapshot: &notificationpb.SubscriptionSnapshot{}}})
 }
 
 func TestGeneratedNotificationWatchBindsSessionIDAndServiceToken(t *testing.T) {
@@ -273,12 +267,12 @@ func TestGeneratedNotificationWatchBindsSessionIDAndServiceToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	upstream := appFacadesForTest(t, address, settings.Config{NotificationsTokenFile: tokenFile, NotificationsRequestTimeoutSeconds: 10}).NotificationHTTP
-	request := httptest.NewRequest(http.MethodGet, "/upstream/notifications/v1/sessions/a/inbox:watch", nil)
+	request := httptest.NewRequest(http.MethodGet, "/upstream/notifications/v1/sessions/a/subscriptions:watch", nil)
 	response := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/sessions/a/inbox:watch", ""); err != nil {
+	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/sessions/a/subscriptions:watch", ""); err != nil {
 		t.Fatal(err)
 	}
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"inbox"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"snapshot"`) {
 		t.Fatalf("notification watch status=%d body=%s", response.Code, response.Body.String())
 	}
 	if service.sessionID != "a" {
@@ -286,17 +280,6 @@ func TestGeneratedNotificationWatchBindsSessionIDAndServiceToken(t *testing.T) {
 	}
 	if len(service.authorization) != 1 || service.authorization[0] != "Bearer service-token" {
 		t.Fatalf("notification authorization = %v", service.authorization)
-	}
-	oldRequest := httptest.NewRequest(http.MethodPost, "/upstream/notifications/v1/messages", strings.NewReader(
-		`{"destinationRef":{"namespace":"agentplane","name":"sandbox","uid":"old-uid"},"sessionId":"session","idempotencyKey":"key","body":"hello"}`,
-	))
-	oldRequest.Header.Set("Content-Type", "application/json")
-	oldResponse := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(oldResponse, oldRequest, oldRequest.Context(), "v1/messages", ""); err != nil {
-		t.Fatal(err)
-	}
-	if oldResponse.Code != http.StatusBadRequest || service.sendCalled {
-		t.Fatalf("old Notification request status=%d sent=%v body=%s", oldResponse.Code, service.sendCalled, oldResponse.Body.String())
 	}
 }
 

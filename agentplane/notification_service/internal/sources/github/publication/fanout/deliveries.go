@@ -16,8 +16,8 @@ import (
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -194,13 +194,16 @@ type recordingCheck struct {
 	version, generation, subjectGeneration int64
 }
 
-// checkRecording runs under the GitHub lock and the inbox claim.
-func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, claim inboxstore.Claim, recording Recording) (recordingCheck, error) {
+// checkRecording runs under the GitHub lock and the subscription claim.
+func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, claim subscriptionstore.Claim, recording Recording) (recordingCheck, error) {
 	if err := githubstate.Lock(ctx, tx); err != nil {
 		return recordingCheck{}, err
 	}
-	if _, err := inboxstore.FenceClaimTx(ctx, tx, claim); err != nil {
+	if err := subscriptionstore.FenceClaimTx(ctx, tx, claim); err != nil {
 		return recordingCheck{}, err
+	}
+	if recording.SubscriptionID != claim.SubscriptionID {
+		return recordingCheck{}, fmt.Errorf("recording for subscription %s under the claim of %s", recording.SubscriptionID, claim.SubscriptionID)
 	}
 	var cancelled bool
 	var check recordingCheck
@@ -227,30 +230,39 @@ func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, cla
 	return check, nil
 }
 
-// Record appends the matched deliveries to the Session's mailbox, then moves the subscription past them and
-// schedules its next attempt, in one transaction. Appending comes first and is idempotent, so a crash between
-// the two repeats the append.
+// Record appends the matched deliveries, observations and mergeability events to the Session's mailbox, then
+// moves the subscription past them and schedules its next attempt, in one transaction. Appending comes first and
+// is idempotent, so a crash between the two repeats the append.
 //
 // Nothing is appended, and the subscription is made due at once, if a fence or the subject refresh no longer
 // holds. If a grant expires while the page is written, the transaction is rolled back and the call fails with
 // *githubstate.RefreshDeferredError. It fails with ErrClaimLost if the claim no longer holds, and does nothing for a
 // cancelled, expired or changed subscription.
-func (c *Coordinator) Record(ctx context.Context, claim inboxstore.Claim, recording Recording) error {
+func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim, recording Recording) error {
 	var allowed recordingCheck
+	var pending page
 	if err := c.runner.Run(ctx, func(tx transaction.Tx) error {
 		var err error
 		allowed, err = c.checkRecording(ctx, tx, claim, recording)
+		if err != nil || !allowed.current {
+			return err
+		}
+		pending, err = c.readPending(ctx, tx, recording)
 		return err
 	}); err != nil {
 		return err
 	}
 	if allowed.current {
+		entries := make([]entry, 0, len(recording.Matched)+len(pending.entries))
 		for _, delivery := range recording.Matched {
+			entries = append(entries, entry{key: delivery.Event.WebhookEvent.SourceEventKey(), payload: delivery.Fact})
+		}
+		for _, e := range append(entries, pending.entries...) {
 			if err := mailbox.Append(ctx, c.mailbox, claim.SessionID, mailbox.Event{
 				Provider:       "github",
-				SourceEventKey: delivery.Event.WebhookEvent.SourceEventKey(),
+				SourceEventKey: e.key,
 				SubscriptionID: recording.SubscriptionID,
-				Payload:        delivery.Fact,
+				Payload:        e.payload,
 			}); err != nil {
 				return sources.MailboxFailure(ctx, err)
 			}
@@ -262,9 +274,9 @@ func (c *Coordinator) Record(ctx context.Context, claim inboxstore.Claim, record
 			return err
 		}
 		version, generation, subjectGeneration := check.version, check.generation, check.subjectGeneration
-		if !check.current {
+		if !check.current || !allowed.current {
 			due := now()
-			if err := c.inboxes.ScheduleSourceTx(ctx, tx, recording.SubscriptionID, &due); err != nil {
+			if err := c.subscriptions.ScheduleSourceTx(ctx, tx, recording.SubscriptionID, &due); err != nil {
 				return err
 			}
 			return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
@@ -275,34 +287,22 @@ func (c *Coordinator) Record(ctx context.Context, claim inboxstore.Claim, record
 				return err
 			}
 		}
-		mergeabilityCount, mergeabilityMore, err := c.recordMergeability(ctx, tx, claim.ID, recording.SubscriptionID, recording.Subject, recording.Fences)
-		if err != nil {
-			return err
-		}
-		commitCount, commitMore, err := c.recordCommitObservations(ctx, tx, claim.ID, recording.SubscriptionID, recording.Subject, recording.Fences)
-		if err != nil {
-			return err
-		}
-		prStateCount, prStateMore, err := c.recordPRState(ctx, tx, claim.ID, recording.SubscriptionID, recording.Subject, recording.Fences)
-		if err != nil {
-			return err
-		}
-		// Ingress that committed since the subscription was read must not be overwritten by an idle schedule.
-		next := recording.RetryAt
-		if recording.More || mergeabilityMore || commitMore || prStateMore || generation != recording.Generation {
-			due := now()
-			next = &due
-		}
-		if err := c.inboxes.SourceSucceededTx(ctx, tx, recording.SubscriptionID, next, now()); err != nil {
-			return err
-		}
-		if mergeabilityCount > 0 || commitCount > 0 || prStateCount > 0 {
-			if err := c.inboxes.TouchInboxTx(ctx, tx, claim.ID, now()); err != nil {
+		for _, commit := range pending.commits {
+			if err := commit(ctx, tx); err != nil {
 				return err
 			}
 		}
+		// Ingress that committed since the subscription was read must not be overwritten by an idle schedule.
+		next := recording.RetryAt
+		if recording.More || pending.more || generation != recording.Generation {
+			due := now()
+			next = &due
+		}
+		if err := c.subscriptions.SourceSucceededTx(ctx, tx, recording.SubscriptionID, next, now()); err != nil {
+			return err
+		}
 		// Recheck every time-sensitive fence after appending and scheduling so expiry rolls the whole page back.
-		if _, err := inboxstore.FenceClaimTx(ctx, tx, claim); err != nil {
+		if err := subscriptionstore.FenceClaimTx(ctx, tx, claim); err != nil {
 			return err
 		}
 		var finalCancelled bool
@@ -331,4 +331,28 @@ func (c *Coordinator) Record(ctx context.Context, claim inboxstore.Claim, record
 		}
 		return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
 	})
+}
+
+// readPending reads what the subscription is owed besides its webhook deliveries: current-state snapshots and
+// transitions of commit and pull request state, and mergeability changes. It writes nothing.
+func (c *Coordinator) readPending(ctx context.Context, tx transaction.Tx, recording Recording) (page, error) {
+	var pending page
+	for _, read := range []func() (page, error){
+		func() (page, error) {
+			return c.readMergeability(ctx, tx, recording.SubscriptionID, recording.Subject, recording.Fences)
+		},
+		func() (page, error) {
+			return c.readCommitObservations(ctx, tx, recording.SubscriptionID, recording.Subject, recording.Fences)
+		},
+		func() (page, error) {
+			return c.readPRState(ctx, tx, recording.SubscriptionID, recording.Subject, recording.Fences)
+		},
+	} {
+		next, err := read()
+		if err != nil {
+			return page{}, err
+		}
+		pending.add(next)
+	}
+	return pending, nil
 }

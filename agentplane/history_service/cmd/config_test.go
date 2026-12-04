@@ -68,7 +68,7 @@ func TestServiceReaderAndDelegationTrustRequireExactSPIFFECallers(t *testing.T) 
   auth:
     - mode: spiffe
       ca_file: /test/workload-ca.crt
-reader_service_callers: [spiffe://agentplane/app, spiffe://agentplane/notifications]
+reader_service_callers: [spiffe://agentplane/app, spiffe://agentplane/actions]
 service_delegation:
   actors: [{spiffe_id: spiffe://agentplane/actions}]
   methods: [/agentplane.history_service.HistoryService/ReadSessionEvents]
@@ -80,7 +80,7 @@ service_delegation:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(c.ReaderServiceCallers, []string{"spiffe://agentplane/app", "spiffe://agentplane/notifications"}) ||
+	if !slices.Equal(c.ReaderServiceCallers, []string{"spiffe://agentplane/app", "spiffe://agentplane/actions"}) ||
 		c.ServiceDelegation == nil || len(c.ServiceDelegation.Actors) != 1 ||
 		c.ServiceDelegation.Actors[0].SPIFFEID != "spiffe://agentplane/actions" ||
 		c.Ingress.SamplerServiceActor != "spiffe://agentplane/central-sampler" {

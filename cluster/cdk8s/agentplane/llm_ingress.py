@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
 
-from cdk8s import ApiObjectMetadata, Size
+from cdk8s import ApiObjectMetadata, Duration, Size
 from cdk8s_plus_34 import (
     ConfigMap,
     ContainerResources,
@@ -14,6 +14,7 @@ from cdk8s_plus_34 import (
     CpuResources,
     EnvValue,
     MemoryResources,
+    Probe,
     Role,
     RoleBinding,
     RolePolicyRule,
@@ -115,7 +116,14 @@ class LlmIngress(Construct):
                 .env_value(self, "litellm-key-secret"),
             },
             readiness=health.readiness(),
-            liveness=health.liveness(),
+            # The independently pinned previous image does not know a named gRPC health service.
+            # TCP liveness keeps both versions alive while the new readiness gate waits for Identity.
+            liveness=Probe.from_tcp_socket(
+                port=self.service.pod_port,
+                initial_delay_seconds=Duration.seconds(20),
+                period_seconds=Duration.seconds(30),
+                timeout_seconds=Duration.seconds(5),
+            ),
             resources=ContainerResources(
                 cpu=CpuResources(request=Cpu.millis(50)),
                 memory=MemoryResources(request=memory_request, limit=memory_limit),
@@ -127,16 +135,19 @@ class LlmIngress(Construct):
         )
         public_web_pki.mount(self, workload.container)
         reader_role_name = f"{_NAME}-sandbox-reader"
+        reader_rules = [
+            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list"]),
+            RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
+        ]
+        if not env.llm_ingress.resolve_workloads_via_policy_service:
+            reader_rules.append(
+                RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"])
+            )
         reader_role = Role(
             self,
             "sandbox-reader-role",
             metadata=ApiObjectMetadata(name=reader_role_name, namespace=env.namespace),
-            rules=[
-                RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list"]),
-                RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-                # A caller's SVID names its WorkloadCredential, read live on every request.
-                RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
-            ],
+            rules=reader_rules,
         )
         RoleBinding(
             self,
@@ -159,6 +170,7 @@ class LlmIngress(Construct):
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=LLM_INGRESS_URI),
             ),
+            resolve_workloads_via_policy_service=env.llm_ingress.resolve_workloads_via_policy_service,
             central_sampler_services=([CENTRAL_SAMPLER_URI] if env.central_sampler is not None else []),
             central_sampler_identity_callers=env.central_sampler is not None,
             log_llm_requests=env.llm_ingress.log_llm_requests,

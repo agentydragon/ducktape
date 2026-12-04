@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +16,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -25,11 +25,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/wait"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestWatchActionPolicyFollowsPolicyAndHealth(t *testing.T) {
@@ -63,16 +61,12 @@ func TestWatchActionPolicyFollowsPolicyAndHealth(t *testing.T) {
 		return policy.GetSynced() && len(policy.GetBindings()) == 1 && len(policy.GetAutoApproveIf()) == 1
 	})
 	set.Spec.Rules = []policyapi.Rule{exactActions(testGroup, "test-other-action")}
-	if err := policyObjects.Update(t.Context(), set); err != nil {
-		t.Fatal(err)
-	}
+	namespace.identities.UpdateDatabasePolicySet(t, set)
 	until("updated PolicySet", func(policy *action_servicepb.CallerActionPolicy) bool {
 		actions := policy.GetAutoApprovable()
 		return len(actions) == 1 && actions[0].GetName() == "test-other-action"
 	})
-	if err := policyObjects.Delete(t.Context(), binding); err != nil {
-		t.Fatal(err)
-	}
+	namespace.identities.DeleteDatabasePolicyBinding(t, binding.Name)
 	until("binding removal", func(policy *action_servicepb.CallerActionPolicy) bool {
 		return policy.GetSynced() && len(policy.GetBindings()) == 0
 	})
@@ -167,20 +161,13 @@ func TestIdleActionPolicyWatchEndsWhenCredentialIsRevoked(t *testing.T) {
 // unboundAccount is an account no binding names.
 var unboundAccount = auth.Account{Namespace: "test-elsewhere", Name: "test-unbound"}
 
-func create(t *testing.T, object client.Object) {
-	t.Helper()
-	if err := policyObjects.Create(t.Context(), object); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func (n policyNamespace) policySet(t *testing.T, name string, rules ...policyapi.Rule) *policyapi.PolicySet {
 	t.Helper()
 	set := &policyapi.PolicySet{
 		ObjectMeta: metav1.ObjectMeta{Namespace: n.name, Name: name}, Spec: policyapi.PolicySetSpec{Rules: rules},
 	}
-	create(t, set)
-	return set
+	n.identities.SeedPolicies(t, set)
+	return n.identities.DatabasePolicySet(t, name)
 }
 
 func (n policyNamespace) binding(t *testing.T, name string, subject auth.Account, sets ...string) *policyapi.PolicyBinding {
@@ -191,8 +178,8 @@ func (n policyNamespace) binding(t *testing.T, name string, subject auth.Account
 			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySets: sets,
 		},
 	}
-	create(t, binding)
-	return binding
+	n.identities.SeedPolicies(t, binding)
+	return n.identities.DatabasePolicyBinding(t, name)
 }
 
 const (
@@ -309,26 +296,16 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 	set := namespace.policySet(t, "test-set", exactActions(testGroup, testAction))
 	refused := namespace.policySet(t, "test-refused-set", refusedSchema())
 	binding := &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace.name, Name: "test-binding", Labels: map[string]string{"test-label": "test-value"}},
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace.name, Name: "test-binding"},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject:    policyapi.Subject{Namespace: callerAccount.Namespace, Name: callerAccount.Name},
 			PolicySets: []string{"test-set", "test-refused-set", "test-missing-set"},
 		},
 	}
-	create(t, binding)
+	namespace.identities.SeedPolicies(t, binding)
+	binding = namespace.identities.DatabasePolicyBinding(t, binding.Name)
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
-	// The informer judges the binding once it has listed every kind, so its first ActionsReady is its last.
-	var ready *metav1.Condition
-	eventually.Eventually(t, "the binding's ActionsReady", func() bool {
-		stored := &policyapi.PolicyBinding{}
-		if err := policyObjects.Get(t.Context(), client.ObjectKeyFromObject(binding), stored); err != nil {
-			t.Fatal(err)
-		}
-		ready = meta.FindStatusCondition(stored.Status.Conditions, informer.ActionsReady.Type)
-		return ready != nil
-	})
-
 	workloadView := &action_servicepb.CallerActionPolicy{
 		Subject: accountView(callerAccount), Synced: true,
 		Bindings: []*action_servicepb.CallerBinding{{
@@ -351,13 +328,7 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 			{Name: "test-refused-set", Generation: refused.Generation, Refused: proto.String("")},
 		},
 		MissingPolicySets: []string{"test-missing-set"},
-		Labels:            map[string]string{"test-label": "test-value"},
 		Generation:        &binding.Generation,
-		// A binding with a set refused or missing is not ready.
-		Ready: &action_servicepb.ReadyCondition{
-			Status: action_servicepb.ConditionStatus_CONDITION_STATUS_FALSE, Reason: ready.Reason, Message: ready.Message,
-			ObservedGeneration: &ready.ObservedGeneration,
-		},
 	}
 	subject := accountView(callerAccount)
 	for name, tc := range map[string]struct {
@@ -370,7 +341,7 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 
 		"an operator naming the subject": {s.operatorToken, subject, operatorView},
 	} {
-		// The index learns of the condition from its watch, after the API server holds it.
+		// The view follows the same current resolution that admission uses; persisted status is not part of it.
 		var got *action_servicepb.CallerActionPolicy
 		err := wait.PollUntilContextTimeout(t.Context(), 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
 			var err error
@@ -380,6 +351,24 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 					if set.Refused != nil {
 						set.Refused = proto.String("")
 					}
+				}
+			}
+			if name == "an operator naming the subject" {
+				if len(got.GetBindings()) != 1 {
+					return false, err
+				}
+				ready := got.GetBindings()[0].GetReady()
+				if ready == nil || ready.GetStatus() != action_servicepb.ConditionStatus_CONDITION_STATUS_FALSE ||
+					ready.GetReason() != policyapi.PolicySetUnavailable ||
+					ready.GetObservedGeneration() != binding.Generation ||
+					!strings.Contains(ready.GetMessage(), "test-missing-set") ||
+					!strings.Contains(ready.GetMessage(), "test-refused-set") {
+					return false, err
+				}
+			}
+			for _, view := range []*action_servicepb.CallerActionPolicy{got, tc.want} {
+				for _, binding := range view.GetBindings() {
+					binding.Ready = nil
 				}
 			}
 			return proto.Equal(got, tc.want), err

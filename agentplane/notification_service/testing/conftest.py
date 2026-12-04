@@ -1,3 +1,3 @@
-"""Register the PostgreSQL fixtures for the Notification process fixture test."""
+"""Register PostgreSQL fixtures for the Notification process fixture test."""
 
-from testing.postgres_fixtures import postgres_admin_url, postgres_container, postgres_image
+from testing.postgres_fixtures import database_names, postgres_admin_url, postgres_container, postgres_image

@@ -340,6 +340,13 @@ class K3s:
             with self.binary.open("rb") as binary:
                 self._image_store_binary_digest = hashlib.file_digest(binary, "sha256").hexdigest()
             self._write_image_store_state("dirty")
+        env = None
+        if detached:
+            # Containerd and its shims survive this Bazel action. Their exec
+            # helpers need a directory that remains available to later actions.
+            runtime_tmp = self.work / "tmp"
+            runtime_tmp.mkdir(mode=0o700, exist_ok=True)
+            env = os.environ | {"TMPDIR": str(runtime_tmp), "XDG_RUNTIME_DIR": str(runtime_tmp)}
         process = subprocess.Popen(
             [
                 str(self.binary),
@@ -374,6 +381,7 @@ class K3s:
                 "--kubelet-arg",
                 "sync-frequency=5s",
             ],
+            env=env,
             stdout=log,
             stderr=subprocess.STDOUT,
             start_new_session=detached,

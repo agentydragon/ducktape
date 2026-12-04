@@ -1,0 +1,19 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "policyservice",
+    srcs = ["settings.go"],
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/policyservice",
+    visibility = ["//cluster/providers/agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/configfile",
+        "//agentplane/net/peertls",
+        "@agentplane_provider_grpc//:grpc",
+    ],
+)
+
+go_test(
+    name = "policyservice_test",
+    srcs = ["settings_test.go"],
+    embed = [":policyservice"],
+)

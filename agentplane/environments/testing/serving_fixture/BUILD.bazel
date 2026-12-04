@@ -7,6 +7,7 @@ go_binary(
     pure = "on",
     visibility = ["//agentplane/environments/testing:__pkg__"],
     deps = [
+        "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/serving",
         "//agentplane/identity/auth/listener",
         "//agentplane/identity/credentials/api/v1alpha1",

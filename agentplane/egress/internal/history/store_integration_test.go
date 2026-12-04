@@ -82,7 +82,13 @@ func TestSharedHistorySurvivesReplacementAndSeparatesSubjects(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		replica.Record(record)
+		if record.Outcome == decision.Allow {
+			if err := replica.CommitAdmission(ctx, record); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			replica.RecordDenial(record)
+		}
 		replica.Close()
 		if health := replica.Health(); health.Acknowledged != 1 {
 			t.Fatalf("not written: %+v", health)
@@ -292,7 +298,7 @@ func TestDuplicateAcknowledgementAmbiguityStoresTheRecordOnce(t *testing.T) {
 	subject := uniqueSubject()
 	event := stored(subject, time.Now())
 
-	l.Record(event)
+	l.RecordDenial(event)
 	flush(t, l)
 
 	got, err := store.Recent(context.Background(), subject)
@@ -303,6 +309,43 @@ func TestDuplicateAcknowledgementAmbiguityStoresTheRecordOnce(t *testing.T) {
 	if health := l.Health(); flaky.calls != 2 || health.WriteFailures != 1 || health.Acknowledged != 1 {
 		t.Fatalf("calls %d, health %+v", flaky.calls, health)
 	}
+}
+
+func TestAdmissionWithLostAcknowledgementIsNotRetried(t *testing.T) {
+	store := testStore(t, 200)
+	flaky := &flakyAcknowledgement{Store: store}
+	l, err := newLog(flaky, retention, testLogConfig(), fastRetries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(l.Close)
+	ctx := t.Context()
+	subject := uniqueSubject()
+	event := stored(subject, time.Now())
+
+	if err := l.CommitAdmission(ctx, event); err == nil {
+		t.Fatal("unconfirmed commit acknowledged")
+	}
+	if health := l.Health(); flaky.calls != 1 || health.Accepted != 1 || health.Acknowledged != 0 ||
+		health.DroppedUnavailable != 1 || health.Available == nil || *health.Available {
+		t.Fatalf("calls %d, health %+v", flaky.calls, health)
+	}
+	got, err := store.Recent(ctx, subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, got, []decision.Record{event})
+
+	// Same operation can be repeated safely with the same ID, but the proxy never
+	// retries or forwards the original request after losing an acknowledgement.
+	if err := store.Append(ctx, []decision.Record{event}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = store.Recent(ctx, subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, got, []decision.Record{event})
 }
 
 func TestRetentionAndRecentLimit(t *testing.T) {

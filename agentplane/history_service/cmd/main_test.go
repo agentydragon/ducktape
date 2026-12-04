@@ -72,7 +72,7 @@ type running struct {
 // start serves with settings for the test database; tune adjusts the rest.
 func start(t *testing.T, tune func(*config)) running {
 	t.Helper()
-	return startWithSVIDs(t, peertlstesting.NewCA(t), tune)
+	return startWithSVIDs(t, peertlstesting.NewCA(t), newPolicyFixture(t), tune)
 }
 
 func callContext(t *testing.T) context.Context {
@@ -311,7 +311,7 @@ func TestAListenerThatFailsEndsTheServiceWithItsError(t *testing.T) {
 	closed.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
-	if err := serve(ctx, c, closed, testIdentities(t)); !errors.Is(err, net.ErrClosed) {
+	if err := serve(ctx, c, closed, nil, testIdentities(t)); !errors.Is(err, net.ErrClosed) {
 		t.Errorf("serve returned %v, want the listener's error", err)
 	}
 }

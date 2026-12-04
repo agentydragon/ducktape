@@ -65,14 +65,32 @@ an old receiver must precede caller enablement or explicitly assess pending serv
 
 ### Session admission state
 
-The Dispatcher owns a durable `SessionAdmissionState` independently of materialization and Sandbox
-availability. `OPEN` permits commands to enter the durable queue. It does not imply an active turn,
-an attached harness, or a running Sandbox. `CLOSED` rejects new commands, suppresses automatic wake,
-and closes queued-work admission while the host stop operation converges.
+The Dispatcher owns a durable admission state per Session (`session.closed_at`; absent means open),
+independent of materialization and Sandbox availability. `OPEN` permits commands to enter the durable
+queue. It does not imply an active turn, an attached harness, or a running Sandbox.
 
-Closing a Session requests host termination for both environment-hosted and central-sampler
-placements. Host observation may remain in a stopping state after Dispatcher admission is closed.
-Reopening is explicit and does not happen through App unarchive or Sandbox resume.
+`CloseSession` and `ReopenSession` are served to the app's service identity alone (an explicit rule at
+the server, not the shared Dispatcher caller list); every other caller, including other services, is
+refused `PERMISSION_DENIED`. Both are idempotent.
+
+`CLOSED`:
+
+- refuses new commands, mailbox appends and mailbox acknowledgements with `FAILED_PRECONDITION`. A retry
+  of a command accepted before the close still answers with its original receipt. Mailbox reads and
+  watches keep working;
+- holds queued commands: delivery skips the Session, each queued dispatch carries the `SESSION_CLOSED`
+  delivery blocker, and no wake is requested, whatever the wake policy. Cancellation still works.
+  A command already being delivered resolves as it does today;
+- stops inbox notices: entries wait unannounced, and the Session is told about them after reopening;
+- interrupts the turn the Session's live activity shows, when its Sandbox is Ready. The interrupt goes
+  through delivery without a queue slot, under the command ID `close-abort:<session>:<turn>`, and is
+  retried with backoff if delivery fails. A turn the activity does not show (activity unknown, Sandbox
+  not Ready) is not interrupted, and a turn that starts after the close is not either: closing does not
+  stop the host.
+
+`ReopenSession` clears the close and the `SESSION_CLOSED` blockers. Held commands resume in their
+original order and notices resume. Reopening is explicit and does not happen through App unarchive or
+Sandbox resume.
 
 Pausing a Sandbox does not change Session admission. An open Session can retain queued work while
 the Sandbox is paused. `wakeOnSend` controls whether delivery may request a guarded Sandbox wake.
@@ -93,11 +111,8 @@ identity, sender idempotency key, and message body, then applies sender access p
 per-sender unacknowledged-message quota. Both paths use the mailbox admission check and append to
 the same cursor sequence.
 
-The existing Notification Service inbox API can remain as a compatibility facade while these
-operations move underneath it. Closing a Session freezes the mailbox and rejects both append paths.
-Reads, acknowledgements, subscription cancellation, and retirement remain available as administrative
-operations. Reopening reactivates the mailbox, after which Notification Service reconciles saved
-subscription intents and reports source gaps or failures.
+Closing a Session freezes the mailbox: appends and acknowledgements are refused until reopening, and
+the Notification Service's sources retry their appends. Reads stay available.
 
 - The committed Session is Dispatcher's live Session reservation and placement authority. Its
   immutable `SessionSpec.placement` is a shared `SessionPlacement` message whose oneof is the
@@ -157,6 +172,32 @@ subscription intents and reports source gaps or failures.
   must act as that live Identity incarnation and its `resumePolicy.allowOwnServiceAccount` must permit its
   own principal to resume it. Messaging between Sessions of one Identity, and the wake it causes, is implied;
   a direct resume or wake request by an Identity still has no rule type and is refused.
+
+## Identity claims
+
+With `identity_claims: enabled`, the Dispatcher claims the exact Identity incarnation every open Session executes as at
+PolicyService, keyed by Session ID, so PolicyService refuses to delete that Identity while the Session is open
+([ownership plan](../../plans/identity_ownership.md), decision 4). With `disabled` it makes no claim call. The setting is
+required, with `identity_claim_sync_interval_seconds` and `identity_claim_timeout_seconds` required exactly when enabled.
+PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps `spiffe://agentplane/sessions` to `session`).
+
+- **Open.** A Session is open until its Sandbox is deleted (`environment_deleted_at`, set by `EndSandbox` from the delivery
+  worker's reconcile). The Dispatcher has no stop, close, delete or rebind operation for a Session yet
+  (`SessionAdmissionState` above is not stored); those paths must release their claim when they land, and
+  `store.ListOpenSessionClaims` must exclude the Session.
+- **Create.** `CreateSession` registers the claim on the Identity the Sandbox runs as (the one the request names, verified
+  equal) before the Session commits, under the same `session_id` key. A failed commit releases the claim unless the Session
+  exists. A dead incarnation fails `FAILED_PRECONDITION`; an unavailable PolicyService fails `UNAVAILABLE`; no Session is
+  recorded either way. An exact retry of a committed create is a read and registers nothing; a retry that races the original
+  registers the same claim again, which is idempotent.
+- **Release.** After `EndSandbox` commits, the claims of the Sandbox's Sessions are released. A failed release is logged and
+  left to the sync.
+- **Sync.** At startup and every interval, a sync replaces the Dispatcher's claims with the open Sessions in the database,
+  repairing a crash between register and commit and a missed release. Within one process, syncs and binds are serialized
+  (a bind holds a shared gate from register to commit, a sync the exclusive one), so a sync never sweeps a claim whose
+  Session has not committed yet. Another replica's uncommitted claim can be swept and is restored by the next sync.
+- **Roll.** The new settings arrive with their manifest values; a pod with the new manifest and the old image crash-loops
+  (unknown keys) until the image rolls, while the old pods keep serving.
 
 ## Method scope
 

@@ -31,9 +31,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -44,7 +42,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -89,7 +86,7 @@ func (testActionService) ListActionRequestEvents(context.Context, *actionpb.List
 	return &actionpb.ListActionRequestEventsResponse{}, nil
 }
 
-// running is a served Notification Service over the shared database, emptied of earlier tests' inboxes.
+// running is a served Notification Service over the shared database, emptied of earlier tests' subscriptions.
 type running struct {
 	notifications notificationspb.NotificationsClient
 	health        healthpb.HealthClient
@@ -144,6 +141,28 @@ func testDatabase(t *testing.T) *sql.DB {
 	return db
 }
 
+// testPolicy is the PolicyService of the test that first asked for it, and of every service that test starts: its
+// Identities live in its own database, so the workloads and the service under test must share it. The test's cleanup
+// ends it. Tests run one at a time.
+var testPolicy *policyservice.Fixture
+
+func policyForTest(t *testing.T) *policyservice.Fixture {
+	t.Helper()
+	if testPolicy == nil {
+		testPolicy, _ = workloadauthtesting.PolicyWithWorkloadReader(
+			t, kube, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace},
+		)
+		t.Cleanup(func() { testPolicy = nil })
+	}
+	return testPolicy
+}
+
+// newIdentityWorkload creates a workload running as a new Identity of the test's PolicyService.
+func newIdentityWorkload(t *testing.T, name string) workloadauthtesting.IdentityWorkload {
+	t.Helper()
+	return workloadauthtesting.NewIdentityWorkload(t, kube, policyForTest(t), testNamespace, name)
+}
+
 func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
 	t.Helper()
 	if acceptanceWorkloads != nil {
@@ -155,7 +174,7 @@ func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
 		if err := client.IgnoreNotFound(apiClient.Delete(ctx, existing)); err != nil {
 			t.Fatal(err)
 		}
-		result := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, name, testNamespace)
+		result := newIdentityWorkload(t, name)
 		identity := result.Identity
 		sandbox := result.Sandbox.DeepCopy()
 		sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name}
@@ -165,7 +184,7 @@ func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
 		result.Sandbox = sandbox
 		t.Cleanup(func() {
 			cleanup := context.Background()
-			for _, object := range []client.Object{result.Record, result.Sandbox, result.Identity} {
+			for _, object := range []client.Object{result.Record, result.Sandbox} {
 				if err := client.IgnoreNotFound(result.Objects.Delete(cleanup, object)); err != nil {
 					t.Error(err)
 				}
@@ -179,11 +198,11 @@ func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
 	return acceptanceWorkloads
 }
 
-// start serves over a database emptied of earlier tests' inboxes, with settings for it and fake peers; tune
+// start serves over a database emptied of earlier tests' subscriptions, with settings for it and fake peers; tune
 // adjusts the rest.
 func start(t *testing.T, tune func(*config)) running {
 	t.Helper()
-	if _, err := testDatabase(t).ExecContext(t.Context(), `TRUNCATE inbox CASCADE`); err != nil {
+	if _, err := testDatabase(t).ExecContext(t.Context(), `DELETE FROM subscription`); err != nil {
 		t.Fatal(err)
 	}
 	return restart(t, tune)
@@ -202,9 +221,6 @@ func restart(t *testing.T, tune func(*config)) running {
 		return path
 	}
 	actionAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) { actionpb.RegisterActionServiceServer(s, testActionService{}) })
-	historyAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) {
-		historypb.RegisterHistoryServiceServer(s, historypb.UnimplementedHistoryServiceServer{})
-	})
 	dispatcherAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) {
 		dispatcherpb.RegisterSessionDispatcherServer(s, openingDispatcher{})
 	})
@@ -213,9 +229,8 @@ func restart(t *testing.T, tune func(*config)) running {
 	c.DatabaseURL = integrationDatabase.URL
 	c.Namespace = testNamespace
 	c.Actions = actionPeer{URL: "http://" + actionAddress, TokenFile: tokenFile("actions"), RequestTimeoutSeconds: 5}
-	c.HistoryService = peer{Target: historyAddress, TokenFile: tokenFile("history"), RequestTimeoutSeconds: 5}
 	c.SessionDispatcher = peer{Target: dispatcherAddress, TokenFile: tokenFile("dispatcher"), RequestTimeoutSeconds: 5}
-	c.PolicyService = policyservice.NewFromConfig(t, apiConfig, testNamespace, peertls.NotificationsURI).Peer()
+	c.PolicyService = policyForTest(t).Peer()
 	if tune != nil {
 		tune(&c)
 	}
@@ -237,17 +252,6 @@ func restart(t *testing.T, tune func(*config)) running {
 		identityCredentials = grpc.WithTransportCredentials(mainCredentials)
 		otherIdentityCredentials = grpc.WithTransportCredentials(otherCredentials)
 	}
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
-	}
-	sandboxes, err := client.New(apiConfig, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	deps := kubeDeps{Sandboxes: sandboxes, Policies: apiConfig}
 	grpcListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -258,7 +262,7 @@ func restart(t *testing.T, tune func(*config)) running {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
-	go func() { served <- serve(ctx, c, deps, grpcListener, httpListener) }()
+	go func() { served <- serve(ctx, c, grpcListener, httpListener) }()
 	var result error
 	var received sync.Once
 	wait := func() error {
@@ -386,10 +390,8 @@ func TestAWorkerThatStopsEndsTheServiceWithoutSayingWhy(t *testing.T) {
 	if err := os.Remove(service.actionsToken); err != nil {
 		t.Fatal(err)
 	}
-	for _, query := range []string{`UPDATE inbox SET next_attempt = now()`, `UPDATE subscription SET next_attempt = now()`} {
-		if _, err := service.db.ExecContext(t.Context(), query); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := service.db.ExecContext(t.Context(), `UPDATE subscription SET next_attempt = now()`); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := service.db.ExecContext(t.Context(), `SELECT pg_notify('agentplane_notification_work', '')`); err != nil {
 		t.Fatal(err)

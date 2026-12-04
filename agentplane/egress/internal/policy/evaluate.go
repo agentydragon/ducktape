@@ -74,7 +74,15 @@ type match struct {
 // came. So a placeholder is never forwarded, and widening what a subject may reach never takes a
 // credential away from it.
 func (i *Index) Evaluate(caller reader.Subject, request Request) Decision {
-	grants := i.Rules.Grants(caller)
+	return i.evaluate(i.Rules.Grants(caller), request)
+}
+
+// EvaluateKnown rechecks already admitted traffic against locally known policy and expiries.
+func (i *Index) EvaluateKnown(caller reader.Subject, request Request) Decision {
+	return i.evaluate(i.Rules.KnownGrants(caller), request)
+}
+
+func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request) Decision {
 	if len(grants) == 0 {
 		return Denied{decision.NoBinding}
 	}
@@ -84,6 +92,15 @@ func (i *Index) Evaluate(caller reader.Subject, request Request) Decision {
 	}
 	i.mu.RLock()
 	defer i.mu.RUnlock()
+	// The presentation cannot be interpreted without the definition. Do not forward
+	// a placeholder unchanged or infer weaker rules when a matching reference is missing.
+	for _, candidate := range matches {
+		if ref := candidate.rule.CredentialRef; ref != nil {
+			if _, available := i.credentials[*ref]; !available {
+				return Denied{decision.CredentialUnavailable}
+			}
+		}
+	}
 	// A CONNECT is decided on host alone: its headers belong to the tunnel, and the requests
 	// inside it are decided one by one, which is where a target applies.
 	var body *presentation.JSONObject

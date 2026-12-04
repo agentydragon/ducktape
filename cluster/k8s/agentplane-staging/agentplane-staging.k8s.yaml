@@ -313,6 +313,46 @@ spec:
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
+  name: postgres-policy-generator
+  namespace: agentplane-staging
+spec:
+  allowRepeat: true
+  digits: 8
+  length: 40
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: postgres-policy
+  namespace: agentplane-staging
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: postgres-policy-generator
+  refreshInterval: 8760h
+  target:
+    name: postgres-policy
+    template:
+      data:
+        dbname: policy
+        host: postgres-rw.agentplane-staging.svc
+        password: "{{ .password }}"
+        port: "5432"
+        uri: postgresql://policy:{{ .password }}@postgres-rw.agentplane-staging.svc:5432/policy
+        username: policy
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+      type: kubernetes.io/basic-auth
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
   name: postgres-electric-generator
   namespace: agentplane-staging
 spec:
@@ -408,6 +448,11 @@ spec:
         name: central_sampler
         passwordSecret:
           name: postgres-central-sampler
+      - ensure: present
+        login: true
+        name: policy
+        passwordSecret:
+          name: postgres-policy
       - ensure: present
         login: true
         name: electric
@@ -544,6 +589,21 @@ spec:
       name: pg_stat_statements
   name: central_sampler
   owner: central_sampler
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: policy
+  namespace: agentplane-staging
+spec:
+  cluster:
+    name: postgres
+  databaseReclaimPolicy: retain
+  extensions:
+    - ensure: present
+      name: pg_stat_statements
+  name: policy
+  owner: policy
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -1543,18 +1603,11 @@ spec:
           image: git.allegedly.works/ducktape-ci/agentplane-llm-ingress:unset
           imagePullPolicy: IfNotPresent
           livenessProbe:
-            exec:
-              command:
-                - /healthprobe
-                - --target
-                - 127.0.0.1:8080
-                - --ca-file
-                - /run/agentplane/workload-trust/ca-certificates.crt
-                - --server-uri
-                - spiffe://agentplane/llm-ingress
             failureThreshold: 3
             initialDelaySeconds: 20
             periodSeconds: 30
+            tcpSocket:
+              port: 8080
             timeoutSeconds: 5
           name: ingress
           ports:
@@ -1704,12 +1757,6 @@ rules:
       - serviceaccounts
     verbs:
       - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -1766,6 +1813,7 @@ data:
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/llm-ingress
+    resolve_workloads_via_policy_service: true
     central_sampler_services:
       - spiffe://agentplane/central-sampler
     central_sampler_identity_callers: true
@@ -1901,6 +1949,7 @@ data:
   settings.yaml: |
     rules_namespace: agentplane-staging
     credentials_namespace: agentplane-staging-egress-credentials
+    resolve_workloads_via_policy_service: true
     allowed_service_account_namespaces:
       - agentplane-staging
       - haku-ci
@@ -2199,36 +2248,6 @@ rules:
   - apiGroups:
       - agentplane.allegedly.works
     resources:
-      - egresscredentials
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policysets
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings/status
-    verbs:
-      - patch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
       - sandboxes
     verbs:
       - get
@@ -2334,299 +2353,312 @@ spec:
     cdk8s.io/metadata.addr: agentplane-egress-deployment-c84e690f
   type: ClusterIP
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: github-pat
   namespace: agentplane-staging
 spec:
-  description: A GitHub personal access token belonging to the bot account agentydragon-agent. Requests carrying it act as that account and are attributable to it. The proxy does not narrow what the token itself may do — the rule's hosts and methods are the only limit it adds, so treat anything the token can reach on those hosts as reachable.
-  source:
-    secretRef:
-      key: token
-      name: agentplane-github-pat
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
-    - header: Authorization
-      method: basicPassword
+  forProvider:
+    description: A GitHub personal access token belonging to the bot account agentydragon-agent. Requests carrying it act as that account and are attributable to it. The proxy does not narrow what the token itself may do — the rule's hosts and methods are the only limit it adds, so treat anything the token can reach on those hosts as reachable.
+    source:
+      secretRef:
+        key: token
+        name: agentplane-github-pat
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
+      - header: Authorization
+        method: basicPassword
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: buildbuddy
   namespace: agentplane-staging
 spec:
-  description: The shared BuildBuddy API key, copied into this environment's isolated egress-credentials namespace by ESO. BuildBuddy uses this key for its JSON-over-HTTP API and gRPC services, presented as the literal value of the `x-buildbuddy-api-key` header/metadata entry. Its authority is the account's BuildBuddy permissions; the egress policy limits where it is sent.
-  source:
-    secretRef:
-      key: api-key
-      name: buildbuddy-api-key
-  targets:
-    - header: x-buildbuddy-api-key
-      method: wholeValue
+  forProvider:
+    description: The shared BuildBuddy API key, copied into this environment's isolated egress-credentials namespace by ESO. BuildBuddy uses this key for its JSON-over-HTTP API and gRPC services, presented as the literal value of the `x-buildbuddy-api-key` header/metadata entry. Its authority is the account's BuildBuddy permissions; the egress policy limits where it is sent.
+    source:
+      secretRef:
+        key: api-key
+        name: buildbuddy-api-key
+    targets:
+      - header: x-buildbuddy-api-key
+        method: wholeValue
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: ollama
   namespace: agentplane-staging
 spec:
-  description: Direct Ollama inference and model metadata at http://ollama.ollama.svc.cluster.local:11435. Uses the existing token-authenticated proxy, not the unauthenticated Ollama port. Shared local GPUs; avoid unbounded or concurrent load experiments.
-  source:
-    secretRef:
-      key: token
-      name: ollama-direct-token
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: Direct Ollama inference and model metadata at http://ollama.ollama.svc.cluster.local:11435. Uses the existing token-authenticated proxy, not the unauthenticated Ollama port. Shared local GPUs; avoid unbounded or concurrent load experiments.
+    source:
+      secretRef:
+        key: token
+        name: ollama-direct-token
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: litellm-cheap-experiments
   namespace: agentplane-staging
 spec:
-  description: The shared LiteLLM cheap-experiments virtual key at http://litellm.litellm.svc.cluster.local:4000. LiteLLM enforces its model allowlist and shared spending budget; this is not an admin key.
-  source:
-    secretRef:
-      key: api-key
-      name: litellm-key-cheap-experiments
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: The shared LiteLLM cheap-experiments virtual key at http://litellm.litellm.svc.cluster.local:4000. LiteLLM enforces its model allowlist and shared spending budget; this is not an admin key.
+    source:
+      secretRef:
+        key: api-key
+        name: litellm-key-cheap-experiments
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: inference-experiments
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterInternal: true
-      credentialRef:
-        name: ollama
-      hosts:
-        - ollama.ollama.svc.cluster.local
-      methods:
-        - GET
-      paths:
-        - /api/tags
-        - /api/ps
-        - /api/version
-        - /v1/models
-      type: egress
-    - clusterInternal: true
-      credentialRef:
-        name: ollama
-      hosts:
-        - ollama.ollama.svc.cluster.local
-      methods:
-        - POST
-      paths:
-        - /api/show
-        - /api/chat
-        - /api/generate
-        - /api/embed
-        - /api/embeddings
-        - /v1/chat/completions
-        - /v1/completions
-        - /v1/responses
-        - /v1/embeddings
-      type: egress
-    - clusterInternal: true
-      credentialRef:
-        name: litellm-cheap-experiments
-      hosts:
-        - litellm.litellm.svc.cluster.local
-      methods:
-        - GET
-      paths:
-        - /v1/models
-        - /models
-        - /model/info
-      type: egress
-    - clusterInternal: true
-      credentialRef:
-        name: litellm-cheap-experiments
-      hosts:
-        - litellm.litellm.svc.cluster.local
-      methods:
-        - POST
-      paths:
-        - /v1/chat/completions
-        - /v1/completions
-        - /v1/responses
-        - /v1/messages
-        - /v1/messages/count_tokens
-        - /v1/embeddings
-        - /v1/audio/transcriptions
-      type: egress
+  forProvider:
+    rules:
+      - clusterInternal: true
+        credentialRef:
+          name: ollama
+        hosts:
+          - ollama.ollama.svc.cluster.local
+        methods:
+          - GET
+        paths:
+          - /api/tags
+          - /api/ps
+          - /api/version
+          - /v1/models
+        type: egress
+      - clusterInternal: true
+        credentialRef:
+          name: ollama
+        hosts:
+          - ollama.ollama.svc.cluster.local
+        methods:
+          - POST
+        paths:
+          - /api/show
+          - /api/chat
+          - /api/generate
+          - /api/embed
+          - /api/embeddings
+          - /v1/chat/completions
+          - /v1/completions
+          - /v1/responses
+          - /v1/embeddings
+        type: egress
+      - clusterInternal: true
+        credentialRef:
+          name: litellm-cheap-experiments
+        hosts:
+          - litellm.litellm.svc.cluster.local
+        methods:
+          - GET
+        paths:
+          - /v1/models
+          - /models
+          - /model/info
+        type: egress
+      - clusterInternal: true
+        credentialRef:
+          name: litellm-cheap-experiments
+        hosts:
+          - litellm.litellm.svc.cluster.local
+        methods:
+          - POST
+        paths:
+          - /v1/chat/completions
+          - /v1/completions
+          - /v1/responses
+          - /v1/messages
+          - /v1/messages/count_tokens
+          - /v1/embeddings
+          - /v1/audio/transcriptions
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: public-internet
   namespace: agentplane-staging
 spec:
-  rules:
-    - hosts:
-        - "*"
-      type: egress
+  forProvider:
+    rules:
+      - hosts:
+          - "*"
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: basic-identity
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          environments:
-            - get
-            - list
-            - resume
-          sessions:
-            - cancel_input
-            - create
-            - get
-            - interrupt_turn
-            - observe_input
-            - read_turns
-            - submit_input
-        type: exact_actions
-      type: action_auto_approve
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            environments:
+              - get
+              - list
+              - resume
+            sessions:
+              - cancel_input
+              - create
+              - get
+              - interrupt_turn
+              - observe_input
+              - read_turns
+              - submit_input
+          type: exact_actions
+        type: action_auto_approve
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: packages
   namespace: agentplane-staging
 spec:
-  rules:
-    - hosts:
-        - bcr.bazel.build
-        - cache.nixos.org
-        - channels.nixos.org
-        - code.forgejo.org
-        - data.forgejo.org
-        - dl.google.com
-        - files.pythonhosted.org
-        - ftp.gnu.org
-        - gcr.io
-        - ghcr.io
-        - go.dev
-        - index.crates.io
-        - mirror.gcr.io
-        - nixos.org
-        - nodejs.org
-        - pkg-containers.githubusercontent.com
-        - proxy.golang.org
-        - pypi.org
-        - registry.npmjs.org
-        - releases.bazel.build
-        - snapshot.debian.org
-        - static.crates.io
-        - static.rust-lang.org
-      methods:
-        - GET
-        - HEAD
-      type: egress
-    - hosts:
-        - storage.googleapis.com
-      methods:
-        - GET
-        - HEAD
-      paths:
-        - /proxy-golang-org-prod/**
-      type: egress
+  forProvider:
+    rules:
+      - hosts:
+          - bcr.bazel.build
+          - cache.nixos.org
+          - channels.nixos.org
+          - code.forgejo.org
+          - data.forgejo.org
+          - dl.google.com
+          - files.pythonhosted.org
+          - ftp.gnu.org
+          - gcr.io
+          - ghcr.io
+          - go.dev
+          - index.crates.io
+          - mirror.gcr.io
+          - nixos.org
+          - nodejs.org
+          - pkg-containers.githubusercontent.com
+          - proxy.golang.org
+          - pypi.org
+          - registry.npmjs.org
+          - releases.bazel.build
+          - snapshot.debian.org
+          - static.crates.io
+          - static.rust-lang.org
+        methods:
+          - GET
+          - HEAD
+        type: egress
+      - hosts:
+          - storage.googleapis.com
+        methods:
+          - GET
+          - HEAD
+        paths:
+          - /proxy-golang-org-prod/**
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: github-agentydragon-agent
   namespace: agentplane-staging
 spec:
-  rules:
-    - credentialRef:
-        name: github-pat
-      hosts:
-        - api.github.com
-        - github.com
-        - codeload.github.com
-        - "*.githubusercontent.com"
-      methods:
-        - GET
-        - POST
-        - PUT
-        - PATCH
-        - DELETE
-      type: egress
+  forProvider:
+    rules:
+      - credentialRef:
+          name: github-pat
+        hosts:
+          - api.github.com
+          - github.com
+          - codeload.github.com
+          - "*.githubusercontent.com"
+        methods:
+          - GET
+          - POST
+          - PUT
+          - PATCH
+          - DELETE
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: github-actions-logs
   namespace: agentplane-staging
 spec:
-  rules:
-    - hosts:
-        - "*.blob.core.windows.net"
-      methods:
-        - GET
-      type: egress
+  forProvider:
+    rules:
+      - hosts:
+          - "*.blob.core.windows.net"
+        methods:
+          - GET
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: public-coder-pr-visuals
   namespace: agentplane-staging
 spec:
-  rules:
-    - hosts:
-        - s3.allegedly.works
-      methods:
-        - GET
-      paths:
-        - /pr-visuals/**
-      type: egress
+  forProvider:
+    rules:
+      - hosts:
+          - s3.allegedly.works
+        methods:
+          - GET
+        paths:
+          - /pr-visuals/**
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: buildbuddy
   namespace: agentplane-staging
 spec:
-  rules:
-    - credentialRef:
-        name: buildbuddy
-      hosts:
-        - app.buildbuddy.io
-        - remote.buildbuddy.io
-      type: egress
+  forProvider:
+    rules:
+      - credentialRef:
+          name: buildbuddy
+        hosts:
+          - app.buildbuddy.io
+          - remote.buildbuddy.io
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: github-clone
   namespace: agentplane-staging
 spec:
-  rules:
-    - hosts:
-        - github.com
-      methods:
-        - GET
-        - POST
-      paths:
-        - /*/*.git/info/refs
-        - /*/*.git/git-upload-pack
-        - /*/*/info/refs
-        - /*/*/git-upload-pack
-      type: egress
+  forProvider:
+    rules:
+      - hosts:
+          - github.com
+        methods:
+          - GET
+          - POST
+        paths:
+          - /*/*.git/info/refs
+          - /*/*.git/git-upload-pack
+          - /*/*/info/refs
+          - /*/*/git-upload-pack
+        type: egress
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -2926,12 +2958,6 @@ rules:
     verbs:
       - get
       - list
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -3181,7 +3207,6 @@ data:
     reader_service_callers:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
-      - spiffe://agentplane/notifications
     service_delegation:
       actors:
         - spiffe_id: spiffe://agentplane/actions
@@ -3207,6 +3232,7 @@ data:
       auth:
         - mode: spiffe
           ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+    resolve_workloads_via_policy_service: true
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
@@ -5131,37 +5157,6 @@ rules:
       - virtualmachineinstances/console
     verbs:
       - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - egresscredentials
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policysets
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings
-    verbs:
-      - create
-      - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -7021,28 +7016,6 @@ rules:
       - list
       - watch
   - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policysets
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings/status
-    verbs:
-      - patch
-  - apiGroups:
       - coordination.k8s.io
     resources:
       - leases
@@ -7328,6 +7301,7 @@ data:
         auth:
           - mode: spiffe
             ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+      resolve_workloads_via_policy_service: true
       policy_namespace: agentplane-staging
       service_readers:
         - spiffe://agentplane/app
@@ -7543,6 +7517,11 @@ data:
         cert_file: /run/agentplane/environments-client-tls/tls.crt
         key_file: /run/agentplane/environments-client-tls/tls.key
         client_uri: spiffe://agentplane/sandbox-controller
+    policy_service_workload_writer: true
+    identity_claims:
+      mode: enabled
+      request_timeout_s: 5
+      sync_interval_s: 60
     namespace: agentplane-staging
     metrics_bind_address: :8080
     health_probe_bind_address: :8081
@@ -9071,26 +9050,6 @@ metadata:
   namespace: agentplane-staging
 rules:
   - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policysets
-    verbs:
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings
-    verbs:
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings/status
-    verbs:
-      - patch
-  - apiGroups:
       - ""
     resources:
       - serviceaccounts
@@ -9105,12 +9064,6 @@ rules:
     verbs:
       - get
       - list
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
   - apiGroups:
       - ""
     resources:
@@ -9148,26 +9101,6 @@ rules:
       - create
       - update
       - delete
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes
-    verbs:
-      - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policysets
-    verbs:
-      - get
-      - create
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings
-    verbs:
-      - get
-      - create
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -9205,12 +9138,6 @@ rules:
     verbs:
       - get
       - list
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -9226,50 +9153,6 @@ subjects:
     kind: ServiceAccount
     name: actions
     namespace: agentplane-staging
----
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicy
-metadata:
-  name: agentplane-staging-actions-launcher-grants
-spec:
-  failurePolicy: Fail
-  matchConditions:
-    - expression: request.userInfo.username == 'system:serviceaccount:agentplane-staging:actions'
-      name: action-service
-  matchConstraints:
-    resourceRules:
-      - apiGroups:
-          - agentplane.allegedly.works
-        apiVersions:
-          - "*"
-        operations:
-          - CREATE
-        resources:
-          - policysets
-          - policybindings
-  validations:
-    - expression: (size(variables.owners) == 1 && variables.owners[0].apiVersion.startsWith('agentplane.allegedly.works/') && variables.owners[0].kind == 'Sandbox' && object.metadata.name == variables.owners[0].name + '.launcher' && (request.resource.resource != 'policybindings' || !has(object.spec.subject.identity))) || (request.resource.resource == 'policybindings' && size(variables.owners) == 2 && variables.owners[0].apiVersion.startsWith('agentplane.allegedly.works/') && variables.owners[0].kind == 'Sandbox' && object.metadata.name == variables.owners[0].name + '.launcher' && variables.owners[1].apiVersion.startsWith('agentplane.allegedly.works/') && variables.owners[1].kind == 'Identity' && variables.owners[1].uid != '' && has(object.spec.subject.identity) && object.spec.subject.identity.name == variables.owners[1].name) || (request.resource.resource == 'policybindings' && size(variables.owners) == 1 && variables.owners[0].apiVersion.startsWith('agentplane.allegedly.works/') && variables.owners[0].kind == 'Identity' && object.metadata.name == variables.owners[0].name + '.identity' && has(object.spec.subject.identity) && object.spec.subject.identity.name == variables.owners[0].name)
-      message: A launcher grant is owned by its Sandbox, with an Identity caller pinned as a second owner for an Identity subject; a launch's Identity grant is owned by that Identity, named for it and binds only it.
-    - expression: request.resource.resource != 'policybindings' || variables.owners[0].kind == 'Identity' || object.spec.policySets == [object.metadata.name]
-      message: A launcher grant's PolicyBinding binds only its own PolicySet.
-    - expression: request.resource.resource != 'policysets' || (size(variables.owners) == 1 && object.spec.rules.all(r, (r.type == 'session_inbox_access' && has(r.operations) && r.operations == ['send_message'] && has(r.targets) && !has(r.targets.inboxTags) && !has(r.targets.allSandboxes) && has(r.targets.sandboxes) && size(r.targets.sandboxes) == 1 && has(r.targets.sandboxes[0].uid) && r.targets.sandboxes[0].name == variables.owners[0].name && r.targets.sandboxes[0].uid == variables.owners[0].uid) || (r.type == 'action_auto_approve' && has(r.policy) && r.policy.type == 'argument_schema' && r.policy.actions.all(group, group == 'orchestration_v1' && r.policy.actions[group].all(action, action in ['create_session', 'submit_input', 'interrupt_turn', 'change_model', 'change_reasoning_effort', 'get_session', 'list_sessions', 'read_turns', 'wait_for_turn'])) && has(r.policy.schema) && r.policy.schema.all(key, key in ['type', 'required', 'properties']) && has(r.policy.schema.type) && r.policy.schema.type == 'object' && has(r.policy.schema.required) && r.policy.schema.required == ['sandbox'] && has(r.policy.schema.properties) && r.policy.schema.properties.all(key, key == 'sandbox') && has(r.policy.schema.properties.sandbox) && r.policy.schema.properties.sandbox.all(key, key == 'const') && 'const' in r.policy.schema.properties.sandbox && r.policy.schema.properties.sandbox['const'].all(key, key in ['name', 'uid']) && 'name' in r.policy.schema.properties.sandbox['const'] && 'uid' in r.policy.schema.properties.sandbox['const'] && r.policy.schema.properties.sandbox['const'].name == variables.owners[0].name && r.policy.schema.properties.sandbox['const'].uid == variables.owners[0].uid)))
-      message: A launcher grant's rules name only its Sandbox, by name and UID, and only orchestration_v1 Actions.
-  variables:
-    - expression: object.metadata.?ownerReferences.orValue([])
-      name: owners
----
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicyBinding
-metadata:
-  name: agentplane-staging-actions-launcher-grants
-spec:
-  matchResources:
-    namespaceSelector:
-      matchLabels:
-        kubernetes.io/metadata.name: agentplane-staging
-  policyName: agentplane-staging-actions-launcher-grants
-  validationActions:
-    - Deny
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -9776,6 +9659,10 @@ data:
       audience: agentplane-staging-actions
       jwks_uri: https://auth.allegedly.works/application/o/agentplane-staging-actions/jwks/
       token_profile: authentik
+    identity_claims:
+      mode: "on"
+      call_timeout_seconds: 5
+      sync_period_seconds: 60
     max_wait_seconds: 30
     direct_wait_seconds: 30
 immutable: false
@@ -9966,7 +9853,7 @@ kind: ServiceAccount
 metadata:
   name: notifications
   namespace: agentplane-staging
-automountServiceAccountToken: true
+automountServiceAccountToken: false
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -9996,7 +9883,7 @@ spec:
         app.kubernetes.io/name: notifications
         cdk8s.io/metadata.addr: agentplane-notifications-deployment-c8c45f99
     spec:
-      automountServiceAccountToken: true
+      automountServiceAccountToken: false
       containers:
         - env:
             - name: AGENTPLANE_NOTIFICATIONS_DATABASE_URL
@@ -10231,28 +10118,12 @@ data:
         client_uri: spiffe://agentplane/notifications
       target: sessions.agentplane-staging.svc.cluster.local:8080
       request_timeout_s: 15
-    history_service:
-      tls:
-        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/history-ingress
-        cert_file: /run/agentplane/workload-tls/tls.crt
-        key_file: /run/agentplane/workload-tls/tls.key
-        client_uri: spiffe://agentplane/notifications
-      target: history-service.agentplane-staging.svc.cluster.local:8080
-      request_timeout_s: 20
     operator_reader_services:
       - spiffe://agentplane/app
     quotas:
-      inboxes_per_account: 64
-      active_subscriptions_per_inbox: 64
-      entries_per_inbox: 10000
-      unacknowledged_messages_per_sender: 128
-    notice_debounce:
-      quiet_seconds: 60
-      max_wait_seconds: 120
-    unavailable_destination_retry_s: 30
+      sessions_per_account: 64
+      active_subscriptions_per_session: 64
     request_timeout_s: 15
-    message_body_limit_bytes: 32768
     host: 0.0.0.0
     rpc:
       listen_address: 0.0.0.0:8080
@@ -10280,69 +10151,6 @@ data:
       max_body_bytes: 1048576
       webhook_concurrency: 8
 immutable: false
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: notifications
-  namespace: agentplane-staging
-rules:
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes
-    verbs:
-      - get
-      - list
-  - apiGroups:
-      - ""
-    resources:
-      - serviceaccounts
-    verbs:
-      - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
-    verbs:
-      - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policysets
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings/status
-    verbs:
-      - patch
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: notifications
-  namespace: agentplane-staging
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: notifications
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: notifications
-    namespace: agentplane-staging
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -10372,19 +10180,9 @@ spec:
               protocol: TCP
           serverNames:
             - api.github.com
-    - toEntities:
-        - kube-apiserver
     - toEndpoints:
         - matchLabels:
             app.kubernetes.io/name: actions
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8080"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: history-service
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
@@ -10942,13 +10740,14 @@ spec:
             - port: "8888"
               protocol: TCP
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
   name: haku-ui
   namespace: agentplane-staging
 spec:
-  description: Haku's operator UI, haku-anki and haku-jupyter, in haku-sandbox.
+  forProvider:
+    description: Haku's operator UI, haku-anki and haku-jupyter, in haku-sandbox.
 ---
 apiVersion: agentplane.allegedly.works/v1alpha1
 kind: WorkloadCredential
@@ -10998,13 +10797,14 @@ metadata:
   namespace: haku-ci
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
   name: haku-ci-egress
   namespace: agentplane-staging
 spec:
-  description: haku-ci's builds, through its egress relay.
+  forProvider:
+    description: haku-ci's builds, through its egress relay.
 ---
 apiVersion: agentplane.allegedly.works/v1alpha1
 kind: WorkloadCredential
@@ -11654,643 +11454,665 @@ spec:
   ingress:
     - {}
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: cluster-diagnostics
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterRole: cluster-diagnostics-reader
-      type: cluster_role_binding
+  forProvider:
+    rules:
+      - clusterRole: cluster-diagnostics-reader
+        type: cluster_role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: cluster-diagnostics
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterRole: cluster-diagnostics-reader
-      type: kubernetes_cluster_role_binding
+  forProvider:
+    rules:
+      - clusterRole: cluster-diagnostics-reader
+        type: kubernetes_cluster_role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: coinbase
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - agentplane-staging
-      role:
-        kind: Role
-        name: claude-ai-coinbase-reader
-      type: role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - agentplane-staging
+        role:
+          kind: Role
+          name: claude-ai-coinbase-reader
+        type: role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: coinbase
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - agentplane-staging
-      role:
-        kind: Role
-        name: claude-ai-coinbase-reader
-      type: kubernetes_role_binding
-    - hosts:
-        - api.coinbase.com
-      methods:
-        - GET
-      type: egress
+  forProvider:
+    rules:
+      - namespaces:
+          - agentplane-staging
+        role:
+          kind: Role
+          name: claude-ai-coinbase-reader
+        type: kubernetes_role_binding
+      - hosts:
+          - api.coinbase.com
+        methods:
+          - GET
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: coinbase-identity
   namespace: agentplane-staging
 spec:
-  rules:
-    - hosts:
-        - api.coinbase.com
-      methods:
-        - GET
-      type: egress
+  forProvider:
+    rules:
+      - hosts:
+          - api.coinbase.com
+        methods:
+          - GET
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: haku-sandbox-write
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - haku-sandbox
-      role:
-        kind: Role
-        name: haku-sandbox-admin
-      type: role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - haku-sandbox
+        role:
+          kind: Role
+          name: haku-sandbox-admin
+        type: role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: haku-sandbox-write
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - haku-sandbox
-      role:
-        kind: Role
-        name: haku-sandbox-admin
-      type: kubernetes_role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - haku-sandbox
+        role:
+          kind: Role
+          name: haku-sandbox-admin
+        type: kubernetes_role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: ovh-billing
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - agentplane-staging
-      role:
-        kind: Role
-        name: ovh-billing-reader
-      type: role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - agentplane-staging
+        role:
+          kind: Role
+          name: ovh-billing-reader
+        type: role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: ovh-billing
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - agentplane-staging
-      role:
-        kind: Role
-        name: ovh-billing-reader
-      type: kubernetes_role_binding
-    - hosts:
-        - api.us.ovhcloud.com
-      methods:
-        - GET
-      paths:
-        - /1.0/auth/time
-        - /1.0/me/bill
-        - /1.0/me/bill/**
-        - /1.0/service
-        - /1.0/service/**
-      type: egress
+  forProvider:
+    rules:
+      - namespaces:
+          - agentplane-staging
+        role:
+          kind: Role
+          name: ovh-billing-reader
+        type: kubernetes_role_binding
+      - hosts:
+          - api.us.ovhcloud.com
+        methods:
+          - GET
+        paths:
+          - /1.0/auth/time
+          - /1.0/me/bill
+          - /1.0/me/bill/**
+          - /1.0/service
+          - /1.0/service/**
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: ovh-billing-identity
   namespace: agentplane-staging
 spec:
-  rules:
-    - hosts:
-        - api.us.ovhcloud.com
-      methods:
-        - GET
-      paths:
-        - /1.0/auth/time
-        - /1.0/me/bill
-        - /1.0/me/bill/**
-        - /1.0/service
-        - /1.0/service/**
-      type: egress
+  forProvider:
+    rules:
+      - hosts:
+          - api.us.ovhcloud.com
+        methods:
+          - GET
+        paths:
+          - /1.0/auth/time
+          - /1.0/me/bill
+          - /1.0/me/bill/**
+          - /1.0/service
+          - /1.0/service/**
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: plaid-diagnostics
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - plaid-mcp
-      role:
-        kind: Role
-        name: plaid-finance-diagnostics-reader
-      type: role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - plaid-mcp
+        role:
+          kind: Role
+          name: plaid-finance-diagnostics-reader
+        type: role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: plaid-diagnostics
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - plaid-mcp
-      role:
-        kind: Role
-        name: plaid-finance-diagnostics-reader
-      type: kubernetes_role_binding
-    - clusterInternal: true
-      credentialRef:
-        name: plaid-pgweb
-      hosts:
-        - plaid-pgweb.plaid-mcp.svc.cluster.local
-      methods:
-        - GET
-      paths:
-        - /api/connection
-        - /api/info
-        - /api/objects
-        - /api/query
-        - /api/schemas
-        - /api/tables/**
-      type: egress
-    - clusterInternal: true
-      credentialRef:
-        name: plaid-pgweb
-      hosts:
-        - plaid-pgweb.plaid-mcp.svc.cluster.local
-      methods:
-        - POST
-      paths:
-        - /api/query
-      type: egress
+  forProvider:
+    rules:
+      - namespaces:
+          - plaid-mcp
+        role:
+          kind: Role
+          name: plaid-finance-diagnostics-reader
+        type: kubernetes_role_binding
+      - clusterInternal: true
+        credentialRef:
+          name: plaid-pgweb
+        hosts:
+          - plaid-pgweb.plaid-mcp.svc.cluster.local
+        methods:
+          - GET
+        paths:
+          - /api/connection
+          - /api/info
+          - /api/objects
+          - /api/query
+          - /api/schemas
+          - /api/tables/**
+        type: egress
+      - clusterInternal: true
+        credentialRef:
+          name: plaid-pgweb
+        hosts:
+          - plaid-pgweb.plaid-mcp.svc.cluster.local
+        methods:
+          - POST
+        paths:
+          - /api/query
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: plaid-diagnostics-identity
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterInternal: true
-      credentialRef:
-        name: plaid-pgweb
-      hosts:
-        - plaid-pgweb.plaid-mcp.svc.cluster.local
-      methods:
-        - GET
-      paths:
-        - /api/connection
-        - /api/info
-        - /api/objects
-        - /api/query
-        - /api/schemas
-        - /api/tables/**
-      type: egress
-    - clusterInternal: true
-      credentialRef:
-        name: plaid-pgweb
-      hosts:
-        - plaid-pgweb.plaid-mcp.svc.cluster.local
-      methods:
-        - POST
-      paths:
-        - /api/query
-      type: egress
+  forProvider:
+    rules:
+      - clusterInternal: true
+        credentialRef:
+          name: plaid-pgweb
+        hosts:
+          - plaid-pgweb.plaid-mcp.svc.cluster.local
+        methods:
+          - GET
+        paths:
+          - /api/connection
+          - /api/info
+          - /api/objects
+          - /api/query
+          - /api/schemas
+          - /api/tables/**
+        type: egress
+      - clusterInternal: true
+        credentialRef:
+          name: plaid-pgweb
+        hosts:
+          - plaid-pgweb.plaid-mcp.svc.cluster.local
+        methods:
+          - POST
+        paths:
+          - /api/query
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: public-inventory
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterRole: public-coder-agent-cluster-metadata-reader
-      type: cluster_role_binding
-    - clusterRole: public-coder-agent-node-reader
-      type: cluster_role_binding
+  forProvider:
+    rules:
+      - clusterRole: public-coder-agent-cluster-metadata-reader
+        type: cluster_role_binding
+      - clusterRole: public-coder-agent-node-reader
+        type: cluster_role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: public-inventory
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterRole: public-coder-agent-cluster-metadata-reader
-      type: kubernetes_cluster_role_binding
-    - clusterRole: public-coder-agent-node-reader
-      type: kubernetes_cluster_role_binding
+  forProvider:
+    rules:
+      - clusterRole: public-coder-agent-cluster-metadata-reader
+        type: kubernetes_cluster_role_binding
+      - clusterRole: public-coder-agent-node-reader
+        type: kubernetes_cluster_role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: sandbox-tool-config
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - agentplane-staging
-      role:
-        kind: Role
-        name: agentplane-sandbox-tool-config-reader
-      type: role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - agentplane-staging
+        role:
+          kind: Role
+          name: agentplane-sandbox-tool-config-reader
+        type: role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: sandbox-tool-config
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - agentplane-staging
-      role:
-        kind: Role
-        name: agentplane-sandbox-tool-config-reader
-      type: kubernetes_role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - agentplane-staging
+        role:
+          kind: Role
+          name: agentplane-sandbox-tool-config-reader
+        type: kubernetes_role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: shared-diagnostics
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - activitywatch
-        - agentplane-staging
-        - airlock
-        - authentik
-        - cert-manager
-        - cli-proxy-api
-        - clickhouse
-        - cnpg-system
-        - external-dns
-        - flux-system
-        - forgejo
-        - gatus
-        - grocy-sf
-        - grocy-vallejo
-        - ha-mcp
-        - haku-ci
-        - kyverno
-        - litellm
-        - loki
-        - monitoring
-        - nix-cache
-        - node-feature-discovery
-        - nvidia-device-plugin
-        - oci-cache
-        - ollama
-        - proxmox-proxy
-        - study-casino
-        - tana-mcp
-      role:
-        kind: ClusterRole
-        name: agent-readable-namespace-logs
-      type: role_binding
-    - namespaces:
-        - activitywatch
-        - agent-sandbox-system
-        - agentplane-staging
-        - airlock
-        - authentik
-        - cert-manager
-        - cli-proxy-api
-        - clickhouse
-        - cnpg-system
-        - external-dns
-        - flux-system
-        - forgejo
-        - gatus
-        - grocy-sf
-        - grocy-vallejo
-        - ha-mcp
-        - haku-ci
-        - kyverno
-        - litellm
-        - loki
-        - monitoring
-        - nix-cache
-        - node-feature-discovery
-        - nvidia-device-plugin
-        - oci-cache
-        - ollama
-        - proxmox-proxy
-        - public-coder-agent
-        - study-casino
-        - tana-mcp
-      role:
-        kind: ClusterRole
-        name: agent-readable-namespace-metadata
-      type: role_binding
-    - namespaces:
-        - clickhouse
-      role:
-        kind: Role
-        name: agent-clickhouse-diagnostics-reader
-      type: role_binding
-    - namespaces:
-        - haku-console
-      role:
-        kind: Role
-        name: agent-haku-console-metadata-reader
-      type: role_binding
-    - namespaces:
-        - public-coder-agent
-      role:
-        kind: Role
-        name: agent-public-coder-extended-diagnostics-reader
-      type: role_binding
-    - namespaces:
-        - ducktape-flux
-      role:
-        kind: Role
-        name: ducktape-flux-reader
-      type: role_binding
-    - namespaces:
-        - public-coder-agent
-      role:
-        kind: Role
-        name: public-coder-agent-reader
-      type: role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - activitywatch
+          - agentplane-staging
+          - airlock
+          - authentik
+          - cert-manager
+          - cli-proxy-api
+          - clickhouse
+          - cnpg-system
+          - external-dns
+          - flux-system
+          - forgejo
+          - gatus
+          - grocy-sf
+          - grocy-vallejo
+          - ha-mcp
+          - haku-ci
+          - kyverno
+          - litellm
+          - loki
+          - monitoring
+          - nix-cache
+          - node-feature-discovery
+          - nvidia-device-plugin
+          - oci-cache
+          - ollama
+          - proxmox-proxy
+          - study-casino
+          - tana-mcp
+        role:
+          kind: ClusterRole
+          name: agent-readable-namespace-logs
+        type: role_binding
+      - namespaces:
+          - activitywatch
+          - agent-sandbox-system
+          - agentplane-staging
+          - airlock
+          - authentik
+          - cert-manager
+          - cli-proxy-api
+          - clickhouse
+          - cnpg-system
+          - external-dns
+          - flux-system
+          - forgejo
+          - gatus
+          - grocy-sf
+          - grocy-vallejo
+          - ha-mcp
+          - haku-ci
+          - kyverno
+          - litellm
+          - loki
+          - monitoring
+          - nix-cache
+          - node-feature-discovery
+          - nvidia-device-plugin
+          - oci-cache
+          - ollama
+          - proxmox-proxy
+          - public-coder-agent
+          - study-casino
+          - tana-mcp
+        role:
+          kind: ClusterRole
+          name: agent-readable-namespace-metadata
+        type: role_binding
+      - namespaces:
+          - clickhouse
+        role:
+          kind: Role
+          name: agent-clickhouse-diagnostics-reader
+        type: role_binding
+      - namespaces:
+          - haku-console
+        role:
+          kind: Role
+          name: agent-haku-console-metadata-reader
+        type: role_binding
+      - namespaces:
+          - public-coder-agent
+        role:
+          kind: Role
+          name: agent-public-coder-extended-diagnostics-reader
+        type: role_binding
+      - namespaces:
+          - ducktape-flux
+        role:
+          kind: Role
+          name: ducktape-flux-reader
+        type: role_binding
+      - namespaces:
+          - public-coder-agent
+        role:
+          kind: Role
+          name: public-coder-agent-reader
+        type: role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: shared-diagnostics
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - activitywatch
-        - agentplane-staging
-        - airlock
-        - authentik
-        - cert-manager
-        - cli-proxy-api
-        - clickhouse
-        - cnpg-system
-        - external-dns
-        - flux-system
-        - forgejo
-        - gatus
-        - grocy-sf
-        - grocy-vallejo
-        - ha-mcp
-        - haku-ci
-        - kyverno
-        - litellm
-        - loki
-        - monitoring
-        - nix-cache
-        - node-feature-discovery
-        - nvidia-device-plugin
-        - oci-cache
-        - ollama
-        - proxmox-proxy
-        - study-casino
-        - tana-mcp
-      role:
-        kind: ClusterRole
-        name: agent-readable-namespace-logs
-      type: kubernetes_role_binding
-    - namespaces:
-        - activitywatch
-        - agent-sandbox-system
-        - agentplane-staging
-        - airlock
-        - authentik
-        - cert-manager
-        - cli-proxy-api
-        - clickhouse
-        - cnpg-system
-        - external-dns
-        - flux-system
-        - forgejo
-        - gatus
-        - grocy-sf
-        - grocy-vallejo
-        - ha-mcp
-        - haku-ci
-        - kyverno
-        - litellm
-        - loki
-        - monitoring
-        - nix-cache
-        - node-feature-discovery
-        - nvidia-device-plugin
-        - oci-cache
-        - ollama
-        - proxmox-proxy
-        - public-coder-agent
-        - study-casino
-        - tana-mcp
-      role:
-        kind: ClusterRole
-        name: agent-readable-namespace-metadata
-      type: kubernetes_role_binding
-    - namespaces:
-        - clickhouse
-      role:
-        kind: Role
-        name: agent-clickhouse-diagnostics-reader
-      type: kubernetes_role_binding
-    - namespaces:
-        - haku-console
-      role:
-        kind: Role
-        name: agent-haku-console-metadata-reader
-      type: kubernetes_role_binding
-    - namespaces:
-        - public-coder-agent
-      role:
-        kind: Role
-        name: agent-public-coder-extended-diagnostics-reader
-      type: kubernetes_role_binding
-    - namespaces:
-        - ducktape-flux
-      role:
-        kind: Role
-        name: ducktape-flux-reader
-      type: kubernetes_role_binding
-    - namespaces:
-        - public-coder-agent
-      role:
-        kind: Role
-        name: public-coder-agent-reader
-      type: kubernetes_role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - activitywatch
+          - agentplane-staging
+          - airlock
+          - authentik
+          - cert-manager
+          - cli-proxy-api
+          - clickhouse
+          - cnpg-system
+          - external-dns
+          - flux-system
+          - forgejo
+          - gatus
+          - grocy-sf
+          - grocy-vallejo
+          - ha-mcp
+          - haku-ci
+          - kyverno
+          - litellm
+          - loki
+          - monitoring
+          - nix-cache
+          - node-feature-discovery
+          - nvidia-device-plugin
+          - oci-cache
+          - ollama
+          - proxmox-proxy
+          - study-casino
+          - tana-mcp
+        role:
+          kind: ClusterRole
+          name: agent-readable-namespace-logs
+        type: kubernetes_role_binding
+      - namespaces:
+          - activitywatch
+          - agent-sandbox-system
+          - agentplane-staging
+          - airlock
+          - authentik
+          - cert-manager
+          - cli-proxy-api
+          - clickhouse
+          - cnpg-system
+          - external-dns
+          - flux-system
+          - forgejo
+          - gatus
+          - grocy-sf
+          - grocy-vallejo
+          - ha-mcp
+          - haku-ci
+          - kyverno
+          - litellm
+          - loki
+          - monitoring
+          - nix-cache
+          - node-feature-discovery
+          - nvidia-device-plugin
+          - oci-cache
+          - ollama
+          - proxmox-proxy
+          - public-coder-agent
+          - study-casino
+          - tana-mcp
+        role:
+          kind: ClusterRole
+          name: agent-readable-namespace-metadata
+        type: kubernetes_role_binding
+      - namespaces:
+          - clickhouse
+        role:
+          kind: Role
+          name: agent-clickhouse-diagnostics-reader
+        type: kubernetes_role_binding
+      - namespaces:
+          - haku-console
+        role:
+          kind: Role
+          name: agent-haku-console-metadata-reader
+        type: kubernetes_role_binding
+      - namespaces:
+          - public-coder-agent
+        role:
+          kind: Role
+          name: agent-public-coder-extended-diagnostics-reader
+        type: kubernetes_role_binding
+      - namespaces:
+          - ducktape-flux
+        role:
+          kind: Role
+          name: ducktape-flux-reader
+        type: kubernetes_role_binding
+      - namespaces:
+          - public-coder-agent
+        role:
+          kind: Role
+          name: public-coder-agent-reader
+        type: kubernetes_role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: spend-policy-config
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - plaid-mcp
-      role:
-        kind: Role
-        name: plaid-spend-finance-config-reader
-      type: role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - plaid-mcp
+        role:
+          kind: Role
+          name: plaid-spend-finance-config-reader
+        type: role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: spend-policy-config
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - plaid-mcp
-      role:
-        kind: Role
-        name: plaid-spend-finance-config-reader
-      type: kubernetes_role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - plaid-mcp
+        role:
+          kind: Role
+          name: plaid-spend-finance-config-reader
+        type: kubernetes_role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: claude-ai-static
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - activitywatch
-        - agentplane-staging
-        - airlock
-        - authentik
-        - cert-manager
-        - cli-proxy-api
-        - clickhouse
-        - cnpg-system
-        - external-dns
-        - flux-system
-        - forgejo
-        - gatus
-        - grocy-sf
-        - grocy-vallejo
-        - ha-mcp
-        - haku-ci
-        - kyverno
-        - litellm
-        - loki
-        - monitoring
-        - nix-cache
-        - node-feature-discovery
-        - nvidia-device-plugin
-        - oci-cache
-        - ollama
-        - proxmox-proxy
-        - study-casino
-        - tana-mcp
-      role:
-        kind: ClusterRole
-        name: agent-readable-namespace-logs
-      type: role_binding
-    - namespaces:
-        - activitywatch
-        - agent-sandbox-system
-        - agentplane-staging
-        - airlock
-        - authentik
-        - cert-manager
-        - cli-proxy-api
-        - clickhouse
-        - cnpg-system
-        - external-dns
-        - flux-system
-        - forgejo
-        - gatus
-        - grocy-sf
-        - grocy-vallejo
-        - ha-mcp
-        - haku-ci
-        - kyverno
-        - litellm
-        - loki
-        - monitoring
-        - nix-cache
-        - node-feature-discovery
-        - nvidia-device-plugin
-        - oci-cache
-        - ollama
-        - proxmox-proxy
-        - public-coder-agent
-        - study-casino
-        - tana-mcp
-      role:
-        kind: ClusterRole
-        name: agent-readable-namespace-metadata
-      type: role_binding
-    - namespaces:
-        - clickhouse
-      role:
-        kind: Role
-        name: agent-clickhouse-diagnostics-reader
-      type: role_binding
-    - namespaces:
-        - haku-console
-      role:
-        kind: Role
-        name: agent-haku-console-metadata-reader
-      type: role_binding
-    - namespaces:
-        - public-coder-agent
-      role:
-        kind: Role
-        name: agent-public-coder-extended-diagnostics-reader
-      type: role_binding
-    - namespaces:
-        - agentplane-staging
-      role:
-        kind: Role
-        name: claude-ai-sandbox-reader
-      type: role_binding
-    - namespaces:
-        - public-coder-agent
-      role:
-        kind: Role
-        name: public-coder-agent-reader
-      type: role_binding
-    - clusterRole: cluster-diagnostics-reader
-      type: cluster_role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - activitywatch
+          - agentplane-staging
+          - airlock
+          - authentik
+          - cert-manager
+          - cli-proxy-api
+          - clickhouse
+          - cnpg-system
+          - external-dns
+          - flux-system
+          - forgejo
+          - gatus
+          - grocy-sf
+          - grocy-vallejo
+          - ha-mcp
+          - haku-ci
+          - kyverno
+          - litellm
+          - loki
+          - monitoring
+          - nix-cache
+          - node-feature-discovery
+          - nvidia-device-plugin
+          - oci-cache
+          - ollama
+          - proxmox-proxy
+          - study-casino
+          - tana-mcp
+        role:
+          kind: ClusterRole
+          name: agent-readable-namespace-logs
+        type: role_binding
+      - namespaces:
+          - activitywatch
+          - agent-sandbox-system
+          - agentplane-staging
+          - airlock
+          - authentik
+          - cert-manager
+          - cli-proxy-api
+          - clickhouse
+          - cnpg-system
+          - external-dns
+          - flux-system
+          - forgejo
+          - gatus
+          - grocy-sf
+          - grocy-vallejo
+          - ha-mcp
+          - haku-ci
+          - kyverno
+          - litellm
+          - loki
+          - monitoring
+          - nix-cache
+          - node-feature-discovery
+          - nvidia-device-plugin
+          - oci-cache
+          - ollama
+          - proxmox-proxy
+          - public-coder-agent
+          - study-casino
+          - tana-mcp
+        role:
+          kind: ClusterRole
+          name: agent-readable-namespace-metadata
+        type: role_binding
+      - namespaces:
+          - clickhouse
+        role:
+          kind: Role
+          name: agent-clickhouse-diagnostics-reader
+        type: role_binding
+      - namespaces:
+          - haku-console
+        role:
+          kind: Role
+          name: agent-haku-console-metadata-reader
+        type: role_binding
+      - namespaces:
+          - public-coder-agent
+        role:
+          kind: Role
+          name: agent-public-coder-extended-diagnostics-reader
+        type: role_binding
+      - namespaces:
+          - agentplane-staging
+        role:
+          kind: Role
+          name: claude-ai-sandbox-reader
+        type: role_binding
+      - namespaces:
+          - public-coder-agent
+        role:
+          kind: Role
+          name: public-coder-agent-reader
+        type: role_binding
+      - clusterRole: cluster-diagnostics-reader
+        type: cluster_role_binding
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -12301,47 +12123,50 @@ metadata:
   namespace: agentplane-staging-k8s-accounts
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: ServiceAccountGrant
 metadata:
   name: shared-diagnostics
   namespace: agentplane-staging
 spec:
-  roleSets:
-    - shared-diagnostics
-  serviceAccount:
-    name: shared-diagnostics
-    namespace: agentplane-staging-k8s-accounts
+  forProvider:
+    roleSets:
+      - shared-diagnostics
+    serviceAccount:
+      name: shared-diagnostics
+      namespace: agentplane-staging-k8s-accounts
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: k8s-account-shared-diagnostics
   namespace: agentplane-staging
 spec:
-  description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/shared-diagnostics ServiceAccount: Read-only namespace diagnostics every agent may use. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-shared-diagnostics for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
-  source:
-    kubernetesServiceAccount:
-      name: shared-diagnostics
-      namespace: agentplane-staging-k8s-accounts
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/shared-diagnostics ServiceAccount: Read-only namespace diagnostics every agent may use. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-shared-diagnostics for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
+    source:
+      kubernetesServiceAccount:
+        name: shared-diagnostics
+        namespace: agentplane-staging-k8s-accounts
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: k8s-account-shared-diagnostics
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterInternal: true
-      credentialRef:
-        name: k8s-account-shared-diagnostics
-      hosts:
-        - kubernetes.default.svc.cluster.local
-      type: egress
+  forProvider:
+    rules:
+      - clusterInternal: true
+        credentialRef:
+          name: k8s-account-shared-diagnostics
+        hosts:
+          - kubernetes.default.svc.cluster.local
+        type: egress
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -12352,49 +12177,52 @@ metadata:
   namespace: agentplane-staging-k8s-accounts
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: ServiceAccountGrant
 metadata:
   name: public-coder
   namespace: agentplane-staging
 spec:
-  roleSets:
-    - shared-diagnostics
-    - public-inventory
-    - cluster-diagnostics
-  serviceAccount:
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
+  forProvider:
+    roleSets:
+      - shared-diagnostics
+      - public-inventory
+      - cluster-diagnostics
+    serviceAccount:
+      name: public-coder
+      namespace: agentplane-staging-k8s-accounts
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: k8s-account-public-coder
   namespace: agentplane-staging
 spec:
-  description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/public-coder ServiceAccount: The 'public-coder' preset's Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-public-coder for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
-  source:
-    kubernetesServiceAccount:
-      name: public-coder
-      namespace: agentplane-staging-k8s-accounts
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/public-coder ServiceAccount: The 'public-coder' preset's Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-public-coder for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
+    source:
+      kubernetesServiceAccount:
+        name: public-coder
+        namespace: agentplane-staging-k8s-accounts
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: k8s-account-public-coder
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterInternal: true
-      credentialRef:
-        name: k8s-account-public-coder
-      hosts:
-        - kubernetes.default.svc.cluster.local
-      type: egress
+  forProvider:
+    rules:
+      - clusterInternal: true
+        credentialRef:
+          name: k8s-account-public-coder
+        hosts:
+          - kubernetes.default.svc.cluster.local
+        type: egress
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -12405,53 +12233,56 @@ metadata:
   namespace: agentplane-staging-k8s-accounts
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: ServiceAccountGrant
 metadata:
   name: finance-agent
   namespace: agentplane-staging
 spec:
-  roleSets:
-    - shared-diagnostics
-    - public-inventory
-    - cluster-diagnostics
-    - coinbase
-    - ovh-billing
-    - spend-policy-config
-    - plaid-diagnostics
-  serviceAccount:
-    name: finance-agent
-    namespace: agentplane-staging-k8s-accounts
+  forProvider:
+    roleSets:
+      - shared-diagnostics
+      - public-inventory
+      - cluster-diagnostics
+      - coinbase
+      - ovh-billing
+      - spend-policy-config
+      - plaid-diagnostics
+    serviceAccount:
+      name: finance-agent
+      namespace: agentplane-staging-k8s-accounts
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: k8s-account-finance-agent
   namespace: agentplane-staging
 spec:
-  description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/finance-agent ServiceAccount: The 'finance-agent' preset's Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-finance-agent for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
-  source:
-    kubernetesServiceAccount:
-      name: finance-agent
-      namespace: agentplane-staging-k8s-accounts
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/finance-agent ServiceAccount: The 'finance-agent' preset's Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-finance-agent for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
+    source:
+      kubernetesServiceAccount:
+        name: finance-agent
+        namespace: agentplane-staging-k8s-accounts
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: k8s-account-finance-agent
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterInternal: true
-      credentialRef:
-        name: k8s-account-finance-agent
-      hosts:
-        - kubernetes.default.svc.cluster.local
-      type: egress
+  forProvider:
+    rules:
+      - clusterInternal: true
+        credentialRef:
+          name: k8s-account-finance-agent
+        hosts:
+          - kubernetes.default.svc.cluster.local
+        type: egress
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -12462,76 +12293,82 @@ metadata:
   namespace: agentplane-staging-k8s-accounts
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: ServiceAccountGrant
 metadata:
   name: haku
   namespace: agentplane-staging
 spec:
-  roleSets:
-    - shared-diagnostics
-    - cluster-diagnostics
-    - haku-sandbox-write
-    - coinbase
-    - ovh-billing
-    - plaid-diagnostics
-  serviceAccount:
-    name: haku
-    namespace: agentplane-staging-k8s-accounts
+  forProvider:
+    roleSets:
+      - shared-diagnostics
+      - cluster-diagnostics
+      - haku-sandbox-write
+      - coinbase
+      - ovh-billing
+      - plaid-diagnostics
+    serviceAccount:
+      name: haku
+      namespace: agentplane-staging-k8s-accounts
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: k8s-account-haku
   namespace: agentplane-staging
 spec:
-  description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/haku ServiceAccount: The 'haku' preset's Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-haku for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
-  source:
-    kubernetesServiceAccount:
-      name: haku
-      namespace: agentplane-staging-k8s-accounts
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/haku ServiceAccount: The 'haku' preset's Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-haku for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
+    source:
+      kubernetesServiceAccount:
+        name: haku
+        namespace: agentplane-staging-k8s-accounts
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: k8s-account-haku
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterInternal: true
-      credentialRef:
-        name: k8s-account-haku
-      hosts:
-        - kubernetes.default.svc.cluster.local
-      type: egress
+  forProvider:
+    rules:
+      - clusterInternal: true
+        credentialRef:
+          name: k8s-account-haku
+        hosts:
+          - kubernetes.default.svc.cluster.local
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
   name: claude-ai
   namespace: agentplane-staging
 spec:
-  description: The agent behind Connections enrolled from the Claude.ai MCP connector.
+  forProvider:
+    description: The agent behind Connections enrolled from the Claude.ai MCP connector.
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
   name: haku-agent
   namespace: agentplane-staging
 spec:
-  description: Agents of the 'haku' preset, which clone haku-state and work from it the way Haku itself does.
+  forProvider:
+    description: Agents of the 'haku' preset, which clone haku-state and work from it the way Haku itself does.
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
   name: public-coder-openclaw
   namespace: agentplane-staging
 spec:
-  description: The backend principal for the paused public-coder OpenClaw workload; rendering it does not start that workload.
+  forProvider:
+    description: The backend principal for the paused public-coder OpenClaw workload; rendering it does not start that workload.
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -12542,49 +12379,52 @@ metadata:
   namespace: agentplane-staging-k8s-accounts
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: ServiceAccountGrant
 metadata:
   name: claude-ai
   namespace: agentplane-staging
 spec:
-  roleSets:
-    - coinbase
-    - plaid-diagnostics
-    - claude-ai-static
-  serviceAccount:
-    name: claude-ai
-    namespace: agentplane-staging-k8s-accounts
+  forProvider:
+    roleSets:
+      - coinbase
+      - plaid-diagnostics
+      - claude-ai-static
+    serviceAccount:
+      name: claude-ai
+      namespace: agentplane-staging-k8s-accounts
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: k8s-account-claude-ai
   namespace: agentplane-staging
 spec:
-  description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/claude-ai ServiceAccount: The claude-ai agent's own Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-claude-ai for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
-  source:
-    kubernetesServiceAccount:
-      name: claude-ai
-      namespace: agentplane-staging-k8s-accounts
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/claude-ai ServiceAccount: The claude-ai agent's own Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-claude-ai for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
+    source:
+      kubernetesServiceAccount:
+        name: claude-ai
+        namespace: agentplane-staging-k8s-accounts
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: k8s-account-claude-ai
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterInternal: true
-      credentialRef:
-        name: k8s-account-claude-ai
-      hosts:
-        - kubernetes.default.svc.cluster.local
-      type: egress
+  forProvider:
+    rules:
+      - clusterInternal: true
+        credentialRef:
+          name: k8s-account-claude-ai
+        hosts:
+          - kubernetes.default.svc.cluster.local
+        type: egress
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -12595,90 +12435,96 @@ metadata:
   namespace: agentplane-staging-k8s-accounts
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: ServiceAccountGrant
 metadata:
   name: haku-agent
   namespace: agentplane-staging
 spec:
-  roleSets:
-    - coinbase
-    - plaid-diagnostics
-  serviceAccount:
-    name: haku-agent
-    namespace: agentplane-staging-k8s-accounts
+  forProvider:
+    roleSets:
+      - coinbase
+      - plaid-diagnostics
+    serviceAccount:
+      name: haku-agent
+      namespace: agentplane-staging-k8s-accounts
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: k8s-account-haku-agent
   namespace: agentplane-staging
 spec:
-  description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/haku-agent ServiceAccount: The haku-agent agent's own Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-haku-agent for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
-  source:
-    kubernetesServiceAccount:
-      name: haku-agent
-      namespace: agentplane-staging-k8s-accounts
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/haku-agent ServiceAccount: The haku-agent agent's own Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-haku-agent for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
+    source:
+      kubernetesServiceAccount:
+        name: haku-agent
+        namespace: agentplane-staging-k8s-accounts
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: k8s-account-haku-agent
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterInternal: true
-      credentialRef:
-        name: k8s-account-haku-agent
-      hosts:
-        - kubernetes.default.svc.cluster.local
-      type: egress
+  forProvider:
+    rules:
+      - clusterInternal: true
+        credentialRef:
+          name: k8s-account-haku-agent
+        hosts:
+          - kubernetes.default.svc.cluster.local
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: send-to-public-coder
   namespace: agentplane-staging
 spec:
-  rules:
-    - operations:
-        - send_message
-      targets:
-        inboxTags:
-          - public-coder
-      type: session_inbox_access
+  forProvider:
+    rules:
+      - operations:
+          - send_message
+        targets:
+          inboxTags:
+            - public-coder
+        type: session_inbox_access
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: send-to-haku
   namespace: agentplane-staging
 spec:
-  rules:
-    - operations:
-        - send_message
-      targets:
-        inboxTags:
-          - haku
-      type: session_inbox_access
+  forProvider:
+    rules:
+      - operations:
+          - send_message
+        targets:
+          inboxTags:
+            - haku
+        type: session_inbox_access
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: send-to-finance-agent
   namespace: agentplane-staging
 spec:
-  rules:
-    - operations:
-        - send_message
-      targets:
-        inboxTags:
-          - finance-agent
-      type: session_inbox_access
+  forProvider:
+    rules:
+      - operations:
+          - send_message
+        targets:
+          inboxTags:
+            - finance-agent
+        type: session_inbox_access
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -12701,6 +12547,7 @@ data:
     reader_services:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
+      - spiffe://agentplane/crossplane-provider-agentplane
       - spiffe://agentplane/egress-proxy
       - spiffe://agentplane/history-ingress
       - spiffe://agentplane/llm-ingress
@@ -12711,11 +12558,41 @@ data:
     writer_services:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
+      - spiffe://agentplane/crossplane-provider-agentplane
+    policy_manager_services:
+      - spiffe://agentplane/crossplane-provider-agentplane
+    claim_owners:
+      spiffe://agentplane/sandbox-controller: sandbox
+      spiffe://agentplane/sessions: session
+      spiffe://agentplane/mcp-edge: connection
+    workload_reader_namespaces:
+      spiffe://agentplane/actions:
+        - agentplane-staging
+        - haku-sandbox
+      spiffe://agentplane/egress-proxy:
+        - agentplane-staging
+        - haku-ci
+        - haku-sandbox
+      spiffe://agentplane/history-ingress:
+        - agentplane-staging
+      spiffe://agentplane/llm-ingress:
+        - agentplane-staging
+      spiffe://agentplane/notifications:
+        - agentplane-staging
+      spiffe://agentplane/sandbox-controller:
+        - agentplane-staging
+      spiffe://agentplane/sessions:
+        - agentplane-staging
+    workload_writer_namespaces:
+      sandbox_controller:
+        - agentplane-staging
     workload_issuer: agentplane-workload
     workload_namespaces:
       - agentplane-staging
       - haku-ci
       - haku-sandbox
+    database_max_connections: 8
+    binding_sweep_interval_seconds: 60
 immutable: false
 ---
 apiVersion: v1
@@ -12756,6 +12633,11 @@ spec:
       automountServiceAccountToken: true
       containers:
         - env:
+            - name: AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  key: uri
+                  name: postgres-policy
             - name: OTEL_SERVICE_NAME
               value: policy-controller
             - name: OTEL_RESOURCE_ATTRIBUTES
@@ -12813,6 +12695,14 @@ spec:
             privileged: false
             readOnlyRootFilesystem: false
             runAsNonRoot: true
+          startupProbe:
+            failureThreshold: 60
+            httpGet:
+              path: /healthz
+              port: 8081
+              scheme: HTTP
+            initialDelaySeconds: 0
+            periodSeconds: 5
           volumeMounts:
             - mountPath: /run/agentplane/workload-tls
               name: workload-tls
@@ -12939,6 +12829,14 @@ spec:
               protocol: TCP
     - toEntities:
         - kube-apiserver
+    - toEndpoints:
+        - matchLabels:
+            k8s:cnpg.io/cluster: postgres
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: policy-controller
@@ -12953,6 +12851,14 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8083"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: crossplane-system
+            pkg.crossplane.io/provider: crossplane-provider-agentplane
       toPorts:
         - ports:
             - port: "8083"
@@ -12982,10 +12888,19 @@ spec:
       rules:
         - alert: AgentplanePolicyBindingExpiryOverdue
           annotations:
-            description: The Policy Controller deletes a PolicyBinding at its expiresAt; this one has outlived it, so its grants are still live. Check the agentplane-policy-controller Deployment and its logs.
-            summary: PolicyBinding {{ $labels.name }} still grants after its expiresAt
-          expr: time() - kube_customresource_agentplane_policybinding_expires_at{namespace="agentplane-staging"} > 300
+            description: A binding remains in PostgreSQL more than five minutes after its deadline. Check Policy Controller reconciliation and any derived Kubernetes grants.
+            summary: An Agentplane PolicyBinding is overdue for deletion
+          expr: max(agentplane_policy_binding_expiry_overdue_seconds{namespace="agentplane-staging"}) > 300
           labels:
+            namespace: agentplane-staging
+            severity: warning
+        - alert: AgentplanePolicyBindingExpiryUnobserved
+          annotations:
+            description: No Policy Controller replica reported binding expiry from PostgreSQL in five minutes. Check the deployment, scrapes and database connectivity.
+            summary: Agentplane PolicyBinding expiry is unobserved
+          expr: absent_over_time(agentplane_policy_binding_expiry_overdue_seconds{namespace="agentplane-staging"}[5m])
+          labels:
+            namespace: agentplane-staging
             severity: warning
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -12997,95 +12912,9 @@ rules:
   - apiGroups:
       - agentplane.allegedly.works
     resources:
-      - policysets
-    verbs:
-      - create
-      - update
-      - patch
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - egresscredentials
-    verbs:
-      - create
-      - update
-      - patch
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
       - sandboxes
     verbs:
       - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings
-    verbs:
-      - create
-      - get
-      - list
-      - watch
-      - delete
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings/status
-    verbs:
-      - patch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - kubernetesrolesets
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - identities
-    verbs:
-      - get
-      - list
-      - watch
-      - delete
-      - create
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - serviceaccountgrants
-    verbs:
-      - get
-      - list
-      - watch
-      - delete
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - managedserviceaccounts
-    verbs:
-      - get
-      - list
-      - watch
-      - delete
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - serviceaccountgrants/status
-    verbs:
-      - patch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - managedserviceaccounts/status
-    verbs:
-      - patch
   - apiGroups:
       - ""
     resources:
@@ -13165,55 +12994,6 @@ subjects:
     name: policy-controller
     namespace: agentplane-staging
 ---
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicy
-metadata:
-  name: agentplane-staging-managed-account-use
-spec:
-  failurePolicy: Fail
-  matchConditions:
-    - expression: request.userInfo.username == 'system:serviceaccount:agentplane-staging:policy-controller'
-      name: policy-controller
-  matchConstraints:
-    resourceRules:
-      - apiGroups:
-          - agentplane.allegedly.works
-        apiVersions:
-          - "*"
-        operations:
-          - CREATE
-          - UPDATE
-        resources:
-          - egresscredentials
-          - policysets
-  validations:
-    - expression: variables.owned && object.metadata.name == 'k8s-account-' + variables.owner.name
-      message: The Policy Controller writes only a ManagedServiceAccount's use, named for and controlled by that account alone.
-    - expression: "!variables.owned || request.operation != 'UPDATE' || oldObject.metadata.?ownerReferences.orValue([]).exists(r, r.uid == variables.owner.uid && r.?controller.orValue(false))"
-      message: The Policy Controller never takes over an object its ManagedServiceAccount did not control.
-    - expression: "!variables.owned || !variables.credential || (has(object.spec.source.kubernetesServiceAccount) && object.spec.source.kubernetesServiceAccount.namespace == 'agentplane-staging-k8s-accounts' && object.spec.source.kubernetesServiceAccount.name == variables.owner.name)"
-      message: A managed account's EgressCredential acts as that account's ServiceAccount.
-    - expression: "!variables.owned || variables.credential || (size(object.spec.rules) == 1 && object.spec.rules[0].all(k, k in ['type', 'hosts', 'clusterInternal', 'credentialRef']) && object.spec.rules[0].type == 'egress' && object.spec.rules[0].hosts == ['kubernetes.default.svc.cluster.local'] && object.spec.rules[0].clusterInternal == true && object.spec.rules[0].credentialRef.name == object.metadata.name)"
-      message: A managed account's PolicySet is one egress rule to the local API server presenting the account's own credential.
-  variables:
-    - expression: object.metadata.?ownerReferences.orValue([])
-      name: owners
-    - expression: size(variables.owners) == 1 && variables.owners[0].apiVersion == 'agentplane.allegedly.works/v1alpha1' && variables.owners[0].kind == 'ManagedServiceAccount' && variables.owners[0].?controller.orValue(false)
-      name: owned
-    - expression: variables.owners[0]
-      name: owner
-    - expression: request.resource.resource == 'egresscredentials'
-      name: credential
----
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicyBinding
-metadata:
-  name: agentplane-staging-managed-account-use
-spec:
-  policyName: agentplane-staging-managed-account-use
-  validationActions:
-    - Deny
----
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -13291,6 +13071,20 @@ rules:
       - get
       - list
       - delete
+  - apiGroups:
+      - agentplane.allegedly.works
+    resources:
+      - workloadcredentials
+    verbs:
+      - create
+      - update
+      - delete
+  - apiGroups:
+      - agentplane.allegedly.works
+    resources:
+      - sandboxes/finalizers
+    verbs:
+      - update
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -13995,7 +13789,7 @@ metadata:
   namespace: agentplane-staging
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
@@ -14003,44 +13797,45 @@ metadata:
   name: github-reads
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          github:
-            - find_duplicate
-            - get_commit
-            - get_file_blame
-            - get_file_contents
-            - get_label
-            - get_latest_release
-            - get_me
-            - get_release_by_tag
-            - get_tag
-            - get_team_members
-            - get_teams
-            - issue_dependency_read
-            - issue_read
-            - list_branches
-            - list_commits
-            - list_issue_fields
-            - list_issue_types
-            - list_issues
-            - list_pull_requests
-            - list_releases
-            - list_repository_collaborators
-            - list_tags
-            - pull_request_read
-            - search_code
-            - search_commits
-            - search_issues
-            - search_pull_requests
-            - search_repositories
-            - search_users
-            - ui_get
-        type: exact_actions
-      type: action_auto_approve
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            github:
+              - find_duplicate
+              - get_commit
+              - get_file_blame
+              - get_file_contents
+              - get_label
+              - get_latest_release
+              - get_me
+              - get_release_by_tag
+              - get_tag
+              - get_team_members
+              - get_teams
+              - issue_dependency_read
+              - issue_read
+              - list_branches
+              - list_commits
+              - list_issue_fields
+              - list_issue_types
+              - list_issues
+              - list_pull_requests
+              - list_releases
+              - list_repository_collaborators
+              - list_tags
+              - pull_request_read
+              - search_code
+              - search_commits
+              - search_issues
+              - search_pull_requests
+              - search_repositories
+              - search_users
+              - ui_get
+          type: exact_actions
+        type: action_auto_approve
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
@@ -14048,15 +13843,16 @@ metadata:
   name: github-identity-reads
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          github:
-            - get_me
-        type: exact_actions
-      type: action_auto_approve
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            github:
+              - get_me
+          type: exact_actions
+        type: action_auto_approve
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
@@ -14064,139 +13860,140 @@ metadata:
   name: common-github-read
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          github:
-            - actions_get
-            - actions_list
-            - find_duplicate
-            - get_commit
-            - get_file_blame
-            - get_file_contents
-            - get_job_logs
-            - get_label
-            - get_latest_release
-            - get_release_by_tag
-            - get_tag
-            - issue_dependency_read
-            - issue_read
-            - list_branches
-            - list_commits
-            - list_issue_fields
-            - list_issue_types
-            - list_issues
-            - list_pull_requests
-            - list_releases
-            - list_repository_collaborators
-            - list_tags
-            - pull_request_read
-            - search_code
-            - search_issues
-            - search_pull_requests
-        type: github_public_repository
-      type: action_auto_approve
-    - policy:
-        actions:
-          github:
-            - actions_get
-            - actions_list
-            - find_duplicate
-            - get_commit
-            - get_file_blame
-            - get_file_contents
-            - get_job_logs
-            - get_label
-            - get_latest_release
-            - get_release_by_tag
-            - get_tag
-            - issue_dependency_read
-            - issue_read
-            - list_branches
-            - list_commits
-            - list_issue_fields
-            - list_issue_types
-            - list_issues
-            - list_pull_requests
-            - list_releases
-            - list_repository_collaborators
-            - list_tags
-            - pull_request_read
-            - search_code
-            - search_issues
-            - search_pull_requests
-        owner: agentydragon
-        repository: ducktape
-        type: github_repository
-      type: action_auto_approve
-    - policy:
-        actions:
-          github:
-            - actions_get
-            - actions_list
-            - find_duplicate
-            - get_commit
-            - get_file_blame
-            - get_file_contents
-            - get_job_logs
-            - get_label
-            - get_latest_release
-            - get_release_by_tag
-            - get_tag
-            - issue_dependency_read
-            - issue_read
-            - list_branches
-            - list_commits
-            - list_issue_fields
-            - list_issue_types
-            - list_issues
-            - list_pull_requests
-            - list_releases
-            - list_repository_collaborators
-            - list_tags
-            - pull_request_read
-            - search_code
-            - search_issues
-            - search_pull_requests
-        owner: agentydragon-agent
-        repository: ducktape
-        type: github_repository
-      type: action_auto_approve
-    - policy:
-        actions:
-          github:
-            - actions_get
-            - actions_list
-            - find_duplicate
-            - get_commit
-            - get_file_blame
-            - get_file_contents
-            - get_job_logs
-            - get_label
-            - get_latest_release
-            - get_release_by_tag
-            - get_tag
-            - issue_dependency_read
-            - issue_read
-            - list_branches
-            - list_commits
-            - list_issue_fields
-            - list_issue_types
-            - list_issues
-            - list_pull_requests
-            - list_releases
-            - list_repository_collaborators
-            - list_tags
-            - pull_request_read
-            - search_code
-            - search_issues
-            - search_pull_requests
-        owner: agentydragon
-        repository: gaffer-private
-        type: github_repository
-      type: action_auto_approve
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            github:
+              - actions_get
+              - actions_list
+              - find_duplicate
+              - get_commit
+              - get_file_blame
+              - get_file_contents
+              - get_job_logs
+              - get_label
+              - get_latest_release
+              - get_release_by_tag
+              - get_tag
+              - issue_dependency_read
+              - issue_read
+              - list_branches
+              - list_commits
+              - list_issue_fields
+              - list_issue_types
+              - list_issues
+              - list_pull_requests
+              - list_releases
+              - list_repository_collaborators
+              - list_tags
+              - pull_request_read
+              - search_code
+              - search_issues
+              - search_pull_requests
+          type: github_public_repository
+        type: action_auto_approve
+      - policy:
+          actions:
+            github:
+              - actions_get
+              - actions_list
+              - find_duplicate
+              - get_commit
+              - get_file_blame
+              - get_file_contents
+              - get_job_logs
+              - get_label
+              - get_latest_release
+              - get_release_by_tag
+              - get_tag
+              - issue_dependency_read
+              - issue_read
+              - list_branches
+              - list_commits
+              - list_issue_fields
+              - list_issue_types
+              - list_issues
+              - list_pull_requests
+              - list_releases
+              - list_repository_collaborators
+              - list_tags
+              - pull_request_read
+              - search_code
+              - search_issues
+              - search_pull_requests
+          owner: agentydragon
+          repository: ducktape
+          type: github_repository
+        type: action_auto_approve
+      - policy:
+          actions:
+            github:
+              - actions_get
+              - actions_list
+              - find_duplicate
+              - get_commit
+              - get_file_blame
+              - get_file_contents
+              - get_job_logs
+              - get_label
+              - get_latest_release
+              - get_release_by_tag
+              - get_tag
+              - issue_dependency_read
+              - issue_read
+              - list_branches
+              - list_commits
+              - list_issue_fields
+              - list_issue_types
+              - list_issues
+              - list_pull_requests
+              - list_releases
+              - list_repository_collaborators
+              - list_tags
+              - pull_request_read
+              - search_code
+              - search_issues
+              - search_pull_requests
+          owner: agentydragon-agent
+          repository: ducktape
+          type: github_repository
+        type: action_auto_approve
+      - policy:
+          actions:
+            github:
+              - actions_get
+              - actions_list
+              - find_duplicate
+              - get_commit
+              - get_file_blame
+              - get_file_contents
+              - get_job_logs
+              - get_label
+              - get_latest_release
+              - get_release_by_tag
+              - get_tag
+              - issue_dependency_read
+              - issue_read
+              - list_branches
+              - list_commits
+              - list_issue_fields
+              - list_issue_types
+              - list_issues
+              - list_pull_requests
+              - list_releases
+              - list_repository_collaborators
+              - list_tags
+              - pull_request_read
+              - search_code
+              - search_issues
+              - search_pull_requests
+          owner: agentydragon
+          repository: gaffer-private
+          type: github_repository
+        type: action_auto_approve
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
@@ -14204,32 +14001,33 @@ metadata:
   name: ducktape-pr-failed-jobs
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          github:
-            - actions_run_trigger
-        schema:
-          properties:
-            method:
-              const: rerun_failed_jobs
-            owner:
-              const: agentydragon
-            repo:
-              const: ducktape
-            run_id:
-              minimum: 1
-              type: integer
-          required:
-            - method
-            - owner
-            - repo
-            - run_id
-          type: object
-        type: argument_schema
-      type: action_auto_approve
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            github:
+              - actions_run_trigger
+          schema:
+            properties:
+              method:
+                const: rerun_failed_jobs
+              owner:
+                const: agentydragon
+              repo:
+                const: ducktape
+              run_id:
+                minimum: 1
+                type: integer
+            required:
+              - method
+              - owner
+              - repo
+              - run_id
+            type: object
+          type: argument_schema
+        type: action_auto_approve
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
@@ -14237,66 +14035,67 @@ metadata:
   name: gaffer-private-branch-and-pr-creation
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          github:
-            - create_branch
-        schema:
-          additionalProperties: false
-          properties:
-            branch:
-              minLength: 1
-              type: string
-            from_branch:
-              minLength: 1
-              type: string
-            owner:
-              const: agentydragon
-            repo:
-              const: gaffer-private
-          required:
-            - owner
-            - repo
-            - branch
-          type: object
-        type: argument_schema
-      type: action_auto_approve
-    - policy:
-        actions:
-          github:
-            - create_pull_request
-        schema:
-          additionalProperties: false
-          properties:
-            base:
-              minLength: 1
-              type: string
-            body:
-              type: string
-            draft:
-              type: boolean
-            head:
-              minLength: 1
-              type: string
-            maintainer_can_modify:
-              const: false
-            owner:
-              const: agentydragon
-            repo:
-              const: gaffer-private
-            title:
-              minLength: 1
-              type: string
-          required:
-            - owner
-            - repo
-            - title
-            - head
-            - base
-          type: object
-        type: argument_schema
-      type: action_auto_approve
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            github:
+              - create_branch
+          schema:
+            additionalProperties: false
+            properties:
+              branch:
+                minLength: 1
+                type: string
+              from_branch:
+                minLength: 1
+                type: string
+              owner:
+                const: agentydragon
+              repo:
+                const: gaffer-private
+            required:
+              - owner
+              - repo
+              - branch
+            type: object
+          type: argument_schema
+        type: action_auto_approve
+      - policy:
+          actions:
+            github:
+              - create_pull_request
+          schema:
+            additionalProperties: false
+            properties:
+              base:
+                minLength: 1
+                type: string
+              body:
+                type: string
+              draft:
+                type: boolean
+              head:
+                minLength: 1
+                type: string
+              maintainer_can_modify:
+                const: false
+              owner:
+                const: agentydragon
+              repo:
+                const: gaffer-private
+              title:
+                minLength: 1
+                type: string
+            required:
+              - owner
+              - repo
+              - title
+              - head
+              - base
+            type: object
+          type: argument_schema
+        type: action_auto_approve
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -14451,20 +14250,6 @@ rules:
       - get
       - list
   - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policysets
-    verbs:
-      - get
-      - list
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings
-    verbs:
-      - get
-      - list
-  - apiGroups:
       - kubevirt.io
     resources:
       - virtualmachines
@@ -14502,41 +14287,43 @@ subjects:
     name: claude-ai
     namespace: agentplane-staging
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: github-downloads
   namespace: agentplane-staging
 spec:
-  rules:
-    - hosts:
-        - github.com
-        - codeload.github.com
-        - objects.githubusercontent.com
-        - release-assets.githubusercontent.com
-        - raw.githubusercontent.com
-      methods:
-        - GET
-        - HEAD
-      type: egress
+  forProvider:
+    rules:
+      - hosts:
+          - github.com
+          - codeload.github.com
+          - objects.githubusercontent.com
+          - release-assets.githubusercontent.com
+          - raw.githubusercontent.com
+        methods:
+          - GET
+          - HEAD
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: mimir-reads
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterInternal: true
-      hosts:
-        - mimir-gateway.monitoring.svc.cluster.local
-      methods:
-        - GET
-      paths:
-        - /prometheus/api/v1/**
-      type: egress
+  forProvider:
+    rules:
+      - clusterInternal: true
+        hosts:
+          - mimir-gateway.monitoring.svc.cluster.local
+        methods:
+          - GET
+        paths:
+          - /prometheus/api/v1/**
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
 metadata:
   annotations:
@@ -14544,73 +14331,76 @@ metadata:
   name: claude-ai
   namespace: agentplane-staging
 spec:
-  policySets:
-    - basic-identity
-    - inference-experiments
-    - forgejo-haku
-    - packages
-    - google-readonly
-    - activitywatch-read
-    - aiquota-read
-    - quest-scheduler-read
-    - thrive-read
-    - haku-mailbox
-    - coinbase-identity
-    - plaid-diagnostics-identity
-    - github-downloads
-    - github-clone
-    - github-agentydragon-agent
-    - github-actions-logs
-    - buildbuddy
-    - mimir-reads
-    - orchestration-presets
-    - github-reads
-    - github-identity-reads
-    - sandbox-self
-    - home-assistant-reads
-    - gmail-reads
-    - google-calendar-reads
-    - tana-reads
-    - grocy-sf-reads
-    - ssh-reads
-    - kubernetes-inspection-reads
-    - k8s-account-claude-ai
-  subject:
-    identity:
-      name: claude-ai
+  forProvider:
+    policySets:
+      - basic-identity
+      - inference-experiments
+      - forgejo-haku
+      - packages
+      - google-readonly
+      - activitywatch-read
+      - aiquota-read
+      - quest-scheduler-read
+      - thrive-read
+      - haku-mailbox
+      - coinbase-identity
+      - plaid-diagnostics-identity
+      - github-downloads
+      - github-clone
+      - github-agentydragon-agent
+      - github-actions-logs
+      - buildbuddy
+      - mimir-reads
+      - orchestration-presets
+      - github-reads
+      - github-identity-reads
+      - sandbox-self
+      - home-assistant-reads
+      - gmail-reads
+      - google-calendar-reads
+      - tana-reads
+      - grocy-sf-reads
+      - ssh-reads
+      - kubernetes-inspection-reads
+      - k8s-account-claude-ai
+    subject:
+      identity:
+        name: claude-ai
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: ankiweb-sync
   namespace: agentplane-staging
 spec:
-  rules:
-    - hosts:
-        - "*.ankiweb.net"
-      type: egress
+  forProvider:
+    rules:
+      - hosts:
+          - "*.ankiweb.net"
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: haku-notebook-fetch
   namespace: agentplane-staging
 spec:
-  rules:
-    - hosts:
-        - codeload.github.com
-        - files.pythonhosted.org
-        - github.com
-        - objects.githubusercontent.com
-        - pypi.org
-        - raw.githubusercontent.com
-        - registry.npmjs.org
-      methods:
-        - GET
-        - HEAD
-      type: egress
+  forProvider:
+    rules:
+      - hosts:
+          - codeload.github.com
+          - files.pythonhosted.org
+          - github.com
+          - objects.githubusercontent.com
+          - pypi.org
+          - raw.githubusercontent.com
+          - registry.npmjs.org
+        methods:
+          - GET
+          - HEAD
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
 metadata:
   annotations:
@@ -14618,46 +14408,48 @@ metadata:
   name: haku-ui
   namespace: agentplane-staging
 spec:
-  policySets:
-    - home-assistant-reads
-    - grocy-sf-reads
-    - ankiweb-sync
-    - haku-notebook-fetch
-  subject:
-    identity:
-      name: haku-ui
+  forProvider:
+    policySets:
+      - home-assistant-reads
+      - grocy-sf-reads
+      - ankiweb-sync
+      - haku-notebook-fetch
+    subject:
+      identity:
+        name: haku-ui
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: haku-ci-build-fetch
   namespace: agentplane-staging
 spec:
-  rules:
-    - hosts:
-        - bcr.bazel.build
-        - code.forgejo.org
-        - codeload.github.com
-        - files.pythonhosted.org
-        - github.com
-        - mirrors.kernel.org
-        - nodejs.org
-        - pypi.org
-        - registry.npmjs.org
-        - release-assets.githubusercontent.com
-        - releases.bazel.build
-      methods:
-        - GET
-        - HEAD
-      type: egress
-    - hosts:
-        - data.forgejo.org
-      methods:
-        - GET
-        - POST
-      type: egress
+  forProvider:
+    rules:
+      - hosts:
+          - bcr.bazel.build
+          - code.forgejo.org
+          - codeload.github.com
+          - files.pythonhosted.org
+          - github.com
+          - mirrors.kernel.org
+          - nodejs.org
+          - pypi.org
+          - registry.npmjs.org
+          - release-assets.githubusercontent.com
+          - releases.bazel.build
+        methods:
+          - GET
+          - HEAD
+        type: egress
+      - hosts:
+          - data.forgejo.org
+        methods:
+          - GET
+          - POST
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
 metadata:
   annotations:
@@ -14665,13 +14457,14 @@ metadata:
   name: haku-ci-egress
   namespace: agentplane-staging
 spec:
-  policySets:
-    - haku-ci-build-fetch
-  subject:
-    identity:
-      name: haku-ci-egress
+  forProvider:
+    policySets:
+      - haku-ci-build-fetch
+    subject:
+      identity:
+        name: haku-ci-egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
 metadata:
   annotations:
@@ -14679,39 +14472,40 @@ metadata:
   name: haku-agent
   namespace: agentplane-staging
 spec:
-  policySets:
-    - basic-identity
-    - inference-experiments
-    - forgejo-haku
-    - packages
-    - google-readonly
-    - activitywatch-read
-    - aiquota-read
-    - quest-scheduler-read
-    - thrive-read
-    - haku-mailbox
-    - coinbase-identity
-    - plaid-diagnostics-identity
-    - github-downloads
-    - github-clone
-    - github-agentydragon-agent
-    - github-actions-logs
-    - github-reads
-    - github-identity-reads
-    - sandbox-self
-    - home-assistant-reads
-    - gmail-reads
-    - google-calendar-reads
-    - tana-reads
-    - grocy-sf-reads
-    - ssh-reads
-    - kubernetes-inspection-reads
-    - k8s-account-haku-agent
-  subject:
-    identity:
-      name: haku-agent
+  forProvider:
+    policySets:
+      - basic-identity
+      - inference-experiments
+      - forgejo-haku
+      - packages
+      - google-readonly
+      - activitywatch-read
+      - aiquota-read
+      - quest-scheduler-read
+      - thrive-read
+      - haku-mailbox
+      - coinbase-identity
+      - plaid-diagnostics-identity
+      - github-downloads
+      - github-clone
+      - github-agentydragon-agent
+      - github-actions-logs
+      - github-reads
+      - github-identity-reads
+      - sandbox-self
+      - home-assistant-reads
+      - gmail-reads
+      - google-calendar-reads
+      - tana-reads
+      - grocy-sf-reads
+      - ssh-reads
+      - kubernetes-inspection-reads
+      - k8s-account-haku-agent
+    subject:
+      identity:
+        name: haku-agent
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
@@ -14719,20 +14513,21 @@ metadata:
   name: sandbox-self
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          sandbox:
-            - create
-            - dispose
-            - exec
-            - get
-            - get_template
-            - list
-        type: exact_actions
-      type: action_auto_approve
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            sandbox:
+              - create
+              - dispose
+              - exec
+              - get
+              - get_template
+              - list
+          type: exact_actions
+        type: action_auto_approve
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
@@ -14740,56 +14535,57 @@ metadata:
   name: home-assistant-reads
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          home_assistant:
-            - ha_config_get_automation
-            - ha_config_get_calendar_events
-            - ha_config_get_category
-            - ha_config_get_dashboard
-            - ha_config_get_label
-            - ha_config_get_scene
-            - ha_config_get_script
-            - ha_config_list_dashboard_resources
-            - ha_config_list_groups
-            - ha_config_list_helpers
-            - ha_get_app
-            - ha_get_automation_traces
-            - ha_get_blueprint
-            - ha_get_device
-            - ha_get_entity
-            - ha_get_entity_exposure
-            - ha_get_hacs_info
-            - ha_get_history
-            - ha_get_integration
-            - ha_get_logs
-            - ha_get_operation_status
-            - ha_get_overview
-            - ha_get_skill_guide
-            - ha_get_state
-            - ha_get_system_health
-            - ha_get_todo
-            - ha_get_zone
-            - ha_list_floors_areas
-            - ha_list_services
-            - ha_search
-        type: exact_actions
-      type: action_auto_approve
-    - clusterInternal: true
-      credentialRef:
-        name: home-assistant-readonly
-      hosts:
-        - home-assistant.home-assistant.svc.cluster.local
-      methods:
-        - GET
-      paths:
-        - /api/states
-        - /api/states/*
-        - /api/history/period/*
-      type: egress
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            home_assistant:
+              - ha_config_get_automation
+              - ha_config_get_calendar_events
+              - ha_config_get_category
+              - ha_config_get_dashboard
+              - ha_config_get_label
+              - ha_config_get_scene
+              - ha_config_get_script
+              - ha_config_list_dashboard_resources
+              - ha_config_list_groups
+              - ha_config_list_helpers
+              - ha_get_app
+              - ha_get_automation_traces
+              - ha_get_blueprint
+              - ha_get_device
+              - ha_get_entity
+              - ha_get_entity_exposure
+              - ha_get_hacs_info
+              - ha_get_history
+              - ha_get_integration
+              - ha_get_logs
+              - ha_get_operation_status
+              - ha_get_overview
+              - ha_get_skill_guide
+              - ha_get_state
+              - ha_get_system_health
+              - ha_get_todo
+              - ha_get_zone
+              - ha_list_floors_areas
+              - ha_list_services
+              - ha_search
+          type: exact_actions
+        type: action_auto_approve
+      - clusterInternal: true
+        credentialRef:
+          name: home-assistant-readonly
+        hosts:
+          - home-assistant.home-assistant.svc.cluster.local
+        methods:
+          - GET
+        paths:
+          - /api/states
+          - /api/states/*
+          - /api/history/period/*
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
@@ -14797,23 +14593,24 @@ metadata:
   name: gmail-reads
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          gmail:
-            - drafts_get
-            - drafts_list
-            - filters_get
-            - filters_list
-            - labels_get
-            - labels_list
-            - messages_get
-            - threads_get
-            - threads_list
-        type: exact_actions
-      type: action_auto_approve
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            gmail:
+              - drafts_get
+              - drafts_list
+              - filters_get
+              - filters_list
+              - labels_get
+              - labels_list
+              - messages_get
+              - threads_get
+              - threads_list
+          type: exact_actions
+        type: action_auto_approve
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
@@ -14821,17 +14618,18 @@ metadata:
   name: google-calendar-reads
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          google_calendar:
-            - get_event
-            - list_event_instances
-            - list_events
-        type: exact_actions
-      type: action_auto_approve
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            google_calendar:
+              - get_event
+              - list_event_instances
+              - list_events
+          type: exact_actions
+        type: action_auto_approve
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
@@ -14839,21 +14637,22 @@ metadata:
   name: tana-reads
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          tana:
-            - get_children
-            - get_or_create_calendar_node
-            - get_tag_schema
-            - list_tags
-            - list_workspaces
-            - read_node
-            - search_nodes
-        type: exact_actions
-      type: action_auto_approve
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            tana:
+              - get_children
+              - get_or_create_calendar_node
+              - get_tag_schema
+              - list_tags
+              - list_workspaces
+              - read_node
+              - search_nodes
+          type: exact_actions
+        type: action_auto_approve
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
@@ -14861,48 +14660,49 @@ metadata:
   name: grocy-sf-reads
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          grocy_sf:
-            - entities_get
-            - entities_list
-            - file_get
-            - get_below_minimum_stock
-            - get_current_user
-            - get_db_changed_time
-            - get_expired_stock
-            - get_expiring_stock
-            - get_product_stock
-            - get_system_info
-            - list_volatile_stock
-            - locations_list
-            - product_groups_list
-            - products_list
-            - quantity_units_list
-            - shopping_list_get
-            - shopping_lists_list
-            - stock_entries_list
-            - stock_get
-        type: exact_actions
-      type: action_auto_approve
-    - credentialRef:
-        name: grocy-sf-readonly
-      hosts:
-        - grocy-sf.allegedly.works
-      methods:
-        - GET
-      paths:
-        - /api/files/**
-        - /api/objects/**
-        - /api/stock
-        - /api/stock/**
-        - /api/system/db-changed-time
-        - /api/system/info
-        - /api/user
-      type: egress
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            grocy_sf:
+              - entities_get
+              - entities_list
+              - file_get
+              - get_below_minimum_stock
+              - get_current_user
+              - get_db_changed_time
+              - get_expired_stock
+              - get_expiring_stock
+              - get_product_stock
+              - get_system_info
+              - list_volatile_stock
+              - locations_list
+              - product_groups_list
+              - products_list
+              - quantity_units_list
+              - shopping_list_get
+              - shopping_lists_list
+              - stock_entries_list
+              - stock_get
+          type: exact_actions
+        type: action_auto_approve
+      - credentialRef:
+          name: grocy-sf-readonly
+        hosts:
+          - grocy-sf.allegedly.works
+        methods:
+          - GET
+        paths:
+          - /api/files/**
+          - /api/objects/**
+          - /api/stock
+          - /api/stock/**
+          - /api/system/db-changed-time
+          - /api/system/info
+          - /api/user
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
@@ -14910,15 +14710,16 @@ metadata:
   name: ssh-reads
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          ssh:
-            - list_targets
-        type: exact_actions
-      type: action_auto_approve
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            ssh:
+              - list_targets
+          type: exact_actions
+        type: action_auto_approve
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
@@ -14926,15 +14727,16 @@ metadata:
   name: orchestration-presets
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          orchestration_v1:
-            - list_launch_presets
-        type: exact_actions
-      type: action_auto_approve
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            orchestration_v1:
+              - list_launch_presets
+          type: exact_actions
+        type: action_auto_approve
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
@@ -14942,17 +14744,18 @@ metadata:
   name: kubernetes-inspection-reads
   namespace: agentplane-staging
 spec:
-  rules:
-    - policy:
-        actions:
-          kubernetes_admin:
-            - nodes_stats_summary
-            - nodes_top
-            - pods_top
-        type: exact_actions
-      type: action_auto_approve
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            kubernetes_admin:
+              - nodes_stats_summary
+              - nodes_top
+              - pods_top
+          type: exact_actions
+        type: action_auto_approve
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
 metadata:
   annotations:
@@ -14960,11 +14763,12 @@ metadata:
   name: public-coder-openclaw-actions
   namespace: agentplane-staging
 spec:
-  policySets:
-    - common-github-read
-  subject:
-    identity:
-      name: public-coder-openclaw
+  forProvider:
+    policySets:
+      - common-github-read
+    subject:
+      identity:
+        name: public-coder-openclaw
 ---
 apiVersion: v1
 kind: Namespace
@@ -15071,45 +14875,47 @@ spec:
     deletionPolicy: Retain
     name: agentplane-github-pat
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: gaffer-private-archive
   namespace: agentplane-staging
 spec:
-  description: Read source archives of agentydragon/gaffer-private with a repository-scoped GitHub App token.
-  source:
-    secretRef:
-      key: token
-      name: gaffer-private-archive
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: Read source archives of agentydragon/gaffer-private with a repository-scoped GitHub App token.
+    source:
+      secretRef:
+        key: token
+        name: gaffer-private-archive
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: gaffer-private-archive
   namespace: agentplane-staging
 spec:
-  rules:
-    - credentialRef:
-        name: gaffer-private-archive
-      hosts:
-        - api.github.com
-      methods:
-        - GET
-      paths:
-        - /repos/agentydragon/gaffer-private/tarball/*
-      type: egress
-    - hosts:
-        - codeload.github.com
-      methods:
-        - GET
-      paths:
-        - /agentydragon/gaffer-private/legacy.tar.gz/*
-      type: egress
+  forProvider:
+    rules:
+      - credentialRef:
+          name: gaffer-private-archive
+        hosts:
+          - api.github.com
+        methods:
+          - GET
+        paths:
+          - /repos/agentydragon/gaffer-private/tarball/*
+        type: egress
+      - hosts:
+          - codeload.github.com
+        methods:
+          - GET
+        paths:
+          - /agentydragon/gaffer-private/legacy.tar.gz/*
+        type: egress
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -15182,41 +14988,43 @@ spec:
     deletionPolicy: Retain
     name: haku-forgejo-git
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: forgejo-haku
   namespace: agentplane-staging
 spec:
-  description: "The password of the `haku` account on the internal Forgejo, the service user that owns haku-state and haku's mirrors. Requests carrying it act as that account with its full authority -- it is the account's own password, not a scoped token, so it reaches every repository haku can reach and the web UI besides. The proxy narrows nothing but the host: treat a sandbox bound to this as holding haku's Forgejo account."
-  source:
-    secretRef:
-      key: password
-      name: haku-forgejo-git
-  targets:
-    - header: Authorization
-      method: basicPassword
+  forProvider:
+    description: "The password of the `haku` account on the internal Forgejo, the service user that owns haku-state and haku's mirrors. Requests carrying it act as that account with its full authority -- it is the account's own password, not a scoped token, so it reaches every repository haku can reach and the web UI besides. The proxy narrows nothing but the host: treat a sandbox bound to this as holding haku's Forgejo account."
+    source:
+      secretRef:
+        key: password
+        name: haku-forgejo-git
+    targets:
+      - header: Authorization
+        method: basicPassword
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: forgejo-haku
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterInternal: true
-      credentialRef:
-        name: forgejo-haku
-      hosts:
-        - forgejo-http.forgejo.svc.cluster.local
-        - forgejo-http.forgejo.svc
-        - forgejo-http.forgejo
-      type: egress
-    - credentialRef:
-        name: forgejo-haku
-      hosts:
-        - git.allegedly.works
-      type: egress
+  forProvider:
+    rules:
+      - clusterInternal: true
+        credentialRef:
+          name: forgejo-haku
+        hosts:
+          - forgejo-http.forgejo.svc.cluster.local
+          - forgejo-http.forgejo.svc
+          - forgejo-http.forgejo
+        type: egress
+      - credentialRef:
+          name: forgejo-haku
+        hosts:
+          - git.allegedly.works
+        type: egress
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -15289,98 +15097,102 @@ spec:
     deletionPolicy: Retain
     name: finance-agent-git-creds
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: forgejo-finance-agent
   namespace: agentplane-staging
 spec:
-  description: The password of the `finance-agent` account on the internal Forgejo, the service user that owns the finance-agent repo (tf/gitops/finance-agent) -- Rai's personal financial-leash agent workspace. Requests carrying it act as that account with its full authority, but the account owns exactly one repo, so the blast radius is that repo alone.
-  source:
-    secretRef:
-      key: password
-      name: finance-agent-git-creds
-  targets:
-    - header: Authorization
-      method: basicPassword
+  forProvider:
+    description: The password of the `finance-agent` account on the internal Forgejo, the service user that owns the finance-agent repo (tf/gitops/finance-agent) -- Rai's personal financial-leash agent workspace. Requests carrying it act as that account with its full authority, but the account owns exactly one repo, so the blast radius is that repo alone.
+    source:
+      secretRef:
+        key: password
+        name: finance-agent-git-creds
+    targets:
+      - header: Authorization
+        method: basicPassword
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: forgejo-finance-agent
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterInternal: true
-      credentialRef:
-        name: forgejo-finance-agent
-      hosts:
-        - forgejo-http.forgejo.svc.cluster.local
-        - forgejo-http.forgejo.svc
-        - forgejo-http.forgejo
-      type: egress
-    - credentialRef:
-        name: forgejo-finance-agent
-      hosts:
-        - git.allegedly.works
-      type: egress
+  forProvider:
+    rules:
+      - clusterInternal: true
+        credentialRef:
+          name: forgejo-finance-agent
+        hosts:
+          - forgejo-http.forgejo.svc.cluster.local
+          - forgejo-http.forgejo.svc
+          - forgejo-http.forgejo
+        type: egress
+      - credentialRef:
+          name: forgejo-finance-agent
+        hosts:
+          - git.allegedly.works
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: google-readonly
   namespace: agentplane-staging
 spec:
-  description: "A Google OAuth access token minted and refreshed by Airlock (cluster/k8s/agents/airlock), mirrored into this namespace by ESO: the token of Airlock's `google` provider, whose scopes are all `.readonly` (Gmail, Calendar, Drive, Drive Activity, Tasks, Contacts, Docs, Sheets, Slides, YouTube). What the token was actually granted is whatever the operator consented to at Airlock, which can be narrower than that list -- an API outside it answers 403 `insufficientPermissions`. `google-readonly`'s rules restrict where the proxy presents it."
-  source:
-    secretRef:
-      key: access_token
-      name: google-access-token
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: "A Google OAuth access token minted and refreshed by Airlock (cluster/k8s/agents/airlock), mirrored into this namespace by ESO: the token of Airlock's `google` provider, whose scopes are all `.readonly` (Gmail, Calendar, Drive, Drive Activity, Tasks, Contacts, Docs, Sheets, Slides, YouTube). What the token was actually granted is whatever the operator consented to at Airlock, which can be narrower than that list -- an API outside it answers 403 `insufficientPermissions`. `google-readonly`'s rules restrict where the proxy presents it."
+    source:
+      secretRef:
+        key: access_token
+        name: google-access-token
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: google-readonly
   namespace: agentplane-staging
 spec:
-  rules:
-    - credentialRef:
-        name: google-readonly
-      hosts:
-        - docs.googleapis.com
-        - gmail.googleapis.com
-        - people.googleapis.com
-        - sheets.googleapis.com
-        - slides.googleapis.com
-        - tasks.googleapis.com
-        - youtube.googleapis.com
-      methods:
-        - GET
-      type: egress
-    - credentialRef:
-        name: google-readonly
-      hosts:
-        - www.googleapis.com
-      methods:
-        - GET
-      paths:
-        - /calendar/v3/**
-        - /drive/v3/**
-        - /youtube/v3/**
-      type: egress
-    - credentialRef:
-        name: google-readonly
-      hosts:
-        - driveactivity.googleapis.com
-      methods:
-        - POST
-      paths:
-        - /v2/activity:query
-      type: egress
+  forProvider:
+    rules:
+      - credentialRef:
+          name: google-readonly
+        hosts:
+          - docs.googleapis.com
+          - gmail.googleapis.com
+          - people.googleapis.com
+          - sheets.googleapis.com
+          - slides.googleapis.com
+          - tasks.googleapis.com
+          - youtube.googleapis.com
+        methods:
+          - GET
+        type: egress
+      - credentialRef:
+          name: google-readonly
+        hosts:
+          - www.googleapis.com
+        methods:
+          - GET
+        paths:
+          - /calendar/v3/**
+          - /drive/v3/**
+          - /youtube/v3/**
+        type: egress
+      - credentialRef:
+          name: google-readonly
+        hosts:
+          - driveactivity.googleapis.com
+        methods:
+          - POST
+        paths:
+          - /v2/activity:query
+        type: egress
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -15453,20 +15265,21 @@ spec:
     deletionPolicy: Retain
     name: grocy-sf-readonly
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: grocy-sf-readonly
   namespace: agentplane-staging
 spec:
-  description: The app password of `agentplane-grocy-sf-readonly`, an Authentik service account admitted to the grocy-sf application (tf/gitops/agent-machine-access/grocy-sf.tf), copied into this namespace by ESO. Send it as HTTP Basic under that username. Grocy knows the account as a user with no permissions, and the `grocy-sf-reads` PolicySet presents the password only on GETs to Grocy's read routes.
-  source:
-    secretRef:
-      key: password
-      name: grocy-sf-readonly
-  targets:
-    - header: Authorization
-      method: basicPassword
+  forProvider:
+    description: The app password of `agentplane-grocy-sf-readonly`, an Authentik service account admitted to the grocy-sf application (tf/gitops/agent-machine-access/grocy-sf.tf), copied into this namespace by ESO. Send it as HTTP Basic under that username. Grocy knows the account as a user with no permissions, and the `grocy-sf-reads` PolicySet presents the password only on GETs to Grocy's read routes.
+    source:
+      secretRef:
+        key: password
+        name: grocy-sf-readonly
+    targets:
+      - header: Authorization
+        method: basicPassword
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -15539,21 +15352,22 @@ spec:
     deletionPolicy: Retain
     name: home-assistant-readonly
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: home-assistant-readonly
   namespace: agentplane-staging
 spec:
-  description: A long-lived token of `agentplane-reader`, a Home Assistant user in the read-only group, which the Home Assistant provisioner (homeassistant/provisioner) creates and keeps valid; ESO copies it into this namespace. Home Assistant refuses that user every service call, and the `home-assistant-reads` PolicySet presents the token only on GETs of entity states and their history.
-  source:
-    secretRef:
-      key: token
-      name: home-assistant-readonly
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: A long-lived token of `agentplane-reader`, a Home Assistant user in the read-only group, which the Home Assistant provisioner (homeassistant/provisioner) creates and keeps valid; ESO copies it into this namespace. Home Assistant refuses that user every service call, and the `home-assistant-reads` PolicySet presents the token only on GETs of entity states and their history.
+    source:
+      secretRef:
+        key: token
+        name: home-assistant-readonly
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -15626,64 +15440,67 @@ spec:
     deletionPolicy: Retain
     name: activitywatch-read-token
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: activitywatch-read
   namespace: agentplane-staging
 spec:
-  description: The static bearer of the central ActivityWatch server's read route (cluster/docs/activitywatch/README.md), copied into this namespace by ESO. The route's own proxy admits it on GETs and on POST to its query endpoint (with or without the trailing slash) only, so it cannot write; what it reads is every device's window titles, URLs and AFK history.
-  source:
-    secretRef:
-      key: token
-      name: activitywatch-read-token
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: The static bearer of the central ActivityWatch server's read route (cluster/docs/activitywatch/README.md), copied into this namespace by ESO. The route's own proxy admits it on GETs and on POST to its query endpoint (with or without the trailing slash) only, so it cannot write; what it reads is every device's window titles, URLs and AFK history.
+    source:
+      secretRef:
+        key: token
+        name: activitywatch-read-token
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: activitywatch-read
   namespace: agentplane-staging
 spec:
-  rules:
-    - credentialRef:
-        name: activitywatch-read
-      hosts:
-        - activitywatch-read.allegedly.works
-      methods:
-        - GET
-      paths:
-        - /api/0/**
-      type: egress
-    - credentialRef:
-        name: activitywatch-read
-      hosts:
-        - activitywatch-read.allegedly.works
-      methods:
-        - POST
-      paths:
-        - /api/0/query
-        - /api/0/query/
-      type: egress
+  forProvider:
+    rules:
+      - credentialRef:
+          name: activitywatch-read
+        hosts:
+          - activitywatch-read.allegedly.works
+        methods:
+          - GET
+        paths:
+          - /api/0/**
+        type: egress
+      - credentialRef:
+          name: activitywatch-read
+        hosts:
+          - activitywatch-read.allegedly.works
+        methods:
+          - POST
+        paths:
+          - /api/0/query
+          - /api/0/query/
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: aiquota-read
   namespace: agentplane-staging
 spec:
-  description: aiquota's shared API bearer (aiquota.py), mirrored into this namespace by reflector. The API behind it serves only reads -- the Claude and Codex subscription quotas and each provider's raw usage response -- and `aiquota-read`'s rule presents it only on GETs under /v1/.
-  source:
-    secretRef:
-      key: bearer-token
-      name: aiquota-api-bearer-agentplane-staging
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: aiquota's shared API bearer (aiquota.py), mirrored into this namespace by reflector. The API behind it serves only reads -- the Claude and Codex subscription quotas and each provider's raw usage response -- and `aiquota-read`'s rule presents it only on GETs under /v1/.
+    source:
+      secretRef:
+        key: bearer-token
+        name: aiquota-api-bearer-agentplane-staging
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -15756,152 +15573,158 @@ spec:
     deletionPolicy: Retain
     name: clickhouse-aiquota-history-credentials
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: clickhouse-aiquota-history-credentials
   namespace: agentplane-staging
 spec:
-  description: Typed AIQuota history ClickHouse reader; HTTP Basic password for aiquota_history_reader.
-  source:
-    secretRef:
-      key: password
-      name: clickhouse-aiquota-history-credentials
-  targets:
-    - header: Authorization
-      method: basicPassword
+  forProvider:
+    description: Typed AIQuota history ClickHouse reader; HTTP Basic password for aiquota_history_reader.
+    source:
+      secretRef:
+        key: password
+        name: clickhouse-aiquota-history-credentials
+    targets:
+      - header: Authorization
+        method: basicPassword
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: aiquota-read
   namespace: agentplane-staging
 spec:
-  rules:
-    - credentialRef:
-        name: aiquota-read
-      hosts:
-        - aiquota.allegedly.works
-      methods:
-        - GET
-      paths:
-        - /v1/**
-      type: egress
-    - clusterInternal: true
-      credentialRef:
-        name: aiquota-read
-      hosts:
-        - aiquota-api.cli-proxy-api.svc.cluster.local
-      methods:
-        - GET
-      paths:
-        - /v1/quotas
-        - /v1/providers/*/raw
-      type: egress
-    - clusterInternal: true
-      credentialRef:
-        name: clickhouse-aiquota-history-credentials
-      hosts:
-        - clickhouse.clickhouse.svc.cluster.local
-      methods:
-        - GET
-      paths:
-        - /
-      type: egress
+  forProvider:
+    rules:
+      - credentialRef:
+          name: aiquota-read
+        hosts:
+          - aiquota.allegedly.works
+        methods:
+          - GET
+        paths:
+          - /v1/**
+        type: egress
+      - clusterInternal: true
+        credentialRef:
+          name: aiquota-read
+        hosts:
+          - aiquota-api.cli-proxy-api.svc.cluster.local
+        methods:
+          - GET
+        paths:
+          - /v1/quotas
+          - /v1/providers/*/raw
+        type: egress
+      - clusterInternal: true
+        credentialRef:
+          name: clickhouse-aiquota-history-credentials
+        hosts:
+          - clickhouse.clickhouse.svc.cluster.local
+        methods:
+          - GET
+        paths:
+          - /
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: quest-scheduler-read
   namespace: agentplane-staging
 spec:
-  description: Quest scheduling, account, and insurance lookup API. The upstream paths are exposed under https://platform-sessions.allegedly.works/proxy/quest-scheduler. The bearer is substituted only for the listed lookup paths.
-  source:
-    secretRef:
-      key: token
-      name: platform-sessions-quest-scheduler-bearer
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: Quest scheduling, account, and insurance lookup API. The upstream paths are exposed under https://platform-sessions.allegedly.works/proxy/quest-scheduler. The bearer is substituted only for the listed lookup paths.
+    source:
+      secretRef:
+        key: token
+        name: platform-sessions-quest-scheduler-bearer
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: quest-scheduler-read
   namespace: agentplane-staging
 spec:
-  rules:
-    - credentialRef:
-        name: quest-scheduler-read
-      hosts:
-        - platform-sessions.allegedly.works
-      methods:
-        - GET
-      paths:
-        - /proxy/quest-scheduler/guest/getReasons/*
-        - /proxy/quest-scheduler/guest/getPscDetails/*
-        - /proxy/quest-scheduler/api/getInsuranceProfile
-        - /proxy/quest-scheduler/guest/getTokenBasicInfoAPI/*
-        - /proxy/quest-scheduler/guest/getEncounterInfo/appointment
-        - /proxy/quest-scheduler/guest/getEncounterInfo/demographics
-        - /proxy/quest-scheduler/guest/getEncounterInfo/insurance
-        - /proxy/quest-scheduler/guest/getEncounterInfo/secondaryInsurance
-        - /proxy/quest-scheduler/guest/getPayorList/*
-        - /proxy/quest-scheduler/guest/getAppointment/*
-      type: egress
-    - credentialRef:
-        name: quest-scheduler-read
-      hosts:
-        - platform-sessions.allegedly.works
-      methods:
-        - POST
-      paths:
-        - /proxy/quest-scheduler/guest/getPscsWithAvailability
-        - /proxy/quest-scheduler/api/getOpenEorders
-        - /proxy/quest-scheduler/api/getUserDemographics
-        - /proxy/quest-scheduler/guest/examoneEligibility
-        - /proxy/quest-scheduler/guest/verifyInsurance/V2
-        - /proxy/quest-scheduler/guest/getPricing
-      type: egress
+  forProvider:
+    rules:
+      - credentialRef:
+          name: quest-scheduler-read
+        hosts:
+          - platform-sessions.allegedly.works
+        methods:
+          - GET
+        paths:
+          - /proxy/quest-scheduler/guest/getReasons/*
+          - /proxy/quest-scheduler/guest/getPscDetails/*
+          - /proxy/quest-scheduler/api/getInsuranceProfile
+          - /proxy/quest-scheduler/guest/getTokenBasicInfoAPI/*
+          - /proxy/quest-scheduler/guest/getEncounterInfo/appointment
+          - /proxy/quest-scheduler/guest/getEncounterInfo/demographics
+          - /proxy/quest-scheduler/guest/getEncounterInfo/insurance
+          - /proxy/quest-scheduler/guest/getEncounterInfo/secondaryInsurance
+          - /proxy/quest-scheduler/guest/getPayorList/*
+          - /proxy/quest-scheduler/guest/getAppointment/*
+        type: egress
+      - credentialRef:
+          name: quest-scheduler-read
+        hosts:
+          - platform-sessions.allegedly.works
+        methods:
+          - POST
+        paths:
+          - /proxy/quest-scheduler/guest/getPscsWithAvailability
+          - /proxy/quest-scheduler/api/getOpenEorders
+          - /proxy/quest-scheduler/api/getUserDemographics
+          - /proxy/quest-scheduler/guest/examoneEligibility
+          - /proxy/quest-scheduler/guest/verifyInsurance/V2
+          - /proxy/quest-scheduler/guest/getPricing
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: thrive-read
   namespace: agentplane-staging
 spec:
-  description: Read Thrive Market catalog, orders, account, cart, and autoship through Platform Sessions.
-  source:
-    secretRef:
-      key: token
-      name: platform-sessions-thrive-read-bearer
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: Read Thrive Market catalog, orders, account, cart, and autoship through Platform Sessions.
+    source:
+      secretRef:
+        key: token
+        name: platform-sessions-thrive-read-bearer
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: thrive-read
   namespace: agentplane-staging
 spec:
-  rules:
-    - credentialRef:
-        name: thrive-read
-      hosts:
-        - platform-sessions.allegedly.works
-      methods:
-        - GET
-      paths:
-        - /proxy/thrive/products
-        - /proxy/thrive/account/orders
-        - /proxy/thrive/account
-        - /proxy/thrive/carts
-        - /proxy/thrive/autoship/items
-        - /proxy/thrive/autoship/schedule/first
-      type: egress
+  forProvider:
+    rules:
+      - credentialRef:
+          name: thrive-read
+        hosts:
+          - platform-sessions.allegedly.works
+        methods:
+          - GET
+        paths:
+          - /proxy/thrive/products
+          - /proxy/thrive/account/orders
+          - /proxy/thrive/account
+          - /proxy/thrive/carts
+          - /proxy/thrive/autoship/items
+          - /proxy/thrive/autoship/schedule/first
+        type: egress
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -15974,48 +15797,50 @@ spec:
     deletionPolicy: Retain
     name: haku-mail-token
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: haku-mailbox
   namespace: agentplane-staging
 spec:
-  description: The Authentik JWT of Haku's mailbox account (haku@allegedly.works on the Stalwart server, cluster/k8s/haku/mailbox), rotated by authentik-jwt-rotation and copied into this namespace by ESO. It reads and changes the contents of that one mailbox over JMAP; it cannot send mail or administer the server (haku/docs/security.md).
-  source:
-    secretRef:
-      key: jwt
-      name: haku-mail-token
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: The Authentik JWT of Haku's mailbox account (haku@allegedly.works on the Stalwart server, cluster/k8s/haku/mailbox), rotated by authentik-jwt-rotation and copied into this namespace by ESO. It reads and changes the contents of that one mailbox over JMAP; it cannot send mail or administer the server (haku/docs/security.md).
+    source:
+      secretRef:
+        key: jwt
+        name: haku-mail-token
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: haku-mailbox
   namespace: agentplane-staging
 spec:
-  rules:
-    - credentialRef:
-        name: haku-mailbox
-      hosts:
-        - haku-mailbox.allegedly.works
-      methods:
-        - GET
-      paths:
-        - /.well-known/jmap
-        - /jmap/**
-      type: egress
-    - credentialRef:
-        name: haku-mailbox
-      hosts:
-        - haku-mailbox.allegedly.works
-      methods:
-        - POST
-      paths:
-        - /jmap/**
-      type: egress
+  forProvider:
+    rules:
+      - credentialRef:
+          name: haku-mailbox
+        hosts:
+          - haku-mailbox.allegedly.works
+        methods:
+          - GET
+        paths:
+          - /.well-known/jmap
+          - /jmap/**
+        type: egress
+      - credentialRef:
+          name: haku-mailbox
+        hosts:
+          - haku-mailbox.allegedly.works
+        methods:
+          - POST
+        paths:
+          - /jmap/**
+        type: egress
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -16108,20 +15933,21 @@ spec:
     deletionPolicy: Retain
     name: plaid-pgweb-auth
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: plaid-pgweb
   namespace: agentplane-staging
 spec:
-  description: The HTTP Basic password of pgweb's `plaid` user (cluster/cdk8s/plaid_mcp/pgweb.py), minted in plaid-mcp and copied into this namespace by ESO. Send it as HTTP Basic under that username. pgweb runs SQL as `plaid_ro`, a Postgres role that can only SELECT from the Plaid mirror -- every linked account's balances, transactions and holdings -- and Agentplane's egress rules present the password only on pgweb's query API.
-  source:
-    secretRef:
-      key: password
-      name: plaid-pgweb-auth
-  targets:
-    - header: Authorization
-      method: basicPassword
+  forProvider:
+    description: The HTTP Basic password of pgweb's `plaid` user (cluster/cdk8s/plaid_mcp/pgweb.py), minted in plaid-mcp and copied into this namespace by ESO. Send it as HTTP Basic under that username. pgweb runs SQL as `plaid_ro`, a Postgres role that can only SELECT from the Plaid mirror -- every linked account's balances, transactions and holdings -- and Agentplane's egress rules present the password only on pgweb's query API.
+    source:
+      secretRef:
+        key: password
+        name: plaid-pgweb-auth
+    targets:
+      - header: Authorization
+        method: basicPassword
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -16336,20 +16162,21 @@ spec:
     deletionPolicy: Retain
     name: public-coder-clickhouse
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: public-coder-clickhouse
   namespace: agentplane-staging
 spec:
-  description: The existing read-only ClickHouse public_coder_analytics password. Present as the Basic password with that username.
-  source:
-    secretRef:
-      key: password
-      name: public-coder-clickhouse
-  targets:
-    - header: Authorization
-      method: basicPassword
+  forProvider:
+    description: The existing read-only ClickHouse public_coder_analytics password. Present as the Basic password with that username.
+    source:
+      secretRef:
+        key: password
+        name: public-coder-clickhouse
+    targets:
+      - header: Authorization
+        method: basicPassword
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -16422,20 +16249,21 @@ spec:
     deletionPolicy: Retain
     name: public-coder-matrix
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: public-coder-matrix
   namespace: agentplane-staging
 spec:
-  description: The existing public-coder Matrix bot login password, only in the exact login password field. Login responses can contain session tokens; this does not hide those from the client.
-  source:
-    secretRef:
-      key: password
-      name: public-coder-matrix
-  targets:
-    - field: password
-      method: jsonField
+  forProvider:
+    description: The existing public-coder Matrix bot login password, only in the exact login password field. Login responses can contain session tokens; this does not hide those from the client.
+    source:
+      secretRef:
+        key: password
+        name: public-coder-matrix
+    targets:
+      - field: password
+        method: jsonField
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -16457,96 +16285,99 @@ spec:
     deletionPolicy: Retain
     name: brave-search
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: brave-search
   namespace: agentplane-staging
 spec:
-  description: The shared Brave Search API key, substituted only at Brave's API in X-Subscription-Token.
-  source:
-    secretRef:
-      key: api-key
-      name: brave-search
-  targets:
-    - header: X-Subscription-Token
-      method: wholeValue
+  forProvider:
+    description: The shared Brave Search API key, substituted only at Brave's API in X-Subscription-Token.
+    source:
+      secretRef:
+        key: api-key
+        name: brave-search
+    targets:
+      - header: X-Subscription-Token
+        method: wholeValue
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: public-coder-openclaw
   namespace: agentplane-staging
 spec:
-  rules:
-    - credentialRef:
-        name: github-pat
-      hosts:
-        - github.com
-        - api.github.com
-        - codeload.github.com
-      type: egress
-    - clusterInternal: true
-      credentialRef:
-        name: public-coder-clickhouse
-      hosts:
-        - clickhouse.clickhouse.svc.cluster.local
-      type: egress
-    - credentialRef:
-        name: aiquota-read
-      hosts:
-        - aiquota.allegedly.works
-      methods:
-        - GET
-      paths:
-        - /v1/quotas
-        - /v1/providers/*/raw
-      type: egress
-    - credentialRef:
-        name: brave-search
-      hosts:
-        - api.search.brave.com
-      type: egress
-    - credentialRef:
-        name: public-coder-matrix
-      hosts:
-        - matrix.allegedly.works
-      methods:
-        - POST
-      paths:
-        - /_matrix/client/v3/login
-      type: egress
-    - clusterInternal: true
-      credentialRef:
-        name: agentplane-workload
-      hosts:
-        - actions.agentplane-staging.svc.cluster.local
-      methods:
-        - GET
-        - POST
-      paths:
-        - /mcp
-        - /openapi.json
-        - /v1/action-groups
-        - /v1/action-groups/**
-        - /v1/action-policy
-        - /v1/action-requests
-        - /v1/action-requests/**
-      type: egress
+  forProvider:
+    rules:
+      - credentialRef:
+          name: github-pat
+        hosts:
+          - github.com
+          - api.github.com
+          - codeload.github.com
+        type: egress
+      - clusterInternal: true
+        credentialRef:
+          name: public-coder-clickhouse
+        hosts:
+          - clickhouse.clickhouse.svc.cluster.local
+        type: egress
+      - credentialRef:
+          name: aiquota-read
+        hosts:
+          - aiquota.allegedly.works
+        methods:
+          - GET
+        paths:
+          - /v1/quotas
+          - /v1/providers/*/raw
+        type: egress
+      - credentialRef:
+          name: brave-search
+        hosts:
+          - api.search.brave.com
+        type: egress
+      - credentialRef:
+          name: public-coder-matrix
+        hosts:
+          - matrix.allegedly.works
+        methods:
+          - POST
+        paths:
+          - /_matrix/client/v3/login
+        type: egress
+      - clusterInternal: true
+        credentialRef:
+          name: agentplane-workload
+        hosts:
+          - actions.agentplane-staging.svc.cluster.local
+        methods:
+          - GET
+          - POST
+        paths:
+          - /mcp
+          - /openapi.json
+          - /v1/action-groups
+          - /v1/action-groups/**
+          - /v1/action-policy
+          - /v1/action-requests
+          - /v1/action-requests/**
+        type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
 metadata:
   name: public-coder-openclaw
   namespace: agentplane-staging
 spec:
-  policySets:
-    - public-coder-openclaw
-    - inference-experiments
-    - public-internet
-  subject:
-    identity:
-      name: public-coder-openclaw
+  forProvider:
+    policySets:
+      - public-coder-openclaw
+      - inference-experiments
+      - public-internet
+    subject:
+      identity:
+        name: public-coder-openclaw
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

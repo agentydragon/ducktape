@@ -34,7 +34,8 @@ REGISTRY = "git.allegedly.works/ducktape-ci"
 # Repository path for the entries whose image is not named after their policy.
 _REPOSITORIES = {"grocy-mcp-oidc-server": "grocy-mcp", "tana-mcp": "tana-desktop"}
 
-# Published to Forgejo outside `image_targets.json`: by the Nix image workflow or by hand.
+# Published to Forgejo outside `image_targets.json`: by the Nix image workflow, by a dedicated
+# workflow (`tabbyapi-image.yml`), or by hand.
 _UNLISTED_IMAGES = (
     # keep-sorted start
     "agentplane-environment-firecracker",
@@ -45,6 +46,7 @@ _UNLISTED_IMAGES = (
     "environment-tools",
     "public-coder-agent",
     "rtl-tcp",
+    "tabbyapi",
     "tana-mcp",
     "website",
     # keep-sorted end

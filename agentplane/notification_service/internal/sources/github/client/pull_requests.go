@@ -6,7 +6,7 @@ import (
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
-	"github.com/google/go-github/v88/github"
+	"github.com/google/go-github/v93/github"
 )
 
 // PullRequest pairs the observed state with the head repository. GitHub omits the latter for a deleted fork.

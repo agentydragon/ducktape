@@ -59,9 +59,10 @@ def test_haku_preset_binds_what_its_account_binding_names(staging_manifests: lis
     action_sets = {
         doc["metadata"]["name"]
         for doc in staging_manifests
-        if doc["kind"] == "PolicySet" and any(rule["type"] == "action_auto_approve" for rule in doc["spec"]["rules"])
+        if doc["kind"] == "PolicySet"
+        and any(rule["type"] == "action_auto_approve" for rule in doc["spec"]["forProvider"]["rules"])
     }
-    bound = set(binding["spec"]["policySets"]) & action_sets
+    bound = set(binding["spec"]["forProvider"]["policySets"]) & action_sets
     assert DUCKTAPE_PR_FAILED_JOBS_SET not in bound
     assert set(preset) & action_sets == bound | {BASIC_POLICY, DUCKTAPE_PR_FAILED_JOBS_SET}
 
@@ -85,7 +86,7 @@ def test_ducktape_presets_keep_fork_and_remote_build_contract() -> None:
 def test_read_policy_grants(staging_manifests: list[dict[str, Any]], policy_set: str) -> None:
     for name in ("haku-agent", "claude-ai"):
         binding = find_resource(staging_manifests, "PolicyBinding", name)
-        assert policy_set in binding["spec"]["policySets"]
+        assert policy_set in binding["spec"]["forProvider"]["policySets"]
     assert staging.ENV.app is not None
     assert {
         name for name, preset in staging.ENV.app.config.sandbox_presets.items() if policy_set in preset.policy_sets
@@ -94,7 +95,7 @@ def test_read_policy_grants(staging_manifests: list[dict[str, Any]], policy_set:
 
 def test_haku_and_claude_account_policy_order(staging_manifests: list[dict[str, Any]]) -> None:
     bindings = {
-        doc["metadata"]["name"]: doc["spec"]["policySets"]
+        doc["metadata"]["name"]: doc["spec"]["forProvider"]["policySets"]
         for doc in staging_manifests
         if doc["kind"] == "PolicyBinding" and doc["metadata"]["name"] in {"haku-agent", "claude-ai"}
     }

@@ -31,22 +31,6 @@ func ConditionApply(binding *policyapi.PolicyBinding, condition metav1.Condition
 	), changed
 }
 
-// GrantConditionApply is ConditionApply for a ServiceAccountGrant.
-func GrantConditionApply(grant *policyapi.ServiceAccountGrant, condition metav1.Condition) (*policyapplyv1.ServiceAccountGrantApplyConfiguration, bool) {
-	configuration, changed := conditionConfiguration(grant.Status.Conditions, grant.Generation, condition)
-	return policyapplyv1.ServiceAccountGrant(grant.Name, grant.Namespace).WithStatus(
-		policyapplyv1.ServiceAccountGrantStatus().WithConditions(configuration),
-	), changed
-}
-
-// ManagedServiceAccountConditionApply is ConditionApply for a ManagedServiceAccount.
-func ManagedServiceAccountConditionApply(account *policyapi.ManagedServiceAccount, condition metav1.Condition) (*policyapplyv1.ManagedServiceAccountApplyConfiguration, bool) {
-	configuration, changed := conditionConfiguration(account.Status.Conditions, account.Generation, condition)
-	return policyapplyv1.ManagedServiceAccount(account.Name, account.Namespace).WithStatus(
-		policyapplyv1.ManagedServiceAccountStatus().WithConditions(configuration),
-	), changed
-}
-
 func conditionConfiguration(current []metav1.Condition, generation int64, condition metav1.Condition) (*metav1apply.ConditionApplyConfiguration, bool) {
 	condition.ObservedGeneration = generation
 	conditions := slices.Clone(current)

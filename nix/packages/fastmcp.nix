@@ -11,7 +11,7 @@
   fetchurl,
 }:
 let
-  version = "4.0.3";
+  version = "4.2.6";
 
   fastmcp-slim = python314Packages.buildPythonPackage {
     pname = "fastmcp-slim";
@@ -19,8 +19,8 @@ let
     format = "wheel";
 
     src = fetchurl {
-      url = "https://files.pythonhosted.org/packages/43/4b/6b31820d87f56d5773538860878c8634b618cd1e9044b3bfbd8a78380a0f/fastmcp_slim-4.0.3-py3-none-any.whl";
-      hash = "sha256-N1btS9n4L0Ctr1GXS3zdFGOra59HnPababJpKWkxK4c=";
+      url = "https://files.pythonhosted.org/packages/fd/dc/6291c289871ffeddf7c4de32adb59cfa436b552d30c2c8fc0a1ee245971b/fastmcp_slim-4.2.6-py3-none-any.whl";
+      hash = "sha256-IPpn/ZcO+Aaqizh9tqTyqNb8NwBxhhackPBQzLO87AQ=";
     };
 
     dependencies =
@@ -41,9 +41,10 @@ let
         opentelemetry-api
         starlette
 
-        authlib
+        certifi
         cyclopts
         jsonref
+        jsonschema
         jsonschema-path
         joserfc
         openapi-pydantic
@@ -83,8 +84,8 @@ let
     format = "wheel";
 
     src = fetchurl {
-      url = "https://files.pythonhosted.org/packages/e4/cb/66600db497b3be21cf141f01296308169859d48ed9b1bc8ba7c9d83279b7/fastmcp-4.0.3-py3-none-any.whl";
-      hash = "sha256-90P0MZPh2vYG5kl6nd26W7qtffeVepj9CTcW7PRFi5k=";
+      url = "https://files.pythonhosted.org/packages/dd/58/03a235d1c9f01f076d9f5093c31826946de357d85673d0fdec9879ecbadd/fastmcp-4.2.6-py3-none-any.whl";
+      hash = "sha256-gouLNPSwtGVu5+LN/EmYnjDWorSz0jT9MgP+G7NjJzQ=";
     };
 
     dependencies = [ fastmcp-slim ];

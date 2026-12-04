@@ -43,17 +43,19 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	os.Exit(kubeapiserver.Run(m, func(started *kubeapiserver.Server) error {
-		server = started
-		scheme := runtime.NewScheme()
-		for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, workloadapi.AddToScheme, policyapi.AddToScheme} {
-			if err := add(scheme); err != nil {
-				return err
+	os.Exit(policyservicetesting.RunTests(func() int {
+		return kubeapiserver.Run(m, func(started *kubeapiserver.Server) error {
+			server = started
+			scheme := runtime.NewScheme()
+			for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, workloadapi.AddToScheme, policyapi.AddToScheme} {
+				if err := add(scheme); err != nil {
+					return err
+				}
 			}
-		}
-		objects, err = client.NewWithWatch(started.Config, client.Options{Scheme: scheme})
-		return err
-	}, certificates))
+			objects, err = client.NewWithWatch(started.Config, client.Options{Scheme: scheme})
+			return err
+		}, certificates)
+	}))
 }
 
 // fixture is a namespace holding the test template and its delegated workload Identity.

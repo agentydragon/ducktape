@@ -46,14 +46,14 @@ def test_settings_reject_runtime_secrets() -> None:
 
 def test_service_callers_require_exact_service_ids() -> None:
     source = _settings_source()
-    source["reader_service_callers"] = ["spiffe://agentplane/app", "spiffe://agentplane/notifications"]
+    source["reader_service_callers"] = ["spiffe://agentplane/app", "spiffe://agentplane/actions"]
     source["service_delegation"] = {
         "actors": [{"spiffe_id": "spiffe://agentplane/actions"}],
         "methods": ["/agentplane.history_service.HistoryService/ReadSessionEvents"],
     }
     source["ingress"]["sampler_service_actor"] = "spiffe://agentplane/central-sampler"
     settings = Settings.model_validate(source)
-    assert settings.reader_service_callers == {"spiffe://agentplane/app", "spiffe://agentplane/notifications"}
+    assert settings.reader_service_callers == {"spiffe://agentplane/app", "spiffe://agentplane/actions"}
     assert settings.service_delegation is not None
     assert settings.service_delegation.actors[0].spiffe_id == "spiffe://agentplane/actions"
     assert settings.ingress.sampler_service_actor == "spiffe://agentplane/central-sampler"

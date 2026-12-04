@@ -314,6 +314,37 @@ async def _replace_original_with_peer(
                     await cluster.kubectl("rollout", "status", f"deployment/{WORKLOAD}", "--timeout=120s")
 
 
+async def _assert_running_identity_change_rejected(
+    cluster: Cluster,
+    environments: environment_service_pb2_grpc.EnvironmentServiceStub,
+    change: environments_pb.SetEnvironmentIdentityRequest,
+    original_identity: str,
+) -> None:
+    last_unavailable: grpc.aio.AioRpcError | None = None
+    try:
+        async with asyncio.timeout(30):
+            while True:
+                with pytest.raises(grpc.aio.AioRpcError) as attempt:
+                    await environments.SetEnvironmentIdentity(change, timeout=15)
+                error = attempt.value
+                if error.code() != grpc.StatusCode.UNAVAILABLE:
+                    assert error.code() == grpc.StatusCode.FAILED_PRECONDITION, error
+                    return
+
+                # A PolicyService outage can preempt the running-Sandbox admission check.
+                # Require the same running Sandbox and Identity before retrying the negative probe.
+                last_unavailable = error
+                sandbox = json.loads(await cluster.kubectl("get", "sandbox", change.target.name, "-o", "json"))
+                assert sandbox["metadata"]["uid"] == change.target.uid
+                assert sandbox["spec"]["running"] is True
+                assert sandbox["spec"]["identity"]["name"] == original_identity
+                await asyncio.sleep(0.25)
+    except TimeoutError:
+        raise TimeoutError(
+            "SetEnvironmentIdentity did not reach the running-Sandbox admission check"
+        ) from last_unavailable
+
+
 async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
     crictl_command: tuple[str, ...], cluster: Cluster, replica_failover: bool, *, crash_mid_delivery: bool = False
 ) -> None:
@@ -664,9 +695,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
             change = environments_pb.SetEnvironmentIdentityRequest(
                 target=target_handle, identity_name=next_identity["name"]
             )
-            with pytest.raises(grpc.aio.AioRpcError) as running_change:
-                await environments.SetEnvironmentIdentity(change, timeout=15)
-            assert running_change.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+            await _assert_running_identity_change_rejected(cluster, environments, change, identity["name"])
             await environments.SuspendEnvironment(
                 environments_pb.EnvironmentMutationRequest(target=target_handle), timeout=15
             )

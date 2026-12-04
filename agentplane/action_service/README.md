@@ -445,7 +445,9 @@ is accepted.
 
 `PolicySet` and `PolicyBinding` (CRDs in `agentplane/crds/`) supply Action policies. The Go
 [`informer`](internal/admission/informer/informer.go) watches the policy namespace's sets, bindings and
-Identities, and writes `ActionsReady` on bindings. The Go
+Identities and maintains the effective Action-rule index. The generated policy view and admission use
+the same missing, refused and resolved-set information; the Action Service does not write PolicyBinding
+status. The Go
 [`policies.Provider`](internal/admission/policies/provider.go) evaluates valid `action_auto_approve` rules at admission;
 a matching allow records `PolicyEvidence`, including the matched rule and any resolved GitHub
 repository. A set has no deny form: no match leaves the request for a human. The Go
@@ -472,15 +474,25 @@ edge composition are covered by `//agentplane/action_service/cmd:integration_tes
 
 ## Authentication boundaries
 
-`caller_service_account_namespaces` scopes live WorkloadCredential reads. `policy_namespace` names
-where Identities, PolicySets and PolicyBindings are read and `ActionsReady` is written. Neither
-setting approves Actions or selects an MCP destination.
+`caller_service_account_namespaces` is the namespace allowlist for workload SVIDs resolved through
+PolicyService. `policy_namespace` names where Identities, PolicySets and PolicyBindings are read.
+Neither setting approves Actions or selects an MCP destination.
 
 The [workload resolver](../identity/auth/) resolves a verified client certificate to the live Identity
 its WorkloadCredential names. It rechecks credential validity and the Identity incarnation on calls
 and watches. Owned workloads retain their existing incarnation checks; standing workloads require
 no Sandbox or Pod. A service certificate proves only its exact SPIFFE ID and supplies no workload,
 ServiceAccount or Pod proof. Headers never choose the caller.
+
+An external-MCP-only installation can omit `caller_service_account_namespaces` and configure only
+remote MCP Action groups. In that mode Actions does not load Kubernetes configuration; workload SVID
+calls are refused, while service SVID authentication and the MCP edge's Connection delegation remain
+available. When workload namespaces are configured, every workload SVID is resolved through
+PolicyService and those namespaces bound the lookup. Pod and `orchestration_v1` groups still require
+Kubernetes at startup for execution, inventory and provisioning. The namespace setting defaults to
+an empty list and should be omitted in service-only mode. Generated Actions settings omit
+`resolve_workloads_via_policy_service`. Before rolling back to an image that selects its reader,
+restore the selector to `true` in the deployed settings and keep the scoped PolicyService grant.
 
 Operator/BFF calls use the separate `/v1/operator/...` surface, gated by the configured OIDC
 verifier. Without `operator_oidc`, operator requests are refused.

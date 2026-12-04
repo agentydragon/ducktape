@@ -37,8 +37,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
         operatingMode: OperatingMode.RUNNING,
         phase: SandboxPhase.RUNNING,
       },
-      executionAccount: { account: { namespace: "agentplane-visual", name: "ready-sandbox" } },
-      identityName: "referenced-identity",
+      identityName: "sandbox-policy-identity",
       configuration: { wakeOnSend: true, idleSuspendAfter: { seconds: 3600n } },
       kubernetesDiagnostics: {
         sandboxStatus: {

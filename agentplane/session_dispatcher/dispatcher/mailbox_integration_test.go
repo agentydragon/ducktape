@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -232,15 +233,16 @@ func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-dispatcher-mailbox-send"
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "mailbox-owner", policyNamespace)
-	sender := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "mailbox-sender", policyNamespace)
+	policy := policyservicetesting.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "mailbox-owner")
+	sender := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "mailbox-sender")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
 	sendRules := inboxaccess.NewRules()
 	sendRules.PutIdentity(sender.Identity)
 	var policyError error
-	queueStore, dial := serveIdentitySVIDsWithPolicy(t, owner.Objects, policyNamespace, inventory, access.NewIndex(),
+	queueStore, dial := serveIdentitySVIDsWithPolicy(t, owner.Objects, policy, inventory, access.NewIndex(),
 		func() error { return policyError }, func(service *Service) {
 			service.SendRules = sendRules
 			service.MailboxLimits = store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}

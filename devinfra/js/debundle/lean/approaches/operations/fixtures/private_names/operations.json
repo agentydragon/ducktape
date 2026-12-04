@@ -1,0 +1,9 @@
+[
+  { "source": "entry.mjs", "target": "notes.mjs", "units": [0, 1] },
+  { "source": "entry.mjs", "target": "start.mjs", "units": [2], "importOrder": ["notes.mjs"] },
+  { "source": "entry.mjs", "target": "counter.mjs", "units": [3], "importOrder": ["notes.mjs"] },
+  { "source": "entry.mjs", "target": "base.mjs", "units": [4] },
+  { "source": "entry.mjs", "target": "derived.mjs", "units": [5], "importOrder": ["base.mjs"] },
+  { "source": "entry.mjs", "target": "branded.mjs", "units": [6, 7, 8] },
+  { "source": "entry.mjs", "target": "gauge.mjs", "units": [9], "importOrder": ["notes.mjs"] }
+]

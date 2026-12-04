@@ -4,6 +4,7 @@ export class TestIntersectionObserver implements IntersectionObserver {
   private readonly targets = new Set<Element>();
   readonly root: Element | Document | null;
   readonly rootMargin: string;
+  readonly scrollMargin: string;
   readonly thresholds: ReadonlyArray<number>;
 
   constructor(
@@ -12,6 +13,7 @@ export class TestIntersectionObserver implements IntersectionObserver {
   ) {
     this.root = options?.root ?? null;
     this.rootMargin = options?.rootMargin ?? "0px";
+    this.scrollMargin = options?.scrollMargin ?? "0px";
     this.thresholds = Array.isArray(options?.threshold) ? options.threshold : [options?.threshold ?? 0];
   }
 

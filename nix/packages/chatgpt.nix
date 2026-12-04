@@ -6,7 +6,7 @@
 # https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-amd64/Packages
 { lib, pkgs }:
 let
-  version = "26.1103.60933";
+  version = "26.1123.92249";
 in
 pkgs.callPackage ./mk-electron-deb.nix { } {
   pname = "chatgpt";
@@ -14,7 +14,7 @@ pkgs.callPackage ./mk-electron-deb.nix { } {
 
   src = pkgs.fetchurl {
     url = "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_${version}_amd64.deb";
-    hash = "sha256-B0bpuldRgvXb4yYXuCpkXrk61XyliOWpNYaVprZa7nE=";
+    hash = "sha256-n+1/BO4GwbuWSXotT7c3seycEXsVXm58g2XSE5a0ZxE=";
   };
 
   binary = "codex-launcher";

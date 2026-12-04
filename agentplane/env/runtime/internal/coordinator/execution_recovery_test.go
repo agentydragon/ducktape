@@ -15,7 +15,6 @@ import (
 	cosiruntime "github.com/cosi-project/runtime/pkg/controller/runtime"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"go.uber.org/zap"
 )
 
@@ -61,7 +60,7 @@ func (h *controllerExecutionHandle) stopRequested() bool {
 func newExecutionControllerRuntime(t *testing.T, start func(context.Context, Config, string) (executionHandle, error), parents ...func(executionParent) executionParent) *Runtime {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	store := state.WrapCore(namespaced.NewState(inmem.Build))
+	store := state.WrapCore(inmem.NewState())
 	environment, err := NewEnvironmentState(store)
 	if err != nil {
 		t.Fatal(err)

@@ -71,7 +71,20 @@ func (s *Store) CreateEnrollment(ctx context.Context, tx *sql.Tx, e NewEnrollmen
 // Activate turns the allowed enrollment into the active grant of the same id, once: it creates the Connection the
 // consent named, or replaces the authority of the one it reconnects, and claims the enrollment so it issues no
 // second grant. The consent must be live, decided by the approver, and its exact Identity must still be live.
-func (s *Store) Activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver Operator) error {
+//
+// With claims on, the bound Identity is claimed before the row is written. On success the caller must call Finish on
+// the returned Activation once its transaction has committed or rolled back; on error Activate has compensated and
+// the Activation is nil.
+func (s *Store) Activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver Operator) (*Activation, error) {
+	a := &Activation{claimer: s.claims, end: s.claims.bind()}
+	if err := s.activate(ctx, tx, id, approver, a); err != nil {
+		a.Finish(ctx, false)
+		return nil, err
+	}
+	return a, nil
+}
+
+func (s *Store) activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver Operator, a *Activation) error {
 	e, err := lockEnrollmentWhere(ctx, tx, "id", id)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -107,6 +120,13 @@ func (s *Store) Activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver
 			if c.version != allowed.expectedVersion {
 				return false, refusedChanged
 			}
+			a.connectionID = c.id
+			if c.boundIdentity == nil || *c.boundIdentity != *g.identity {
+				if err := s.claims.register(ctx, c.id, *g.identity); err != nil {
+					return false, err
+				}
+				a.registered, a.replaced = g.identity, c.boundIdentity
+			}
 			if _, err := tx.ExecContext(ctx, `
 				UPDATE external_connection_grant SET status = $2, revoked_at = $3 WHERE connection_id = $1 AND status <> $2`,
 				c.id, grantRevoked, activatedAt); err != nil {
@@ -121,6 +141,11 @@ func (s *Store) Activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver
 		})
 	case newConnection:
 		g.connectionID, g.revision = uuid.New(), 1
+		a.connectionID = g.connectionID
+		if err = s.claims.register(ctx, g.connectionID, *g.identity); err != nil {
+			return err
+		}
+		a.registered = g.identity
 		err = createConnection(ctx, tx, g, allowed.displayName)
 	}
 	if err != nil {

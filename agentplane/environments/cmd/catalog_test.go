@@ -1,7 +1,10 @@
 package main
 
 import (
+	"os"
 	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
@@ -21,6 +24,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
 
 func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) {
 	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+`environment_service:
@@ -76,7 +81,7 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 	}
 	service, err := environmentservice.New(
 		"agentplane", objects, identities, config.RuntimeCatalog, lifecycleManager,
-		environmentservice.Options{ServiceReaders: sets.New(config.ServiceReaders...)},
+		environmentservice.Options{Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(config.ServiceReaders...)},
 	)
 	if err != nil {
 		t.Fatal(err)

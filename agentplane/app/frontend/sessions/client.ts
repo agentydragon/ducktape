@@ -457,6 +457,20 @@ export async function interruptTurn(threadId: string, commandId: string, turnId:
   return { kind: "dispatch", dispatch: confirmedDispatch(response.dispatch, threadId, commandId) };
 }
 
+/** Closes or reopens the Session's admission. Closing stops its current turn and holds queued commands. */
+export async function setSessionAdmission(threadId: string, action: "close" | "reopen"): Promise<void> {
+  let response: Response;
+  try {
+    response = await sessionDispatcherClient.post(`/sessions/${encodeURIComponent(threadId)}:${action}`, "{}");
+  } catch (cause) {
+    throw new Error(`Session ${action} unconfirmed: ${displayableError(cause)}`, { cause });
+  }
+  if (!response.ok) {
+    const value = (await response.json().catch(() => null)) as JsonValue;
+    throw new Error(`Session ${action} refused: ${new HttpError(response, value).message}`);
+  }
+}
+
 /** Reads the current projection scope through History's generated HTTP facade. The Session may
  * not have been recorded yet, or its fold may not have materialized; both are resolved by the
  * caller's WatchSessionSummaries subscription. */

@@ -4,6 +4,8 @@ package servicetest
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
@@ -17,10 +19,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Launcher serves production launch handlers over TLS to the exact Actions service SVID.
-func Launcher(t *testing.T, namespace string, objects client.WithWatch) environmentpb.EnvironmentServiceClient {
+// Launcher serves production launch handlers over TLS to the exact Actions service SVID, resolving Identities through
+// policy, the PolicyService of namespace.
+func Launcher(t *testing.T, namespace string, objects client.WithWatch, policy *policyservicetesting.Fixture) environmentpb.EnvironmentServiceClient {
 	t.Helper()
-	identities := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View()
+	identities := policy.View()
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: namespace, Objects: objects, Identities: identities,
 	})
@@ -28,6 +31,7 @@ func Launcher(t *testing.T, namespace string, objects client.WithWatch) environm
 		t.Fatal(err)
 	}
 	service, err := environmentservice.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
+		Claims:           sandboxclaims.Disabled(),
 		ServiceLaunchers: sets.New(peertls.ActionsURI),
 	})
 	if err != nil {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar
 
@@ -10,6 +11,27 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.mcp_edge.oauth_settings import OAuthSettings
 from agentplane.net.peertls.config import MCP_EDGE_URI, ClientTLS, PolicyServicePeer, ServerTLSListener, ServiceSPIFFEID
+
+
+class IdentityClaimsMode(StrEnum):
+    OFF = "off"
+    ON = "on"
+
+
+class IdentityClaims(BaseModel):
+    """Whether Connections claim the Identity incarnation they are bound to with PolicyService."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: IdentityClaimsMode = Field(
+        description="`off` makes no claim call; `on` registers a claim before each bind and refuses the bind when it cannot."
+    )
+    call_timeout_seconds: float = Field(
+        gt=0, allow_inf_nan=False, description="Ends each claim call and each whole sync."
+    )
+    sync_period_seconds: float = Field(
+        gt=0, allow_inf_nan=False, description="Time between syncs that repair a stray or missing claim."
+    )
 
 
 class Settings(BaseModel):
@@ -42,6 +64,7 @@ class Settings(BaseModel):
         description="The HTTP listener's port: the facade, /mcp, OAuth, health and metrics.",
     )
     operator_oidc: OperatorOidcSettings
+    identity_claims: IdentityClaims
     oauth: OAuthSettings | None = None
     max_wait_seconds: float = Field(default=30, ge=0, allow_inf_nan=False)
     direct_wait_seconds: float = Field(default=30, ge=0, allow_inf_nan=False)

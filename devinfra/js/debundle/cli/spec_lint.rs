@@ -235,7 +235,11 @@ pub fn run(
     }
     let cli = args.transform.context.clone().resolve()?;
     let spec = load_transform_spec_source(&cli.spec_source)?;
-    let pass = run_captured_pass(stderr, args.transform.clone())?;
+    let pass = run_captured_pass(
+        stderr,
+        args.transform.clone(),
+        selector_resolve::Elimination::Allowed,
+    )?;
     let reports: Vec<(String, ChunkSpecLint)> = pass.chunk_reports(SPEC_LINT_REPORT)?;
     if reports.is_empty()
         && let Some(error) = pass.error

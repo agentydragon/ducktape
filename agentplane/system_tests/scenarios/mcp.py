@@ -6,7 +6,6 @@ the Action groups (`mcp_servers.py`)."""
 
 from __future__ import annotations
 
-import json
 from http import HTTPStatus
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -20,9 +19,9 @@ from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, w
 from agentplane.action_service.api.contracts import action_service_pb2, operator_action_service_pb2
 from agentplane.action_service.policies.resources import ACTION_RULE_TYPE
 from agentplane.app.testing.client import Client
+from agentplane.crd_group import GROUP
 from agentplane.mcp_edge.api.connection import connection_service_pb2
 from agentplane.net.peertls.config import MCP_EDGE_URI
-from agentplane.policy_sets import POLICY_BINDINGS_PLURAL, POLICY_SETS_PLURAL
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.deployment import mcp_servers
@@ -36,14 +35,15 @@ from agentplane.system_tests.driver.action_requests import (
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, TURN_SECONDS, WORKING_DIRECTORY
 from agentplane.system_tests.driver.app_sandbox import suspend_and_delete, wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS
+from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, get_identity
 from agentplane.system_tests.driver.mcp_connection import connected_session
 from agentplane.system_tests.driver.operator_login import (
     LoginBlockedError,
     OperatorCredentials,
     follow_dex_authorization,
 )
-from agentplane.system_tests.driver.policy_objects import POLICY_READY_SECONDS, PolicyBindingPresentError, PolicyObjects
+from agentplane.system_tests.driver.policy_objects import POLICY_SYNC_SECONDS, PolicyBindingPresentError, PolicyObjects
+from agentplane.system_tests.driver.policy_service import policy_client
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_agent import ScriptedAgent, play_cli_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
@@ -142,11 +142,14 @@ async def agent_executes_mcp_action(
     sandbox_prefix: str,
 ) -> None:
     view = await sandbox(f"{sandbox_prefix}-mcp-{harness}")
-    await policy_objects.bind(
+    set_name, binding_name = await policy_objects.bind(
         view, "exact-echo", [{"type": "exact_actions", "actions": {mcp_servers.EVERYTHING_GROUP: [mcp_servers.ECHO]}}]
     )
     agent = await ScriptedAgent.create(
         client, dispatcher, view, harness=harness, model=offered_model, upstream=scripted
+    )
+    await policy_objects.wait_for_effective_policy(
+        agent.read_action_policy, identity_name=view.identity_name, binding_sets={binding_name: {set_name}}
     )
     marker = f"MCP0-{uuid4()}"
     receipt = await _submit_echo(agent, mcp_servers.EVERYTHING_GROUP, marker, wait=True)
@@ -191,11 +194,14 @@ async def operator_links_oauth_mcp_server(
     assert callback.status_code == HTTPStatus.SEE_OTHER, callback.text
 
     view = await sandbox(f"systest-oauth-mcp-{harness}")
-    await policy_objects.bind(
+    set_name, binding_name = await policy_objects.bind(
         view, "oauth-echo", [{"type": "exact_actions", "actions": {server_id: [mcp_servers.ECHO]}}]
     )
     agent = await ScriptedAgent.create(
         client, dispatcher, view, harness=harness, model=offered_model, upstream=scripted
+    )
+    await policy_objects.wait_for_effective_policy(
+        agent.read_action_policy, identity_name=view.identity_name, binding_sets={binding_name: {set_name}}
     )
     marker = f"MCP-OAUTH-{uuid4()}"
     receipt = await _submit_echo(agent, server_id, marker, wait=True)
@@ -354,6 +360,9 @@ async def policy_binding_auto_approves_the_bound_sandbox(
     agent = await ScriptedAgent.create(
         client, dispatcher, view, harness=harness, model=offered_model, upstream=scripted
     )
+    await policy_objects.wait_for_effective_policy(
+        agent.read_action_policy, identity_name=view.identity_name, binding_sets={binding_name: {set_name}}
+    )
 
     marker = f"MCP-POLICY-{uuid4()}"
     approved = await _submit_echo(agent, mcp_servers.EVERYTHING_GROUP, marker, wait=True)
@@ -393,7 +402,7 @@ async def _wait_unbound(agent: ScriptedAgent, identity_name: str, binding_name: 
     """Until the Identity caller's own Action policy no longer includes `binding_name`."""
     with tracer.start_as_current_span("system_test.mcp.policy_unbound"):
         async for attempt in AsyncRetrying(
-            stop=stop_after_delay(POLICY_READY_SECONDS),
+            stop=stop_after_delay(POLICY_SYNC_SECONDS),
             wait=wait_fixed(1),
             retry=retry_if_exception_type(PolicyBindingPresentError),
             reraise=True,
@@ -467,16 +476,20 @@ async def launcher_drives_only_the_sandbox_it_launched(
         assert view.target.uid == target["uid"]
         assert view.identity_name == name
         assert view.kubernetes_diagnostics.HasField("pod")
-        # The Action Service holds the grant once it acknowledges the binding.
-        await policy_objects.wait_actions_ready(f"{name}.launcher")
-
-        launcher_binding = json.loads(
-            await cluster.kubectl("get", POLICY_BINDINGS_PLURAL, f"{name}.launcher", "-o", "json")
+        # The source Identity's Action view observes the grant that admission will use.
+        await policy_objects.wait_for_effective_policy(
+            launcher.read_action_policy,
+            identity_name=launcher_view.identity_name,
+            binding_sets={f"{name}.launcher": {f"{name}.launcher"}},
         )
-        assert launcher_binding["spec"]["subject"] == {"identity": {"name": launcher_view.identity_name}}
-        assert launcher_binding["spec"]["policySets"] == [f"{name}.launcher"]
-        launcher_set = json.loads(await cluster.kubectl("get", POLICY_SETS_PLURAL, f"{name}.launcher", "-o", "json"))
-        assert launcher_set["spec"]["rules"] == [
+
+        launcher_binding = await policy_objects.get_binding(f"{name}.launcher")
+        assert json_format.MessageToDict(launcher_binding.spec.subject) == {
+            "identity": {"name": launcher_view.identity_name}
+        }
+        assert list(launcher_binding.spec.policy_sets) == [f"{name}.launcher"]
+        launcher_set = await policy_objects.get_policy_set(f"{name}.launcher")
+        assert json_format.MessageToDict(launcher_set.spec)["rules"] == [
             {
                 "type": ACTION_RULE_TYPE,
                 "policy": {
@@ -491,18 +504,15 @@ async def launcher_drives_only_the_sandbox_it_launched(
             }
         ]
 
-        # PolicyService names the launch's grant after its idempotency key; find it by its owner.
-        launched_identity = json.loads(await cluster.kubectl("get", "identity", name, "-o", "json"))
+        # PolicyService names the launch's grant after its idempotency key; find it by its owner label.
+        launched_identity = await get_identity(cluster, name)
+        async with policy_client(cluster) as policy:
+            bindings = await policy.bindings_for_identity(name)
         identity_binding = one(
-            binding
-            for binding in json.loads(await cluster.kubectl("get", POLICY_BINDINGS_PLURAL, "-o", "json"))["items"]
-            if any(
-                owner["kind"] == "Identity" and owner["uid"] == launched_identity["metadata"]["uid"]
-                for owner in binding["metadata"].get("ownerReferences", [])
-            )
+            binding for binding in bindings if binding.labels.get(f"{GROUP}/identity-uid") == launched_identity.uid
         )
-        assert identity_binding["spec"]["subject"] == {"identity": {"name": name}}
-        assert identity_binding["spec"]["policySets"] == sorted(LAUNCH_DEFAULT_POLICY_SETS)
+        assert json_format.MessageToDict(identity_binding.spec.subject) == {"identity": {"name": name}}
+        assert list(identity_binding.spec.policy_sets) == sorted(LAUNCH_DEFAULT_POLICY_SETS)
 
         session_id = str(uuid4())
         session = {"sandbox": target, "session_id": session_id}

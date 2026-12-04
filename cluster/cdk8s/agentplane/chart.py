@@ -250,7 +250,6 @@ def environment_chart(
         env,
         database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
         actions=actions.service(env.namespace),
-        history=history_service.service(env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),
         callers=[app_component.service(env.namespace).pods],
         placement=node_scheduling.HIL_OVH,

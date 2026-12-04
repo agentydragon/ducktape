@@ -71,6 +71,8 @@ class BalanceView(BaseModel):
     pool_detail: str | None = None
     group: str | None = None
     stale_since: datetime | None = None
+    observed_at: datetime | None = None
+    stale_at: datetime | None = None
     error: str | None = None
 
 
@@ -158,7 +160,6 @@ def refresh_view(
                 ),
                 moment,
                 selection=pv.display,
-                offline=connection_error is not None,
                 stale_after=(
                     pv.stale_at - pv.display.observed_at
                     if pv.stale_at is not None and pv.display.observed_at is not None
@@ -203,21 +204,11 @@ _BROAD_API_PRODUCTS = {"agent_sdk", "api", "batch", "console", "managed-agents",
 
 
 def _provider_view(
-    pq: ProviderQuota,
-    now: datetime,
-    *,
-    stale_after: timedelta,
-    selection: DisplaySelection | None = None,
-    offline: bool = False,
+    pq: ProviderQuota, now: datetime, *, stale_after: timedelta, selection: DisplaySelection | None = None
 ) -> ProviderView:
     selection = selection if selection is not None else _select_display(pq)
     observed_at = selection.observed_at
-    stale_since = (
-        observed_at
-        if observed_at is not None
-        and (offline or selection.source == "last_success" or now - observed_at >= stale_after)
-        else None
-    )
+    stale_since = observed_at if observed_at is not None and now - observed_at >= stale_after else None
     source = selection.result
     windows = [window for window in source.windows if window.display] if source is not None else []
     longest = max((window.window_seconds for window in windows), default=0)
@@ -288,13 +279,16 @@ def _provider_view(
         display_openai_platform_credits,
         display_anthropic_credits,
         stale_since,
+        now=now,
+        stale_after=stale_after,
         inline_anthropic_org=org_label is not None,
     )
     grants.extend(_reset_grant_rows(source, now))
     reset_pending = any(window.reset_pending for window in display_windows)
     activity_current = stale_since is None and not reset_pending
-    over_plan = activity_current and currently_over_plan(pq.last_output)
-    paid_active = activity_current and _paid_credits_active(pq.last_output)
+    selected_fetch = ProviderFetch(fetched_at=observed_at, result=source) if observed_at and source else None
+    over_plan = activity_current and selected_fetch is not None and currently_over_plan(selected_fetch)
+    paid_active = activity_current and selected_fetch is not None and _paid_credits_active(selected_fetch)
     extra = source.extra_spend if source is not None else None
     monthly_extra = extra if extra is not None and extra.used_usd > 0 else None
     status = None
@@ -439,11 +433,16 @@ def _credit_rows(
     anthropic: AnthropicPlatformCredits | None,
     stale_since: datetime | None,
     *,
+    now: datetime,
+    stale_after: timedelta,
     inline_anthropic_org: bool = False,
 ) -> tuple[list[BalanceView], list[GrantView]]:
     balances: list[BalanceView] = []
     grants: list[GrantView] = []
     prepaid = selection.prepaid_balance
+    prepaid_observed_at = (
+        selection.prepaid_stale_since if selection.prepaid_stale_since != selection.observed_at else None
+    )
     if prepaid is not None:
         exact = format_prepaid_balance(prepaid) if prepaid.kind == "available" else "unavailable"
         summary = (
@@ -465,7 +464,15 @@ def _credit_rows(
                     )
                     else None
                 ),
-                stale_since=selection.prepaid_stale_since if selection.prepaid_stale_since != stale_since else None,
+                observed_at=prepaid_observed_at,
+                stale_at=prepaid_observed_at + stale_after if prepaid_observed_at else None,
+                stale_since=(
+                    prepaid_observed_at
+                    if prepaid_observed_at is not None
+                    and prepaid_observed_at != stale_since
+                    and now - prepaid_observed_at >= stale_after
+                    else None
+                ),
             )
         )
     result = selection.result
