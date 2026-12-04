@@ -25,7 +25,7 @@ from agentplane.system_tests.driver.session_spec import environment_session_spec
 # gazelle:include_dep @pypi//protobuf
 
 _RUNTIME_CREDENTIAL_LABEL = "agentplane.allegedly.works/environment-runtime-credential"
-_EGRESS_RECONNECT_TIMEOUT = 10
+_READ_RECONNECT_TIMEOUT = 10
 _LOG = logging.getLogger(__name__)
 
 
@@ -77,21 +77,21 @@ async def live_workload_session(
     async def cli(*args: str) -> object:
         return json.loads(await cluster.exec(pod.name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER))
 
+    async def read_after_roll(*args: str) -> object:
+        # Only retry reads while the existing sidecar reconnects; a submitted turn is not replayed.
+        async with asyncio.timeout(_READ_RECONNECT_TIMEOUT):
+            return await AsyncRetrying(
+                retry=retry_if_exception(
+                    lambda error: isinstance(error, RuntimeError) and '"code":"UNAVAILABLE"' in str(error)
+                ),
+                wait=wait_fixed(0.25),
+                before_sleep=before_sleep_log(_LOG, logging.WARNING),
+                reraise=True,
+            )(cli, *args)
+
     async def probe_workload_routes(*, after_roll: bool = False) -> None:
-        rules: object
-        if after_roll and reconnect_egress:
-            # Retry only a transient read failure while the existing sidecar reconnects.
-            async with asyncio.timeout(_EGRESS_RECONNECT_TIMEOUT):
-                rules = await AsyncRetrying(
-                    retry=retry_if_exception(
-                        lambda error: isinstance(error, RuntimeError) and '"code":"UNAVAILABLE"' in str(error)
-                    ),
-                    wait=wait_fixed(0.25),
-                    before_sleep=before_sleep_log(_LOG, logging.WARNING),
-                    reraise=True,
-                )(cli, "egress", "rules")
-        else:
-            rules = await cli("egress", "rules")
+        read_rules = read_after_roll if after_roll and reconnect_egress else cli
+        rules = await read_rules("egress", "rules")
         assert isinstance(rules, dict)
         assert rules["identity"] == {"name": subject.name, "uid": subject.uid}
         await cluster.exec(pod.name, CLI, "actions", "list", container=ENVIRONMENT_RUNTIME_CONTAINER)
@@ -147,7 +147,7 @@ async def live_workload_session(
             assert "once" in turn.tool_outputs[-1].splitlines()
             await session.assert_completed_summary()
         if reconnect_history:
-            archive = await cli(
+            archive = await read_after_roll(
                 "history",
                 "read-session-events",
                 str(session.session_id),
