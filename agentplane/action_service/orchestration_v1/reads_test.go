@@ -87,7 +87,7 @@ func TestGetSessionReadsTheLaunchedIncarnationsSession(t *testing.T) {
 
 	state := resultOf[SessionState](f.attempt(t, f.caller, contract.ActionGetSession,
 		fmt.Sprintf(`{"sandbox": {"name": %q, "uid": %q}, "session_id": %q}`, launched.Name, launched.UID, session)))
-	if ready := state.SandboxReady; ready == nil || ready.Status != metav1.ConditionFalse || ready.Reason != "TestStarting" {
+	if ready := state.SandboxReady; ready != (Readiness{Status: metav1.ConditionFalse, Reason: "TestStarting", Message: "test message"}) {
 		t.Errorf("sandbox_ready = %+v, want the Sandbox's Ready condition", ready)
 	}
 	if status := state.Status; status == nil || status.Materialization != "SESSION_MATERIALIZATION_ACCEPTED" {

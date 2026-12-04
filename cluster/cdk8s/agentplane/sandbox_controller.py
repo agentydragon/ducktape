@@ -95,14 +95,16 @@ def environment_service_authority(
     delegate_to_actions: bool,
 ) -> EnvironmentServiceAuthority:
     """Compose only the EnvironmentService slice of the Gateway's existing grants."""
+    # orchestration_v1 launches Environments and reads every one an Action addresses.
+    orchestration = (
+        frozenset({ACTIONS_URI})
+        if ServiceAccountRef(namespace=env.namespace, name=actions.NAME) in launchers
+        else frozenset()
+    )
     return EnvironmentServiceAuthority(
-        service_readers=frozenset({APP_URI}),
+        service_readers=frozenset({APP_URI}) | orchestration,
         service_managers=frozenset({APP_URI}),
-        service_launchers=(
-            frozenset({ACTIONS_URI})
-            if ServiceAccountRef(namespace=env.namespace, name=actions.NAME) in launchers
-            else frozenset()
-        ),
+        service_launchers=orchestration,
         service_operators=operator_service_callers,
         wake_service_callers=wake_service_callers,
         service_delegation=(

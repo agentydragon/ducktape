@@ -204,7 +204,7 @@ def test_actions_environment_peer_matches_receiver_and_separates_dispatcher(
         (ServiceAccountRef(namespace="receiver-test", name="other-launcher"), False),
     ],
 )
-def test_actions_service_launcher_requires_its_existing_namespaced_launcher_grant(
+def test_actions_service_launcher_and_reader_require_its_existing_namespaced_launcher_grant(
     launcher: ServiceAccountRef | None, allowed: bool
 ) -> None:
     authority = sandbox_controller.environment_service_authority(
@@ -216,6 +216,7 @@ def test_actions_service_launcher_requires_its_existing_namespaced_launcher_gran
     )
     assert authority.service_delegation is None
     assert authority.service_launchers == (frozenset({ACTIONS_URI}) if allowed else frozenset())
+    assert (ACTIONS_URI in authority.service_readers) == allowed
     assert ACTIONS_URI not in authority.service_managers
     assert ACTIONS_URI not in authority.service_operators
 

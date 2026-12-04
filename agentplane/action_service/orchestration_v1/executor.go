@@ -15,19 +15,18 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // Executor runs one orchestration_v1 group's Actions in this process. It acts with this service's own authority over
-// Sandboxes, PolicySets, Identities through PolicyService, the Session Dispatcher and the History Service, which a request reaches only once it is decided: the Decision, the
-// operator's or a rule's, is what authorizes it. Launcher grants are bound to ExecutionRequest.Caller, which the
+// Environments through EnvironmentService, PolicySets and Identities through PolicyService, the Session Dispatcher and
+// the History Service, which a request reaches only once it is decided: the Decision, the operator's or a rule's, is
+// what authorizes it. Launcher grants are bound to ExecutionRequest.Caller, which the
 // authenticated admission path sets and no argument can reach.
 type Executor struct {
 	// group is the catalog key the group is configured under, which the launcher grants' rules name.
 	group       string
 	binding     catalog.OrchestrationBinding
 	presets     map[string]Preset
-	kube        client.Client
 	policy      policypb.PolicyServiceClient
 	environment environmentpb.EnvironmentServiceClient
 	dispatcher  dispatcherpb.SessionDispatcherClient
@@ -36,10 +35,10 @@ type Executor struct {
 	readBudget  time.Duration
 }
 
-// NewExecutor is the Executor of the group under key. kube reaches binding.Namespace with a scheme that holds Sandboxes,
-// PolicySets and PolicyBindings; policy reads, creates and deletes the Identities launched Sandboxes act as.
+// NewExecutor is the Executor of the group under key. environment serves binding.Namespace; policy reads, creates and
+// deletes the Identities launched Sandboxes act as.
 func NewExecutor(
-	group string, binding catalog.OrchestrationBinding, kube client.Client, policy policypb.PolicyServiceClient,
+	group string, binding catalog.OrchestrationBinding, policy policypb.PolicyServiceClient,
 	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
 	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration,
 ) (*Executor, error) {
@@ -52,7 +51,7 @@ func NewExecutor(
 		return nil, err
 	}
 	return &Executor{
-		group: group, binding: binding, presets: presets, kube: kube, policy: policy, environment: environment, dispatcher: dispatcher, history: history,
+		group: group, binding: binding, presets: presets, policy: policy, environment: environment, dispatcher: dispatcher, history: history,
 		inputs: inputs, readBudget: directWait - time.Second,
 	}, nil
 }
@@ -72,8 +71,8 @@ func refuse(kind action_servicepb.ExecutionErrorKind, format string, args ...any
 	return &refusal{kind: kind, message: fmt.Sprintf(format, args...)}
 }
 
-// Execute makes one attempt at request, holding the lease for as long as the attempt takes: a few API server, Session
-// Dispatcher and History Service calls, each bounded by its client.
+// Execute makes one attempt at request, holding the lease for as long as the attempt takes: a few EnvironmentService,
+// PolicyService, Session Dispatcher and History Service calls, each bounded by its client.
 func (e *Executor) Execute(ctx context.Context, request store.ExecutionRequest, lease *worker.Lease) (store.ExecutionOutcome, error) {
 	return worker.Hold(ctx, lease, func(ctx context.Context) (store.ExecutionOutcome, error) {
 		return e.attempt(ctx, request)

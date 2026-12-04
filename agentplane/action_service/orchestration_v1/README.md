@@ -15,7 +15,7 @@ Actions are `list_launch_presets`, `launch_sandbox`, `create_session`, `submit_i
 ## The contract
 
 **The Decision is the authority.** The executor calls EnvironmentService with the Action Service's
-own account to create Sandboxes, and creates PolicySets and PolicyBindings itself. The Session
+own account to create and read Sandboxes, and creates PolicySets and PolicyBindings itself. The Session
 Dispatcher and the History Service trust it as a caller, as they trust the app acting for its operator. A request reaches that only
 once it is decided, by the operator or by an `action_auto_approve` rule the operator wrote, so each
 Action is an act the operator delegates. No backend checks the caller itself yet.
@@ -31,8 +31,8 @@ the launcher Identity makes its UID-pinned binding inert. Garbage collection rem
 all its owners disappear. Approving a launch approves its grants, and a launch that names none gets none.
 
 **One incarnation.** Every Action on a Sandbox names it by name and UID, and a grant matches only
-that UID. Before each command and Session read, the executor rereads the Sandbox and refuses
-another incarnation. Session creation and commands pass that expected UID to the Dispatcher, which checks
+that UID. Before each command and Session read, the executor rereads the Sandbox through
+EnvironmentService and refuses another incarnation. Session creation and commands pass that expected UID to the Dispatcher, which checks
 the current Sandbox UID before accepting them. `get_session`, `read_turns` and `wait_for_turn` answer only
 for a Session that its Dispatcher record or History summary ties to that UID and neither ties to another;
 `list_sessions` finds Sessions by the UID alone, so it still lists them once the Sandbox is deleted.
@@ -138,8 +138,8 @@ An environment offers the group with `ActionsProps.orchestration_v1`
 - has the group in its settings, with the app's presets, and the `session_dispatcher` and
   `history_service` it calls with its service SVID;
 - is a caller and waker of the Session Dispatcher and a reader of the History Service;
-- has an EnvironmentService launcher grant to create on behalf of an Action caller; may read
-  Sandboxes and get and create PolicySets and PolicyBindings in its namespace;
+- has EnvironmentService launcher and reader grants, to create Sandboxes on behalf of an Action
+  caller and read every one; may get and create PolicySets and PolicyBindings in its namespace;
 - creates grants only in the executor's shape, which a ValidatingAdmissionPolicy enforces: a
   launcher grant owned by its Sandbox, named for it, whose rules
   name only that incarnation and only this group's Actions. The policy cannot see who called the

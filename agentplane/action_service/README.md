@@ -488,8 +488,8 @@ An external-MCP-only installation can omit `caller_service_account_namespaces` a
 remote MCP Action groups. In that mode Actions does not load Kubernetes configuration; workload SVID
 calls are refused, while service SVID authentication and the MCP edge's Connection delegation remain
 available. When workload namespaces are configured, every workload SVID is resolved through
-PolicyService and those namespaces bound the lookup. Pod and `orchestration_v1` groups still require
-Kubernetes at startup for execution, inventory and provisioning. The namespace setting defaults to
+PolicyService and those namespaces bound the lookup. Pod groups still require Kubernetes at startup
+for execution, inventory and provisioning; `orchestration_v1` reaches Sandboxes through EnvironmentService. The namespace setting defaults to
 an empty list and should be omitted in service-only mode. The retired
 `resolve_workloads_via_policy_service` setting is rejected by current Actions binaries. A rollback to
 a pre-cutover image must use its matching legacy settings with that selector set to `true` and retain
