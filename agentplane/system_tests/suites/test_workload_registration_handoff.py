@@ -402,6 +402,8 @@ async def _hold_tls_secret(cluster: Cluster, sandbox_name: str) -> AsyncIterator
     """Hold cert-manager's final Secret create, with real request processing still running."""
     api_version = "admissionregistration.k8s.io/v1"
     prefix = f"svid-{sandbox_name}-"
+    # cert-manager uses an additional random suffix on its temporary private-key Secret.
+    target_name = f"^{prefix}[0-9a-f]{{32}}$"
 
     async def remove() -> None:
         await cluster.kubectl(
@@ -442,7 +444,7 @@ async def _hold_tls_secret(cluster: Cluster, sandbox_name: str) -> AsyncIterator
                                     "name": "test-issued-secret",
                                     "expression": (
                                         f"request.namespace == {json.dumps(cluster.namespace)} && "
-                                        f"object.metadata.name.startsWith({json.dumps(prefix)})"
+                                        f"object.metadata.name.matches({json.dumps(target_name)})"
                                     ),
                                 }
                             ],
@@ -464,7 +466,12 @@ async def _hold_tls_secret(cluster: Cluster, sandbox_name: str) -> AsyncIterator
             with attempt:
                 try:
                     await cluster.kubectl(
-                        "create", "secret", "generic", f"{prefix}probe", "--dry-run=server", "--from-literal=probe=yes"
+                        "create",
+                        "secret",
+                        "generic",
+                        f"{prefix}{'0' * 32}",
+                        "--dry-run=server",
+                        "--from-literal=probe=yes",
                     )
                 except RuntimeError as error:
                     if _ISSUANCE_MESSAGE not in str(error):
@@ -514,11 +521,14 @@ async def _registration_rows(cluster: Cluster, sandbox_name: str) -> list[dict[s
 async def _issued_artifacts(cluster: Cluster, registration_uid: str, kind: str) -> list[dict[str, Any]]:
     # Return metadata only for Secrets; never surface fixture key data.
     output = await cluster.kubectl(
-        "get", kind, "-l", f"{_REGISTRATION_UID}={registration_uid}", "-o", "jsonpath={.items[*].metadata}"
+        "get",
+        kind,
+        "-l",
+        f"{_REGISTRATION_UID}={registration_uid}",
+        "-o",
+        r'jsonpath={range .items[*]}{.metadata}{"\n"}{end}',
     )
-    if not output:
-        return []
-    return json.loads(f"[{output.replace('} {', '}, {')}]") if not output.startswith("[") else json.loads(output)
+    return [json.loads(line) for line in output.splitlines()]
 
 
 async def _certificate_requests(cluster: Cluster, certificate_uid: str) -> list[dict[str, Any]]:
