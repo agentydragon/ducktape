@@ -2749,7 +2749,7 @@ metadata:
   name: gitlab-spike-gitops
   namespace: ducktape-flux
 spec:
-  deletionPolicy: Orphan
+  deletionPolicy: WaitForTermination
   dependsOn:
     - name: gitlab-spike-bootstrap
       namespace: ducktape-flux

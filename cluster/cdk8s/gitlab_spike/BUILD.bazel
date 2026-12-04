@@ -21,14 +21,9 @@ py_library(
     deps = [
         "//cluster/cdk8s:helm",
         "//cluster/cdk8s:manifest_roots",
-        "//cluster/cdk8s:namespaces",
-        "//cluster/cdk8s:node_scheduling",
-        "//cluster/cdk8s:piraeus_storage",
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s:service_ref",
-        "//cluster/cdk8s:vpa_policy",
         "//cluster/cdk8s/cnpg:cluster",
-        "//cluster/cdk8s/providers/flux:helmrelease",
         "@pypi//cdk8s",
     ],
 )

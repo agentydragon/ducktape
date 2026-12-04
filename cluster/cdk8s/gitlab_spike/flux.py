@@ -85,6 +85,6 @@ def gitops(
         GITOPS_NAME,
         directory,
         timeout="15m",
-        deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
+        deletion_policy=KustomizationSpecDeletionPolicy.WAIT_FOR_TERMINATION,
         depends_on=flux_kustomization_depends_on_many(bootstrap, forgejo, crossplane_opentofu),
     )
