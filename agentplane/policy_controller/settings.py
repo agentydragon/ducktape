@@ -23,8 +23,13 @@ class WorkloadWriterNamespaces(BaseModel):
     sandbox_controller: Set[str] = Field(
         min_length=1, description="Namespaces the Sandbox Controller may manage workload registrations in."
     )
+    actions: Set[str] = Field(
+        default_factory=frozenset,
+        exclude_if=lambda value: not value,
+        description="Namespaces in which Actions may manage Action-box registrations.",
+    )
 
-    @field_serializer("sandbox_controller")
+    @field_serializer("sandbox_controller", "actions")
     def sorted_names(self, names: Set[str]) -> list[str]:
         return sorted(names)
 
@@ -145,8 +150,7 @@ class Settings(BaseModel):
         for namespaces in self.workload_reader_namespaces.values():
             if not namespaces or not namespaces <= self.workload_namespaces:
                 raise ValueError("each workload reader scope requires at least one issuer namespace")
-        if self.workload_writer_namespaces and not (
-            self.workload_writer_namespaces.sandbox_controller <= self.workload_namespaces
-        ):
-            raise ValueError("the Sandbox workload writer scope requires issuer namespaces")
+        writers = self.workload_writer_namespaces
+        if writers and not (writers.sandbox_controller | writers.actions) <= self.workload_namespaces:
+            raise ValueError("workload writer scopes require issuer namespaces")
         return self

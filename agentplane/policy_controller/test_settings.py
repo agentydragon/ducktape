@@ -41,6 +41,14 @@ def test_workload_reader_namespaces_are_sorted_and_scoped() -> None:
             Settings(**(settings | {"workload_reader_namespaces": invalid_scope}))
 
 
+def test_action_box_writer_scope_must_be_served_by_the_issuer() -> None:
+    settings = values(workload_issuer="test-issuer", workload_namespaces={"agents"})
+    settings["grpc_tls"] = settings["grpc_tls"].model_copy(update={"client_ca_file": Path("/test/client-ca.crt")})
+    settings["workload_writer_namespaces"] = {"sandbox_controller": ["agents"], "actions": ["outside"]}
+    with pytest.raises(ValidationError, match="workload writer scopes require issuer namespaces"):
+        Settings(**settings)
+
+
 def test_api_only_settings_render_without_kubernetes_namespaces() -> None:
     settings = values(kubernetes_enabled=False)
     del settings["subject_namespaces"]
