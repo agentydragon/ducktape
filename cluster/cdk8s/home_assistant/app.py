@@ -209,6 +209,10 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
                         k8s.Container(
                             name="provision-components",
                             image=_COMPONENT_INSTALLER_IMAGE,
+                            # Existing components and files created by Home Assistant are root-owned.
+                            security_context=k8s.SecurityContext(
+                                run_as_user=0, run_as_group=0, allow_privilege_escalation=False
+                            ),
                             resources=container_resources(cpu="50m", memory="128Mi", memory_limit="512Mi"),
                             image_pull_policy="Always",
                             command=["/homeassistant/provisioner/components/install_bin"],
