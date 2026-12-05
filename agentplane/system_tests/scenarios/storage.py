@@ -20,6 +20,7 @@ from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment_records import sandbox_record, sandbox_records
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped, sandbox_status
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
@@ -143,7 +144,8 @@ async def _incarnation(environment: EnvironmentServiceClient, target: identity_p
 
 async def _readiness_snapshot(cluster: Cluster, name: str) -> dict:
     """Capture the bounded Sandbox/VM readiness state before fixture cleanup removes it."""
-    sandbox = await _object(cluster, f"sandboxes.{GROUP}", name)
+    sandbox = await sandbox_record(cluster, name)
+    assert sandbox is not None, f"{name} has no record"
     snapshot: dict = {
         "sandbox": {
             "uid": sandbox["metadata"]["uid"],
@@ -345,7 +347,7 @@ async def fresh_workspace_storage_survives_replacement(
     case = "vm-raw" if vm else "pod-directory"
     controller = await _ready_controller(cluster, case=case)
     controller_image = controller["spec"]["template"]["spec"]["containers"][0]["image"]
-    existing = json.loads(await cluster.kubectl("get", f"sandboxes.{GROUP}", "-o", "json"))["items"]
+    existing = await sandbox_records(cluster)
     assert not existing, "serialize this scenario with the deployment's other Sandbox users"
     base = await _object(cluster, f"sandboxtemplates.{GROUP}", executor.template)
     name = f"systest-storage-{case}-{uuid4().hex[:8]}"

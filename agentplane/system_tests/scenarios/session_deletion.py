@@ -14,7 +14,6 @@ import pytest
 from kubernetes_asyncio import client as k8s
 from tenacity import AsyncRetrying, retry_if_exception, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.crd_group import GROUP, VERSION
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
@@ -377,18 +376,18 @@ async def deployed_session_command_cannot_cross_deletion(
             evidence.update({"sandbox_uid": uid, "pod_uid": incarnation["uid"], "routed_before_deletion": True})
             persist()
             async with _retain_quiesced_pod(cluster, incarnation["name"], incarnation["uid"], artifact):
-                async with cluster.api_client() as client:
-                    deleting = await k8s.CustomObjectsApi(client).delete_namespaced_custom_object(
-                        GROUP,
-                        VERSION,
-                        cluster.namespace,
-                        "sandboxes",
-                        name,
-                        body=k8s.V1DeleteOptions(preconditions=k8s.V1Preconditions(uid=uid)),
-                    )
-                assert deleting["metadata"]["deletionTimestamp"]
-                evidence["deletion_timestamp"] = deleting["metadata"]["deletionTimestamp"]
-                # A new mutation proves this proxy observed deletion while the earlier call stays held.
+                # EnvironmentService deletes a Sandbox once it reports Suspended, which the controller does on
+                # reading the suspension, while the Runtime still runs and seals.
+                await environment.suspend_environment(sandbox)
+                await environment.wait_for_environment(
+                    sandbox,
+                    lambda view: view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED,
+                    timeout_s=30,
+                )
+                assert not call.done()
+                await environment.delete_environment(sandbox)
+                evidence["deleted_while_held"] = True
+                # A new mutation is refused while the earlier call stays held.
                 async for attempt in AsyncRetrying(
                     stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
                 ):

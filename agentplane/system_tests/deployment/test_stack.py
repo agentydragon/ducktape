@@ -48,6 +48,7 @@ def test_clean_marker_requires_every_cleanup_boundary(
         if failure == stage:
             raise RuntimeError("owned resource did not close")
 
+    monkeypatch.setattr(stack, "_no_sandboxes_left", lambda _node, _fixture: None)
     monkeypatch.setattr(stack, "_baseline_clean", lambda _node, _fixture: close("workloads"))
     resources, volumes = contextlib.ExitStack(), contextlib.ExitStack()
     resources.callback(close, "resources")
@@ -67,17 +68,23 @@ def test_clean_marker_requires_every_cleanup_boundary(
 def test_leftover_sandbox_prevents_workload_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixture: rendered_fixture.RenderedFixture
 ) -> None:
+    monkeypatch.setattr(baseline, "_BASELINE_MARKER", tmp_path / "server.json")
+    marker: dict[str, Any] = {"state": "dirty", "fingerprint": "test-infra", "identity": {}}
+    baseline.write_marker(marker)
     node = baseline.K3s(tmp_path, tmp_path / "unused-binary")
-    calls = []
+    cleaned = []
 
     def kubectl(*args: str) -> str:
-        calls.append(args)
-        return json.dumps({"items": [{"metadata": {"name": "test-leftover-sandbox"}}]})
+        # The Sandbox rows' query, run in the PostgreSQL Pod.
+        assert args[0] == "exec"
+        return json.dumps([{"metadata": {"name": "test-leftover-sandbox"}}])
 
     monkeypatch.setattr(node, "kubectl", kubectl)
+    monkeypatch.setattr(stack, "_baseline_clean", lambda _node, _fixture: cleaned.append(True))
     with pytest.raises(RuntimeError, match="Sandboxes"):
-        stack._baseline_clean(node, fixture)
-    assert all(command[0] == "get" for command in calls)
+        stack._certify_baseline(node, fixture, None, None, marker, contextlib.ExitStack(), contextlib.ExitStack())
+    assert not cleaned
+    assert json.loads((tmp_path / "server.json").read_text())["state"] == "dirty"
 
 
 @pytest.mark.parametrize("stop_fails", [False, True])
@@ -124,7 +131,7 @@ def test_stack_failure_stops_owned_baseline_before_loop_release(
         if failure_stage == "workloads":
             raise RuntimeError("fixture left 1 Sandboxes")
 
-    monkeypatch.setattr(stack, "_baseline_clean", fail_workload_cleanup)
+    monkeypatch.setattr(stack, "_no_sandboxes_left", fail_workload_cleanup)
 
     def fail_baseline_cleanup() -> None:
         # running_stack exits these stacks in this order: resources, retained baseline, volumes.

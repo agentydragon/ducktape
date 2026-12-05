@@ -309,8 +309,9 @@ class SandboxController(Construct):
             runner_gateway_target=environments.authority,
             record_store=RecordStore(
                 database_max_connections=_DATABASE_CONNECTIONS,
-                sweep_interval_s=_RECORD_SWEEP_INTERVAL_SECONDS,
+                sweep_interval_s=None if env.sandbox_records_authoritative else _RECORD_SWEEP_INTERVAL_SECONDS,
                 serve_reads=True,
+                authoritative=env.sandbox_records_authoritative,
             ),
         )
         SettingsFile(

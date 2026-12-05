@@ -23,6 +23,7 @@ from agentplane.system_tests.driver.central_sampler import (
     central_stack,
 )
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment_records import sandbox_record
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.native_sandbox import wait_until_running
@@ -94,7 +95,8 @@ async def _capture_session_diagnostics(
         except Exception as error:
             diagnostic["history_events_error"] = repr(error)
         try:
-            sandbox_state = json.loads(await cluster.kubectl("get", "sandbox", deployed.sandbox, "-o", "json"))
+            sandbox_state = await sandbox_record(cluster, deployed.sandbox)
+            assert sandbox_state is not None, f"{deployed.sandbox} has no record"
             diagnostic["sandbox"] = {
                 "name": sandbox_state["metadata"]["name"],
                 "uid": sandbox_state["metadata"]["uid"],

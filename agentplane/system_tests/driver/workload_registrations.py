@@ -9,25 +9,14 @@ import re
 from typing import Any
 
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.fixture_database import fixture_sql
 
 # Registration names are Kubernetes object names; checked before they enter a query.
 _NAME = re.compile(r"[a-z0-9]([-a-z0-9.]*[a-z0-9])?")
 
 
 async def policy_sql(cluster: Cluster, statement: str) -> str:
-    return await cluster.exec(
-        "deployment/postgres",
-        "psql",
-        "--host=/tmp",
-        "--username=fixture_admin",
-        "--dbname=policy",
-        "--no-psqlrc",
-        "--tuples-only",
-        "--no-align",
-        "--set=ON_ERROR_STOP=1",
-        "--command",
-        statement,
-    )
+    return await fixture_sql(cluster, "policy", statement)
 
 
 async def live_registration(cluster: Cluster, name: str) -> dict[str, Any]:

@@ -82,6 +82,7 @@ py_library(
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/system_tests/driver:central_sampler",
         "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:environment_records",
         "//agentplane/system_tests/driver:environment_transport",
         "//agentplane/system_tests/driver:executor",
         "//agentplane/system_tests/driver:native_sandbox",
@@ -267,6 +268,7 @@ py_library(
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:environment_records",
         "//agentplane/system_tests/driver:environment_transport",
         "//agentplane/system_tests/driver:executor",
         "//agentplane/system_tests/driver:identity",
@@ -417,7 +419,6 @@ py_library(
     name = "session_deletion",
     srcs = ["session_deletion.py"],
     deps = [
-        "//agentplane:crd_group",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/harness_host:harness_host_pb2",
@@ -554,7 +555,6 @@ py_library(
     name = "egress_platform",
     srcs = ["egress_platform.py"],
     deps = [
-        "//agentplane:sandbox_resource",
         "//agentplane/egress:resources",
         "//agentplane/egress/api/admin:egress_admin_pb2",
         "//agentplane/environments/v1:environment_service_pb2",

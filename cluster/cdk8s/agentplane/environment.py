@@ -229,6 +229,9 @@ class Environment:
     vm_sandboxes: bool
     history_event_block_writes: bool = False
     sandbox_policy_service_workload_writer: bool = False
+    # Whether the Environments database's rows are the Sandbox records (`record_store.authoritative`), with no Sandbox
+    # custom resources and no mirror.
+    sandbox_records_authoritative: bool = False
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: Catalog | None = None
     # Static services that should retain replicas across hosts.
