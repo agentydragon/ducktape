@@ -20,7 +20,7 @@ type StandingWorkloadRegistrationSpec struct {
 
 type StandingWorkloadRegistrationStatus struct {
 	xpv2.ManagedResourceStatus `json:",inline"`
-	AtProvider                 PolicyObservation `json:"atProvider,omitempty"`
+	AtProvider                 RecordObservation `json:"atProvider,omitempty"`
 }
 
 // StandingWorkloadRegistration declares an ownerless workload registration in its own namespace.

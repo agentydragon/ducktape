@@ -16,7 +16,7 @@ type ManagedServiceAccountSpec struct {
 
 type ManagedServiceAccountStatus struct {
 	xpv2.ManagedResourceStatus `json:",inline"`
-	AtProvider                 PolicyObservation `json:"atProvider,omitempty"`
+	AtProvider                 RecordObservation `json:"atProvider,omitempty"`
 }
 
 // ManagedServiceAccount submits one PostgreSQL intent record through the Agentplane PolicyService.
@@ -33,7 +33,7 @@ type ManagedServiceAccount struct {
 	Status            ManagedServiceAccountStatus `json:"status,omitempty"`
 }
 
-func (cr *ManagedServiceAccount) PolicyObservation() *PolicyObservation { return &cr.Status.AtProvider }
+func (cr *ManagedServiceAccount) RecordObservation() *RecordObservation { return &cr.Status.AtProvider }
 
 // +kubebuilder:object:root=true
 type ManagedServiceAccountList struct {
@@ -49,7 +49,7 @@ type ServiceAccountGrantSpec struct {
 
 type ServiceAccountGrantStatus struct {
 	xpv2.ManagedResourceStatus `json:",inline"`
-	AtProvider                 PolicyObservation `json:"atProvider,omitempty"`
+	AtProvider                 RecordObservation `json:"atProvider,omitempty"`
 }
 
 // ServiceAccountGrant submits one PostgreSQL intent record through the Agentplane PolicyService.
@@ -66,7 +66,7 @@ type ServiceAccountGrant struct {
 	Status            ServiceAccountGrantStatus `json:"status,omitempty"`
 }
 
-func (cr *ServiceAccountGrant) PolicyObservation() *PolicyObservation { return &cr.Status.AtProvider }
+func (cr *ServiceAccountGrant) RecordObservation() *RecordObservation { return &cr.Status.AtProvider }
 
 // +kubebuilder:object:root=true
 type ServiceAccountGrantList struct {
@@ -82,7 +82,7 @@ type KubernetesRoleSetSpec struct {
 
 type KubernetesRoleSetStatus struct {
 	xpv2.ManagedResourceStatus `json:",inline"`
-	AtProvider                 PolicyObservation `json:"atProvider,omitempty"`
+	AtProvider                 RecordObservation `json:"atProvider,omitempty"`
 }
 
 // KubernetesRoleSet submits one PostgreSQL intent record through the Agentplane PolicyService.
@@ -99,7 +99,7 @@ type KubernetesRoleSet struct {
 	Status            KubernetesRoleSetStatus `json:"status,omitempty"`
 }
 
-func (cr *KubernetesRoleSet) PolicyObservation() *PolicyObservation { return &cr.Status.AtProvider }
+func (cr *KubernetesRoleSet) RecordObservation() *RecordObservation { return &cr.Status.AtProvider }
 
 // +kubebuilder:object:root=true
 type KubernetesRoleSetList struct {
@@ -115,7 +115,7 @@ type EgressCredentialSpec struct {
 
 type EgressCredentialStatus struct {
 	xpv2.ManagedResourceStatus `json:",inline"`
-	AtProvider                 PolicyObservation `json:"atProvider,omitempty"`
+	AtProvider                 RecordObservation `json:"atProvider,omitempty"`
 }
 
 // EgressCredential declares a value-free definition through the Agentplane PolicyService.
@@ -132,7 +132,7 @@ type EgressCredential struct {
 	Status            EgressCredentialStatus `json:"status,omitempty"`
 }
 
-func (cr *EgressCredential) PolicyObservation() *PolicyObservation { return &cr.Status.AtProvider }
+func (cr *EgressCredential) RecordObservation() *RecordObservation { return &cr.Status.AtProvider }
 
 // +kubebuilder:object:root=true
 type EgressCredentialList struct {

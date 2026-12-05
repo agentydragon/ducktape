@@ -1,0 +1,26 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "recordstest",
+    testonly = True,
+    srcs = ["recordstest.go"],
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records/recordstest",
+    visibility = ["//cluster/providers/agentplane:__subpackages__"],
+    deps = [
+        "//cluster/providers/agentplane/apis/v1alpha1",
+        "//cluster/providers/agentplane/internal/records",
+        "@agentplane_provider_controller_runtime//pkg/client",
+        "@agentplane_provider_controller_runtime//pkg/client/fake",
+        "@agentplane_provider_controller_runtime//pkg/manager",
+        "@agentplane_provider_controller_runtime//pkg/reconcile",
+        "@agentplane_provider_crossplane_apis//core/v2:core",
+        "@agentplane_provider_crossplane_runtime//pkg/meta",
+        "@agentplane_provider_crossplane_runtime//pkg/reconciler/managed",
+        "@agentplane_provider_grpc//codes",
+        "@agentplane_provider_grpc//status",
+        "@agentplane_provider_k8s_api//core/v1:core",
+        "@agentplane_provider_k8s_apimachinery//pkg/api/errors",
+        "@agentplane_provider_k8s_apimachinery//pkg/runtime",
+        "@org_golang_google_protobuf//proto",
+    ],
+)
