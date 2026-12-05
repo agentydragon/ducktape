@@ -28,7 +28,6 @@ from agentplane.action_service.orchestration_v1.binding import OrchestrationExec
 from agentplane.action_service.push_settings import WebPushSettings
 from agentplane.action_service.session_delegation.binding import SessionDelegationExecutorBinding
 from agentplane.action_service.settings import EnvironmentServicePeer, ServicePeer, Settings
-from agentplane.crd_group import GROUP
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,

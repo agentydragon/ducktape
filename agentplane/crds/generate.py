@@ -19,9 +19,7 @@ from devinfra.bazel.workspace import get_build_workspace_directory
 CRDS_DIR = Path("agentplane/crds/manifests")
 SANDBOX_GENERATED_CRDS = "ducktape/agentplane/sandboxes/api/generated_crds"
 # Each CRD file in `CRDS_DIR` -> runfiles directory holding the controller-gen output it is rendered from.
-GENERATED_CRDS = {
-    "crd-sandboxes.yaml": SANDBOX_GENERATED_CRDS,
-}
+GENERATED_CRDS = {"crd-sandboxes.yaml": SANDBOX_GENERATED_CRDS}
 CRD_FILES = tuple(GENERATED_CRDS)
 
 

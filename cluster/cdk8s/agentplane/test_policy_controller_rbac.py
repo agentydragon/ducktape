@@ -124,7 +124,9 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert notifications_settings["namespace"] == STAGING_NAMESPACE
 
 
-def test_staging_switches_every_registration_writer(settings: Settings, staging_manifests: list[dict[str, Any]]) -> None:
+def test_staging_switches_every_registration_writer(
+    settings: Settings, staging_manifests: list[dict[str, Any]]
+) -> None:
     writers = settings.workload_writer_namespaces
     assert writers is not None
     assert writers.sandbox_controller == {STAGING_NAMESPACE}
