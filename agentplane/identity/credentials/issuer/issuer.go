@@ -257,7 +257,7 @@ func (r *Reconciler) deleteSuperseded(ctx context.Context, record *workloadapi.W
 // sweep removes the Secrets of namespace's records that are gone, once their Certificate is:
 // cert-manager sets no owner on a Secret, so nothing else would remove it.
 func (r *Reconciler) sweep(ctx context.Context, namespace string) (ctrl.Result, error) {
-	records, err := r.registrations().List(ctx, namespace)
+	records, err := r.Registrations.List(ctx, namespace)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
