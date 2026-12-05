@@ -1,87 +1,7 @@
 use super::*;
 use crate::builtins;
-use binding_targets::{declaration_ids, hoisted_var_ids};
 use inference::{FactContext, IterativeInference, IterativeRules};
-use js_ast::{VarDeclShape, item_var_decl};
-
-#[derive(Clone)]
-pub enum TopLevelItemView<'a> {
-    Borrowed(&'a ModuleItem),
-    Owned {
-        item: ModuleItem,
-        provenance: SplitDeclaratorProvenance<'a>,
-    },
-}
-
-/// Original parent and child coordinates for a canonical comma-list split.
-/// The cloned analysis item is still the one consumed by per-source-unit
-/// analysis; this borrowed origin lets source-based proofs check that item
-/// against its exact original declarator without rediscovering it by name.
-#[derive(Clone)]
-pub struct SplitDeclaratorProvenance<'a> {
-    pub parent_item: &'a ModuleItem,
-    pub declarator_index: usize,
-}
-
-impl TopLevelItemView<'_> {
-    pub fn as_module_item(&self) -> &ModuleItem {
-        match self {
-            Self::Borrowed(item) => item,
-            Self::Owned { item, .. } => item,
-        }
-    }
-}
-
-/// View the top-level body as analysis statements. Multi-declarator
-/// top-level `var/let/const` statements are split into N
-/// single-declarator statements preserving source order; unchanged
-/// statements stay borrowed so the analyzer does not clone the whole
-/// app chunk just to get per-declarator ownership.
-pub fn top_level_item_views(body: &[ModuleItem]) -> Vec<TopLevelItemView<'_>> {
-    let mut out = Vec::with_capacity(body.len());
-    for item in body {
-        match item {
-            ModuleItem::Stmt(Stmt::Decl(Decl::Var(var))) if var.decls.len() > 1 => {
-                for (declarator_index, decl) in var.decls.iter().enumerate() {
-                    let single = VarDeclShape::of(var).with_decls(decl.span, vec![decl.clone()]);
-                    let item_view = ModuleItem::Stmt(Stmt::Decl(Decl::Var(Box::new(single))));
-                    out.push(TopLevelItemView::Owned {
-                        item: item_view,
-                        provenance: SplitDeclaratorProvenance {
-                            parent_item: item,
-                            declarator_index,
-                        },
-                    });
-                }
-            }
-            ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(export_decl)) => {
-                match &export_decl.decl {
-                    Decl::Var(var) if var.decls.len() > 1 => {
-                        for (declarator_index, decl) in var.decls.iter().enumerate() {
-                            let single =
-                                VarDeclShape::of(var).with_decls(decl.span, vec![decl.clone()]);
-                            let item_view =
-                                ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(ExportDecl {
-                                    span: decl.span,
-                                    decl: Decl::Var(Box::new(single)),
-                                }));
-                            out.push(TopLevelItemView::Owned {
-                                item: item_view,
-                                provenance: SplitDeclaratorProvenance {
-                                    parent_item: item,
-                                    declarator_index,
-                                },
-                            });
-                        }
-                    }
-                    _ => out.push(TopLevelItemView::Borrowed(item)),
-                }
-            }
-            _ => out.push(TopLevelItemView::Borrowed(item)),
-        }
-    }
-    out
-}
+use js_ast::{TopLevelItemView, collect_declared_names, item_var_decl};
 
 /// Walk `body` and collect the subset of `builtins::GLOBALS` (every
 /// global a builtin row or data property names — receivers like
@@ -186,36 +106,6 @@ pub fn class_of_item(item: &ModuleItem) -> Option<&Class> {
         },
         _ => None,
     }
-}
-
-pub fn collect_declared_names(item: &ModuleItem) -> BTreeSet<Id> {
-    match item {
-        ModuleItem::Stmt(Stmt::Decl(decl)) => declaration_names(decl),
-        ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(decl)) => declaration_names(&decl.decl),
-        ModuleItem::ModuleDecl(ModuleDecl::ExportDefaultDecl(decl)) => match &decl.decl {
-            DefaultDecl::Fn(fn_expr) => fn_expr
-                .ident
-                .as_ref()
-                .map(|id| BTreeSet::from([id.to_id()]))
-                .unwrap_or_default(),
-            DefaultDecl::Class(class_expr) => class_expr
-                .ident
-                .as_ref()
-                .map(|id| BTreeSet::from([id.to_id()]))
-                .unwrap_or_default(),
-            _ => BTreeSet::new(),
-        },
-        // `var` declarations hoist to module scope out of blocks
-        // (`try { var impl = ...; } catch { var impl = ...; }`,
-        // `if`, loop bodies). The enclosing top-level statement is
-        // the binding's source_unit.
-        ModuleItem::Stmt(stmt) => hoisted_var_ids(stmt).into_iter().collect(),
-        _ => BTreeSet::new(),
-    }
-}
-
-fn declaration_names(decl: &Decl) -> BTreeSet<Id> {
-    declaration_ids(decl).into_iter().collect()
 }
 
 /// `true` when the statement's declared binding is directly a

@@ -46,6 +46,7 @@ pub(crate) use analysis_vocabulary::inputs::{
 };
 pub(crate) use analysis_vocabulary::purity::Purity;
 pub(crate) use js_ast::{StatementKind, classify_item};
+pub(crate) use js_ast::{TopLevelItemView, collect_declared_names, top_level_item_views};
 pub(crate) use purity::{
     ChunkCodeGraph, LocalClassConstructionShapes, LocalClassHeapProof, PurityScope,
     RedundantPureMemberHint, RedundantPurityHint, SetIterableProof, SetIterableShapes,

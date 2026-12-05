@@ -69,7 +69,7 @@ use analysis_model::PrimKinds;
 use analysis_vocabulary::value::{Kind, Value};
 use inference::{FactContext, IterativeInference, IterativeRules};
 
-use analysis_domain::item_views::TopLevelItemView;
+use js_ast::TopLevelItemView;
 
 pub(crate) fn native_set_allocation_roots(
     inputs: &[analysis_vocabulary::inputs::ResolvedNativeOperationInput],

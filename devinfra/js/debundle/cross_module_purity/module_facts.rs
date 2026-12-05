@@ -1,4 +1,3 @@
-use analysis_domain::item_views::TopLevelItemView;
 use analysis_model::PrimKinds;
 use analysis_vocabulary::execution_evidence::SourceLocator;
 use analysis_vocabulary::inputs::{
@@ -9,6 +8,7 @@ use analysis_vocabulary::purity::Purity;
 use analysis_vocabulary::value::Value;
 use anyhow::{Context, Result, bail};
 use js_ast::SourceLineIndex;
+use js_ast::TopLevelItemView;
 use js_ast::item_var_decl;
 #[cfg(test)]
 use purity::ChunkCodeGraph;

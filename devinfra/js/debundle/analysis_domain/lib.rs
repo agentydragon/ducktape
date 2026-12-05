@@ -1,5 +1,5 @@
-//! The syntactic and abstract domain the rest of analysis builds on: top-level
-//! item views, lazy/eager position tracking, whole-chunk dynamic scope, the
+//! The syntactic and abstract domain the rest of analysis builds on: derived
+//! top-level item views, lazy/eager position tracking, whole-chunk dynamic scope, the
 //! builtin summary table, primitive operator results, intrinsic-slot
 //! integrity, chunk-top allocation roots and the TypeScript enum IIFE shape.
 //! Nothing here depends on statement facts, value flow or purity. Matching a

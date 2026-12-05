@@ -6,13 +6,13 @@
 
 use std::collections::BTreeSet;
 
-use analysis_domain::item_views::{collect_declared_names, top_level_item_views};
 use analysis_domain::lazy_boundary::{LazyBoundary, LazyPosition};
 use analysis_domain::{impl_lazy_callable_visits, impl_lazy_class_visits};
 use binding_targets::{
     TargetAccessRecorder, record_assign_target, record_pat_write, record_update_target,
 };
 use js_ast::{StatementKind, classify_item};
+use js_ast::{collect_declared_names, top_level_item_views};
 use source_identity::SourceUnitOrdinal;
 use swc_ecma_ast::*;
 use swc_ecma_visit::{Visit, VisitWith};
