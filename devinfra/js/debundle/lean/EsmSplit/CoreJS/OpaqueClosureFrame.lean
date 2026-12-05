@@ -9,17 +9,17 @@ namespace CoreJS
 variable {W : World}
 
 private theorem reachFrame_makeOpaque {r R cells A} (away : Away r R A)
-    (objects : ∀ a : Addr, a.region ≠ r → A (.obj a)) (objectRoot : A (.obj objectProto))
+    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (objectRoot : A (.obj objectProto))
     (functionRoot : A (.obj functionProto)) (code part : Nat) (captures : List (Option Addr))
     (roots : ∀ a, some a ∈ captures → A (.cell a)) (name : DisplayName) (length : Nat)
     (constructor : Bool) :
-    ReachFrame r R cells A (SafeVal A)
+    ReachFrame G r R cells A (SafeVal A)
       (makeOpaque code part captures name length constructor : M W Val) := by
   unfold makeOpaque
   apply (reachFrame_alloc _ ?_ objects).bind
   · intro a ha
     have prototypeFrame :
-      ReachFrame r R cells A (fun _ => True)
+      ReachFrame G r R cells A (fun _ => True)
         (if constructor then addPrototype a else pure () : M W Unit) := by
       cases constructor
       · exact reachFrame_pure r R cells A () trivial
@@ -36,11 +36,11 @@ private theorem reachFrame_makeOpaque {r R cells A} (away : Away r R A)
         exact roots b (eq ▸ ha)
 
 private theorem reachFrame_initClosures {r R cells A} (away : Away r R A)
-    (objects : ∀ a : Addr, a.region ≠ r → A (.obj a)) (objectRoot : A (.obj objectProto))
+    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (objectRoot : A (.obj objectProto))
     (functionRoot : A (.obj functionProto)) (code : Nat) (captures : List (Option Addr))
     (roots : ∀ a, some a ∈ captures → A (.cell a)) (env : Env) (safe : ∀ node ∈ env.nodes, A node)
     (decls : List (Name × DeclKind)) (fns : List (String × Nat × Bool)) (part : Nat) :
-    ReachFrame r R cells A (fun _ => True)
+    ReachFrame G r R cells A (fun _ => True)
       (initClosures code captures env decls fns part : M W Unit) := by
   induction decls generalizing fns part with
   | nil =>
@@ -59,7 +59,7 @@ private theorem reachFrame_initClosures {r R cells A} (away : Away r R A)
             length ctor).bind
       intro v hv
       have write :
-        ReachFrame r R cells A (fun _ => True)
+        ReachFrame G r R cells A (fun _ => True)
           (if kind == .var then writeVar env x v else initVar env x v : M W Unit) := by
         split
         · exact reachFrame_writeVar away env x v safe hv
@@ -74,18 +74,18 @@ private theorem opaqueCells_nodes {A : HeapNode → Prop} {env : Env}
   exact Env.nodes_lookup safe h
 
 theorem execOpaque_reachFrame_step {r R cells A n} (away : Away r R A)
-    (objects : ∀ a : Addr, a.region ≠ r → A (.obj a)) (objectRoot : A (.obj objectProto))
+    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (objectRoot : A (.obj objectProto))
     (functionRoot : A (.obj functionProto))
     (conversation :
       ∀ code inner told,
         (∀ a, some a ∈ inner → A (.cell a)) →
-          ReachFrame r R inner A (SafeVal A) (converse n code inner told : M W Val))
+          ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
     (env : Env) (code : Nat) (decls : List (Name × DeclKind)) (funs : List OpaqueHoist)
     (free : List Name) (action : OpaqueRun) (safe : ∀ node ∈ env.nodes, A node) :
-    ReachFrame r R cells A (FlowSafe A)
+    ReachFrame G r R cells A (FlowSafe A)
       (execStmt (n + 1) env (.opaque code decls funs free action) : M W Flow) := by
   have roots := opaqueCells_nodes safe decls funs free
-  have normal := reachFrame_pure (W := W) r R cells A Flow.normal (FlowSafe.normal A)
+  have normal := reachFrame_pure (W := W) (G := G) r R cells A Flow.normal (FlowSafe.normal A)
   cases action with
   | world =>
     simp only [execStmt]

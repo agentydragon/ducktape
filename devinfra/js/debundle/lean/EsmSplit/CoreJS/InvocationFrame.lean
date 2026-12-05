@@ -22,8 +22,8 @@ private theorem Access.withCells {cells other A} {s : State W} (h : Access cells
   ⟨h.handed, roots, h.closed⟩
 
 /-- The graph envelope does not change when a nested call substitutes its lexical capabilities. -/
-theorem ReachFrame.withCells {r R inside outside A P} {m : M W α} (hf : ReachFrame r R inside A P m)
-    (roots : ∀ a, some a ∈ inside → A (.cell a)) : ReachFrame r R outside A P m := by
+theorem ReachFrame.withCells {r R inside outside A P} {m : M W α} (hf : ReachFrame G r R inside A P m)
+    (roots : ∀ a, some a ∈ inside → A (.cell a)) : ReachFrame G r R outside A P m := by
   constructor
   · intro s H C hs hr
     exact hf.replace s H C (hs.withCells roots) hr
@@ -38,11 +38,11 @@ theorem ReachFrame.withCells {r R inside outside A P} {m : M W α} (hf : ReachFr
     · exact trivial
 
 theorem ReachFrame.mapM {r R cells A} {P : β → Prop} {f : α → M W β} (xs : List α)
-    (frame : ∀ x ∈ xs, ReachFrame r R cells A P (f x)) :
-    ReachFrame r R cells A (fun ys => ∀ y ∈ ys, P y) (xs.mapM f) := by
+    (frame : ∀ x ∈ xs, ReachFrame G r R cells A P (f x)) :
+    ReachFrame G r R cells A (fun ys => ∀ y ∈ ys, P y) (xs.mapM f) := by
   suffices loop :
     ∀ acc : List β,
-      (∀ y ∈ acc, P y) → ReachFrame r R cells A (fun ys => ∀ y ∈ ys, P y) (List.mapM.loop f xs acc)
+      (∀ y ∈ acc, P y) → ReachFrame G r R cells A (fun ys => ∀ y ∈ ys, P y) (List.mapM.loop f xs acc)
     from loop [] (by simp)
   induction xs with
   | nil =>
@@ -59,17 +59,17 @@ theorem ReachFrame.mapM {r R cells A} {P : β → Prop} {f : α → M W β} (xs 
           · exact hy
           · exact hacc b hb
 
-def CallFramed (r : Nat) (R : Addr → Prop) (cells : List (Option Addr)) (A : HeapNode → Prop)
+def CallFramed (G : Nat → Prop) (r : Nat) (R : Addr → Prop) (cells : List (Option Addr)) (A : HeapNode → Prop)
     (call : Call W) : Prop :=
   ∀ f this args,
     SafeVal A f →
       SafeVal A this →
-      (∀ arg ∈ args, SafeVal A arg) → ReachFrame r R cells A (SafeVal A) (call f this args)
+      (∀ arg ∈ args, SafeVal A arg) → ReachFrame G r R cells A (SafeVal A) (call f this args)
 
 /-- Invoke a reachable callable with a reachable receiver and arguments. -/
 theorem perform_call {r R cells A} (call : Call W) (construct : Val → List Val → M W Val) (code)
-    (hf : CallFramed r R cells A call) (f this : WVal) (args : List WVal) :
-    ReachFrame r R cells A (fun _ => True)
+    (hf : CallFramed G r R cells A call) (f this : WVal) (args : List WVal) :
+    ReachFrame G r R cells A (fun _ => True)
       (perform call construct code cells (.call f this args)) :=
   (reachFrame_fromW r R cells A f).bind fun callee hc =>
     (reachFrame_fromW r R cells A this).bind fun receiver hr =>
@@ -84,9 +84,9 @@ theorem perform_construct {r R cells A} (call : Call W) (construct : Val → Lis
     (hf :
       ∀ f args,
         SafeVal A f →
-          (∀ arg ∈ args, SafeVal A arg) → ReachFrame r R cells A (SafeVal A) (construct f args))
+          (∀ arg ∈ args, SafeVal A arg) → ReachFrame G r R cells A (SafeVal A) (construct f args))
     (f : WVal) (args : List WVal) :
-    ReachFrame r R cells A (fun _ => True)
+    ReachFrame G r R cells A (fun _ => True)
       (perform call construct code cells (.construct f args)) :=
   (reachFrame_fromW r R cells A f).bind fun callee hc =>
     (ReachFrame.mapM args fun w _ => reachFrame_fromW r R cells A w).bind fun vs hv =>
@@ -109,11 +109,11 @@ private theorem reachFrame_invokesOpaque {r R cells A n}
     (conversation :
       ∀ code inner told,
         (∀ a, some a ∈ inner → A (.cell a)) →
-          ReachFrame r R inner A (SafeVal A) (converse n code inner told : M W Val))
+          ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
     (callee this : Val) (args : List Val) (hc : SafeVal A callee) (ht : SafeVal A this)
     (ha : ∀ a ∈ args, SafeVal A a) (code part : Nat) (inner : List (Option Addr))
     (roots : ∀ a, some a ∈ inner → A (.cell a)) (isNew : Bool) :
-    ReachFrame r R cells A (SafeVal A)
+    ReachFrame G r R cells A (SafeVal A)
       (do
         converse n code inner (.run code part (← toW callee) (← toW this) (← args.mapM toW) isNew) :
         M W Val) := by
@@ -132,21 +132,21 @@ private theorem objectCode_safe {A : HeapNode → Prop} {o : Obj} (safe : ∀ n 
       (List.mem_append_right _ (List.mem_flatMap.mpr ⟨code, by simp [hc], hn⟩)))
 
 theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
-    (promiseRoot : A (.obj promiseProto)) (outside : ∀ a : Addr, a.region ≠ r → A (.obj a))
+    (promiseRoot : A (.obj promiseProto)) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (conversation :
       ∀ code inner told,
         (∀ a, some a ∈ inner → A (.cell a)) →
-          ReachFrame r R inner A (SafeVal A) (converse n code inner told : M W Val))
+          ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
     (run :
       ∀ f closed this args,
         (∀ node ∈ Env.nodes closed, A node) →
           SafeVal A this →
           (∀ a ∈ args, SafeVal A a) →
-          ReachFrame r R cells A (SafeVal A)
+          ReachFrame G r R cells A (SafeVal A)
             (do
               let env ← enterFunction f closed this args
               Flow.functionResult (← execStmts n env f.body) : M W Val)) :
-    CallFramed r R cells A (callFn (n + 1) : Call W) := by
+    CallFramed G r R cells A (callFn (n + 1) : Call W) := by
   intro callee this args hc ht ha
   cases callee
   case host name => exact reachFrame_hostCall r R cells A name this args
@@ -194,9 +194,9 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
   all_goals exact reachFrame_typeError "not a function"
 
 theorem reachFrame_isConstructor {r R cells A} (away : Away r R A) (v : Val) (hv : SafeVal A v) :
-    ReachFrame r R cells A (fun _ => True) (isConstructor v : M W Bool) := by
-  have yes := reachFrame_pure (W := W) r R cells A (P := fun _ => True) true trivial
-  have no := reachFrame_pure (W := W) r R cells A (P := fun _ => True) false trivial
+    ReachFrame G r R cells A (fun _ => True) (isConstructor v : M W Bool) := by
+  have yes := reachFrame_pure (W := W) (G := G) r R cells A (P := fun _ => True) true trivial
+  have no := reachFrame_pure (W := W) (G := G) r R cells A (P := fun _ => True) false trivial
   cases v <;> simp only [isConstructor] <;> try exact no
   case host name => exact reachFrame_unknown r R cells A _ _
   case obj a =>
@@ -229,9 +229,9 @@ private theorem reachFrame_constructorReceiver {r R cells A} (root : A (.obj obj
     (allocate :
       ∀ o : Obj,
         (∀ node ∈ o.nodes, A node) →
-          ReachFrame r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+          ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
     (proto : Val) (safe : SafeVal A proto) :
-    ReachFrame r R cells A (fun a => A (.obj a))
+    ReachFrame G r R cells A (fun a => A (.obj a))
       (alloc { proto := some (constructorProto proto), props := [] } : M W Addr) := by
   have parent : A (.obj (constructorProto proto)) := by
     cases proto <;> try exact root
@@ -243,10 +243,10 @@ private theorem reachFrame_initDerivedFields {r R cells A n}
     (run :
       ∀ env a fs,
         (∀ node ∈ Env.nodes env, A node) →
-          A (.obj a) → ReachFrame r R cells A (fun _ => True) (evalFields n env a fs : M W Unit))
+          A (.obj a) → ReachFrame G r R cells A (fun _ => True) (evalFields n env a fs : M W Unit))
     (closed : Env) (safe : ∀ node ∈ closed.nodes, A node) (receiver : Val) (hr : SafeVal A receiver)
     (fields : List (PropertyKey × Expr)) :
-    ReachFrame r R cells A (fun _ => True)
+    ReachFrame G r R cells A (fun _ => True)
       (initDerivedFields (evalFields n) closed receiver fields : M W Unit) := by
   unfold initDerivedFields
   split
@@ -260,46 +260,46 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     (allocate :
       ∀ o : Obj,
         (∀ node ∈ o.nodes, A node) →
-          ReachFrame r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+          ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
     (getter :
       ∀ f base,
         SafeVal A f →
-          SafeVal A base → ReachFrame r R cells A (SafeVal A) (callFn n f base [] : M W Val))
+          SafeVal A base → ReachFrame G r R cells A (SafeVal A) (callFn n f base [] : M W Val))
     (conversation :
       ∀ code inner told,
         (∀ a, some a ∈ inner → A (.cell a)) →
-          ReachFrame r R inner A (SafeVal A) (converse n code inner told : M W Val))
+          ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
     (fields :
       ∀ env a fs,
         (∀ n ∈ Env.nodes env, A n) →
-          A (.obj a) → ReachFrame r R cells A (fun _ => True) (evalFields n env a fs : M W Unit))
+          A (.obj a) → ReachFrame G r R cells A (fun _ => True) (evalFields n env a fs : M W Unit))
     (enter :
       ∀ f closed this args target,
         (∀ node ∈ Env.nodes closed, A node) →
           SafeVal A this →
           (∀ a ∈ args, SafeVal A a) →
           SafeVal A target →
-          ReachFrame r R cells A (fun env => ∀ node ∈ env.nodes, A node)
+          ReachFrame G r R cells A (fun env => ∀ node ∈ env.nodes, A node)
             (enterFunction f closed this args target : M W Env))
     (stmts :
       ∀ env ss,
         (∀ node ∈ Env.nodes env, A node) →
-          ReachFrame r R cells A (fun flow => ∀ v, flow = .ret v → SafeVal A v)
+          ReachFrame G r R cells A (fun flow => ∀ v, flow = .ret v → SafeVal A v)
             (execStmts n env ss : M W Flow))
     (evalArgsFrame :
       ∀ env es,
         (∀ node ∈ Env.nodes env, A node) →
-          ReachFrame r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v)
+          ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v)
             (evalArgs n env es : M W (List Val)))
     (smaller :
       ∀ target callee args,
         SafeVal A target →
           SafeVal A callee →
           (∀ a ∈ args, SafeVal A a) →
-          ReachFrame r R cells A (SafeVal A) (constructTarget n target callee args : M W Val))
+          ReachFrame G r R cells A (SafeVal A) (constructTarget n target callee args : M W Val))
     (target callee : Val) (args : List Val) (safeTarget : SafeVal A target)
     (safeCallee : SafeVal A callee) (safeArgs : ∀ a ∈ args, SafeVal A a) :
-    ReachFrame r R cells A (SafeVal A) (constructTarget (n + 1) target callee args : M W Val) := by
+    ReachFrame G r R cells A (SafeVal A) (constructTarget (n + 1) target callee args : M W Val) := by
   cases callee
   case host name => exact reachFrame_unknown r R cells A _ _
   case obj a =>
@@ -312,7 +312,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
       have caps := objectCode_safe safe hc
       have parentRun (original : Obj) (safeObj : ∀ node ∈ original.nodes, A node) (vs : List Val)
         (hvs : ∀ v ∈ vs, SafeVal A v) :
-        ReachFrame r R cells A (SafeVal A)
+        ReachFrame G r R cells A (SafeVal A)
           (constructParent (constructTarget n target) original.proto vs : M W Val) := by
         unfold constructParent
         cases hp : original.proto with
@@ -324,7 +324,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           cases test
           · exact reachFrame_typeError "superclass is not a constructor"
           · exact smaller target (.obj p) vs safeTarget parent hvs
-      have active := reachFrame_getObj (W := W) (cells := cells) away (safeVal_obj.1 safeCallee)
+      have active := reachFrame_getObj (W := W) (G := G) (cells := cells) away (safeVal_obj.1 safeCallee)
       cases code with
       | host name => exact reachFrame_unknown r R cells A _ _
       | derived =>
@@ -351,7 +351,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           apply active.bind
           intro original safeObj
           have argvFrame :
-            ReachFrame r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v)
+            ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v)
               (evalSuperArguments (evalArgs n env) env args superArgs : M W (List Val)) := by
             cases superArgs with
             | explicit es => exact evalArgsFrame env es he
@@ -381,7 +381,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           · apply (parentRun original safeObj argv hargv).bind
             intro receiver hr
             have initializeReceiver :
-              ReachFrame r R cells A (fun _ => True)
+              ReachFrame G r R cells A (fun _ => True)
                 (initCapturedReceiver env receiver captured : M W Unit) := by
               unfold initCapturedReceiver
               split
@@ -451,7 +451,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
             | .host name => unknown s!"host value {name} is inspected"
             | _ => pure (.obj receiver)
           have finish (result : Val) (hs : SafeVal A result) :
-            ReachFrame r R cells A (SafeVal A) (finishValue result) := by
+            ReachFrame G r R cells A (SafeVal A) (finishValue result) := by
             cases result
             case host name => exact reachFrame_unknown r R cells A _ _
             all_goals
@@ -489,14 +489,14 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
                   finish
   all_goals exact reachFrame_typeError "not a constructor"
 
-theorem CallFramed.getter {r R cells A} {call : Call W} (hf : CallFramed r R cells A call)
+theorem CallFramed.getter {r R cells A} {call : Call W} (hf : CallFramed G r R cells A call)
     (f base : Val) (safe : SafeVal A f) (recv : SafeVal A base) :
-    ReachFrame r R cells A (SafeVal A) (call f base []) :=
+    ReachFrame G r R cells A (SafeVal A) (call f base []) :=
   hf f base [] safe recv (by simp)
 
-theorem CallFramed.setter {r R cells A} {call : Call W} (hf : CallFramed r R cells A call)
+theorem CallFramed.setter {r R cells A} {call : Call W} (hf : CallFramed G r R cells A call)
     (f base value : Val) (sf : SafeVal A f) (sb : SafeVal A base) (sv : SafeVal A value) :
-    ReachFrame r R cells A (SafeVal A) (call f base [value]) :=
+    ReachFrame G r R cells A (SafeVal A) (call f base [value]) :=
   hf f base [value] sf sb fun _ h => List.mem_singleton.mp h ▸ sv
 
 end CoreJS

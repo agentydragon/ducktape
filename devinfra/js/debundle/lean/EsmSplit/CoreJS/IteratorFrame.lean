@@ -20,7 +20,7 @@ private theorem safeUndef {A : HeapNode → Prop} : SafeVal A .undef := by simp 
 
 private theorem reachFrame_requireIteratorObject {r R cells A} (message : String) (v : Val)
     (hv : SafeVal A v) :
-    ReachFrame r R cells A (fun a => A (.obj a)) (requireIteratorObject message v : M W Addr) := by
+    ReachFrame G r R cells A (fun a => A (.obj a)) (requireIteratorObject message v : M W Addr) := by
   cases v <;> simp only [requireIteratorObject] <;>
     first
     | exact reachFrame_pure r R cells A _ (safeVal_obj.1 hv)
@@ -29,7 +29,7 @@ private theorem reachFrame_requireIteratorObject {r R cells A} (message : String
 
 private theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R A)
     (root : A (.obj arrayIteratorProto)) :
-    ReachFrame r R cells A (fun _ => True) (checkArrayIteratorNext : M W Unit) := by
+    ReachFrame G r R cells A (fun _ => True) (checkArrayIteratorNext : M W Unit) := by
   unfold checkArrayIteratorNext
   refine (reachFrame_getObj away root).bind fun obj _ => ?_
   split <;>
@@ -38,9 +38,9 @@ private theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R
     | exact reachFrame_unknown r R cells A _ _
 
 theorem getIterator_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
-    (framed : CallFramed r R cells A call) (objectRoot : A (.obj objectProto))
+    (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto))
     (arrayIteratorRoot : A (.obj arrayIteratorProto)) (value : Val) (safe : SafeVal A value) :
-    ReachFrame r R cells A (IteratorCursor.Safe A) (getIterator call value) := by
+    ReachFrame G r R cells A (IteratorCursor.Safe A) (getIterator call value) := by
   unfold getIterator
   refine
     (reachFrame_getProp away call framed.getter objectRoot value (.wellKnownSymbol .iterator)
@@ -62,11 +62,11 @@ theorem getIterator_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
         ⟨hReceiver, hNext⟩
 
 theorem iteratorStep_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
-    (framed : CallFramed r R cells A call) (root : A (.obj objectProto)) (cursor : IteratorCursor)
+    (framed : CallFramed G r R cells A call) (root : A (.obj objectProto)) (cursor : IteratorCursor)
     (readValue : Bool) (safe : cursor.Safe A) :
-    ReachFrame r R cells A (IteratorStepSafe A) (iteratorStep call cursor readValue) := by
+    ReachFrame G r R cells A (IteratorStepSafe A) (iteratorStep call cursor readValue) := by
   let get := reachFrame_getProp away call framed.getter root
-  have done : ReachFrame r R cells A (IteratorStepSafe A) (pure none : M W _) :=
+  have done : ReachFrame G r R cells A (IteratorStepSafe A) (pure none : M W _) :=
     reachFrame_pure r R cells A none trivial
   cases cursor with
   | array source index =>
@@ -111,17 +111,17 @@ theorem iteratorStep_reachFrame {r R cells A} (away : Away r R A) (call : Call W
               (some (value, .object receiver next)) ⟨hv, hReceiver, hNext⟩
 
 private theorem callIteratorReturn_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
-    (framed : CallFramed r R cells A call) (objectRoot : A (.obj objectProto))
+    (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto))
     (arrayIteratorRoot : A (.obj arrayIteratorProto)) (cursor : IteratorCursor)
     (safe : cursor.Safe A) :
-    ReachFrame r R cells A (fun result => ∀ v, result = some v → SafeVal A v)
+    ReachFrame G r R cells A (fun result => ∀ v, result = some v → SafeVal A v)
       (callIteratorReturn call cursor) := by
   have noneResult :
-    ReachFrame r R cells A (fun result => ∀ v, result = some v → SafeVal A v)
+    ReachFrame G r R cells A (fun result => ∀ v, result = some v → SafeVal A v)
       (pure none : M W (Option Val)) :=
     reachFrame_pure r R cells A none (by simp)
   have native (proto : Addr) (root : A (.obj proto)) :
-    ReachFrame r R cells A (fun result => ∀ v, result = some v → SafeVal A v)
+    ReachFrame G r R cells A (fun result => ∀ v, result = some v → SafeVal A v)
       (do
         match ← lookupProp proto (.str "return") with
         | none | some (.data .undef ..) | some (.data .null ..) =>
@@ -150,14 +150,14 @@ private theorem callIteratorReturn_reachFrame {r R cells A} (away : Away r R A) 
           reachFrame_pure r R cells A (some result) (fun _ he => Option.some.inj he ▸ hResult)
 
 theorem iteratorClose_reachFrame {α : Type} {r R cells A} {P : α → Prop} (away : Away r R A)
-    (call : Call W) (framed : CallFramed r R cells A call) (objectRoot : A (.obj objectProto))
+    (call : Call W) (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto))
     (arrayIteratorRoot : A (.obj arrayIteratorProto)) (cursor : IteratorCursor)
     (safe : cursor.Safe A) (completion : Except Val α)
     (hcomp :
       match completion with
       | .ok a => P a
       | .error e => SafeVal A e) :
-    ReachFrame r R cells A P (iteratorClose call cursor completion) := by
+    ReachFrame G r R cells A P (iteratorClose call cursor completion) := by
   unfold iteratorClose
   refine
     (callIteratorReturn_reachFrame away call framed objectRoot arrayIteratorRoot cursor
@@ -179,9 +179,9 @@ theorem iteratorClose_reachFrame {α : Type} {r R cells A} {P : α → Prop} (aw
           | exact reachFrame_errorValue (.error .type _) (by simp [SafeVal, Val.nodes])
 
 theorem collectIterator_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
-    (framed : CallFramed r R cells A call) (root : A (.obj objectProto)) (fuel : Nat)
+    (framed : CallFramed G r R cells A call) (root : A (.obj objectProto)) (fuel : Nat)
     (cursor : IteratorCursor) (safe : cursor.Safe A) :
-    ReachFrame r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v)
+    ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v)
       (collectIterator call fuel cursor) := by
   induction fuel generalizing cursor with
   | zero => exact reachFrame_fuel
@@ -201,10 +201,10 @@ theorem collectIterator_reachFrame {r R cells A} (away : Away r R A) (call : Cal
               · exact hv v h)
 
 theorem iteratorValues_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
-    (framed : CallFramed r R cells A call) (objectRoot : A (.obj objectProto))
+    (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto))
     (arrayIteratorRoot : A (.obj arrayIteratorProto)) (fuel : Nat) (source : Val)
     (safe : SafeVal A source) :
-    ReachFrame r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v) (iteratorValues fuel call source) :=
+    ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v) (iteratorValues fuel call source) :=
   (getIterator_reachFrame away call framed objectRoot arrayIteratorRoot source safe).bind
     (collectIterator_reachFrame away call framed objectRoot fuel)
 
