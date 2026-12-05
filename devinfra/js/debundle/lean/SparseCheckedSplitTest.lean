@@ -24,7 +24,7 @@ private def ordinals (second : Nat) : EsmSplit.Spec :=
 
 private def resolved (original : Program) (spec : EsmSplit.Spec) :
     Except String (Placement original spec) :=
-  resolve original spec (CheckedSplit.requestedPlacement original)
+  resolve original spec (OrderPreservingSplit.requestedPlacement original)
 
 private def checkCase (second : Nat) (value : Float) (spec : EsmSplit.Spec) : IO Unit := do
   let original := source second (.num value)
@@ -73,7 +73,7 @@ private def checkEmitterBoundary : IO Unit := do
     ⟨"entry.mjs",
       [⟨"entry.mjs", [],
           [(0, .decl .const "seed" (.num 42)), (1, .decl .const "result" (.var "seed"))], []⟩]⟩
-  let template ← IO.ofExcept (CheckedSplit.checkedSplit compact names .allOutcomes)
+  let template ← IO.ofExcept (OrderPreservingSplit.checkedSplit compact names .allOutcomes)
   let some entry :=
     template.plan.find "entry.mjs" | throw (IO.userError "compact plan has no entry")
   unless entry.stmts == [1] do

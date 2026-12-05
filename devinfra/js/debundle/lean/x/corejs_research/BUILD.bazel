@@ -232,8 +232,8 @@ lean_library(
     name = "hoisted_function_split",
     srcs = ["CoreJSResearch/HoistedFunctionSplit.lean"],
     deps = [
-        "//devinfra/js/debundle/lean:corejs_checked_split",
         "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_order_preserving_split",
         "//devinfra/js/debundle/lean:corejs_single_module",
         "//devinfra/js/debundle/lean:hoisted_function_link",
     ],

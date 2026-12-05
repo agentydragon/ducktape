@@ -1,5 +1,6 @@
 import EsmSplit.Approaches.Operations.Graph
-import EsmSplit.Cli
+import EsmSplit.Bundle
+import EsmSplit.ResolverExport
 
 /-!
 # Moves from resolved selector ownership

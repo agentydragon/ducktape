@@ -1,11 +1,11 @@
 import EsmSplit.Cli
 import EsmSplit.CoreJS.AuthenticatedSource
-import EsmSplit.CoreJS.CheckedSplit
+import EsmSplit.CoreJS.OrderPreservingSplit
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.DynamicImports
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.HeritageCertificate
-import EsmSplit.CoreJS.IndexedInlineConstructor
+import EsmSplit.CoreJS.PlacementConstructor
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.LinkedInputCensus
@@ -213,9 +213,9 @@ private def inlineConstructor (input : Json) : Except String Json := do
     (CoreJS.AuthenticatedSource.checkIndexedSource classified).mapError ("source provenance: " ++ ·)
   unless decoded.localExports.isEmpty do
     throw "source provenance: standalone export rows require source-indexed placement"
-  let bundle := CoreJS.CheckedSplit.summarize decoded.program
+  let bundle := CoreJS.OrderPreservingSplit.summarize decoded.program
   let built ←
-    (CoreJS.IndexedInlineConstructor.constructWithPlan decoded bundle request
+    (CoreJS.PlacementConstructor.constructWithPlan decoded bundle request
         (EsmSplit.mkPlan bundle request)).mapError
         ("indexed inline construction: " ++ ·)
   let output := built.program
@@ -327,7 +327,7 @@ private def indexedInlinePlan (input : Json) : Except String Json := do
   let decoded ← CoreJS.AuthenticatedSource.decodeIndexedSource sourceAst sourceText request.entry
   let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle decoded.nodes
   let constructed ←
-    CoreJS.IndexedInlineConstructor.constructWithPlan decoded bundle request (EsmSplit.mkPlan bundle request)
+    CoreJS.PlacementConstructor.constructWithPlan decoded bundle request (EsmSplit.mkPlan bundle request)
   let output := constructed.program
   let ownerChecks :=
     output.fileUnitPlacements.all fun (ordinal, owner) =>
@@ -345,13 +345,13 @@ private def suppliedInlinePlan (input : Json) : Except String Json := do
   let ast ← programField input "source"
   let text ← input.getObjValAs? String "sourceText"
   let decoded ← CoreJS.AuthenticatedSource.decodeIndexedSource ast text request.entry
-  let bundle := CoreJS.CheckedSplit.summarize decoded.program
+  let bundle := CoreJS.OrderPreservingSplit.summarize decoded.program
   let localName ← input.getObjValAs? String "exportLocal"
   let candidate : EsmSplit.Plan :=
     { entry := "entry.mjs",
       mods := [⟨"entry.mjs", [2], [("worker.mjs", ["seed"])], []⟩,
                ⟨"worker.mjs", [0, 1], [], [("bridge", localName)]⟩] }
-  let constructed ← CoreJS.IndexedInlineConstructor.constructWithPlan decoded bundle request candidate
+  let constructed ← CoreJS.PlacementConstructor.constructWithPlan decoded bundle request candidate
   let some entry := constructed.program.find "entry.mjs" | throw "missing entry"
   return toJson (entry.imports.flatMap (·.names))
 
@@ -364,12 +364,12 @@ private def realizedInlinePlan (input : Json) : Except String Json := do
   let ast ← programField input "source"
   let text ← input.getObjValAs? String "sourceText"
   let decoded ← CoreJS.AuthenticatedSource.decodeIndexedSource ast text request.entry
-  let bundle := CoreJS.CheckedSplit.summarize decoded.program
+  let bundle := CoreJS.OrderPreservingSplit.summarize decoded.program
   let candidate : EsmSplit.Plan :=
     { entry := "entry.mjs",
       mods := [⟨"entry.mjs", [2], [("worker.mjs", ["seed"])], []⟩,
                ⟨"worker.mjs", [0, 1], [], [("bridge", "seed")]⟩] }
-  let constructed ← CoreJS.IndexedInlineConstructor.constructWithPlan decoded bundle request candidate
+  let constructed ← CoreJS.PlacementConstructor.constructWithPlan decoded bundle request candidate
   let files ← EsmSplit.ESTreeEmit.programs decoded.nodes bundle candidate text
   let expected :=
     if (input.getObjVal? "tamper").toOption.bind (·.getStr?.toOption) |>.isSome then

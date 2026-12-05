@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.CheckedSplit
+import EsmSplit.CoreJS.OrderPreservingSplit
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedPivotCertificate
 import EsmSplit.CoreJS.ResolvedPlacement
@@ -13,7 +13,7 @@ open LinkedBehavior
 
 /-- A placement witness is tied to the existing compact planner. -/
 abbrev Placement (source : Program) (request : EsmSplit.Spec) :=
-  ResolvedPlacement.CheckedPlacement source request (CheckedSplit.requestedPlacement source)
+  ResolvedPlacement.CheckedPlacement source request (OrderPreservingSplit.requestedPlacement source)
 
 /-- The compact source is used only to construct a template with the existing
 splitter. It is not used as evidence about the original program's execution.
@@ -65,7 +65,7 @@ def construct {source request} (placement : Placement source request) (requested
   unless decide ((placement.module.exports.map Prod.fst).Nodup) do
     throw "source public export names are duplicated"
   let template ←
-    CheckedSplit.checkedSplit (compactSource placement) placement.normalized .allOutcomes
+    OrderPreservingSplit.checkedSplit (compactSource placement) placement.normalized .allOutcomes
   let output ← restoreProgram placement.module template.program
   let ⟨places⟩ ← checkPlaces placement.assignment source output
   let links ← checkProbePair source output

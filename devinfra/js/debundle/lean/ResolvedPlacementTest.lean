@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.CheckedSplit
+import EsmSplit.CoreJS.OrderPreservingSplit
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedPivotCheck
 import EsmSplit.CoreJS.ResolvedPlacement
@@ -9,11 +9,11 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.ResolvedPlacement
 namespace ResolvedPlacementTest
 
 private abbrev LegacyPlacement (source : Program) (request : EsmSplit.Spec) :=
-  CheckedPlacement source request (CheckedSplit.requestedPlacement source)
+  CheckedPlacement source request (OrderPreservingSplit.requestedPlacement source)
 
 private def legacyResolve (source : Program) (request : EsmSplit.Spec) :
     Except String (LegacyPlacement source request) :=
-  resolve source request (CheckedSplit.requestedPlacement source)
+  resolve source request (OrderPreservingSplit.requestedPlacement source)
 
 /-! `const seed = 42; export { seed }; const result = seed;` has executable
 source ordinals 0 and 2, with the static export at ordinal 1. -/
@@ -92,11 +92,11 @@ private def artifactSpec : EsmSplit.Spec :=
 /-- A prior dense construction transfers through the resolved-placement
 interface and back to the unchanged strict contract for either guarantee. -/
 def provePriorDense {requested : Guarantee} (resolved : LegacyPlacement dense denseSpec)
-    (previous : CheckedSplit.Construction dense denseSpec requested) :
+    (previous : OrderPreservingSplit.Construction dense denseSpec requested) :
     Except String
       (PLift
         (ResolvedPlacement.Sound resolved requested previous.program ∧
-          CheckedSplit.Sound dense denseSpec requested previous.program)) :=
+          OrderPreservingSplit.Sound dense denseSpec requested previous.program)) :=
   do
   if denseIDs : resolved.module.body.map Prod.fst = List.range resolved.module.body.length then
     have sound : ResolvedPlacement.Sound resolved requested previous.program := by
@@ -141,19 +141,19 @@ def test : IO Unit := do
   expectError "planner position 99 is out of range" (resolve sparse spec outsidePlanner)
   let denseChosen ← IO.ofExcept (legacyResolve dense denseSpec)
   unless
-    denseChosen.assignment == CheckedSplit.requestedPlacement dense denseSpec &&
+    denseChosen.assignment == OrderPreservingSplit.requestedPlacement dense denseSpec &&
       denseChosen.assignment ==
         [(0, "worker.mjs"), (1, "worker.mjs"), (2, "entry.mjs"), (3, "entry.mjs")] do
     throw (IO.userError "prior dense placement changed")
-  let all ← IO.ofExcept (CheckedSplit.checkedSplit dense denseSpec .allOutcomes)
+  let all ← IO.ofExcept (OrderPreservingSplit.checkedSplit dense denseSpec .allOutcomes)
   let _ ← IO.ofExcept (provePriorDense denseChosen all)
-  let normal ← IO.ofExcept (CheckedSplit.checkedSplit dense denseSpec .normalCompletion)
+  let normal ← IO.ofExcept (OrderPreservingSplit.checkedSplit dense denseSpec .normalCompletion)
   let _ ← IO.ofExcept (provePriorDense denseChosen normal)
   let artifactChosen ← IO.ofExcept (legacyResolve artifactDense artifactSpec)
-  unless artifactChosen.assignment == CheckedSplit.requestedPlacement artifactDense artifactSpec do
+  unless artifactChosen.assignment == OrderPreservingSplit.requestedPlacement artifactDense artifactSpec do
     throw (IO.userError "prior staged-artifact placement changed")
-  let _ ← IO.ofExcept (CheckedSplit.checkedSplit artifactDense artifactSpec .allOutcomes)
-  let _ ← IO.ofExcept (CheckedSplit.checkedSplit artifactDense artifactSpec .normalCompletion)
+  let _ ← IO.ofExcept (OrderPreservingSplit.checkedSplit artifactDense artifactSpec .allOutcomes)
+  let _ ← IO.ofExcept (OrderPreservingSplit.checkedSplit artifactDense artifactSpec .normalCompletion)
   let missingName :=
     { spec with modules := [("worker.mjs", [.name "missing"]), ("entry.mjs", [.name "result"])] }
   expectError "source binding missing is missing" (legacyResolve sparse missingName)
@@ -200,7 +200,7 @@ def test : IO Unit := do
     exportsMatchFrom links.before links.after == false &&
       exports World.probe wrongCell == some [("seed", ⟨3, 0⟩)] do
     throw (IO.userError "wrong live export cell was not distinguished")
-  match CheckedSplit.checkedSplit sparse spec .allOutcomes with
+  match OrderPreservingSplit.checkedSplit sparse spec .allOutcomes with
   |
   .error "source must be an import-free entry with consecutive unit identities starting at zero" =>
     pure ()

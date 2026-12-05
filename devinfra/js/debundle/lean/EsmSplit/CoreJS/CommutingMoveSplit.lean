@@ -1,10 +1,10 @@
 import EsmSplit.CoreJS.BindingMoves
-import EsmSplit.CoreJS.CheckedSplit
+import EsmSplit.CoreJS.OrderPreservingSplit
 import EsmSplit.CoreJS.LinkWorld
 
 /-! Construct a dense singleton split with a checked, commuting schedule. -/
 
-namespace CoreJS.CheckedMoveSplit
+namespace CoreJS.CommutingMoveSplit
 
 open LinkedBehavior
 
@@ -34,18 +34,18 @@ private def summarize (source : Program) : EsmSplit.Bundle :=
 authored module evaluation order. -/
 def Sound (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee) (output : Program) :
     Prop :=
-  CheckedSplit.Sound source spec requested output ∧ output.evalOrder = spec.order ++ [spec.entry]
+  OrderPreservingSplit.Sound source spec requested output ∧ output.evalOrder = spec.order ++ [spec.entry]
 
 /-- The ordinary construction and the checked sequential order. -/
 structure Construction (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee) where
-  split : CheckedSplit.Construction source spec requested
+  split : OrderPreservingSplit.Construction source spec requested
   ordered : split.program.evalOrder = spec.order ++ [spec.entry]
 
 /-- Check a planner's proposed dense placement and linked schedule. The move
 theorem establishes exactly normal-completion equivalence. -/
 def checkPlannedMoveSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee)
     (makePlan : EsmSplit.Bundle → EsmSplit.Plan) :
-    Except String (CheckedSplit.Construction source spec requested makePlan) := do
+    Except String (OrderPreservingSplit.Construction source spec requested makePlan) := do
   let .isTrue requestedNormal :=
     (inferInstance :
       Decidable
@@ -85,7 +85,7 @@ def checkPlannedMoveSplit (source : Program) (spec : EsmSplit.Spec) (requested :
           bundle)) | throw "source footprints do not match the planned units"
   if moves : certifiedMovesOk stmts bundle plan.execOrder = true then
     let output := splitProgram stmts bundle plan
-    let ⟨placed⟩ ← checkPlaces (CheckedSplit.requestedPlacement source spec) source output
+    let ⟨placed⟩ ← checkPlaces (OrderPreservingSplit.requestedPlacement source spec) source output
     let links ← checkProbePair source output
     if exportsMatched : exportsMatchFrom links.before links.after = true then
       have normal : ScheduleEquivalent .normalCompletion (fun _ => True) source output := by
@@ -98,9 +98,9 @@ def checkPlannedMoveSplit (source : Program) (spec : EsmSplit.Spec) (requested :
         exact
           moves_preserve_run_of_sound valid footprints (certifiedMayMove_sound footprints valid.1)
             ((certifiedMovesOk_iff stmts bundle plan.execOrder).1 moves) n final
-      have originalStatements : CheckedSplit.sourceStatements source = stmts := by
+      have originalStatements : OrderPreservingSplit.sourceStatements source = stmts := by
         rw [sourceShape]
-        simp only [CheckedSplit.sourceStatements, body]
+        simp only [OrderPreservingSplit.sourceStatements, body]
         exact List.map_snd_zip (by simp)
       return ⟨bundle, plan, output, ⟨placed, links.sameExports exportsMatched, requestedNormal ▸ normal⟩,
         originalStatements ▸ footprints, rfl, by simp [output, originalStatements]⟩
@@ -126,4 +126,4 @@ theorem checkedMoveSplit_sound {source spec requested} {result : Construction so
     Sound source spec requested result.split.program :=
   ⟨result.split.sound, result.ordered⟩
 
-end CoreJS.CheckedMoveSplit
+end CoreJS.CommutingMoveSplit

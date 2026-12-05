@@ -1,8 +1,8 @@
 import EsmSplit.Cli
 import EsmSplit.CoreJS.AuthenticatedSource
-import EsmSplit.CoreJS.CheckedSplit
+import EsmSplit.CoreJS.OrderPreservingSplit
 import EsmSplit.CoreJS.ConstructedOutput
-import EsmSplit.CoreJS.IndexedInlineConstructor
+import EsmSplit.CoreJS.PlacementConstructor
 import EsmSplit.ESTreeEmit
 import EsmSplit.Approaches.OrderedPlan.Input
 import EsmSplit.Plan
@@ -78,12 +78,12 @@ private def checkDeployment (manifestPath out work : System.FilePath) (certifica
   let source ← readBundle chunk.sourceFile work true timings
   let decoded ← IO.ofExcept <|
     CoreJS.AuthenticatedSource.decodeIndexedSource source.program source.source spec.entry
-  let bundle := CoreJS.CheckedSplit.summarize decoded.program
+  let bundle := CoreJS.OrderPreservingSplit.summarize decoded.program
   let plan := certificate.plan
   match certificate.proof with
   | .orderedPlan => pure ()
   let built ← IO.ofExcept <|
-    CoreJS.IndexedInlineConstructor.constructWithPlan decoded bundle spec plan
+    CoreJS.PlacementConstructor.constructWithPlan decoded bundle spec plan
   let programs ← IO.ofExcept (ESTreeEmit.corePrograms built.program decoded.nodes source.source none)
   let part : OutputPart := { programs, source := source.source, input := source.input, work }
   let checked ← certifyOutput [part] out work checkOnly timings

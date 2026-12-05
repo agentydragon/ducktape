@@ -115,11 +115,21 @@ lean_library(
 )
 
 lean_library(
+    name = "resolver_export",
+    srcs = ["EsmSplit/ResolverExport.lean"],
+    deps = [
+        ":module_path",
+        ":plan",
+    ],
+)
+
+lean_library(
     name = "cli",
     srcs = ["EsmSplit/Cli.lean"],
     visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
     deps = [
         ":module_path",
+        ":resolver_export",
         ":split",
     ],
 )
@@ -1227,8 +1237,8 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "corejs_checked_split",
-    srcs = ["EsmSplit/CoreJS/CheckedSplit.lean"],
+    name = "corejs_order_preserving_split",
+    srcs = ["EsmSplit/CoreJS/OrderPreservingSplit.lean"],
     deps = [
         ":corejs_deployment_placement",
         ":corejs_link_world",
@@ -1362,9 +1372,9 @@ lean_library(
     name = "corejs_sparse_checked_split",
     srcs = ["EsmSplit/CoreJS/SparseCheckedSplit.lean"],
     deps = [
-        ":corejs_checked_split",
         ":corejs_link_world",
         ":corejs_linked_pivot_certificate",
+        ":corejs_order_preserving_split",
         ":corejs_resolved_placement",
     ],
 )
@@ -1394,9 +1404,9 @@ executable_test(
     name = "resolved_placement_test",
     src = "ResolvedPlacementTest.lean",
     deps = [
-        ":corejs_checked_split",
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
+        ":corejs_order_preserving_split",
         ":corejs_resolved_placement",
         ":corejs_state_match",
     ],
@@ -1416,55 +1426,55 @@ lean_proof_test(
 )
 
 executable_test(
-    name = "checked_split_test",
-    src = "CheckedSplitTest.lean",
+    name = "order_preserving_split_test",
+    src = "OrderPreservingSplitTest.lean",
     deps = [
-        ":corejs_checked_split",
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
+        ":corejs_order_preserving_split",
         ":corejs_state_match",
     ],
 )
 
 lean_proof_test(
-    name = "checked_split_axioms_test",
+    name = "order_preserving_split_axioms_test",
     allow_empty = True,
-    modules = ["EsmSplit.CoreJS.CheckedSplit"],
+    modules = ["EsmSplit.CoreJS.OrderPreservingSplit"],
     required_theorems = [
-        "CoreJS.CheckedSplit.checkedSplit_sound",
-        "CoreJS.CheckedSplit.checkOutput_sound",
+        "CoreJS.OrderPreservingSplit.checkedSplit_sound",
+        "CoreJS.OrderPreservingSplit.checkOutput_sound",
     ],
-    deps = [":corejs_checked_split"],
+    deps = [":corejs_order_preserving_split"],
 )
 
 lean_library(
-    name = "corejs_checked_move_split",
-    srcs = ["EsmSplit/CoreJS/CheckedMoveSplit.lean"],
+    name = "corejs_commuting_move_split",
+    srcs = ["EsmSplit/CoreJS/CommutingMoveSplit.lean"],
     deps = [
         ":corejs_binding_moves",
-        ":corejs_checked_split",
         ":corejs_link_world",
+        ":corejs_order_preserving_split",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_certificate_support",
     ],
 )
 
 executable_test(
-    name = "checked_move_split_test",
-    src = "CheckedMoveSplitTest.lean",
+    name = "commuting_move_split_test",
+    src = "CommutingMoveSplitTest.lean",
     deps = [
-        ":corejs_checked_move_split",
+        ":corejs_commuting_move_split",
     ],
 )
 
 lean_proof_test(
-    name = "checked_move_split_axioms_test",
+    name = "commuting_move_split_axioms_test",
     allow_empty = True,
-    modules = ["EsmSplit.CoreJS.CheckedMoveSplit"],
+    modules = ["EsmSplit.CoreJS.CommutingMoveSplit"],
     required_theorems = [
-        "CoreJS.CheckedMoveSplit.checkedMoveSplit",
-        "CoreJS.CheckedMoveSplit.checkedMoveSplit_sound",
+        "CoreJS.CommutingMoveSplit.checkedMoveSplit",
+        "CoreJS.CommutingMoveSplit.checkedMoveSplit_sound",
     ],
-    deps = [":corejs_checked_move_split"],
+    deps = [":corejs_commuting_move_split"],
 )
 
 lean_library(
@@ -1488,11 +1498,11 @@ lean_library(
     visibility = ["//devinfra/js/debundle/lean/approaches/operations:__pkg__"],
     deps = [
         ":corejs_authenticated_source",
-        ":corejs_checked_move_split",
-        ":corejs_checked_split",
-        ":corejs_indexed_inline_constructor",
+        ":corejs_commuting_move_split",
         ":corejs_linked_input",
         ":corejs_module_location",
+        ":corejs_order_preserving_split",
+        ":corejs_placement_constructor",
         ":corejs_primitive_rhs",
         ":lower_module",
         ":module_path",
@@ -1556,8 +1566,9 @@ lean_library(
     name = "operations_resolved",
     srcs = ["EsmSplit/Approaches/Operations/Resolved.lean"],
     deps = [
-        ":cli",
+        ":bundle",
         ":operations_graph",
+        ":resolver_export",
     ],
 )
 
@@ -1612,8 +1623,8 @@ lean_library(
     testonly = True,
     srcs = ["TestSupport/CheckedArtifact.lean"],
     deps = [
-        ":corejs_checked_split",
         ":corejs_linked_input",
+        ":corejs_order_preserving_split",
     ],
 )
 
@@ -1694,9 +1705,9 @@ lean_library(
     deps = [
         ":cli",
         ":corejs_authenticated_source",
-        ":corejs_checked_split",
         ":corejs_constructed_output",
-        ":corejs_indexed_inline_constructor",
+        ":corejs_order_preserving_split",
+        ":corejs_placement_constructor",
         ":estree_emit",
         ":lowersplit_input",
         ":plan",
@@ -1930,17 +1941,17 @@ test_runner(
     deps = [
         ":cli",
         ":corejs_authenticated_source",
-        ":corejs_checked_split",
         ":corejs_constructed_output",
         ":corejs_dynamic_imports",
         ":corejs_entry_exports",
         ":corejs_heritage_certificate",
-        ":corejs_indexed_inline_constructor",
         ":corejs_link_world",
         ":corejs_linked_input",
         ":corejs_linked_input_census",
         ":corejs_module_location",
         ":corejs_opaque_input",
+        ":corejs_order_preserving_split",
+        ":corejs_placement_constructor",
         ":corejs_state_match",
         ":corejs_syntax_match",
         ":estree_decode",
@@ -3144,8 +3155,8 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "corejs_indexed_inline_constructor",
-    srcs = ["EsmSplit/CoreJS/IndexedInlineConstructor.lean"],
+    name = "corejs_placement_constructor",
+    srcs = ["EsmSplit/CoreJS/PlacementConstructor.lean"],
     deps = [
         ":corejs_authenticated_source",
         ":corejs_indexed_checked_split",
@@ -3154,13 +3165,13 @@ lean_library(
 )
 
 lean_proof_test(
-    name = "corejs_indexed_inline_constructor_axioms_test",
+    name = "corejs_placement_constructor_axioms_test",
     allow_empty = True,
-    modules = ["EsmSplit.CoreJS.IndexedInlineConstructor"],
+    modules = ["EsmSplit.CoreJS.PlacementConstructor"],
     required_theorems = [
-        "CoreJS.IndexedInlineConstructor.constructWithPlan",
+        "CoreJS.PlacementConstructor.constructWithPlan",
     ],
-    deps = [":corejs_indexed_inline_constructor"],
+    deps = [":corejs_placement_constructor"],
 )
 
 lean_library(
