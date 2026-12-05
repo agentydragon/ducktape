@@ -31,8 +31,8 @@ Gitignored files are not uncommitted changes: removing a worktree or foreign clo
 them (a gitignored `.env` or local data is lost), so inspect KEEP/REVIEW reasons for
 anything you would miss.
 
-Scans emit INFO progress to stderr as they inspect each worktree, branch, output base, PR
-batch, or requested size, so a large or slow item is identifiable before the final report.
+In a terminal, scans and removals show live progress counts on stderr. Use `--verbose`
+for the per-item scan trace.
 
 Git or filesystem failures inspecting a worktree, branch, or foreign clone produce `REVIEW`
 with the error, leaving that item intact while other items continue. An existing directory
