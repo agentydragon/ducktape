@@ -58,6 +58,45 @@ type repoCacheOutcome struct {
 	busy bool
 }
 
+type repoCacheEraseJob struct {
+	trashIdentity identity
+	result        removalResult
+}
+
+func (p repoCachePlan) eraseDetachedCacheEntry(ctx context.Context, contents *os.File, job repoCacheEraseJob, events chan<- any) removalResult {
+	result := job.result
+	if err := ctx.Err(); err != nil {
+		result.reason = err.Error()
+		return result
+	}
+	trash, err := openCacheTrash(contents)
+	if err != nil {
+		result.status, result.reason = failed, err.Error()
+		return result
+	}
+	defer trash.Close()
+	var stat unix.Stat_t
+	if err := unix.Fstat(int(trash.Fd()), &stat); err != nil {
+		result.status, result.reason = failed, err.Error()
+		return result
+	}
+	if fileIdentity(stat) != job.trashIdentity {
+		result.status, result.reason = failed, "repo cache trash directory changed since detach"
+		return result
+	}
+	return p.eraseCacheEntryWithProgress(ctx, trash, result, events)
+}
+
+func (p repoCachePlan) eraseCacheEntryWithProgress(ctx context.Context, trash *os.File, result removalResult, events chan<- any) removalResult {
+	erase := p.eraseCacheEntry
+	if erase == nil {
+		erase = finishCacheEntry
+	}
+	events <- cleanupRemoval{started: true}
+	defer func() { events <- cleanupRemoval{} }()
+	return erase(ctx, trash, result)
+}
+
 // Include the detached directory identity in its name so a subsequent run
 // can resume our erasure without touching Bazel's own trash.
 var pendingCacheName = regexp.MustCompile(`^workspace-gc-([0-9a-f]+)-([0-9a-f]+)-[A-Z2-7]{26,}$`)
@@ -131,7 +170,7 @@ func matchesPendingCacheEntry(stat unix.Stat_t, expected identity) bool {
 	return stat.Mode&unix.S_IFMT == unix.S_IFDIR && stat.Uid == uint32(os.Getuid()) && fileIdentity(stat) == expected
 }
 
-func resumeCacheEntries(ctx context.Context, contents *os.File, items []repoCacheFinding, events chan<- any) {
+func (p repoCachePlan) resumeCacheEntries(ctx context.Context, contents *os.File, items []repoCacheFinding, events chan<- any) {
 	if len(items) == 0 || ctx.Err() != nil {
 		return
 	}
@@ -167,9 +206,7 @@ func resumeCacheEntries(ctx context.Context, contents *os.File, items []repoCach
 			case host.mountUnder(item.path) != "":
 				result.reason = "detached repo cache entry contains a mount"
 			default:
-				events <- cleanupRemoval{started: true}
-				result = finishCacheEntry(ctx, trash, result)
-				events <- cleanupRemoval{}
+				result = p.eraseCacheEntryWithProgress(ctx, trash, result, events)
 			}
 		}
 		events <- repoCacheOutcome{removalResult: result}
@@ -231,7 +268,7 @@ func reapCacheEntry(ctx context.Context, trash *os.File, name string) error {
 	return unlinkEntryIfPresent(trash, name, unix.AT_REMOVEDIR)
 }
 
-func (p repoCachePlan) pruneEntries(ctx context.Context, contents *os.File, items []repoCacheFinding, events chan<- any) {
+func (p repoCachePlan) pruneEntries(ctx context.Context, contents *os.File, items []repoCacheFinding, jobs chan<- repoCacheEraseJob, events chan<- any) {
 	if len(items) == 0 || ctx.Err() != nil {
 		return
 	}
@@ -247,14 +284,20 @@ func (p repoCachePlan) pruneEntries(ctx context.Context, contents *os.File, item
 		}
 		return
 	}
+	var trashStat unix.Stat_t
 	if trash != nil {
 		defer trash.Close()
+		err = unix.Fstat(int(trash.Fd()), &trashStat)
 	}
 	for _, result := range results {
 		if result.trash != "" {
-			events <- cleanupRemoval{started: true}
-			result = finishCacheEntry(ctx, trash, result)
-			events <- cleanupRemoval{}
+			if err == nil {
+				// Workers reopen this directory and verify its identity. A
+				// backlog of detached batches cannot hold open descriptors.
+				jobs <- repoCacheEraseJob{trashIdentity: fileIdentity(trashStat), result: result}
+				continue
+			}
+			result.status, result.reason = failed, fmt.Sprintf("inspect repo cache trash: %v", err)
 		}
 		events <- repoCacheOutcome{removalResult: result}
 	}
