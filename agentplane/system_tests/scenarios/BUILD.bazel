@@ -95,16 +95,6 @@ py_library(
 )
 
 py_library(
-    name = "dcr",
-    srcs = ["dcr.py"],
-    deps = [
-        "//agentplane/system_tests/driver:tracing",
-        "@pypi//httpx",
-        "@pypi//pytest",
-    ],
-)
-
-py_library(
     name = "dispatcher",
     srcs = ["dispatcher.py"],
     deps = [
