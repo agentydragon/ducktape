@@ -92,7 +92,7 @@ py_test(
     name = "test_pin_push",
     srcs = ["test_pin_push.py"],
     data = [
-        "//:.github/actions/commit-and-push-as-app/action.yml",
+        "sync_and_push_pins.sh",
         "//:.github/workflows/sync-pins.yml",
     ],
     deps = [
