@@ -10,12 +10,14 @@ intra-Sandbox hardening reminder retained here at Rai's request.
 
 ### Operator interests, 2026-11-22
 
-The operator listed these directions without ranking them. There is also a current staging failure.
+The operator listed these directions without ranking them.
 
-- [Recover wedged Sessions and Sandboxes](#wedged_session_and_sandbox_recovery--archive-a-session-and-delete-a-sandbox-when-the-runtime-cannot-recover).
-  Reproduce the Sandbox deletion wedge and capture the separate Session archive refusal. The
-  deletion fix can proceed now. [Archive semantics](#session_archive_contract--what-archiving-a-session-means)
-  are a later design decision.
+- [Recover wedged Sessions and Sandboxes](#unsealable_sandbox_deletion--delete-a-sandbox-whose-runtime-cannot-return-to-seal).
+  The observed staging deletion wedge cleared on 2026-11-30, and
+  [#18530](https://github.com/agentydragon/ducktape/pull/18530) removed its trigger. Open: how an
+  operator finishes deleting a Sandbox whose Runtime cannot return to seal once the CR finalizer
+  goes. [Archive semantics](#session_archive_contract--what-archiving-a-session-means) are a later
+  design decision.
 
 - [Firecracker on the cluster](#firecracker_integration_design--choose-firecracker-integration-and-privilege-boundary).
   Evaluate an existing Firecracker integration before choosing how to provision privileged
@@ -1893,9 +1895,9 @@ flowchart TD
     AGENT_EXECUTOR_LOSS_NOTICE[Unscheduled: tell agents when executor restarts or kills lose their processes]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central Session execution and Sandbox lifecycle]
     SANDBOX_QUIESCENCE_DESIGN[Decision: Sandbox stop, Session settlement and unused-Sandbox deletion]
-    WEDGED_SESSION_AND_SANDBOX_RECOVERY[Open bug: recover a wedged Session and Sandbox]
+    UNSEALABLE_SANDBOX_DELETION[Decision: delete a Sandbox whose Runtime cannot return to seal]
     SESSION_ARCHIVE_CONTRACT[Deferred decision: what archiving a Session means]
-    WEDGED_SESSION_AND_SANDBOX_RECOVERY -. archive behavior .-> SESSION_ARCHIVE_CONTRACT
+    UNSEALABLE_SANDBOX_DELETION -. the redesign may replace it .-> SANDBOX_QUIESCENCE_DESIGN
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN -. related execution lifetime .-> SANDBOX_QUIESCENCE_DESIGN
     VM_RAM_SUSPEND -. related suspend semantics .-> SANDBOX_QUIESCENCE_DESIGN
     RUNNER_BUSY_TRACKING -. related .-> CENTRAL_EXECUTOR_LIFECYCLE_DESIGN
@@ -2214,31 +2216,33 @@ authorization ownership before choosing. The selected design must honor wake pol
 and incarnation fences, preserve uncertain outcomes without replay, and cover suspended requests,
 long-running processes, disconnect/recovery and eventual idleness.
 
-### `WEDGED_SESSION_AND_SANDBOX_RECOVERY` — archive a Session and delete a Sandbox when the Runtime cannot recover
+### `UNSEALABLE_SANDBOX_DELETION` — delete a Sandbox whose Runtime cannot return to seal
 
-**Open user-visible bug, Nov 22.** The operator reports that the affected Sessions refuse archive
-and the Sandbox refuses to finish deleting. In `agentplane-staging`, the Sandbox
-`systemd-vm-placement-c30fa03431` has had a deletion timestamp since 2026-11-21 09:13:11 UTC.
-The state-volume finalizer and both bound PVCs are present. The replacement VM launcher is Pending
-and unschedulable. The Runtime is disconnected, a quiesce attempt is recorded, and the Sandbox
-reports “publishing the replacement incarnation before quiescing.” The per-Session archive error
-was not captured. [App archive admission](../app/internal/httpapi/threads/handler.go) refuses
-unknown activity, including a disconnected Environment. [Sandbox deletion](../environments/SPEC.md#deletion)
-normally waits for a seal before releasing state. The existing narrow VM suspension fix
-[#18530](https://github.com/agentydragon/ducktape/pull/18530) predates this deletion request.
+**Operator decision, open (2026-12-05).** [Deletion](../environments/SPEC.md#deletion) seals a
+recorded, unsealed incarnation first, restarting a stopped Sandbox to do it. If that Runtime cannot
+come back (e.g. a VM whose node-local state volume's node is gone), deletion waits forever. The only
+escape is removing the CR finalizer by hand, which also discards the unsealed journal tail with the
+state PVC. `SANDBOX_RECORD_DB`'s row store has no CR finalizer, so that escape goes with the switch.
 
-**Sandbox recovery.** Reproduce deletion on a disposable Sandbox whose Runtime cannot reconnect.
-From the supported operator interface, complete deletion of that exact Sandbox without manually
-patching a finalizer or relying on the guest booting. Fence new work and distinguish confirmed
-History from any unexported journal tail. Preserve authored data and receipts, make retained
-state recoverable, and never replay an ambiguous effect. Verify retries and late reconnect. The
-[quiescence design](#sandbox_quiescence_design--redesign-sandbox-stopping-and-session-settlement)
-and [attachment model](#sandbox-free-central-sessions) provide context.
+Question: how does an operator finish such a deletion once the record is a row?
 
-**Archive symptom.** Capture the affected Session’s archive refusal and the activity Dispatcher
-reported at the time. The operator wants a wedged Session to be manageable. The product response
-belongs to the [deferred archive design](#session_archive_contract--what-archiving-a-session-means).
-Sandbox recovery can ship independently.
+- **A (recommended):** an operator-only `DeleteEnvironment` option that skips the seal and tears the
+  Sandbox down, recording that its tail was never sealed. One Action; it claims no seal.
+- **B:** a documented manual database step, no API.
+- **C:** nothing until `SANDBOX_QUIESCENCE_DESIGN`; such a Sandbox stays undeletable after the switch.
+
+**Exit:** for A or B, the escape ships with the switch. For A, a controller test where a Sandbox
+whose Runtime never returns finishes deletion only through the option, with new work still fenced.
+
+**Observed case, cleared.** `systemd-vm-placement-c30fa03431` (deletion requested 2026-11-21 09:13
+UTC) waited at "publishing the replacement incarnation before quiescing". A controller older than
+#18530 had published its never-scheduled launcher, so deletion restarted the VM to seal it, and the
+replacement launcher never scheduled either. Since #18530 a launcher is published only once it has a
+node, so a Sandbox that never scheduled deletes without a seal. The replacement launcher went
+2026-11-30 02:24 UTC; the Sandbox and both PVCs went 22:34 UTC (kube-state-metrics; PVs `Released`).
+The Environments rollout four minutes earlier changed no deletion code; the cause is unrecorded and
+fits a manual finalizer removal. Its Sessions' archive refusal was never captured; archive belongs
+to `SESSION_ARCHIVE_CONTRACT`.
 
 ### `SESSION_ARCHIVE_CONTRACT` — what archiving a Session means
 
@@ -2303,8 +2307,8 @@ Compare Pod, KubeVirt and Firecracker lifecycles. Firecracker RAM suspension ret
 needs its admission barrier and checkpoint semantics; a launcher reporting `suspended` can mean
 either a cold, never-booted guest or a completed checkpoint. Cover the scheduler bind versus stop
 race, lost acknowledgments, startup and bootstrap races, prior unsealed incarnations, crash and
-reconnect, queued but unsent commands, and deletion of a genuinely unused Sandbox. The observed
-unscheduled staging VM that remained in quiescence is a concrete motivating case;
+reconnect, queued but unsent commands, and deletion of a genuinely unused Sandbox. The staging VM
+in `UNSEALABLE_SANDBOX_DELETION` is a concrete motivating case;
 [#18530](https://github.com/agentydragon/ducktape/pull/18530) is a narrower VM fix, not the
 redesign's exit criterion.
 
