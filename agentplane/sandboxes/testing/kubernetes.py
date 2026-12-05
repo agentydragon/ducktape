@@ -1,12 +1,12 @@
 """A running Sandbox and its runner Pod on a real Kubernetes API server, recorded as the Sandbox
 Controller records them.
 
-This fixture writes Pod and Sandbox status in place of the kubelet and Sandbox Controller.
+This fixture writes Pod and Sandbox status in place of the kubelet and Sandbox Controller, and requests the runner's
+workload registration through PolicyService as the Sandbox Controller does.
 """
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
@@ -17,25 +17,26 @@ from kubernetes_asyncio import client as k8s_client
 
 from agentplane import sandbox_resource
 from agentplane.crd_group import GROUP, VERSION
-from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
+from agentplane.policy.v1 import policy_service_pb2
+from agentplane.policy_controller.testing.policy_controller_process import PolicyController, PolicyControllers
+from agentplane.policy_controller.testing.workload_registrations import request_registration
 from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination, ServiceAccount
 from agentplane.sandboxes.testing.identity import SandboxIdentity
 from agentplane.testing.kubernetes import CustomObjectsClient
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
-from agentplane.testing.tls import workload_uri
 
 # gazelle:include_dep @pypi//protobuf
 
 SANDBOX = "test-runner"
 _MERGE_PATCH = "application/merge-patch+json"
 _RUNNER_CREDENTIAL_LABEL = "agentplane.allegedly.works/environment-runtime-credential"
-_RUNNER_CREDENTIAL_ID = "0123456789abcdef0123456789abcdef"
-_WORKLOAD_CREDENTIALS_PLURAL = "workloadcredentials"
 
 
 @dataclass(frozen=True)
 class SandboxCluster:
     server: KubernetesApiServer
+    # Serves the namespace, and issues its workload registrations.
+    policy_controller: PolicyController
     # The cluster's own namespace, so that tests can share one control plane.
     namespace: str
     # The Sandbox's, its Pod's and its ServiceAccount's.
@@ -43,10 +44,12 @@ class SandboxCluster:
     # The UIDs the API server gave the Sandbox and its Pod.
     uid: str
     pod_uid: str
-    # The exact Policy Identity attached to this Sandbox's WorkloadCredential.
+    # The exact Policy Identity the runner's workload registration names.
     execution_identity_name: str
     execution_identity_uid: str
-    credential_id: str = _RUNNER_CREDENTIAL_ID
+    # The runner's registration, as PolicyService issued and accepted it for the Pod.
+    credential_id: str
+    environment_runtime_identity_uri: str
 
     @property
     def identity(self) -> SandboxIdentity:
@@ -62,10 +65,6 @@ class SandboxCluster:
             owner=ServiceAccount(namespace=self.namespace, name=self.name),
             target=EnvironmentTarget(namespace=self.namespace, name=self.name, uid=self.uid),
         )
-
-    @property
-    def environment_runtime_identity_uri(self) -> str:
-        return workload_uri(self.namespace, self.name, self.credential_id)
 
     async def pod_token(self, audience: str) -> str:
         """A token bound to the runner Pod, as its runner container holds one."""
@@ -93,58 +92,68 @@ class SandboxCluster:
             _content_type=_MERGE_PATCH,
         )
 
-    async def _set_runner_binding(self, pod_uid: str | None) -> str:
-        """Wait for the workload issuer to reconcile this binding and return its credential ID."""
-        binding = {"podUID": pod_uid} if pod_uid else None
-        pod = {"name": self.name, "uid": pod_uid} if pod_uid else None
-        key = (GROUP, VERSION, self.namespace, _WORKLOAD_CREDENTIALS_PLURAL, self.name)
-        record = await self.custom_objects.patch_namespaced_custom_object(
-            *key, {"spec": {"binding": binding, "pod": pod}}, _content_type=_MERGE_PATCH
+    @property
+    def registration_owner(self) -> policy_service_pb2.WorkloadRegistrationOwner:
+        """The runner's workload registration, as the Sandbox Controller names it."""
+        return policy_service_pb2.WorkloadRegistrationOwner(
+            namespace=self.namespace, name=self.name, sandbox_uid=self.uid, subject=self.execution_identity
         )
-        generation = cast(dict[str, Any], record)["metadata"]["generation"]
-        async with asyncio.timeout(15):
-            while True:
-                status = (await self.custom_objects.get_namespaced_custom_object(*key))["status"]
-                if status.get("observedGeneration") == generation and status.get("acceptedBinding") == binding:
-                    return str(status["credentialID"])
-                await asyncio.sleep(0.05)
 
     async def replace_runner_pod(self) -> SandboxCluster:
         """Start a successor with the fresh credential the issuer assigns after unbinding its predecessor."""
-        core = k8s_client.CoreV1Api(self.server.api)
-        await core.delete_namespaced_pod(self.name, self.namespace)
-        credential_id = await self._set_runner_binding(None)
-        assert credential_id != self.credential_id
-        pod = await core.create_namespaced_pod(
-            self.namespace,
-            k8s_client.V1Pod(
-                metadata=k8s_client.V1ObjectMeta(
-                    name=self.name,
-                    labels={
-                        _RUNNER_CREDENTIAL_LABEL: credential_id,
-                        sandbox_resource.SANDBOX_LABEL: self.name,
-                        sandbox_resource.SANDBOX_UID_LABEL: self.uid,
-                    },
-                ),
-                spec=k8s_client.V1PodSpec(
-                    service_account_name=self.name,
-                    containers=[
-                        k8s_client.V1Container(name="environment-runtime", image="registry.test/runner:unused")
-                    ],
-                ),
-            ),
+        await k8s_client.CoreV1Api(self.server.api).delete_namespaced_pod(self.name, self.namespace)
+        owner = self.registration_owner
+        unbound = await request_registration(
+            self.policy_controller, self.server, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)
         )
-        assert pod.metadata.uid is not None
-        pod_uid = pod.metadata.uid
-        await core.patch_namespaced_pod_status(
-            self.name,
-            self.namespace,
-            {"status": {"phase": "Running", "podIP": "127.0.0.1", "conditions": [{"type": "Ready", "status": "True"}]}},
-        )
-        accepted_id = await self._set_runner_binding(pod_uid)
-        assert accepted_id == credential_id
+        assert unbound.credential_id != self.credential_id
+        pod_uid, uri = await _start_runner_pod(self.server, self.policy_controller, owner, unbound.credential_id)
         await self.patch_sandbox_status({"status": {"incarnation": {"name": self.name, "uid": pod_uid}}})
-        return replace(self, pod_uid=pod_uid, credential_id=credential_id)
+        return replace(self, pod_uid=pod_uid, credential_id=unbound.credential_id, environment_runtime_identity_uri=uri)
+
+
+async def _start_runner_pod(
+    server: KubernetesApiServer,
+    policy: PolicyController,
+    owner: policy_service_pb2.WorkloadRegistrationOwner,
+    credential_id: str,
+) -> tuple[str, str]:
+    """Create `owner`'s runner Pod with its registration's fresh `credential_id`, Ready at 127.0.0.1, and bind the
+    registration to it; return the Pod's UID and the URI PolicyService accepted for it."""
+    core = k8s_client.CoreV1Api(server.api)
+    pod = await core.create_namespaced_pod(
+        owner.namespace,
+        k8s_client.V1Pod(
+            metadata=k8s_client.V1ObjectMeta(
+                name=owner.name,
+                labels={
+                    _RUNNER_CREDENTIAL_LABEL: credential_id,
+                    sandbox_resource.SANDBOX_LABEL: owner.name,
+                    sandbox_resource.SANDBOX_UID_LABEL: owner.sandbox_uid,
+                },
+            ),
+            spec=k8s_client.V1PodSpec(
+                service_account_name=owner.name,
+                containers=[k8s_client.V1Container(name="environment-runtime", image="registry.test/runner:unused")],
+            ),
+        ),
+    )
+    assert pod.metadata.uid is not None
+    pod_uid: str = pod.metadata.uid
+    await core.patch_namespaced_pod_status(
+        owner.name,
+        owner.namespace,
+        {"status": {"phase": "Running", "podIP": "127.0.0.1", "conditions": [{"type": "Ready", "status": "True"}]}},
+    )
+    bound = await request_registration(
+        policy,
+        server,
+        policy_service_pb2.EnsureWorkloadRegistrationRequest(
+            owner=owner, pod_uid=pod_uid, pod_name=owner.name, expected_credential_id=credential_id
+        ),
+    )
+    assert bound.credential_id == credential_id
+    return pod_uid, bound.uri
 
 
 @asynccontextmanager
@@ -160,9 +169,8 @@ async def sandbox_cluster(
     core = k8s_client.CoreV1Api(server.api)
     custom = cast(CustomObjectsClient, k8s_client.CustomObjectsApi(server.api))
     await core.create_namespace(k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=namespace)))
-    identity = await (await policy_controllers.serving(namespace)).create_identity(
-        f"{name}-identity", "Sandbox fixture execution Identity"
-    )
+    policy = await policy_controllers.serving(namespace, workload_registrations=True)
+    identity = await policy.create_identity(f"{name}-identity", "Sandbox fixture execution Identity")
     identity_name = identity.identity.name
     identity_uid = identity.identity.uid
     created = await custom.create_namespaced_custom_object(
@@ -196,79 +204,30 @@ async def sandbox_cluster(
             )
         ),
     )
-    pod = await core.create_namespaced_pod(
-        namespace,
-        k8s_client.V1Pod(
-            metadata=k8s_client.V1ObjectMeta(
-                name=name,
-                labels={
-                    _RUNNER_CREDENTIAL_LABEL: _RUNNER_CREDENTIAL_ID,
-                    sandbox_resource.SANDBOX_LABEL: name,
-                    sandbox_resource.SANDBOX_UID_LABEL: uid,
-                },
-            ),
-            spec=k8s_client.V1PodSpec(
-                service_account_name=name,
-                containers=[k8s_client.V1Container(name="environment-runtime", image="registry.test/runner:unused")],
-            ),
-        ),
+    owner = policy_service_pb2.WorkloadRegistrationOwner(
+        namespace=namespace, name=name, sandbox_uid=uid, subject=Identity(name=identity_name, uid=identity_uid)
     )
-    await core.patch_namespaced_pod_status(
-        name,
-        namespace,
-        {"status": {"phase": "Running", "podIP": "127.0.0.1", "conditions": [{"type": "Ready", "status": "True"}]}},
+    unbound = await request_registration(
+        policy, server, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)
     )
+    pod_uid, uri = await _start_runner_pod(server, policy, owner, unbound.credential_id)
     cluster = SandboxCluster(
         server=server,
+        policy_controller=policy,
         namespace=namespace,
         name=name,
         uid=uid,
-        pod_uid=pod.metadata.uid,
+        pod_uid=pod_uid,
         execution_identity_name=identity_name,
         execution_identity_uid=identity_uid,
-    )
-    # The Sandbox's WorkloadCredential, accepted for its Pod, as the Policy Controller reports it.
-    record = await custom.create_namespaced_custom_object(
-        GROUP,
-        VERSION,
-        namespace,
-        _WORKLOAD_CREDENTIALS_PLURAL,
-        {
-            "apiVersion": f"{GROUP}/{VERSION}",
-            "kind": "WorkloadCredential",
-            "metadata": {
-                "name": name,
-                "labels": {sandbox_resource.SANDBOX_LABEL: name, sandbox_resource.SANDBOX_UID_LABEL: uid},
-            },
-            "spec": {
-                "subject": {"identity": {"name": identity_name, "uid": identity_uid}},
-                "binding": {"podUID": pod.metadata.uid},
-                "pod": {"name": name, "uid": pod.metadata.uid},
-            },
-        },
-    )
-    await custom.patch_namespaced_custom_object_status(
-        GROUP,
-        VERSION,
-        namespace,
-        _WORKLOAD_CREDENTIALS_PLURAL,
-        name,
-        {
-            "status": {
-                "observedGeneration": record["metadata"]["generation"],
-                "credentialID": _RUNNER_CREDENTIAL_ID,
-                "uri": cluster.environment_runtime_identity_uri,
-                "secretName": f"svid-{name}-{_RUNNER_CREDENTIAL_ID}",
-                "acceptedBinding": {"podUID": pod.metadata.uid},
-            }
-        },
-        _content_type=_MERGE_PATCH,
+        credential_id=unbound.credential_id,
+        environment_runtime_identity_uri=uri,
     )
     await cluster.patch_sandbox_status(
         {
             "status": {
                 "operatingMode": sandbox_resource.OperatingMode.RUNNING.value,
-                "incarnation": {"name": name, "uid": pod.metadata.uid},
+                "incarnation": {"name": name, "uid": pod_uid},
                 "conditions": [
                     {
                         "type": sandbox_resource.READY,

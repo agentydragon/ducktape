@@ -256,6 +256,34 @@ class PolicyClient:
             if error.code != grpc.StatusCode.NOT_FOUND:
                 raise
 
+    async def ensure_workload_registration(
+        self, request: policy_service_pb2.EnsureWorkloadRegistrationRequest
+    ) -> policy_service_pb2.EnsureWorkloadRegistrationResponse:
+        return await call_unary(self._service.EnsureWorkloadRegistration, request, timeout_s=self._timeout_s)
+
+    async def inspect_workload_registration(
+        self, owner: policy_service_pb2.WorkloadRegistrationOwner
+    ) -> policy_service_pb2.InspectWorkloadRegistrationResponse | None:
+        try:
+            return await call_unary(
+                self._service.InspectWorkloadRegistration,
+                policy_service_pb2.InspectWorkloadRegistrationRequest(owner=owner),
+                timeout_s=self._timeout_s,
+            )
+        except ServiceError as error:
+            if error.code != grpc.StatusCode.NOT_FOUND:
+                raise
+            return None
+
+    async def revoke_workload_registration(
+        self, owner: policy_service_pb2.WorkloadRegistrationOwner, *, record_uid: str
+    ) -> None:
+        await call_unary(
+            self._service.RevokeWorkloadRegistration,
+            policy_service_pb2.RevokeWorkloadRegistrationRequest(owner=owner, record_uid=record_uid),
+            timeout_s=self._timeout_s,
+        )
+
     async def revoke_action_box_registration(
         self, owner: policy_service_pb2.WorkloadRegistrationOwner, *, record_uid: str, pod_uid: str, credential_id: str
     ) -> None:

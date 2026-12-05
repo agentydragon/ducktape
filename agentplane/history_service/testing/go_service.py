@@ -1,8 +1,8 @@
 """Run the built Go History Service for consumer tests.
 
 The service initializes its database before serving. A consumer reads it through the Python
-`HistoryServiceClient` and writes it as a runner does, by pushing a journal to the ingress. A real
-API server resolves the writers' WorkloadCredential records, while fixture readers and writers use
+`HistoryServiceClient` and writes it as a runner does, by pushing a journal to the ingress. The fixture
+Policy Controller resolves the writers' workload registrations, while fixture readers and writers use
 workload SVIDs.
 """
 
@@ -35,12 +35,15 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
+    SANDBOX_CONTROLLER_URI,
     ClientTLS,
     PolicyServicePeer,
 )
+from agentplane.policy.v1 import policy_service_pb2
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
-from agentplane.proto import event_log_pb2, session_pb2
-from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
+from agentplane.policy_controller.testing.workload_registrations import request_registration, revoke_registration
+from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
+from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_KIND, SANDBOXES_PLURAL
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.go_process import (
     GoProcess,
@@ -51,7 +54,7 @@ from agentplane.testing.go_process import (
     restartable_go_process,
 )
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
-from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
+from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, workload_uri, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.postgres import PostgresDatabaseTemplate
 from util.db_url import render_postgresql_url
@@ -65,8 +68,6 @@ _CONFIG_FILE_ENV = "AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE"
 _GRACE_SECONDS = 10
 # Bounds only a push or fold that stopped making progress.
 _PROGRESS_BOUND_SECONDS = 30
-# A fixture Policy Controller may not hold its issuer lease until its Kubernetes API is responsive.
-_WRITER_CREDENTIAL_TIMEOUT_SECONDS = 45
 # The ingress stores an announced snapshot only once history covers it, so a push meant to leave the feed state alone
 # announces one beyond any history a test writes.
 _UNCOVERED_CURSOR = 2**62
@@ -129,7 +130,7 @@ def migrated_history_template(admin_url: str, template_name: str) -> Iterator[Po
 
 @dataclass(frozen=True)
 class _WriterCredential:
-    name: str
+    owner: policy_service_pb2.WorkloadRegistrationOwner
     cert_file: Path
     key_file: Path
     channel_credentials: grpc.ChannelCredentials
@@ -180,95 +181,14 @@ class GoHistoryService:
             return existing
 
         writer_id = uuid4().hex
-        workload_name = f"history-{writer_id}"
-        identity_name = identity_name or f"history-{writer_id}"
-        pod_uid = str(uuid4())
-        custom = k8s_client.CustomObjectsApi(self.api.api)
-        core = k8s_client.CoreV1Api(self.api.api)
-        for namespace in {writer.namespace, self.policy_controller.namespace}:
-            try:
-                await core.create_namespace(k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=namespace)))
-            except k8s_client.ApiException as error:
-                if error.status != 409:
-                    raise
-
-        try:
-            sandbox = await custom.get_namespaced_custom_object(
-                GROUP, VERSION, writer.namespace, "sandboxes", writer.name
-            )
-        except k8s_client.ApiException as error:
-            if error.status != 404:
-                raise
-            sandbox_uid = str(uuid4())
-        else:
-            sandbox_uid = sandbox["metadata"]["uid"]
-
-        api_version = f"{GROUP}/{VERSION}"
-        if identity_uid is None:
-            identity = await self.policy_controller.ensure_identity(
-                identity_name, f"History test writer {writer.namespace}/{writer.name}"
-            )
-        else:
-            existing = await self.policy_controller.get_identity(identity_name)
-            if existing is None:
-                raise ValueError(f"History writer Identity {identity_name!r} does not exist")
-            identity = existing
-        if identity_uid is not None and identity.identity.uid != identity_uid:
-            raise ValueError(f"History writer Identity {identity_name!r} is not the attached incarnation")
-        binding = {"podUID": pod_uid}
-        await custom.create_namespaced_custom_object(
-            GROUP,
-            VERSION,
-            writer.namespace,
-            "workloadcredentials",
-            {
-                "apiVersion": api_version,
-                "kind": "WorkloadCredential",
-                "metadata": {
-                    "name": workload_name,
-                    "labels": {SANDBOX_LABEL: writer.name, SANDBOX_UID_LABEL: sandbox_uid},
-                },
-                "spec": {
-                    "subject": {"identity": {"name": identity_name, "uid": identity.identity.uid}},
-                    "binding": binding,
-                    "pod": {"name": f"history-{writer_id[:12]}", "uid": pod_uid},
-                },
-            },
+        owner, uri = await self._registered_writer(
+            writer, writer_id, identity_name=identity_name, identity_uid=identity_uid
         )
-
-        uri: str | None = None
-        last_observed: dict[str, object] | None = None
-        try:
-            async with asyncio.timeout(_WRITER_CREDENTIAL_TIMEOUT_SECONDS):
-                while uri is None:
-                    record = await custom.get_namespaced_custom_object(
-                        GROUP, VERSION, writer.namespace, "workloadcredentials", workload_name
-                    )
-                    status = record.get("status", {})
-                    last_observed = {"generation": record["metadata"].get("generation"), "status": status}
-                    credential_id = status.get("credentialID")
-                    credential_uri = status.get("uri")
-                    if (
-                        status.get("observedGeneration") == record["metadata"]["generation"]
-                        and status.get("acceptedBinding") == binding
-                        and isinstance(credential_id, str)
-                        and isinstance(credential_uri, str)
-                    ):
-                        uri = credential_uri
-                        break
-                    await asyncio.sleep(0.05)
-        except TimeoutError as error:
-            raise TimeoutError(
-                f"timed out after {_WRITER_CREDENTIAL_TIMEOUT_SECONDS}s waiting for issuer to issue "
-                f"WorkloadCredential {writer.namespace}/{workload_name}; last observed state: {last_observed!r}"
-            ) from error
-        assert uri is not None
-
         leaf_directory = self.directory / "history-writers" / writer_id
         leaf_directory.mkdir(parents=True, exist_ok=True)
         cert_file, key_file = issue_workload_leaf(self.svid_ca, uri, leaf_directory, dns_name="localhost")
         credential = _WriterCredential(
-            name=workload_name,
+            owner=owner,
             cert_file=cert_file,
             key_file=key_file,
             channel_credentials=grpc.ssl_channel_credentials(
@@ -280,13 +200,90 @@ class GoHistoryService:
         self._writer_credentials[key] = credential
         return credential
 
+    async def _registered_writer(
+        self, writer: ServiceAccountRef, writer_id: str, *, identity_name: str | None, identity_uid: str | None
+    ) -> tuple[policy_service_pb2.WorkloadRegistrationOwner, str]:
+        """The registration `writer`'s runner writes as, and its URI.
+
+        A Sandbox named `writer` lends its runner's registration when it runs as the Identity asked for. Otherwise a
+        Sandbox of the writer's own, running as the Identity, is registered for a runner Pod.
+        """
+        custom = k8s_client.CustomObjectsApi(self.api.api)
+        core = k8s_client.CoreV1Api(self.api.api)
+        for namespace in {writer.namespace, self.policy_controller.namespace}:
+            try:
+                await core.create_namespace(k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=namespace)))
+            except k8s_client.ApiException as error:
+                if error.status != 409:
+                    raise
+        try:
+            sandbox = await custom.get_namespaced_custom_object(
+                GROUP, VERSION, writer.namespace, SANDBOXES_PLURAL, writer.name
+            )
+        except k8s_client.ApiException as error:
+            if error.status != 404:
+                raise
+        else:
+            if identity_name in {None, sandbox["spec"]["identity"]["name"]}:
+                owner = policy_service_pb2.WorkloadRegistrationOwner(
+                    namespace=writer.namespace, name=writer.name, sandbox_uid=sandbox["metadata"]["uid"]
+                )
+                async with self.policy_controller.client(SANDBOX_CONTROLLER_URI) as policy:
+                    current = await policy.inspect_workload_registration(owner)
+                if current is None:
+                    raise LookupError(f"Sandbox {writer} has no runner registration")
+                if identity_uid not in {None, current.subject.uid}:
+                    raise ValueError(f"Sandbox {writer} runs as another incarnation of Identity {identity_name!r}")
+                owner.subject.CopyFrom(current.subject)
+                return owner, workload_uri(writer.namespace, writer.name, current.credential_id)
+
+        identity_name = identity_name or f"history-{writer_id}"
+        if identity_uid is None:
+            identity = await self.policy_controller.ensure_identity(
+                identity_name, f"History test writer {writer.namespace}/{writer.name}"
+            )
+        else:
+            existing = await self.policy_controller.get_identity(identity_name)
+            if existing is None:
+                raise ValueError(f"History writer Identity {identity_name!r} does not exist")
+            identity = existing
+        if identity_uid is not None and identity.identity.uid != identity_uid:
+            raise ValueError(f"History writer Identity {identity_name!r} is not the attached incarnation")
+        name = f"history-{writer_id}"
+        sandbox = await custom.create_namespaced_custom_object(
+            GROUP,
+            VERSION,
+            writer.namespace,
+            SANDBOXES_PLURAL,
+            {
+                "apiVersion": SANDBOX_API_VERSION,
+                "kind": SANDBOX_KIND,
+                "metadata": {"name": name},
+                "spec": {"template": "test-template", "running": True, "identity": {"name": identity_name}},
+            },
+        )
+        owner = policy_service_pb2.WorkloadRegistrationOwner(
+            namespace=writer.namespace,
+            name=name,
+            sandbox_uid=sandbox["metadata"]["uid"],
+            subject=identity_pb2.Identity(name=identity_name, uid=identity.identity.uid),
+        )
+        unbound = await request_registration(
+            self.policy_controller, self.api, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)
+        )
+        bound = await request_registration(
+            self.policy_controller,
+            self.api,
+            policy_service_pb2.EnsureWorkloadRegistrationRequest(
+                owner=owner, pod_uid=str(uuid4()), pod_name=name, expected_credential_id=unbound.credential_id
+            ),
+        )
+        return owner, bound.uri
+
     async def revoke_writer(self, writer: ServiceAccountRef, *, identity_name: str, identity_uid: str) -> None:
         """Remove the workload registration before deleting its Identity."""
         key = (writer, identity_name, identity_uid)
-        credential = self._writer_credentials[key]
-        await k8s_client.CustomObjectsApi(self.api.api).delete_namespaced_custom_object(
-            GROUP, VERSION, writer.namespace, "workloadcredentials", credential.name
-        )
+        await revoke_registration(self.policy_controller, self._writer_credentials[key].owner)
         del self._writer_credentials[key]
 
     async def push(
