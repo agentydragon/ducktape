@@ -8,7 +8,6 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use swc_atoms::Atom;
 
 use analysis::ids::ModuleId;
-use analysis_domain::item_views::StatementKind;
 use analysis_vocabulary::execution_evidence::SourceLocation;
 use analysis_vocabulary::inputs::{
     CallbackFactoryEvidence, CommutingStatementsRef, ReturnedRecordSummary,
@@ -18,6 +17,7 @@ use analysis_vocabulary::report_schema::{
     HeapFrontierEvidence, NativeIntegrityUse, NativeMutationWitness, NativePrototypeMutation,
     NeverWrittenOverride, SynchronousExecutionReport,
 };
+use js_ast::StatementKind;
 
 use crate::assignment_assembly::AtomicGroupConflict;
 use crate::atomic_groups::{

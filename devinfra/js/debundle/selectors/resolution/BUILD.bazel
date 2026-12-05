@@ -38,6 +38,7 @@ rust_library(
     edition = "2024",
     deps = [
         "//devinfra/js/debundle:binding_targets",
+        "//devinfra/js/debundle:js_ast",
         "//devinfra/js/debundle:source_identity",
         "//devinfra/js/debundle/analysis_domain",
         "@crates//:swc_ecma_ast",
@@ -211,8 +212,8 @@ rust_library(
     edition = "2024",
     deps = [
         ":selector_ir",
+        "//devinfra/js/debundle:js_ast",
         "//devinfra/js/debundle:source_identity",
-        "//devinfra/js/debundle/analysis_domain",
         "//devinfra/js/debundle/spec",
         "@crates//:thiserror",
     ],

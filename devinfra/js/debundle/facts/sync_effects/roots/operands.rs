@@ -9,7 +9,6 @@ use super::super::native::array_iteration::{admitted_callback, supported_row};
 use analysis::facts::initialization_effects::OwnerInitializationCoverageRefusalReason;
 use analysis::facts::local_effect_targets::MetadataDecorateCall;
 use analysis::facts::statement_facts::StatementFacts;
-use analysis_domain::item_views::StatementKind;
 use analysis_vocabulary::execution_evidence::ConstructionRejection;
 use analysis_vocabulary::report_schema::{
     LocalRecordFactoryRejection, RecordFactoryRejectionReason,
@@ -20,6 +19,7 @@ use execution_index::noninvoking_initialization::{
     InitializationSourceIdentity, OriginalInitializer,
 };
 use execution_index::{Call, CallKind, ExecutionIndex};
+use js_ast::StatementKind;
 use source_identity::SourceUnitOrdinal;
 use std::collections::BTreeSet;
 use std::sync::Arc;

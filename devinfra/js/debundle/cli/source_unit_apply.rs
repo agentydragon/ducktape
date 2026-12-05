@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use analysis_domain::item_views::StatementKind;
 use anonymous_resolution::resolve_source_file;
 use anyhow::{Context, Result, anyhow, bail};
 use graph::report::{DependencyGraphReport, ModuleDestinationKind};
+use js_ast::StatementKind;
 use peel::assignment::{AssignmentProblem, SourceUnitAssignment, accepted};
 use spec::{LogicalModule, ModulePath, is_residual_namespace_path};
 use spec_modules::{coalesce_source_match_claims, module_path_from_file};

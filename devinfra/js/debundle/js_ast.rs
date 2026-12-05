@@ -4,7 +4,8 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use binding_targets::declaration_name_strings;
+use binding_targets::{DeclShape, decl_shape, declaration_name_strings};
+use serde::{Deserialize, Serialize};
 use swc_atoms::{Atom, Wtf8Atom};
 use swc_common::comments::{Comment, CommentKind, Comments, SingleThreadedComments};
 use swc_common::sync::Lrc;
@@ -832,6 +833,48 @@ fn item_declared_names(item: &ModuleItem) -> Vec<String> {
     item_decl(item)
         .map(declaration_name_strings)
         .unwrap_or_default()
+}
+
+/// Syntactic class of one top-level module item.
+#[derive(
+    Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize, strum::IntoStaticStr, strum::Display,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum StatementKind {
+    /// `var X = ...`, `let X = ...`, `const X = ...`. RHS reads at-init.
+    VarDecl,
+    /// `function X() { ... }`. Hoisted; no at-init reads from body.
+    FnDecl,
+    /// `class X { ... }`. Extends, decorators, computed keys, and
+    /// static blocks read at-init.
+    ClassDecl,
+    /// `export { ... }`, `export X`, etc. Lazy reads (re-exports).
+    Export,
+    /// `import { ... } from ...`. Linked, no at-init body code.
+    Import,
+    /// Bare expression / control-flow / etc. that doesn't declare a
+    /// top-level binding.
+    SideEffect,
+}
+
+pub fn classify_item(item: &ModuleItem) -> StatementKind {
+    let decl = match item {
+        ModuleItem::ModuleDecl(ModuleDecl::Import(_)) => return StatementKind::Import,
+        ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(decl)) => &decl.decl,
+        ModuleItem::ModuleDecl(_) => return StatementKind::Export,
+        ModuleItem::Stmt(Stmt::Decl(decl)) => decl,
+        _ => return StatementKind::SideEffect,
+    };
+    match decl_shape(decl) {
+        Some(DeclShape::Variable) => StatementKind::VarDecl,
+        Some(DeclShape::Function) => StatementKind::FnDecl,
+        Some(DeclShape::Class) => StatementKind::ClassDecl,
+        // An unsupported exported declaration is still an export, whereas
+        // an unsupported bare declaration is a side effect to the analyzer.
+        None if matches!(item, ModuleItem::ModuleDecl(_)) => StatementKind::Export,
+        None => StatementKind::SideEffect,
+    }
 }
 
 /// The declaration a top-level item carries, bare or under `export`.
