@@ -216,7 +216,7 @@ func runCleanup(
 			case repoCacheFinding:
 				report.cacheInspected(ctx, item)
 			case repoCacheOutcome:
-				report.cacheFinished(item.removalResult)
+				report.cacheFinished(item)
 			case repoCacheProblem:
 				if ctx.Err() == nil {
 					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("repo cache: %w", item.err))

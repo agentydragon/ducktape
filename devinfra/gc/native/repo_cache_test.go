@@ -223,16 +223,18 @@ func TestRepoCachePrunesBeforeAndAfterOutputBaseCleanup(t *testing.T) {
 
 func TestRepoCacheYieldsToBazelSharedLock(t *testing.T) {
 	plan := newCacheFixture(t)
-	entry := createCacheEntry(t, plan, 1)
+	first, second := createCacheEntry(t, plan, 1), createCacheEntry(t, plan, 2)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	defer holdBazelTestLock(t, ctx, "WORKSPACE_GC_TEST_LOCK_CACHE="+plan.contents())()
 
 	result := executeRepoCache(t, ctx, plan, "--delete")
-	if !strings.Contains(result, "0 removed · 1 skipped · 0 failed") || !strings.Contains(result, "cache is busy") {
-		t.Fatalf("expected a busy skip, got %s", result)
+	if !strings.Contains(result, "0 removed · 2 skipped · 0 failed") ||
+		!strings.Contains(result, "Bazel's repo cache was busy. Skipped 2 entries.") {
+		t.Fatalf("expected a single summary for both busy skips, got %s", result)
 	}
-	assertCacheEntry(t, entry, true)
+	assertCacheEntry(t, first, true)
+	assertCacheEntry(t, second, true)
 }
 
 func TestRepoCacheResumesInterruptedErasure(t *testing.T) {

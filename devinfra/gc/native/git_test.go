@@ -678,6 +678,16 @@ func TestProgressActivityKeepsTableInPlace(t *testing.T) {
 	}
 }
 
+func TestProgressShowsSkippedCacheWhileOtherWorkContinues(t *testing.T) {
+	report := newReport(io.Discard, io.Discard, true, false, false, nil)
+	report.addInventory(repoCacheEntries, 1, nil)
+	report.cacheFinished(repoCacheOutcome{removalResult: removalResult{status: skipped}, busy: true})
+	header, _, _ := strings.Cut(report.liveFrame(false).render(70), "\n")
+	if !strings.Contains(header, "Cache skipped (lock busy)") {
+		t.Fatalf("expected busy skip in the heading: %q", header)
+	}
+}
+
 func TestProgressCoalescesPendingSnapshots(t *testing.T) {
 	frames := make(chan progressFrame, 1)
 	progress := terminalProgress{frames: frames}
