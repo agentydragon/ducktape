@@ -1,0 +1,20 @@
+# The anchor's template matches every function, so its binding is open until
+# the solve and the delegator cannot be matched.
+logical_modules:
+  static/app:
+    anchors:
+      source_matches:
+        - match: "function $a(ANYTHING) { STMT_LIST; }"
+          bindings:
+            - { local: "$a", name: isTranscriptionProvider }
+    delegators:
+      source_matches:
+        - match: |
+            function isMeetingTranscriptionProvider(ANYTHING) {
+              AST_CONTAINS_BINDING(isTranscriptionProvider);
+            }
+          bindings: [isMeetingTranscriptionProvider]
+import_order:
+  static/app: [anchors, delegators]
+unassigned_mode:
+  static/app: { kind: catchall_file }

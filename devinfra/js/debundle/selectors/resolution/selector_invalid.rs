@@ -46,6 +46,10 @@ pub enum ProjectionError {
         "source_match candidate at body index {body_index} binding `{binding}` does not map to a dependency graph node"
     )]
     BindingSourceUnitMissing { body_index: usize, binding: String },
+    #[error(
+        "AST_CONTAINS_BINDING anchors {anchors:?} have no binding known before the solve; pin each anchor by a selector that resolves on its own"
+    )]
+    UnsettledAnchor { anchors: Vec<String> },
 }
 
 #[derive(

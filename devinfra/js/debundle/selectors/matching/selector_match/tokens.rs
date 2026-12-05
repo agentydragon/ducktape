@@ -7,7 +7,7 @@ use source_match_holes::is_hole_keyword;
 
 use crate::Mode;
 use crate::index::Index;
-use crate::predicates::regex_predicate_pattern;
+use crate::predicates::{contains_binding_call, regex_predicate_pattern};
 use crate::validate::consumed_nodes;
 
 /// An invariant token — a label `homo` always compares **exactly**, even in
@@ -38,12 +38,15 @@ pub enum Token {
 /// For a body item these are indexed for candidate lookup; for a needle they are
 /// the tokens any match must also carry. A `STR_LITERAL_MATCHING_RE(...)`
 /// predicate's pattern argument is excluded — it matches varying string values
-/// by regex, not by literal equality, so it pins no specific token.
+/// by regex, not by literal equality, so it pins no specific token. Neither
+/// does an `AST_CONTAINS_BINDING` binding argument: the subject carries it as an
+/// identifier, not a string ([`needle_required_tokens`] requires that).
 pub fn invariant_tokens(index: &Index) -> Vec<Token> {
     let node_count = index.kind.len() as NodeId;
     let predicate_args: HashSet<NodeId> = (0..node_count)
         .filter(|&node| regex_predicate_pattern(index, node).is_some())
         .filter_map(|node| index.children_of(node).get(1).copied())
+        .chain((0..node_count).filter_map(|node| contains_binding_call(index, node)?.binding_node))
         .collect();
     let mut tokens: HashSet<Token> = HashSet::new();
     for node in 0..node_count {
@@ -125,6 +128,13 @@ pub fn subject_tokens(index: &Index) -> Vec<Token> {
 /// pass `allow_exact_ident = false` and fall back to invariant-only tokens.
 pub fn needle_required_tokens(index: &Index, mode: Mode, allow_exact_ident: bool) -> Vec<Token> {
     let mut tokens = invariant_tokens(index);
+    // A resolved `AST_CONTAINS_BINDING` requires its binding's spelling in
+    // every mode: the subject must reference it.
+    for node in 0..index.kind.len() as NodeId {
+        if let Some(binding) = contains_binding_call(index, node).and_then(|p| p.binding) {
+            tokens.push(Token::Ident(binding.into()));
+        }
+    }
     if mode == Mode::Exact && allow_exact_ident {
         let consumed = consumed_nodes(index);
         let mut seen: HashSet<Box<str>> = HashSet::new();

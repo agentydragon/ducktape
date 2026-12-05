@@ -9,7 +9,9 @@ use crate::holes::is_single_node_hole;
 use crate::homo::homo;
 use crate::index::Index;
 use crate::list_align::init_node_of;
-use crate::predicates::{descendant_string_pattern, regex_predicate_pattern};
+use crate::predicates::{
+    contains_binding_predicate, descendant_string_pattern, regex_predicate_pattern,
+};
 use crate::validate::unsupported_needle_construct;
 use crate::{Mode, Unsupported};
 
@@ -74,12 +76,13 @@ pub fn matches_prepared(
 /// `Ok(false)` (it is exactly the `nkind != subject kind` gate in [`homo`], which
 /// runs after the hole/predicate special-cases), so the caller may skip it
 /// without changing any verdict. `None` ⟹ no prefilter applies — the needle root
-/// is a single-node hole or the regex predicate, which match subjects of *other*
+/// is a single-node hole or a predicate, which match subjects of *other*
 /// kinds — so the caller must run the full match.
 pub fn needle_root_kind_prefilter(needle: &ChunkFacts) -> Option<&'static str> {
     let index = Index::build(needle);
     let &root = index.roots.first()?;
     if is_single_node_hole(&index, root)
+        || contains_binding_predicate(&index, root).is_some()
         || regex_predicate_pattern(&index, root).is_some()
         || descendant_string_pattern(&index, root).is_some()
     {
@@ -127,7 +130,9 @@ pub fn needle_var_declarator_init_kind_prefilter(needle: &ChunkFacts) -> Option<
     if regex_predicate_pattern(&index, init).is_some() {
         return Some("StrLit");
     }
-    if descendant_string_pattern(&index, init).is_some() {
+    if descendant_string_pattern(&index, init).is_some()
+        || contains_binding_predicate(&index, init).is_some()
+    {
         return None;
     }
     Some(index.kind_of(init).as_tag())

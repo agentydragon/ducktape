@@ -77,6 +77,12 @@ pub const STRING_LITERAL_REGEX_PREDICATE: &str = "STR_LITERAL_MATCHING_RE";
 /// distinctive deep value.
 pub const AST_CONTAINS_STRING_PREDICATE: &str = "AST_CONTAINS_STRING";
 
+/// `AST_CONTAINS_BINDING(Anchor)` matches a subtree that references the chunk
+/// binding of the spec entity `Anchor`. The resolver appends that binding as a
+/// string argument once the anchor settles; the matcher reads only that
+/// resolved form.
+pub const AST_CONTAINS_BINDING_PREDICATE: &str = "AST_CONTAINS_BINDING";
+
 /// If `name` is the bare `keyword` hole or a suffixed readability label
 /// beginning with `keyword_`, returns `name`; otherwise `None`. A legacy empty
 /// label (`keyword_`) is accepted as cosmetic and behaves like the bare keyword.
@@ -155,9 +161,12 @@ pub fn is_run_hole_keyword(name: &str) -> bool {
     hole_keyword(name).is_some_and(|keyword| RUN_HOLE_KEYWORDS.contains(&keyword))
 }
 
-/// A predicate callee: `STR_LITERAL_MATCHING_RE` or `AST_CONTAINS_STRING`.
+/// A predicate callee: `STR_LITERAL_MATCHING_RE`, `AST_CONTAINS_STRING` or
+/// `AST_CONTAINS_BINDING`.
 pub fn is_predicate_keyword(name: &str) -> bool {
-    name == STRING_LITERAL_REGEX_PREDICATE || name == AST_CONTAINS_STRING_PREDICATE
+    name == STRING_LITERAL_REGEX_PREDICATE
+        || name == AST_CONTAINS_STRING_PREDICATE
+        || name == AST_CONTAINS_BINDING_PREDICATE
 }
 
 #[cfg(test)]
