@@ -253,8 +253,8 @@ func TestForeignCloneDeletionWaitsOnlyForItsOwnPRs(t *testing.T) {
 				case <-ctx.Done():
 					return
 				}
-				batches <- pullRequestBatch{refs: []string{"refs/heads/slow"}, prs: map[string][]pullRequest{
-					"refs/heads/slow": {{Number: 17, State: "OPEN"}},
+				batches <- pullRequestBatch{refs: []string{"refs/heads/slow"}, results: map[string]pullRequestStatus{
+					"refs/heads/slow": {prs: []pullRequest{{Number: 17, State: "OPEN"}}},
 				}}
 			}
 			if slices.Contains(refs, "refs/heads/ready") {
@@ -328,6 +328,36 @@ func TestPausedRebaseInForeignClonePrimaryCheckoutRequiresReview(t *testing.T) {
 	}
 	if _, err := os.Stat(state); err != nil {
 		t.Fatalf("paused rebase state was removed: %v", err)
+	}
+}
+
+func TestForeignClonePRLookupFailureRequiresReview(t *testing.T) {
+	sourcePath := createGitRepository(t)
+	remote := "https://github.com/acme/widgets"
+	fixtureGit(t, sourcePath, "remote", "add", "origin", remote)
+	root := fixtureClone(t, sourcePath, remote)
+	source, err := openGitRepository(t.Context(), sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known, err := source.worktrees(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote)}
+	snapshot, err := clone.snapshot(t.Context(), known)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cache := clonePRCache{refs: map[string]*clonePRResult{}}
+	lookup := func(_ context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
+		batches <- pullRequestBatch{refs: refs, err: errors.New("GitHub unavailable")}
+	}
+	events := make(chan any, 8)
+	statuses := cache.check(t.Context(), source, snapshot.refs, lookup, events)
+	if verdict, reason := inspectForeignClone(t.Context(), source, snapshot, statuses, nil); verdict != review || !strings.Contains(reason, "GitHub PR status is unknown") {
+		t.Fatalf("failed PR lookup was treated as no open PR: %s: %s", verdict, reason)
 	}
 }
 

@@ -299,7 +299,7 @@ func (c foreignClone) snapshot(ctx context.Context, known []gitWorktree) (cloneS
 	return snapshot, err
 }
 
-func inspectForeignClone(ctx context.Context, source gitRepository, clone cloneSnapshot, prs map[string][]pullRequest, bases []baseFinding) (verdict, string) {
+func inspectForeignClone(ctx context.Context, source gitRepository, clone cloneSnapshot, prs map[string]pullRequestStatus, bases []baseFinding) (verdict, string) {
 	clone.repo.mergeBatch = new(mergeProofBatch)
 	defer clone.repo.mergeBatch.close()
 	for _, base := range bases {
@@ -326,11 +326,11 @@ func inspectForeignClone(ctx context.Context, source gitRepository, clone cloneS
 			return review, "clone has a bare worktree registration"
 		}
 		if finding.verdict == "" {
-			finding = findLandedGitItem(ctx, clone.repo, gitTarget{worktree: &member}, prs[member.ref])
+			finding = classifyGitItem(ctx, clone.repo, gitTarget{worktree: &member}, prs[member.ref], nil)
 		} else if finding.verdict == candidate {
 			// A missing checkout still has a registered tip. It can hold
 			// detached work found nowhere else in the clone.
-			finding = findLandedGitItem(ctx, clone.repo, gitTarget{branch: gitBranch{member.ref, member.tip}}, prs[member.ref])
+			finding = classifyGitItem(ctx, clone.repo, gitTarget{branch: gitBranch{member.ref, member.tip}}, prs[member.ref], nil)
 		}
 		if finding.verdict != candidate {
 			return finding.verdict, fmt.Sprintf("%q: %s", member.path, finding.reason)
@@ -345,7 +345,7 @@ func inspectForeignClone(ctx context.Context, source gitRepository, clone cloneS
 			if proven[ref] {
 				continue
 			}
-			finding := findLandedGitItem(ctx, clone.repo, gitTarget{branch: ref}, prs[ref.ref])
+			finding := classifyGitItem(ctx, clone.repo, gitTarget{branch: ref}, prs[ref.ref], nil)
 			if finding.verdict != candidate {
 				return finding.verdict, fmt.Sprintf("%s: %s", ref.ref, finding.reason)
 			}
@@ -364,8 +364,8 @@ func inspectForeignClone(ctx context.Context, source gitRepository, clone cloneS
 }
 
 type clonePRResult struct {
-	ready chan struct{}
-	prs   []pullRequest
+	ready  chan struct{}
+	status pullRequestStatus
 }
 
 type clonePRCache struct {
@@ -375,7 +375,7 @@ type clonePRCache struct {
 
 // Each worker claims only the names it introduces. A different clone can use
 // a shared name as soon as its batch arrives, even if other batches are slow.
-func (cache *clonePRCache) check(ctx context.Context, repo gitRepository, refs []gitBranch, lookup pullRequests, events chan<- any) map[string][]pullRequest {
+func (cache *clonePRCache) check(ctx context.Context, repo gitRepository, refs []gitBranch, lookup pullRequests, events chan<- any) map[string]pullRequestStatus {
 	if lookup == nil {
 		return nil
 	}
@@ -399,13 +399,13 @@ func (cache *clonePRCache) check(ctx context.Context, repo gitRepository, refs [
 		fetchClonePRs(ctx, repo, claimed, results, lookup, events)
 	}
 
-	prs := make(map[string][]pullRequest, len(results))
+	prs := make(map[string]pullRequestStatus, len(results))
 	for ref, result := range results {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-result.ready:
-			prs[ref] = result.prs
+			prs[ref] = result.status
 		}
 	}
 	return prs
@@ -430,14 +430,21 @@ func fetchClonePRs(ctx context.Context, repo gitRepository, claimed []string, re
 		lookupErr = errors.Join(lookupErr, batch.err)
 		for _, ref := range batch.refs {
 			if result := pending[ref]; result != nil {
-				result.prs = batch.prs[ref]
+				status, ok := batch.results[ref]
+				if !ok && batch.err != nil {
+					status.unknown = true
+				}
+				result.status = status
 				close(result.ready)
 				delete(pending, ref)
 			}
 		}
 	}
-	// Fall back to local proof for names omitted by an unavailable lookup.
+	// An errored lookup that omitted a ref cannot prove that it has no open PR.
 	for _, result := range pending {
+		if lookupErr != nil {
+			result.status.unknown = true
+		}
 		close(result.ready)
 	}
 	if lookupErr != nil && ctx.Err() == nil {
@@ -449,7 +456,7 @@ type cloneRemovalJob struct {
 	clone    foreignClone
 	snapshot cloneSnapshot
 	finding  gitFinding
-	prs      map[string][]pullRequest
+	prs      map[string]pullRequestStatus
 }
 
 func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktree, plan gitPlan, events chan<- any) {
@@ -530,7 +537,7 @@ func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktr
 				}
 				return nil
 			}
-			var prs map[string][]pullRequest
+			var prs map[string]pullRequestStatus
 			if clone.checkPRs {
 				prs = prsCache.check(ctx, repo, snapshot.refs, plan.lookup, events)
 			}
@@ -563,7 +570,7 @@ func removeForeignClone(ctx context.Context, repo gitRepository, job cloneRemova
 	}
 }
 
-func (c foreignClone) revalidate(ctx context.Context, source gitRepository, original cloneSnapshot, prs map[string][]pullRequest) error {
+func (c foreignClone) revalidate(ctx context.Context, source gitRepository, original cloneSnapshot, prs map[string]pullRequestStatus) error {
 	known, err := source.worktrees(ctx)
 	if err != nil {
 		return err
@@ -608,7 +615,7 @@ func (c foreignClone) revalidate(ctx context.Context, source gitRepository, orig
 	return nil
 }
 
-func (c foreignClone) remove(ctx context.Context, source gitRepository, original cloneSnapshot, prs map[string][]pullRequest, recoveryDir, sourceRoot string) error {
+func (c foreignClone) remove(ctx context.Context, source gitRepository, original cloneSnapshot, prs map[string]pullRequestStatus, recoveryDir, sourceRoot string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
