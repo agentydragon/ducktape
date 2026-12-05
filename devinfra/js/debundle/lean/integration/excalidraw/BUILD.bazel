@@ -43,6 +43,11 @@ js_test(
 js_test(
     name = "operations_resolved",
     size = "large",
+    # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
+    args = [
+        "--host-profile",
+        "standard-globals",
+    ],
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
@@ -64,6 +69,11 @@ js_test(
 js_test(
     name = "operations_resolved_selected",
     size = "large",
+    # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
+    args = [
+        "--host-profile",
+        "standard-globals",
+    ],
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
