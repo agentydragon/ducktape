@@ -47,9 +47,9 @@ js_test(
     # `import-meta-absent-env`: the esbuild bundle keeps jotai's and zustand's `import.meta.env`
     # reads; a page sees `undefined`.
     args = [
-        "--host-profile",
+        "--host-promise",
         "standard-globals",
-        "--host-premise",
+        "--host-promise",
         "import-meta-absent-env",
     ],
     data = [
@@ -106,9 +106,9 @@ js_test(
     # `import-meta-absent-env`: the esbuild bundle keeps jotai's and zustand's `import.meta.env`
     # reads; a page sees `undefined`.
     args = [
-        "--host-profile",
+        "--host-promise",
         "standard-globals",
-        "--host-premise",
+        "--host-promise",
         "import-meta-absent-env",
     ],
     data = [

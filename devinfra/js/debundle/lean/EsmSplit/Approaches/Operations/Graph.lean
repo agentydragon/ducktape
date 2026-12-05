@@ -206,7 +206,7 @@ structure GraphPart where
   An entry the module does not read is a bare import. Planning keeps them, and
   `GraphState.settle` refuses a layout whose dependencies a list does not cover. -/
   declared : Std.HashMap String (List String) := {}
-  /-- The `import.meta` keys a host premise makes absent in this module (`ModuleLocation.absentImportMetaKeys`). -/
+  /-- The `import.meta` keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`). -/
   absent : List String := []
 
 /-- Plan `spec` inside the original lexical scope of `part` and build its
@@ -330,7 +330,7 @@ structure GraphInput where
   standIns : List String := []
   /-- `import()` and `import.meta` uses of the stand-ins, which have no units to scan. -/
   standInUses : LocationUses := {}
-  /-- The `import.meta` keys the host premises make absent (`HostPremise.importMetaAbsentKeys`); each module
+  /-- The `import.meta` keys the host promises make absent (`HostPromise.importMetaAbsentKeys`); each module
   decodes with those its own code cannot add (`ModuleLocation.absentImportMetaKeys`). -/
   absentKeys : List String := []
 
@@ -373,12 +373,12 @@ structure CheckedGraph where
   nodes : Array ESTree.TopLevel
 
 /-- A checked layout of the graph and its guarantee against `baseline` in every
-world that satisfies `premises` (`checkLinkedMove`). Both programs include
+world that satisfies `promises` (`checkLinkedMove`). Both programs include
 the template objects' provider. -/
-structure CheckedLayout (premises : List HostPremise) (baseline : Program) where
+structure CheckedLayout (promises : List HostPromise) (baseline : Program) where
   installed : Program
   strength : Strength
-  holds : strength.Holds (HostPremise.Worlds premises) baseline installed
+  holds : strength.Holds (HostPromise.Worlds promises) baseline installed
 
 /-- The link of the original graph, and its incoming-region index once a check
 needs it: every check links the same original program. -/
@@ -391,8 +391,8 @@ structure OriginalLink (p : Program) where
 so a state depends only on the operations that were applied to it. `layout`
 is the guarantee of the last check. -/
 structure GraphState where
-  /-- The host premises that every move check assumes (`checkLinkedMove`). -/
-  premises : List HostPremise
+  /-- The host promises that every move check assumes (`checkLinkedMove`). -/
+  promises : List HostPromise
   entry : String
   nodes : Array ESTree.TopLevel
   parts : Array GraphPart
@@ -402,21 +402,21 @@ structure GraphState where
   installed : Program
   /-- The link of `installed`, shared by every check: each links the same program. -/
   originalLink : Except String (OriginalLink installed)
-  layout : CheckedLayout premises installed
+  layout : CheckedLayout promises installed
 
 /-- Every accepted operation, a batch included, preserves the original graph. -/
 theorem GraphState.preservesBaseline (state : GraphState) :
-    Preserves (HostPremise.Worlds state.premises) state.installed state.layout.installed :=
+    Preserves (HostPromise.Worlds state.promises) state.installed state.layout.installed :=
   state.layout.holds.preserves
 
 private def GraphState.together (state : GraphState) (parts : Array GraphPart) : Program :=
   ⟨state.entry, parts.toList.flatMap (·.modules)⟩
 
-def GraphState.init (premises : List HostPremise) (entry : String) (input : GraphInput) :
+def GraphState.init (promises : List HostPromise) (entry : String) (input : GraphInput) :
     Except String GraphState := do
-  -- The modules decoded with `input.absentKeys`; the move checks assume exactly those premises.
-  unless input.absentKeys == HostPremise.importMetaAbsentKeys premises do
-    throw "the graph was decoded under other import.meta premises than the checks assume"
+  -- The modules decoded with `input.absentKeys`; the move checks assume exactly those promises.
+  unless input.absentKeys == HostPromise.importMetaAbsentKeys promises do
+    throw "the graph was decoded under other import.meta promises than the checks assume"
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
   let mut templates := #[]
@@ -438,7 +438,7 @@ def GraphState.init (premises : List HostPremise) (entry : String) (input : Grap
   -- A site keeps its binding wherever its unit moves, so both layouts read the
   -- one template object the registry allocates for it.
   let installed ← LinkedInput.installTemplates before templates.toList
-  return { premises, entry, nodes, parts, templates := templates.toList, uses, before, installed
+  return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed
            originalLink := (checkLink installed).map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
            layout := { installed, strength := .runs, holds := Strength.Holds.refl .runs _ installed } }
@@ -512,7 +512,7 @@ private def named (result : Except String α) : Except Refused α :=
 /-- Check the layout `parts` against the original graph: the linked schedules
 and every original module's public live cells. A refusal names graph-wide units. -/
 private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
-    Except Refused (CheckedLayout state.premises state.installed) := do
+    Except Refused (CheckedLayout state.promises state.installed) := do
   let after := state.together parts
   named (checkGraph after)
   let candidate ← named (LinkedInput.installTemplates after state.templates)
@@ -526,7 +526,7 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
     match resolve pair.before.linked, resolve pair.after.linked with
     | .ok a, .ok b => backEdges parts original after a b
     | _, _ => []
-  let ⟨strength, ⟨_, holds⟩⟩ ← (checkLinkedMoveNaming state.premises pair (allowInitializerSwap := true)
+  let ⟨strength, ⟨_, holds⟩⟩ ← (checkLinkedMoveNaming state.promises pair (allowInitializerSwap := true)
       (incoming := shared.incoming)).mapError
     fun (refused : ExactProjectedSwap.ExchangeRefusal) =>
       ({ reason := refused.reason, units := refused.units, backEdges := edges () } : Refused)

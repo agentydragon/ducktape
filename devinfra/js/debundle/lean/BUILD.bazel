@@ -760,8 +760,8 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_host_premise",
-    srcs = ["EsmSplit/CoreJS/HostPremise.lean"],
+    name = "corejs_host_promise",
+    srcs = ["EsmSplit/CoreJS/HostPromise.lean"],
     deps = [
         ":corejs_stable_intrinsic",
         ":corejs_throw_equivalent",
@@ -769,9 +769,9 @@ lean_library(
 )
 
 executable_test(
-    name = "corejs_host_premise_test",
-    src = "EsmSplit/CoreJS/HostPremiseTest.lean",
-    deps = [":corejs_host_premise"],
+    name = "corejs_host_promise_test",
+    src = "EsmSplit/CoreJS/HostPromiseTest.lean",
+    deps = [":corejs_host_promise"],
 )
 
 lean_library(
@@ -1374,7 +1374,7 @@ lean_library(
     srcs = ["EsmSplit/Approaches/Operations/Hoisted.lean"],
     deps = [
         ":corejs_exact_projected_swap",
-        ":corejs_host_premise",
+        ":corejs_host_promise",
         ":corejs_link_world",
         ":corejs_linked_pivot_certificate",
         ":corejs_linked_pivot_check",
@@ -1409,11 +1409,12 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.Graph",
         "EsmSplit.Approaches.Operations.Hoisted",
         "EsmSplit.Approaches.Operations.Move",
-        "EsmSplit.CoreJS.HostPremise",
+        "EsmSplit.CoreJS.HostPromise",
         "EsmSplit.CoreJS.ThrowEquivalent",
     ],
     required_theorems = [
-        "CoreJS.HostPremise.intrinsics_worlds",
+        "CoreJS.HostPromise.closure_worlds",
+        "CoreJS.HostPromise.intrinsics_worlds",
         "CoreJS.LinkedBehavior.Strength.Holds.mono",
         "CoreJS.LinkedBehavior.Strength.Holds.trans",
         "CoreJS.LinkedBehavior.runUnits_pivot_stop",

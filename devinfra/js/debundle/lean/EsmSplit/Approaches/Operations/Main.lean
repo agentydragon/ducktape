@@ -185,7 +185,7 @@ private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : 
       return (state.1, state.2.set identity op.to)
     | .batch .. => throw "a batch takes the graph route").mapError Refusal.ofReason
 
-private def checked (premises : List CoreJS.HostPremise)
+private def checked (promises : List CoreJS.HostPromise)
     (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) :
@@ -193,7 +193,7 @@ private def checked (premises : List CoreJS.HostPremise)
   let (source, uses) := source
   let (((state, renames), found), refused) ← applyOperations keepGoing refusal
     (leveled (·.1.strength) (checkedStep uses (RenameFacts.ofNodes source.nodes) existing))
-    ((← IO.ofExcept (initialDecoded premises source), []), #[]) requests
+    ((← IO.ofExcept (initialDecoded promises source), []), #[]) requests
   -- One module: a move's units are the linked unit ids.
   match CoreJS.LinkedBehavior.checkLink state.baseline with
   | .ok link =>
@@ -343,7 +343,7 @@ private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (ma
 
 /-- `record` receives the refused operations once all are checked, before
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
-private def runSource (premises : List CoreJS.HostPremise) (path out work : System.FilePath)
+private def runSource (promises : List CoreJS.HostPromise) (path out work : System.FilePath)
     (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
     (refusal : IO.Ref (Option LogRefusal)) (guarantees : ReportSink)
     (record : List LogRefusal → IO Unit) : IO CoreJS.Program := do
@@ -357,24 +357,24 @@ private def runSource (premises : List CoreJS.HostPremise) (path out work : Syst
   let root := path.parent.getD "."
   let existing ← (requests.flatMap (·.targets)).filterM fun (target : String) => (root / target).pathExists
   if deps.isEmpty then
-    if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests (CoreJS.HostPremise.importMetaAbsentKeys premises)) then
-      let ((program, renames), refused) ← checked premises decoded requests existing keepGoing refusal guarantees
+    if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests (CoreJS.HostPromise.importMetaAbsentKeys promises)) then
+      let ((program, renames), refused) ← checked promises decoded requests existing keepGoing refusal guarantees
       record refused
       let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source (some name) renames.display)
       let worker (module : String) := module != name && (program.find module).isSome
       publish [{ programs, source, input, work, renames }] (.single name entry.nodes) out work program
-        (restoreProgram renames.restore worker) maxImportDepth [name] [] (CoreJS.HostPremise.importMetaAbsentKeys premises)
+        (restoreProgram renames.restore worker) maxImportDepth [name] [] (CoreJS.HostPromise.importMetaAbsentKeys promises)
       return program
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root work standIns (requests.flatMap (·.modules)) []
-    (CoreJS.HostPremise.importMetaAbsentKeys premises)
+    (CoreJS.HostPromise.importMetaAbsentKeys promises)
   let ((state, found), refused) ← applyOperations keepGoing refusal
     (leveled (·.layout.strength) (·.apply · existing))
-    (← IO.ofExcept (GraphState.init premises name files), #[]) requests
+    (← IO.ofExcept (GraphState.init promises name files), #[]) requests
   state.report guarantees (numberLevels (acceptedNumbers requests.length refused) found)
   record refused
   publishGraph state.checked out work maxImportDepth
-    (CoreJS.HostPremise.importMetaAbsentKeys premises)
+    (CoreJS.HostPromise.importMetaAbsentKeys promises)
 
 /-- A refusal: the operation's number (from 1), its request, why it was
 refused and, for a batch, the implicated moves. -/
@@ -419,7 +419,7 @@ exactly as with `--exclude`; `moves` and `renamed` receive the accepted
 operations and `report` the operation numbers and refusals. With
 `renameMembers`, the members of the accepted moves are renamed after the last
 move (`Resolved.renames`), batch or not. -/
-private def runResolved (premises : List CoreJS.HostPremise) (path out work : System.FilePath)
+private def runResolved (promises : List CoreJS.HostPromise) (path out work : System.FilePath)
     (chunks : List (String × Json)) (chunkModules : List (String × String)) (options : ResolvedArgs)
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
@@ -445,12 +445,12 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
   IO.ofExcept (validateModulePaths [name])
   let root := path.parent.getD "."
   let files ← discover entry deps root work standIns (chunks.map (·.2.1)) digests
-    (CoreJS.HostPremise.importMetaAbsentKeys premises)
+    (CoreJS.HostPromise.importMetaAbsentKeys promises)
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
   let resolved := steps.flatMap (·.moves)
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
-  let init ← IO.ofExcept (GraphState.init premises name files)
+  let init ← IO.ofExcept (GraphState.init promises name files)
   -- Every rename names a chunk's binding, so scan each chunk once.
   let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
     fun (file, _, _) => if chunks.any (·.2.1 == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
@@ -489,7 +489,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
       (rename renames state next).mapError fun (why : RenameRefusal) =>
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
     return ← publishGraph state.checked out work maxImportDepth
-      (CoreJS.HostPremise.importMetaAbsentKeys premises) originalParse
+      (CoreJS.HostPromise.importMetaAbsentKeys promises) originalParse
   -- The state also holds each refused owner and its refusal, for later explanations.
   let step (step : Resolved.Step) (known : Option Refusal) :
       StateT (GraphState × Array Resolved.Move × KeepGoingReport × Array ((String × String) × String))
@@ -552,7 +552,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
   report.set checked
   state.report guarantees checked.levels
   publishGraph state.checked out work maxImportDepth
-    (CoreJS.HostPremise.importMetaAbsentKeys premises) originalParse
+    (CoreJS.HostPromise.importMetaAbsentKeys promises) originalParse
 
 private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except String (ResolvedArgs × List String)
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
@@ -566,17 +566,16 @@ private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except S
 
 private def usage : String :=
   "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
-    "operations [--host-profile NAME] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
+    "operations [--host-promise ID]* AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
     "(--placements RESOLVED.json)+ (--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
-    "FLAGS are --lower-all, --keep-going, --host-profile NAME, --host-premise ID, --max-import-depth N " ++
+    "FLAGS are --lower-all, --keep-going, --host-promise ID (repeatable), --max-import-depth N " ++
       "and --reference-budget-ms N"
 
-/-- The verdict field listing every host premise in force and where it came from. -/
-private def hostAssumptionsJson (a : CoreJS.HostAssumptions) : Json :=
-  Json.mkObj [
-    ("profile", match a.profile with | some name => .str name | none => .null),
-    ("premises", .arr (a.premises.map fun (p, source) =>
-      Json.mkObj [("id", .str p.id), ("text", .str p.text), ("source", .str source)]).toArray)]
+/-- The verdict field listing every host promise in force: the given ones and what they imply. -/
+private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
+  .arr (a.entries.map fun (p, impliedBy) =>
+    Json.mkObj [("id", .str p.id), ("text", .str p.text),
+      ("impliedBy", match impliedBy with | some id => .str id | none => .null)]).toArray
 
 /-- Leading flags. -/
 private structure Flags where
@@ -584,29 +583,27 @@ private structure Flags where
   keepGoing : Bool := false
   /-- `--renames=on|off`, for `--placements` only. -/
   renames : Option Bool := none
-  host : CoreJS.HostAssumptions := {}
+  host : CoreJS.HostPromises := {}
   /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
   maxImportDepth : Option Nat := none
   /-- `--reference-budget-ms N`: the reference run's wall-clock budget (`ReferenceRun.bounded`). -/
   referenceBudgetMs : Nat := 20000
 
-/-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-profile NAME`,
-`--host-premise ID` and `--max-import-depth N`, in any order. -/
+/-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
+`--max-import-depth N` and `--reference-budget-ms N`, in any order. -/
 private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
   | "--lower-all" :: rest => flags { acc with standIns := false } rest
   | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
   | "--renames=on" :: rest => flags { acc with renames := some true } rest
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
-  | "--host-profile" :: name :: rest => do
-    flags { acc with host := ← acc.host.withProfile (← CoreJS.HostPremiseProfile.ofName name) } rest
+  | "--host-promise" :: id :: rest => do
+    flags { acc with host := ← acc.host.add (← CoreJS.HostPromise.ofId id) } rest
   | "--max-import-depth" :: n :: rest => do
     let some limit := n.toNat? | throw s!"expected --max-import-depth N, got {n}"
     flags { acc with maxImportDepth := some limit } rest
   | "--reference-budget-ms" :: n :: rest => do
     let some ms := n.toNat? | throw s!"expected --reference-budget-ms N, got {n}"
     flags { acc with referenceBudgetMs := ms } rest
-  | "--host-premise" :: id :: rest => do
-    flags { acc with host := ← acc.host.add (← CoreJS.HostPremise.ofId id) "flag" } rest
   | arg :: rest =>
     if arg.startsWith "--renames" then throw s!"expected --renames=on or --renames=off, got {arg}"
     else pure (acc, arg :: rest)
@@ -631,10 +628,9 @@ def main (args : List String) : IO UInt32 := do
       return 1
   let { standIns, keepGoing, host, .. } := flagged
   let guarantees : ReportSink := { budgetMs := flagged.referenceBudgetMs, report := reported }
-  let premises := host.list
+  let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
-    let fields := if host.premises.isEmpty && host.profile.isNone then fields
-      else fields ++ [("hostAssumptions", hostAssumptionsJson host)]
+    let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
     let converted ← moves.get
     let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
       (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []
@@ -684,7 +680,7 @@ def main (args : List String) : IO UInt32 := do
       -- function and class names, which resolver members routinely include.
       let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work =>
-        runResolved premises entry outDir work chunks.toList bound.toList options standIns keepGoing
+        runResolved promises entry outDir work chunks.toList bound.toList options standIns keepGoing
           flagged.maxImportDepth renameMembers
           moves renamed kept refusal batchRefusal guarantees
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
@@ -714,19 +710,19 @@ def main (args : List String) : IO UInt32 := do
         let some module := requests.head?.bind (·.modules.head?) |
           throw (IO.userError "expected at least one operation")
         -- Without a deployment, the first operation's module names the input.
-        match ← IO.ofExcept (standalone? module nodes requests (CoreJS.HostPremise.importMetaAbsentKeys premises)) with
-        | some decoded => return (← checked premises decoded requests [] false refusal guarantees).1.1
+        match ← IO.ofExcept (standalone? module nodes requests (CoreJS.HostPromise.importMetaAbsentKeys promises)) with
+        | some decoded => return (← checked promises decoded requests [] false refusal guarantees).1.1
         | none =>
           let file ← IO.ofExcept (GraphModule.fromAST module ast)
-          let input ← IO.ofExcept (({ absentKeys := CoreJS.HostPremise.importMetaAbsentKeys premises } : GraphInput).push file)
-          let init ← IO.ofExcept (GraphState.init premises module input)
+          let input ← IO.ofExcept (({ absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises } : GraphInput).push file)
+          let init ← IO.ofExcept (GraphState.init promises module input)
           let (state, found) ← ofLog refusal
             (applyAll (leveled (·.layout.strength) (·.apply · [])) (init, #[]) requests)
           state.report guarantees (numberLevels (acceptedNumbers requests.length []) found)
           return state.checked.program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
-        runSource premises sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
+        runSource promises sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
           record
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]

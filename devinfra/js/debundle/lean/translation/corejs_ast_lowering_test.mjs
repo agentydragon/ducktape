@@ -129,14 +129,9 @@ const ecmaStable = contract("ecma-stable", {
   stableIntrinsicValues: ["Object.defineProperty"],
 });
 assert.deepEqual(censusFor(["--host-contract", ecmaStable]), ecmaCensus);
-const browserStable = contract("browser-stable", { profile: "browser-page", stableIntrinsicValues: ["Math.PI"] });
-assert.deepEqual(censusFor(["--host-contract", browserStable]), browserCensus);
 // Both reports use the certified contract reader and preserve the same
 // first refusals, including for supported stable-intrinsic contracts.
-for (const [contractPath, expected] of [
-  [ecmaStable, ecmaCensus],
-  [browserStable, browserCensus],
-]) {
+for (const [contractPath, expected] of [[ecmaStable, ecmaCensus]]) {
   const concrete = JSON.parse(
     execFileSync(process.env.COREJS, ["--lowering-census", globalsFile, "--host-contract", contractPath], {
       encoding: "utf8",

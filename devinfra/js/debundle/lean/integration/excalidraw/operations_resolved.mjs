@@ -5,8 +5,8 @@
 // units stay in their chunk. Test arguments (`--test_arg`) are passed to the
 // CLI: `--sequential` (skip the batch) and `--exclude CHUNK::OWNER` (leave an
 // owner in its chunk) after `--placements`, anything else as leading flags,
-// for example `--host-premise ID`. The targets pass `--host-profile standard-globals`
-// and `--host-premise import-meta-absent-env`.
+// for example `--host-promise ID`. The targets pass
+// `--host-promise standard-globals --host-promise import-meta-absent-env`.
 // Writes `report.json` to the undeclared outputs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -61,7 +61,7 @@ const refusedRenames = {};
 for (const { category } of renameRefusals) refusedRenames[category] = (refusedRenames[category] ?? 0) + 1;
 const report = {
   status: verdict.status,
-  hostPremises: verdict.hostAssumptions?.premises.map(({ id, source }) => `${id} (${source})`),
+  hostPromises: verdict.hostPromises?.map(({ id, impliedBy }) => (impliedBy ? `${id} (implied by ${impliedBy})` : id)),
   exitCode: result.status,
   elapsedMs,
   reason: verdict.reason,
@@ -104,7 +104,7 @@ const backEdgeOwners = report.refused.filter(({ missingDependencies }) => missin
 console.log(
   JSON.stringify({
     status: report.status,
-    hostPremises: report.hostPremises,
+    hostPromises: report.hostPromises,
     elapsedMs,
     accepted: report.accepted.length,
     acceptedUnits: report.accepted.reduce((sum, move) => sum + move.units, 0),

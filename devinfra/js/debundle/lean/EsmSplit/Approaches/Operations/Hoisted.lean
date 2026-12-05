@@ -1,5 +1,5 @@
 import EsmSplit.CoreJS.ExactProjectedSwap
-import EsmSplit.CoreJS.HostPremise
+import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.HoistedFunctionLink
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedPivotCertificate
@@ -105,10 +105,10 @@ private def throwingAdvance? (intrinsics : List StableIntrinsic) (source candida
   return none
 
 /-- What a move check established against the source, in every world that
-satisfies the premises. -/
-abbrev Checked (premises : List HostPremise) (source candidate : Program) :=
+satisfies the promises. -/
+abbrev Checked (promises : List HostPromise) (source candidate : Program) :=
   (strength : Strength) ×
-    PLift (SameExports source candidate ∧ strength.Holds (HostPremise.Worlds premises) source candidate)
+    PLift (SameExports source candidate ∧ strength.Holds (HostPromise.Worlds promises) source candidate)
 
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run
 allocation-only declarations ahead of crossed units by the linked pivot rule:
@@ -119,18 +119,18 @@ call code that does. A binding the initializer reads in another region gets
 the same protection, except from that region's own local declaration, so no
 crossed unit writes it. A refusal lists the linked unit ids it names.
 
-The result holds in every world that satisfies `premises`
-(`HostPremise.Worlds`); with none, in every world. Only the pivot proof uses
+The result holds in every world that satisfies `promises`
+(`HostPromise.Worlds`); with none, in every world. Only the pivot proof uses
 their stable intrinsics, to show that an initializer reading one completes
 normally wherever it runs. Exact exchanges give equal runs (`.runs`); the
 pivot rule gives equal endings and equal effects up to a stop (`.stops`),
 or equal endings only (`.endings`) when the schedule rotates a local group. -/
-def checkLinkedMoveNaming (premises : List HostPremise) {source candidate : Program}
+def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
-    Except ExactProjectedSwap.ExchangeRefusal (Checked premises source candidate) :=
-  let intrinsics := HostPremise.intrinsics premises
+    Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate) :=
+  let intrinsics := HostPromise.intrinsics promises
   -- Both checks compare the two linked heaps, whose closures carry their whole
   -- function bodies: compare them once.
   let initial := Thunk.mk fun _ => StateMatch.probe pair.before.ready pair.after.ready
@@ -151,8 +151,8 @@ def checkLinkedMoveNaming (premises : List HostPremise) {source candidate : Prog
     match checkLinkedSchedules intrinsics pair.before pair.after {} (incoming := incoming)
         (initial := initial) with
     | .ok ⟨level, stops, _, ⟨equivalent, exports, throws, stopped⟩⟩ =>
-      let worlds : ∀ w, HostPremise.Worlds premises w → StableIntrinsic.Worlds intrinsics w :=
-        fun _ => HostPremise.intrinsics_worlds
+      let worlds : ∀ w, HostPromise.Worlds promises w → StableIntrinsic.Worlds intrinsics w :=
+        fun _ => HostPromise.intrinsics_worlds
       match level, equivalent with
       | .allOutcomes, runs =>
         return ⟨.runs, exports, fun w hw => runs w (worlds w hw)⟩
@@ -164,14 +164,14 @@ def checkLinkedMoveNaming (premises : List HostPremise) {source candidate : Prog
           return ⟨.endings, exports, Strength.Holds.mono (s := .endings) ⟨normal, throws⟩ worlds⟩
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}")
 
-def checkLinkedMove (premises : List HostPremise) {source candidate : Program}
+def checkLinkedMove (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :
-    Except String (Checked premises source candidate) :=
-  (checkLinkedMoveNaming premises pair allowInitializerSwap).mapError (·.reason)
+    Except String (Checked promises source candidate) :=
+  (checkLinkedMoveNaming promises pair allowInitializerSwap).mapError (·.reason)
 
-def checkHoistedMove (premises : List HostPremise) (source candidate : Program)
+def checkHoistedMove (promises : List HostPromise) (source candidate : Program)
     (allowInitializerSwap := false) :
-    Except String (Checked premises source candidate) := do
-  checkLinkedMove premises (← checkProbePair source candidate) allowInitializerSwap
+    Except String (Checked promises source candidate) := do
+  checkLinkedMove promises (← checkProbePair source candidate) allowInitializerSwap
 
 end EsmSplit.Approaches.Operations

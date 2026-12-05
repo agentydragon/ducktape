@@ -10,7 +10,7 @@ bb run "//$p:operations" -- "$fixture/entry.mjs" "$fixture/operation.json" "$PWD
 
 The CLI also takes the selector resolver's ownership export instead of a hand-written log: `operations --placements resolved.json --chunk ID=MODULE … ENTRY.js OUT`. See [Moves from resolved selector ownership](approaches/operations/README.md#moves-from-resolved-selector-ownership).
 
-After printing, the CLI reparses the staged output and checks that it lowers to the program Lean constructed. The guarantee is about the CoreJS model of JavaScript. It relies on the parser, scope annotations, lowering and the model's fidelity. [Uncaught exceptions](approaches/operations/README.md#uncaught-exceptions) states the guarantee. [Host profiles](approaches/operations/README.md#host-profiles) lists the optional host premises. The [import guarantees specification](docs/import_guarantees.md) covers external clients and deployment.
+After printing, the CLI reparses the staged output and checks that it lowers to the program Lean constructed. The guarantee is about the CoreJS model of JavaScript. It relies on the parser, scope annotations, lowering and the model's fidelity. [Uncaught exceptions](approaches/operations/README.md#uncaught-exceptions) states the guarantee. [Host promises](approaches/operations/README.md#host-promises) lists the optional host promises. The [import guarantees specification](docs/import_guarantees.md) covers external clients and deployment.
 
 Next work: [operations PLAN](approaches/operations/PLAN.md). Contract and acceptance: [SPEC.md](SPEC.md). Required inputs: [`SUPPORT.md`](SUPPORT.md). Fragment covered by the model tests: [CoreJS coverage](model/README.md).
 
