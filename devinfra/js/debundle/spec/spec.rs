@@ -1165,6 +1165,53 @@ pub struct LogicalModule {
     /// which emits a `//` block. Same non-emitting contract and STYLE.md local
     /// exemption (see AGENTS.md § Spec).
     pub note: Option<String>,
+    /// The module's static imports, in order, declared for the operations CLI
+    /// (`lean/approaches/operations/README.md` § Import order). `None`: the
+    /// consumer derives them. Each entry is imported in this order; one the
+    /// module reads nothing from is a bare import. Structurally validated by
+    /// [`validate_module_imports`]; whether it covers the module's dependencies
+    /// is the consumer's check.
+    pub imports: Option<Vec<ModuleImport>>,
+}
+
+/// One entry of a [`LogicalModule::imports`] list.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ModuleImport {
+    /// A logical module of the same chunk.
+    Module(ModulePath),
+    /// A chunk's own module, by chunk ID: an original provider, or the
+    /// module's own chunk.
+    Chunk(String),
+}
+
+/// Every `module:` entry of a declared import list names another logical
+/// module of the same chunk.
+pub fn validate_module_imports(
+    logical_modules: &BTreeMap<String, BTreeMap<String, LogicalModule>>,
+) -> std::result::Result<(), String> {
+    for (chunk, modules) in logical_modules {
+        let paths = modules
+            .keys()
+            .map(|raw| ModulePath::parse(raw, "").map_err(|e| e.to_string()))
+            .collect::<std::result::Result<BTreeSet<_>, _>>()?;
+        for (raw, module) in modules {
+            let path = ModulePath::parse(raw, "").map_err(|e| e.to_string())?;
+            for entry in module.imports.iter().flatten() {
+                if let ModuleImport::Module(target) = entry {
+                    if *target == path {
+                        return Err(format!("{chunk}::{path}: imports: lists the module itself"));
+                    }
+                    if !paths.contains(target) {
+                        return Err(format!(
+                            "{chunk}::{path}: imports: unknown module `{target}` (not a logical module of chunk `{chunk}`)"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 impl LogicalModule {

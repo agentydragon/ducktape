@@ -378,6 +378,7 @@ fn load_tree(
     let config: AuthoringConfig = read_yaml(config_path)?;
     let roots = module_roots_from_config(&config)?;
     let logical_modules = load_logical_modules(modules_root, &roots)?;
+    spec::validate_module_imports(&logical_modules).map_err(anyhow::Error::msg)?;
     let vendor = vendor_map(
         read_yaml::<VendorMarksFile>(vendor_marks_path)?.vendor_marks,
         source_root,
