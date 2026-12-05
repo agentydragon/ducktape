@@ -1,8 +1,8 @@
 import EsmSplit.Approaches.Operations.Hoisted
 import EsmSplit.CoreJS.AuthenticatedSource
-import EsmSplit.CoreJS.CheckedMoveSplit
-import EsmSplit.CoreJS.CheckedSplit
-import EsmSplit.CoreJS.IndexedInlineConstructor
+import EsmSplit.CoreJS.CommutingMoveSplit
+import EsmSplit.CoreJS.OrderPreservingSplit
+import EsmSplit.CoreJS.PlacementConstructor
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ModuleLocation
 import EsmSplit.CoreJS.PrimitiveRhs
@@ -114,7 +114,7 @@ def summarizeUnit (exports : List (Name × Name)) (node : ESTree.TopLevel) (stmt
     EsmSplit.Stmt :=
   -- Every lowered unit may stay in place, concrete or opaque. The footprint
   -- only guides planning: the linked schedule check proves each placement.
-  let summary := CheckedSplit.summarizeStmt exports stmt
+  let summary := OrderPreservingSplit.summarizeStmt exports stmt
   let writes := Lower.analyzeTop node.item
   let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
   let hoisted := !stmt.unhoisted
@@ -133,7 +133,7 @@ def initialDecoded (premises : List HostPremise) (decoded : LinkedInput.DecodedS
     throw "checked construction does not install template objects"
   -- Only literal and alias declarations use the commuting-move proof.
   if decoded.localExports.isEmpty && !decoded.nodes.any (Lower.isDefaultExpression ·.item) &&
-      decoded.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
+      decoded.source.body.all (CommutingMoveSplit.simpleConst ∘ Prod.snd) then
     return initial premises decoded.program
   let source ← AuthenticatedSource.checkIndexedSource decoded
   let listed := source.localExports.flatMap (·.names)
@@ -210,7 +210,7 @@ private def checkPlanSchedule (premises : List HostPremise) {baseline : Program}
       checkHoistedMove premises indexed.source.program output (allowInitializerSwap := orderChanged)
     return { output, preserves := indexed.sourceEq ▸ preserves }
   else
-    let built ← IndexedInlineConstructor.constructWithPlan indexed.source indexed.bundle spec plan
+    let built ← PlacementConstructor.constructWithPlan indexed.source indexed.bundle spec plan
     return {
       output := built.program
       preserves := preserves_of_runs fun world _ display fuel => by
@@ -290,7 +290,7 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
   operation.checkSelection state.program state.program.entry (state.indexed.map (·.source.nodes))
   let spec := placement state.program operation
   let denseMove (_ : Unit) : Except String (Transition state.premises state.baseline) := do
-    let built ← CheckedMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion
+    let built ← CommutingMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion
       (planMove state.program operation spec)
     -- The simple-constant proof relates normal completions only; the linked
     -- schedule check adds uncaught exceptions.
@@ -302,7 +302,7 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     | none => denseMove ()
     | some indexed => do
       if !indexed.source.localExports.isEmpty &&
-          indexed.source.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
+          indexed.source.source.body.all (CommutingMoveSplit.simpleConst ∘ Prod.snd) then
         match denseMove () with
         | .ok built => pure built
         | .error _ => checkIndexedMove state.premises indexed state.program operation spec

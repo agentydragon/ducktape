@@ -1,6 +1,6 @@
-import EsmSplit.CoreJS.CheckedMoveSplit
+import EsmSplit.CoreJS.CommutingMoveSplit
 
-open CoreJS CoreJS.CheckedMoveSplit
+open CoreJS CoreJS.CommutingMoveSplit
 
 private def entry :=
   "entry.mjs"
@@ -31,7 +31,7 @@ private def spec : EsmSplit.Spec :=
 def main : IO Unit := do
   let built ← IO.ofExcept (checkedMoveSplit source spec .normalCompletion)
   let output := built.split.program
-  unless CheckedSplit.requestedPlacement source spec == [(2, entry), (0, left), (1, right)] do
+  unless OrderPreservingSplit.requestedPlacement source spec == [(2, entry), (0, left), (1, right)] do
     throw (IO.userError "the requested owners changed")
   unless output.evalOrder == [right, left, entry] do
     throw (IO.userError "the requested module order changed")
@@ -71,8 +71,8 @@ def main : IO Unit := do
       modules :=
         output.modules.map fun m =>
           if m.name == entry then { m with exports := [("result", "a")] } else m }
-  let _ ← IO.ofExcept (CheckedSplit.checkOutput built.split output)
-  match CheckedSplit.checkOutput built.split wrong with
+  let _ ← IO.ofExcept (OrderPreservingSplit.checkOutput built.split output)
+  match OrderPreservingSplit.checkOutput built.split wrong with
   | .error _ =>
     pure ()
   | .ok _ =>

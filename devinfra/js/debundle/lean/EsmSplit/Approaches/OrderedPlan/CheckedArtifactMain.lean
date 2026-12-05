@@ -34,7 +34,7 @@ private def run (manifestPath out : System.FilePath) (requested : Guarantee) (ch
               timePhase timings "checked_placement" fun _ =>
                   IO.ofExcept
                     (CoreJS.ResolvedPlacement.resolve source spec
-                      (CoreJS.CheckedSplit.requestedPlacement source))
+                      (CoreJS.OrderPreservingSplit.requestedPlacement source))
             let built ←
               timePhase timings "checked_construction" fun _ =>
                   IO.ofExcept (CoreJS.SparseCheckedSplit.construct placement requested)
@@ -50,7 +50,7 @@ private def run (manifestPath out : System.FilePath) (requested : Guarantee) (ch
           do
             let built ←
               timePhase timings "checked_construction" fun _ =>
-                  IO.ofExcept (CoreJS.CheckedSplit.checkedSplit source spec requested)
+                  IO.ofExcept (CoreJS.OrderPreservingSplit.checkedSplit source spec requested)
             let programs ←
               timePhase timings "output_ast" fun _ =>
                   IO.ofExcept (ESTreeEmit.programs nodes built.bundle built.plan input.source)

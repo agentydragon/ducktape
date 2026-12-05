@@ -1,9 +1,9 @@
-import EsmSplit.CoreJS.CheckedSplit
+import EsmSplit.CoreJS.OrderPreservingSplit
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedPivotCheck
 import EsmSplit.CoreJS.StateMatch
 
-open CoreJS CoreJS.CheckedSplit
+open CoreJS CoreJS.OrderPreservingSplit
 
 private def entry :=
   "entry.mjs"
@@ -79,7 +79,7 @@ theorem sourcePlacement :
 /-- The existing strict contract has no output for this fixture: its compact
 placement asks for ordinal 1, but the source has executable ordinals 0 and 2. -/
 theorem noCompactSound (candidate : Program) (requested : Guarantee) :
-    ¬CoreJS.CheckedSplit.Sound (source (.num 42)) spec requested candidate := by
+    ¬CoreJS.OrderPreservingSplit.Sound (source (.num 42)) spec requested candidate := by
   intro sound
   have ids := sound.1.2.1
   rw [compactPlacement] at ids
@@ -89,7 +89,7 @@ theorem noCompactSound (candidate : Program) (requested : Guarantee) :
   exact (by decide : ¬([0, 2] : List Nat).Perm [0, 1]) ids
 
 /-- The strict obligations with the authored placement expressed in actual
-source unit IDs. This differs from `CheckedSplit.Sound` until its placement
+source unit IDs. This differs from `OrderPreservingSplit.Sound` until its placement
 mapping carries those IDs instead of compact list positions. -/
 def Sound (source : Program) (spec : EsmSplit.Spec) (output : Program) : Prop :=
   Places (requestedSourcePlacement source spec) source output ∧

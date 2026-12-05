@@ -8,7 +8,7 @@ import EsmSplit.Split
 /-! Construct a CoreJS split for an order-preserving placement of simple
 declarations. The caller supplies the original program and authored spec. -/
 
-namespace CoreJS.CheckedSplit
+namespace CoreJS.OrderPreservingSplit
 
 open LinkedBehavior
 
@@ -177,4 +177,4 @@ theorem checkOutput_sound {source spec requested decoded}
     Sound source spec requested decoded :=
   same ▸ checked.sound
 
-end CoreJS.CheckedSplit
+end CoreJS.OrderPreservingSplit

@@ -6,7 +6,7 @@ import EsmSplit.CoreJS.IndexedInlinePlan
 and a plan checked against the authored request. Its output is the same indexed program used by local export
 rows; no emitted program or execution pair is supplied as evidence. -/
 
-namespace CoreJS.IndexedInlineConstructor
+namespace CoreJS.PlacementConstructor
 
 open LinkedBehavior
 
@@ -82,4 +82,4 @@ def constructWithPlan (decoded : AuthenticatedSource.IndexedSource) (B : EsmSpli
       splitProgramIndexed decoded.source.body B P, rfl, placed, ownerProof,
       IndexedInlinePlan.sameExports checked, IndexedInlinePlan.allOutcomes checked⟩
 
-end CoreJS.IndexedInlineConstructor
+end CoreJS.PlacementConstructor
