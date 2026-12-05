@@ -4,9 +4,9 @@
 //! conservatively assumed. Reports serialize them, while runtime and graph
 //! construction own their meaning here.
 
-use js_ast::SourceLineIndex;
 use serde::{Deserialize, Serialize};
 use source_identity::SourceUnitOrdinal;
+use source_line_index::SourceLineIndex;
 use swc_common::{BytePos, Span};
 
 #[derive(Debug, Clone, Ord, PartialOrd, Eq, PartialEq, Serialize, Deserialize)]
