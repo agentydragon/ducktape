@@ -15,16 +15,16 @@ structure StableIntrinsic where
 namespace StableIntrinsic
 
 def mathPI : StableIntrinsic :=
-  ⟨"Math.PI@1", "Math", "window.Math", "PI", .number 0x400921fb54442d18⟩
+  ⟨"Math.PI", "Math", "window.Math", "PI", .number 0x400921fb54442d18⟩
 
 /-- `Math.PI` read through the unreplaced global `Math`. Unlike `mathPI`, the
 property value is ECMAScript semantics (`intrinsicConstant?`); only the binding
 is a premise. -/
 def standardMathPI : StableIntrinsic :=
-  ⟨"Math.PI@2", "Math", "Math", "PI", .number 0x400921fb54442d18⟩
+  ⟨"unreplaced-Math", "Math", "Math", "PI", .number 0x400921fb54442d18⟩
 
 def objectDefineProperty : StableIntrinsic :=
-  ⟨"Object.defineProperty@1", "Object", "intrinsic.Object", "defineProperty",
+  ⟨"Object.defineProperty", "Object", "intrinsic.Object", "defineProperty",
     .identity "intrinsic.Object.defineProperty"⟩
 
 /-- Parse exactly the production contracts used by certification. The returned

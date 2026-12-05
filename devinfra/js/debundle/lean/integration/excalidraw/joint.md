@@ -15,7 +15,7 @@ and the seven fixed static providers, reparsed the complete output, and
 certified one modeled initialization schedule rooted at `main.js`.
 
 The historical proof checked both original public namespaces under the recorded
-browser-page, native metadata, stable `Math.PI@1`, and empty import-map
+browser-page, native metadata, stable `Math.PI`, and empty import-map
 premises. A separate disk check verified the same deployment. Chromium loaded
 the original and checked trees in fresh contexts, exercised drawing and undo,
 and checked extracted renderer, editor, and geometry functions. Lazy files

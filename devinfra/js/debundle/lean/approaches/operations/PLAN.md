@@ -236,9 +236,9 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
     of unit 2216. Recording pivots as `pivotHints` does for ordered plans
     did not change it.
   - The replay's guarantee was normal completion under the `browser-page`,
-    native metadata, `Math.PI@1` and empty import-map premises; this route
+    native metadata, `Math.PI` and empty import-map premises; this route
     proves `Preserves` (normal completion and uncaught exceptions) under
-    `Math.PI@2` (only the global binding `Math`) alone with `--host-profile standard-globals`, otherwise with no
+    `unreplaced-Math` (only the global binding `Math`) alone with `--host-profile standard-globals`, otherwise with no
     host premise.
   - Next: rerun `operations_resolved_selected` with the host profile
     (`--test_arg=--host-profile --test_arg=standard-globals`), then recheck what

@@ -105,7 +105,7 @@ that rule gives 309 `main` units and 62 `editor` units.
      textWrapping), `new Random(Date.now())` (random) and
      `getSpecificColorShades` calls (`COLOR_PALETTE`).
 
-   A `browser-page`-style premise for these (like `Math.PI@1`) covers most of it.
+   A `browser-page`-style premise for these (like `Math.PI`) covers most of it.
    The bundler helpers are fixed, local functions and could get a proved summary.
 
 4. **Init-time member read of another live object.** `DEFAULT_ELEMENT_PROPS`

@@ -246,7 +246,7 @@ source_matches:
       - EPSILON
       - DEFAULT_COLLISION_THRESHOLD
 
-  # packages/excalidraw/constants.ts; consumes the browser's Math.PI@1 contract.
+  # packages/excalidraw/constants.ts; consumes the browser's Math.PI contract.
   - match: |
       var DECLARATORS_BEFORE = null,
         SHIFT_LOCKING_ANGLE = Math.PI / 12,

@@ -30,8 +30,11 @@ test("the fixture logs the prologue and reads Math.PI and Math.E", () => {
   });
 });
 
-const profile = { profile: "standard-globals", premises: [{ id: "Math.PI@2", source: "profile:standard-globals" }] };
-const flagged = { profile: null, premises: [{ id: "Math.PI@2", source: "flag" }] };
+const profile = {
+  profile: "standard-globals",
+  premises: [{ id: "unreplaced-Math", source: "profile:standard-globals" }],
+};
+const flagged = { profile: null, premises: [{ id: "unreplaced-Math", source: "flag" }] };
 
 /** `hostAssumptions` without the premise texts. */
 function assumptions(verdict) {
@@ -45,7 +48,7 @@ for (const [kind, unit, target] of [
 ]) {
   for (const [how, flags, expected] of [
     ["the standard-globals profile", ["--host-profile", "standard-globals"], profile],
-    ["an explicit Math.PI@2 premise", ["--host-premise", "Math.PI@2"], flagged],
+    ["an explicit unreplaced-Math premise", ["--host-premise", "unreplaced-Math"], flagged],
   ]) {
     test(`a ${kind} Math.PI read moves ahead of the prologue only under ${how}`, () => {
       const operations = operationsFile(unit, target);
@@ -75,7 +78,7 @@ test("standard-globals offers no Math.E read", () => {
 
 for (const [name, flags, reason] of [
   ["an unknown host profile", ["--host-profile", "node"], /unknown host profile `node`/],
-  ["an unknown host premise", ["--host-premise", "Math.E@1"], /unknown host premise `Math.E@1`/],
+  ["an unknown host premise", ["--host-premise", "Math.E"], /unknown host premise `Math.E`/],
   [
     "a second host profile",
     ["--host-profile", "standard-globals", "--host-profile", "standard-globals"],
@@ -83,13 +86,13 @@ for (const [name, flags, reason] of [
   ],
   [
     "a premise the profile already has",
-    ["--host-profile", "standard-globals", "--host-premise", "Math.PI@2"],
-    /host premise `Math.PI@2` is given twice \(already from profile:standard-globals\)/,
+    ["--host-profile", "standard-globals", "--host-premise", "unreplaced-Math"],
+    /host premise `unreplaced-Math` is given twice \(already from profile:standard-globals\)/,
   ],
   [
     "a premise given twice",
-    ["--host-premise", "Math.PI@2", "--host-premise", "Math.PI@2"],
-    /host premise `Math.PI@2` is given twice \(already from flag\)/,
+    ["--host-premise", "unreplaced-Math", "--host-premise", "unreplaced-Math"],
+    /host premise `unreplaced-Math` is given twice \(already from flag\)/,
   ],
 ]) {
   test(`${name} is refused`, () => {
