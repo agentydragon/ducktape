@@ -422,7 +422,7 @@ func (c foreignClone) revalidate(ctx context.Context, source gitRepository, orig
 	if err != nil {
 		return gitSkip(err.Error())
 	}
-	if fresh.repo != original.repo || fresh.gitDir != original.gitDir ||
+	if fresh.repo.gitSnapshot != original.repo.gitSnapshot || fresh.gitDir != original.gitDir ||
 		!slices.Equal(fresh.members, original.members) || !slices.Equal(fresh.refs, original.refs) {
 		return gitSkip("clone registration, directory, or refs changed since inspection")
 	}

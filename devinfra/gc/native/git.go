@@ -25,9 +25,13 @@ type gitBranch struct {
 	ref, tip string
 }
 
-type gitRepository struct {
+type gitSnapshot struct {
 	path, remote, defaultRef, mainTip string
-	proofs                            *gitProofCache
+}
+
+type gitRepository struct {
+	gitSnapshot
+	proofs *gitProofCache
 }
 
 func (r gitRepository) name() string {
@@ -83,7 +87,7 @@ func openGitRepository(ctx context.Context, path string) (gitRepository, error) 
 }
 
 func openGitRepositoryWithRemote(ctx context.Context, path, remote string) (gitRepository, error) {
-	repo := gitRepository{path: path, remote: remote}
+	repo := gitRepository{gitSnapshot: gitSnapshot{path: path, remote: remote}}
 	prefix := "refs/remotes/" + remote + "/"
 	ref, err := repo.read(ctx, "symbolic-ref", prefix+"HEAD")
 	if err != nil || !strings.HasPrefix(ref, prefix) {
