@@ -120,31 +120,6 @@ py_library(
 )
 
 py_library(
-    name = "verify_release_cutover",
-    srcs = ["verify_release_cutover.py"],
-    deps = [
-        ":artifacts",
-        ":release_assets",
-        "@pypi//pydantic",
-        "@pypi//pygithub",
-        "@pypi//requests",
-    ],
-)
-
-py_test(
-    name = "test_verify_release_cutover",
-    srcs = ["test_verify_release_cutover.py"],
-    deps = [
-        ":artifacts",
-        ":release_assets",
-        ":verify_release_cutover",
-        "@pypi//pygithub",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_library(
     name = "nix_artifact_overrides",
     srcs = ["nix_artifact_overrides.py"],
     deps = [
@@ -224,12 +199,6 @@ py_binary(
     name = "sync_pins_bin",
     main_module = "devinfra.ci.sync_pins",
     deps = [":sync_pins"],
-)
-
-py_binary(
-    name = "verify_release_cutover_bin",
-    main_module = "devinfra.ci.verify_release_cutover",
-    deps = [":verify_release_cutover"],
 )
 
 py_binary(
