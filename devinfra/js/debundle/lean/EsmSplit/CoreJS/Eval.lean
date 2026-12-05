@@ -1046,7 +1046,7 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
         unknown s!"host function {name} is constructed"
       | none =>
         throwErr .type "not a constructor"
-    | .host name => unknown s!"host value {name} is constructed"
+    | .host name => constructHost name newTarget args
     | _ => throwErr .type "not a constructor"
 def bindPattern : Nat → Env → DeclKind → BindingPattern → Val → M W Unit
   | 0, _, _, _, _ => outOfFuel

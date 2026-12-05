@@ -2,6 +2,7 @@ import EsmSplit.CoreJS.LinkedPivot
 import EsmSplit.CoreJS.LiteralValue
 import EsmSplit.CoreJS.Request.Allocation
 import EsmSplit.CoreJS.HostPromise
+import EsmSplit.CoreJS.IntrinsicCollection
 import EsmSplit.CoreJS.StringInitializer
 import EsmSplit.CoreJS.StructuralRefusal
 import EsmSplit.CoreJS.SyntaxMatch
@@ -108,6 +109,25 @@ def pureInitializer? (promises : List HostPromise) (e : Expr) :
       return ⟨⟨fun w hw => evaluate.1 w (HostPromise.intrinsics_worlds hw d hd), 4,
         fun w hw => evaluate.2 w (HostPromise.intrinsics_worlds hw d hd)⟩⟩
 
+/-- An initializer that writes only the region it runs in and reads no
+binding: a pure one (`pureInitializer?`), or `new X()` of an intrinsic
+collection whose binding the promises keep unreplaced. -/
+def localInitializer? (promises : List HostPromise) (e : Expr) :
+    Option
+      (PLift
+        (∀ w, HostPromise.Worlds promises w → ∀ r fuel env,
+          Local r (fun _ => False) (evalExpr (W := w) fuel env e))) :=
+  match pureInitializer? promises e with
+  | some ⟨evaluate⟩ =>
+    some ⟨fun w hw _ fuel env => by
+      rcases evaluate.1 w hw fuel env with exhausted | ⟨x, value⟩
+      · rw [exhausted]; exact local_outOfFuel
+      · rw [value]; exact local_pure _⟩
+  | none =>
+    (HostPromise.newCollection? promises e).map fun ⟨_, eq, mem⟩ =>
+      ⟨fun w hw r fuel env =>
+        eq ▸ CollectionKind.evalNew_local (HostPromise.newCollection_read hw mem) r _ fuel env⟩
+
 /-- Existing local evaluations need no host observations. An opted-in
 descriptor can also prove an actual Number read independent of host state. -/
 def checkedLocal? (promises : List HostPromise) (pivot : LinkedUnit) :
@@ -121,7 +141,7 @@ def checkedLocal? (promises : List HostPromise) (pivot : LinkedUnit) :
         some (PLift.up h)
       else
         none
-    let ⟨evaluate⟩ ← pureInitializer? promises e
+    let ⟨evaluate⟩ ← localInitializer? promises e
     return ⟨by
         rw [hp]
         intro w hw fuel
@@ -131,10 +151,8 @@ def checkedLocal? (promises : List HostPromise) (pivot : LinkedUnit) :
         | zero => exact local_outOfFuel
         | succ
           n =>
-          have expr : Local (id + 1) (fun _ => False) (evalExpr n env e : M w Val) := by
-            rcases evaluate.1 w hw n env with exhausted | ⟨x, value⟩
-            · rw [exhausted]; exact local_outOfFuel
-            · rw [value]; exact local_pure _
+          have expr : Local (id + 1) (fun _ => False) (evalExpr n env e : M w Val) :=
+            evaluate w hw (id + 1) n env
           change
             Local (id + 1) (fun _ => False) (execStmt (n + 1) env (.decl kind name e) : M w Flow)
           cases kind <;> unfold execStmt

@@ -42,8 +42,8 @@ private def codeMatch : MatchEq Code
   | _, _ => none
 
 private def objMatch : MatchEq Obj
-  | ⟨proto, props, code, array, rx, frozen, promise⟩,
-    ⟨proto', props', code', array', rx', frozen', promise'⟩ => do
+  | ⟨proto, props, code, array, rx, frozen, promise, collection⟩,
+    ⟨proto', props', code', array', rx', frozen', promise', collection'⟩ => do
     let ⟨p⟩ ← scalarEq proto proto'
     let ⟨ps⟩ ← scalarEq props props'
     let ⟨c⟩ ← optionEq codeMatch code code'
@@ -51,7 +51,8 @@ private def objMatch : MatchEq Obj
     let ⟨r⟩ ← scalarEq rx rx'
     let ⟨f⟩ ← scalarEq frozen frozen'
     let ⟨pr⟩ ← scalarEq promise promise'
-    return ⟨p ▸ ps ▸ c ▸ a ▸ r ▸ f ▸ pr ▸ rfl⟩
+    let ⟨k⟩ ← scalarEq collection collection'
+    return ⟨p ▸ ps ▸ c ▸ a ▸ r ▸ f ▸ pr ▸ k ▸ rfl⟩
 
 /- Match a complete state, including heap addresses, objects, the host state,
 and the world's handed handles. -/

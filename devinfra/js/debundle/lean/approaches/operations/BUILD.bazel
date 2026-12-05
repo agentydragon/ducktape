@@ -595,6 +595,19 @@ js_test(
 )
 
 js_test(
+    name = "intrinsic_collection_test",
+    data = [
+        "fixtures/intrinsic_collection/consumer.mjs",
+        "fixtures/intrinsic_collection/entry.mjs",
+        "fixtures/intrinsic_collection/setup.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "intrinsic_collection_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "host_profile_test",
     data = [
         "fixtures/host_profile/consumer.mjs",
