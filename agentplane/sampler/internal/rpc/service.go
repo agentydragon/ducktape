@@ -251,13 +251,7 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 	if target.API != conversation.API {
 		return errModelIncompatible
 	}
-	if currentConfigured && current.Compatible(target, s.Settings.ShareContextCompatibilityGroup(currentID, targetID)) {
-		if current.ProviderModel != target.ProviderModel {
-			if state.HasQueuedCommands {
-				return errModelChangeUnsettled
-			}
-			return checkModelChangeSettled(state)
-		}
+	if currentConfigured && current.Compatible(target, false) {
 		return nil
 	}
 	// A removed Chat Completions route can be replaced without reconstructing its wire
@@ -270,13 +264,14 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 		refusal = errModelChangeUnavailable
 	}
 	connection := s.Settings.Connections[target.Connection]
-	if target.API != protocol.APIStyleResponses || target.Responses.Dialect != responses.DialectLite ||
-		connection.Auth.Type != samplersettings.AuthTypeAgentplaneIngress || !isChatGPTResponsesRoute(target.ProviderModel) {
-		return refusal
-	}
-	if currentConfigured && (current.Connection != target.Connection || current.API != target.API ||
-		current.Responses != target.Responses || current.ExecEncoding != target.ExecEncoding ||
-		!isChatGPTResponsesRoute(current.ProviderModel)) {
+	// ChatGPT subscription Lite routes also have an established continuation policy for
+	// older catalogs and removed routes whose provider request history identifies the account.
+	subscription := target.API == protocol.APIStyleResponses && target.Responses.Dialect == responses.DialectLite &&
+		connection.Auth.Type == samplersettings.AuthTypeAgentplaneIngress && isChatGPTResponsesRoute(target.ProviderModel) &&
+		(!currentConfigured || isChatGPTResponsesRoute(current.ProviderModel))
+	members := s.Settings.ContextCompatibleRoutes(targetID)
+	grouped := currentConfigured && slices.Contains(members, currentID)
+	if (!grouped && !subscription) || (currentConfigured && !current.Compatible(target, true)) {
 		return refusal
 	}
 	if err := checkModelChangeSettled(state); err != nil {
@@ -287,6 +282,9 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 	if state.HasQueuedCommands {
 		return errModelChangeUnsettled
 	}
+	if target.API == protocol.APIStyleChatCompletions {
+		return nil
+	}
 	// Check all distinct recorded request contracts. A shared ingress alone does not
 	// establish which upstream account and wire produced the retained items.
 	routes, err := state.ProviderRoutes()
@@ -296,10 +294,22 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 	if !currentConfigured && len(routes) == 0 {
 		return refusal
 	}
+	// Stored requests identify the provider model and connection. Catalog group members
+	// are route IDs, which can differ from the provider model sent on the wire.
+	groupModels := make(map[string]bool)
+	if grouped {
+		for _, id := range members {
+			member := s.Settings.Models[id]
+			if member.Compatible(target, true) {
+				groupModels[member.ProviderModel] = true
+			}
+		}
+	}
 	next := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, target).ProviderRequest
 	for _, prior := range routes {
-		if prior.API != next.API || prior.Connection != next.Connection || prior.URL != next.URL ||
-			!isChatGPTResponsesRoute(prior.ProviderModel) || !sessionstore.ProviderRequestProjectionMatches(target, &prior) {
+		knownModel := groupModels[prior.ProviderModel] || (subscription && isChatGPTResponsesRoute(prior.ProviderModel))
+		if !knownModel || prior.API != next.API || prior.Connection != next.Connection || prior.URL != next.URL ||
+			!sessionstore.ProviderRequestProjectionMatches(target, &prior) {
 			return refusal
 		}
 	}

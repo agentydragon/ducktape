@@ -390,9 +390,11 @@ model can consume the context windows produced by every other member, including 
 reasoning, tool calls and results, and compaction. All members must use one API shape.
 Responses Lite and Standard count as distinct shapes. The sampler rejects a mixed group at startup.
 
-Chat Completions supports switching between group members in a settled Session. Both routes
-must share their connection, exec encoding and chat compaction settings. The switch requires
-no active or queued work.
+Chat Completions and Responses support switching between group members in a settled Session.
+Both routes must share their connection, exec encoding and dialect or chat compaction settings.
+For Responses, each recorded sampling and compaction request must also match the endpoint and
+history projection and come from a compatible provider model. The ChatGPT subscription policy
+above also recognizes historical subscription models. The switch requires no active or queued work.
 A subsequent input uses the replacement model and the existing conversation window.
 
 A removed Chat Completions route can still be replaced by another Chat Completions route in an idle,

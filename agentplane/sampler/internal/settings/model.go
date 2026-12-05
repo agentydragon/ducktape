@@ -124,23 +124,23 @@ func (c ModelConfig) SupportsCompaction() bool {
 	}
 }
 
-func (s Settings) ShareContextCompatibilityGroup(first, second string) bool {
+func (s Settings) ContextCompatibleRoutes(route string) []string {
 	for _, routes := range s.ContextCompatibilityGroups {
-		if slices.Contains(routes, first) && slices.Contains(routes, second) {
-			return true
+		if slices.Contains(routes, route) {
+			return routes
 		}
 	}
-	return false
+	return nil
 }
 
 func (c ModelConfig) Compatible(other ModelConfig, sameContextGroup bool) bool {
-	// Check the route contract. Cross-model Chat Completions switches also require a settled session at admission.
+	// Check the route contract. Cross-model switches also require a settled session at admission.
 	if c.Connection != other.Connection || c.API != other.API || c.ExecEncoding != other.ExecEncoding {
 		return false
 	}
 	switch c.API {
 	case protocol.APIStyleResponses:
-		return c.ProviderModel == other.ProviderModel && c.Responses.Compatible(other.Responses)
+		return (c.ProviderModel == other.ProviderModel || sameContextGroup) && c.Responses.Compatible(other.Responses)
 	case protocol.APIStyleAnthropicMessages:
 		return c.ProviderModel == other.ProviderModel && c.Responses == other.Responses && c.AnthropicMessages.Compatible(other.AnthropicMessages)
 	case protocol.APIStyleChatCompletions:

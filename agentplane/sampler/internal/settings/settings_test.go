@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -792,8 +793,8 @@ func TestContextCompatibilityGroupRequiresOneAPIShape(t *testing.T) {
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if source.Compatible(target, s.ShareContextCompatibilityGroup("test-model", "target")) {
-		t.Fatal("group membership alone cannot authorize a Responses switch")
+	if !source.Compatible(target, true) {
+		t.Fatal("same-shape Responses routes should support group replay")
 	}
 	for _, api := range []protocol.APIStyle{protocol.APIStyleResponses, protocol.APIStyleChatCompletions} {
 		target.API = api
@@ -812,7 +813,7 @@ func TestContextCompatibilityGroupRequiresOneAPIShape(t *testing.T) {
 func TestContextGroupMembership(t *testing.T) {
 	s := fixtureSettings()
 	s.ContextCompatibilityGroups = map[string][]string{"a": {"left", "right"}, "b": {"other"}}
-	if !s.ShareContextCompatibilityGroup("right", "left") || s.ShareContextCompatibilityGroup("left", "other") || s.ShareContextCompatibilityGroup("left", "absent") {
+	if !slices.Equal(s.ContextCompatibleRoutes("right"), []string{"left", "right"}) || len(s.ContextCompatibleRoutes("absent")) != 0 {
 		t.Fatal("expected only routes listed together to share a group")
 	}
 	for _, groups := range []map[string][]string{
