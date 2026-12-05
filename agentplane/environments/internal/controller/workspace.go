@@ -81,7 +81,7 @@ func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandbox
 		}
 		sandbox.Status.Volumes.Workspace = current
 		// Persist the identity before a workload can start; a status conflict leaves the PVC intact.
-		if err := r.writeStatus(ctx, sandbox); err != nil {
+		if err := r.Rows.WriteStatus(ctx, sandbox); err != nil {
 			return nil, err
 		}
 	}
