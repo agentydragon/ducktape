@@ -70,13 +70,22 @@ private partial def renameEdits (renames : List (String × String)) (node : Node
         return edits.insert span.start ⟨span, text⟩
   node.children.foldlM (init := edits) fun edits child => renameEdits renames child edits
 
-def original (source : String) (renames : List (String × String)) : Except String Original := do
+/-- The parse of an original source that `original` needs for binding renames. -/
+def parseOriginal (source : String) : Except String NativeJs.ResolvedProgram :=
+  NativeJs.resolveSource source (identifierSpans := true)
+
+/-- `original`, with `parsed` giving `parseOriginal source` when renames need it. -/
+def originalOf (source : String) (renames : List (String × String))
+    (parsed : Unit → Except String NativeJs.ResolvedProgram) : Except String Original := do
   let index := Source.ofText source
   if renames.isEmpty then return ⟨index, #[]⟩
-  let resolved ← NativeJs.resolveSource source (identifierSpans := true)
+  let resolved ← parsed ()
   let edits ← resolved.program.body.foldlM (init := {}) fun edits unit =>
     renameEdits renames (Node.ofModuleItem unit.item) edits
   return ⟨index, edits.toArray.map Prod.snd⟩
+
+def original (source : String) (renames : List (String × String)) : Except String Original :=
+  originalOf source renames fun _ => parseOriginal source
 
 private def callableRange : Node → Option (Option Span)
   | .stmt (.declaration (.function_ f)) | .expr (.function_ f) | .expr (.arrow f) => some f.span

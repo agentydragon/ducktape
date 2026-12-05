@@ -255,6 +255,9 @@ the reread file: the frontend parses equal bytes to equal trees. -/
   `programs` already spells them; the printer also rewrites them in the
   source text it copies for callables. -/
   renames : List (String × String) := []
+  /-- `ESTree.OutputCheck.parseOriginal` of a source, started early: used for this part when
+  its text is `source`. -/
+  parsed : Option (String × Task (Except String NativeJs.ResolvedProgram)) := none
 
 /-- The reread output modules, by path, with their declaration units as the body. -/
 structure Readback where
@@ -380,7 +383,11 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
     throw (IO.userError "output module path collision")
   -- The printer and the output comparison share each part's parsed source.
   let originals := parts.map fun part => (part, Thunk.mk fun _ =>
-    ESTree.OutputCheck.original part.source part.renames)
+    ESTree.OutputCheck.originalOf part.source part.renames fun _ =>
+      match part.parsed with
+      | some (text, task) => if text == part.source then task.get
+        else ESTree.OutputCheck.parseOriginal part.source
+      | none => ESTree.OutputCheck.parseOriginal part.source)
   let routes := Std.HashSet.ofList names
   for name in names do
     let mut ancestor := ""

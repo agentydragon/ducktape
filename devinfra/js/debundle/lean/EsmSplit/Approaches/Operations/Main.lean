@@ -311,7 +311,8 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
 
 /-- Publish a checked graph to `out`. -/
 private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (maxImportDepth : Option Nat)
-    (absentKeys : List String) :
+    (absentKeys : List String)
+    (parsed : Option (String × Task (Except String NativeJs.ResolvedProgram)) := none) :
     IO CoreJS.Program := do
   let mut parts := #[]
   for (part, i) in graph.parts.zipIdx do
@@ -325,7 +326,8 @@ private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (ma
           part.renames.display)
     let output : OutputPart :=
       { programs, source := file.source, input, work, verbatim
-        writtenImports := file.writtenImports, standIn := part.standIn, renames := part.renames }
+        writtenImports := file.writtenImports, standIn := part.standIn, renames := part.renames
+        parsed }
     parts := parts.push output
   let paths := graph.parts.toArray.flatMap fun part => part.file.nodes.map fun _ => part.file.name
   let restore (module : String) (p : ESTree.Program) : ESTree.Program :=
@@ -431,7 +433,12 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
     return (file, ← placement.getObjValAs? String "source_sha256"))
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let input := work / "input.mjs"
-  IO.FS.writeFile input (← IO.FS.readFile path)
+  let text ← IO.FS.readFile path
+  IO.FS.writeFile input text
+  -- Publishing parses the input again for binding renames; start that parse now, beside the check.
+  let originalParse := if renameMembers then
+      some (text, Task.spawn fun _ => ESTree.OutputCheck.parseOriginal text)
+    else none
   let parsed ← loadModule input work true (digests.lookup name)
   let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
@@ -482,7 +489,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
       (rename renames state next).mapError fun (why : RenameRefusal) =>
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
     return ← publishGraph state.checked out work maxImportDepth
-      (CoreJS.HostPremise.importMetaAbsentKeys premises)
+      (CoreJS.HostPremise.importMetaAbsentKeys premises) originalParse
   -- The state also holds each refused owner and its refusal, for later explanations.
   let step (step : Resolved.Step) (known : Option Refusal) :
       StateT (GraphState × Array Resolved.Move × KeepGoingReport × Array ((String × String) × String))
@@ -545,7 +552,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
   report.set checked
   state.report guarantees checked.levels
   publishGraph state.checked out work maxImportDepth
-    (CoreJS.HostPremise.importMetaAbsentKeys premises)
+    (CoreJS.HostPremise.importMetaAbsentKeys premises) originalParse
 
 private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except String (ResolvedArgs × List String)
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
