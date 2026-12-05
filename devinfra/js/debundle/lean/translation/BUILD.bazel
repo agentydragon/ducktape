@@ -18,8 +18,8 @@ js_library(
         "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/lean/lowering:__pkg__",
         "//devinfra/js/debundle/lean/model:__pkg__",
+        "//devinfra/js/debundle/lean/native_js:__pkg__",
         "//devinfra/js/debundle/lean/translation/testing:__pkg__",
-        "//devinfra/js/debundle/lean/x/native_js:__pkg__",
     ],
 )
 
@@ -31,8 +31,8 @@ js_library(
         "//devinfra/js/debundle/lean/debundle_cases:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
+        "//devinfra/js/debundle/lean/native_js:__pkg__",
         "//devinfra/js/debundle/lean/translation/testing:__pkg__",
-        "//devinfra/js/debundle/lean/x/native_js:__pkg__",
     ],
     deps = [":scope_metadata"],
 )
@@ -501,8 +501,8 @@ js_library(
         "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/lean/lowering:__pkg__",
         "//devinfra/js/debundle/lean/model:__pkg__",
+        "//devinfra/js/debundle/lean/native_js:__pkg__",
         "//devinfra/js/debundle/lean/translation/testing:__pkg__",
-        "//devinfra/js/debundle/lean/x/native_js:__pkg__",
     ],
     deps = [
         ":annotated_estree",
@@ -675,5 +675,5 @@ filegroup(
     name = "native_js_fixtures",
     testonly = True,
     srcs = glob(["testdata/estree_syntax*.mjs.txt"]),
-    visibility = ["//devinfra/js/debundle/lean/x/native_js:__pkg__"],
+    visibility = ["//devinfra/js/debundle/lean/native_js:__pkg__"],
 )

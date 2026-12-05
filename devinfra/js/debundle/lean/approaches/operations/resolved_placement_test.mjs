@@ -10,14 +10,14 @@ const source = path.join(import.meta.dirname, "fixtures/resolved/source/main.js"
 const placement = JSON.parse(readFileSync(process.env.PLACEMENT, "utf8"));
 const tmp = process.env.TEST_TMPDIR;
 
-function split(name, edit = (p) => p, extra = [], flags = []) {
+function split(name, edit = (p) => p, extra = [], flags = [], frontend) {
   const file = path.join(tmp, `${name}.json`);
   writeFileSync(file, JSON.stringify(edit(structuredClone(placement))));
   const out = path.join(tmp, name);
   const result = spawnSync(
     process.env.OPERATIONS,
     [...flags, "--placements", file, "--chunk", "main=main.js", ...extra, source, out],
-    { encoding: "utf8" }
+    { encoding: "utf8", env: frontend ? { ...process.env, SPLIT_PROOF_JS_FRONTEND: frontend } : process.env }
   );
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
@@ -276,4 +276,17 @@ test("refuse an export that does not identify the input", () => {
     assert.match(verdict.reason, reason, name);
     assert.equal(existsSync(out), false, name);
   }
+});
+
+test("authenticate a resolved placement on the native path", () => {
+  const acorn = split("digest-acorn", undefined, [], [], "acorn");
+  const native = split("digest-native", undefined, [], [], "native");
+  assert.equal(acorn.status, 0, JSON.stringify(acorn.verdict));
+  assert.equal(native.status, 0, JSON.stringify(native.verdict));
+  assert.deepEqual(tree(native.out), tree(acorn.out));
+
+  const changed = split("digest-native-mismatch", (p) => ({ ...p, source_sha256: "0".repeat(64) }), [], [], "native");
+  assert.equal(changed.status, 1);
+  assert.match(changed.verdict.reason, /source_sha256 differs from source bytes/);
+  assert.equal(existsSync(changed.out), false);
 });

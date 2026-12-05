@@ -35,4 +35,6 @@ For current splitter work, use the [certificate roadmap](CONSTRUCTION_ROADMAP.md
 
 ## Lean build and runtime wiring
 
+- **Typed frontend conformance tests.** If native parsing becomes the default, evaluate moving existing Node.js conformance and differential tests to the typed Lean entry point. Compare typed parser results in memory and use Node.js for reference behavior. Keep ESTree JSON coverage for the supported interchange paths.
+
 - **Remove the [rules_lean patch](../../../../patches/martianoff_rules_lean_proof_gates.patch) one hunk at a time.** When upstream can pass `--error=hasSorry` to each Lean compile, configure it there and drop the compiler hunk. Drop the audit hunks when upstream can check the transitive axioms of each named declaration (including imported definitions) and reject missing names and empty import-only audits. Verify those cases with the unpatched rules before removing the patch from [MODULE.bazel](../../../../MODULE.bazel). These checks still apply to proofs compiled at build time.

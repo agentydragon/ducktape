@@ -2,6 +2,7 @@ import EsmSplit.ESTree.Decode
 import EsmSplit.ESTree.Encode
 import EsmSplit.ESTreeUnits
 import EsmSplit.ModulePath
+import NativeJs.Input
 
 namespace EsmSplit.SplitFiles
 
@@ -69,9 +70,17 @@ def readJson (path : System.FilePath) : IO Json := do
 def readProgram (path : System.FilePath) : IO ESTree.Program := do
   IO.ofExcept ((ESTree.Decode.program (← readJson path)).mapError fun why => s!"{path}: {why}")
 
+private def useNativeFrontend : IO Bool := do
+  match ← IO.getEnv "SPLIT_PROOF_JS_FRONTEND" with
+  | none | some "acorn" => return false
+  | some "native" => return true
+  | some value => throw (IO.userError s!"unknown SPLIT_PROOF_JS_FRONTEND '{value}' (expected acorn or native)")
+
 def loadProgram (path work : System.FilePath) (validateSnapshot : Bool)
     (sourceHash : Option String := none) : IO ESTree.Program := do
   if path.extension == some "js" || path.extension == some "mjs" then
+    if ← useNativeFrontend then
+      return (← NativeJs.readModule path sourceHash).program
     let parsed := work / "source.json"
     let flags := sourceHash.elim #["--parse"] fun digest => #["--parse-sha256", digest]
     javascript flags #[path, parsed]
@@ -96,40 +105,65 @@ def writeProgramManifest (programs : ESTree.Files) (work : System.FilePath) : IO
   IO.FS.writeFile manifest (ESTree.Encode.files programs).compress
   return manifest
 
-/-- Parsing of requested modules, in flight. -/
-structure ModuleRead where
+/-- A Node frontend request that produces a JSON file. -/
+structure FrontendRead where
   run : FrontendRun
   output : System.FilePath
 
-/-- Start parsing `requests` under `root`. The work files are reused by the next
-read, so finish one read before starting another. The frontend refuses a module
-whose bytes differ from its SHA-256 in `digests`. -/
+/-- Parsing of requested modules, in flight. -/
+inductive ModuleRead where
+  | acorn (read : FrontendRead)
+  | native (task : Task (Except IO.Error ESTree.Files))
+
+def ModuleRead.finish : ModuleRead → IO ESTree.Files
+  | .acorn read => do
+    read.run.finish
+    IO.ofExcept (ESTree.Decode.files (← readJson read.output))
+  | .native task => IO.ofExcept task.get
+
+def ModuleRead.cancel : ModuleRead → IO Unit
+  | .acorn read => read.run.cancel
+  | .native task => IO.cancel task
+
+private def readNativeModules (root : System.FilePath) (requests : Array String)
+    (digests : List (String × String)) : IO ESTree.Files := do
+  IO.ofExcept (EsmSplit.validateModulePaths requests.toList)
+  let root ← IO.FS.realPath root
+  let mut files : ESTree.Files := {}
+  for name in requests do
+    if ← IO.checkCanceled then throw (IO.userError "module read canceled")
+    let path := root / name
+    unless (← IO.FS.realPath path) == path do
+      throw (IO.userError s!"unsupported module alias: {name}")
+    unless (← path.metadata).type == .file do
+      throw (IO.userError s!"expected a regular module file: {name}")
+    let parsed ← NativeJs.readModule path (digests.lookup name)
+    files := files.insert name parsed.program
+  return files
+
+/-- Start parsing requests. Check any supplied digest against the bytes being parsed. -/
 def startReadModules (root work : System.FilePath) (requests : Array String)
     (digests : List (String × String)) : IO ModuleRead := do
+  if ← useNativeFrontend then
+    return .native (← IO.asTask (readNativeModules root requests digests) Task.Priority.dedicated)
   let names := work / "requests.json"
   let output := work / "providers.json"
   let expected := work / "digests.json"
   IO.FS.writeFile names (toJson requests).compress
   IO.FS.writeFile expected (Json.mkObj (digests.map fun (name, digest) => (name, .str digest))).compress
-  return { run := ← startJavascript #["--read-modules"] #[root, names, output, expected], output }
+  return .acorn { run := ← startJavascript #["--read-modules"] #[root, names, output, expected], output }
 
-/-- Start summarizing `requests` under `root` for opaque stand-ins
-(`module_io.mjs --summarize-modules`). It uses its own work files, so it can
-run beside a `startReadModules` read. -/
-def startSummarizeModules (root work : System.FilePath) (requests : Array String) : IO ModuleRead := do
+/-- Summarize requests for opaque stand-ins alongside any full module reads. -/
+def startSummarizeModules (root work : System.FilePath) (requests : Array String) : IO FrontendRead := do
   let names := work / "stand-in-requests.json"
   let output := work / "stand-ins.json"
   IO.FS.writeFile names (toJson requests).compress
   return { run := ← startJavascript #["--summarize-modules"] #[root, names, output], output }
 
 /-- The summaries by module path. -/
-def ModuleRead.finishSummaries (read : ModuleRead) : IO (Std.TreeMap.Raw String Json) := do
+def FrontendRead.finishSummaries (read : FrontendRead) : IO (Std.TreeMap.Raw String Json) := do
   read.run.finish
   IO.ofExcept ((← readJson read.output).getObj?)
-
-def ModuleRead.finish (read : ModuleRead) : IO ESTree.Files := do
-  read.run.finish
-  IO.ofExcept (ESTree.Decode.files (← readJson read.output))
 
 def readModules (root work : System.FilePath) (requests : Array String) : IO ESTree.Files := do
   (← startReadModules root work requests []).finish
