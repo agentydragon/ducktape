@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 import pytest_bazel
 
-from devinfra.branch_inventory.github import pr_history
-from devinfra.branch_inventory.inventory import classify, parse_args, patch_equivalent
+from devinfra.x.branch_inventory.github import pr_history
+from devinfra.x.branch_inventory.inventory import classify, parse_args, patch_equivalent
 
 
 def git(repo: Path, *args: str) -> str:
@@ -56,7 +56,7 @@ def test_inventory_classifies_actual_history_and_open_pr_heads(tmp_path: Path, m
     git(tmp_path, "branch", "closed-pr")
     sha = git(tmp_path, "rev-parse", "HEAD")
     monkeypatch.setattr(
-        "devinfra.branch_inventory.inventory.pr_history",
+        "devinfra.x.branch_inventory.inventory.pr_history",
         lambda slug, names: {
             "merged-pr": [{"headRefOid": sha, "baseRefName": "devel", "state": "MERGED"}],
             "closed-pr": [{"headRefOid": sha, "baseRefName": "devel", "state": "CLOSED"}],
@@ -129,7 +129,7 @@ def test_history_follows_pages_and_excludes_prs_from_forks(monkeypatch: pytest.M
             }
         )
 
-    monkeypatch.setattr("devinfra.branch_inventory.github.run", gh)
+    monkeypatch.setattr("devinfra.x.branch_inventory.github.run", gh)
     assert [pr["number"] for pr in pr_history("owner/repo", ["topic"])["topic"]] == [1, 2]
     assert 'after: "next"' in queries[1]
 

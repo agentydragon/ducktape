@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import pytest_bazel
 
-from devinfra.branch_inventory.interactive import confirm_selection, edit_selection
+from devinfra.x.branch_inventory.interactive import confirm_selection, edit_selection
 
 
 def candidate(name: str, sha: str) -> dict:

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from devinfra.branch_inventory.github import pages, pr_history, run
+from devinfra.x.branch_inventory.github import pages, pr_history, run
 
 
 def preview(report: dict) -> list[dict]:

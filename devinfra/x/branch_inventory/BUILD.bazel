@@ -28,7 +28,7 @@ py_library(
 
 py_binary(
     name = "inventory_bin",
-    main_module = "devinfra.branch_inventory.inventory",
+    main_module = "devinfra.x.branch_inventory.inventory",
     visibility = ["//visibility:public"],
     deps = [":inventory"],
 )

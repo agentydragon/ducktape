@@ -12,9 +12,9 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.parse import quote
 
-from devinfra.branch_inventory.cleanup import GitHubRemote, apply_candidates, preview, validate_plan
-from devinfra.branch_inventory.github import pages, pr_history, run
-from devinfra.branch_inventory.interactive import confirm_selection, edit_selection
+from devinfra.x.branch_inventory.cleanup import GitHubRemote, apply_candidates, preview, validate_plan
+from devinfra.x.branch_inventory.github import pages, pr_history, run
+from devinfra.x.branch_inventory.interactive import confirm_selection, edit_selection
 
 
 def patch_equivalent(repo: Path, base: str, sha: str) -> bool:

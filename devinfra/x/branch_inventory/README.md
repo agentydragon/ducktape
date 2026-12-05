@@ -3,7 +3,7 @@
 From a non-shallow checkout with `git` and authenticated `gh` in the devshell, review and confirm in one terminal session:
 
 ```sh
-bb run //devinfra/branch_inventory:inventory_bin
+bb run //devinfra/x/branch_inventory:inventory_bin
 ```
 
 The command inventories GitHub branches, then opens the candidates in the editor selected by `git var GIT_EDITOR`. Remove a line or comment it out with `#` to retain that branch. Save and exit to see the selected branches and explicitly confirm their deletion. Clear the list, exit the editor with an error, or decline the confirmation to cancel. Branch names and SHAs cannot be changed or added in the editor. The command writes an incremental results ledger to a temporary path and prints its location.
@@ -11,7 +11,7 @@ The command inventories GitHub branches, then opens the candidates in the editor
 To generate a read-only preview for later use:
 
 ```sh
-bb run //devinfra/branch_inventory:inventory_bin -- --output /path/to/preview.json
+bb run //devinfra/x/branch_inventory:inventory_bin -- --output /path/to/preview.json
 ```
 
 Use `--preview` without `--output` to print JSON to stdout. The `cleanup_candidates` array lists exact branch names, SHAs, reasons and matching closed PR links. The policy selects branch tips in the default branch's history and exact current tips of closed, unmerged PRs, including PRs targeting other branches. Default and protected branches and open PR heads are excluded. Closed PRs can contain unique work; include them because the owner has chosen this policy, not because their work is proven landed. The rest of the JSON inventories all heads, their comparison links and same-tip refs.
@@ -19,7 +19,7 @@ Use `--preview` without `--output` to print JSON to stdout. The `cleanup_candida
 Review the exact candidates, remove any entries to retain from `cleanup_candidates`, and then apply that file:
 
 ```sh
-bb run //devinfra/branch_inventory:inventory_bin -- --apply /path/to/preview.json --output /path/to/results.json
+bb run //devinfra/x/branch_inventory:inventory_bin -- --apply /path/to/preview.json --output /path/to/results.json
 ```
 
 Apply selects only entries in the supplied preview. For each, it rechecks the current default branch, the original reason, protection, open PRs and live SHA. It skips changed or missing refs. The push deletes the exact ref on GitHub with `--force-with-lease` against the preview SHA, then verifies it is absent. The results file is updated throughout the run; a failed API call or push records an error and stops the batch. A push error can be ambiguous, so check the live ref before retrying. The apply step does not delete local branches or tags.

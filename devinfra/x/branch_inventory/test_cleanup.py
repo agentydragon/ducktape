@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import pytest_bazel
 
-from devinfra.branch_inventory.cleanup import GitHubRemote, apply_candidates, preview, validate_plan
+from devinfra.x.branch_inventory.cleanup import GitHubRemote, apply_candidates, preview, validate_plan
 
 
 def test_preview_selects_only_owner_policy_and_preserves_closed_pr_evidence() -> None:
