@@ -397,6 +397,11 @@ func TestRecordStoreTakesItsDatabaseURLAndBothLimits(t *testing.T) {
 	if c, err := loadConfig(); err != nil || !c.RecordStore.ServeReads {
 		t.Fatalf("serving reads: %+v, %v", c.RecordStore, err)
 	}
+	authoritative := "record_store:\n  database_max_connections: 4\n  serve_reads: true\n  authoritative: true\n"
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+environmentServiceSettings+authoritative))
+	if c, err := loadConfig(); err != nil || !c.RecordStore.Authoritative {
+		t.Fatalf("authoritative rows: %+v, %v", c.RecordStore, err)
+	}
 
 	for name, settings := range map[string]struct {
 		content, url string
@@ -408,6 +413,10 @@ func TestRecordStoreTakesItsDatabaseURLAndBothLimits(t *testing.T) {
 		"missing sweep interval":   {validSettings + strings.Replace(block, "  sweep_interval_s: 300\n", "", 1), url},
 		"unknown record_store key": {validSettings + block + "  unknown_setting: 1\n", url},
 		"reads without a service":  {validSettings + serving, url},
+		"authoritative without reads": {
+			validSettings + environmentServiceSettings + strings.Replace(authoritative, "  serve_reads: true\n", "", 1), url,
+		},
+		"authoritative with a sweep": {validSettings + environmentServiceSettings + authoritative + "  sweep_interval_s: 300\n", url},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, configtest.WriteSettings(t, settings.content))

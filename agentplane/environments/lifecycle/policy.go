@@ -53,7 +53,7 @@ type Options struct {
 
 // Policy holds the permission checks and optimistic Sandbox writes behind explicit resume and
 // WakeEnvironment. It owns neither RPC handling nor wake budgets.
-// Objects must be an uncached API client so every authorization and patch uses
+// Objects must read uncached, from the API server or the Sandbox rows, so every authorization and patch uses
 // current target, caller and execution-principal facts. Identity grants use the policy reader
 // observation and readiness contract.
 type Policy struct {

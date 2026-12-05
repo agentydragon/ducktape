@@ -138,10 +138,8 @@ func run(c config) error {
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 		Suspender:         runtimecontrol.GatewaySuspender{Target: c.RunnerGatewayTarget, TokenFile: c.RunnerGatewayTokenFile, TLS: c.RunnerGatewayTLS},
 	}
-	if err := reconciler.SetupWithManager(mgr); err != nil {
-		return err
-	}
 	var records *recordstore.Store
+	authoritative := c.RecordStore != nil && c.RecordStore.Authoritative
 	if c.RecordStore != nil {
 		// Migrations finish before the manager starts.
 		records, err = recordstore.Open(ctx, c.DatabaseURL, c.RecordStore.DatabaseMaxConnections)
@@ -154,13 +152,22 @@ func run(c config) error {
 				return err
 			}
 		}
-		mirror := &recordstore.Mirror{
-			Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Store: records, Namespace: c.Namespace,
-			SweepInterval: time.Duration(c.RecordStore.SweepIntervalSeconds) * time.Second,
+		if authoritative {
+			rows := &recordstore.Client{Client: mgr.GetClient(), Store: records, Anchors: mgr.GetAPIReader()}
+			reconciler.Client, reconciler.Rows = rows, rows
+			reconciler.Objects = recordstore.Reader{Store: records, Objects: mgr.GetAPIReader()}
+		} else {
+			mirror := &recordstore.Mirror{
+				Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Store: records, Namespace: c.Namespace,
+				SweepInterval: time.Duration(c.RecordStore.SweepIntervalSeconds) * time.Second,
+			}
+			if err := mirror.SetupWithManager(mgr); err != nil {
+				return err
+			}
 		}
-		if err := mirror.SetupWithManager(mgr); err != nil {
-			return err
-		}
+	}
+	if err := reconciler.SetupWithManager(mgr); err != nil {
+		return err
 	}
 	if err := mgr.AddHealthzCheck("ping", healthz.Ping); err != nil {
 		return err
@@ -169,7 +176,7 @@ func run(c config) error {
 	if c.EnvironmentService != nil {
 		server, err := serving.New(
 			*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, inspector, records,
-			c.RecordStore != nil && c.RecordStore.ServeReads,
+			c.RecordStore != nil && c.RecordStore.ServeReads, authoritative,
 		)
 		if err != nil {
 			return err

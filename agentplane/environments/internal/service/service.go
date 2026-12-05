@@ -47,7 +47,10 @@ type Service struct {
 	objects    client.WithWatch
 	identities auth.IdentityUIDReader
 	claims     *sandboxclaims.Owner
-	records    *recordstore.Store
+	// sandboxWriter writes Sandboxes: their rows when the rows are authoritative, else the API server.
+	sandboxWriter client.Client
+	// records copies each Sandbox written through the API server to its row; nil when there is none to copy.
+	records *recordstore.Store
 	// sandboxObjects serves the Sandbox reads behind Get, List and Watch: rows when rows is set, else the API server.
 	sandboxObjects         client.Reader
 	rows                   *recordstore.Store
@@ -78,6 +81,14 @@ func New(
 	if options.ServeRecords && options.Records == nil {
 		return nil, errors.New("serving Sandbox records needs the record store")
 	}
+	if options.Authoritative && !options.ServeRecords {
+		return nil, errors.New("authoritative Sandbox records need ServeRecords")
+	}
+	var sandboxWriter client.Client = objects
+	records := options.Records
+	if options.Authoritative {
+		sandboxWriter, records = &recordstore.Client{Client: objects, Store: options.Records, Anchors: objects}, nil
+	}
 	var sandboxObjects client.Reader = objects
 	var rows *recordstore.Store
 	if options.ServeRecords {
@@ -88,7 +99,8 @@ func New(
 		return nil, err
 	}
 	return &Service{
-		namespace: namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
+		namespace: namespace, objects: objects, identities: identities, claims: options.Claims,
+		sandboxWriter: sandboxWriter, records: records,
 		sandboxObjects: sandboxObjects, rows: rows, sandboxes: sandboxes, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
@@ -107,8 +119,10 @@ type Options struct {
 	Claims *sandboxclaims.Owner
 	// Records receives each Sandbox the service writes; nil while the record store is off.
 	Records *recordstore.Store
-	// ServeRecords answers Get, List and Watch from Records, which must be listening. Mutations keep reading the API
-	// server: their optimistic writes need its current resource version.
+	// Authoritative writes Sandboxes to their rows in Records instead of the API server, and copies none.
+	Authoritative bool
+	// ServeRecords answers Get, List and Watch from Records, which must be listening. Unless the records are
+	// authoritative, mutations keep reading the API server: their optimistic writes need its current resource version.
 	ServeRecords       bool
 	RuntimeDiagnostics RuntimeDiagnostics
 	WorkloadInspector  requester.Inspector

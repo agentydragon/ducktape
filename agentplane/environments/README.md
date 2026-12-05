@@ -132,6 +132,22 @@ notice arrives, and every recorded Sandbox when the LISTEN connection drops or r
 KubeVirt objects stay informer reads. A replica is not ready while that connection is down. Mutations
 still read the API server, whose `resourceVersion` their optimistic writes need.
 
+With `authoritative` (it needs `serve_reads`, and drops `sweep_interval_s`), the rows are the Sandbox
+records and nothing copies the custom resources. The controller, EnvironmentService and resume write
+Sandboxes to their rows with the API server's rules for a custom resource with a status subresource:
+resource version and UID preconditions, generations, finalizers and deletion marks, and the Sandbox
+CRD's schema and CEL rules. The controller reconciles a Sandbox when its row's notice arrives, and
+every recorded Sandbox when the LISTEN connection drops or returns.
+
+Each Sandbox's custom resource is then only its **anchor**. A create makes the anchor first so the API
+server assigns the UID, and the row takes it. The anchor owns the Sandbox's Pods, VMs, PVCs and
+ConfigMaps, so it must outlive them. It keeps the spec it was created with; its status stays empty.
+The controller keeps its finalizer on the anchor while the Sandbox is not being deleted, releases it
+when teardown ends, and deletes the anchor once the row is gone. Deleting the anchor (`kubectl delete
+sandbox`) deletes the Sandbox. A Sandbox whose anchor is gone or replaced has lost what the anchor
+owned, so it is deleted too. A custom resource with no row is deleted unless a finalizer holds it;
+then the controller reports an error and leaves it.
+
 ## Design notes
 
 - **A finalizer on every Sandbox**, unlike the Policy Controller: the seal, the Pod or VM and the

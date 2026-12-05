@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
@@ -213,7 +214,21 @@ func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 }
 
 // Exercise a real API server without KubeVirt and real SSA field ownership and manager watches.
-func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
+// controllerFixture is a running Sandbox Controller without KubeVirt, with an Identity view, a credential issuer, a
+// certificate signer and one Pod template in its namespace.
+type controllerFixture struct {
+	ctx        context.Context
+	mgr        ctrl.Manager
+	reconciler *Reconciler
+	// objects reaches the API server; sandboxes writes Sandboxes as EnvironmentService does.
+	objects, sandboxes client.Client
+	policy             *policyservicetesting.Fixture
+	template           *sandboxapi.SandboxTemplate
+}
+
+// startController runs the controller on ns, keeping the Sandbox records in records' rows when it is set.
+func startController(t *testing.T, ns string, records *recordstore.Store) controllerFixture {
+	t.Helper()
 	ctrl.SetLogger(logr.FromSlogHandler(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	kube := kubeapiserver.StartForTest(t, withCertificateCRD(t))
 	config := kube.Config
@@ -225,7 +240,6 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		t.Fatalf("envtest unexpectedly serves KubeVirt: %v", err)
 	}
 	scheme := testscheme.New(t)
-	const ns = "child-ssa"
 	byObject, err := CacheByObject(false)
 	if err != nil {
 		t.Fatal(err)
@@ -233,6 +247,8 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	mgr, err := ctrl.NewManager(config, ctrl.Options{
 		Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"},
 		Cache: cache.Options{DefaultNamespaces: map[string]cache.Config{ns: {}}, ByObject: byObject},
+		// Each test in this binary starts a controller of the same name.
+		Controller: ctrlconfig.Controller{SkipNameValidation: new(true)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -252,6 +268,13 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: false,
 		Identities: policy.View(),
 		States:     NewRuntimeStates(nil, time.Now), Now: time.Now,
+	}
+	var sandboxes client.Client = objects
+	if records != nil {
+		rows := &recordstore.Client{Client: mgr.GetClient(), Store: records, Anchors: mgr.GetAPIReader()}
+		r.Client, r.Rows, r.Namespace = rows, rows, ns
+		r.Objects = recordstore.Reader{Store: records, Objects: mgr.GetAPIReader()}
+		sandboxes = &recordstore.Client{Client: objects, Store: records, Anchors: objects}
 	}
 	r.Credentials, err = requester.New(mgr.GetAPIReader(), mgr.GetClient())
 	if err != nil {
@@ -293,6 +316,15 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	return controllerFixture{
+		ctx: ctx, mgr: mgr, reconciler: r, objects: objects, sandboxes: sandboxes, policy: policy, template: template,
+	}
+}
+
+func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
+	const ns = "child-ssa"
+	f := startController(t, ns, nil)
+	ctx, mgr, r, objects, policy, template := f.ctx, f.mgr, f.reconciler, f.objects, f.policy, f.template
 	key := types.NamespacedName{Namespace: ns, Name: "sandbox"}
 	// The helper returns once the view holds the Identity, so the Sandbox below never waits on a change signal.
 	agent := policy.CreateIdentityAndWait(t, "integration-agent")

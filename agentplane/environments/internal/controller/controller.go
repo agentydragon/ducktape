@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
@@ -82,6 +83,9 @@ type Reconciler struct {
 	FirecrackerStatus FirecrackerStatusReader
 	// Suspender closes Runtime admission without sealing RAM-preserved Sessions.
 	Suspender RuntimeSuspender
+	// Rows, when set, holds the Sandbox records: Client is Rows, Objects reads Sandboxes from its rows, and each
+	// Sandbox custom resource is the record's anchor (anchor.go). It needs Namespace.
+	Rows *recordstore.Client
 
 	idle idleTimers
 }
@@ -146,12 +150,22 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	if err := r.Get(ctx, req.NamespacedName, &sandbox); err != nil {
 		r.idle.forget(req.NamespacedName)
 		if apierrors.IsNotFound(err) {
+			if r.Rows != nil {
+				if err := r.Rows.RemoveAnchor(ctx, req.NamespacedName); err != nil {
+					return ctrl.Result{}, err
+				}
+			}
 			r.States.Forget(req.NamespacedName)
 			// The finalizer is off and the Sandbox is gone: only now does its claim go, because a deleted Sandbox
 			// that must run once more to seal needs its Identity until then.
 			return ctrl.Result{}, r.Claims.Drop(ctx, req.NamespacedName)
 		}
 		return ctrl.Result{}, err
+	}
+	if r.Rows != nil {
+		if wrote, err := r.followAnchor(ctx, &sandbox); err != nil || wrote {
+			return ctrl.Result{}, err
+		}
 	}
 	w, err := r.workload(ctx, &sandbox)
 	if err != nil {
@@ -333,6 +347,11 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 	}
 	if blocked, err := r.teardown(ctx, sandbox, w); err != nil || blocked != nil {
 		return w, blocked, err
+	}
+	if r.Rows != nil {
+		if err := r.releaseAnchor(ctx, sandbox); err != nil {
+			return w, nil, err
+		}
 	}
 	// The WorkloadCredential, its Certificates and their Secrets go with the Sandbox.
 	controllerutil.RemoveFinalizer(sandbox, StateVolumeFinalizer)
@@ -1033,7 +1052,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	// An Identity appearing or going retries the Sandboxes that name it, through the PolicyService view.
 	changes := make(chan event.GenericEvent)
-	if err := mgr.Add(identityChangeSource{view: r.Identities, objects: r.Client, changes: changes}); err != nil {
+	if err := mgr.Add(identityChangeSource{view: r.Identities, objects: r.Client, namespace: r.Namespace, changes: changes}); err != nil {
 		return err
 	}
 	if r.Claims.Enabled() && r.Namespace == "" {
@@ -1043,6 +1062,13 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return err
 	}
 	setup = setup.WatchesRawSource(source.Channel(changes, r.sandboxesNaming(identityIndex)))
+	if r.Rows != nil {
+		if r.Rows.Anchors == nil || r.Namespace == "" {
+			return errors.New("Sandbox rows need the anchor reader and the Sandbox namespace")
+		}
+		// The For watch above follows the anchors, so deleting one reaches its Sandbox.
+		setup = setup.WatchesRawSource(r.rowChanges())
+	}
 	return setup.Complete(r)
 }
 
@@ -1051,7 +1077,9 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 type identityChangeSource struct {
 	view    *identitycache.Cache
 	objects client.Reader
-	changes chan<- event.GenericEvent
+	// namespace holds the Sandboxes; empty lists every namespace.
+	namespace string
+	changes   chan<- event.GenericEvent
 }
 
 // Start enqueues every Sandbox once, then after each version of the view. Starting from version 0 means a
@@ -1066,8 +1094,8 @@ func (s identityChangeSource) Start(ctx context.Context) error {
 		}
 		version = snapshot.Version
 		var sandboxes sandboxapi.SandboxList
-		if err := retry.Do(ctx, identityChangeRetry(), func(ctx context.Context) error {
-			err := s.objects.List(ctx, &sandboxes)
+		if err := retry.Do(ctx, sourceListRetry(), func(ctx context.Context) error {
+			err := s.objects.List(ctx, &sandboxes, client.InNamespace(s.namespace))
 			if err != nil {
 				ctrl.LoggerFrom(ctx).Error(err, "listing Sandboxes after an Identity change failed; retrying")
 			}
@@ -1085,7 +1113,7 @@ func (s identityChangeSource) Start(ctx context.Context) error {
 	}
 }
 
-func identityChangeRetry() retry.Backoff {
+func sourceListRetry() retry.Backoff {
 	return retry.WithCappedDuration(30*time.Second, retry.NewExponential(time.Second))
 }
 
