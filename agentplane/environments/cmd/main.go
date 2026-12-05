@@ -22,6 +22,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/environments/internal/controller"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecontrol"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
@@ -139,6 +140,21 @@ func run(c config) error {
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err
+	}
+	if c.RecordStore != nil {
+		// Migrations finish before the manager starts.
+		store, err := recordstore.Open(ctx, c.DatabaseURL, c.RecordStore.DatabaseMaxConnections)
+		if err != nil {
+			return err
+		}
+		defer store.Close()
+		mirror := &recordstore.Mirror{
+			Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Store: store, Namespace: c.Namespace,
+			SweepInterval: time.Duration(c.RecordStore.SweepIntervalSeconds) * time.Second,
+		}
+		if err := mirror.SetupWithManager(mgr); err != nil {
+			return err
+		}
 	}
 	if err := mgr.AddHealthzCheck("ping", healthz.Ping); err != nil {
 		return err

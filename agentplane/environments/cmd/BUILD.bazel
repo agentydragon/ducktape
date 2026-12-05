@@ -11,6 +11,7 @@ go_library(
     deps = [
         "//agentplane/configfile",
         "//agentplane/environments/internal/controller",
+        "//agentplane/environments/internal/recordstore",
         "//agentplane/environments/internal/runtimecontrol",
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/serving",

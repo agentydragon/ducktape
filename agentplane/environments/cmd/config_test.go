@@ -379,3 +379,36 @@ func TestDisabledIdentityClaimsNeverDialPolicyService(t *testing.T) {
 		t.Fatal("disabled identity_claims built an enabled owner")
 	}
 }
+
+func TestRecordStoreTakesItsDatabaseURLAndBothLimits(t *testing.T) {
+	const url = "postgres://test-user:never-print-this@test-postgres/environments"
+	block := "record_store:\n  database_max_connections: 4\n  sweep_interval_s: 300\n"
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+block))
+	t.Setenv(databaseURLEnv, url)
+	c, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (recordStoreConfig{DatabaseMaxConnections: 4, SweepIntervalSeconds: 300}); c.RecordStore == nil || *c.RecordStore != want || c.DatabaseURL != url {
+		t.Fatalf("record store = %+v with URL %q, want %+v", c.RecordStore, c.DatabaseURL, want)
+	}
+
+	for name, settings := range map[string]struct {
+		content, url string
+	}{
+		"URL without the block":    {validSettings, url},
+		"block without the URL":    {validSettings + block, ""},
+		"no connections":           {validSettings + strings.Replace(block, ": 4\n", ": 0\n", 1), url},
+		"too many connections":     {validSettings + strings.Replace(block, ": 4\n", ": 101\n", 1), url},
+		"missing sweep interval":   {validSettings + strings.Replace(block, "  sweep_interval_s: 300\n", "", 1), url},
+		"unknown record_store key": {validSettings + block + "  unknown_setting: 1\n", url},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(configFileEnv, configtest.WriteSettings(t, settings.content))
+			t.Setenv(databaseURLEnv, settings.url)
+			if _, err := loadConfig(); err == nil {
+				t.Fatal("started with an inconsistent record_store")
+			}
+		})
+	}
+}

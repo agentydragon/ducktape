@@ -88,6 +88,16 @@ class IdentityClaimsEnabled(BaseModel):
     sync_interval_s: int = Field(gt=0, description="Period of the claim sync that repairs drift.")
 
 
+class RecordStore(BaseModel):
+    """The Environments database: a copy of every Sandbox record while the custom resources stay the authority."""
+
+    model_config = ConfigDict(extra="forbid")
+    database_max_connections: int = Field(ge=1, le=100, description="Bounds the database pool.")
+    sweep_interval_s: int = Field(
+        gt=0, description="Period of the sweep that drops rows of Sandboxes deleted while no replica led."
+    )
+
+
 class Settings(BaseModel):
     """Static deployment configuration read from the Controller's required YAML file."""
 
@@ -126,6 +136,11 @@ class Settings(BaseModel):
     )
     runner_gateway_token_file: Path | None = Field(
         default=None, description="Projected token path; absent when the controller presents its service SVID."
+    )
+    record_store: RecordStore | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Enabled only after the accepting image is pinned; the Deployment then supplies the database URL.",
     )
 
     @model_validator(mode="after")
