@@ -141,6 +141,18 @@ js_test(
 )
 
 js_test(
+    name = "native_pipeline_test",
+    data = [
+        "fixtures/stand_in/dependency.mjs",
+        "fixtures/stand_in/entry.mjs",
+        "fixtures/stand_in/operations.json",
+        "//devinfra/js/debundle/lean:operations_core",
+    ],
+    entry_point = "native_pipeline_test.mjs",
+    env = {"OPERATIONS_CORE": "$(rootpath //devinfra/js/debundle/lean:operations_core)"},
+)
+
+js_test(
     name = "retained_entry_test",
     data = [
         "fixtures/ambient_call/argument.mjs",

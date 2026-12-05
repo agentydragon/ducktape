@@ -1884,6 +1884,7 @@ splitter_binary(
 
 lean_binary(
     name = "operations_core",
+    visibility = ["//devinfra/js/debundle/lean/approaches/operations:__pkg__"],
     deps = [":operations_main"],
 )
 
