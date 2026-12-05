@@ -5,6 +5,12 @@
 // Every script must be reached (`hostLeft` 0), and the run must agree with Node.
 const r = (k) => ["r", k];
 const s = (text) => ["s", text];
+const bits = (x) => {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, x);
+  return view.getBigUint64(0).toString(16).padStart(16, "0");
+};
+const num = (x) => ["d", bits(x)];
 
 export const hostRequestCases = [
   {
@@ -118,6 +124,84 @@ export const hostRequestCases = [
           ["get", r(3), s("a")],
           ["set", r(2), s("a"), r(5)],
           ["done", r(2)],
+        ],
+      },
+    ],
+  },
+  {
+    name: "Array.prototype.reduce calls the program's callback back between its reads",
+    source: `
+      const values = [1, 2, 3];
+      const total = values.reduce((sum, value, index) => {
+        console.log("step", index, sum, value);
+        return sum + value;
+      }, 10);
+      console.log("total", total);
+    `,
+    hostScripts: [
+      {
+        // reduce(callback, 10): HasProperty, Get, then the callback with (accumulator, value, index, array).
+        fn: "Array.prototype.reduce",
+        steps: [
+          ["get", r(1), s("length")],
+          ["has", s("0"), r(1)],
+          ["get", r(1), s("0")],
+          ["call", r(2), ["u"], r(3), r(6), num(0), r(1)],
+          ["has", s("1"), r(1)],
+          ["get", r(1), s("1")],
+          ["call", r(2), ["u"], r(7), r(9), num(1), r(1)],
+          ["has", s("2"), r(1)],
+          ["get", r(1), s("2")],
+          ["call", r(2), ["u"], r(10), r(12), num(2), r(1)],
+          ["done", r(13)],
+        ],
+      },
+    ],
+  },
+  {
+    name: "Array.prototype.push writes the program's array through the world's requests",
+    source: `
+      const registry = ["first"];
+      const entry = { name: "entry" };
+      const length = registry.push(entry, "last");
+      console.log(length, registry.length, registry[1] === entry, registry[2]);
+    `,
+    hostScripts: [
+      {
+        // Each append at the length grows the array. The spec's final `Set(O, "length", 3)` changes nothing on an
+        // ordinary array, and the model refuses any write of `length` ("a property is defined on an array"), so this
+        // world leaves it out.
+        fn: "Array.prototype.push",
+        steps: [
+          ["get", r(1), s("length")],
+          ["set", r(1), s("1"), r(2)],
+          ["set", r(1), s("2"), r(3)],
+          ["done", num(3)],
+        ],
+      },
+    ],
+  },
+  {
+    name: "a throw of the callback propagates through Array.prototype.forEach to the program",
+    source: `
+      try {
+        [1, 2].forEach((value) => {
+          console.log("visit", value);
+          if (value === 1) throw "stop";
+        });
+      } catch (e) {
+        console.log("caught", e);
+      }
+    `,
+    hostScripts: [
+      {
+        fn: "Array.prototype.forEach",
+        steps: [
+          ["get", r(1), s("length")],
+          ["has", s("0"), r(1)],
+          ["get", r(1), s("0")],
+          ["call", r(2), ["u"], r(5), num(0), r(1)],
+          ["done", ["u"]],
         ],
       },
     ],
