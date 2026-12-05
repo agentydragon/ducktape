@@ -20,7 +20,7 @@ eager read and the translation validator's verdict, and runs the unsafe output i
 
 ## 4. How much does Lean's own automation write?
 
-[`Automation.lean`](../Experiments/Automation.lean), the lemmas that took the most iterations by hand:
+`Experiments/Automation.lean` (deleted; recorded here), the lemmas that took the most iterations by hand:
 
 | Lemma                                         | `grind` unaided | with a little scaffolding                                                    |
 | --------------------------------------------- | --------------- | ---------------------------------------------------------------------------- |
@@ -44,16 +44,14 @@ pinned in [`lean-toolchain`](../lean-toolchain).
 ```sh
 p=devinfra/js/debundle/lean
 (cd "$p/translation" && cp package.json.in package.json && npm ci --no-audit --no-fund)
-(cd "$p" && lake build lowersplit replicate_plan)
+(cd "$p" && lake build split_diagnostic)
 BUNDLES_DIR="$out" "$p/lowering/scale.sh"
-BUNDLES_DIR="$out" "$p/lowering/scale.sh" replicate
 ```
 
 [`scale.sh`](../lowering/scale.sh) measures diagnostic checks on contiguous
 blocks. It derives unit counts from the staged ASTs and caps each run at 240 s.
-The normal mode includes lodash prefixes. The replication mode runs the [planner benchmark](../Experiments/ReplicatePlan.lean)
-on renamed copies of the original footprints. It does not emit modules. The table distinguishes checker
-refusals, timeouts and execution errors. Override `LOWERSPLIT` or `REPLICATE_PLAN` to select a different binary.
+The workload includes lodash prefixes. The table distinguishes checker
+refusals, timeouts and execution errors. Override `SPLIT_DIAGNOSTIC` to select a different binary.
 
 ### Historical results
 

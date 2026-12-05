@@ -2177,47 +2177,6 @@ build_test(
 )
 
 lean_library(
-    name = "replicate_plan_modules",
-    testonly = True,
-    srcs = ["Experiments/ReplicatePlan.lean"],
-    visibility = ["//visibility:private"],
-    deps = ["//devinfra/js/debundle/lean/x/ordered_plan:lowersplit_input"],
-)
-
-lean_binary(
-    name = "replicate_plan",
-    testonly = True,
-    deps = [":replicate_plan_modules"],
-)
-
-lean_library(
-    name = "experiments_automation",
-    testonly = True,
-    srcs = ["Experiments/Automation.lean"],
-    tags = ["manual"],
-    visibility = ["//visibility:private"],
-    deps = [":semantics"],
-)
-
-lean_library(
-    name = "experiments",
-    testonly = True,
-    srcs = ["Experiments.lean"],
-    tags = ["manual"],
-    visibility = ["//visibility:private"],
-    deps = [":experiments_automation"],
-)
-
-build_test(
-    name = "experiments_test",
-    tags = ["manual"],
-    targets = [
-        ":experiments",
-        ":experiments_automation",
-    ],
-)
-
-lean_library(
     name = "corejs_declaring_owner",
     srcs = ["EsmSplit/CoreJS/DeclaringOwner.lean"],
     deps = [":corejs_split"],

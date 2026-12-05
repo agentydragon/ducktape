@@ -22,9 +22,6 @@ name = "native_js"
 root = "NativeJs.Main"
 srcDir = "native_js"
 
-[[lean_lib]]
-name = "Experiments"
-
 [[lean_exe]]
 name = "lower"
 root = "EsmSplit.LowerMain"
@@ -54,7 +51,3 @@ root = "EsmSplit.CoreJSMain"
 [[lean_exe]]
 name = "analysis_inventory"
 root = "AnalysisInventory"
-
-[[lean_exe]]
-name = "replicate_plan"
-root = "Experiments.ReplicatePlan"
