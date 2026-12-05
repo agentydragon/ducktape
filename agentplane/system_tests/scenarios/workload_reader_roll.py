@@ -477,9 +477,7 @@ async def live_session_continues_after_the_reader_roll(
             )
             await _wait_for_service_account_get(cluster, "egress", GROUP, "workloadcredentials", expected=False)
             await _wait_for_service_account_get(cluster, "llm-ingress", GROUP, "sandboxes", expected=False)
-            # Replace and restore the standalone ingress Pod template with its PolicyService-only
-            # settings. Check the effective reader permission so this works whether its legacy Role
-            # has already been removed or not.
+            # The running Session keeps its credential across ingress Pod replacement and restoration.
             async with _roll_settings(cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", {}):
                 await _wait_for_service_account_get(
                     cluster, "llm-ingress", GROUP, "workloadcredentials", expected=False
