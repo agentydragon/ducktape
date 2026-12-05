@@ -1,5 +1,5 @@
 {
-  "source_devel_commit": "21ff714f3f277e49305f61fe3475b7633725ae0b",
+  "source_devel_commit": "11ce49120a614a5c96479e764fe1cfa4d493f56e",
   "focus": {
     "arrivals": 341,
     "outcomes": {
@@ -159,28 +159,31 @@
         "p50": 621.0,
         "p90": 5004.0
       },
-      "under_120": 27
+      "under_120": 27,
+      "verdict_under_120": 39
     },
     {
       "day": "2026-12-05",
-      "arrivals": 42,
+      "arrivals": 376,
       "outcomes": {
-        "red": 5,
-        "green": 23,
-        "superseded": 7,
-        "pending": 7
+        "green": 276,
+        "superseded": 49,
+        "red": 40,
+        "pending": 10,
+        "cancelled": 1
       },
       "green": {
-        "n": 23,
-        "p50": 256.0,
-        "p90": 842.0
+        "n": 276,
+        "p50": 238.0,
+        "p90": 692.0
       },
       "red": {
-        "n": 5,
-        "p50": 231.0,
-        "p90": 1039.0
+        "n": 41,
+        "p50": 330.0,
+        "p90": 785.0
       },
-      "under_120": 0
+      "under_120": 51,
+      "verdict_under_120": 59
     }
   ],
   "classes": {
@@ -5030,7 +5033,7 @@
     "green_cohort": 91,
     "all_arrivals": 171
   },
-  "window_utc": ["2026-11-28T00:00:00Z", "2026-12-05T02:05:00Z"],
+  "window_utc": ["2026-11-28T00:00:00Z", "2026-12-05T13:00:00Z"],
   "focus_window_utc": ["2026-12-03T02:05:00Z", "2026-12-05T02:05:00Z"],
   "gap_proxy": {
     "distinct_ci_heads": 403,
@@ -5323,12 +5326,12 @@
     ]
   },
   "method": {
-    "exact": "CDviz observed PR opened/synchronize events and 003_ci_feedback. Census matches observed devel PR event number, SHA and arrival. Earlier complete UTC days use up to 05:00 next day for follow-up, December 4 and 5 use the 02:05 UTC snapshot. Arrival clock is a proxy for push. Latest PR heads may be censored.",
+    "exact": "CDviz observed PR opened/synchronize events and 003_ci_feedback. Census matches devel PR event number, SHA and arrival. Earlier complete UTC days use up to five hours of follow-up. The December 5 daily row excludes arrivals around the lint migration and uses up to 13:00 UTC of observation. Arrival clock is a proxy for push. Latest heads may be censored.",
     "gap": "Dec 3 from 02:05 UTC. Distinct CI run head SHAs; latest creation per SHA; a devel-only trusted workflow invocation within 30 s identifies the PR number and base. Check-run details URL must identify the matched workflow. Latest relevant checks, no supersession replay. Time begins at the earliest matched workflow creation and may include retries. Operator reports CDviz storage exhaustion on our side; cause not re-investigated.",
     "diff": "Merge-base-to-head changed paths from Git objects joined to webhook event base. First matching class is text-only, Agentplane plus cluster, Agentplane with system_tests paths, other Agentplane, cluster/GitOps, Debundle proof, Debundle engine/specs, other. Class is changed paths, not actual test selection.",
     "sample": "Green heads at approx 15th/50th/75th/95th within paths class, plus slowest six green Agentplane heads and eight deterministic failed Bazel attempts. GitHub log head verified against webhook head on all 42 example jobs. Native sample is not weighted to cohort frequency.",
     "gate_model": "Hold all other offsets fixed; clip after subtraction at zero and take max per head. Nearest-rank percentiles. Eligibility and causal savings are unknown.",
-    "readiness": "Current required job contexts are the three displayed. Zero standard approvals, no merge queue, strict up-to-date check disabled, auto-merge enabled; rules include extra approval for unattributed changes, linear history and PR requirement. Draft, conflict, timing of applicable reviews and historical ruleset satisfaction unavailable.",
+    "readiness": "The historical 48-hour cohort used Pre-commit checks. The latest headline cohort uses Lint and syntax checks for lint, with the same Bazel and artifacts/imports contexts. Historic timing of draft, conflict and review eligibility is unavailable.",
     "signals": "CDviz database receipt is distinct from status creation, check queryability, agent delivery and log availability. Match GitHub status URL to deterministic test invocation. This sampling was retrospective."
   },
   "probe": {
@@ -7527,5 +7530,191 @@
       ]
     }
   ],
-  "prior_snapshot": "48f221b6fe"
+  "prior_snapshot": "48f221b6fe",
+  "prior_report": "45551e7a310f6f2f70f7e038f3a9f98315e63261",
+  "prior_refreshed_at_utc": "2026-12-05T02:05:00Z",
+  "historical_source_devel_commit": "21ff714f3f277e49305f61fe3475b7633725ae0b",
+  "latest": {
+    "window_utc": ["2026-12-05T05:00:00Z", "2026-12-05T13:00:00Z"],
+    "method": "CDviz 003_ci_feedback, match devel PR opened/synchronize number, SHA and arrived_at. Cutoff 13:00 UTC. Exclude lockfile scratch PRs. Use nearest-rank percentiles and strict <120 s. Count any latest gate at the matched instant, including ties; require all three gate completions on matched head to match the view's instant. Latest daily row combines pre- and post-migration views; omit arrivals 04:24:25\u201305:00 UTC around the policy transition.",
+    "arrivals": 241,
+    "outcomes": {
+      "green": 181,
+      "superseded": 25,
+      "red": 29,
+      "pending": 5,
+      "cancelled": 1
+    },
+    "green": {
+      "n": 181,
+      "p50": 187.0,
+      "p90": 609.0
+    },
+    "red": {
+      "n": 30,
+      "p50": 315.0,
+      "p90": 785.0
+    },
+    "under_120": 51,
+    "verdict_under_120": 56,
+    "assigned_job_queue": {
+      "bazel-ci / Test & Build": {
+        "n": 180,
+        "p50": 2.0,
+        "p90": 2.0
+      },
+      "Lint and syntax checks": {
+        "n": 180,
+        "p50": 2.0,
+        "p90": 2.0
+      },
+      "Build artifacts + imports check": {
+        "n": 180,
+        "p50": 2.0,
+        "p90": 2.0
+      }
+    },
+    "gate_model": {
+      "Observed": {
+        "n": 180,
+        "p50": 180.0,
+        "p90": 609.0,
+        "under_120": 51
+      },
+      "Bazel \u221230 s": {
+        "n": 180,
+        "p50": 157.0,
+        "p90": 579.0,
+        "under_120": 78
+      },
+      "Bazel \u221260 s": {
+        "n": 180,
+        "p50": 127.0,
+        "p90": 549.0,
+        "under_120": 88
+      },
+      "Bazel \u221290 s": {
+        "n": 180,
+        "p50": 101.0,
+        "p90": 519.0,
+        "under_120": 99
+      },
+      "Bazel \u221260 s, others \u221220 s": {
+        "n": 180,
+        "p50": 127.0,
+        "p90": 549.0,
+        "under_120": 88
+      }
+    },
+    "matched_gates": 180,
+    "last_gate": {
+      "bazel-ci / Test & Build": 170,
+      "Build artifacts + imports check": 6,
+      "Lint and syntax checks": 5
+    },
+    "gate_offsets": {
+      "bazel-ci / Test & Build": {
+        "n": 180,
+        "p50": 180.0,
+        "p90": 609.0
+      },
+      "Lint and syntax checks": {
+        "n": 180,
+        "p50": 78.0,
+        "p90": 91.0
+      },
+      "Build artifacts + imports check": {
+        "n": 180,
+        "p50": 84.0,
+        "p90": 97.0
+      }
+    },
+    "pre_migration_window": ["2026-12-05T00:00:00Z", "2026-12-05T04:24:25Z"],
+    "pre_migration": {
+      "arrivals": 135,
+      "outcomes": {
+        "green": 95,
+        "superseded": 24,
+        "red": 11,
+        "pending": 5
+      },
+      "green": {
+        "n": 95,
+        "p50": 295.0,
+        "p90": 790.0
+      },
+      "red": {
+        "n": 11,
+        "p50": 365.0,
+        "p90": 638.0
+      },
+      "under_120": 0,
+      "verdict_under_120": 3
+    }
+  },
+  "experiments_2026_12_05": {
+    "matched_lockfile": {
+      "tracked_bytes": 19082161,
+      "control_pr": 22309,
+      "tracked_pr": 22308,
+      "control_actions_run": "47521969522",
+      "tracked_actions_run": "47521966070",
+      "required_job_seconds": {
+        "runner_cache": [96, 98],
+        "tracked": [94, 97]
+      },
+      "base_hash_seconds": {
+        "runner_cache": [45.04, 42.822],
+        "tracked": [40.151, 40.271]
+      },
+      "ci_driver_seconds": {
+        "runner_cache": [74.046, 71.32],
+        "tracked": [68.985, 72.085]
+      },
+      "warm_driver_seconds": {
+        "runner_cache": [15.71, 16.085],
+        "tracked": [17.569, 16.939]
+      },
+      "first_module_graph_seconds": {
+        "runner_cache": 30.24,
+        "tracked": 26.61
+      },
+      "profile_invocations": [
+        "72ee4ee4-a114-429f-a2bd-a0158d394351",
+        "fc41673b-8d75-4a3d-b10a-cf4d292cdb53"
+      ]
+    },
+    "runtime": [
+      {
+        "pr": 22262,
+        "job_seconds": 150,
+        "assignment_seconds": 1,
+        "runner_queue_seconds": 0.06,
+        "driver_before_test_seconds": 65.05,
+        "actions_run": "47515322812",
+        "actions_job": "145659446456",
+        "test_invocation": "a00aca1e-eea5-5d06-9c7c-ea50c112c906"
+      },
+      {
+        "pr": 22275,
+        "job_seconds": 143,
+        "assignment_seconds": 1,
+        "runner_queue_seconds": 0.1,
+        "driver_before_test_seconds": 65.48,
+        "actions_run": "47517174164",
+        "actions_job": "145665217497",
+        "test_invocation": "3405b47a-a1b1-50dc-9f21-9120a0903520"
+      }
+    ],
+    "selector_profiles": [
+      "c59aee94-ced6-46ff-9880-4c3f543eccf6",
+      "4c231960-0378-43fa-b611-96d36ee4d932"
+    ],
+    "base_hash_portability": "843eba0e-c45d-481d-991b-f48196cb7f99",
+    "relay_seconds": [54.5, 78.7],
+    "relay_invocations": [
+      "d1019c57-0956-4ab6-80da-176f31fab6bb",
+      "565a0beb-f33a-44e6-adc6-d9ceb83e3e37"
+    ]
+  }
 }
