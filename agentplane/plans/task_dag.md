@@ -12,11 +12,11 @@ intra-Sandbox hardening reminder retained here at Rai's request.
 
 The operator listed these directions without ranking them.
 
-- [Recover wedged Sessions and Sandboxes](#unsealable_sandbox_deletion--delete-a-sandbox-whose-runtime-cannot-return-to-seal).
+- [Recover wedged Sessions and Sandboxes](#sandbox_quiescence_design--redesign-sandbox-stopping-and-session-settlement).
   The observed staging deletion wedge cleared on 2026-11-30, and
-  [#18530](https://github.com/agentydragon/ducktape/pull/18530) removed its trigger. Open: how an
-  operator finishes deleting a Sandbox whose Runtime cannot return to seal once the CR finalizer
-  goes. [Archive semantics](#session_archive_contract--what-archiving-a-session-means) are a later
+  [#18530](https://github.com/agentydragon/ducktape/pull/18530) removed its trigger. Deleting a
+  Sandbox whose Runtime cannot return to seal waits for the quiescence redesign.
+  [Archive semantics](#session_archive_contract--what-archiving-a-session-means) are a later
   design decision.
 
 - [Firecracker on the cluster](#firecracker_integration_design--choose-firecracker-integration-and-privilege-boundary).
@@ -1895,9 +1895,7 @@ flowchart TD
     AGENT_EXECUTOR_LOSS_NOTICE[Unscheduled: tell agents when executor restarts or kills lose their processes]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central Session execution and Sandbox lifecycle]
     SANDBOX_QUIESCENCE_DESIGN[Decision: Sandbox stop, Session settlement and unused-Sandbox deletion]
-    UNSEALABLE_SANDBOX_DELETION[Decision: delete a Sandbox whose Runtime cannot return to seal]
     SESSION_ARCHIVE_CONTRACT[Deferred decision: what archiving a Session means]
-    UNSEALABLE_SANDBOX_DELETION -. the redesign may replace it .-> SANDBOX_QUIESCENCE_DESIGN
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN -. related execution lifetime .-> SANDBOX_QUIESCENCE_DESIGN
     VM_RAM_SUSPEND -. related suspend semantics .-> SANDBOX_QUIESCENCE_DESIGN
     RUNNER_BUSY_TRACKING -. related .-> CENTRAL_EXECUTOR_LIFECYCLE_DESIGN
@@ -2216,34 +2214,6 @@ authorization ownership before choosing. The selected design must honor wake pol
 and incarnation fences, preserve uncertain outcomes without replay, and cover suspended requests,
 long-running processes, disconnect/recovery and eventual idleness.
 
-### `UNSEALABLE_SANDBOX_DELETION` — delete a Sandbox whose Runtime cannot return to seal
-
-**Operator decision, open (2026-12-05).** [Deletion](../environments/SPEC.md#deletion) seals a
-recorded, unsealed incarnation first, restarting a stopped Sandbox to do it. If that Runtime cannot
-come back (e.g. a VM whose node-local state volume's node is gone), deletion waits forever. The only
-escape is removing the CR finalizer by hand, which also discards the unsealed journal tail with the
-state PVC. `SANDBOX_RECORD_DB`'s row store has no CR finalizer, so that escape goes with the switch.
-
-Question: how does an operator finish such a deletion once the record is a row?
-
-- **A (recommended):** an operator-only `DeleteEnvironment` option that skips the seal and tears the
-  Sandbox down, recording that its tail was never sealed. One Action; it claims no seal.
-- **B:** a documented manual database step, no API.
-- **C:** nothing until `SANDBOX_QUIESCENCE_DESIGN`; such a Sandbox stays undeletable after the switch.
-
-**Exit:** for A or B, the escape ships with the switch. For A, a controller test where a Sandbox
-whose Runtime never returns finishes deletion only through the option, with new work still fenced.
-
-**Observed case, cleared.** `systemd-vm-placement-c30fa03431` (deletion requested 2026-11-21 09:13
-UTC) waited at "publishing the replacement incarnation before quiescing". A controller older than
-#18530 had published its never-scheduled launcher, so deletion restarted the VM to seal it, and the
-replacement launcher never scheduled either. Since #18530 a launcher is published only once it has a
-node, so a Sandbox that never scheduled deletes without a seal. The replacement launcher went
-2026-11-30 02:24 UTC; the Sandbox and both PVCs went 22:34 UTC (kube-state-metrics; PVs `Released`).
-The Environments rollout four minutes earlier changed no deletion code; the cause is unrecorded and
-fits a manual finalizer removal. Its Sessions' archive refusal was never captured; archive belongs
-to `SESSION_ARCHIVE_CONTRACT`.
-
 ### `SESSION_ARCHIVE_CONTRACT` — what archiving a Session means
 
 **Deferred by the operator, Nov 22.** App currently stores the Thread archive flag after checking
@@ -2307,10 +2277,19 @@ Compare Pod, KubeVirt and Firecracker lifecycles. Firecracker RAM suspension ret
 needs its admission barrier and checkpoint semantics; a launcher reporting `suspended` can mean
 either a cold, never-booted guest or a completed checkpoint. Cover the scheduler bind versus stop
 race, lost acknowledgments, startup and bootstrap races, prior unsealed incarnations, crash and
-reconnect, queued but unsent commands, and deletion of a genuinely unused Sandbox. The staging VM
-in `UNSEALABLE_SANDBOX_DELETION` is a concrete motivating case;
-[#18530](https://github.com/agentydragon/ducktape/pull/18530) is a narrower VM fix, not the
-redesign's exit criterion.
+reconnect, queued but unsent commands, and deletion of a genuinely unused Sandbox.
+
+**Deleting a Sandbox whose Runtime cannot return to seal** (e.g. a VM whose node-local state
+volume's node is gone) waits forever: [deletion](../environments/SPEC.md#deletion) seals a
+recorded, unsealed incarnation first. Today's only escape is removing the CR finalizer by hand.
+`SANDBOX_RECORD_DB`'s row store has none, so after its switch such a Sandbox stays undeletable until
+this redesign; the operator chose that over an operator-only skip-seal delete or a manual database
+step (2026-12-05, card "Wait for quiescence redesign"). Motivating case: `systemd-vm-placement-c30fa03431`
+(deleted 2026-11-21) waited at "publishing the replacement incarnation before quiescing" because a
+controller older than [#18530](https://github.com/agentydragon/ducktape/pull/18530) had published its
+never-scheduled launcher and the seal restart never scheduled either; it left staging 2026-11-30
+22:34 UTC by an unrecorded cause. #18530 publishes a launcher only once it has a node, a narrower
+VM fix, not the redesign's exit criterion.
 
 **Exit:** a reviewed ownership and race contract identifying each durable proof and service
 boundary, the unused-Sandbox deletion behavior, and a testable migration from current guarantees.
