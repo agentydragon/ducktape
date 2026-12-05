@@ -546,7 +546,9 @@ exec "$GC_REAL_GIT" "$@"
 			case <-lastBatch:
 				batches <- pullRequestBatch{
 					refs: []string{"refs/heads/c-open"},
-					prs:  map[string][]pullRequest{"refs/heads/c-open": {{Number: 42, State: "OPEN"}}},
+					results: map[string]pullRequestStatus{"refs/heads/c-open": {
+						prs: []pullRequest{{Number: 42, State: "OPEN"}},
+					}},
 				}
 			case <-ctx.Done():
 			}
@@ -604,6 +606,92 @@ exec "$GC_REAL_GIT" "$@"
 				}
 			}
 		}
+	}
+}
+
+func TestGitCleanupReviewsBranchWhenPRLookupFails(t *testing.T) {
+	root := createGitRepository(t)
+	fixtureGit(t, root, "branch", "feature")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	const ref = "refs/heads/feature"
+	events := startGitCleanup(ctx, gitPlan{
+		path: root, branches: true,
+		lookup: func(_ context.Context, _ gitRepository, _ []string, batches chan<- pullRequestBatch) {
+			batches <- pullRequestBatch{refs: []string{ref}, err: errors.New("lookup failed")}
+		},
+	})
+	defer func() {
+		cancel()
+		for range events {
+		}
+	}()
+
+	for {
+		select {
+		case <-ctx.Done():
+			t.Fatal("cleanup did not classify the branch")
+		case event, ok := <-events:
+			if !ok {
+				t.Fatal("cleanup finished without a branch finding")
+			}
+			finding, ok := event.(gitFinding)
+			if !ok || finding.kind != gitBranches || finding.item != "feature" {
+				continue
+			}
+			if finding.verdict != review || finding.reason != "GitHub PR status is unknown" {
+				t.Fatalf("failed PR lookup was treated as no open PR: %+v", finding)
+			}
+			return
+		}
+	}
+}
+
+func TestGitCleanupKeepsPerRefResultsFromPartialPRBatch(t *testing.T) {
+	root := createGitRepository(t)
+	fixtureGit(t, root, "branch", "known")
+	fixtureGit(t, root, "branch", "uncertain")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	events := startGitCleanup(ctx, gitPlan{
+		path: root, branches: true,
+		lookup: func(_ context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
+			results := make(map[string]pullRequestStatus, len(refs))
+			for _, ref := range refs {
+				results[ref] = pullRequestStatus{}
+				if ref == "refs/heads/uncertain" {
+					results[ref] = pullRequestStatus{unknown: true}
+				}
+			}
+			batches <- pullRequestBatch{refs: refs, results: results, err: errors.New("partial lookup")}
+		},
+	})
+	defer func() {
+		cancel()
+		for range events {
+		}
+	}()
+
+	findings := map[string]gitFinding{}
+	for len(findings) != 2 {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("cleanup did not classify both branches: %+v", findings)
+		case event, ok := <-events:
+			if !ok {
+				t.Fatalf("cleanup finished with findings %+v", findings)
+			}
+			finding, ok := event.(gitFinding)
+			if ok && finding.kind == gitBranches && (finding.item == "known" || finding.item == "uncertain") {
+				findings[finding.item] = finding
+			}
+		}
+	}
+	if findings["known"].verdict != candidate {
+		t.Fatalf("complete PR result was blocked by another ref's failure: %+v", findings["known"])
+	}
+	if findings["uncertain"].verdict != review {
+		t.Fatalf("incomplete PR result was not sent to review: %+v", findings["uncertain"])
 	}
 }
 

@@ -128,12 +128,15 @@ func (t gitTarget) remove(ctx context.Context, repo gitRepository) error {
 }
 
 func findLandedGitItem(ctx context.Context, repo gitRepository, target gitTarget, prs []pullRequest) gitFinding {
-	return classifyGitItem(ctx, repo, target, prs, nil)
+	return classifyGitItem(ctx, repo, target, pullRequestStatus{prs: prs}, nil)
 }
 
-func classifyGitItem(ctx context.Context, repo gitRepository, target gitTarget, prs []pullRequest, ancestry map[string]bool) gitFinding {
-	if number := openPR(prs); number != 0 {
+func classifyGitItem(ctx context.Context, repo gitRepository, target gitTarget, prs pullRequestStatus, ancestry map[string]bool) gitFinding {
+	if number := openPR(prs.prs); number != 0 {
 		return target.finding(keep, fmt.Sprintf("PR #%d is open", number))
+	}
+	if prs.unknown {
+		return target.finding(review, "GitHub PR status is unknown")
 	}
 	tip := target.revision().tip
 	var reason string
@@ -141,9 +144,9 @@ func classifyGitItem(ctx context.Context, repo gitRepository, target gitTarget, 
 	case landed:
 		reason = "commit is in the default branch"
 	case known:
-		reason = repo.landedAfterAncestry(ctx, tip, prs)
+		reason = repo.landedAfterAncestry(ctx, tip, prs.prs)
 	default:
-		reason = repo.landed(ctx, tip, prs)
+		reason = repo.landed(ctx, tip, prs.prs)
 	}
 	if reason != "" {
 		if target.worktree != nil {
@@ -347,7 +350,7 @@ func inspectGitWorktrees(ctx context.Context, trees []gitWorktree, use worktreeU
 
 type gitProofJob struct {
 	target gitTarget
-	prs    []pullRequest
+	prs    pullRequestStatus
 }
 
 type gitRemovalResult struct {
@@ -391,7 +394,7 @@ func runGitPipeline(
 
 	var worktreeProofs, branchProofs []gitProofJob
 	var worktreeQueue, branchQueue []gitTarget
-	prsByRef := map[string][]pullRequest{}
+	prsByRef := map[string]pullRequestStatus{}
 	waitingForPR := map[string][]gitTarget{}
 	queueProof := func(target gitTarget) {
 		ref := target.revision().ref
@@ -485,9 +488,14 @@ func runGitPipeline(
 					if lookupErr != nil {
 						events <- gitProblem{lookupErr, false}
 					}
-					// A non-GitHub origin or unavailable lookup can leave refs
-					// without results. Use the same local evidence as --no-prs.
-					for _, targets := range waitingForPR {
+					// A non-GitHub origin skips PR lookup. If an errored lookup
+					// omitted a ref, keep it for review instead of assuming no PR.
+					for ref, targets := range waitingForPR {
+						prs := prsByRef[ref]
+						if _, checked := prsByRef[ref]; !checked && lookupErr != nil {
+							prs.unknown = true
+							prsByRef[ref] = prs
+						}
 						for _, target := range targets {
 							queueProof(target)
 						}
@@ -499,7 +507,11 @@ func runGitPipeline(
 					lookupErr = errors.Join(lookupErr, batch.err)
 				}
 				for _, ref := range batch.refs {
-					prsByRef[ref] = batch.prs[ref]
+					prs, ok := batch.results[ref]
+					if !ok && batch.err != nil {
+						prs.unknown = true
+					}
+					prsByRef[ref] = prs
 					for _, target := range waitingForPR[ref] {
 						queueProof(target)
 					}

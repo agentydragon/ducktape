@@ -3,7 +3,7 @@
 `workspace-gc` helps developers reclaim disk space and tidy stale local development state. It covers Git worktrees, local branches whose work has landed, unused Bazel output bases, and unreferenced entries in Bazel's repository contents cache.
 
 - **Preview by default.** Running `workspace-gc` shows what's eligible for cleanup and what needs review. Pass `--prune` to act on eligible items. Deleting independent clones requires a separate opt-in.
-- **Protect work in progress.** Keep the main checkout, active worktrees, uncommitted changes, and local branches whose work hasn't landed. Run cleanup while the workspace is idle. Removing a checkout also removes its Git-ignored files.
+- **Protect work in progress.** Keep the main checkout, active worktrees, uncommitted changes, and local branches whose work hasn't landed. In GitHub-aware mode, keep branches with open PRs and mark refs for review when their PR status cannot be confirmed. Non-GitHub remotes and `--no-prs` use local proof only. Run cleanup while the workspace is idle. Removing a checkout also removes its Git-ignored files.
 - **Clean up related state in one run.** Removing a stale worktree can make its branch and Bazel output base eligible. Removing an output base can make cache entries eligible too.
 - **Show progress and outcomes.** A terminal shows live counts during scans and removals. Reports identify items that need review and removals that were skipped or failed. Size measurement is optional.
 
