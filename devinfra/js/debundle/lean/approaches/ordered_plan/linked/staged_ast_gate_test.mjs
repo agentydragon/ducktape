@@ -37,8 +37,8 @@ const controlCertificate = writeCertificate("control", {
   modules: [{ name: "entry.mjs", stmts: [0], imports: [], exports: [] }],
 });
 
-function invoke(args) {
-  const result = spawnSync(process.env.LOWERSPLIT, args, { encoding: "utf8", env });
+function invoke(args, overrides = {}) {
+  const result = spawnSync(process.env.LOWERSPLIT, args, { encoding: "utf8", env: { ...env, ...overrides } });
   assert.ifError(result.error);
   const verdict = JSON.parse(result.stdout);
   assert.doesNotMatch(verdict.reason ?? "", /output verifier disagrees/);
@@ -220,6 +220,12 @@ const publishedEntry = path.join(published, "entry.mjs");
 const entryText = readFileSync(publishedEntry, "utf8");
 assert.match(entryText, /const value = seed/);
 assert.equal(invoke([...accepted, "--check-output"]).status, 0);
+const nativeReread = invoke([...accepted, "--check-output"], {
+  SPLIT_PROOF_JS_FRONTEND: "native",
+  SPLIT_PROOF_OUTPUT_FRONTEND: "native",
+  SPLIT_PROOF_MODULE_IO: path.join(root, "missing-module-io"),
+});
+assert.equal(nativeReread.verdict.status, "certified", nativeReread.stdout + nativeReread.stderr);
 
 // A symlink followed by ".." names the physical parent of its target.
 const lexicalParent = path.join(root, "lexical-parent");
