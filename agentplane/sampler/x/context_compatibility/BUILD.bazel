@@ -4,3 +4,8 @@ py_library(
     name = "messages_probe",
     srcs = ["messages_probe.py"],
 )
+
+py_library(
+    name = "antigravity_responses",
+    srcs = ["antigravity_responses.py"],
+)

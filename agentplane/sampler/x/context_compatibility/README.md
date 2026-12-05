@@ -1,4 +1,6 @@
-# Claude Messages context replay
+# Provider context replay
+
+## Claude Messages
 
 The staging sampler's native Messages group contains the direct Anthropic API routes for Haiku 5.5, Sonnet 5.5, Opus 5.5, and Fable 5.2. All four use the same organization connection, adaptive thinking, strict prefix binding and signed on-demand compaction. Anthropic documents that a model switch can replay the original messages. The receiving model may ignore thinking signed by another model for that turn. A model that supports on-demand compaction can consume another such model’s signed summary. [Preserved thinking](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking) · [Compaction and model changes](https://platform.claude.com/docs/en/build-with-claude/compaction-thinking-blocks)
 
@@ -21,3 +23,19 @@ kubectl -n litellm exec -i deploy/litellm -- python - proxy --sampler-options --
 | Gateway, configured Antigravity Sonnet 4.6 → Opus 4.6 Thinking IDs | Sonnet answered. The configured Opus ID returned HTTP 400, unknown provider. These routes reach Central Sampler through the Responses bridge.                                                        |
 
 The staging declaration covers the direct API connection. The proxy results describe a different provider path. The PostgreSQL-backed sampler regression inspects the outgoing Messages request after switching, with original signed thinking and with a signed summary.
+
+## Antigravity through the Responses bridge
+
+On December 4, 2026 we exercised all five Antigravity route IDs in the live staging sampler ConfigMap. From the LiteLLM pod we called its streaming `/v1/responses` endpoint with low effort and a 512-token output cap. The first assistant invented a call sign with a random prefix. Each successor received the original user messages and all streamed `response.output_item.done` items and had to repeat the first assistant's exact answer. This checks ordinary provider replay. It does not exercise the Agentplane command, tools, or compaction.
+
+```sh
+kubectl -n litellm exec -i deploy/litellm -- python - gemini-3.5-flash-lite gemini-3-flash gemini-3.8-flash-high < antigravity_responses.py
+kubectl -n litellm exec -i deploy/litellm -- python - claude-sonnet-4-6 claude-opus-4-6-thinking < antigravity_responses.py
+kubectl -n litellm exec -i deploy/litellm -- python - gemini-3-flash gemini-3.5-flash-lite claude-sonnet-4-6 gemini-3-flash < antigravity_responses.py
+kubectl -n litellm exec -i deploy/litellm -- python - gemini-3.8-flash-high claude-opus-4-6-thinking < antigravity_responses.py
+```
+
+- Flash Lite → Flash and Flash → Flash Lite → Sonnet → Flash completed with exact recall at every switch. Both Gemini models emitted reasoning and message items. Sonnet emitted a message.
+- `gemini-3.8-flash-high` and `claude-opus-4-6-thinking` returned HTTP 400, “unknown provider for model”, on both replay and fresh input.
+- The upstream CLIProxyAPI registry advertised `gemini-3.8-flash-tiered` under `antigravity`. On its Messages endpoint, Flash Lite → that exact ID returned HTTP 200 and recalled the passphrase. Staging has no Responses route for that ID. Reproduce with `kubectl -n litellm exec -i deploy/litellm -- python - proxy gemini-3.5-flash-lite gemini-3.8-flash-tiered < messages_probe.py`.
+- The same registry labels both `claude-sonnet-4-6` and `claude-opus-4-6` as `anthropic`. Success through the staging Sonnet route establishes replay through the bridge. The billing account used for inference was not verified.
