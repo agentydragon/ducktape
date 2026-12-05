@@ -339,7 +339,7 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 			name    string
 			allowed []string
 		}{
-			{policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName, []string{peertls.SandboxControllerURI, peertls.ActionsURI}},
+			{policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName, []string{peertls.SandboxControllerURI}},
 			{policypb.PolicyService_RevokeActionBoxWorkloadRegistration_FullMethodName, []string{peertls.ActionsURI}},
 		} {
 			_, err := methods.AdmitContext(ctx, method.name, time.Second)
@@ -1087,11 +1087,6 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	}
 
 	boxOwner := &policypb.WorkloadRegistrationOwner{Namespace: box.Namespace, Name: box.Name, Subject: identity}
-	_, err = boxes.RevokeWorkloadRegistration(ctx, &policypb.RevokeWorkloadRegistrationRequest{Owner: boxOwner, RecordUid: newUID})
-	wantCode(t, "Actions revokes a box only with its Pod and credential", err, codes.PermissionDenied)
-	if !liveRegistration(t, kube.policies, box.Namespace, box.Name) {
-		t.Fatal("refused UID-only revoke revoked the box")
-	}
 	revoke := &policypb.RevokeActionBoxWorkloadRegistrationRequest{Owner: boxOwner, RecordUid: oldUID, PodUid: "box-pod", CredentialId: boxCredential}
 	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, revoke); status.Code(err) != codes.Aborted {
 		t.Fatalf("stale registration revoke = %v, want Aborted", err)
