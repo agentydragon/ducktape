@@ -11,7 +11,6 @@ go_binary(
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/serving",
         "//agentplane/identity/auth/listener",
-        "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/net/peertls",
         "//agentplane/observability",
         "//agentplane/policy/api/v1alpha1",
