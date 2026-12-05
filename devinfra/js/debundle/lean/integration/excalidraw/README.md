@@ -39,6 +39,12 @@ Rust gate no longer constrains this spec. All runs use
 The 8 extra refusals in the last row are new owners that are placed
 semantically and wait on the checker items below.
 
+#22310 groups owners into runs and refuses a run as a whole. With the
+same spec on devel `10a7e17`, that measures 12/140/74, selected 38/327/8
+([bbr](https://app.buildbuddy.io/invocation/a6de21e8-96d8-4c0a-a3ae-0085d2ac33b1)).
+`typechecks`, `emitter`, `groups` and `math/angle` share a run with `change`,
+and `history` shares one with `App`, so they fail on those owners' refusals.
+
 ### Refusal buckets on devel
 
 - **Back edge, 48 of 49 owners.** The owner reads a binding left in its chunk
@@ -117,6 +123,30 @@ the owner pass; each refusal points back to a checker item above)
 | `utils` without `PromisePool` and its `Pool` alias (63 units)                                                | Region exposure of `toBrandedType` (editor 601), even with `math/range` ordered first. [bbr](https://app.buildbuddy.io/invocation/dfbbfe40-9114-46d0-b1dc-bc5258e71f58) |
 | `App` as its contexts and hooks only, without the class and its state                                        | Main unit 75, `__toESM(require_react())`: may throw ahead (item 3). [bbr](https://app.buildbuddy.io/invocation/4241f8b3-fd8e-47bd-9103-2e8f2c510240)                    |
 | `textMeasurements` without `DUMMY_TEXT` and its readers `isMeasureTextSupported` and `getApproxMinLineWidth` | The `charWidth` IIFE: may throw ahead (item 3). [bbr](https://app.buildbuddy.io/invocation/dfbbfe40-9114-46d0-b1dc-bc5258e71f58)                                        |
+
+### CommonJS require thunks stay in the chunk
+
+`ns = __toESM(require_es6_promise_pool())` (editor unit 307) and
+`is = __toESM(require_lodash_throttle())` (306) stay unclaimed in the editor
+chunk. Each is the first call of a lazy CommonJS require thunk, which runs the
+vendor module body. First calls stay pinned because nothing yet proves a
+vendor module body free of observable effects. That is a modeling and proof
+gap; `vendor-proofs-design` is designing proven vendor-function summaries.
+
+- **`utils`** is refused only for `ns`: `PromisePool` reads it lazily, in its
+  constructor. A lazy read of a binding left in the chunk is still a refused
+  back edge ([no back edges](#full-spec-refusals)). Lazy cycles are admitted
+  only between moved owners.
+- **`scene/Scene`** is refused for four unclaimed Scene.ts helpers
+  (`getNonDeletedElements`, `validateIndicesThrottled`, `hashSelectionOpts`,
+  `isIdKey`; units 1688–1691). Claiming them would not help yet:
+  `validateIndicesThrottled = throttle(…)` reads `is` eagerly at module
+  initialization.
+
+Unblocking `utils` needs either a proof that es6-promise-pool's module body is
+effect-free, after which `ns` gets its own owner, or a policy decision on lazy
+reads of chunk bindings. `Scene` needs the lodash.throttle proof, because its
+read of `is` is eager.
 
 ## Diagnostic census
 
