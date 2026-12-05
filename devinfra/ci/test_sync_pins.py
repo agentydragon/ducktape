@@ -200,10 +200,18 @@ def _configure(monkeypatch, tmp_path, filenames, selected):
         ("//pkg/...", "//pkg:test", "cache retry failed", True),
         ("//pkg/...", "//pkg:test", "cache retry passed", False),
         ("//pkg/...", "//pkg:test", "cache retry missing", False),
+        ("//pkg/...", "//pkg:test", "passed", False),
+        ("//pkg/...", "//pkg:test", "failed without summaries", False),
     ],
 )
 def test_existing_release_promotion_uses_only_confirmed_test_failures_from_the_selected_job(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, selector: str, label: str, test_state: str, hold: bool
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    selector: str,
+    label: str,
+    test_state: str,
+    hold: bool,
 ) -> None:
     names = {"bbr": "bbr.whl", "other": "other.whl"}
     published = {
@@ -266,6 +274,15 @@ def test_existing_release_promotion_uses_only_confirmed_test_failures_from_the_s
     )
     if test_state == "conflicting":
         test = dataclasses.replace(test, test_summaries=[summary, dataclasses.replace(summary, status="PASSED")])
+    elif test_state == "passed":
+        test = dataclasses.replace(
+            test,
+            successful=True,
+            exit_code_name="SUCCESS",
+            test_summaries=[dataclasses.replace(summary, status="PASSED")],
+        )
+    elif test_state == "failed without summaries":
+        test = dataclasses.replace(test, test_summaries=[])
     elif test_state == "missing configuration":
         test = dataclasses.replace(test, test_summaries=[dataclasses.replace(summary, configuration_id="")])
     elif test_state == "wrong source":
@@ -300,11 +317,47 @@ def test_existing_release_promotion_uses_only_confirmed_test_failures_from_the_s
 
     sync_pins.main(["--source-commit", tip])
 
+    captured = capsys.readouterr()
+
     pins = Sources.model_validate_json(source.read_text()).pins
     assert pins["bbr"].url == (old["bbr"].url if hold else release_asset_url(published["bbr"].tag_name, names["bbr"]))
     assert pins["other"].url == release_asset_url(published["other"].tag_name, names["other"])
     assert lookups == ([published["other"].tag_name] if hold else [published[name].tag_name for name in names])
     assert repo.test_reads == ([TEST, "runner", "retry"] if test_state.startswith("cache retry") else [TEST])
+    evidence_status = (
+        "unknown"
+        if test_state in {"missing", "wrong source", "wrong options", "unfinished", "cache retry missing"}
+        else "verified"
+    )
+    evaluated_groups = 2 if evidence_status == "verified" else 0
+    summary_line = next(line for line in captured.out.splitlines() if line.startswith("Pin test gate: "))
+    assert summary_line == (
+        f"Pin test gate: evidence={evidence_status}, groups_evaluated={evaluated_groups}, groups_held={int(hold)}"
+    )
+    assert label not in summary_line
+
+
+def test_pin_sync_reports_test_gate_not_needed_without_eligible_test_groups(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    name = "bbr"
+    filename = "bbr.whl"
+    published = {
+        name: SimpleNamespace(
+            tag_name=content_tag(name, "a" * 64), target_commitish="feature-origin", draft=False, prerelease=False
+        )
+    }
+    repo, _ = _configure(monkeypatch, tmp_path, {name: filename}, published)
+    repo.configuration = dataclasses.replace(
+        repo.configuration, releases=[dataclasses.replace(release_row(name, filenames=filename), tests="")]
+    )
+    source = tmp_path / "pins.json"
+    source.write_text(Sources(pins={name: Pin(url="old", sha256=HASH)}).model_dump_json())
+
+    sync_pins.main(["--source-commit", SOURCE])
+
+    assert repo.test_reads == []
+    assert "Pin test gate: evidence=not-needed, groups_evaluated=0, groups_held=0" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("overall_success", [True, False])

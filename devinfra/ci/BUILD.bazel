@@ -24,6 +24,7 @@ py_library(
     deps = [
         ":artifacts",
         ":pin_publication",
+        ":publication_test_verdicts",
         "@pypi//httpx",  # keep: sync-pins downloads wheel candidates
         "@pypi//pygithub",
     ],

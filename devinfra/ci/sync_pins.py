@@ -38,6 +38,7 @@ from devinfra.ci.pin_publication import (
     read_pin_test_evidence,
     source_configuration,
 )
+from devinfra.ci.publication_test_verdicts import TestEvidenceStatus
 
 # gazelle:include_dep @pypi//httpx
 
@@ -113,14 +114,17 @@ def plan_sync(repo: Repository, devel_sha: str, sources: Sources) -> PinUpdate |
         successful_jobs=successful_jobs,
         read=read_build,
     )
+    has_test_groups = any(release.tests and release.pkg in tags for release in releases)
     tests = None
-    if normal_attempt and any(release.tests and release.pkg in tags for release in releases):
+    if normal_attempt and has_test_groups:
         tests = read_pin_test_evidence(
             source_commit=source_commit, run_id=str(run.id), attempt=normal_attempt, rbe_image=config.rbe_image
         )
         if tests.problem and not tests.summaries:
             print(f"Using build-based pin selection for {source_commit} ({tests.problem})")
     candidates: dict[str, Pin] = {}
+    groups_evaluated = 0
+    groups_held = 0
     for release in releases:
         if not (tag := tags.get(release.pkg)):
             print(f"{release.pkg}: no verified build identity; retaining pins")
@@ -128,9 +132,15 @@ def plan_sync(repo: Repository, devel_sha: str, sources: Sources) -> PinUpdate |
         owned = artifacts_by_release.get(release.pkg)
         if not owned:
             continue
-        if tests is not None and (failures := failed_pin_tests(tests, release.tests)):
-            print(f"{release.pkg}: retaining pins because {', '.join(failures)} failed in bazel-ci on {source_commit}")
-            continue
+        if tests is not None:
+            if release.tests and tests.status is TestEvidenceStatus.VERIFIED:
+                groups_evaluated += 1
+            if failures := failed_pin_tests(tests, release.tests):
+                groups_held += 1
+                print(
+                    f"{release.pkg}: retaining pins because {', '.join(failures)} failed in bazel-ci on {source_commit}"
+                )
+                continue
         try:
             published = repo.get_release(tag)
             if published.tag_name != tag or published.draft or published.prerelease:
@@ -159,6 +169,14 @@ def plan_sync(repo: Repository, devel_sha: str, sources: Sources) -> PinUpdate |
             )
         except (GithubException, httpx.HTTPError, ValueError, KeyError, TypeError) as error:
             print(f"{release.pkg}: release unavailable or unverifiable ({type(error).__name__}); retaining group pins")
+
+    if not has_test_groups:
+        evidence_status = "not-needed"
+    elif tests is None:
+        evidence_status = TestEvidenceStatus.UNKNOWN.value
+    else:
+        evidence_status = tests.status.value
+    print(f"Pin test gate: evidence={evidence_status}, groups_evaluated={groups_evaluated}, groups_held={groups_held}")
 
     # The candidate for either package must work with the candidate or current
     # pin for the other package. Keep both pins if the pair cannot be verified.
