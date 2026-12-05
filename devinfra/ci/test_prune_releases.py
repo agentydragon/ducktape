@@ -18,13 +18,19 @@ def _release(tag: str, days_old: int) -> Release:
 def test_pinned_tags_reads_our_download_urls_and_ignores_foreign_ones():
     sources = Sources(
         pins={
-            "bbr": Pin(
-                url="https://github.com/agentydragon/ducktape/releases/download/bbr-b4d67e3a82d8/bbr.whl", sha256="x"
+            "example": Pin(
+                url="https://github.com/agentydragon/ducktape/releases/download/example-b4d67e3a82d8/example.whl",
+                sha256="x",
             ),
-            "bb": Pin(url="https://github.com/buildbuddy-io/bazel/releases/download/5.0.387/bazel", sha256="y"),
+            "skill-example": Pin(
+                url="https://github.com/agentydragon/ducktape/releases/download/"
+                "release/skill-example/sha256-cccccccccccc/example.skill",
+                sha256="x",
+            ),
+            "foreign": Pin(url="https://github.com/example/foreign/releases/download/5.0.1/foreign", sha256="y"),
         }
     )
-    assert pinned_tags(sources) == {"bbr-b4d67e3a82d8"}
+    assert pinned_tags(sources) == {"example-b4d67e3a82d8", "release/skill-example/sha256-cccccccccccc"}
 
 
 def test_deletes_only_stale_releases():
@@ -43,8 +49,21 @@ def test_keeps_the_newest_release_of_each_package_however_old():
 
 
 def test_keeps_pinned_tags_however_old():
-    releases = [_release("bbr-aaaaaaaaaaaa", 400), _release("bbr-bbbbbbbbbbbb", 300), _release("bbr-cccccccccccc", 1)]
-    assert releases_to_delete(releases, pinned={"bbr-aaaaaaaaaaaa"}, cutoff=CUTOFF) == ["bbr-bbbbbbbbbbbb"]
+    sources = Sources(
+        pins={
+            "example": Pin(
+                url="https://github.com/agentydragon/ducktape/releases/download/"
+                "release%2Fexample%2Fsha256-aaaaaaaaaaaa/example.whl",
+                sha256="x",
+            )
+        }
+    )
+    releases = [
+        _release("release/example/sha256-aaaaaaaaaaaa", 400),
+        _release("example-bbbbbbbbbbbb", 300),
+        _release("release/example/sha256-cccccccccccc", 1),
+    ]
+    assert releases_to_delete(releases, pinned=pinned_tags(sources), cutoff=CUTOFF) == ["example-bbbbbbbbbbbb"]
 
 
 def test_ignores_tags_that_are_not_content_addressed_releases():
@@ -55,12 +74,15 @@ def test_ignores_tags_that_are_not_content_addressed_releases():
 
 def test_packages_are_independent():
     releases = [
-        _release("bbr-aaaaaaaaaaaa", 90),
-        _release("bbr-bbbbbbbbbbbb", 80),
-        _release("skill-cpap-cccccccccccc", 90),
-        _release("skill-cpap-dddddddddddd", 80),
+        _release("example-aaaaaaa", 90),
+        _release("release/example/sha256-bbbbbbbbbbbb", 80),
+        _release("release/skill-example-check/sha256-cccccccccccc", 90),
+        _release("skill-example-check-dddddddddddd", 80),
     ]
-    assert releases_to_delete(releases, pinned=set(), cutoff=CUTOFF) == ["bbr-aaaaaaaaaaaa", "skill-cpap-cccccccccccc"]
+    assert releases_to_delete(releases, pinned=set(), cutoff=CUTOFF) == [
+        "example-aaaaaaa",
+        "release/skill-example-check/sha256-cccccccccccc",
+    ]
 
 
 if __name__ == "__main__":

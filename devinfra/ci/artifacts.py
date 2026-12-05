@@ -5,11 +5,19 @@ import hashlib
 import json
 from collections.abc import Iterable
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 from pydantic import BaseModel, Field
 
 from devinfra.bazel.workspace import get_build_workspace_directory
+
+REPO = "agentydragon/ducktape"
+RELEASE_DOWNLOAD_BASE = f"https://github.com/{REPO}/releases/download"
+
+
+def release_asset_url(tag: str, filename: str) -> str:
+    return f"{RELEASE_DOWNLOAD_BASE}/{quote(tag, safe='')}/{quote(filename, safe='')}"
 
 
 def sources_path() -> Path:

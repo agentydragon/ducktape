@@ -26,13 +26,10 @@ import httpx
 from github import Auth, Github
 from github.GithubException import GithubException
 
-from devinfra.ci.artifacts import ARTIFACTS, Pin, Sources, sources_path, url_sha256
+from devinfra.ci.artifacts import ARTIFACTS, REPO, Pin, Sources, release_asset_url, sources_path, url_sha256
 from devinfra.ci.release_content_hash import tag_package
 
 # gazelle:include_dep @pypi//httpx
-
-REPO = "agentydragon/ducktape"
-BASE = f"https://github.com/{REPO}/releases/download"
 
 
 def missing_wheel_imports(util_wheel: bytes, git_hooks_wheel: bytes) -> list[str]:
@@ -114,7 +111,7 @@ def main() -> None:
     selected_urls: dict[str, str] = {}
     for name in paired_packages:
         if release := releases_by_package[name]:
-            selected_urls[name] = f"{BASE}/{release.tag_name}/{artifacts_by_package[name].filename}"
+            selected_urls[name] = release_asset_url(release.tag_name, artifacts_by_package[name].filename)
         elif pin := sources.pins.get(name):
             selected_urls[name] = pin.url
 
@@ -144,7 +141,7 @@ def main() -> None:
             print(f"{artifact.pkg}: no release from devel found, skipping")
             continue
         tag = release.tag_name
-        url = f"{BASE}/{tag}/{artifact.filename}"
+        url = release_asset_url(tag, artifact.filename)
         pin = sources.pins.get(artifact.pkg)
         if pin and url == pin.url:
             print(f"{artifact.pkg}: up to date ({tag})")
