@@ -300,9 +300,9 @@ message Member {
 
 message RawMemberSelector {
   optional BindingSelector binding = 1;
-  optional CrossRefSelector cross_ref = 2;
   optional ReadsMemberSelector reads_member = 3;
-  reserved 4, 5;
+  reserved 2, 4, 5;
+  reserved "cross_ref";
   optional MakesDecorateCallSelector makes_decorate_call = 6;
   optional IntrinsicAliasSelector intrinsic_alias = 7;
 }
@@ -322,11 +322,6 @@ enum BindingSourceKind {
   BINDING_SOURCE_KIND_FUNCTION_DECLARATION = 2;
   // Top-level class declaration.
   BINDING_SOURCE_KIND_CLASS_DECLARATION = 3;
-}
-
-message CrossRefSelector {
-  optional string references = 1;
-  optional BindingSourceKind kind = 3;
 }
 
 message ReadsMemberSelector {

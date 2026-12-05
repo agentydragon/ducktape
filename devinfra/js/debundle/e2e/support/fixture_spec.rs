@@ -9,8 +9,8 @@ use spec::annotations::{
     AnonymousStatement, BindingAnnotation, SourceMatch, SourceMatchBinding, SourceMatchClaim,
 };
 use spec::member_selectors::{
-    BindingSelector, CrossRefSelector, IntrinsicAliasSelector, MakesDecorateCallSelector,
-    Member as SpecMember, RawMemberSelector, ReadsMemberSelector,
+    BindingSelector, IntrinsicAliasSelector, MakesDecorateCallSelector, Member as SpecMember,
+    RawMemberSelector, ReadsMemberSelector,
 };
 use spec::{
     BindingSourceKind, ChunkRenameMember, ChunkRenameSelector, ChunkRenames,
@@ -268,27 +268,6 @@ impl Member {
             }),
             ..Default::default()
         }
-    }
-
-    /// Pin a member as the entity that **references** the anchor member `@anchor`
-    /// (a delegator / consumer body), re-exported under `name`. `kind` optionally
-    /// narrows to one source-declaration kind (`function_declaration`, …) when
-    /// several source_units reference the anchor.
-    pub fn cross_ref_references(
-        name: &'static str,
-        anchor: &'static str,
-        kind: Option<&'static str>,
-    ) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                cross_ref: Some(CrossRefSelector {
-                    references: anchor.to_string(),
-                    kind: parse_kind(kind),
-                }),
-                ..Default::default()
-            },
-        )
     }
 
     /// Pin a member as the entity that **reads member `.member`** off an object,

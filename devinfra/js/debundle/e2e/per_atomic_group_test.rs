@@ -508,7 +508,7 @@ fn subset_retains_full_context_cross_claim_anchors_imports_and_anonymous_claims(
                 vec![
                     logical_module("features/anchor", &[Member::source_alpha("anchor", "function $fn($value) { return $value + seed; }")]),
                     logical_module("features/provider", &[Member::renamed_with_kind("providerSeed", "seed", Some("import_specifier"))]),
-                    logical_module_with_anon("features/run", &[Member::cross_ref_references("run", "anchor", Some("function_declaration"))], &["console.log(wrapper(1));"]),
+                    logical_module_with_anon("features/run", &[Member::source_alpha("run", "function $fn($value) { return AST_CONTAINS_BINDING(anchor); }")], &["console.log(wrapper(1));"]),
                 ],
             )
             .with_extra_chunks(&[("static/peer", "export const seed = 41;\n")])

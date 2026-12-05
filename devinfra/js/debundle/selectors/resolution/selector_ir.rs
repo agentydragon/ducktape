@@ -87,10 +87,6 @@ pub enum SelectorAtom {
         source_unit: SourceUnitTerm,
         excluded: Vec<SourceUnitId>,
     },
-    SourceUnitReferencesSourceUnit {
-        source_unit: SourceUnitTerm,
-        referenced: SourceUnitTerm,
-    },
     ReadsMember {
         source_unit: SourceUnitTerm,
         member: StringTerm,
@@ -178,17 +174,6 @@ impl SelectorAtom {
             } => [
                 source(source_unit, "source_unit_not_in.source unit"),
                 Some(SelectorOperand::ExcludedSourceUnits(excluded)),
-                None,
-            ],
-            Self::SourceUnitReferencesSourceUnit {
-                source_unit,
-                referenced,
-            } => [
-                source(
-                    source_unit,
-                    "source_unit_references_source_unit.source unit",
-                ),
-                source(referenced, "source_unit_references_source_unit.referenced"),
                 None,
             ],
             Self::ReadsMember {
@@ -288,13 +273,6 @@ impl SelectorAtom {
             } => Self::SourceUnitNotIn {
                 source_unit: remap_source_unit_term(source_unit, variable_map),
                 excluded: excluded.clone(),
-            },
-            Self::SourceUnitReferencesSourceUnit {
-                source_unit,
-                referenced,
-            } => Self::SourceUnitReferencesSourceUnit {
-                source_unit: remap_source_unit_term(source_unit, variable_map),
-                referenced: remap_source_unit_term(referenced, variable_map),
             },
             Self::ReadsMember {
                 source_unit,
@@ -900,11 +878,12 @@ mod tests {
             },
             binding: const_str("ignored"),
         });
-        program.add_atom(SelectorAtom::SourceUnitReferencesSourceUnit {
+        program.add_atom(SelectorAtom::IntrinsicAlias {
             source_unit: SourceUnitTerm::Var {
                 id: kept_source_unit,
             },
-            referenced: SourceUnitTerm::Var {
+            property: const_str("defineProperty"),
+            referenced_by: SourceUnitTerm::Var {
                 id: referenced_source_unit,
             },
         });

@@ -34,3 +34,7 @@ unsettled_anchor.spec.yaml:
   reject:
     entry: static/app
     stderr_contains_all: [AST_CONTAINS_BINDING, isTranscriptionProvider]
+unknown_anchor.spec.yaml:
+  reject:
+    entry: static/app
+    stderr_contains_all: [AST_CONTAINS_BINDING, noSuchAnchor]

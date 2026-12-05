@@ -21,30 +21,11 @@ pub struct RawMemberSelector {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binding: Option<BindingSelector>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cross_ref: Option<CrossRefSelector>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reads_member: Option<ReadsMemberSelector>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub makes_decorate_call: Option<MakesDecorateCallSelector>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intrinsic_alias: Option<IntrinsicAliasSelector>,
-}
-
-/// Pin a member by referencing another spec member instead of by this member's
-/// own (re-minify-fragile) minified name. The anchor names another member by its
-/// readable name; the target is resolved through the dependency graph as the
-/// entity that references the anchor's resolved binding — e.g. a shapeless
-/// delegator `function T(x){ return Anchor(x) }` pinned as "the function that
-/// references @Anchor".
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, Ord, PartialOrd)]
-#[serde(deny_unknown_fields)]
-pub struct CrossRefSelector {
-    /// The target references the anchor member (a delegator / consumer body).
-    pub references: String,
-    /// Optional statement-kind constraint disambiguating when several source_units
-    /// stand in the relation to the anchor (e.g. `function_declaration`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<BindingSourceKind>,
 }
 
 /// Pin a member by the **member it reads** off an object, instead of by this
@@ -63,7 +44,7 @@ pub struct ReadsMemberSelector {
     /// Optional object constraint: the readable `name:` of another member the
     /// property is read off (`@object.member`). Narrows "the source_unit that reads
     /// `.X`" to "the source_unit that reads `.X` **off `@object`**" — the codegen
-    /// context being the canonical object. Resolved like a `cross_ref` anchor:
+    /// context being the canonical object. The object anchor resolves first:
     /// the object's already-resolved minified binding rides the relational edge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object: Option<String>,
@@ -147,27 +128,21 @@ impl RawMemberSelector {
     pub fn validate(&self) -> std::result::Result<MemberSelectorSpec, MemberSelectorError> {
         match (
             &self.binding,
-            &self.cross_ref,
             &self.reads_member,
             &self.makes_decorate_call,
             &self.intrinsic_alias,
         ) {
-            (Some(binding), None, None, None, None) => {
-                Ok(MemberSelectorSpec::Binding(binding.clone()))
-            }
-            (None, Some(cross_ref), None, None, None) => {
-                Ok(MemberSelectorSpec::CrossRef(cross_ref.clone()))
-            }
-            (None, None, Some(reads_member), None, None) => {
+            (Some(binding), None, None, None) => Ok(MemberSelectorSpec::Binding(binding.clone())),
+            (None, Some(reads_member), None, None) => {
                 Ok(MemberSelectorSpec::ReadsMember(reads_member.clone()))
             }
-            (None, None, None, Some(makes_decorate_call), None) => Ok(
+            (None, None, Some(makes_decorate_call), None) => Ok(
                 MemberSelectorSpec::MakesDecorateCall(makes_decorate_call.clone()),
             ),
-            (None, None, None, None, Some(intrinsic_alias)) => {
+            (None, None, None, Some(intrinsic_alias)) => {
                 Ok(MemberSelectorSpec::IntrinsicAlias(intrinsic_alias.clone()))
             }
-            (None, None, None, None, None) => Err(MemberSelectorError::MissingSelector),
+            (None, None, None, None) => Err(MemberSelectorError::MissingSelector),
             _ => Err(MemberSelectorError::MultipleSelectors),
         }
     }
@@ -176,7 +151,6 @@ impl RawMemberSelector {
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub enum MemberSelectorSpec {
     Binding(BindingSelector),
-    CrossRef(CrossRefSelector),
     ReadsMember(ReadsMemberSelector),
     MakesDecorateCall(MakesDecorateCallSelector),
     IntrinsicAlias(IntrinsicAliasSelector),
@@ -188,12 +162,12 @@ pub enum MemberSelectorSpec {
 #[serde(rename_all = "snake_case")]
 pub enum MemberSelectorError {
     #[error(
-        "members[].selector must include one of `binding`, `cross_ref`, \
+        "members[].selector must include one of `binding`, \
              `reads_member`, `makes_decorate_call`, or `intrinsic_alias`"
     )]
     MissingSelector,
     #[error(
-        "members[].selector must use exactly one of `binding`, `cross_ref`, \
+        "members[].selector must use exactly one of `binding`, \
              `reads_member`, `makes_decorate_call`, or `intrinsic_alias`"
     )]
     MultipleSelectors,
@@ -204,9 +178,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cross_ref_conflicts_with_other_selector_kinds() {
+    fn selector_kinds_conflict() {
         let selector: RawMemberSelector = serde_json::from_str(
-            r#"{ "binding": { "name": "x" }, "cross_ref": { "references": "A" } }"#,
+            r#"{ "binding": { "name": "x" }, "reads_member": { "member": "m" } }"#,
         )
         .unwrap();
         assert!(

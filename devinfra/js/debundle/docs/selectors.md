@@ -61,9 +61,9 @@ ranked menu rather than an automatic accept list.
 ## Relational selectors
 
 `source_matches[]` pins an entity by its own AST shape. When that shape is not
-distinctive — and for shapeless delegators, empty subclasses and bundler-helper
-copies it never is — pin the entity by an invariant
-**relation** instead. These live under `members[].selector` and are one-of with
+distinctive — and for empty subclasses and bundler-helper copies it never is —
+pin the entity by an invariant **relation** instead. A shapeless delegator is a
+template with `AST_CONTAINS_BINDING(Anchor)` (§ Syntactic holes). These live under `members[].selector` and are one-of with
 `binding`; each names another spec member by its readable `name:`, written
 `@Name` in prose. They match through facts derived from the chunk, not through
 templates (<../SPEC.md> § Matching), in the same joint program as every other
@@ -74,7 +74,6 @@ repeat across modules.
 
 | Selector              | Pins the entity that…                                       | Required fields             |
 | --------------------- | ----------------------------------------------------------- | --------------------------- |
-| `cross_ref`           | references `@Anchor`                                        | `references`                |
 | `reads_member`        | reads `.member` (optionally off `@object`)                  | `member`                    |
 | `makes_decorate_call` | is the callee decorating `@class`                           | `class`                     |
 | `intrinsic_alias`     | aliases `Object.<property>` and is read by `@referenced_by` | `property`, `referenced_by` |
@@ -85,13 +84,6 @@ relation.
 
 ```yaml
 members:
-  # A shapeless delegator: `function T(x){ return Anchor(x) }`.
-  - name: isTranscriptionProvider
-    selector:
-      cross_ref:
-        references: transcriptionRegistry
-        kind: function_declaration
-
   # An empty subclass whose only identity is its superclass read.
   - name: DocumentAccessor
     selector:
