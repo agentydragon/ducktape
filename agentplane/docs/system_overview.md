@@ -16,8 +16,9 @@ PostgreSQL leases for delivery and `spiffe://agentplane/sessions` for outbound H
 Environments serves EnvironmentService, Runtime proxy, HarnessHost and Executor at
 `environments:8082`. Each replica owns its routing watches. The elected Sandbox Controller
 independently watches Runtime lifecycle facts and uses the `agentplane-sandbox-controller`
-leader-election Lease. EnvironmentService uses uncached Kubernetes reads for Sandbox inventory
-and ownership, and applies exact service roles. It always resolves caller workload credentials
+leader-election Lease. EnvironmentService answers Get, List and Watch from the `environments`
+database's Sandbox rows, woken by PostgreSQL notifications. Its mutations, ownership checks
+behind them and the Runtime proxy use uncached Kubernetes reads. It applies exact service roles. It always resolves caller workload credentials
 through PolicyService using the Sandbox Controller SVID scoped to its own namespace. Native
 registration reads still serve Sandbox provisioning and the Environment identity-record RPC.
 Actions retains typed delegation. The App-only `GetRuntimeDiagnostics` reads through the
@@ -149,7 +150,7 @@ flowchart LR
     policy -->|workload registrations, native account resources and RBAC reconciliation| k8s
     policy -->|PolicySets, PolicyBindings, Identities and claims| policydb
     sandboxctl --> k8s
-    sandboxctl -->|leader mirrors Sandbox records| environmentsdb
+    sandboxctl -->|leader mirrors Sandbox records; EnvironmentService reads them, woken by NOTIFY| environmentsdb
     sandboxctl -->|Quiesce and suspend admission: service SVID mTLS to every-replica proxy| sandboxctl
     gw -->|EnvironmentService inventory, uncached reads + WakeEnvironment; HarnessHost creation, commands + WatchSessions via environments:8082, Sessions SVID mTLS| sandboxctl
     sandboxctl -->|proxy / Executor: runtime-proxy SVID; independent watches and fenced calls| runtime

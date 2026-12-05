@@ -3883,9 +3883,9 @@ reference could replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`). Related:
    (comparable since Kubernetes 1.35, KEP-5504). EnvironmentService and the lifecycle policy write each
    CR they create or change through to its row before returning; only a create inserts, so a late
    write cannot bring back a removed row.
-2. Reads from the row: turn on `record_store.serve_reads` on staging once its image is pinned, then
-   move the Runtime proxy's Sandbox informer to the rows. Pods and VMs stay Kubernetes reads.
-   Management and lifecycle reads that feed optimistic patches stay API-server reads until step 4.
+2. Reads from the row: move the Runtime proxy's Sandbox informer to the rows. Pods and VMs stay
+   Kubernetes reads. Management and lifecycle reads that feed optimistic patches stay API-server
+   reads until step 4.
 3. Teardown without the CR: label Pods, VMs and PVCs with the Environment UID; the controller deletes
    them by label, and the row carries the state-volume finalizer. Owner references stay while the CR
    exists.
