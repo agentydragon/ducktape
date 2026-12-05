@@ -49,6 +49,7 @@ var (
 	sandboxKey = client.ObjectKey{Namespace: namespace, Name: sandboxName}
 	request    = reconcile.Request{NamespacedName: sandboxKey}
 	pvcKey     = client.ObjectKey{Namespace: namespace, Name: StateVolumeName(sandboxName)}
+	launchKey  = client.ObjectKey{Namespace: namespace, Name: LaunchConfigMapName(sandboxName)}
 )
 
 func testTemplate(image string) *sandboxapi.SandboxTemplate {
@@ -942,9 +943,51 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 		t.Errorf("stopStage = %q while the sealed Sandbox's workload goes, want Deleting", stage)
 	}
 	reconcileOnce(t, r)
+	if getPVC(t, c) != nil || getOrNil[corev1.ConfigMap](t, c, launchKey) != nil {
+		t.Fatal("the state PVC or the launch ConfigMap outlived the Pod")
+	}
+	if stage := getSandbox(t, c).Status.StopStage; stage != sandboxapi.StopStageDeleting {
+		t.Errorf("stopStage = %q before the Sandbox saw its volumes go, want Deleting", stage)
+	}
+	reconcileOnce(t, r)
 	var sandbox sandboxapi.Sandbox
 	if err := c.Get(context.Background(), sandboxKey, &sandbox); !apierrors.IsNotFound(err) {
 		t.Fatalf("Sandbox still present after its finalizer's work: %v", err)
+	}
+}
+
+// Without the Sandbox CR its children carry no owner reference, so teardown finds them by the UID label alone.
+func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
+	unowned := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
+		Namespace: namespace, Name: "test-unowned-claim", UID: "uid-test-unowned-claim", Finalizers: []string{"test.example/hold"},
+		Labels: map[string]string{sandboxapi.SandboxLabel: sandboxName, sandboxapi.SandboxUIDLabel: "uid-sandbox"},
+	}}
+	foreign := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
+		Namespace: namespace, Name: "test-foreign-claim", UID: "uid-test-foreign-claim",
+		Labels: map[string]string{sandboxapi.SandboxLabel: sandboxName},
+	}}
+	r, c := newReconciler(t, false, testTemplate("test-image:v1"), unowned, foreign)
+	reconcileOnce(t, r)
+	deleteSandbox(t, c)
+	reconcileOnce(t, r)
+	reconcileOnce(t, r)
+	if held := getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(unowned)); held == nil || held.DeletionTimestamp.IsZero() {
+		t.Fatalf("PVC with the Sandbox's UID label and no owner reference = %v, want it being deleted", held)
+	}
+	if stage := getSandbox(t, c).Status.StopStage; stage != sandboxapi.StopStageDeleting {
+		t.Errorf("stopStage = %q while a labelled PVC remains, want Deleting", stage)
+	}
+	held := getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(unowned))
+	held.Finalizers = nil
+	if err := c.Update(context.Background(), held); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, r)
+	if err := c.Get(context.Background(), sandboxKey, &sandboxapi.Sandbox{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("Sandbox still present once its labelled PVC was gone: %v", err)
+	}
+	if getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(foreign)) == nil {
+		t.Error("teardown deleted a PVC carrying only the Sandbox's name label")
 	}
 }
 
@@ -978,7 +1021,10 @@ func TestDeletionLeavesAStateVolumeTheSandboxDoesNotOwn(t *testing.T) {
 	r, c := newReconciler(t, false, testTemplate("test-image:v1"), stale)
 	reconcileOnce(t, r)
 	deleteSandbox(t, c)
-	reconcileOnce(t, r)
+	// One pass deletes the launch ConfigMap, the next lets the Sandbox go.
+	for range 2 {
+		reconcileOnce(t, r)
+	}
 	if getPVC(t, c) == nil {
 		t.Fatal("deleting a Sandbox deleted a state PVC it never created")
 	}

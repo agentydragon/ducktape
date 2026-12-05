@@ -21,6 +21,7 @@ go_library(
         "runtime_facts.go",
         "runtime_states.go",
         "state_volume.go",
+        "teardown.go",
         "vm.go",
         "workspace.go",
     ],
