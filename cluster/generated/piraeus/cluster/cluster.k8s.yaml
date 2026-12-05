@@ -1,3 +1,29 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: piraeus-drbd-coverage
+  namespace: piraeus-datastore
+spec:
+  groups:
+    - name: piraeus-drbd-coverage
+      rules:
+        - alert: DrbdReplicaStateUnknown
+          annotations:
+            description: DRBD resource {{ $labels.name }} has no observed UpToDate copy and at least one peer's device state is missing.
+            summary: DRBD replica state is incomplete
+          expr: (sum by (name) ((drbd_device_state{job="piraeus-datastore/linstor-satellite",drbd_device_state="UpToDate"} and on (node) (up{job="piraeus-datastore/linstor-satellite"} == 1))) == 0) and on (name) (max by (name, node) (label_replace((drbd_connection_state{job="piraeus-datastore/linstor-satellite",drbd_connection_state="Connected"} and on (node) (up{job="piraeus-datastore/linstor-satellite"} == 1)), "node", "$1", "conn_name", "(.+)")) unless on (name, node) max by (name, node) ((drbd_device_state{job="piraeus-datastore/linstor-satellite",drbd_device_state="UpToDate"} and on (node) (up{job="piraeus-datastore/linstor-satellite"} == 1))))
+          for: 1m
+          labels:
+            severity: critical
+        - alert: DrbdReactorScrapeCoverageIncomplete
+          annotations:
+            description: A scheduled DRBD metrics collector is missing or cannot scrape the reactor, or its expected target count is unavailable.
+            summary: DRBD reactor metrics coverage is incomplete
+          expr: ((count(count by (node) ((up{job="piraeus-datastore/linstor-satellite"} == 1) and on (node) drbd_version{job="piraeus-datastore/linstor-satellite"})) or vector(0)) < scalar(max(kube_daemonset_status_desired_number_scheduled{namespace="piraeus-datastore",daemonset="piraeus-drbd-metrics"}))) or (max(kube_daemonset_status_desired_number_scheduled{namespace="piraeus-datastore",daemonset="piraeus-drbd-metrics"}) == 0) or absent(max(kube_daemonset_status_desired_number_scheduled{namespace="piraeus-datastore",daemonset="piraeus-drbd-metrics"}))
+          for: 2m
+          labels:
+            severity: warning
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -4057,6 +4083,12 @@ spec:
               group: monitoring.coreos.com
               kind: PodMonitor
               name: linstor-satellite
+              version: v1
+          - patch: '[{"op": "test", "path": "/spec/groups/1/name", "value": "drbd.rules"}, {"op": "test", "path": "/spec/groups/1/rules/7/alert", "value": "drbdResourceWithNoUpToDateReplicas"}, {"op": "replace", "path": "/spec/groups/1/rules/7/expr", "value": "(sum by (name) ((drbd_device_state{job=\"piraeus-datastore/linstor-satellite\",drbd_device_state=\"UpToDate\"} and on (node) (up{job=\"piraeus-datastore/linstor-satellite\"} == 1))) == 0) unless on (name) (max by (name, node) (label_replace((drbd_connection_state{job=\"piraeus-datastore/linstor-satellite\",drbd_connection_state=\"Connected\"} and on (node) (up{job=\"piraeus-datastore/linstor-satellite\"} == 1)), \"node\", \"$1\", \"conn_name\", \"(.+)\")) unless on (name, node) max by (name, node) ((drbd_device_state{job=\"piraeus-datastore/linstor-satellite\",drbd_device_state=\"UpToDate\"} and on (node) (up{job=\"piraeus-datastore/linstor-satellite\"} == 1))))"}]'
+            target:
+              group: monitoring.coreos.com
+              kind: PrometheusRule
+              name: piraeus-datastore
               version: v1
   timeout: 10m
   values:
