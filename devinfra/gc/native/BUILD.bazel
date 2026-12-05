@@ -8,6 +8,7 @@ go_library(
         "clone_recovery.go",
         "foreign_clones.go",
         "git.go",
+        "git_merge.go",
         "git_patches.go",
         "git_run.go",
         "github.go",

@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"syscall"
 
@@ -31,8 +30,9 @@ type gitSnapshot struct {
 
 type gitRepository struct {
 	gitSnapshot
-	proofs *gitProofCache
-	events chan<- any
+	proofs     *gitProofCache
+	events     chan<- any
+	mergeBatch *mergeProofBatch
 }
 
 func (r gitRepository) name() string {
@@ -245,34 +245,6 @@ func (r gitRepository) patchesLanded(ctx context.Context, tip string) bool {
 		}
 	}
 	return true
-}
-
-func (r gitRepository) sameTreeAfterMerge(ctx context.Context, tip string) bool {
-	r.proofs.loadMergeInputs.Do(func() {
-		mainTree, err := r.read(ctx, "rev-parse", "--verify", r.mainTip+"^{tree}")
-		if err != nil {
-			return
-		}
-		objects, err := r.read(ctx, "rev-parse", "--path-format=absolute", "--git-path", "objects")
-		if err == nil {
-			r.proofs.mainTree = strings.TrimSpace(mainTree)
-			r.proofs.alternates = strconv.Quote(strings.TrimSuffix(objects, "\n"))
-		}
-	})
-	if r.proofs.mainTree == "" {
-		return false
-	}
-	// merge-tree may write Git objects. Use disposable storage for its
-	// results so even a successful preview leaves the repository untouched.
-	scratch, err := os.MkdirTemp("", "workspace-gc-git-")
-	if err != nil {
-		return false
-	}
-	defer os.RemoveAll(scratch)
-	cmd := gitCommand(ctx, r.path, "merge-tree", "--write-tree", "--no-messages", r.mainTip, tip)
-	cmd.Env = append(cmd.Env, "GIT_OBJECT_DIRECTORY="+scratch, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+r.proofs.alternates)
-	out, err := gitOutput(cmd)
-	return err == nil && strings.TrimSpace(out) == r.proofs.mainTree
 }
 
 type worktreeUse struct {
