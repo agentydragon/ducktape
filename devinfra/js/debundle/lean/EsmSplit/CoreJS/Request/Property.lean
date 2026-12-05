@@ -363,7 +363,8 @@ private theorem reachFrame_hostMember {r R cells A} (name key : String) :
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with
   | wellKnownSymbol _
-  | symbol _ => cases h
+  | symbol _
+  | registeredSymbol _ => cases h
   | str key =>
     simp only [stringOwn] at h
     split at h
@@ -412,7 +413,8 @@ theorem reachFrame_getProp {r R cells A} (away : Away r R A) (call : Call W)
     cases k with
     | str k => exact reachFrame_hostMember name k
     | wellKnownSymbol _
-    | symbol _ => exact reachFrame_unknown r R cells A _ _
+    | symbol _
+    | registeredSymbol _ => exact reachFrame_unknown r R cells A _ _
 
 /-- Reading a property preserves reachability when calls to retrieved getters do. -/
 theorem perform_get {r R cells A} (away : Away r R A) (call : Call W)

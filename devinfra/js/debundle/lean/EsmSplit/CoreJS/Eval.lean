@@ -112,7 +112,7 @@ def makeClassMethod (env : Env) (home : Addr) (key : PropertyKey) (affix : Strin
   | .str name => makeFunc { env with home := some home } f (.fixed (affix ++ name))
   | .wellKnownSymbol sym =>
     makeFunc { env with home := some home } f (.fixed (affix ++ s!"[{sym.description}]"))
-  | .symbol _ => unknown "computed class method needs an unmodeled symbol description"
+  | .symbol _ | .registeredSymbol _ => unknown "computed class method needs an unmodeled symbol description"
 
 /-- A function whose body is part `part` of the opaque code `code`, closed over `cells`. -/
 def makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : DisplayName) (length : Nat)

@@ -254,7 +254,7 @@ theorem makeClassMethod_agree {env env' : Env} {f : Func} (h : Agree f.free env 
   cases key with
   | str => exact makeFunc_agree (h.withHome (some home)) _
   | wellKnownSymbol => exact makeFunc_agree (h.withHome (some home)) _
-  | symbol => rfl
+  | symbol | registeredSymbol => rfl
 
 theorem boundCells_agree (s : State W) {env env' : Env} {names : List Name}
     (h : ∀ x ∈ names, env.vars.lookup x = env'.vars.lookup x) :

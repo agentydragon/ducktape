@@ -49,6 +49,10 @@ inductive Val where
   | wellKnownSymbol (sym : WellKnownSymbol)
   /-- An uninspectable identity reserved by the object allocator. -/
   | symbol (identity : Addr)
+  /-- The symbol the GlobalSymbolRegistry holds for `key` (ECMA-262 § Symbol.for). The registry is one per agent,
+  shared by every realm and module, and never drops an entry, so the key determines the symbol: `Symbol.for` reads
+  and writes no state, and which unit registered a key first is not observable. -/
+  | registeredSymbol (key : JSString)
   | obj (a : Addr)
   | error (kind : ErrorKind) (msg : String)
   | host (name : String)
@@ -58,6 +62,7 @@ inductive PropertyKey where
   | str (name : String)
   | wellKnownSymbol (sym : WellKnownSymbol)
   | symbol (identity : Addr)
+  | registeredSymbol (key : JSString)
   deriving DecidableEq, Hashable, Repr
 
 instance : Coe String PropertyKey :=
@@ -70,13 +75,14 @@ theorem PropertyKey.str_beq (a b : String) : (PropertyKey.str a == .str b) = (a 
 
 def PropertyKey.string? : PropertyKey → Option String
   | .str name => some name
-  | .wellKnownSymbol _ | .symbol _ => none
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => none
 
 instance : ToString PropertyKey where
   toString
     | .str name => name
     | .wellKnownSymbol sym => sym.description
     | .symbol _ => "symbol"
+    | .registeredSymbol key => s!"Symbol.for({key.quote})"
 
 inductive Property where
   | data (value : Val) (writable enumerable configurable : Bool)
@@ -189,7 +195,7 @@ def Val.primitive? : Val → Option Primitive
   | .bool b => some (.bool b)
   | .num n => some (.num n)
   | .str s => some (.str s)
-  | .wellKnownSymbol _ | .symbol _ | .obj _ | .error .. | .host _ => none
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ | .obj _ | .error .. | .host _ => none
 
 /-- What the world holds of a value: an object only as its position in the list of the objects it was handed
 (`Host.handed`), so the world can name no other object. -/
@@ -754,16 +760,6 @@ def fromWorld (s : State W) : HostResult → Res W Val
   | .error kind msg => .throw (.error kind msg) s
   | .unknown why => .unknown why s
 
-/-- A call of the host function `name`: the world's step, if the world answers for it. -/
-def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
-  if name == "%ThrowTypeError%" then throwErr .type "strict arguments callee"
-  else
-    match worldArgs name this args with
-    | none => unknown s!"host function {name} is called"
-    | some (this, args) => fun s =>
-      let (result, state) := W.step name this args s.world.state
-      fromWorld { s with world := { s.world with state } } result
-
 /-- What the world answers to a dynamic import request. HostLoadImportedModule reports
 load failures through the request's Promise, never synchronously. -/
 def importAccepted : HostResult → M W Val
@@ -789,7 +785,7 @@ def toBoolean : Val → Except Abort Bool
   | .bool b => pure b
   | .num n => pure (!(n == 0.0 || n.isNaN))
   | .str s => pure (!s.isEmpty)
-  | .wellKnownSymbol _ | .symbol _ | .obj _ | .error .. => pure true
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ | .obj _ | .error .. => pure true
   | .host name => inspectsHost name
 
 def toNumber : Val → Except Abort Float
@@ -798,7 +794,7 @@ def toNumber : Val → Except Abort Float
   | .bool b => pure (if b then 1.0 else 0.0)
   | .num n => pure n
   | .str s => pure ((Num.ofString <$> s.toString?).getD Num.nan)
-  | .wellKnownSymbol _ | .symbol _ => .error (.error .type "cannot convert a symbol to a number")
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.error .type "cannot convert a symbol to a number")
   | .obj _ | .error .. => needsPrimitive
   | .host name => inspectsHost name
 
@@ -808,9 +804,37 @@ def toStr : Val → Except Abort JSString
   | .bool b => pure (if b then "true" else "false")
   | .num n => pure (Num.toString n : String)
   | .str s => pure s
-  | .wellKnownSymbol _ | .symbol _ => .error (.error .type "cannot convert a symbol to a string")
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.error .type "cannot convert a symbol to a string")
   | .obj _ | .error .. => needsPrimitive
   | .host name => inspectsHost name
+
+/-- `Symbol.for(key)` (ECMA-262 § Symbol.for): ToString of `key`, then the registry's symbol for that string. A key
+that needs user code to convert (an object) ends the run, as every such conversion does (`needsPrimitive`). -/
+def symbolFor (key : Val) : M W Val := do
+  let key ← lift (toStr key)
+  pure (.registeredSymbol key)
+
+/-- `Symbol.keyFor(sym)` (ECMA-262 § Symbol.keyFor): the key of a registered symbol; `undefined` for any other symbol,
+the well-known ones included. -/
+def symbolKeyFor : Val → M W Val
+  | .registeredSymbol key => pure (.str key)
+  | .wellKnownSymbol _ | .symbol _ => pure .undef
+  | .host name => unknown s!"host value {name} is inspected"
+  | .undef | .null | .bool _ | .num _ | .str _ | .obj _ | .error .. =>
+    throwErr .type "Symbol.keyFor needs a symbol"
+
+/-- A call of the host function `name`: ECMAScript's own definition for the intrinsic `Symbol.for` and
+`Symbol.keyFor`, otherwise the world's step, if the world answers for it. -/
+def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
+  if name == "%ThrowTypeError%" then throwErr .type "strict arguments callee"
+  else if name == "intrinsic.Symbol.for" then symbolFor (args.headD .undef)
+  else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
+  else
+    match worldArgs name this args with
+    | none => unknown s!"host function {name} is called"
+    | some (this, args) => fun s =>
+      let (result, state) := W.step name this args s.world.state
+      fromWorld { s with world := { s.world with state } } result
 
 def isCallable (s : State W) : Val → Bool
   | .obj a => ((s.objAt a).bind (·.code)).isSome
@@ -822,7 +846,7 @@ def typeOf (s : State W) : Val → Except Abort String
   | .bool _ => pure "boolean"
   | .num _ => pure "number"
   | .str _ => pure "string"
-  | .wellKnownSymbol _ | .symbol _ => pure "symbol"
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure "symbol"
   | .obj a => pure (if isCallable s (.obj a) then "function" else "object")
   | .error .. => pure "object"
   | .host name => inspectsHost name
@@ -837,6 +861,7 @@ def strictEq : Val → Val → Except Abort Bool
   | .num a, .num b => pure (a == b)
   | .str a, .str b => pure (a == b)
   | .symbol a, .symbol b => pure (a == b)
+  | .registeredSymbol a, .registeredSymbol b => pure (a == b)
   | .obj a, .obj b => pure (a == b)
   | _, _ => pure false
 
@@ -859,13 +884,15 @@ def looseEq (a b : Val) : Except Abort Bool :=
   | .str x, .str y => pure (x == y)
   | .wellKnownSymbol a, .wellKnownSymbol b => pure (a == b)
   | .symbol x, .symbol y => pure (x == y)
+  | .registeredSymbol x, .registeredSymbol y => pure (x == y)
   | _, _ =>
     if isNullish a || isNullish b then pure (isNullish a && isNullish b)
     else
       match a, b with
       | .obj _, .error .. | .error .., .obj _ => pure false
       | .obj _, _ | _, .obj _ | .error .., _ | _, .error .. => needsPrimitive
-      | .wellKnownSymbol _, _ | _, .wellKnownSymbol _ | .symbol _, _ | _, .symbol _ => pure false
+      | .wellKnownSymbol _, _ | _, .wellKnownSymbol _ | .symbol _, _ | _, .symbol _
+      | .registeredSymbol _, _ | _, .registeredSymbol _ => pure false
       | _, _ => do
         pure ((← toNumber a) == (← toNumber b))
 
@@ -874,8 +901,9 @@ primitive operands to numbers. IEEE comparisons all return false for an unordere
 def relational (num : Float → Float → Bool) (str : Ordering → Bool) : Val → Val → Except Abort Bool
   | .str a, .str b => pure (str (compare a b))
   | .wellKnownSymbol _, .obj _ | .wellKnownSymbol _, .error .. | .symbol _, .obj _ | .symbol _,
-    .error .. => needsPrimitive
-  | .wellKnownSymbol _, .host name | .symbol _, .host name => inspectsHost name
+    .error .. | .registeredSymbol _, .obj _ | .registeredSymbol _, .error .. => needsPrimitive
+  | .wellKnownSymbol _, .host name | .symbol _, .host name | .registeredSymbol _, .host name =>
+    inspectsHost name
   | a, b => do
     pure (num (← toNumber a) (← toNumber b))
 
@@ -900,7 +928,8 @@ def binop (op : BinOp) (a b : Val) : Except Abort Val :=
   | .add =>
     match a, b with
     | .obj _, _ | _, .obj _ | .error .., _ | _, .error .. => needsPrimitive
-    | .wellKnownSymbol _, .host name | .symbol _, .host name => inspectsHost name
+    | .wellKnownSymbol _, .host name | .symbol _, .host name | .registeredSymbol _, .host name =>
+      inspectsHost name
     | .str x, _ => do
       pure (.str (x ++ (← toStr b)))
     | _, .str y => do
@@ -985,6 +1014,7 @@ def toKey (k : Val) : M W PropertyKey :=
     (match k with
     | .wellKnownSymbol sym => .ok (.wellKnownSymbol sym)
     | .symbol identity => .ok (.symbol identity)
+    | .registeredSymbol key => .ok (.registeredSymbol key)
     | k => do
       match (← toStr k).toString? with
       | some name => .ok (.str name)
@@ -1123,7 +1153,7 @@ abbrev Call (W : World) :=
 /-- String own properties are `length` and canonical indices into its UTF-16 code units.
 An indexed property exists even when its value is an isolated surrogate. -/
 def stringOwn (s : JSString) : PropertyKey → Option (Except Abort Val)
-  | .wellKnownSymbol _ | .symbol _ => none
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => none
   | .str k =>
     if k == "length" then some (.ok (.num (Float.ofNat s.length)))
     else do
@@ -1161,6 +1191,7 @@ abbrev protoPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W �
       sync (unknown "String.prototype[Symbol.iterator] is a host method")
     else getFromWith sync call objectProto base (.wellKnownSymbol sym)
   | .symbol identity => getFromWith sync call objectProto base (.symbol identity)
+  | .registeredSymbol key => getFromWith sync call objectProto base (.registeredSymbol key)
 
 def protoProp (call : Call W) (owner : String) (names : List String) (base : Val)
     (key : PropertyKey) : M W Val :=
@@ -1180,7 +1211,8 @@ def readHostRef (ref : HostRef) : M W Val := fun s =>
 The portable Object contract exposes only the saved method reference. -/
 def observedHostProperty (owner key : String) : Bool :=
   owner == "window" || owner.startsWith "window." || owner == "intrinsic.Array" ||
-    (owner == "intrinsic.Object" && key == "defineProperty")
+    (owner == "intrinsic.Object" && key == "defineProperty") ||
+    (owner == "intrinsic.Symbol" && (key == "for" || key == "keyFor"))
 
 /-- A well-known symbol read from the intrinsic `Symbol`. One in every realm needs no host
 observation. The host answers whether its intrinsic has a newer one. -/
@@ -1234,7 +1266,7 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     protoPropWith sync call "Number.prototype" numberProtoNames base (← sync (toKey key))
   | .bool _ =>
     protoPropWith sync call "Boolean.prototype" booleanProtoNames base (← sync (toKey key))
-  | .wellKnownSymbol _ | .symbol _ =>
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
     sync (unknown "a property of a symbol primitive")
   | .error .. =>
     sync (unknown "a property of an engine error")
@@ -1242,7 +1274,7 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     match ← sync (toKey key) with
     | .str k =>
       sync (hostMember name k)
-    | .wellKnownSymbol _ | .symbol _ =>
+    | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
       sync (unknown s!"a symbol property of host value {name}")
 
 /-- State-only instantiation for existing callers. -/
@@ -1295,7 +1327,7 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
       throwErr .type s!"cannot assign to read only property {k}"
     else
       unknown "a property is set on a primitive"
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ =>
+  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
     unknown "a property is set on a primitive"
   | .error .. =>
     unknown "a property of an engine error"
@@ -1324,7 +1356,7 @@ def deleteProp (base key : Val) : M W Val := do
       throwErr .type s!"cannot delete property {k}"
     else
       pure (.bool true)
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ =>
+  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
     unknown "a property of a primitive is deleted"
   | .error .. =>
     unknown "a property of an engine error"
@@ -1391,7 +1423,7 @@ def toDesc (call : Call W) (v : Val) : M W Desc := do
 /-- How `console.log` writes a primitive. An object is written by the host. -/
 def logArg : Val → Except Abort String
   | .num n => pure (if Num.isNegZero n then "-0" else Num.toString n)
-  | .wellKnownSymbol _ | .symbol _ => .error (.unknown "console.log writes a symbol")
+  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.unknown "console.log writes a symbol")
   | .obj _ | .error .. => .error (.unknown "console.log writes an object")
   | v => do
     match (← toStr v).toString? with
@@ -1797,6 +1829,7 @@ def toW (v : Val) : M W WVal :=
   | .str x => pure (.prim (.str x))
   | .wellKnownSymbol sym => unknown s!"{sym.description} crosses the opaque host boundary"
   | .symbol _ => unknown "a fresh symbol crosses the opaque host boundary"
+  | .registeredSymbol _ => unknown "a registered symbol crosses the opaque host boundary"
 
 /-- The value the world names. -/
 def fromW : WVal → M W Val
@@ -1867,7 +1900,7 @@ def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → 
   | .obj source => do
     let keys ← ownKeys (.obj source)
     copySpreadKeys call target source (keys.filter fun k => !k.string?.any excluded.contains)
-  | .undef | .null | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ => pure ()
+  | .undef | .null | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure ()
   | .str s => do
     for (unit, i) in s.units.zipIdx.filter (fun item => !excluded.contains (toString item.2)) do
       createData target (toString i) (.str (JSString.ofUnits [unit]))

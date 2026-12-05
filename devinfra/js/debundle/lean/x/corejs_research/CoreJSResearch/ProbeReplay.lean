@@ -693,7 +693,7 @@ private theorem replay_makeClassMethod {source target : World} (env : Env) (home
   | str name => exact replay_makeFunc { env with home := some home } f (.fixed (affix ++ name))
   | wellKnownSymbol sym =>
     exact replay_makeFunc { env with home := some home } f (.fixed (affix ++ s!"[{sym.description}]"))
-  | symbol addr =>
+  | symbol _ | registeredSymbol _ =>
     exact replay_unknown "computed class method needs an unmodeled symbol description"
 
 private theorem replay_makeOpaque {source target : World} (code part : Nat)
