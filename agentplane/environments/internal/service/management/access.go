@@ -14,6 +14,7 @@ import (
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/view"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -40,16 +41,22 @@ type Access struct {
 	objects    client.Client
 	identities auth.IdentityUIDReader
 	claims     *sandboxclaims.Owner
-	reader     *sandboxreader.Reader
-	actor      Actor
+	// records copies each Sandbox written here to its row; nil while the record store is off.
+	records *recordstore.Store
+	reader  *sandboxreader.Reader
+	actor   Actor
 }
 
 // Actor is the service principal whose idempotent creation receipt is recorded.
 type Actor struct{ ServiceSPIFFEID string }
 
 // New creates access for a directly admitted service principal. identities resolves the live incarnation of
-// Identities in namespace; claims holds the Identity claims of the Sandboxes it binds.
-func New(namespace string, objects client.Client, identities auth.IdentityUIDReader, claims *sandboxclaims.Owner, actor Actor) (*Access, error) {
+// Identities in namespace; claims holds the Identity claims of the Sandboxes it binds; records, when the record
+// store is on, receives each Sandbox it writes.
+func New(
+	namespace string, objects client.Client, identities auth.IdentityUIDReader, claims *sandboxclaims.Owner,
+	records *recordstore.Store, actor Actor,
+) (*Access, error) {
 	if namespace == "" || objects == nil || identities == nil || claims == nil || actor.ServiceSPIFFEID == "" {
 		return nil, errors.New("Sandbox namespace, Kubernetes client, Identity reader, Identity claims and service actor are required")
 	}
@@ -61,8 +68,8 @@ func New(namespace string, objects client.Client, identities auth.IdentityUIDRea
 		return nil, err
 	}
 	return &Access{
-		namespace: namespace, objects: objects, identities: identities, claims: claims, reader: reader,
-		actor: actor,
+		namespace: namespace, objects: objects, identities: identities, claims: claims, records: records,
+		reader: reader, actor: actor,
 	}, nil
 }
 
@@ -93,6 +100,7 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	if existing, err := a.retry(ctx, request); err != nil {
 		return nil, err
 	} else if existing != nil {
+		a.records.Created(ctx, existing)
 		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
 	}
 
@@ -110,6 +118,7 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 		if existing == nil {
 			return nil, err
 		}
+		a.records.Created(ctx, existing)
 		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
 	}
 	// The claim key holds the UID the API server just assigned, so this is the earliest the claim can be made. The
@@ -120,6 +129,7 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 		}
 		return nil, claimError(identity.Name, err)
 	}
+	a.records.Created(ctx, resource)
 	return &identitypb.EnvironmentTarget{Namespace: resource.Namespace, Name: resource.Name, Uid: string(resource.UID)}, nil
 }
 
@@ -324,6 +334,7 @@ func (a *Access) beginTeardown(ctx context.Context, resource *sandboxapi.Sandbox
 		if err != nil {
 			return err
 		}
+		a.records.Refresh(ctx, a.objects, client.ObjectKeyFromObject(resource))
 		return nil
 	default:
 		return &SandboxModeUnknownError{Name: name}
@@ -391,7 +402,11 @@ func (a *Access) patchSpec(ctx context.Context, resource *sandboxapi.Sandbox, sp
 	if err != nil {
 		return fmt.Errorf("marshal Sandbox patch: %w", err)
 	}
-	return a.objects.Patch(ctx, resource, client.RawPatch(types.MergePatchType, patch))
+	if err := a.objects.Patch(ctx, resource, client.RawPatch(types.MergePatchType, patch)); err != nil {
+		return err
+	}
+	a.records.Changed(ctx, resource)
+	return nil
 }
 
 func sandboxForCreate(

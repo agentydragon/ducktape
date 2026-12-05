@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/view"
@@ -46,6 +47,7 @@ type Service struct {
 	objects                client.WithWatch
 	identities             auth.IdentityUIDReader
 	claims                 *sandboxclaims.Owner
+	records                *recordstore.Store
 	sandboxes              *sandboxreader.Reader
 	runtime                runtimeconfig.Catalog
 	lifecycle              *resume.Manager
@@ -75,7 +77,8 @@ func New(
 		return nil, err
 	}
 	return &Service{
-		namespace: namespace, objects: objects, identities: identities, claims: options.Claims, sandboxes: sandboxes, runtime: runtime,
+		namespace: namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
+		sandboxes: sandboxes, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
 		workloadInspector:      options.WorkloadInspector,
@@ -90,7 +93,9 @@ func New(
 // Options supplies independent component roles and the optional replica-local Runtime transport.
 type Options struct {
 	// Claims holds the Identity claims of the Sandboxes the service binds; required.
-	Claims             *sandboxclaims.Owner
+	Claims *sandboxclaims.Owner
+	// Records receives each Sandbox the service writes; nil while the record store is off.
+	Records            *recordstore.Store
 	RuntimeDiagnostics RuntimeDiagnostics
 	WorkloadInspector  requester.Inspector
 	ServiceReaders     sets.Set[string]

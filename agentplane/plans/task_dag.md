@@ -3877,9 +3877,10 @@ reference could replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`). Related:
 1. Ordered write-through: a row keeps its CR's `resourceVersion` and takes only newer ones
    (comparable since Kubernetes 1.35, KEP-5504). EnvironmentService and the lifecycle policy write each
    CR they create or change through to its row before returning; only a create inserts, so a late
-   write cannot bring back a removed row. Every change NOTIFYs its UID through `postgres/wakeups`.
+   write cannot bring back a removed row.
 2. Reads from the row, behind a setting: EnvironmentService Get/List/Watch, the Runtime proxy and the
-   lifecycle policy. Pods and VMs stay Kubernetes reads. Write-through keeps read-your-writes.
+   lifecycle policy. Pods and VMs stay Kubernetes reads. Write-through keeps read-your-writes; every
+   row change NOTIFYs through `postgres/wakeups` to wake watchers.
 3. Teardown without the CR: label Pods, VMs and PVCs with the Environment UID; the controller deletes
    them by label, and the row carries the state-volume finalizer. Owner references stay while the CR
    exists.

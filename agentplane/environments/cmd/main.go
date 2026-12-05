@@ -141,15 +141,16 @@ func run(c config) error {
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err
 	}
+	var records *recordstore.Store
 	if c.RecordStore != nil {
 		// Migrations finish before the manager starts.
-		store, err := recordstore.Open(ctx, c.DatabaseURL, c.RecordStore.DatabaseMaxConnections)
+		records, err = recordstore.Open(ctx, c.DatabaseURL, c.RecordStore.DatabaseMaxConnections)
 		if err != nil {
 			return err
 		}
-		defer store.Close()
+		defer records.Close()
 		mirror := &recordstore.Mirror{
-			Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Store: store, Namespace: c.Namespace,
+			Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Store: records, Namespace: c.Namespace,
 			SweepInterval: time.Duration(c.RecordStore.SweepIntervalSeconds) * time.Second,
 		}
 		if err := mirror.SetupWithManager(mgr); err != nil {
@@ -161,7 +162,7 @@ func run(c config) error {
 	}
 	ready := healthz.Ping
 	if c.EnvironmentService != nil {
-		server, err := serving.New(*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, inspector)
+		server, err := serving.New(*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, inspector, records)
 		if err != nil {
 			return err
 		}

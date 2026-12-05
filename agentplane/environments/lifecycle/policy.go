@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -46,6 +47,8 @@ type Options struct {
 	OperatorServiceCallers []string
 	EnvironmentRules       *reader.Index[access.Rule]
 	PolicyReady            func() error
+	// Records receives each Sandbox a resume writes; nil while the record store is off.
+	Records *recordstore.Store
 }
 
 // Policy holds the permission checks and optimistic Sandbox writes behind explicit resume and
@@ -62,6 +65,7 @@ type Policy struct {
 	operatorServices sets.Set[string]
 	environmentRules *reader.Index[access.Rule]
 	policyReady      func() error
+	records          *recordstore.Store
 }
 
 // NewPolicy requires an uncached Kubernetes client; policy views remain local to each consumer.
@@ -81,7 +85,7 @@ func NewPolicy(options Options) (*Policy, error) {
 	}
 	return &Policy{
 		namespace: options.Namespace, objects: options.Objects, identities: options.Identities, sandboxes: sandboxes,
-		environmentRules: options.EnvironmentRules, policyReady: options.PolicyReady,
+		environmentRules: options.EnvironmentRules, policyReady: options.PolicyReady, records: options.Records,
 		wakeServices: sets.New(options.WakeServiceCallers...), operatorServices: sets.New(options.OperatorServiceCallers...),
 	}, nil
 }
@@ -181,6 +185,7 @@ func (s *Policy) applyResume(
 		if err != nil {
 			return unknownAssessment(view.Spec.WakeGeneration)
 		}
+		s.records.Changed(ctx, updated)
 		reason := environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED
 		if automatic && s.isWakeBroker(caller) && (eligibility == nil || eligibility.GetState() != environmentlifecyclepb.ResumeEligibilityState_RESUME_ELIGIBILITY_STATE_AVAILABLE) {
 			reason = environmentlifecyclepb.WakeReason_WAKE_REASON_ALLOWED_WAKE_BROKER
