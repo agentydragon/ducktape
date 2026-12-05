@@ -22,19 +22,28 @@ private structure Goal where
 
 private structure ParseState where
   cursor : Cursor
+  /-- Lookahead at the current cursor. A slash token depends on the regexp lexical goal. -/
+  cached : Option (Bool × Token × Cursor) := none
   last : Nat := 0
   goal : Goal := {}
 
 private abbrev P := StateT ParseState (Except String)
 
+private def peekAt (regexp : Bool) : P (Token × Cursor) := do
+  let state ← get
+  if let some (oldGoal, token, next) := state.cached then
+    if oldGoal == regexp then return (token, next)
+  let (token, next) ← scan state.cursor regexp
+  modify fun state => { state with cached := some (regexp, token, next) }
+  return (token, next)
+
 private def look (regexp := false) : P Token := do
-  let (t, _) ← scan (← get).cursor regexp
-  return t
+  return (← peekAt regexp).1
 
 private def take (regexp := false) : P Token := do
-  let (t, cursor) ← scan (← get).cursor regexp
-  modify fun s => { s with cursor, last := t.span.stop }
-  return t
+  let (token, cursor) ← peekAt regexp
+  modify fun state => { state with cursor, cached := none, last := token.span.stop }
+  return token
 
 private def tokenName (t : Token) : String :=
   match t.kind with
@@ -68,7 +77,7 @@ private def need (s : String) : P Unit := do
   unless ← eat s do failHere s!"expected '{s}'"
 
 private def peekNext : P Token := do
-  let (_, cursor) ← scan (← get).cursor false
+  let (_, cursor) ← peekAt false
   return (← scan cursor false).1
 
 private def start : P Nat := do return (← look).span.start
@@ -558,7 +567,7 @@ private partial def templateLiteral (tagged : Bool) : P TemplateLiteral := do
   let mut expressions := #[]
   repeat
     let (t, cursor) ← scanTemplate (← get).cursor
-    modify fun s => { s with cursor, last := cursor.utf16Offset }
+    modify fun s => { s with cursor, cached := none, last := cursor.utf16Offset }
     let .quasi part := t.kind | failAt t "expected template segment"
     if !tagged && part.cooked.isNone && part.cookedWellFormed then
       failAt t "malformed escape in an untagged template"
