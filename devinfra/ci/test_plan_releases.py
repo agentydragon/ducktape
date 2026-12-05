@@ -112,7 +112,7 @@ def test_the_tag_looked_up_is_the_content_tag() -> None:
         return False
 
     is_published(SINGLE_ASSET, by_label_a("0123456789abcdef" * 4), record)
-    assert seen == ["pkg-0123456789ab"]
+    assert seen == ["release/pkg/sha256-0123456789ab"]
 
 
 def test_an_unreported_output_keeps_the_release() -> None:

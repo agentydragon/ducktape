@@ -67,7 +67,7 @@ def test_publish_tag_round_trips_through_pin_sync_and_retention(
     asset.write_bytes(b"alpha")
     main(["--package", "skill-backtrace", str(asset)])
     tag = capsys.readouterr().out.strip()
-    assert tag == "skill-backtrace-8ed3f6ad685b"
+    assert tag == "release/skill-backtrace/sha256-8ed3f6ad685b"
     assert tag_package(tag) == "skill-backtrace"
 
 

@@ -56,7 +56,7 @@ class Artifact(BaseModel, frozen=True):
     tag_pkg: str | None = Field(
         default=None,
         description=(
-            "Release tag prefix (e.g. 'aiquota' matches 'aiquota-<sha>' tags). "
+            "Release component (e.g. 'aiquota' matches 'release/aiquota/sha256-<hash>'). "
             "Defaults to `pkg`. Use when multiple artifact pins share a single release tag."
         ),
     )
@@ -69,7 +69,7 @@ class Artifact(BaseModel, frozen=True):
 def _skill_artifacts() -> list[Artifact]:
     """One pin-managed Artifact per Nix-enabled skill in the registry.
 
-    Each skill releases independently as `skill-<name>-<hash>` carrying a single
+    Each skill releases independently as `release/skill-<name>/sha256-<hash>` carrying a single
     `<name>.skill` asset. Nix-enabled skills also get a `skill-<name>` pin in
     artifact-pins.json.
     """
