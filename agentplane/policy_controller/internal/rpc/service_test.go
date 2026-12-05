@@ -1013,6 +1013,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	const oldUID = "00000000-0000-0000-0000-000000000011"
 	const newUID = "00000000-0000-0000-0000-000000000012"
 	const sandboxUID = "00000000-0000-0000-0000-000000000013"
+	const boxCredential = "0123456789abcdef0123456789abcdef"
 	box := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: "fake-workloads", Name: "agent-box", UID: newUID,
@@ -1026,7 +1027,9 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 			Binding: &workloadapi.Binding{PodUID: "box-pod"},
 			Pod:     &workloadapi.PodRef{Name: "agent-box", UID: "box-pod"},
 		},
-		Status: workloadapi.WorkloadCredentialStatus{CredentialID: "box-credential"},
+		Status: workloadapi.WorkloadCredentialStatus{
+			CredentialID: boxCredential, URI: "spiffe://agentplane/fake-workloads/agent-box/" + boxCredential,
+		},
 	}
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{
@@ -1095,7 +1098,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	if !liveRegistration(t, kube.policies, box.Namespace, box.Name) {
 		t.Fatal("legacy revoke revoked the successor")
 	}
-	revoke := &policypb.RevokeActionBoxWorkloadRegistrationRequest{Owner: legacyRevoke.Owner, RecordUid: oldUID, PodUid: "box-pod", CredentialId: "box-credential"}
+	revoke := &policypb.RevokeActionBoxWorkloadRegistrationRequest{Owner: legacyRevoke.Owner, RecordUid: oldUID, PodUid: "box-pod", CredentialId: boxCredential}
 	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, revoke); status.Code(err) != codes.Aborted {
 		t.Fatalf("stale registration revoke = %v, want Aborted", err)
 	}
