@@ -235,9 +235,12 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainR
       body := planned.stmts.filterMap fun id => rows[id]?.map (id, ·) }
     -- A worker borrows only the original import bindings its body uses,
     -- directly from their providers (including default and aliased imports).
-    let used := m.body.flatMap fun (_, stmt) => stmt.free
+    -- Only workers need the names their bodies use: the original module, which
+    -- holds most of the chunk, keeps its imports.
     let mut external := part.original.imports
     if m.name != part.file.name then
+      let used : Std.HashSet Name :=
+        m.body.foldl (fun used (_, stmt) => used.insertMany stmt.free) {}
       external := []
       for provider in (part.original.imports.map (·.source)).eraseDups do
         let names := (part.original.imports.filter (·.source == provider)).flatMap (·.names)
