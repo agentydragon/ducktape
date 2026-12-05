@@ -218,7 +218,7 @@ def test_rollback_selects_existing_a_instead_of_newer_b_without_release_job(
     "failure", ["missing", "draft", "digest", "missing-digest", "unavailable", "pending", "source", "stale"]
 )
 def test_unavailable_or_unverified_candidate_never_changes_pin(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], failure: str
 ) -> None:
     a = SimpleNamespace(
         tag_name="release/bbr/sha256-" + "a" * 12, target_commitish="feature-origin", draft=False, prerelease=False
@@ -246,6 +246,8 @@ def test_unavailable_or_unverified_candidate_never_changes_pin(
     sync_pins.main(["--source-commit", SOURCE])
     assert source.read_text() == original
     assert not (tmp_path / "github-output").exists()
+    if failure == "missing":
+        assert f"rerun push CI run 200 for {SOURCE}" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("complete", [False, True])

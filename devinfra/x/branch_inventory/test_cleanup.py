@@ -137,7 +137,7 @@ def test_delete_uses_sha_lease_with_real_git_remote(tmp_path: Path) -> None:
     git(source, "commit", "-am", "second")
     second = git(source, "rev-parse", "HEAD")
     git(source, "push", str(bare), "HEAD:refs/heads/topic")
-    remote = GitHubRemote("owner/repo", str(bare), source)
+    remote = GitHubRemote("owner/repo", str(bare), source, "refs/branch-inventory/test")
     with pytest.raises(subprocess.CalledProcessError):
         remote.delete("topic", first)
     assert remote.live_sha("topic") == second

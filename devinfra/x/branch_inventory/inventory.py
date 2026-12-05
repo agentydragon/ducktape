@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from devinfra.x.branch_inventory.cleanup import GitHubRemote, apply_candidates, preview, validate_plan
-from devinfra.x.branch_inventory.github import pages, pr_history, run
+from devinfra.x.branch_inventory.github import fetched_refs, pages, pr_history, run
 from devinfra.x.branch_inventory.interactive import confirm_selection, edit_selection
 
 
@@ -35,23 +35,26 @@ def classify(
     check_patches: bool,
     workers: int,
     check_history: bool = False,
+    heads_ref: str = "refs/heads",
 ) -> dict:
     ref_lines = run(
         "git",
         "for-each-ref",
-        "--format=%(refname:strip=2)%09%(objectname)%09%(committerdate:iso-strict)",
-        "refs/heads/",
+        "--format=%(refname)%09%(objectname)%09%(committerdate:iso-strict)",
+        f"{heads_ref}/",
         cwd=repo,
     ).splitlines()
-    refs = {name: (sha, date) for name, sha, date in (line.split("\t", 2) for line in ref_lines)}
+    refs = {
+        name.removeprefix(f"{heads_ref}/"): (sha, date)
+        for name, sha, date in (line.split("\t", 2) for line in ref_lines)
+    }
     if default not in refs:
         raise ValueError(f"default branch {default!r} was absent from the Git snapshot")
     base = refs[default][0]
     merged = set(
-        run(
-            "git", "for-each-ref", f"--merged={base}", "--format=%(refname:strip=2)", "refs/heads/", cwd=repo
-        ).splitlines()
+        run("git", "for-each-ref", f"--merged={base}", "--format=%(refname)", f"{heads_ref}/", cwd=repo).splitlines()
     )
+    merged = {name.removeprefix(f"{heads_ref}/") for name in merged}
     open_prs: dict[str, list[dict]] = defaultdict(list)
     for pr in prs:
         head = pr["head"]
@@ -166,24 +169,12 @@ def main() -> None:
         raise ValueError("shallow repositories cannot establish branch ancestry reliably")
     scratch = Path(tempfile.gettempdir()) / "agents" / dt.date.today().strftime("%Y_%m_%d") / "branch-inventory"
     scratch.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=scratch, prefix="snapshot-") as temporary:
-        repo = Path(temporary)
-        run("git", "init", "--bare", "--quiet", str(repo))
-        (repo / "objects/info/alternates").write_text(f"{common / 'objects'}\n")
-        print("Fetching remote branch heads into a temporary repository...", file=sys.stderr)
-        run(
-            "git",
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "--no-write-fetch-head",
-            remote_url,
-            "+refs/heads/*:refs/heads/*",
-            cwd=repo,
-        )
+    repo = Path.cwd()
+    print("Fetching remote branch heads into temporary refs...", file=sys.stderr)
+    with fetched_refs(repo, remote_url) as namespace:
         if plan is not None:
             ledger = apply_candidates(
-                GitHubRemote(slug, remote_url, repo), metadata["default_branch"], candidates, args.output
+                GitHubRemote(slug, remote_url, repo, namespace), metadata["default_branch"], candidates, args.output
             )
             counts = Counter(result["status"] for result in ledger["results"])
             print(f"Cleanup results: {dict(counts)}; ledger: {args.output}", file=sys.stderr)
@@ -203,6 +194,7 @@ def main() -> None:
             check_patches=args.patch_equivalence,
             workers=args.workers,
             check_history=True,
+            heads_ref=f"{namespace}/heads",
         )
         report["cleanup_candidates"] = preview(report)
         if args.interactive:
@@ -215,7 +207,7 @@ def main() -> None:
                 result_path = Path(f.name)
             print(f"Cleanup results ledger: {result_path}", file=sys.stderr)
             ledger = apply_candidates(
-                GitHubRemote(slug, remote_url, repo), metadata["default_branch"], candidates, result_path
+                GitHubRemote(slug, remote_url, repo, namespace), metadata["default_branch"], candidates, result_path
             )
             counts = Counter(result["status"] for result in ledger["results"])
             print(f"Cleanup results: {dict(counts)}; ledger: {result_path}", file=sys.stderr)

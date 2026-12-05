@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from ssl import SSLContext
 
 from agentplane.env.config import Endpoint, SVIDEndpoint
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 
 
 @asynccontextmanager
-async def history_ingress(target: str) -> AsyncIterator[Endpoint]:
+async def history_ingress(target: str, *, proxy_tls: SSLContext | None = None) -> AsyncIterator[Endpoint]:
     """The Runtime `Endpoint` of the History ingress at `target`.
 
     Its SVID connection goes through a local proxy that forwards one exact CONNECT authority to
@@ -59,7 +60,7 @@ async def history_ingress(target: str) -> AsyncIterator[Endpoint]:
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 
-    server = await asyncio.start_server(accept, "127.0.0.1", 0)
+    server = await asyncio.start_server(accept, "127.0.0.1", 0, ssl=proxy_tls)
     try:
         proxy_address = f"127.0.0.1:{server.sockets[0].getsockname()[1]}"
         yield Endpoint(target=target, svid=SVIDEndpoint(server_uri=HISTORY_SERVICE_URI, proxy_address=proxy_address))

@@ -159,6 +159,14 @@ async def live_workload_session(
     )
     assert baseline.input_confirmed
     prefix = await platform.history.read_session_events(str(session.session_id), limit=1000)
+    if reconnect_history:
+        app_resources = await cluster.kubectl(
+            "get", "deployment/app", "service/app", "--ignore-not-found", "-o", "name"
+        )
+        assert not app_resources, app_resources
+        summary = await cli("history", "get-session-summary", str(session.session_id))
+        assert isinstance(summary, dict)
+        assert summary["sessionId"] == str(session.session_id)
 
     async def check_next_turn(command_id: str, prompt: str) -> None:
         nonlocal session

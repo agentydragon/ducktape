@@ -24,7 +24,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 import httpx
 from github import Auth, Github
-from github.GithubException import GithubException
+from github.GithubException import GithubException, UnknownObjectException
 
 from devinfra.ci.artifacts import REPO, Artifact, Pin, Sources, release_asset_url, sources_path, url_sha256
 from devinfra.ci.pin_publication import desired_tags, job_attempts, publication_source, read_build, source_configuration
@@ -129,6 +129,11 @@ def main(argv: list[str] | None = None) -> None:
                     raise ValueError("release asset SHA-256 does not match downloaded or pinned bytes")
                 group[artifact.pkg] = Pin(url=url, sha256=value)
             candidates.update(group)
+        except UnknownObjectException:
+            print(
+                f"{release.pkg}: GitHub could not find published release {tag}; retaining group pins. "
+                f"If the release is absent, rerun push CI run {run.id} for {source_commit} to publish it."
+            )
         except (GithubException, httpx.HTTPError, ValueError, KeyError, TypeError) as error:
             print(f"{release.pkg}: release unavailable or unverifiable ({type(error).__name__}); retaining group pins")
 

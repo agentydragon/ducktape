@@ -14,7 +14,9 @@ name: Prune releases
     - cron: "20 5 * * *"
   workflow_dispatch: {}
 concurrency:
-  group: prune-releases
+  # Shared with sync-pins so the devel checkout includes any pins just pushed.
+  group: release-pin-retention
+  queue: max
   cancel-in-progress: false
 permissions:
   contents: write

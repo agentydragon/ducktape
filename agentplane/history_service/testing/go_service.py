@@ -23,6 +23,7 @@ from kubernetes_asyncio import client as k8s_client
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_result, wait_fixed
 
+from agentplane.crd_group import GROUP, VERSION
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.api.ingress import session_ingress_pb2, session_ingress_pb2_grpc
@@ -125,6 +126,14 @@ def migrated_history_template(admin_url: str, template_name: str) -> Iterator[Po
         yield template
 
 
+@dataclass(frozen=True)
+class _WriterCredential:
+    name: str
+    cert_file: Path
+    key_file: Path
+    channel_credentials: grpc.ChannelCredentials
+
+
 @dataclass
 class GoHistoryService:
     database_url: str
@@ -140,7 +149,7 @@ class GoHistoryService:
     directory: Path
     policy_controller: PolicyController
     _restart: RestartGoProcess
-    _writer_credentials: dict[tuple[ServiceAccountRef, str | None, str | None], grpc.ChannelCredentials] = field(
+    _writer_credentials: dict[tuple[ServiceAccountRef, str | None, str | None], _WriterCredential] = field(
         default_factory=dict, init=False
     )
 
@@ -148,13 +157,26 @@ class GoHistoryService:
         """Replace History while retaining its address, credentials and database."""
         self.process = await self._restart(while_stopped)
 
+    async def writer_certificate(
+        self, writer: ServiceAccountRef, *, identity_name: str, identity_uid: str
+    ) -> tuple[Path, Path]:
+        """The live workload SVID's certificate and key for another real client."""
+        credential = await self._writer_credential(writer, identity_name=identity_name, identity_uid=identity_uid)
+        return credential.cert_file, credential.key_file
+
     async def writer_channel_credentials(
         self, writer: ServiceAccountRef, *, identity_name: str | None = None, identity_uid: str | None = None
     ) -> grpc.ChannelCredentials:
         """A live Identity workload SVID the ingress resolves through the test API server."""
+        credential = await self._writer_credential(writer, identity_name=identity_name, identity_uid=identity_uid)
+        return credential.channel_credentials
+
+    async def _writer_credential(
+        self, writer: ServiceAccountRef, *, identity_name: str | None, identity_uid: str | None
+    ) -> _WriterCredential:
         key = (writer, identity_name, identity_uid)
-        if key in self._writer_credentials:
-            return self._writer_credentials[key]
+        if (existing := self._writer_credentials.get(key)) is not None:
+            return existing
 
         writer_id = uuid4().hex
         workload_name = f"history-{writer_id}"
@@ -171,7 +193,7 @@ class GoHistoryService:
 
         try:
             sandbox = await custom.get_namespaced_custom_object(
-                "agentplane.allegedly.works", "v1alpha1", writer.namespace, "sandboxes", writer.name
+                GROUP, VERSION, writer.namespace, "sandboxes", writer.name
             )
         except k8s_client.ApiException as error:
             if error.status != 404:
@@ -180,7 +202,7 @@ class GoHistoryService:
         else:
             sandbox_uid = sandbox["metadata"]["uid"]
 
-        api_version = "agentplane.allegedly.works/v1alpha1"
+        api_version = f"{GROUP}/{VERSION}"
         if identity_uid is None:
             identity = await self.policy_controller.ensure_identity(
                 identity_name, f"History test writer {writer.namespace}/{writer.name}"
@@ -194,8 +216,8 @@ class GoHistoryService:
             raise ValueError(f"History writer Identity {identity_name!r} is not the attached incarnation")
         binding = {"podUID": pod_uid}
         await custom.create_namespaced_custom_object(
-            "agentplane.allegedly.works",
-            "v1alpha1",
+            GROUP,
+            VERSION,
             writer.namespace,
             "workloadcredentials",
             {
@@ -227,7 +249,7 @@ class GoHistoryService:
             async with asyncio.timeout(_WRITER_CREDENTIAL_TIMEOUT_SECONDS):
                 while uri is None:
                     record = await custom.get_namespaced_custom_object(
-                        "agentplane.allegedly.works", "v1alpha1", writer.namespace, "workloadcredentials", workload_name
+                        GROUP, VERSION, writer.namespace, "workloadcredentials", workload_name
                     )
                     status = record.get("status", {})
                     last_observed = {"generation": record["metadata"].get("generation"), "status": status}
@@ -252,13 +274,27 @@ class GoHistoryService:
         leaf_directory = self.directory / "history-writers" / writer_id
         leaf_directory.mkdir(parents=True, exist_ok=True)
         cert_file, key_file = issue_workload_leaf(self.svid_ca, uri, leaf_directory, dns_name="localhost")
-        credentials = grpc.ssl_channel_credentials(
-            root_certificates=self.svid_ca.cert_pem,
-            private_key=key_file.read_bytes(),
-            certificate_chain=cert_file.read_bytes(),
+        credential = _WriterCredential(
+            name=workload_name,
+            cert_file=cert_file,
+            key_file=key_file,
+            channel_credentials=grpc.ssl_channel_credentials(
+                root_certificates=self.svid_ca.cert_pem,
+                private_key=key_file.read_bytes(),
+                certificate_chain=cert_file.read_bytes(),
+            ),
         )
-        self._writer_credentials[key] = credentials
-        return credentials
+        self._writer_credentials[key] = credential
+        return credential
+
+    async def revoke_writer(self, writer: ServiceAccountRef, *, identity_name: str, identity_uid: str) -> None:
+        """Remove the workload registration before deleting its Identity."""
+        key = (writer, identity_name, identity_uid)
+        credential = self._writer_credentials[key]
+        await k8s_client.CustomObjectsApi(self.api.api).delete_namespaced_custom_object(
+            GROUP, VERSION, writer.namespace, "workloadcredentials", credential.name
+        )
+        del self._writer_credentials[key]
 
     async def push(
         self,
