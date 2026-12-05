@@ -11,14 +11,26 @@ import (
 	"strconv"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/dustin/go-humanize"
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 )
 
 type filesystemUsage struct {
+	device uint64
 	path   string
 	before uint64
+}
+
+type gitReportRow struct {
+	total    int
+	verdicts map[verdict]int
+	removals map[removalStatus]int
+}
+
+func (r gitReportRow) scanned() int {
+	return r.verdicts[candidate] + r.verdicts[keep] + r.verdicts[review]
 }
 
 type baseReport struct {
@@ -34,7 +46,10 @@ type baseReport struct {
 	sizes       bool
 	prune       bool
 	terminalFD  int
-	lineWidth   int
+	liveLines   int
+	showBases   bool
+	gitRows     map[itemKind]gitReportRow
+	checkingPRs bool
 	warnings    []string
 }
 
@@ -43,12 +58,17 @@ func newReport(out, progress io.Writer, prune, showAll, sizes bool, locations []
 		out: out, progressOut: progress, prune: prune, showAll: showAll, sizes: sizes,
 		total: len(locations), verdicts: map[verdict]int{}, removals: map[removalStatus]int{},
 		log: slog.New(slog.NewTextHandler(io.Discard, nil)), terminalFD: -1,
+		showBases: true, gitRows: map[itemKind]gitReportRow{},
 	}
-	if file, ok := progress.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
+	if file, ok := progress.(*os.File); ok && os.Getenv("TERM") != "dumb" && term.IsTerminal(int(file.Fd())) {
 		report.terminalFD = int(file.Fd())
 	}
 	if prune {
-		report.filesystems = measureFilesystems(locations)
+		paths := make([]string, 0, len(locations))
+		for _, location := range locations {
+			paths = append(paths, location.path)
+		}
+		report.filesystems = measureFilesystems(paths)
 	}
 	return report
 }
@@ -62,7 +82,7 @@ func (r *baseReport) openLog(home string) (*os.File, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	file, err := os.CreateTemp(dir, "bazel-bases-*.log")
+	file, err := os.CreateTemp(dir, "run-*.log")
 	if err != nil {
 		return nil, err
 	}
@@ -71,12 +91,12 @@ func (r *baseReport) openLog(home string) (*os.File, error) {
 	return file, nil
 }
 
-func measureFilesystems(locations []baseLocation) []filesystemUsage {
+func measureFilesystems(paths []string) []filesystemUsage {
 	var filesystems []filesystemUsage
 	seen := map[uint64]bool{}
 	seenParents := map[string]bool{}
-	for _, location := range locations {
-		parent := filepath.Dir(location.path)
+	for _, path := range paths {
+		parent := filepath.Dir(path)
 		if seenParents[parent] {
 			continue
 		}
@@ -87,7 +107,7 @@ func measureFilesystems(locations []baseLocation) []filesystemUsage {
 		}
 		if available, ok := availableBytes(parent); ok {
 			seen[stat.Dev] = true
-			filesystems = append(filesystems, filesystemUsage{path: parent, before: available})
+			filesystems = append(filesystems, filesystemUsage{device: stat.Dev, path: parent, before: available})
 		}
 	}
 	return filesystems
@@ -184,45 +204,181 @@ func (r *baseReport) cleanupSummary() string {
 		r.removals[removed], r.removals[skipped], r.removals[pending], r.removals[failed])
 }
 
+func (r *baseReport) addGitInventory(inventory gitInventory) {
+	seen := map[uint64]bool{}
+	for _, fs := range r.filesystems {
+		seen[fs.device] = true
+	}
+	for _, fs := range inventory.filesystems {
+		if !seen[fs.device] {
+			r.filesystems = append(r.filesystems, fs)
+		}
+	}
+	r.gitRows[inventory.kind] = gitReportRow{
+		total: inventory.total, verdicts: map[verdict]int{}, removals: map[removalStatus]int{},
+	}
+}
+
+func (r *baseReport) gitInspected(item gitFinding) {
+	r.gitRows[item.kind].verdicts[item.verdict]++
+	r.log.Info("inspected Git item", "kind", item.kind, "item", item.item, "verdict", item.verdict, "reason", item.reason)
+	if item.verdict == review {
+		r.warn(fmt.Sprintf("Review %s %q: %s", strings.ToLower(string(item.kind)), item.item, item.reason))
+	}
+	if r.showAll {
+		r.clearLine()
+		fmt.Fprintf(r.out, "%s %s %q: %s\n", item.kind, item.verdict, item.item, item.reason)
+	}
+}
+
+func (r *baseReport) gitFinished(item gitOutcome) {
+	r.gitRows[item.kind].removals[item.status]++
+	r.log.Info("Git cleanup", "kind", item.kind, "item", item.item, "status", item.status, "reason", item.reason)
+	if item.status != removed || item.reason != "" {
+		r.warn(fmt.Sprintf("%s %q: %s", item.status, item.item, item.reason))
+	}
+	if r.showAll {
+		r.clearLine()
+		fmt.Fprintf(r.out, "%s %s %q\n", item.kind, item.status, item.item)
+	}
+}
+
+func (r *baseReport) failures() int {
+	count := r.removals[failed] + r.removals[pending]
+	for _, row := range r.gitRows {
+		count += row.removals[failed]
+	}
+	return count
+}
+
 func (r *baseReport) progress(stopping bool) {
 	if r.terminalFD < 0 {
 		return
 	}
-	line := r.summary()
-	if r.prune {
-		line += fmt.Sprintf(" · %d removed · %s", r.removals[removed], r.spaceChanges())
-	}
-	if stopping {
-		line = "Stopping · " + line
-	}
 	width, _, err := term.GetSize(r.terminalFD)
-	r.clearLine()
-	if err == nil && width > 0 {
-		// The counters are the priority. Avoid wrapping the line on a
-		// narrow terminal while leaving the full summary for the end.
-		lineRunes := []rune(line)
-		line = string(lineRunes[:min(len(lineRunes), width-1)])
+	if err != nil || width < 2 {
+		return
 	}
-	fmt.Fprint(r.progressOut, line)
-	r.lineWidth = len([]rune(line))
+	r.clearLine()
+	title := "Workspace cleanup"
+	if stopping {
+		title = "Stopping workspace cleanup"
+	}
+	frame := r.progressFrameWithTitle(width-1, title)
+	lipgloss.Fprint(r.progressOut, frame)
+	r.liveLines = strings.Count(frame, "\n") + 1
+}
+
+func (r *baseReport) progressFrameWithTitle(width int, title string) string {
+	var lines []string
+	if r.checkingPRs {
+		title += " · checking GitHub PRs"
+	}
+	lines = append(lines, lipgloss.NewStyle().Bold(true).MaxWidth(width).Render(title))
+	wide := width >= 62
+	if wide {
+		header := fmt.Sprintf("%-12s %10s %8s %6s %8s", "", "Inspected", "Eligible", "Kept", "Review")
+		if r.prune {
+			header += "  Removed"
+		}
+		lines = append(lines, lipgloss.NewStyle().Faint(true).Render(header))
+	}
+	for _, kind := range []itemKind{bazelBases, gitWorktrees, gitBranches} {
+		row, ok := r.gitRows[kind]
+		if kind == bazelBases && r.showBases {
+			row, ok = gitReportRow{total: r.total, verdicts: r.verdicts, removals: r.removals}, true
+		}
+		if !ok {
+			continue
+		}
+		count := fmt.Sprintf("%d/%d", row.scanned(), row.total)
+		if wide {
+			line := fmt.Sprintf("%-12s %10s %8d %6d %8d", kind, count, row.verdicts[candidate], row.verdicts[keep], row.verdicts[review])
+			if r.prune {
+				line += fmt.Sprintf(" %8d", row.removals[removed])
+			}
+			if width >= 80 && row.total > 0 {
+				done := min(10, row.scanned()*10/row.total)
+				bar := lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Render(strings.Repeat("━", done))
+				line += "  " + bar + strings.Repeat("─", 10-done)
+			}
+			lines = append(lines, line)
+		} else {
+			line := fmt.Sprintf("%s %s · %d eligible", kind, count, row.verdicts[candidate])
+			if r.prune {
+				line += fmt.Sprintf(" · %d removed", row.removals[removed])
+			}
+			lines = append(lines, lipgloss.NewStyle().MaxWidth(width).Render(line))
+		}
+	}
+	if r.prune && r.tracksSpace() {
+		lines = append(lines, lipgloss.NewStyle().MaxWidth(width).Render(r.spaceChanges()))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (r *baseReport) clearLine() {
-	if r.lineWidth != 0 {
-		fmt.Fprintf(r.progressOut, "\r%s\r", strings.Repeat(" ", r.lineWidth))
-		r.lineWidth = 0
+	for i := 0; i < r.liveLines; i++ {
+		if i > 0 {
+			fmt.Fprint(r.progressOut, "\x1b[1A")
+		}
+		fmt.Fprint(r.progressOut, "\r\x1b[2K")
 	}
+	r.liveLines = 0
+}
+
+func (r *baseReport) tracksSpace() bool {
+	_, worktrees := r.gitRows[gitWorktrees]
+	return r.showBases || worktrees
 }
 
 func (r *baseReport) finish(interrupted bool) {
 	r.clearLine()
+	if output, ok := r.out.(*os.File); ok && os.Getenv("TERM") != "dumb" && term.IsTerminal(int(output.Fd())) {
+		if width, _, err := term.GetSize(int(output.Fd())); err == nil && width > 1 {
+			title := "Workspace cleanup complete"
+			if interrupted {
+				title = "Workspace cleanup interrupted"
+			}
+			lipgloss.Fprintln(output, r.progressFrameWithTitle(width-1, title))
+			skippedCount, pendingCount, failedCount := r.removals[skipped], r.removals[pending], r.removals[failed]
+			for _, row := range r.gitRows {
+				skippedCount += row.removals[skipped]
+				failedCount += row.removals[failed]
+			}
+			if skippedCount+pendingCount+failedCount > 0 {
+				fmt.Fprintf(r.out, "%d skipped · %d awaiting recovery · %d failed\n", skippedCount, pendingCount, failedCount)
+			}
+			r.printDetails()
+			return
+		}
+	}
 	if interrupted {
 		fmt.Fprintln(r.out, "Interrupted.")
 	}
-	fmt.Fprintln(r.out, r.summary())
-	if r.prune {
-		fmt.Fprintf(r.out, "%s · %s\n", r.cleanupSummary(), r.spaceChanges())
+	if r.showBases {
+		fmt.Fprintln(r.out, r.summary())
+		if r.prune {
+			fmt.Fprintln(r.out, r.cleanupSummary())
+		}
 	}
+	for _, kind := range []itemKind{gitWorktrees, gitBranches} {
+		if row, ok := r.gitRows[kind]; ok {
+			fmt.Fprintf(r.out, "%s %d/%d inspected · %d eligible · %d kept · %d review",
+				kind, row.scanned(), row.total, row.verdicts[candidate], row.verdicts[keep], row.verdicts[review])
+			if r.prune {
+				fmt.Fprintf(r.out, " · %d removed · %d skipped · %d failed", row.removals[removed], row.removals[skipped], row.removals[failed])
+			}
+			fmt.Fprintln(r.out)
+		}
+	}
+	if r.prune && r.tracksSpace() {
+		fmt.Fprintln(r.out, r.spaceChanges())
+	}
+	r.printDetails()
+}
+
+func (r *baseReport) printDetails() {
 	for _, warning := range r.warnings {
 		fmt.Fprintln(r.out, warning)
 	}

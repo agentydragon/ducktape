@@ -82,7 +82,7 @@ func TestRunPrunesWhileInspectionIsBlocked(t *testing.T) {
 	entered := make(chan struct{})
 	deleted := make(chan struct{})
 	report := newReport(io.Discard, io.Discard, true, false, false, []baseLocation{ready, slow})
-	runBases(ctx, []baseLocation{ready, slow}, 2, true, baseOperations{
+	err := runCleanup(ctx, []baseLocation{ready, slow}, 2, true, baseOperations{
 		inspect: func(location baseLocation) baseFinding {
 			if location == slow {
 				close(entered)
@@ -105,7 +105,10 @@ func TestRunPrunesWhileInspectionIsBlocked(t *testing.T) {
 			}
 			return result
 		},
-	}, report)
+	}, report, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if ctx.Err() != nil || report.removals[removed] != 2 {
 		t.Fatalf("the first deletion did not unblock the slow inspection: %s, %v", report.cleanupSummary(), ctx.Err())
 	}

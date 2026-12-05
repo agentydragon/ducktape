@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"time"
 
@@ -62,9 +63,10 @@ func removeBases(ctx context.Context, jobs <-chan baseFinding, workers int, remo
 	return results
 }
 
-func runBases(
-	ctx context.Context, locations []baseLocation, workers int, prune bool, operations baseOperations, report *baseReport,
-) {
+func runCleanup(
+	ctx context.Context, locations []baseLocation, workers int, prune bool, operations baseOperations,
+	report *baseReport, gitEvents <-chan any,
+) error {
 	findings := scanBases(ctx, locations, workers, operations.inspect)
 	var jobs chan baseFinding
 	var results <-chan removalResult
@@ -76,11 +78,26 @@ func runBases(
 	}
 	done := ctx.Done()
 	var waiting []baseFinding
+	waitingForWorktree := map[string][]baseFinding{}
+	freedWorktrees := map[string]bool{}
+	var gitErr error
+	releaseBases := func(path string) {
+		freedWorktrees[path] = true
+		for _, base := range waitingForWorktree[path] {
+			base.verdict, base.reason = candidate, "eligible after worktree cleanup"
+			report.verdicts[keep]--
+			report.inspected(ctx, base)
+			if prune && ctx.Err() == nil {
+				waiting = append(waiting, base)
+			}
+		}
+		delete(waitingForWorktree, path)
+	}
 	update := time.NewTicker(250 * time.Millisecond)
 	defer update.Stop()
 
-	for findings != nil || results != nil {
-		if findings == nil && len(waiting) == 0 && jobs != nil {
+	for findings != nil || results != nil || gitEvents != nil {
+		if findings == nil && gitEvents == nil && len(waiting) == 0 && jobs != nil {
 			close(jobs)
 			jobs = nil
 		}
@@ -100,9 +117,44 @@ func runBases(
 				findings = nil
 				continue
 			}
+			if finding.waitsForWorkspace {
+				if freedWorktrees[finding.workspace] {
+					finding.verdict, finding.reason = candidate, "eligible after worktree cleanup"
+				} else if gitEvents != nil {
+					waitingForWorktree[finding.workspace] = append(waitingForWorktree[finding.workspace], finding)
+				}
+			}
 			report.inspected(ctx, finding)
 			if prune && finding.verdict == candidate {
 				waiting = append(waiting, finding)
+			}
+		case event, ok := <-gitEvents:
+			if !ok {
+				gitEvents = nil
+				continue
+			}
+			switch item := event.(type) {
+			case gitInventory:
+				report.addGitInventory(item)
+			case gitCheckingPRs:
+				report.checkingPRs = item.active
+			case gitFinding:
+				report.gitInspected(item)
+				if !prune && item.kind == gitWorktrees && item.verdict == candidate {
+					releaseBases(item.item)
+				}
+			case gitOutcome:
+				report.gitFinished(item)
+				if item.kind == gitWorktrees && item.status == removed {
+					releaseBases(item.item)
+				}
+			case gitProblem:
+				report.log.Warn("Git cleanup", "error", item.err)
+				if item.fatal {
+					gitErr = errors.Join(gitErr, item.err)
+				} else {
+					report.warn(item.err.Error())
+				}
 			}
 		case ready <- next:
 			waiting = waiting[1:]
@@ -116,4 +168,5 @@ func runBases(
 			report.progress(ctx.Err() != nil)
 		}
 	}
+	return gitErr
 }
