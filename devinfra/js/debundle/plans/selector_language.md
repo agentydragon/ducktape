@@ -1,11 +1,11 @@
 # Plan: one template language, no joint solve
 
 Scope: drop CP-SAT joint solving for a fixed point, and collapse the template
-surface to one form and a minimal hole set. Relational-selector retirement
-(`cross_ref` #22057, `intrinsic_alias`/`makes_decorate_call`/`reads_member`)
-and `AST_CONTAINS_BINDING` (#22051) are in flight elsewhere and assumed landed.
-After that every selector is a template, a name pin (`selector.binding.name`,
-debt) or a reference. Merge with <relational_selectors.md> once those land.
+surface to one form and a minimal hole set. Every selector is a template, a
+name pin (`selector.binding.name`, debt) or a reference: the relational member
+selectors are gone (`cross_ref` #22057, `makes_decorate_call` #22120,
+`reads_member` after it), replaced by `AST_CONTAINS_BINDING` (#22051), use-site
+pins and references. § 3 is the language work beyond this plan.
 
 Constraints: skeletons, never unit ordinals; nothing bakes output-module
 contiguity in (<../lean/PLAN.md> § "Contiguous modules are not a requirement");
@@ -200,8 +200,8 @@ Checks the unified run hole must keep:
 - `ANYTHING_RUN` outside a list position stays `invalid` (today's
   `run-hole keyword outside a list position`), including `(ANYTHING_RUN)` (no
   sequence) and a top-level template statement. A top-level run would let
-  context skip statements; that is non-adjacent context (open in
-  <relational_selectors.md>), not this change.
+  context skip statements; that is non-adjacent context (§ 3), not this
+  change.
 - `{ ANYTHING_RUN }` is a block or an object by the parser's own statement vs
   expression rule, as today.
 - A one-declarator declaration still matches that declarator inside a merged
@@ -278,6 +278,50 @@ gaffer-private (Tana web, Claude web, Claude CLI; pinned by
 Steps 2–5 preserve placements by construction: labels are cosmetic, the
 rewriter emits the same matcher hole, and it converts exactly the resolver's
 `reference` names; the oracle checks it. Only step 6 may move a placement.
+
+## 3. Language work beyond this plan
+
+A selector names a minified entity by something that survives re-minification.
+Build a form only when it unlocks single-input synthesis, stabilization or
+repair, and test it on generic synthetic fixtures. `@Name` means the entity
+another spec member pins as `Name`.
+
+- **Negation.** No selector can say "and lacks `dispose`" or "nothing
+  references it". Positive-only matching leaves the discriminating evidence
+  unusable for entities with no positive distinguishing feature.
+- **Counting and uniqueness.** "The _only_ exported class extending
+  `@BaseConfig`" is a count predicate over the graph. Today "exactly one" is
+  per-selector existence over the chunk body, a different statement.
+- **Transitive closure.** No reachability predicate, so "the registry plus its
+  whole eager-use cone" is inexpressible.
+- **Graph relations.** A template states what an entity contains or uses, not
+  how others use it: "emits this literal **and** is imported by
+  `@settingsModule`" has no form.
+- **Nested targets.** Entities resolve to whole source units, not properties
+  inside a declaration, so a getter inside an object one binding returns cannot
+  be selected on its own (<../docs/selectors.md>).
+- **Contextual sugar.** A template spans adjacent statements, and synthesis
+  reads a stable immediate neighbor into a 2-statement window. Missing:
+  `before` / `after` / `near` sugar for hand-authored windows, and
+  non-adjacent or enclosing-call-site context.
+- **Constrained holes.** A hole that appears only as a specific argument,
+  callback body, property value or statement-list slot, without scanning
+  unrelated subtrees; ambiguous matches stay hard errors.
+
+Contract for each new form:
+
+- **Faithful or unsupported**: it compiles to constraints provably faithful to
+  its documented meaning, or reports `unsupported`. No silent fallback, no
+  under-constrained lowering.
+- **Real-spec conversion gate**: after converting a downstream name pin to the
+  new form, generated output stays byte-identical and the selector resolves to
+  the binding the pin did.
+- **Abort bar**: if a form admits no general faithful encoding, stop and write
+  the dead-end analysis. No special-case resolver.
+
+Name pins workers still cannot convert: one target inside a mixed `let`/`const`
+run, told apart by family evidence rather than position; and state slot /
+setter / getter families.
 
 ## Open decisions
 

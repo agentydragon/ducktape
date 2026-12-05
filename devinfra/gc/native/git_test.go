@@ -108,6 +108,83 @@ func TestGitProofOfLandedWork(t *testing.T) {
 	}
 }
 
+func TestGitLandedPatchesPreserveWhitespace(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		want verdict
+	}{
+		{name: "whitespace changes the patch", want: review},
+		{name: "a cherry-pick moved down the file", want: candidate},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := createGitRepository(t)
+			const contextLines = "# first\n# second\n# third\n# fourth\n"
+			writeFixture(t, filepath.Join(path, "code.py"), []byte(contextLines+"value = 'old'\n"))
+			fixtureGit(t, path, "add", "code.py")
+			fixtureGit(t, path, "commit", "-m", "base")
+			wt := fixtureWorktree(t, path, "feature")
+			writeFixture(t, filepath.Join(wt, "code.py"), []byte(contextLines+"value = 'a b'\n"))
+			fixtureGit(t, wt, "commit", "-am", "change value")
+			valueTip := fixtureGit(t, wt, "rev-parse", "HEAD")
+			writeFixture(t, filepath.Join(wt, "feature.txt"), []byte("another change\n"))
+			fixtureGit(t, wt, "add", "feature.txt")
+			fixtureGit(t, wt, "commit", "-m", "add a file")
+			tip := fixtureGit(t, wt, "rev-parse", "HEAD")
+
+			if tt.want == candidate {
+				writeFixture(t, filepath.Join(path, "code.py"), []byte("# upstream header\n"+contextLines+"value = 'old'\n"))
+				fixtureGit(t, path, "commit", "-am", "shift lines")
+				fixtureGit(t, path, "cherry-pick", valueTip, tip)
+			} else {
+				writeFixture(t, filepath.Join(path, "code.py"), []byte(contextLines+"value = 'ab'\n"))
+				fixtureGit(t, path, "commit", "-am", "change value differently")
+				fixtureGit(t, path, "cherry-pick", tip)
+			}
+			writeFixture(t, filepath.Join(path, "code.py"), []byte(contextLines+"value = 'later'\n"))
+			fixtureGit(t, path, "commit", "-am", "edit value again")
+			setFixtureDefault(t, path)
+			repo, err := openGitRepository(t.Context(), path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if repo.sameTreeAfterMerge(t.Context(), tip) {
+				t.Fatal("the fixture must exercise the patch-equivalence fallback")
+			}
+			branch := gitBranch{"refs/heads/feature", tip}
+			if found := findLandedGitItem(t.Context(), repo, gitTarget{branch: branch}, nil); found.verdict != tt.want {
+				t.Fatalf("got %+v, want %s", found, tt.want)
+			}
+		})
+	}
+}
+
+func TestGitLandedPatchesCompareBinaryPaths(t *testing.T) {
+	path := createGitRepository(t)
+	for _, file := range []string{"a.bin", "b.bin", "c.bin"} {
+		writeFixture(t, filepath.Join(path, file), []byte("\x00before"))
+	}
+	fixtureGit(t, path, "add", ".")
+	fixtureGit(t, path, "commit", "-m", "binary files")
+	wt := fixtureWorktree(t, path, "feature")
+	for _, file := range []string{"a.bin", "b.bin"} {
+		writeFixture(t, filepath.Join(wt, file), []byte("\x00after"))
+	}
+	fixtureGit(t, wt, "commit", "-am", "change a and b")
+	tip := fixtureGit(t, wt, "rev-parse", "HEAD")
+	for _, file := range []string{"a.bin", "c.bin"} {
+		writeFixture(t, filepath.Join(path, file), []byte("\x00after"))
+	}
+	fixtureGit(t, path, "commit", "-am", "change a and c")
+	setFixtureDefault(t, path)
+	repo, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reason := repo.landed(t.Context(), tip, nil); reason != "" {
+		t.Fatalf("changes to different binary paths must not match: %s", reason)
+	}
+}
+
 func TestWorktreeRemovalRejectsNewChanges(t *testing.T) {
 	path := createGitRepository(t)
 	wt := fixtureWorktree(t, path, "changes")
@@ -241,7 +318,7 @@ func TestGitHubWaitDoesNotHoldBazelAndWorktreeUnblocksItsBase(t *testing.T) {
 			}
 			return result
 		},
-	}, report, events, nil)
+	}, report, events, nil, nil)
 	if err != nil || ctx.Err() != nil {
 		t.Fatalf("cleanup failed or stalled: %v, %v", err, ctx.Err())
 	}

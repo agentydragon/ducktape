@@ -15,10 +15,10 @@ theorem checkedPivot_move {W : World} {ready : State W} {pre crossed suffix} {pi
     (checks : CheckedPivot ready pre crossed pivot) :
     runUnits n (pre ++ crossed ++ [pivot] ++ suffix) ready = .ok () final ↔
       runUnits n (pre ++ [pivot] ++ crossed ++ suffix) ready = .ok () final := by
-  refine runUnits_pivot_normal n final (fun _ => False) _ checks.access localStep ?_
+  refine runUnits_pivot_normal (G := fun _ => True) n final (fun _ => False) _ checks.access localStep ?_
   intro u hu
   obtain ⟨away, scope⟩ := checks.scope u hu
-  refine ⟨fun eq => away (congrArg (· + 1) eq), [], by simp, ?_⟩
+  refine ⟨fun eq => away (congrArg (· + 1) eq), trivial, [], by simp, ?_⟩
   rw [← capture_faithful n u.env u.stmt u.stmt.free (fun _ h => h)]
   have frames :=
     evaluatorFrames W (r := pivot.id + 1) (by omega) (R := fun _ => False) (fun _ _ h => h) n
@@ -160,6 +160,67 @@ private def checkMaskedMove? (intrinsics : List StableIntrinsic) (ready : State 
           throwsAt_put_isolated hq reordered (Access.linkState access) H C]
         simpa only [List.append_nil] using thrown w hw display n hn v out world view⟩
 
+/-- The rows outside region `r` with a direct edge into it, and whether the
+world was handed an object there. Diagnostics only. -/
+private def exposingRowsOf {α} (kind : String) (rows : Array (Array α)) (edges : α → List HeapNode)
+    (r : Nat) : List String :=
+  rows.zipIdx.toList.filterMap fun (row, q) =>
+    if q != r && row.any (fun o => (edges o).any (·.addr.region == r)) then
+      some (if q == 0 then s!"{kind} row 0 (link time)" else s!"{kind} row {q} (unit {q - 1})")
+    else none
+
+private def exposingRows {w} (s : State w) (r : Nat) : List String :=
+  (if s.world.handed.any (·.region == r) then ["a handed object"] else []) ++
+    exposingRowsOf "object" s.heap Obj.nodes r ++ exposingRowsOf "cell" s.cells Binding.nodes r
+
+private def listSome (items : List String) : String :=
+  let shown := ", ".intercalate (items.take 8)
+  if items.length > 8 then s!"{shown} and {items.length - 8} more" else shown
+
+/-- Replay `checkMaskedMove?`'s isolation steps and name the first one that
+fails. Diagnostics only: the move was already refused. -/
+private def maskingOutcome {w} (s : State w) (pre crossed : List PreparedUnit) (pivot : PreparedUnit) :
+    List Nat → String
+  | [] =>
+    let r := pivot.unit.id + 1
+    if accessOk s [] (outsideRegion r) then
+      match (pre ++ crossed).find? (fun u => !(unitEnvOk r u)) with
+      | some u => s!"after masking, unit {u.unit.id} has access to the moved region"
+      | none => "masking clears the frame, but the move is still not proven"
+    else
+      s!"after masking, still exposed by {listSome (exposingRows s r)}"
+  | q :: rest =>
+    if q == 0 then
+      "row 0 holds link-time objects and cannot be masked"
+    else
+      let masked := s.put q #[] #[]
+      if !accessOk masked [] (outsideRegion q) then
+        s!"region {q} is itself exposed by {listSome (exposingRows masked q)}"
+      else
+        match (pre ++ crossed ++ [pivot]).find? (fun u => !(unitEnvOk q u)) with
+        | some u => s!"unit {u.unit.id} has access to observer region {q}"
+        | none => maskingOutcome masked pre crossed pivot rest
+
+/-- Add to an "already exposes" refusal the rows that expose the region and
+why masking them failed. -/
+private def explainExposure {w} (ready : State w) (pre crossed : List PreparedUnit)
+    (pivot : PreparedUnit) (masks : Bool) (why : StructuralRefusal) : StructuralRefusal :=
+  let r := pivot.unit.id + 1
+  if accessOk ready [] (outsideRegion r) then why
+  else
+    let qs := observerRegions ready r
+    let direct :=
+      if qs.isEmpty then "no object row to mask"
+      else s!"masking object rows {qs}: {maskingOutcome ready pre crossed pivot qs}"
+    let closure :=
+      match observerClosure ready r with
+      | .error stop => stop.describe
+      | .ok outer =>
+        if outer == qs then "the observer closure adds no rows"
+        else s!"masking the observer closure {outer.take 8}: {maskingOutcome ready pre crossed pivot outer}"
+    let tried := if masks then "" else "a pivot that reads other bindings is not masked; if it were, "
+    why.mapReason (· ++ s!"; exposed by {listSome (exposingRows ready r)}; {tried}{direct}; {closure}")
+
 /-- Instantiation has already initialized hoisted functions in both links. For an
 inert body step, even a crossed unit that calls the function commutes with it.
 An allocating initializer still needs the region and capture checks. -/
@@ -193,7 +254,9 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
         throw (.unclassified
           s!"unit {pivot.unit.id} reads a computed key that may not hold a primitive")
       let some ⟨init⟩ := checkInit? ready pre pivot.unit | throw tdz
-      let ⟨checks⟩ ← checkReads ready pre crossed pivot.unit (foreignReads pivot.unit)
+      let ⟨checks⟩ ←
+        (checkReads ready pre crossed pivot.unit (foreignReads pivot.unit)).mapError
+          (explainExposure ready pre crossed pivot false)
       let some ⟨done⟩ :=
         (if h : completionChecked intrinsics ready (foreignReads pivot.unit) pivot.unit = true then
           some (PLift.up h) else none) | throw notCompleted
@@ -216,14 +279,14 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
   | .error why =>
     let qs := observerRegions ready (pivot.unit.id + 1)
     if qs.isEmpty then
-      throw why
+      throw (explainExposure ready pre crossed pivot true why)
     let masked := checkMaskedMove? intrinsics ready pre crossed pivot localStep
     let some ⟨move⟩ :=
       masked qs <|>
         (do
           let outer ← observerClosure? ready (pivot.unit.id + 1)
           guard (outer != qs)
-          masked outer) | throw why
+          masked outer) | throw (explainExposure ready pre crossed pivot true why)
     return ⟨by
         simpa only [original, List.map_append, List.map_cons, List.map_nil] using
           move (original suffix)⟩
@@ -696,10 +759,12 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
             (fun u =>
               match u.stmt with
               | .decl _ _ (.get (.var _) (.str _)) => true
-              | .decl _ _ (.obj fields) =>
-                fields.any
-                  (fun field =>
-                    (field matches .init (.var _) _) || (field matches .init _ (.var _)))
+              | .decl _ _ e@(.obj fields) =>
+                PrefixProjection.nestedReads e ||
+                  fields.any
+                    (fun field =>
+                      (field matches .init (.var _) _) || (field matches .init _ (.var _)))
+              | .decl _ _ e@(.arr _) => PrefixProjection.nestedReads e
               | .decl _ _ (.binary op _ _) => op.numberArithmetic
               | _ => false) do
           throw why

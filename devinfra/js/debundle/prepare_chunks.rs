@@ -4,9 +4,8 @@ use anyhow::Result;
 use rayon::prelude::*;
 use swc_common::GLOBALS;
 
-use artifact::{
-    CANONICAL_CHUNK_ENTRY_FILE, ChunkArtifact, ChunkBundle, LoadedJsChunks, SourceProgram,
-};
+use artifact::{ChunkArtifact, ChunkBundle, SourceProgram};
+use js_chunk::{CANONICAL_CHUNK_ENTRY_FILE, LoadedJsChunks};
 use parse_chunks::{ParsedChunk, ParsedChunks, parse_js_chunks};
 use program_analysis::{analyze_program_shallow, build_chunk_manifest_from_analysis};
 use source_identity::ChunkTable;
@@ -89,7 +88,7 @@ fn prepare_chunk(chunk: ParsedChunk, chunk_table: &ChunkTable) -> (ChunkArtifact
 #[cfg(test)]
 mod tests {
     use super::*;
-    use artifact::JsFile;
+    use js_chunk::JsFile;
     use std::fs;
 
     #[test]
@@ -115,7 +114,7 @@ mod tests {
             let providers = spec.source_premise_chunk_ids();
             assert_eq!(providers, BTreeSet::from(["provider".to_string()]));
             for retain_provider in [false, true] {
-                let loaded = artifact::load_js_chunks(root.path(), &list).unwrap();
+                let loaded = js_chunk::load_js_chunks(root.path(), &list).unwrap();
                 let retained = if retain_provider {
                     providers.clone()
                 } else {
@@ -206,7 +205,7 @@ mod tests {
             let spec: spec::TransformSpec = serde_yaml::from_str(
                 "inputs: {input_root: '.', js_list_path: js-files.txt}\nvendor:\n  vendor.js: {identity: fixture, level: swap, package: fixture-package, version: 1.0.0, subpath: index.js}\n",
             ).unwrap();
-            let loaded = artifact::load_js_chunks(root.path(), &list).unwrap();
+            let loaded = js_chunk::load_js_chunks(root.path(), &list).unwrap();
             let prepared = prepare_js_chunks(
                 &spec.materialize_chunk_ids(),
                 &spec.source_premise_chunk_ids(),

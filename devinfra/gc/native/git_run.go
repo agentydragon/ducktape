@@ -11,9 +11,10 @@ import (
 type itemKind string
 
 const (
-	bazelBases   itemKind = "Bazel bases"
-	gitWorktrees itemKind = "Worktrees"
-	gitBranches  itemKind = "Branches"
+	bazelBases       itemKind = "Bazel bases"
+	gitWorktrees     itemKind = "Worktrees"
+	gitBranches      itemKind = "Branches"
+	gitForeignClones itemKind = "Foreign clones"
 )
 
 type gitPlan struct {
@@ -21,6 +22,8 @@ type gitPlan struct {
 	worktrees, branches bool
 	prune               bool
 	lookup              pullRequests
+	cloneBases          <-chan baseFinding
+	deleteForeignClones bool
 }
 
 type gitInventory struct {
@@ -49,6 +52,8 @@ type gitProblem struct {
 }
 
 type gitCheckingPRs struct{ active bool }
+
+type gitRemovedCloneWorkspace string
 
 func inspectWorktree(ctx context.Context, tree gitWorktree, primary bool, use worktreeUse) gitFinding {
 	result := func(status verdict, reason string) gitFinding {
@@ -152,6 +157,14 @@ func runGitCleanup(ctx context.Context, plan gitPlan, events chan<- any) {
 	if err != nil {
 		events <- gitProblem{err, true}
 		return
+	}
+	if plan.cloneBases != nil {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			runForeignClones(ctx, repo, trees, plan, events)
+		}()
+		defer func() { <-done }()
 	}
 	var (
 		branches []gitBranch

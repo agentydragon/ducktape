@@ -350,7 +350,7 @@ private partial def expr (env : Environment) : Expr → Resolver Expr
     return .taggedTemplate tag (← templateLiteral env quasi)
   | .member m => .member <$> member env m
   | .call (.identifier { name := "eval", .. }) .. =>
-    throw "scope resolution does not support calls to eval by identifier"
+    throw "scope resolution does not support direct `eval`"
   | .call callee arguments optional => do
     let callee ← expr env callee
     return .call callee (← arguments.mapM (element env)) optional

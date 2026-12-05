@@ -1,9 +1,10 @@
 logical_modules:
   static/app:
     decorate_helper:
-      members:
-        - name: decorateClassMember
-          selector: { makes_decorate_call: { class: DecoratedClass } }
+      source_matches:
+        - match: 'decorate([tag], DecoratedClass.prototype, "greet", 1);'
+          bindings:
+            - { local: decorate, name: decorateClassMember }
     model:
       source_matches:
         - match: |-

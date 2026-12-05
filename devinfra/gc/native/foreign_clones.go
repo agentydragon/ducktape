@@ -1,0 +1,536 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/prometheus/procfs"
+	"golang.org/x/sys/unix"
+)
+
+type cloneWorkspace struct {
+	gitWorktree
+	id identity
+}
+
+type cloneSnapshot struct {
+	repo    gitRepository
+	gitDir  identity
+	members []cloneWorkspace
+	refs    []gitBranch
+}
+
+type foreignClone struct {
+	root, upstream, remoteURL string
+	checkPRs                  bool
+	bases                     []baseFinding
+	discoveredRoots           []string
+}
+
+func remoteURLs(ctx context.Context, path string) (map[string][]string, error) {
+	output, err := gitOutput(gitCommand(ctx, path, "config", "--null", "--get-regexp", "^remote[.].*[.]url$"))
+	var exit *exec.ExitError
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+		return nil, err
+	}
+	remotes := map[string][]string{}
+	for entry := range strings.SplitSeq(output, "\x00") {
+		key, value, _ := strings.Cut(entry, "\n")
+		name := strings.TrimSuffix(strings.TrimPrefix(key, "remote."), ".url")
+		if normalized := normalizeRemote(path, value); name != "" && normalized != "" {
+			remotes[name] = append(remotes[name], normalized)
+		}
+	}
+	return remotes, nil
+}
+
+func normalizeRemote(path, remote string) string {
+	if remote == "" {
+		return ""
+	}
+	if strings.Contains(remote, "://") {
+		address, err := url.Parse(remote)
+		if err != nil || address.RawQuery != "" || address.Fragment != "" {
+			return remote
+		}
+		switch address.Scheme {
+		case "http", "https", "ssh", "git":
+			return "remote:" + strings.ToLower(address.Host) + "/" + strings.TrimSuffix(strings.Trim(address.Path, "/"), ".git")
+		case "file":
+			if address.Host == "" || address.Host == "localhost" {
+				remote = address.Path
+			} else {
+				return remote
+			}
+		default:
+			return remote
+		}
+	} else if host, project, ok := strings.Cut(remote, ":"); ok && host != "" && !strings.ContainsRune(host, '/') {
+		if _, hostname, ok := strings.Cut(host, "@"); ok {
+			host = hostname
+		}
+		return "remote:" + strings.ToLower(host) + "/" + strings.TrimSuffix(strings.Trim(project, "/"), ".git")
+	}
+	if !filepath.IsAbs(remote) {
+		remote = filepath.Join(path, remote)
+	}
+	if resolved, err := filepath.EvalSymlinks(remote); err == nil {
+		remote = resolved
+	}
+	return "local:" + filepath.Clean(remote)
+}
+
+func overlapCheckout(path string, trees []gitWorktree) bool {
+	for _, tree := range trees {
+		if within(path, tree.path) || within(tree.path, path) {
+			return true
+		}
+	}
+	return false
+}
+
+func cloneRoot(ctx context.Context, workspace string, trees []gitWorktree) string {
+	if overlapCheckout(workspace, trees) {
+		return ""
+	}
+	common, err := gitOutput(gitCommand(ctx, workspace, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+	gitDir := strings.TrimSuffix(common, "\n")
+	if err != nil || !filepath.IsAbs(gitDir) || filepath.Base(gitDir) != ".git" {
+		return ""
+	}
+	root := filepath.Dir(gitDir)
+	if overlapCheckout(root, trees) {
+		return ""
+	}
+	return root
+}
+
+func discoverForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktree, bases <-chan baseFinding) ([]foreignClone, error) {
+	remotes, err := remoteURLs(ctx, trees[0].path)
+	if err != nil {
+		return nil, err
+	}
+	shared := map[string]bool{}
+	for _, urls := range remotes {
+		for _, value := range urls {
+			shared[value] = true
+		}
+	}
+	if len(shared) == 0 {
+		return nil, nil
+	}
+
+	roots := map[string][]baseFinding{}
+	byWorkspace := map[string]string{}
+	for bases != nil {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case base, ok := <-bases:
+			if !ok {
+				bases = nil
+				continue
+			}
+			root, known := byWorkspace[base.workspace]
+			if !known {
+				root = cloneRoot(ctx, base.workspace, trees)
+				byWorkspace[base.workspace] = root
+			}
+			if root != "" {
+				roots[root] = append(roots[root], base)
+			}
+		}
+	}
+
+	paths := make([]string, 0, len(roots))
+	for root := range roots {
+		paths = append(paths, root)
+	}
+	slices.Sort(paths)
+	var result []foreignClone
+	var errs error
+	for _, root := range paths {
+		matching, err := remoteURLs(ctx, root)
+		if err != nil {
+			errs = errors.Join(errs, fmt.Errorf("inspect remotes for %q: %w", root, err))
+			continue
+		}
+		var names []string
+		for name, urls := range matching {
+			// Git fetches from the first URL in a remote with multiple URLs.
+			if shared[urls[0]] {
+				names = append(names, name)
+			}
+		}
+		if len(names) == 0 {
+			continue
+		}
+		slices.Sort(names)
+		name := names[0]
+		if slices.Contains(names, "origin") {
+			name = "origin"
+		}
+		upstream := matching[name][0]
+		result = append(result, foreignClone{
+			root: root, upstream: name, remoteURL: upstream, checkPRs: slices.Contains(remotes[repo.remote], upstream),
+			bases: roots[root], discoveredRoots: paths,
+		})
+	}
+	return result, errs
+}
+
+func ownedCloneDirectory(path string) (identity, error) {
+	exists, err := checkWorktreePath(path)
+	if err != nil || !exists {
+		return identity{}, err
+	}
+	var stat unix.Stat_t
+	if err := unix.Lstat(path, &stat); err != nil {
+		return identity{}, err
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFDIR || stat.Uid != uint32(os.Getuid()) {
+		return identity{}, fmt.Errorf("%q is not an owned directory", path)
+	}
+	return fileIdentity(stat), nil
+}
+
+func (c foreignClone) snapshot(ctx context.Context, known []gitWorktree) (cloneSnapshot, error) {
+	var snapshot cloneSnapshot
+	archive, err := ownedCloneDirectory(filepath.Join(c.root, ".git"))
+	if err != nil || archive == (identity{}) {
+		return snapshot, errors.New("clone does not have an owned, independent .git directory")
+	}
+	snapshot.gitDir = archive
+	// Recheck the remote pairing too, since it is used for landed-work proof.
+	current, err := remoteURLs(ctx, c.root)
+	if err != nil {
+		return snapshot, err
+	}
+	urls := current[c.upstream]
+	if len(urls) == 0 || urls[0] != c.remoteURL {
+		return snapshot, errors.New("shared remote changed since discovery")
+	}
+
+	snapshot.repo, err = openGitRepositoryWithRemote(ctx, c.root, c.upstream)
+	if err != nil {
+		return snapshot, err
+	}
+	members, err := snapshot.repo.worktrees(ctx)
+	if err != nil {
+		return snapshot, err
+	}
+	if members[0].path != c.root || members[0].bare {
+		return snapshot, errors.New("Git could not confirm this clone's primary checkout")
+	}
+	for _, member := range members {
+		if overlapCheckout(member.path, known) {
+			return snapshot, fmt.Errorf("clone member overlaps a protected checkout at %q", member.path)
+		}
+		if member.path != c.root && within(c.root, member.path) {
+			return snapshot, fmt.Errorf("clone is nested inside its linked checkout at %q", member.path)
+		}
+		for _, other := range c.discoveredRoots {
+			if other == c.root || !within(other, member.path) {
+				continue
+			}
+			if _, err := os.Lstat(other); !errors.Is(err, os.ErrNotExist) {
+				return snapshot, fmt.Errorf("checkout contains another independent repository at %q", other)
+			}
+		}
+		id, err := ownedCloneDirectory(member.path)
+		if err != nil {
+			return snapshot, err
+		}
+		snapshot.members = append(snapshot.members, cloneWorkspace{member, id})
+	}
+	if snapshot.members[0].id == (identity{}) {
+		return snapshot, errors.New("primary checkout is absent")
+	}
+	snapshot.refs, err = snapshot.repo.refs(ctx)
+	return snapshot, err
+}
+
+func inspectForeignClone(ctx context.Context, source gitRepository, clone cloneSnapshot, prs map[string][]pullRequest, bases []baseFinding) (verdict, string) {
+	for _, base := range bases {
+		if base.verdict != candidate && !base.waitsForWorkspace {
+			return keep, fmt.Sprintf("associated output base %q is in use or needs review", base.location.path)
+		}
+	}
+	trees := make([]gitWorktree, 0, len(clone.members))
+	for _, member := range clone.members {
+		trees = append(trees, member.gitWorktree)
+	}
+	use, err := worktreeUsage(ctx, trees)
+	if err != nil {
+		return review, err.Error()
+	}
+	// Submodules can have independent local refs even when git status is clean.
+	if _, err := os.Lstat(filepath.Join(clone.repo.path, ".git", "modules")); !errors.Is(err, os.ErrNotExist) {
+		return keep, "clone contains submodule Git data"
+	}
+	proven := map[gitBranch]bool{}
+	for _, member := range trees {
+		finding := inspectWorktree(ctx, member, false, use)
+		if member.bare {
+			return review, "clone has a bare worktree registration"
+		}
+		if finding.verdict == "" {
+			finding = findLandedGitItem(ctx, clone.repo, gitTarget{worktree: &member}, prs[member.ref])
+		} else if finding.verdict == candidate {
+			// A missing checkout still has a registered tip. It can hold
+			// detached work found nowhere else in the clone.
+			finding = findLandedGitItem(ctx, clone.repo, gitTarget{branch: gitBranch{member.ref, member.tip}}, prs[member.ref])
+		}
+		if finding.verdict != candidate {
+			return finding.verdict, fmt.Sprintf("%q: %s", member.path, finding.reason)
+		}
+		proven[gitBranch{ref: member.ref, tip: member.tip}] = true
+	}
+
+	// Unlike worktree removal, removing the clone also destroys its local refs.
+	for _, ref := range clone.refs {
+		switch {
+		case strings.HasPrefix(ref.ref, "refs/heads/"):
+			if proven[ref] {
+				continue
+			}
+			finding := findLandedGitItem(ctx, clone.repo, gitTarget{branch: ref}, prs[ref.ref])
+			if finding.verdict != candidate {
+				return finding.verdict, fmt.Sprintf("%s: %s", ref.ref, finding.reason)
+			}
+		case strings.HasPrefix(ref.ref, "refs/remotes/"):
+			continue
+		case ref.ref == "refs/stash":
+			return keep, "clone contains stashed work"
+		default:
+			value, err := source.read(ctx, "rev-parse", "--verify", ref.ref)
+			if err != nil || strings.TrimSpace(value) != ref.tip {
+				return review, fmt.Sprintf("clone contains an unshared ref at %q", ref.ref)
+			}
+		}
+	}
+	return candidate, "clean, idle checkouts and local work proven landed"
+}
+
+func clonePRs(ctx context.Context, repo gitRepository, names []string, lookup pullRequests, events chan<- any) map[string][]pullRequest {
+	if lookup == nil || len(names) == 0 {
+		return nil
+	}
+	batches := make(chan pullRequestBatch)
+	go func() {
+		defer close(batches)
+		lookup(ctx, repo, names, batches)
+	}()
+	events <- gitCheckingPRs{true}
+	defer func() { events <- gitCheckingPRs{false} }()
+	prs := map[string][]pullRequest{}
+	var lookupErr error
+	for batch := range batches {
+		lookupErr = errors.Join(lookupErr, batch.err)
+		for ref, values := range batch.prs {
+			prs[ref] = values
+		}
+	}
+	if lookupErr != nil && ctx.Err() == nil {
+		events <- gitProblem{lookupErr, false}
+	}
+	return prs
+}
+
+func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktree, plan gitPlan, events chan<- any) {
+	clones, err := discoverForeignClones(ctx, repo, trees, plan.cloneBases)
+	if err != nil && ctx.Err() == nil {
+		events <- gitProblem{err, false}
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	inventory := gitInventory{kind: gitForeignClones, total: len(clones)}
+	if plan.deleteForeignClones {
+		paths := make([]string, 0, len(clones))
+		for _, clone := range clones {
+			paths = append(paths, clone.root)
+		}
+		inventory.filesystems = measureFilesystems(paths)
+	}
+	events <- inventory
+	type inspectedClone struct {
+		clone    foreignClone
+		snapshot cloneSnapshot
+	}
+	var inspections []inspectedClone
+	var names []string
+	for _, clone := range clones {
+		if ctx.Err() != nil {
+			return
+		}
+		snapshot, err := clone.snapshot(ctx, trees)
+		if err != nil {
+			events <- gitFinding{gitForeignClones, clone.root, review, err.Error()}
+			continue
+		}
+		inspections = append(inspections, inspectedClone{clone, snapshot})
+		if clone.checkPRs {
+			for _, ref := range snapshot.refs {
+				if strings.HasPrefix(ref.ref, "refs/heads/") {
+					names = append(names, ref.ref)
+				}
+			}
+		}
+	}
+	checked := clonePRs(ctx, repo, names, plan.lookup, events)
+	for _, inspection := range inspections {
+		if ctx.Err() != nil {
+			return
+		}
+		clone, snapshot := inspection.clone, inspection.snapshot
+		finding := gitFinding{kind: gitForeignClones, item: clone.root}
+		var prs map[string][]pullRequest
+		if clone.checkPRs {
+			prs = checked
+		}
+		finding.verdict, finding.reason = inspectForeignClone(ctx, repo, snapshot, prs, clone.bases)
+		events <- finding
+		if finding.verdict != candidate || !plan.deleteForeignClones || ctx.Err() != nil {
+			continue
+		}
+		outcome := gitRemoval(finding, clone.remove(ctx, repo, snapshot, prs))
+		events <- outcome
+		if outcome.status == removed {
+			for _, base := range clone.bases {
+				if _, err := os.Lstat(base.workspace); errors.Is(err, os.ErrNotExist) {
+					events <- gitRemovedCloneWorkspace(base.workspace)
+				}
+			}
+		}
+	}
+}
+
+func (c foreignClone) revalidate(ctx context.Context, source gitRepository, original cloneSnapshot, prs map[string][]pullRequest) error {
+	known, err := source.worktrees(ctx)
+	if err != nil {
+		return err
+	}
+	fresh, err := c.snapshot(ctx, known)
+	if err != nil {
+		return gitSkip(err.Error())
+	}
+	if fresh.repo != original.repo || fresh.gitDir != original.gitDir ||
+		!slices.Equal(fresh.members, original.members) || !slices.Equal(fresh.refs, original.refs) {
+		return gitSkip("clone registration, directory, or refs changed since inspection")
+	}
+
+	proc, err := procfs.NewDefaultFS()
+	if err != nil {
+		return err
+	}
+	host, err := readHost(ctx, proc)
+	if err != nil {
+		return err
+	}
+	var associated []baseFinding
+	for _, base := range c.bases {
+		if _, err := os.Lstat(base.location.path); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		current := inspectBase(base.location, host)
+		if current.workspace == "" {
+			// A concurrent authorized base deletion can finish while we read it.
+			if _, err := os.Lstat(base.location.path); errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+		}
+		if current.workspace != base.workspace {
+			return gitSkip("cannot confirm the associated output base's workspace")
+		}
+		associated = append(associated, current)
+	}
+	if verdict, reason := inspectForeignClone(ctx, source, fresh, prs, associated); verdict != candidate {
+		return gitSkip(reason)
+	}
+	return nil
+}
+
+func (c foreignClone) remove(ctx context.Context, source gitRepository, original cloneSnapshot, prs map[string][]pullRequest) error {
+	parent, err := openDirectory(filepath.Dir(c.root))
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	dir, err := openChildDirectory(parent, filepath.Base(c.root))
+	if err != nil {
+		return gitSkip(err.Error())
+	}
+	defer dir.Close()
+	if err := unix.Flock(int(dir.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return gitSkip("cannot lock independent clone: " + err.Error())
+	}
+	if err := c.revalidate(ctx, source, original, prs); err != nil {
+		return err
+	}
+	repo := original.repo
+	for _, member := range original.members[1:] {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if id, err := ownedCloneDirectory(member.path); err != nil || id != member.id {
+			return gitSkip("clone worktree changed before removal")
+		}
+		if err := repo.removeWorktree(ctx, member.gitWorktree); err != nil {
+			return err
+		}
+	}
+	if len(original.members) > 1 {
+		original.members = original.members[:1]
+		if err := c.revalidate(ctx, source, original, prs); err != nil {
+			return err
+		}
+	}
+
+	// Move the confirmed clone into a private sibling before any recursive
+	// deletion. A failed erase leaves its remaining contents there for review.
+	quarantine, err := os.MkdirTemp(parent.Name(), ".workspace-gc-clone-")
+	if err != nil {
+		return err
+	}
+	trash, err := openDirectory(quarantine)
+	if err != nil {
+		_ = os.Remove(quarantine)
+		return err
+	}
+	defer trash.Close()
+	name := filepath.Base(c.root)
+	current, err := statAt(parent, name)
+	if err != nil || fileIdentity(current) != original.members[0].id {
+		_ = os.Remove(quarantine)
+		return gitSkip("clone directory changed before removal")
+	}
+	if err := ctx.Err(); err != nil {
+		_ = os.Remove(quarantine)
+		return err
+	}
+	if err := unix.Renameat2(int(parent.Fd()), name, int(trash.Fd()), trashPayload, unix.RENAME_NOREPLACE); err != nil {
+		_ = os.Remove(quarantine)
+		return err
+	}
+	payload, err := statAt(trash, trashPayload)
+	if err != nil || fileIdentity(payload) != original.members[0].id {
+		if err := unix.Renameat2(int(trash.Fd()), trashPayload, int(parent.Fd()), name, unix.RENAME_NOREPLACE); err != nil {
+			return fmt.Errorf("clone changed during detach and could not be restored from %q: %w", quarantine, err)
+		}
+		_ = os.Remove(quarantine)
+		return gitSkip("clone changed during detach")
+	}
+	// Like git worktree remove, finish the in-flight mutation on Ctrl-C.
+	if err := eraseEntry(context.WithoutCancel(ctx), trash, trashPayload); err != nil {
+		return fmt.Errorf("cannot finish deleting detached clone at %q: %w", quarantine, err)
+	}
+	return os.Remove(quarantine)
+}

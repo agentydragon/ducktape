@@ -8,11 +8,11 @@ use anyhow::{Context, Result};
 use rayon::prelude::*;
 use swc_common::GLOBALS;
 
-use artifact::{
+use js_ast::{ParsedJsModule, parse_js_module};
+use js_chunk::{
     CANONICAL_CHUNK_ENTRY_FILE, ChunkMetadata, FileMetadata, FileRole, JsChunk, JsFile, JsFileBody,
     LoadedJsChunks,
 };
-use js_ast::{ParsedJsModule, parse_js_module};
 use source_identity::{ChunkId, ChunkTable};
 
 const CANONICALIZE_HEADER_LINES: &[&str] = &[

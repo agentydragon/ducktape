@@ -7,7 +7,7 @@ Paths are relative to `devinfra/js/debundle/lean/`.
 ## Where it stops today
 
 - `throwingAdvance?` ([`Hoisted.lean`](../../../EsmSplit/Approaches/Operations/Hoisted.lean)) lets `o.k` and Number arithmetic declarations through to `checkLinkedSchedules` (#22059 and its follow-up; fixture [`stable_member_read`](../fixtures/stable_member_read/), [test](../stable_member_read_test.mjs)).
-- Excalidraw `operations_resolved_selected --host-profile browser-page` (bbr `dad46443-f763-4806-a75e-857c8dd6e48e`): `constants` (82 units) now passes the pre-filter and the projection proves `An=Ae.Excalifont` (2044) and `2 * DEFAULT_TRANSFORM_HANDLE_SPACING` (2048) ahead of the crossed units. It is refused later in the linked pivot check: `the linked state already exposes the region of unit 2097` (`LinkedPivotCheck.checkPivot`: a pointer in the linked state reaches that unit's region). Unit 2097's source is not yet identified; counting declarators in the npm `0.18.1` dist puts `LIBRARY_SIDEBAR_TAB = "library"` there, read by `DEFAULT_SIDEBAR` (unverified against the bundle). Owners stay 36 / 184 units. This plan does not cover that refusal; it needs its own investigation.
+- Excalidraw `operations_resolved_selected --host-profile browser-page` (bbr `dad46443-f763-4806-a75e-857c8dd6e48e`): `constants` (82 units) now passes the pre-filter and the projection proves `An=Ae.Excalifont` (2044) and `2 * DEFAULT_TRANSFORM_HANDLE_SPACING` (2048) ahead of the crossed units. It is refused later in the linked pivot check: `the linked state already exposes the region of unit 2097` (`LinkedPivotCheck.checkPivot`: a pointer in the linked state reaches that unit's region). Counting top-level declarators from `An` in the bundle's `chunk-PN7KOLDJ.js` puts `z8={name:"default",defaultTab:T8}` (`DEFAULT_SIDEBAR`) at 2097, a literal reading the string binding `T8` (`LIBRARY_SIDEBAR_TAB`). Nested reads leave it unchanged: 38 owners / 191 units on devel `4d39f6a947` (bbr `30d10276-4fe2-459d-b8cb-d163f3240343`) and with them (`4f658bd3-0731-4874-8c2c-5d01f530e9ea`), same refusal; full spec 12 / 158 with them (`7db1a066-745a-489d-ba71-d0f210a9d1fd`). This plan does not cover that refusal; it needs its own investigation.
 
 ## The invariant already exists
 
@@ -87,8 +87,8 @@ Admitted:
 
 - Initializer `o.k`: `.get (.var o) (.str (.text k))`, non-computed string key.
 - `o`'s declarer: `.decl _ o (.obj ps)` with every key a static string (`.str (.text _)`), keys distinct, values allocation-only; a fact for `k` only when its value is a primitive literal (today: all values numbers).
-- Today and steps 2–3: every unit between the declarer and the read in **each** order is allocation-only (`Extends`) or a recognized projection step. Step 4: or isolated from `o`'s region while that region is closed.
-- Step 3: `o.k` as a leaf inside an object or array literal (`DEFAULT_ELEMENT_PROPS = {roughness: ROUGHNESS.artist, …}`), via `padded` admitted by `allocOnly`/`ready`/`total`/`readsNow`.
+- Today and step 2: every unit between the declarer and the read in **each** order is allocation-only (`Extends`) or a recognized projection step. Step 4: or isolated from `o`'s region while that region is closed.
+- `o.k` as a leaf inside an object or array literal among allocation-only values (`DEFAULT_ELEMENT_PROPS = {roughness: ROUGHNESS.artist, …}`; `PrefixProjection.nestedReads`), replaced by `.seq .undef (.num x)` (`Expr.padded`, admitted by `allocOnly`/`ready`/`total`). Fixture [`nested_member_read`](../fixtures/nested_member_read/).
 
 Refused (fact never made, or forgotten):
 
@@ -104,13 +104,14 @@ Refused (fact never made, or forgotten):
 
 Each PR adds a fixture under `approaches/operations/fixtures/` per [bug reproductions](../../../../docs/bug_reproductions.md), with a negative case for each refusal it touches.
 
-2. **`lean-literal-record-facts`**: `.numbers` → `.fields` (primitive values, mixed allocation-only records), `literalRecord_origin`, `padded` for strings/booleans/null/undefined, `pureInitializer?` and `ExactProjectedSwap.checkClosed` cases. `RecordOrigin.lean` ~+80, `PrefixProjection.lean` ~+60/−30, `LinkedPivotCheck.lean` ~+30. ~250 lines.
-3. **`lean-nested-member-reads`**: `padded` in the fragment; `Leaf` with a 2-step cost for `o.k`. `Fragment.lean` ~+15, `Frame.lean` (`allocOnly_keeps`) ~+25, `ReadyInitializer.lean` ~+25, `ReadyCompletion.lean` ~+40, local/frame cases (`decl_local`, `ExpressionFrame`) ~+30, `PrefixProjection.lean` ~+50. ~250 lines. Independent of 2 except for string leaves.
-4. **`lean-region-framed-facts`**: the step-4 transport above. `LinkedPivotInit.lean` ~+30, `PrefixProjection.lean` ~+250 (new import of `LinkedPivotReads`/`LinkedPivotCheck`; check for cycles), fixture with an effectful unit between record and read. ~350 lines. Needed for reads across unrecognized units, e.g. `COLOR_PALETTE.black` read from another module.
+- **Step 2, `lean-literal-record-facts`**: `.numbers` → `.fields` (primitive values, mixed allocation-only records), `literalRecord_origin`, string/boolean/null/undefined leaves in `leaf?` (`Expr.padded` already admits them), `pureInitializer?` and `ExactProjectedSwap.checkClosed` cases. `RecordOrigin.lean` ~+80, `PrefixProjection.lean` ~+60/−30, `LinkedPivotCheck.lean` ~+30. ~250 lines.
+- **Step 4, `lean-region-framed-facts`**: the step-4 transport above. `LinkedPivotInit.lean` ~+30, `PrefixProjection.lean` ~+250 (new import of `LinkedPivotReads`/`LinkedPivotCheck`; check for cycles), fixture with an effectful unit between record and read. ~350 lines. Needed for reads across unrecognized units, e.g. `COLOR_PALETTE.black` read from another module.
 
-2 and 3 can run in parallel; 4 after 2.
+4 after 2.
 
-Other `constants` blockers after `An`, from upstream `constants.ts` (order in the bundle unverified), not in this plan: `MIME_TYPES = {…, ...IMAGE_MIME_TYPES}` (spread), `ALLOWED_PASTE_MIME_TYPES` (`Object.values`, spread), `LIBRARY_DISABLED_TYPES = new Set(…)`, `EXPORT_SOURCE = window.… || window.location.origin`. `constants` does not extract on this plan alone.
+Other `constants` declarations after `An` that this plan does not cover, in bundle order (`chunk-PN7KOLDJ.js`): `MIME_TYPES = {…, ...IMAGE_MIME_TYPES}` (spread), `ALLOWED_PASTE_MIME_TYPES` (`Object.values`, spread), `EXPORT_SOURCE = window.… || window.location.origin`, then `LIBRARY_DISABLED_TYPES = new Set(…)` and `DEFAULT_ELEMENT_PROPS`. `constants` does not extract on this plan alone.
+
+`DEFAULT_ELEMENT_PROPS` (`Ee`) also reads `COLOR_PALETTE.black`/`.transparent` (`q`), whose literal calls code (`gray: gt("gray", pt)`), so `q` gets no fact under steps 2 and 4 either. Admitting it needs facts for the primitive fields of a record whose other fields run code. Its `ROUGHNESS.artist` read is the shape this plan's nested reads admit.
 
 ## (e) Risks
 

@@ -140,7 +140,7 @@ branch; interpret it literally:
 
 - `PRUNE`: its work is provably in the default branch and it is not held by a kept worktree —
   established by git (an ancestor, an empty branch, a squash/rebase-merge no-op, or every
-  commit having a patch-equivalent already on the default branch) **or** by
+  branch-only commit in a linear series having a patch-equivalent on the default branch) **or** by
   a merged PR whose merged head the branch has not advanced beyond. A branch checked out in a
   _prunable_ worktree is eligible too; `all --prune` removes that worktree first, then the
   branch. Deletion uses `git branch -D` (git's safe `-d` rejects squash-merges); it removes
@@ -151,9 +151,23 @@ branch; interpret it literally:
   advanced beyond (unmerged local commits past the merge point). Judge these yourself —
   removal must not make any commit unreachable.
 
+Patch IDs preserve whitespace and ignore line numbers. This recognizes ordinary rebases and
+cherry-picks when lines shift. Identical edits in repeated sections can match.
+
 Branch deletion requires an explicit `--prune` and is never implied by the dry scan. The PR
 cross-check uses `GITHUB_TOKEN` or `gh auth token`; `--no-prs` classifies on git signals
 alone (so squash-merges the API would have confirmed fall to REVIEW).
+
+## Independent clones
+
+The default scan reports other clones of the same project discovered through Bazel workspace
+metadata. Run `workspace-gc all --prune --delete-foreign-clones` to remove eligible clones.
+Both flags are required.
+
+The Go CLI checks the primary checkout, linked worktrees, and local refs before removing a
+clone. It keeps clones with unlanded work on unchecked-out branches, stashes, or other
+unshared local refs. Removing an eligible clone can make its output bases and their cache
+entries eligible in the same run.
 
 ## Bazel Output Bases
 

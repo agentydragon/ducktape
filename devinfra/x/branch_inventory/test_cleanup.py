@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 from pathlib import Path
 
 import pytest
 import pytest_bazel
+from rich.console import Console
 
 from devinfra.x.branch_inventory.cleanup import (
     BatchState,
@@ -170,6 +172,27 @@ def test_apply_batches_checks_pushes_and_verification(tmp_path: Path) -> None:
     assert (remote.checks, remote.pushes, remote.verifications) == (3, 3, 3)
 
 
+@pytest.mark.parametrize("terminal", [True, False])
+def test_cleanup_progress_shows_last_deleted_without_per_branch_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, terminal: bool
+) -> None:
+    output = io.StringIO()
+    console = Console(file=output, force_terminal=terminal, width=100, no_color=True)
+    monkeypatch.setattr("devinfra.x.branch_inventory.cleanup.Console", lambda **kwargs: console)
+    remote = FakeRemote()
+    remote.refs = {f"topic-{i}": "a" * 40 for i in range(3)}
+    candidates = [{"branch": name, "sha": sha, "reasons": ["closed_pr_exact_tip"]} for name, sha in remote.refs.items()]
+    apply_candidates(remote, "devel", candidates, tmp_path / "result.json", batch_size=2)
+    rendered = output.getvalue()
+    assert "topic-2" in rendered
+    if terminal:
+        assert "last deleted:" in rendered
+        assert "3/3" in rendered
+    else:
+        assert rendered.splitlines() == ["Processed 2/3; last deleted: topic-1", "Processed 3/3; last deleted: topic-2"]
+        assert "\x1b" not in rendered
+
+
 def test_failed_atomic_batch_is_recorded_and_stops_later_batches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -238,7 +261,7 @@ def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
 
 
-def test_delete_uses_sha_lease_with_real_git_remote(tmp_path: Path) -> None:
+def test_delete_uses_sha_lease_with_real_git_remote(tmp_path: Path, capfd: pytest.CaptureFixture[str]) -> None:
     source = tmp_path / "source"
     source.mkdir()
     git(source, "init", "-b", "devel")
@@ -259,7 +282,9 @@ def test_delete_uses_sha_lease_with_real_git_remote(tmp_path: Path) -> None:
     with pytest.raises(subprocess.CalledProcessError):
         remote.delete_batch([{"branch": "topic", "sha": first}, {"branch": "other", "sha": first}])
     assert remote.live_heads() == {"topic": second, "other": first}
+    assert capfd.readouterr().err  # Git still reports the rejected lease.
     remote.delete_batch([{"branch": "topic", "sha": second}, {"branch": "other", "sha": first}])
+    assert capfd.readouterr().err == ""  # Successful deletions do not print every ref.
     assert remote.live_heads() == {}
 
 

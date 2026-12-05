@@ -64,14 +64,6 @@ pub fn encode_raw_member_selector(
 ) -> pb::RawMemberSelector {
     pb::RawMemberSelector {
         binding: value.binding.as_ref().map(encode_binding_selector),
-        reads_member: value
-            .reads_member
-            .as_ref()
-            .map(encode_reads_member_selector),
-        makes_decorate_call: value
-            .makes_decorate_call
-            .as_ref()
-            .map(encode_makes_decorate_call_selector),
     }
 }
 
@@ -80,14 +72,6 @@ pub fn decode_raw_member_selector(
 ) -> Result<spec::member_selectors::RawMemberSelector> {
     Ok(spec::member_selectors::RawMemberSelector {
         binding: v.binding.map(decode_binding_selector).transpose()?,
-        reads_member: v
-            .reads_member
-            .map(decode_reads_member_selector)
-            .transpose()?,
-        makes_decorate_call: v
-            .makes_decorate_call
-            .map(decode_makes_decorate_call_selector)
-            .transpose()?,
     })
 }
 
@@ -105,46 +89,6 @@ pub fn decode_binding_selector(
 ) -> Result<spec::member_selectors::BindingSelector> {
     Ok(spec::member_selectors::BindingSelector {
         name: required(v.name)?,
-        kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
-    })
-}
-
-pub fn encode_reads_member_selector(
-    value: &spec::member_selectors::ReadsMemberSelector,
-) -> pb::ReadsMemberSelector {
-    pb::ReadsMemberSelector {
-        member: Some(value.member.clone()),
-        object: value.object.clone(),
-        kind: value.kind.map(|kind| kind as i32),
-    }
-}
-
-pub fn decode_reads_member_selector(
-    v: pb::ReadsMemberSelector,
-) -> Result<spec::member_selectors::ReadsMemberSelector> {
-    Ok(spec::member_selectors::ReadsMemberSelector {
-        member: required(v.member)?,
-        object: v.object,
-        kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
-    })
-}
-
-pub fn encode_makes_decorate_call_selector(
-    value: &spec::member_selectors::MakesDecorateCallSelector,
-) -> pb::MakesDecorateCallSelector {
-    pb::MakesDecorateCallSelector {
-        class: Some(value.class.clone()),
-        member: value.member.clone(),
-        kind: value.kind.map(|kind| kind as i32),
-    }
-}
-
-pub fn decode_makes_decorate_call_selector(
-    v: pb::MakesDecorateCallSelector,
-) -> Result<spec::member_selectors::MakesDecorateCallSelector> {
-    Ok(spec::member_selectors::MakesDecorateCallSelector {
-        class: required(v.class)?,
-        member: v.member,
         kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
     })
 }

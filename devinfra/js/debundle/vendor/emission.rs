@@ -28,8 +28,9 @@ use swc_common::GLOBALS;
 use swc_ecma_ast::Id;
 use swc_ecma_visit::VisitMutWith;
 
-use artifact::{ArtifactIndexes, ChunkBundle, FileRole, JsFile, JsFileAstParts};
+use artifact::{ArtifactIndexes, ChunkBundle};
 use js_ast::{GlobalUseElisions, ParsedGlobalUses, ParsedJsModule};
+use js_chunk::{FileRole, JsFile, JsFileAstParts};
 use spec::vendor_marks::PartialSwapSymbol;
 
 use crate::passthrough::{PassthroughContext, rewrite_passthrough_module};
@@ -387,7 +388,7 @@ pub fn write_planned_vendor_outputs(plan: &VendorResolutionPlan) -> Result<()> {
 
 // Lowering constructs module imports from the same plan. Only pass-through
 // entries and runtime files with a retained AST need a rewrite job.
-fn passthrough_ast_paths(chunk: &artifact::JsChunk) -> Vec<String> {
+fn passthrough_ast_paths(chunk: &js_chunk::JsChunk) -> Vec<String> {
     chunk
         .ordered_files()
         .into_iter()

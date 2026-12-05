@@ -26,11 +26,11 @@ type gitBranch struct {
 }
 
 type gitRepository struct {
-	path, defaultRef, mainTip string
+	path, remote, defaultRef, mainTip string
 }
 
 func (r gitRepository) name() string {
-	return strings.TrimPrefix(r.defaultRef, "refs/remotes/origin/")
+	return strings.TrimPrefix(r.defaultRef, "refs/remotes/"+r.remote+"/")
 }
 
 func gitCommand(ctx context.Context, path string, args ...string) *exec.Cmd {
@@ -78,10 +78,15 @@ func (r gitRepository) change(ctx context.Context, args ...string) error {
 }
 
 func openGitRepository(ctx context.Context, path string) (gitRepository, error) {
-	repo := gitRepository{path: path}
-	ref, err := repo.read(ctx, "symbolic-ref", "refs/remotes/origin/HEAD")
-	if err != nil || !strings.HasPrefix(ref, "refs/remotes/origin/") {
-		return repo, errors.New("cannot determine the default branch from origin/HEAD")
+	return openGitRepositoryWithRemote(ctx, path, "origin")
+}
+
+func openGitRepositoryWithRemote(ctx context.Context, path, remote string) (gitRepository, error) {
+	repo := gitRepository{path: path, remote: remote}
+	prefix := "refs/remotes/" + remote + "/"
+	ref, err := repo.read(ctx, "symbolic-ref", prefix+"HEAD")
+	if err != nil || !strings.HasPrefix(ref, prefix) {
+		return repo, fmt.Errorf("cannot determine the default branch from %s/HEAD", remote)
 	}
 	repo.defaultRef = strings.TrimSpace(ref)
 	tip, err := repo.read(ctx, "rev-parse", "--verify", repo.defaultRef+"^{commit}")
@@ -126,7 +131,11 @@ func (r gitRepository) worktrees(ctx context.Context) ([]gitWorktree, error) {
 }
 
 func (r gitRepository) branches(ctx context.Context) ([]gitBranch, error) {
-	raw, err := r.read(ctx, "for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads/")
+	return r.refs(ctx, "refs/heads/")
+}
+
+func (r gitRepository) refs(ctx context.Context, prefix ...string) ([]gitBranch, error) {
+	raw, err := r.read(ctx, append([]string{"for-each-ref", "--sort=refname", "--format=%(refname)%00%(objectname)"}, prefix...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -162,22 +171,97 @@ func (r gitRepository) landed(ctx context.Context, tip string, prs []pullRequest
 	if r.sameTreeAfterMerge(ctx, tip) {
 		return "merging the tip would leave the default branch tree unchanged"
 	}
-	// git cherry omits merge commits. Require a linear contribution before
-	// using patch equivalence so unique merge resolutions cannot disappear.
-	merges, err := r.read(ctx, "rev-list", "--count", "--merges", r.mainTip+".."+tip)
-	if err == nil && strings.TrimSpace(merges) == "0" {
-		raw, err := r.read(ctx, "cherry", r.mainTip, tip)
-		lines := strings.FieldsFunc(strings.TrimSpace(raw), func(r rune) bool { return r == '\n' })
-		if err == nil && len(lines) > 0 {
-			for _, line := range lines {
-				if !strings.HasPrefix(line, "- ") {
-					return ""
-				}
-			}
-			return "all patches have equivalents on the default branch"
-		}
+	if r.patchesLanded(ctx, tip) {
+		return "all patches have equivalents on the default branch"
 	}
 	return ""
+}
+
+func (r gitRepository) patchesLanded(ctx context.Context, tip string) bool {
+	branchRange := r.mainTip + ".." + tip
+	history, err := r.read(ctx, "rev-list", "--parents", branchRange)
+	if err != nil || history == "" {
+		return false
+	}
+	var commits []string
+	for _, entry := range strings.Split(strings.TrimSuffix(history, "\n"), "\n") {
+		fields := strings.Fields(entry)
+		// Patch IDs omit merge commits, which can contain unique resolutions.
+		if len(fields) == 0 || len(fields) > 2 {
+			return false
+		}
+		commits = append(commits, fields[0])
+	}
+	branchIDs, err := r.patchIDs(ctx, branchRange)
+	if err != nil || len(branchIDs) != len(commits) {
+		return false
+	}
+	upstreamIDs, err := r.patchIDs(ctx, tip+".."+r.mainTip)
+	if err != nil {
+		return false
+	}
+	upstream := make(map[string][]string)
+	for commit, id := range upstreamIDs {
+		upstream[id] = append(upstream[id], commit)
+	}
+	// Git's patch-ID parser can omit a path header between consecutive
+	// binary diffs. Check paths too so edits in different files stay distinct.
+	paths := func(commit string) (string, error) {
+		return r.read(ctx, "-c", "core.quotePath=true", "diff-tree", "--root", "--no-commit-id",
+			"--name-only", "--no-renames", "--ignore-submodules=none", "-r", commit)
+	}
+	for _, commit := range commits {
+		matches := upstream[branchIDs[commit]]
+		if len(matches) == 0 {
+			return false
+		}
+		want, err := paths(commit)
+		if err != nil {
+			return false
+		}
+		matched := false
+		for _, upstreamCommit := range matches {
+			if got, err := paths(upstreamCommit); err == nil && got == want {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
+}
+
+func (r gitRepository) patchIDs(ctx context.Context, revRange string) (map[string]string, error) {
+	diff := gitCommand(ctx, r.path, "log", "--format=%H", "--no-merges", "--no-show-signature", "--no-notes",
+		"--no-color", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative", "--full-index",
+		"--submodule=short", "--ignore-submodules=none", "--unified=3", revRange, "--")
+	patchID := gitCommand(ctx, r.path, "patch-id", "--verbatim")
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	defer writer.Close()
+	diff.Stdout = writer
+	patchID.Stdin = reader
+	if err := diff.Start(); err != nil {
+		return nil, err
+	}
+	writer.Close()
+	output, patchErr := gitOutput(patchID)
+	reader.Close()
+	if err := errors.Join(patchErr, diff.Wait()); err != nil {
+		return nil, err
+	}
+	ids := make(map[string]string)
+	for _, line := range strings.Split(strings.TrimSuffix(output, "\n"), "\n") {
+		if id, commit, ok := strings.Cut(line, " "); ok {
+			ids[commit] = id
+		}
+	}
+	return ids, nil
 }
 
 func (r gitRepository) sameTreeAfterMerge(ctx context.Context, tip string) bool {
@@ -267,7 +351,7 @@ func (u worktreeUse) blocks(tree gitWorktree) string {
 }
 
 func (r gitRepository) defaultUnchanged(ctx context.Context) bool {
-	fresh, err := openGitRepository(ctx, r.path)
+	fresh, err := openGitRepositoryWithRemote(ctx, r.path, r.remote)
 	return err == nil && fresh.defaultRef == r.defaultRef && fresh.mainTip == r.mainTip
 }
 

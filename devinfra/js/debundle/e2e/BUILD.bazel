@@ -465,8 +465,8 @@ rust_library(
         "//devinfra/js/debundle:binding_targets",
         "//devinfra/js/debundle:graph_provenance",
         "//devinfra/js/debundle:report_io",
-        "//devinfra/js/debundle/artifacts:artifact",
         "//devinfra/js/debundle/artifacts:output_layout",
+        "//devinfra/js/debundle/artifacts:paths",
         "//devinfra/js/debundle/spec",
         "@crates//:serde",
         "@crates//:serde_json",
@@ -920,7 +920,7 @@ debundle_e2e_test(
     ),
     source = "emission/mod.rs",
     deps = [
-        "//devinfra/js/debundle/artifacts:artifact",
+        "//devinfra/js/debundle/artifacts:paths",
         "@crates//:serde_json",
         "@crates//:swc_ecma_ast",
     ],
@@ -1053,8 +1053,6 @@ debundle_graph_e2e_test(
         "//devinfra/js/debundle/graph",
     ],
 )
-
-debundle_graph_e2e_test(name = "invalid_member_selector_test")
 
 debundle_graph_e2e_test(
     name = "module_merge_test",

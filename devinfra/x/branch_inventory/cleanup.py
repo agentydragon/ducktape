@@ -6,10 +6,13 @@ import itertools
 import json
 import re
 import subprocess
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from rich.console import Console
+from rich.progress import BarColumn, Progress, TaskProgressColumn, TextColumn
+from rich.table import Column
 
 from devinfra.x.branch_inventory.github import pages, pr_history, run
 
@@ -192,7 +195,16 @@ class GitHubRemote:
     def delete_batch(self, candidates: list[dict]) -> None:
         refs = [(f"refs/heads/{c['branch']}", c["sha"]) for c in candidates]
         leases = [f"--force-with-lease={ref}:{sha}" for ref, sha in refs]
-        run("git", "push", "--atomic", *leases, self.remote_url, *(f":{ref}" for ref, _ in refs), cwd=self.repo)
+        run(
+            "git",
+            "push",
+            "--quiet",
+            "--atomic",
+            *leases,
+            self.remote_url,
+            *(f":{ref}" for ref, _ in refs),
+            cwd=self.repo,
+        )
 
 
 def apply_candidates(
@@ -216,65 +228,81 @@ def apply_candidates(
         output.write_text(json.dumps(ledger, indent=2) + "\n")
 
     save()
-    for batch in itertools.batched(candidates, batch_size, strict=False):
-        results = [{"branch": c["branch"], "sha": c["sha"], "status": "checking"} for c in batch]
-        ledger["results"].extend(results)
-        save()
-        try:
-            state = remote.inspect_batch(default, list(batch))
-            ready = []
-            for candidate, result in zip(batch, results, strict=True):
-                name, sha = candidate["branch"], candidate["sha"]
-                if state.default != default:
-                    result["status"] = "default_changed"
-                elif (live_sha := state.heads.get(name)) != sha:
-                    result["status"] = "missing" if live_sha is None else "moved"
-                elif name in state.protected:
-                    result["status"] = "protected"
-                elif name in state.open_prs:
-                    result["status"] = "open_pr"
-                elif not (
-                    ("ancestor_of_default" in candidate["reasons"] and sha in state.ancestors)
-                    or ("closed_pr_exact_tip" in candidate["reasons"] and (name, sha) in state.closed_tips)
-                ):
-                    result["status"] = "reason_changed"
-                else:
-                    ready.append(candidate)
+    console = Console(stderr=True)
+    last_deleted = "none yet"
+    with Progress(
+        TextColumn("Cleaning branches"),
+        BarColumn(bar_width=24),
+        TaskProgressColumn(),
+        TextColumn("{task.completed}/{task.total}"),
+        TextColumn("last deleted: {task.fields[last]}", table_column=Column(no_wrap=True, overflow="ellipsis")),
+        console=console,
+        disable=not console.is_terminal,
+    ) as progress:
+        task = progress.add_task("cleanup", total=len(candidates), last=last_deleted)
+        for batch in itertools.batched(candidates, batch_size, strict=False):
+            results = [{"branch": c["branch"], "sha": c["sha"], "status": "checking"} for c in batch]
+            ledger["results"].extend(results)
             save()
-            if ready:
-                remote.delete_batch(ready)
-                remaining = remote.live_heads()
+            try:
+                state = remote.inspect_batch(default, list(batch))
+                ready = []
+                for candidate, result in zip(batch, results, strict=True):
+                    name, sha = candidate["branch"], candidate["sha"]
+                    if state.default != default:
+                        result["status"] = "default_changed"
+                    elif (live_sha := state.heads.get(name)) != sha:
+                        result["status"] = "missing" if live_sha is None else "moved"
+                    elif name in state.protected:
+                        result["status"] = "protected"
+                    elif name in state.open_prs:
+                        result["status"] = "open_pr"
+                    elif not (
+                        ("ancestor_of_default" in candidate["reasons"] and sha in state.ancestors)
+                        or ("closed_pr_exact_tip" in candidate["reasons"] and (name, sha) in state.closed_tips)
+                    ):
+                        result["status"] = "reason_changed"
+                    else:
+                        ready.append(candidate)
+                save()
+                if ready:
+                    remote.delete_batch(ready)
+                    remaining = remote.live_heads()
+                    for result in results:
+                        if result["status"] == "checking":
+                            result["status"] = (
+                                "deleted" if result["branch"] not in remaining else "deleted_ref_recreated"
+                            )
+            except (OSError, subprocess.CalledProcessError, ValueError, KeyError) as exc:
+                message = (
+                    f"command failed with exit code {exc.returncode}; see command output above"
+                    if isinstance(exc, subprocess.CalledProcessError)
+                    else str(exc)
+                )
+                console.print(f"Remote cleanup failed: {message}. Results: {output}")
                 for result in results:
                     if result["status"] == "checking":
-                        result["status"] = "deleted" if result["branch"] not in remaining else "deleted_ref_recreated"
-        except (OSError, subprocess.CalledProcessError, ValueError, KeyError) as exc:
-            for result in results:
-                if result["status"] == "checking":
-                    result["status"] = "error"
-                    result["error"] = str(exc)
-        save()
-        if local is not None:
+                        result["status"] = "error"
+                        result["error"] = str(exc)
+            save()
             for candidate, result in zip(batch, results, strict=True):
-                if result["status"] != "deleted":
-                    continue
-                try:
-                    result["local_status"] = (
-                        local.delete_matching(candidate["branch"], candidate["sha"])
-                        if candidate.get("local_status") == "matching"
-                        else "not_selected"
-                    )
-                except (OSError, subprocess.CalledProcessError, ValueError, KeyError) as exc:
-                    result["local_status"] = "error"
-                    result["local_error"] = str(exc)
-                save()
-        counts = {
-            status: sum(r["status"] == status for r in results) for status in sorted({r["status"] for r in results})
-        }
-        local_errors = sum(r.get("local_status") == "error" for r in results)
-        print(
-            f"Processed {len(ledger['results'])}/{len(candidates)} branches: {counts}; local errors: {local_errors}",
-            file=sys.stderr,
-        )
-        if any(result["status"] == "error" or result.get("local_status") == "error" for result in results):
-            break
+                if result["status"] == "deleted":
+                    last_deleted = result["branch"]
+                    if local is not None:
+                        try:
+                            result["local_status"] = (
+                                local.delete_matching(candidate["branch"], candidate["sha"])
+                                if candidate.get("local_status") == "matching"
+                                else "not_selected"
+                            )
+                        except (OSError, subprocess.CalledProcessError, ValueError, KeyError) as exc:
+                            result["local_status"] = "error"
+                            result["local_error"] = str(exc)
+                            console.print(f"Local cleanup failed for {candidate['branch']}: {exc}. Results: {output}")
+                        save()
+                progress.update(task, advance=1, last=last_deleted, refresh=console.is_terminal)
+            if not console.is_terminal:
+                console.print(f"Processed {len(ledger['results'])}/{len(candidates)}; last deleted: {last_deleted}")
+            if any(result["status"] == "error" or result.get("local_status") == "error" for result in results):
+                break
     return ledger

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -21,6 +22,7 @@ import (
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/types"
 	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -70,8 +72,8 @@ type runtimeObserver struct {
 }
 
 // RunRuntimeObservers keeps one observer per reachable Environment Runtime, reconciling each Sandbox that
-// RuntimeDiscoveryHandler enqueues against the Server's reader (the informer cache in production), so
-// no Kubernetes read repeats on a timer. Every replica observes independently; connection
+// RuntimeDiscoveryHandler or FollowSandboxRows enqueues against the Server's reader (in production the informer
+// cache, with Sandboxes from their rows when those serve reads), so no Kubernetes read repeats on a timer. Every replica observes independently; connection
 // availability never chooses command queue ownership.
 func (g *Server) RunRuntimeObservers(ctx context.Context) error {
 	active := make(map[string]runtimeObserver)
@@ -180,6 +182,46 @@ func (g *Server) RuntimeDiscoveryHandler() toolscache.ResourceEventHandler {
 		AddFunc:    enqueue,
 		UpdateFunc: func(_, obj any) { enqueue(obj) },
 		DeleteFunc: enqueue,
+	}
+}
+
+// FollowSandboxRows enqueues Sandboxes for RunRuntimeObservers from their rows, in place of a Sandbox informer: every
+// recorded Sandbox at the start, the Sandbox each change notice names, and every recorded Sandbox again after each
+// LISTEN connection change, because notices sent meanwhile are lost. A Sandbox whose row went during such a gap needs
+// none: its Environment Runtime Pod goes with it, and the Pod's informer event enqueues it.
+func (g *Server) FollowSandboxRows(ctx context.Context, rows *recordstore.Store) error {
+	reconnected, stop, err := rows.SubscribeNames(func(name types.NamespacedName) {
+		if name.Namespace == g.config.Namespace {
+			g.observerQueue.Add(name.Name)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	defer stop()
+	for {
+		generation := rows.Generation()
+		backoff := retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
+		if err := retry.Do(ctx, backoff, func(ctx context.Context) error {
+			recorded, _, err := rows.List(ctx, g.config.Namespace, "", 0)
+			if err != nil {
+				slog.Warn("Environment Runtime discovery could not list Sandbox rows", "error", err)
+				return retry.RetryableError(err)
+			}
+			for _, sandbox := range recorded {
+				g.observerQueue.Add(sandbox.Name)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		for rows.Generation() == generation {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-reconnected:
+			}
+		}
 	}
 }
 

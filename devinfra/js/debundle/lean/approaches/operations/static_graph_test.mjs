@@ -14,11 +14,14 @@ function copyInput(name, fixture = "static_graph") {
   return dir;
 }
 
-function split(input, out, entry = "consumer.mjs", flags = [], frontend) {
+function split(input, out, entry = "consumer.mjs", flags = [], env = process.env) {
   return spawnSync(
     process.env.OPERATIONS,
     [...flags, path.join(input, entry), path.join(input, "operations.json"), out],
-    { encoding: "utf8", env: frontend ? { ...process.env, SPLIT_PROOF_JS_FRONTEND: frontend } : process.env }
+    {
+      encoding: "utf8",
+      env,
+    }
   );
 }
 
@@ -87,11 +90,13 @@ test("split a relative .js provider under an ESM package scope", async () => {
   assert.equal((await observe(out)).result, 42);
 });
 
-test("native source loading splits and executes an entry with a full provider", async () => {
+test("default source loading uses the native parser for full providers", async () => {
+  const env = { ...process.env };
+  delete env.SPLIT_PROOF_JS_FRONTEND;
   const input = copyInput("native-source", "js_graph");
   writeFileSync(path.join(input, "package.json"), '{"type":"module"}');
   const out = path.join(tmp, "native-out");
-  const result = split(input, out, "entry.js", ["--lower-all"], "native");
+  const result = split(input, out, "entry.js", ["--lower-all"], env);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["entry.js", "provider.js", "seed.mjs"]);
   writeFileSync(path.join(out, "package.json"), '{"type":"module"}');
@@ -99,9 +104,9 @@ test("native source loading splits and executes an entry with a full provider", 
 
   writeFileSync(path.join(input, "provider.js"), 'export const seed = eval("42");');
   const refusedOut = path.join(tmp, "native-refused");
-  const refused = split(input, refusedOut, "entry.js", ["--lower-all"], "native");
+  const refused = split(input, refusedOut, "entry.js", ["--lower-all"], env);
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-  assert.match(JSON.parse(refused.stdout).reason, /provider\.js: scope resolution does not support calls to eval/);
+  assert.match(JSON.parse(refused.stdout).reason, /provider\.js: scope resolution does not support direct `eval`/);
   assert.equal(existsSync(refusedOut), false);
 });
 

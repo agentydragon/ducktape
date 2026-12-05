@@ -35,7 +35,6 @@ pub struct MemberSelectorProgramBuilder {
     /// Each projected anonymous statement's source unit variable, by logical module
     /// and statement index.
     projected_anonymous_source_units: BTreeMap<(String, usize), SelectorVariableId>,
-    global_source_unit_by_export: BTreeMap<String, GlobalSourceUnit>,
     targeted_source_units: BTreeSet<SelectorVariableId>,
     injective_targeted_source_units: BTreeSet<SelectorVariableId>,
     source_unit_injectivity_classes: BTreeMap<SelectorVariableId, String>,
@@ -47,25 +46,16 @@ enum SourceUnitInjectivityClass {
     Shared(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum GlobalSourceUnit {
-    Target(SelectorVariableId),
-    Fixed(source_identity::SourceUnitId),
-    Unresolved,
-    Ambiguous,
-}
-
 impl MemberSelectorProgramBuilder {
     pub fn declare_member_target(
         &mut self,
         logical_module: impl Into<String>,
         export_name: &str,
-        selector: &MemberSelectorSpec,
     ) -> Result<SelectorTargetId, SelectorIrLoweringError> {
         self.declare_target(
             logical_module,
             export_name,
-            !matches!(selector, MemberSelectorSpec::Binding(_)),
+            false,
             ClaimKind::Binding {
                 export_name: Some(export_name.to_string()),
             },
@@ -119,30 +109,7 @@ impl MemberSelectorProgramBuilder {
         if source_unit_injective {
             self.injective_targeted_source_units.insert(source_unit);
         }
-        self.global_source_unit_by_export
-            .entry(export_name.to_string())
-            .and_modify(|slot| {
-                if *slot != GlobalSourceUnit::Target(source_unit) {
-                    *slot = GlobalSourceUnit::Ambiguous;
-                }
-            })
-            .or_insert(GlobalSourceUnit::Target(source_unit));
         Ok(self.program.add_target(source_unit, logical_module, claim))
-    }
-
-    /// Adds an export owned by the frozen base assignment. It contributes to
-    /// name resolution, but does not create a selector target or join
-    /// `all_different`.
-    pub fn declare_frozen_export_anchor(
-        &mut self,
-        export_name: &str,
-        source_unit: Option<source_identity::SourceUnitId>,
-    ) {
-        let anchor = source_unit.map_or(GlobalSourceUnit::Unresolved, GlobalSourceUnit::Fixed);
-        self.global_source_unit_by_export
-            .entry(export_name.to_string())
-            .and_modify(|slot| *slot = GlobalSourceUnit::Ambiguous)
-            .or_insert(anchor);
     }
 
     /// Prevents every placement target from reusing a source unit already
@@ -254,9 +221,6 @@ impl MemberSelectorProgramBuilder {
         binding
     }
 
-    /// The binding variable of export `export_name`, pinned by a relational
-    /// selector, for templates that reference it: the variable ranges over
-    /// the bindings its source unit declares.
     /// One `source unit declares this binding name` atom, in the term shapes
     /// the solver expects.
     fn declare_binding(&mut self, source_unit: SelectorVariableId, binding: SelectorVariableId) {
@@ -265,21 +229,6 @@ impl MemberSelectorProgramBuilder {
                 source_unit: source_unit_term(source_unit),
                 binding: string_term(binding),
             });
-    }
-
-    pub fn relational_binding_variable(
-        &mut self,
-        logical_module: &str,
-        export_name: &str,
-    ) -> SelectorVariableId {
-        let key = (logical_module.to_string(), export_name.to_string());
-        if let Some(binding) = self.projected_bindings.get(&key) {
-            return *binding;
-        }
-        let binding = self.projected_binding_variable(logical_module, export_name);
-        let source_unit = self.source_unit_for_local_export(logical_module, export_name);
-        self.declare_binding(source_unit, binding);
-        binding
     }
 
     /// Each row is a candidate place and, per `references` variable, the chunk
@@ -369,7 +318,7 @@ impl MemberSelectorProgramBuilder {
     pub fn into_program(mut self) -> Result<SelectorProgram, SelectorIrLoweringError> {
         for ((logical_module, export_name), source_unit) in &self.source_units_by_export {
             if !self.targeted_source_units.contains(source_unit) {
-                return Err(SelectorIrLoweringError::DanglingAnchor {
+                return Err(SelectorIrLoweringError::UntargetedExport {
                     logical_module: logical_module.clone(),
                     export_name: export_name.clone(),
                 });
@@ -420,34 +369,6 @@ impl MemberSelectorProgramBuilder {
         source_unit
     }
 
-    fn source_unit_for_global_export(
-        &mut self,
-        export_name: &str,
-    ) -> Result<SourceUnitTerm, SelectorIrLoweringError> {
-        match self.global_source_unit_by_export.get(export_name).copied() {
-            Some(GlobalSourceUnit::Target(source_unit)) => {
-                Ok(SourceUnitTerm::Var { id: source_unit })
-            }
-            Some(GlobalSourceUnit::Fixed(source_unit)) => Ok(SourceUnitTerm::Const { source_unit }),
-            Some(GlobalSourceUnit::Ambiguous) => Err(SelectorIrLoweringError::AmbiguousAnchor {
-                export_name: export_name.to_string(),
-            }),
-            Some(GlobalSourceUnit::Unresolved) => Err(SelectorIrLoweringError::UnresolvedAnchor {
-                export_name: export_name.to_string(),
-            }),
-            None => {
-                let source_unit = self
-                    .program
-                    .add_variable(VariableDomain::SourceUnit, Some(format!("@{export_name}")));
-                self.source_units_by_export.insert(
-                    ("<global>".to_string(), export_name.to_string()),
-                    source_unit,
-                );
-                Ok(SourceUnitTerm::Var { id: source_unit })
-            }
-        }
-    }
-
     fn lower_selector_atoms(
         &mut self,
         source_unit: SelectorVariableId,
@@ -456,35 +377,6 @@ impl MemberSelectorProgramBuilder {
         match selector {
             MemberSelectorSpec::Binding(binding) => {
                 self.lower_binding_selector(source_unit, binding)
-            }
-            MemberSelectorSpec::ReadsMember(target) => {
-                if let Some(object) = &target.object {
-                    let object = self.source_unit_for_global_export(object)?;
-                    self.program
-                        .add_atom(SelectorAtom::ReadsMemberOfSourceUnit {
-                            source_unit: source_unit_term(source_unit),
-                            object,
-                            member: const_str(&target.member),
-                        });
-                } else {
-                    self.program.add_atom(SelectorAtom::ReadsMember {
-                        source_unit: source_unit_term(source_unit),
-                        member: const_str(&target.member),
-                    });
-                }
-                self.add_kind_atom(source_unit, target.kind);
-                Ok(())
-            }
-            MemberSelectorSpec::MakesDecorateCall(target) => {
-                let class_anchor = self.source_unit_for_global_export(&target.class)?;
-                self.program
-                    .add_atom(SelectorAtom::MakesDecorateCallForSourceUnit {
-                        source_unit: source_unit_term(source_unit),
-                        class_anchor,
-                        member: target.member.as_deref().map(const_str),
-                    });
-                self.add_kind_atom(source_unit, target.kind);
-                Ok(())
             }
         }
     }
@@ -551,24 +443,11 @@ pub enum SelectorIrLoweringError {
         selector_kind: &'static str,
         reason: &'static str,
     },
-    #[error(
-        "reads_member/makes_decorate_call \
-                 selector anchor `@{export_name}` does not name a lowered member in module \
-                 {logical_module}"
-    )]
-    DanglingAnchor {
+    #[error("selector constraints name `{logical_module}::{export_name}`, which has no target")]
+    UntargetedExport {
         logical_module: String,
         export_name: String,
     },
-    #[error(
-        "reads_member/makes_decorate_call \
-                 selector anchor `@{export_name}` is ambiguous across lowered members"
-    )]
-    AmbiguousAnchor { export_name: String },
-    #[error(
-        "relational selector anchor `@{export_name}` has no resolved source unit in the frozen base"
-    )]
-    UnresolvedAnchor { export_name: String },
     #[error("invalid selector IR program: {0}")]
     InvalidProgram(selector_ir::SelectorProgramError),
 }
@@ -591,7 +470,6 @@ impl From<selector_ir::SelectorProgramError> for SelectorIrLoweringError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use spec::member_selectors::ReadsMemberSelector;
 
     const MODULE: &str = "runtime/widgets";
 
@@ -600,24 +478,9 @@ mod tests {
         export_name: &str,
         selector: &MemberSelectorSpec,
     ) -> Result<SelectorTargetId, SelectorIrLoweringError> {
-        let target = builder.declare_member_target(MODULE, export_name, selector)?;
+        let target = builder.declare_member_target(MODULE, export_name)?;
         builder.lower_member_constraints(MODULE, export_name, selector)?;
         Ok(target)
-    }
-
-    fn binding(name: &str) -> BindingSelector {
-        BindingSelector {
-            name: name.to_string(),
-            kind: None,
-        }
-    }
-
-    fn reads_value_of(anchor: &str) -> ReadsMemberSelector {
-        ReadsMemberSelector {
-            member: "value".to_string(),
-            object: Some(anchor.to_string()),
-            kind: Some(BindingSourceKind::FunctionDeclaration),
-        }
     }
 
     #[test]
@@ -639,76 +502,6 @@ mod tests {
                 selector_kind: "binding",
                 reason: "import_specifier binding selectors need import-source unit fact modeling",
             }
-        );
-    }
-
-    #[test]
-    fn joint_builder_reuses_anchor_source_unit_variable() {
-        let mut builder = MemberSelectorProgramBuilder::default();
-        let anchor = lower(
-            &mut builder,
-            "Anchor",
-            &MemberSelectorSpec::Binding(binding("a")),
-        )
-        .unwrap();
-        let delegator = lower(
-            &mut builder,
-            "Delegator",
-            &MemberSelectorSpec::ReadsMember(reads_value_of("Anchor")),
-        )
-        .unwrap();
-
-        let program = builder.into_program().unwrap();
-        let anchor_source_unit = program.targets[anchor.0].source_unit;
-        let delegator_source_unit = program.targets[delegator.0].source_unit;
-
-        assert_eq!(program.variables.len(), 2);
-        assert!(
-            program.all_different.is_empty(),
-            "plain binding targets are not source_unit-injective by themselves"
-        );
-        assert!(matches!(
-            program.atoms.iter().find(|atom| matches!(atom, SelectorAtom::ReadsMemberOfSourceUnit { .. })),
-            Some(SelectorAtom::ReadsMemberOfSourceUnit {
-                source_unit: SourceUnitTerm::Var { id: source_unit_id },
-                object: SourceUnitTerm::Var { id: object_id },
-                ..
-            }) if *source_unit_id == delegator_source_unit && *object_id == anchor_source_unit
-        ));
-    }
-
-    #[test]
-    fn relational_targets_remain_source_unit_injective_without_binding_anchors() {
-        let mut builder = MemberSelectorProgramBuilder::default();
-        let anchor = lower(
-            &mut builder,
-            "Anchor",
-            &MemberSelectorSpec::Binding(binding("a")),
-        )
-        .unwrap();
-        let first = lower(
-            &mut builder,
-            "First",
-            &MemberSelectorSpec::ReadsMember(reads_value_of("Anchor")),
-        )
-        .unwrap();
-        let second = lower(
-            &mut builder,
-            "Second",
-            &MemberSelectorSpec::ReadsMember(reads_value_of("Anchor")),
-        )
-        .unwrap();
-
-        let program = builder.into_program().unwrap();
-
-        assert_eq!(program.all_different, vec![vec![first, second]]);
-        assert!(
-            !program
-                .all_different
-                .iter()
-                .flatten()
-                .any(|target| *target == anchor),
-            "plain binding anchors should not participate in target source unit injectivity"
         );
     }
 }

@@ -82,7 +82,7 @@ pub use spec::{
     SynchronousModuleLoader,
 };
 
-use artifact::paths::path_from_module_path;
+use paths::path_from_module_path;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;

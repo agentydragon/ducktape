@@ -139,7 +139,7 @@ def action_delegation_actor(env: Environment) -> ServiceAccountRef | None:
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(64)
 _DEFAULT_MEMORY_LIMIT = Size.mebibytes(256)
-# Per replica; only the leader's record mirror and sweep use the pool.
+# Per replica: the leader's record mirror and sweep, and with serve_reads every replica's Sandbox reads.
 _DATABASE_CONNECTIONS = 4
 _RECORD_SWEEP_INTERVAL_SECONDS = 300
 _STARTUP_PERIOD_SECONDS = 5
@@ -297,7 +297,9 @@ class SandboxController(Construct):
             health_probe_bind_address=f":{_HEALTH_PORT}",
             runner_gateway_target=environments.authority,
             record_store=RecordStore(
-                database_max_connections=_DATABASE_CONNECTIONS, sweep_interval_s=_RECORD_SWEEP_INTERVAL_SECONDS
+                database_max_connections=_DATABASE_CONNECTIONS,
+                sweep_interval_s=_RECORD_SWEEP_INTERVAL_SECONDS,
+                serve_reads=True,
             ),
         )
         SettingsFile(

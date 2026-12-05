@@ -9,7 +9,7 @@ This Terraform module manages branch protection for
 - Enforcement is `active`.
 - Required checks are exact GitHub check-run names:
   - `bazel-ci / Test & Build`
-  - `Pre-commit checks`
+  - `Lint and syntax checks`
   - `Build artifacts + imports check`
 - Deletion, force-push, and non-linear history are blocked.
 - Pull requests are required so required checks can run, but the solo-repo
@@ -65,7 +65,7 @@ access control plus the `ducktape-automation` App for GitOps writes.
 
 ## Remaining Cleanup
 
-- `Pre-commit checks` includes Gazelle generated BUILD-file drift checking.
+- `Lint and syntax checks` includes Gazelle generated BUILD-file drift checking.
   `Build artifacts + imports check`
   (the `Nix wheel check` workflow's job name; see
   <../../../.github/workflows/nix-wheel-check.yml>) catches Nix artifact and

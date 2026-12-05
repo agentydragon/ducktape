@@ -196,7 +196,7 @@ pub(super) fn run(args: StaticImportsArgs, output: &mut dyn Write) -> Result<()>
     // Load only the authored input locations. Selector claims, vendor plans,
     // realizability, and output roots are deliberately outside this query.
     let spec = load_transform_spec_source(&cli.spec_source)?;
-    let loaded = artifact::load_js_chunks(&spec.inputs.input_root, &spec.inputs.js_list_path)?;
+    let loaded = js_chunk::load_js_chunks(&spec.inputs.input_root, &spec.inputs.js_list_path)?;
     let source = prepare_js_chunks(
         &spec.materialize_chunk_ids(),
         &BTreeSet::new(),

@@ -29,11 +29,11 @@ type progressFrame struct {
 // Copy the counts so the renderer can redraw on resize independently of the
 // cleanup coordinator updating its report.
 func (r *baseReport) progressFrame(title string) progressFrame {
-	if r.checkingPRs {
+	if r.checkingPRs > 0 {
 		title += " · checking GitHub PRs"
 	}
 	frame := progressFrame{title: title, prune: r.prune}
-	for _, kind := range []itemKind{bazelBases, gitWorktrees, gitBranches, repoCacheEntries} {
+	for _, kind := range []itemKind{bazelBases, gitWorktrees, gitBranches, gitForeignClones, repoCacheEntries} {
 		row, ok := r.rows[kind]
 		if kind == bazelBases && r.showBases {
 			row, ok = reportRow{total: r.total, verdicts: r.verdicts, removals: r.removals}, true
@@ -60,9 +60,13 @@ func (f progressFrame) render(width int) string {
 		filledBar = style.Foreground(lipgloss.Color("6"))
 	}
 	lines = append(lines, heading.MaxWidth(width).Render(f.title))
-	wide := width >= 58
+	nameWidth := 12
+	for _, row := range f.rows {
+		nameWidth = max(nameWidth, len(row.kind))
+	}
+	wide := width >= nameWidth+46
 	if wide {
-		header := fmt.Sprintf("%-12s %10s %8s %6s %8s", "", "Inspected", "Eligible", "Kept", "Review")
+		header := fmt.Sprintf("%-*s %10s %8s %6s %8s", nameWidth, "", "Inspected", "Eligible", "Kept", "Review")
 		if f.prune {
 			header += "  Removed"
 		}
@@ -72,7 +76,7 @@ func (f progressFrame) render(width int) string {
 		count := fmt.Sprintf("%d/%d", row.scanned(), row.total)
 		var line string
 		if wide {
-			line = fmt.Sprintf("%-12s %10s %8d %6d %8d", row.kind, count, row.eligible, row.kept, row.needsReview)
+			line = fmt.Sprintf("%-*s %10s %8d %6d %8d", nameWidth, row.kind, count, row.eligible, row.kept, row.needsReview)
 			if f.prune {
 				line += fmt.Sprintf(" %8d", row.removed)
 			}

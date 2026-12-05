@@ -1,9 +1,11 @@
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
 
 go_library(
     name = "native_lib",
     srcs = [
         "bazel_bases.go",
+        "foreign_clones.go",
         "git.go",
         "git_run.go",
         "github.go",
@@ -36,10 +38,19 @@ go_binary(
     visibility = ["//visibility:public"],
 )
 
+copy_file(
+    name = "release_binary",
+    src = ":native",
+    out = "workspace-gc-native",
+    is_executable = True,
+    visibility = ["//visibility:public"],
+)
+
 go_test(
     name = "native_test",
     srcs = [
         "bazel_bases_test.go",
+        "foreign_clones_test.go",
         "git_test.go",
         "repo_cache_test.go",
     ],

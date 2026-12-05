@@ -703,28 +703,19 @@ fn project_source_unit_claims(
         for (member_index, (claim_name, selector)) in
             module.claims.member_selectors.iter().enumerate()
         {
-            let binding_name = match selector {
-                MemberSelectorSpec::Binding(binding) => {
-                    record_direct_binding_source_check(
-                        &mut projection,
-                        &module.path,
-                        claim_name,
-                        binding,
-                        resolved.direct_binding_checks.get(member_index),
-                    );
-                    if binding.kind == Some(BindingSourceKind::ImportSpecifier) {
-                        module_projection.local_name_by_member.push(None);
-                        continue;
-                    }
-                    &binding.name
-                }
-                _ => resolved.member_bindings.get(claim_name).with_context(|| {
-                    format!(
-                        "member {claim_name:?} in {} has no resolved binding",
-                        module.path.display()
-                    )
-                })?,
-            };
+            let MemberSelectorSpec::Binding(binding) = selector;
+            record_direct_binding_source_check(
+                &mut projection,
+                &module.path,
+                claim_name,
+                binding,
+                resolved.direct_binding_checks.get(member_index),
+            );
+            if binding.kind == Some(BindingSourceKind::ImportSpecifier) {
+                module_projection.local_name_by_member.push(None);
+                continue;
+            }
+            let binding_name = &binding.name;
             record_local_binding_claim(
                 &mut projection,
                 &mut module_projection,
