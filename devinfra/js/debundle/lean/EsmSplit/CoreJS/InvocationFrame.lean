@@ -36,6 +36,7 @@ theorem ReachFrame.withCells {r R inside outside A P} {m : M W α} (hf : ReachFr
     · exact ⟨result.1, result.2.withCells hs.supplied⟩
     · exact result.withCells hs.supplied
     · exact trivial
+    · exact trivial
 
 theorem ReachFrame.mapM {r R cells A} {P : β → Prop} {f : α → M W β} (xs : List α)
     (frame : ∀ x ∈ xs, ReachFrame G r R cells A P (f x)) :

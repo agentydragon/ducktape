@@ -222,7 +222,7 @@ private theorem runUnits_noThrow_own {ready : State World.probe} {w : World} {n 
       rw [State.cellAt_put, if_neg other]
       rfl
     | throw => rw [h] at hu; exact hu.elim
-    | unknown | fuel => trivial
+    | unknown | fuel | violated => trivial
 
 /-- Local units rotate on every outcome when each is row-quiet and the run
 before them keeps the binding rows of the `var` declarations among them. -/

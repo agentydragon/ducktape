@@ -135,8 +135,10 @@ theorem KeptPivot.throw {ready : State W} {pre crossed pivot A}
       | ok _ _ => rw [h'] at h; cases h
       | unknown _ _ => rw [h'] at h; cases h
       | fuel => rw [h'] at h; cases h
+      | violated _ => rw [h'] at h; cases h
     | unknown _ _ => rw [h] at run; cases run
     | fuel => rw [h] at run; cases run
+    | violated _ => rw [h] at run; cases run
 
 /-- Window units that stop keep the envelope. -/
 theorem KeptPivot.stop {ready : State W} {pre crossed pivot A}
@@ -167,8 +169,10 @@ theorem KeptPivot.stop {ready : State W} {pre crossed pivot A}
       | ok _ _ => rw [h'] at h; cases h
       | throw _ _ => rw [h'] at h; cases h
       | fuel => rw [h'] at h; cases h
+      | violated _ => rw [h'] at h; cases h
     | throw _ _ => rw [h] at run; cases run
     | fuel => rw [h] at run; cases run
+    | violated _ => rw [h] at run; cases run
 
 /-- **Unreachable observers, normal completion.** Rows outside the envelope may
 point into the pivot's region; the window never reaches them. -/

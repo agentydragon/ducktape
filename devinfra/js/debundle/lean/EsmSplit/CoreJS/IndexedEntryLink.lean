@@ -293,7 +293,8 @@ theorem link_allocation_failure {program : Program} {body : List (Nat × Stmt)} 
     | .ok _ _ => True
     | .throw v state => link program start = .throw v state
     | .unknown why state => link program start = .unknown why state
-    | .fuel => link program start = .fuel := by
+    | .fuel => link program start = .fuel
+    | .violated promise => link program start = .violated promise := by
   have checked : (checkIdentities body : M W Unit) start = .ok () start := by
     simp [checkIdentities, unique, pure]
   unfold link linkUsingScopes
@@ -580,6 +581,7 @@ def EntryLinkOutcomesAgree (source candidate : Program) (w : World) (display : D
   | .throw x s, .throw y t => x = y ∧ s = t
   | .unknown x s, .unknown y t => x = y ∧ s = t
   | .fuel, .fuel => True
+  | .violated x, .violated y => x = y
   | _, _ => False
 
 /-- For every modeled world, actual source and candidate link outcomes agree,
@@ -654,5 +656,15 @@ theorem row_link_outcomes_from_plan {body : List (Nat × Stmt)} {B : EsmSplit.Bu
     unfold EntryLinkOutcomesAgree
     rw [candidateRegions, sourceFail, targetFail]
     trivial
+  | violated _ =>
+    have sourceFail :=
+      link_allocation_failure (W := w) (start := initialState w sourceProgram.regions display) sourceTops
+        footprints.uniqueIds
+    have targetFail :=
+      link_allocation_failure (W := w) (start := initialState w sourceProgram.regions display) candidateTops
+        footprints.uniqueIds
+    rw [allocation] at sourceFail targetFail
+    unfold EntryLinkOutcomesAgree
+    rw [candidateRegions, sourceFail, targetFail]
 
 end CoreJS.IndexedEntryLink

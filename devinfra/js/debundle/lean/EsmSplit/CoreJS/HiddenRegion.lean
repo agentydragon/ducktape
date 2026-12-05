@@ -49,6 +49,7 @@ theorem runUnits_restore {w : World} {q} (hq : q ≠ 0) (n : Nat) (us suffix : L
     | ok f t => exact ih (fun u hu => safe u (List.mem_cons_of_mem _ hu)) t (keep f t h)
     | throw
     | fuel
+    | violated
     | unknown => simp [Res.put]
 
 end CoreJS.LinkedBehavior

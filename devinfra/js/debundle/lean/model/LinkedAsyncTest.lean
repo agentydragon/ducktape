@@ -113,6 +113,7 @@ private def probe (input : Json) : Except String Json := do
     | .unknown msg _ => throw msg
     | .throw _ _ => throw "arrow call threw synchronously"
     | .fuel => throw "ran out of fuel"
+    | .violated promise => throw s!"violated {promise}"
   else if mode == "normal" then
     match observe program (initialState World.probe program.regions []) with
     | .ok result _ =>
@@ -123,6 +124,8 @@ private def probe (input : Json) : Except String Json := do
       throw "async call threw synchronously"
     | .fuel =>
       throw "ran out of fuel"
+    | .violated promise =>
+      throw s!"violated {promise}"
   else
     match runProgram World.probe [] 100 program with
     | .unknown msg _ =>

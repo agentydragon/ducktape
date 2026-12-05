@@ -26,6 +26,7 @@ inductive TurnResult (W : World) (α : Type) where
   | throw (reason : Val) (turn : Turn W)
   | unknown (reason : String) (turn : Turn W)
   | fuel
+  | violated (promise : String)
 
 namespace TurnResult
 
@@ -37,12 +38,14 @@ def erase : TurnResult W α → Res W α
   | .throw reason turn => .throw reason turn.state
   | .unknown reason turn => .unknown reason turn.state
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 def withJobs (jobs : List Job) : Res W α → TurnResult W α
   | .ok a state => .ok a ⟨state, jobs⟩
   | .throw reason state => .throw reason ⟨state, jobs⟩
   | .unknown reason state => .unknown reason ⟨state, jobs⟩
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 @[simp]
 theorem erase_withJobs (jobs : List Job) (r : Res W α) : (withJobs jobs r).erase = r := by
@@ -54,12 +57,14 @@ def andThen (step : M W α) (turn : Turn W) (next : α → Turn W → TurnResult
   | .throw reason s => .throw reason { turn with state := s }
   | .unknown why s => .unknown why { turn with state := s }
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 def map (f : α → β) : TurnResult W α → TurnResult W β
   | .ok a turn => .ok (f a) turn
   | .throw reason turn => .throw reason turn
   | .unknown why turn => .unknown why turn
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 /-- Forget only the successful return value, keeping all state, jobs,
 and abrupt outcomes. Callers check public bindings separately. -/
@@ -85,6 +90,7 @@ instance : Monad (TurnM W) where
     | .throw reason stopped => .throw reason stopped
     | .unknown why stopped => .unknown why stopped
     | .fuel => .fuel
+    | .violated promise => .violated promise
 
 theorem bind_apply (m : TurnM W α) (f : α → TurnM W β) (turn : Turn W) :
     (m >>= f) turn =
@@ -92,7 +98,8 @@ theorem bind_apply (m : TurnM W α) (f : α → TurnM W β) (turn : Turn W) :
       | .ok a next => f a next
       | .throw reason stopped => .throw reason stopped
       | .unknown why stopped => .unknown why stopped
-      | .fuel => .fuel) :=
+      | .fuel => .fuel
+      | .violated promise => .violated promise) :=
   rfl
 
 /-- Lift an effect proved not to enqueue. This retains the *result's* state
@@ -111,7 +118,8 @@ theorem lift_bind (m : M W α) (f : α → M W β) :
         | .ok a s => f a s
         | .throw v s => .throw v s
         | .unknown why s => .unknown why s
-        | .fuel => .fuel) =
+        | .fuel => .fuel
+        | .violated promise => .violated promise) =
       _
   simp only [lift]
   cases m state <;> rfl
@@ -124,6 +132,7 @@ def attempt (m : TurnM W α) : TurnM W (Except Val α) := fun turn =>
   | .throw reason stopped => .ok (.error reason) stopped
   | .unknown why stopped => .unknown why stopped
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 @[simp]
 theorem lift_attempt (m : M W α) : lift (CoreJS.attempt m) = attempt (lift m) := by

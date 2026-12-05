@@ -105,6 +105,7 @@ def LexicalOutcome (s : State W) (addr : Addr) (binding : Binding) : Res W Flow 
           ∀ other, other ≠ addr → t.cellAt other = s.cellAt other
   | .throw _ t | .unknown _ t => t = s
   | .fuel => True
+  | .violated _ => True
 
 /-- Source-checked RHS evaluation and the actual lexical write establish the
 initialized cell without assuming an evaluation result or successful link. -/
@@ -142,6 +143,7 @@ theorem lexical_outcome {allows : Name → Bool} {expr : Expr} (shape : Rhs allo
   | unknown why t =>
     rw [result] at inert; exact inert
   | fuel => trivial
+  | violated _ => trivial
 
 private def exampleEnv : Env :=
   ⟨[("x", ⟨1, 0⟩)], .undef, none⟩

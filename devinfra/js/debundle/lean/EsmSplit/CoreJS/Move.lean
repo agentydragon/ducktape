@@ -188,7 +188,8 @@ theorem Local.bind {α β : Type} {m : M W α} {f : α → M W β} (hm : Local r
         | .ok a s' => f a s'
         | .throw v s' => .throw v s'
         | .unknown why s' => .unknown why s'
-        | .fuel => .fuel :
+        | .fuel => .fuel
+        | .violated promise => .violated promise :
         Res W β) =
       _
   rw [hmt]
@@ -231,13 +232,6 @@ theorem local_readVar {env : Env} {x : Name}
     split
     · exact local_pure _
     · exact local_throwErr _ _
-
-theorem alloc_region {o : Obj} {s s' : State W} {a : Addr} (h : alloc o s = .ok a s') :
-    a.region = s.region := by
-  unfold alloc at h
-  split at h
-  · cases h; rfl
-  · cases h
 
 theorem newCell_region {b : Binding} {s s' : State W} {a : Addr} (h : newCell b s = .ok a s') :
     a.region = s.region := by
@@ -306,6 +300,15 @@ theorem local_modifyObj {a : Addr} (ha : a.region = r) (f : Obj → Obj) :
   · rw [modify_eq_set! _ _ _ #[], ha, State.with_heap]
   · rw [modify_eq_set! _ _ _ #[], ha, State.with_heap, hst.heap, hst.cells]
 
+theorem local_writeObj {a : Addr} (ha : a.region = r) (f : Obj → Obj) :
+    Local r R (writeObj a f : M W Unit) := by
+  intro s t u s' hst h
+  cases hs : W.sealedBy a with
+  | some p => simp [writeObj, hs, violate] at h
+  | none =>
+    simp only [writeObj, hs] at h ⊢
+    exact local_modifyObj ha f s t u s' hst h
+
 theorem local_setCell {c : Addr} (hc : c.region = r) (v : Val) :
     Local r R (setCell c v : M W Unit) := by
   intro s t u s' hst h
@@ -327,7 +330,7 @@ theorem local_defineOwn {a : Addr} (ha : a.region = r) (k : PropertyKey) (d : De
   · exact local_unknown _
   · refine (local_lift _).bind' fun p => ?_
     split
-    · exact local_modifyObj ha _
+    · exact local_writeObj ha _
     · exact local_throwErr _ _
 
 theorem local_newCells :
@@ -753,7 +756,8 @@ theorem bind_of_ok {α β : Type} {m : M W α} {f : α → M W β} {s s' : State
         | .ok a s' => f a s'
         | .throw v s' => .throw v s'
         | .unknown why s' => .unknown why s'
-        | .fuel => .fuel :
+        | .fuel => .fuel
+        | .violated promise => .violated promise :
         Res W β) =
       _
   rw [h]

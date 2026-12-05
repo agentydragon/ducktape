@@ -10,6 +10,7 @@ private def expectOk {α : Type} (result : Result World.probe α) : IO (α × Tu
   | .ok value turn => pure (value, turn)
   | .unknown why _ => throw (IO.userError why)
   | .fuel => throw (IO.userError "unexpected fuel exhaustion")
+  | .violated promise => throw (IO.userError s!"violated {promise}")
 
 private def onState {α : Type} (m : M World.probe α) (turn : Turn World.probe) :
     IO (α × Turn World.probe) :=
@@ -18,6 +19,7 @@ private def onState {α : Type} (m : M World.probe α) (turn : Turn World.probe)
   | .unknown why _ => throw (IO.userError why)
   | .throw _ _ => throw (IO.userError "unexpected synchronous throw")
   | .fuel => throw (IO.userError "unexpected fuel exhaustion")
+  | .violated promise => throw (IO.userError s!"violated {promise}")
 
 private def addTrace (mark : String) : Stmt :=
   .expr (.assign (.var "trace") (.binary .add (.var "trace") (.str mark)))

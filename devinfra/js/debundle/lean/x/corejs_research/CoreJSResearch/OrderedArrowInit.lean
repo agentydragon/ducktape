@@ -48,6 +48,7 @@ def observeExport {w : World} (p : Program) (display : Display) (fuel : Nat) (na
   | .throw v state => .throw v state
   | .unknown why state => .unknown why state
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 /-- An observer using the same public cell gets the same complete result,
 including the effects of supplied getters and callbacks. Equality can

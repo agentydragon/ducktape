@@ -88,7 +88,7 @@ private theorem commute {w : World} {e f : Expr} {envX envY : Env} {x y : Name}
       runUnits fuel (pre ++ (j, .decl .const y f, envY) :: (i, .decl .const x e, envX) :: tail) s := by
   simp only [runUnits_append, M.bind_apply]
   cases runUnits fuel pre s with
-  | throw | unknown | fuel => rfl
+  | throw | unknown | fuel | violated => rfl
   | ok _ state =>
     simp only [runUnits, M.bind_apply]
     rcases runDecl (w := w) first hx fuel i with stopX | runX <;>

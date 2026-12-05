@@ -459,6 +459,7 @@ def runLine (fuel : Nat) (line : String)
     | .throw v s => report order s "throw" (describe s v)
     | .unknown why s => report order s "unknown" why
     | .fuel => report order (initialState recorded 0 []) "fuel" ""
+    | .violated promise => report order (initialState recorded 0 []) "violated" promise
 
 def strings (names : List String) : Json :=
   Json.arr (names.toArray.map Json.str)

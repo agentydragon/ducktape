@@ -69,6 +69,9 @@ theorem reachFrame_alloc {r R cells A} (o : Obj) (safe : ∀ node ∈ o.nodes, A
   | fuel =>
     unfold alloc at run
     split at run <;> cases run <;> exact hs
+  | violated _ =>
+    unfold alloc at run
+    split at run <;> cases run <;> exact hs
 
 private def parentOf (proto : Option WVal) : M W (Option Addr) :=
   match proto with

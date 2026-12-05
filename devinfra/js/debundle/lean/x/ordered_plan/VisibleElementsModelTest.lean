@@ -30,6 +30,7 @@ private def resultTag {w : World} : Res w Val → String
   | .throw (.error .type why) _ => "TypeError: " ++ why
   | .throw _ _ => "throw"
   | .fuel => "fuel"
+  | .violated promise => "violated: " ++ promise
 
 private def cell (env : Env) (name : CoreJS.Name) : Except String Addr := do
   let some a := env.vars.lookup name | throw ("missing cell for " ++ name)

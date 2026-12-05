@@ -26,6 +26,7 @@ theorem noThrow_bind {α β : Type} {m : M W α} {f : α → M W β} {s : State 
   | throw v s' => rw [h] at hm; exact hm.elim
   | unknown why s' => trivial
   | fuel => trivial
+  | violated _ => trivial
 
 theorem noThrow_pure {α : Type} (a : α) (s : State W) : ((pure a : M W α) s).NoThrow :=
   trivial
@@ -381,11 +382,12 @@ theorem defineOwn_open {a : Addr} {K : List String} {k : PropertyKey} {d : Desc}
   rcases applyDesc_configurable current hd with ⟨p, hp, pconf⟩ | ⟨why, hp⟩
   · have run :
         (defineOwn a k d : M W Unit) s =
-          modifyObj a (fun o' => { o' with props := defineOwnProps none o' k p }) s := by
-      simp [defineOwn, M.bind_apply, getObj_eq, frozen, index, hp, lift, pure]
-      rfl
+          writeObj a (fun o' => { o' with props := defineOwnProps none o' k p }) s := by
+      simp [defineOwn, M.bind_apply, getObj_eq, frozen, index, hp, lift, pure] <;> rfl
     rw [run]
-    refine ⟨trivial, fun s' hs' => ⟨?_, ?_, fun b hb => ?_⟩⟩
+    refine ⟨by unfold writeObj; split <;> trivial, fun s' hs' => ?_⟩
+    replace hs' := (writeObj_ok hs').2
+    refine ⟨?_, ?_, fun b hb => ?_⟩
     · refine ⟨_, modifyObj_self ho hs', frozen, array, fun q hq => ?_⟩
       rcases mem_setOwn (by simpa [defineOwnProps] using hq) with hq | hq
       · exact conf q hq

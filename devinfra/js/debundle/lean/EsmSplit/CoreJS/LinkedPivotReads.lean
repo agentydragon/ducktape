@@ -120,6 +120,7 @@ private theorem Res.Preserves.withReads {α} {W : World} {result : Res W α} {r 
     result.Preserves r (· ∈ reads) s := by
   cases result with
   | fuel => trivial
+  | violated _ => trivial
   | ok _ t =>
     exact ⟨own.heap, own.cells, fun c hc => by
       unfold State.cellAt; rw [(regions c hc).cells], own.region⟩

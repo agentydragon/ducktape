@@ -43,12 +43,14 @@ theorem M.le_bind {α β : Type} {m m' : M W α} {f f' : α → M W β} (hm : m 
       | .ok a s' => f a s'
       | .throw v s' => .throw v s'
       | .unknown why s' => .unknown why s'
-      | .fuel => .fuel)
+      | .fuel => .fuel
+      | .violated promise => .violated promise)
       (match m' s with
       | .ok a s' => f' a s'
       | .throw v s' => .throw v s'
       | .unknown why s' => .unknown why s'
-      | .fuel => .fuel)
+      | .fuel => .fuel
+      | .violated promise => .violated promise)
   rcases hm s with h | h
   · rw [h]; exact .inl rfl
   · rw [← h]
@@ -57,6 +59,7 @@ theorem M.le_bind {α β : Type} {m m' : M W α} {f f' : α → M W β} (hm : m 
     | throw v s' => exact .inr rfl
     | unknown why s' => exact .inr rfl
     | fuel => exact .inl rfl
+    | violated _ => exact .inr rfl
 
 theorem M.le_map {α β : Type} {m m' : M W α} (f : α → β) (hm : m ⊑ m') : (f <$> m) ⊑ (f <$> m') :=
   M.le_bind hm fun _ => M.le_refl _
