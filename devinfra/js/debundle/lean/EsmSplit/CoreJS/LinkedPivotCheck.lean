@@ -1,7 +1,7 @@
 import EsmSplit.CoreJS.LinkedPivot
 import EsmSplit.CoreJS.LiteralValue
 import EsmSplit.CoreJS.Request.Allocation
-import EsmSplit.CoreJS.StableIntrinsic
+import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.StringInitializer
 import EsmSplit.CoreJS.StructuralRefusal
 import EsmSplit.CoreJS.SyntaxMatch
@@ -60,20 +60,20 @@ def IsolatedUnit (q : Nat) (u : LinkedUnit) : Prop :=
 abbrev PivotLocal (w : World) (n : Nat) (u : LinkedUnit) :=
   Local (u.id + 1) (fun _ => False) (execStmt n u.env u.stmt : M w Flow)
 
-abbrev PivotLocalFor (intrinsics : List StableIntrinsic) (u : LinkedUnit) :=
-  ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n, PivotLocal w n u
+abbrev PivotLocalFor (promises : List HostPromise) (u : LinkedUnit) :=
+  ∀ w, HostPromise.Worlds promises w → ∀ n, PivotLocal w n u
 
 /-- A closed string expression reads no lexical or host state. Host reads need
 the selected descriptor's own proof. Both feed the same declaration step. -/
-def pureInitializer? (intrinsics : List StableIntrinsic) (e : Expr) :
+def pureInitializer? (promises : List HostPromise) (e : Expr) :
     Option
       (PLift
         ((∀ w,
-          StableIntrinsic.Worlds intrinsics w →
+          HostPromise.Worlds promises w →
             ∀ fuel env,
               (evalExpr fuel env e : M w Val) = outOfFuel ∨
                 ∃ v, evalExpr (W := w) fuel env e = pure v) ∧
-          ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ fuel env, bound ≤ fuel →
+          ∃ bound, ∀ w, HostPromise.Worlds promises w → ∀ fuel env, bound ≤ fuel →
             ∃ v, evalExpr (W := w) fuel env e = pure v)) :=
   do
   -- A checked own primitive read uses this two-level expression to preserve fuel.
@@ -103,14 +103,15 @@ def pureInitializer? (intrinsics : List StableIntrinsic) (e : Expr) :
       have run := a.run env s (fun _ _ h => by contradiction) fuel
       simp only [hf, ite_true] at run
       exact run⟩⟩⟩
-  intrinsics.attach.findSome? fun ⟨d, hd⟩ => do
+  (HostPromise.intrinsics promises).attach.findSome? fun ⟨d, hd⟩ => do
       let ⟨evaluate⟩ ← d.evalValue? e
-      return ⟨⟨fun w hw => evaluate.1 w (hw d hd), 4, fun w hw => evaluate.2 w (hw d hd)⟩⟩
+      return ⟨⟨fun w hw => evaluate.1 w (HostPromise.intrinsics_worlds hw d hd), 4,
+        fun w hw => evaluate.2 w (HostPromise.intrinsics_worlds hw d hd)⟩⟩
 
 /-- Existing local evaluations need no host observations. An opted-in
 descriptor can also prove an actual Number read independent of host state. -/
-def checkedLocal? (intrinsics : List StableIntrinsic) (pivot : LinkedUnit) :
-    Option (PLift (PivotLocalFor intrinsics pivot)) := do
+def checkedLocal? (promises : List HostPromise) (pivot : LinkedUnit) :
+    Option (PLift (PivotLocalFor promises pivot)) := do
   if h : localPivotOk pivot = true then
     return ⟨fun _ _ => localPivotOk_sound h⟩
   match hp : pivot with
@@ -120,7 +121,7 @@ def checkedLocal? (intrinsics : List StableIntrinsic) (pivot : LinkedUnit) :
         some (PLift.up h)
       else
         none
-    let ⟨evaluate⟩ ← pureInitializer? intrinsics e
+    let ⟨evaluate⟩ ← pureInitializer? promises e
     return ⟨by
         rw [hp]
         intro w hw fuel

@@ -25,8 +25,8 @@ namespace LinkedBehavior
 local declaration (`checkedLocal?`), an allocation-only declaration reading
 other regions (`readingLocal?`), or a declaration `PrefixProjection` may turn
 into a pure one. A new arm in `checkMove` belongs here too. -/
-def runsAhead (intrinsics : List StableIntrinsic) (u : LinkedUnit) : Bool :=
-  u.stmt.inert || (checkedLocal? intrinsics u).isSome || (readingLocal? u).isSome ||
+def runsAhead (promises : List HostPromise) (u : LinkedUnit) : Bool :=
+  u.stmt.inert || (checkedLocal? promises u).isSome || (readingLocal? u).isSome ||
     match u.stmt with
     | .decl _ _ e => PrefixProjection.rewritable e
     | _ => false

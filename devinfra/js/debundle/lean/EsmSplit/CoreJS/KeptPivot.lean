@@ -194,10 +194,10 @@ theorem keptPivot_move {ready : State W} {pre crossed suffix : List LinkedUnit}
 
 /-! ## Checking a proposed envelope -/
 
-/-- A record by kind and the unit owning its region; region 0 holds the intrinsics. -/
+/-- A record by kind and the unit owning its region; region 0 holds the promises. -/
 def _root_.CoreJS.HeapNode.describe : HeapNode → String
-  | .obj a => s!"object {a.index} of {if a.region == 0 then "the intrinsics" else s!"unit {a.region - 1}"}"
-  | .cell a => s!"binding {a.index} of {if a.region == 0 then "the intrinsics" else s!"unit {a.region - 1}"}"
+  | .obj a => s!"object {a.index} of {if a.region == 0 then "the promises" else s!"unit {a.region - 1}"}"
+  | .cell a => s!"binding {a.index} of {if a.region == 0 then "the promises" else s!"unit {a.region - 1}"}"
 
 /-- The envelope `A` for whole regions `K` and single nodes `N`. The pivot's
 region `r` is never admitted; the intrinsic region 0 always is. -/
@@ -261,7 +261,7 @@ private partial def closeFrom {w} (ready : State w) (r : Nat) (stack : Array Hea
 
 /-- Propose the envelope for a window: its units' regions whole, plus every
 record reachable from them, their captures, the handed objects and the
-intrinsics. Fails with a reachable record that points into region `r`. -/
+promises. Fails with a reachable record that points into region `r`. -/
 def keptEnvelope {w} (ready : State w) (window : List PreparedUnit) (r : Nat) :
     Except HeapNode (Std.HashSet Nat × Std.HashSet HeapNode) := do
   let K : Std.HashSet Nat := window.foldl (fun k u => k.insert (u.unit.id + 1)) {}
@@ -294,7 +294,7 @@ private def checkRegionEnvelope? {w} (ready : State w) (index : IncomingRegions 
   let blocked := closeIncoming index.incoming [pivot.id + 1] {}
   let allowed (node : HeapNode) := !blocked.contains node.addr.region
   if pivotBlocked : blocked.contains (pivot.id + 1) = true then
-    if intrinsics : blocked.contains 0 = false then
+    if promises : blocked.contains 0 = false then
       if handed : ready.world.handed.all (fun a => allowed (.obj a)) = true then
         if scope : (pre ++ crossed).all (fun u =>
             !blocked.contains (u.unit.id + 1) && u.nodes.get.all allowed) = true then
@@ -311,7 +311,7 @@ private def checkRegionEnvelope? {w} (ready : State w) (index : IncomingRegions 
                   have srcMark := List.all_eq_true.mp pred _ (Std.HashSet.mem_toList.mpr (index.complete edge))
                   simp [allowed, srcMark] at srcOk⟩
               away := fun node good eq => by simp [allowed, eq, pivotBlocked] at good
-              intrinsic := fun i => by simp [allowed, HeapNode.addr, intrinsics]
+              intrinsic := fun i => by simp [allowed, HeapNode.addr, promises]
               scope := by
                 intro u hu
                 rw [← List.map_append] at hu

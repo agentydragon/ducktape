@@ -202,7 +202,7 @@ def keysChecked {w : World} (ready : State w) (pivot : LinkedUnit) (reads : List
 
 /-- A moved unit that completes at every fuel above a bound, from every state
 its frame allows between units. -/
-def completionChecked (intrinsics : List StableIntrinsic) (ready : State World.probe)
+def completionChecked (promises : List HostPromise) (ready : State World.probe)
     (reads : List Addr) (pivot : LinkedUnit) : Bool :=
   (ready.heap[pivot.id + 1]?).isSome && (ready.cells[pivot.id + 1]?).isSome &&
     match pivot.stmt with
@@ -210,16 +210,16 @@ def completionChecked (intrinsics : List StableIntrinsic) (ready : State World.p
       declChecked ready pivot kind x &&
         ((e.total && e.allocOnly && readsChecked ready pivot reads e &&
             keysChecked ready pivot reads e) ||
-          (pureInitializer? intrinsics e).isSome)
+          (pureInitializer? promises e).isSome)
     | .opaque _ decls _ _ (.closures fns) =>
       decls.length == fns.length && decls.all fun (x, kind) => declChecked ready pivot kind x
     | .funDecl _ | .varDecl _ => true
     | _ => false
 
-theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : State World.probe}
+theorem completionChecked_sound {promises : List HostPromise} {ready : State World.probe}
     {reads : List Addr} {pivot : LinkedUnit}
-    (h : completionChecked intrinsics ready reads pivot = true) :
-    ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ display n, bound ≤ n →
+    (h : completionChecked promises ready reads pivot = true) :
+    ∃ bound, ∀ w, HostPromise.Worlds promises w → ∀ display n, bound ≤ n →
       ∀ t : State w, PivotReady (linkState w display ready) pivot reads t →
         ∃ f u, execStmt n pivot.env pivot.stmt { t with region := pivot.id + 1 } = .ok f u := by
   unfold completionChecked at h
@@ -390,22 +390,22 @@ theorem Local.of_false {r : Nat} {R : Addr → Prop} {α : Type} {m : M W α}
 
 /-- Two linked unit lists end normally in the same states at every bound, and
 above some bound with the same uncaught exceptions. -/
-def RunsAgree (intrinsics : List StableIntrinsic) (ready : State World.probe)
+def RunsAgree (promises : List HostPromise) (ready : State World.probe)
     (a b : List LinkedUnit) : Prop :=
-  (∀ w, StableIntrinsic.Worlds intrinsics w → ∀ display n (final : State w),
+  (∀ w, HostPromise.Worlds promises w → ∀ display n (final : State w),
     runUnits n a (linkState w display ready) = .ok () final ↔ runUnits n b (linkState w display ready) = .ok () final) ∧
-  ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ display n, bound ≤ n →
+  ∃ bound, ∀ w, HostPromise.Worlds promises w → ∀ display n, bound ≤ n →
     ∀ v out (world : Host w) view,
     ThrowsAt n a (linkState w display ready) v out world view ↔
       ThrowsAt n b (linkState w display ready) v out world view
 
-theorem RunsAgree.refl (intrinsics : List StableIntrinsic) (ready : State World.probe)
-    (a : List LinkedUnit) : RunsAgree intrinsics ready a a :=
+theorem RunsAgree.refl (promises : List HostPromise) (ready : State World.probe)
+    (a : List LinkedUnit) : RunsAgree promises ready a a :=
   ⟨fun _ _ _ _ _ => Iff.rfl, 0, fun _ _ _ _ _ _ _ _ _ => Iff.rfl⟩
 
-theorem RunsAgree.trans {intrinsics : List StableIntrinsic} {ready : State World.probe}
-    {a b c : List LinkedUnit} (ab : RunsAgree intrinsics ready a b)
-    (bc : RunsAgree intrinsics ready b c) : RunsAgree intrinsics ready a c := by
+theorem RunsAgree.trans {promises : List HostPromise} {ready : State World.probe}
+    {a b c : List LinkedUnit} (ab : RunsAgree promises ready a b)
+    (bc : RunsAgree promises ready b c) : RunsAgree promises ready a c := by
   obtain ⟨okAB, boundAB, throwAB⟩ := ab
   obtain ⟨okBC, boundBC, throwBC⟩ := bc
   refine ⟨fun w hw display n final => (okAB w hw display n final).trans (okBC w hw display n final), max boundAB boundBC,
@@ -413,82 +413,82 @@ theorem RunsAgree.trans {intrinsics : List StableIntrinsic} {ready : State World
   exact (throwAB w hw display n (by omega) v out world view).trans
     (throwBC w hw display n (by omega) v out world view)
 
-theorem RunsAgree.symm {intrinsics : List StableIntrinsic} {ready : State World.probe}
-    {a b : List LinkedUnit} (ab : RunsAgree intrinsics ready a b) : RunsAgree intrinsics ready b a := by
+theorem RunsAgree.symm {promises : List HostPromise} {ready : State World.probe}
+    {a b : List LinkedUnit} (ab : RunsAgree promises ready a b) : RunsAgree promises ready b a := by
   obtain ⟨ok, bound, thrown⟩ := ab
   exact ⟨fun w hw display n final => (ok w hw display n final).symm,
     bound, fun w hw display n hn v out world view => (thrown w hw display n hn v out world view).symm⟩
 
 /-- Equal runs at every bound agree on every outcome. -/
-theorem RunsAgree.of_runs {intrinsics : List StableIntrinsic} {ready : State World.probe}
+theorem RunsAgree.of_runs {promises : List HostPromise} {ready : State World.probe}
     {a b : List LinkedUnit}
-    (runs : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ display n,
+    (runs : ∀ w, HostPromise.Worlds promises w → ∀ display n,
       runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready)) :
-    RunsAgree intrinsics ready a b :=
+    RunsAgree promises ready a b :=
   ⟨fun w hw display n final => by rw [runs w hw display n], 0, fun w hw display n _ v out world view => by
     simp only [ThrowsAt, runs w hw display n]⟩
 
 /-- Above some bound, two linked unit lists stop with the same effects. -/
-def StopsAgree (intrinsics : List StableIntrinsic) (ready : State World.probe)
+def StopsAgree (promises : List HostPromise) (ready : State World.probe)
     (a b : List LinkedUnit) : Prop :=
-  ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ display n, bound ≤ n →
+  ∃ bound, ∀ w, HostPromise.Worlds promises w → ∀ display n, bound ≤ n →
     ∀ out (world : Host w) view,
     StopsAt n a (linkState w display ready) out world view ↔
       StopsAt n b (linkState w display ready) out world view
 
-theorem StopsAgree.refl (intrinsics : List StableIntrinsic) (ready : State World.probe)
-    (a : List LinkedUnit) : StopsAgree intrinsics ready a a :=
+theorem StopsAgree.refl (promises : List HostPromise) (ready : State World.probe)
+    (a : List LinkedUnit) : StopsAgree promises ready a a :=
   ⟨0, fun _ _ _ _ _ _ _ _ => Iff.rfl⟩
 
-theorem StopsAgree.trans {intrinsics : List StableIntrinsic} {ready : State World.probe}
-    {a b c : List LinkedUnit} (ab : StopsAgree intrinsics ready a b)
-    (bc : StopsAgree intrinsics ready b c) : StopsAgree intrinsics ready a c := by
+theorem StopsAgree.trans {promises : List HostPromise} {ready : State World.probe}
+    {a b c : List LinkedUnit} (ab : StopsAgree promises ready a b)
+    (bc : StopsAgree promises ready b c) : StopsAgree promises ready a c := by
   obtain ⟨boundAB, ab⟩ := ab
   obtain ⟨boundBC, bc⟩ := bc
   exact ⟨max boundAB boundBC, fun w hw display n hn out world view =>
     (ab w hw display n (by omega) out world view).trans (bc w hw display n (by omega) out world view)⟩
 
-theorem StopsAgree.symm {intrinsics : List StableIntrinsic} {ready : State World.probe}
-    {a b : List LinkedUnit} (ab : StopsAgree intrinsics ready a b) : StopsAgree intrinsics ready b a := by
+theorem StopsAgree.symm {promises : List HostPromise} {ready : State World.probe}
+    {a b : List LinkedUnit} (ab : StopsAgree promises ready a b) : StopsAgree promises ready b a := by
   obtain ⟨bound, ab⟩ := ab
   exact ⟨bound, fun w hw display n hn out world view => (ab w hw display n hn out world view).symm⟩
 
-theorem StopsAgree.of_runs {intrinsics : List StableIntrinsic} {ready : State World.probe}
+theorem StopsAgree.of_runs {promises : List HostPromise} {ready : State World.probe}
     {a b : List LinkedUnit}
-    (runs : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ display n,
+    (runs : ∀ w, HostPromise.Worlds promises w → ∀ display n,
       runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready)) :
-    StopsAgree intrinsics ready a b :=
+    StopsAgree promises ready a b :=
   ⟨0, fun w hw display n _ out world view => by simp only [StopsAt, runs w hw display n]⟩
 
 /-- `RunsAgree`, and when `stops` holds also `StopsAgree`. -/
-def Agrees (stops : Bool) (intrinsics : List StableIntrinsic) (ready : State World.probe)
+def Agrees (stops : Bool) (promises : List HostPromise) (ready : State World.probe)
     (a b : List LinkedUnit) : Prop :=
-  RunsAgree intrinsics ready a b ∧ (stops = true → StopsAgree intrinsics ready a b)
+  RunsAgree promises ready a b ∧ (stops = true → StopsAgree promises ready a b)
 
-theorem Agrees.refl (stops : Bool) (intrinsics : List StableIntrinsic) (ready : State World.probe)
-    (a : List LinkedUnit) : Agrees stops intrinsics ready a a :=
-  ⟨RunsAgree.refl intrinsics ready a, fun _ => StopsAgree.refl intrinsics ready a⟩
+theorem Agrees.refl (stops : Bool) (promises : List HostPromise) (ready : State World.probe)
+    (a : List LinkedUnit) : Agrees stops promises ready a a :=
+  ⟨RunsAgree.refl promises ready a, fun _ => StopsAgree.refl promises ready a⟩
 
-theorem Agrees.trans {s t : Bool} {intrinsics : List StableIntrinsic} {ready : State World.probe}
-    {a b c : List LinkedUnit} (ab : Agrees s intrinsics ready a b) (bc : Agrees t intrinsics ready b c) :
-    Agrees (s && t) intrinsics ready a c :=
+theorem Agrees.trans {s t : Bool} {promises : List HostPromise} {ready : State World.probe}
+    {a b c : List LinkedUnit} (ab : Agrees s promises ready a b) (bc : Agrees t promises ready b c) :
+    Agrees (s && t) promises ready a c :=
   ⟨ab.1.trans bc.1, fun h => by
     simp only [Bool.and_eq_true] at h
     exact (ab.2 h.1).trans (bc.2 h.2)⟩
 
-theorem Agrees.symm {s : Bool} {intrinsics : List StableIntrinsic} {ready : State World.probe}
-    {a b : List LinkedUnit} (ab : Agrees s intrinsics ready a b) : Agrees s intrinsics ready b a :=
+theorem Agrees.symm {s : Bool} {promises : List HostPromise} {ready : State World.probe}
+    {a b : List LinkedUnit} (ab : Agrees s promises ready a b) : Agrees s promises ready b a :=
   ⟨ab.1.symm, fun h => (ab.2 h).symm⟩
 
-theorem Agrees.weaken {intrinsics : List StableIntrinsic} {ready : State World.probe}
-    {a b : List LinkedUnit} (ab : RunsAgree intrinsics ready a b) : Agrees false intrinsics ready a b :=
+theorem Agrees.weaken {promises : List HostPromise} {ready : State World.probe}
+    {a b : List LinkedUnit} (ab : RunsAgree promises ready a b) : Agrees false promises ready a b :=
   ⟨ab, fun h => by cases h⟩
 
-theorem Agrees.of_runs {intrinsics : List StableIntrinsic} {ready : State World.probe}
+theorem Agrees.of_runs {promises : List HostPromise} {ready : State World.probe}
     {a b : List LinkedUnit}
-    (runs : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ display n,
+    (runs : ∀ w, HostPromise.Worlds promises w → ∀ display n,
       runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready)) :
-    Agrees true intrinsics ready a b :=
+    Agrees true promises ready a b :=
   ⟨RunsAgree.of_runs runs, fun _ => StopsAgree.of_runs runs⟩
 
 /-- Two segments with the same normal completions, neither of which throws

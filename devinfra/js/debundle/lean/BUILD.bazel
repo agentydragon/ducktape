@@ -832,10 +832,10 @@ lean_library(
     name = "corejs_linked_pivot_check",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCheck.lean"],
     deps = [
+        ":corejs_host_promise",
         ":corejs_linked_pivot",
         ":corejs_literal_value",
         ":corejs_request_allocation",
-        ":corejs_stable_intrinsic",
         ":corejs_string_initializer",
         ":corejs_structural_refusal",
         ":corejs_syntax_match",
