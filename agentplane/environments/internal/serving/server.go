@@ -56,11 +56,12 @@ type Server struct {
 // the manager's leader-scoped caches, including watch streams and authorization conflict retries.
 // Every Identity reader resolves Identities from the PolicyService view identities, which the caller runs.
 // records receives each Sandbox the service writes; nil while the record store is off. With serveRecords, a
-// listening records also answers Get, List and Watch.
+// listening records also answers Get, List and Watch, and with authoritative it holds the Sandbox records, which
+// mutations and resume write.
 func New(
 	c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, policy policypb.PolicyServiceClient,
 	identities *identitycache.Cache, claims *sandboxclaims.Owner, inspector requester.Inspector, records *recordstore.Store,
-	serveRecords bool,
+	serveRecords, authoritative bool,
 ) (*Server, error) {
 	if identities == nil {
 		return nil, errors.New("EnvironmentService needs a PolicyService Identity view")
@@ -99,6 +100,7 @@ func New(
 		WakeServiceCallers:     c.WakeServiceCallers,
 		OperatorServiceCallers: c.ServiceOperators,
 		Records:                records,
+		AuthoritativeRecords:   authoritative,
 	})
 	if err != nil {
 		return nil, err
@@ -115,7 +117,7 @@ func New(
 		}
 	}
 	serviceOptions := environmentservice.Options{
-		Claims: claims, Records: records, ServeRecords: serveRecords, WorkloadInspector: inspector,
+		Claims: claims, Records: records, ServeRecords: serveRecords, AuthoritativeRecords: authoritative, WorkloadInspector: inspector,
 		ServiceReaders: sets.New(c.ServiceReaders...), ServiceManagers: sets.New(c.ServiceManagers...),
 		ServiceLaunchers: sets.New(c.ServiceLaunchers...), WakeExecutors: sets.New(c.WakeExecutors...),
 		TemplateWriters: sets.New(c.TemplateWriters...),

@@ -49,6 +49,9 @@ type Options struct {
 	PolicyReady            func() error
 	// Records receives each Sandbox a resume writes; nil while the record store is off.
 	Records *recordstore.Store
+	// AuthoritativeRecords makes Records the Sandbox records, which resume reads and writes instead of the custom
+	// resources.
+	AuthoritativeRecords bool
 }
 
 // Policy holds the permission checks and optimistic Sandbox writes behind explicit resume and
@@ -65,7 +68,7 @@ type Policy struct {
 	operatorServices sets.Set[string]
 	environmentRules *reader.Index[access.Rule]
 	policyReady      func() error
-	records          *recordstore.Store
+	records          recordstore.Records
 }
 
 // NewPolicy requires an uncached Kubernetes client; policy views remain local to each consumer.
@@ -79,13 +82,17 @@ func NewPolicy(options Options) (*Policy, error) {
 	if err := auth.ValidateServiceCallers(options.OperatorServiceCallers); err != nil {
 		return nil, fmt.Errorf("operator service callers: %w", err)
 	}
-	sandboxes, err := sandboxreader.New(options.Namespace, options.Objects, options.Identities)
+	if options.AuthoritativeRecords && options.Records == nil {
+		return nil, errors.New("authoritative Sandbox records need the record store")
+	}
+	records := recordstore.Records{Objects: options.Objects, Store: options.Records, Authoritative: options.AuthoritativeRecords}
+	sandboxes, err := sandboxreader.New(options.Namespace, records.Reader(), options.Identities)
 	if err != nil {
 		return nil, err
 	}
 	return &Policy{
 		namespace: options.Namespace, objects: options.Objects, identities: options.Identities, sandboxes: sandboxes,
-		environmentRules: options.EnvironmentRules, policyReady: options.PolicyReady, records: options.Records,
+		environmentRules: options.EnvironmentRules, policyReady: options.PolicyReady, records: records,
 		wakeServices: sets.New(options.WakeServiceCallers...), operatorServices: sets.New(options.OperatorServiceCallers...),
 	}, nil
 }
@@ -175,17 +182,16 @@ func (s *Policy) applyResume(
 		}
 
 		nextGeneration := view.Spec.WakeGeneration + 1
-		updated := view.DeepCopy()
-		updated.Spec.Running = true
-		updated.Spec.WakeGeneration = nextGeneration
-		err = s.objects.Patch(ctx, updated, client.MergeFromWithOptions(view, client.MergeFromWithOptimisticLock{}))
+		err = s.records.WriteSpec(ctx, view.DeepCopy(), func(spec *sandboxapi.SandboxSpec) {
+			spec.Running = true
+			spec.WakeGeneration = nextGeneration
+		})
 		if apierrors.IsConflict(err) {
 			continue
 		}
 		if err != nil {
 			return unknownAssessment(view.Spec.WakeGeneration)
 		}
-		s.records.Changed(ctx, updated)
 		reason := environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED
 		if automatic && s.isWakeBroker(caller) && (eligibility == nil || eligibility.GetState() != environmentlifecyclepb.ResumeEligibilityState_RESUME_ELIGIBILITY_STATE_AVAILABLE) {
 			reason = environmentlifecyclepb.WakeReason_WAKE_REASON_ALLOWED_WAKE_BROKER
@@ -445,7 +451,7 @@ func (s *Policy) ReadTarget(ctx context.Context, target *Target) (*sandboxapi.Sa
 		return nil, status.Error(codes.NotFound, "Sandbox target not found")
 	}
 	var object sandboxapi.Sandbox
-	if err := s.objects.Get(ctx, types.NamespacedName{Namespace: target.Namespace, Name: target.Name}, &object); apierrors.IsNotFound(err) {
+	if err := s.records.Reader().Get(ctx, types.NamespacedName{Namespace: target.Namespace, Name: target.Name}, &object); apierrors.IsNotFound(err) {
 		return nil, status.Error(codes.NotFound, "Sandbox target not found")
 	} else if err != nil {
 		return nil, status.Error(codes.Unavailable, "Sandbox state is unavailable")

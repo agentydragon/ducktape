@@ -41,6 +41,7 @@ go_test(
     embed = [":management"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/environments/internal/recordstore",
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/service/view",
         "//agentplane/environments/v1:environment_service_go_proto",

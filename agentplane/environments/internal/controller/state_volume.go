@@ -83,7 +83,7 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 		}
 		sandbox.Status.Volumes.State = current
 		// Persist the identity before a workload can start; a status conflict leaves the PVC intact.
-		if err := r.Status().Update(ctx, sandbox); err != nil {
+		if err := r.writeStatus(ctx, sandbox); err != nil {
 			return nil, err
 		}
 	}

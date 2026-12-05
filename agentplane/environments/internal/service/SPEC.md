@@ -62,11 +62,12 @@ diagnostics while suspended.
   on the live UID and Kubernetes resourceVersion. Delete requires reported suspension. Uncertain
   outcomes stay uncertain; callers reconcile the same intent before deciding whether to retry.
 - A manager may change or clear `spec.identity` with an optimistic, UID/resourceVersion-fenced
-  Kubernetes patch. The CRD's CEL admission rule is the only stopped-state gate: the current
-  Sandbox must report `stopStage: Stopped` (or have no first status report). Retained Sessions
+  write. The current Sandbox must report `stopStage: Stopped` (or have no first status report);
+  otherwise the change fails `FAILED_PRECONDITION`. The CRD's CEL admission rule enforces the same
+  for custom resources. Retained Sessions
   do not prevent rebinding and keep their recorded Identity. Dispatcher rechecks the live Identity
   at admission, placement and command delivery; their next command fails `execution_identity_changed`.
-  The selected Identity is revalidated by UID during the patch, but deletion and same-name recreation
+  The selected Identity is revalidated by UID during the write, but deletion and same-name recreation
   after that read remain a cross-resource race because the Sandbox spec stores only a name.
 - Workspace and state volumes carry over a rebind: the next Identity reads whatever the previous one
   left, including privileged files. Accepted risk (operator, 2026-11-10); the app warns when an

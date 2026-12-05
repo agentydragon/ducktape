@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -51,7 +52,7 @@ func newAccess(t *testing.T, objects ...client.Object) (*Access, client.Client) 
 	t.Helper()
 	underlying := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(objects...).Build()
 	objectsClient := &assigningClient{Client: underlying}
-	access, err := New(namespace, objectsClient, agentView(t, underlying), sandboxclaims.Disabled(), nil, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, recordstore.Records{Objects: objectsClient}, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
 	objects := &assigningClient{Client: base}
 	caller := Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}
-	access, err := New(namespace, objects, agentView(t, base), sandboxclaims.Disabled(), nil, caller)
+	access, err := New(namespace, recordstore.Records{Objects: objects}, agentView(t, base), sandboxclaims.Disabled(), caller)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	if err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("same Create retry = %#v, %v", retry, err)
 	}
-	otherCaller, err := New(namespace, objects, agentView(t, base), sandboxclaims.Disabled(), nil, Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"})
+	otherCaller, err := New(namespace, recordstore.Records{Objects: objects}, agentView(t, base), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +245,7 @@ func TestPatchConflictRetriesAndRechecksUID(t *testing.T) {
 	resource := testSandbox("replaceable", "old-uid", sandboxapi.OperatingModeRunning)
 	underlying := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(resource).Build()
 	conflicts := &conflictOnceClient{Client: underlying}
-	access, err := New(namespace, conflicts, agentView(t, underlying), sandboxclaims.Disabled(), nil, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, recordstore.Records{Objects: conflicts}, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +258,7 @@ func TestPatchConflictRetriesAndRechecksUID(t *testing.T) {
 
 	underlying = clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(resource.DeepCopy()).Build()
 	replacing := &replaceBeforeRetryClient{Client: underlying}
-	access, err = New(namespace, replacing, agentView(t, underlying), sandboxclaims.Disabled(), nil, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err = New(namespace, recordstore.Records{Objects: replacing}, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +277,7 @@ func TestIdentityPatchRetriesWithCurrentResourceVersion(t *testing.T) {
 	policy := policyservicetesting.New(t, base, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "agent")
 	objects := &concurrentPolicyClient{Client: base}
-	access, err := New(namespace, objects, policy.View(), sandboxclaims.Disabled(), nil, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, recordstore.Records{Objects: objects}, policy.View(), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +372,7 @@ func isInvalid(err error) bool {
 func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
 	objects := &assigningClient{Client: base}
-	access, err := New(namespace, objects, agentView(t, base), sandboxclaims.Disabled(), nil, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, recordstore.Records{Objects: objects}, agentView(t, base), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +425,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 	base := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
 	objects := &lostCreateClient{assigningClient: assigningClient{Client: base}}
-	access, err := New(namespace, objects, agentView(t, base), sandboxclaims.Disabled(), nil, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, recordstore.Records{Objects: objects}, agentView(t, base), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -506,7 +507,7 @@ func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *te
 				}
 				return nil
 			}
-			access, err := New(namespace, objects, agentView(t, underlying), sandboxclaims.Disabled(), nil, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+			access, err := New(namespace, recordstore.Records{Objects: objects}, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -542,7 +543,7 @@ func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
 		}
 		return context.DeadlineExceeded
 	}
-	access, err := New(namespace, objects, agentView(t, underlying), sandboxclaims.Disabled(), nil, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, recordstore.Records{Objects: objects}, agentView(t, underlying), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}

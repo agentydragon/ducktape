@@ -1,4 +1,4 @@
-"""Environment identity changes through Chromium, the Gateway and Kubernetes admission."""
+"""Environment identity changes through Chromium, the Gateway and EnvironmentService's stopped-state rule."""
 
 from typing import cast
 
@@ -14,7 +14,7 @@ from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from testing.frontend_visual.capture import VisualPage
 
 
-async def test_environment_identity_change_obeys_real_gateway_and_kubernetes_admission(
+async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_state_rule(
     review_view: VisualPage,
     db_url: str,
     event_logs: SessionHistory,
@@ -65,7 +65,7 @@ async def test_environment_identity_change_obeys_real_gateway_and_kubernetes_adm
 
         refused = await change()
         assert refused["status"] == 400
-        assert "nothing runs" in str(refused["body"])
+        assert cast(dict[str, object], refused["body"])["code"] == 9  # FAILED_PRECONDITION
         assert (await sandbox.sandbox())["spec"]["identity"] == {"name": initial_identity}
 
         await sandbox.patch_sandbox_status({"status": {"stopStage": "Stopped"}})

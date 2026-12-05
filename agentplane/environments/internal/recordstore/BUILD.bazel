@@ -6,6 +6,7 @@ go_library(
         "migrations.go",
         "mirror.go",
         "reader.go",
+        "records.go",
         "store.go",
         "templates.go",
         "writes.go",
@@ -36,6 +37,7 @@ go_test(
     srcs = [
         "integration_testmain_test.go",
         "reader_integration_test.go",
+        "records_integration_test.go",
         "store_integration_test.go",
         "templates_integration_test.go",
         "writes_integration_test.go",

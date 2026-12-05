@@ -40,7 +40,7 @@ func (s *Service) managementAccess(ctx context.Context, origin *environmentpb.En
 				return nil, err
 			}
 		}
-		return management.New(s.namespace, s.objects, s.identities, s.claims, s.records, management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID})
+		return management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID})
 	default:
 		return nil, status.Error(codes.PermissionDenied, "environment management requires a direct caller")
 	}
@@ -66,7 +66,7 @@ func (s *Service) templateAccess(ctx context.Context) (*management.Access, error
 		if !s.serviceLaunchers.Has(admitted.Caller.SPIFFEID) && !s.serviceManagers.Has(admitted.Caller.SPIFFEID) {
 			return nil, status.Error(codes.PermissionDenied, "service caller cannot list environment templates")
 		}
-		return management.New(s.namespace, s.objects, s.identities, s.claims, s.records, management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID})
+		return management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID})
 	default:
 		return nil, status.Error(codes.PermissionDenied, "caller cannot list environment templates")
 	}
@@ -167,6 +167,7 @@ func managementError(ctx context.Context, err error) error {
 	var running *management.SandboxRunningError
 	var unknown *management.SandboxModeUnknownError
 	var teardown *management.SandboxTearingDownError
+	var notStopped *management.SandboxNotStoppedError
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return status.FromContextError(err).Err()
@@ -178,7 +179,8 @@ func managementError(ctx context.Context, err error) error {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.As(err, &conflict), apierrors.IsAlreadyExists(err):
 		return status.Error(codes.AlreadyExists, err.Error())
-	case errors.As(err, &running), errors.As(err, &unknown), errors.As(err, &teardown), apierrors.IsConflict(err):
+	case errors.As(err, &running), errors.As(err, &unknown), errors.As(err, &teardown), errors.As(err, &notStopped),
+		apierrors.IsConflict(err):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	default:
 		slog.ErrorContext(ctx, "environment management failed", "error", err)
