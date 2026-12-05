@@ -25,6 +25,13 @@ type baseOperations struct {
 	remove  func(context.Context, baseFinding, func(string)) removalResult
 }
 
+type baseStartup struct {
+	locations   []baseLocation
+	operations  baseOperations
+	filesystems []filesystemUsage
+	err         error
+}
+
 func scanBases(ctx context.Context, locations []baseLocation, workers int, inspect func(baseLocation) baseFinding) <-chan baseFinding {
 	findings := make(chan baseFinding)
 	var index atomic.Int64
@@ -82,34 +89,34 @@ func removeBases(ctx context.Context, jobs <-chan baseFinding, workers int,
 }
 
 func runCleanup(
-	ctx context.Context, locations []baseLocation, workers int, prune bool, operations baseOperations,
+	ctx context.Context, prepare func(context.Context) baseStartup, workers int, prune bool,
 	report *baseReport, gitEvents <-chan any, cache *repoCachePlan, cloneBases chan baseFinding,
 ) error {
-	findings := scanBases(ctx, locations, workers, operations.inspect)
+	var startup <-chan baseStartup
+	if prepare != nil {
+		started := make(chan baseStartup, 1)
+		startup = started
+		go func() { started <- prepare(ctx) }()
+	}
+	var findings <-chan baseFinding
 	var jobs chan baseFinding
 	var results <-chan removalResult
 	var cacheEvents <-chan any
-	var detachedBases chan string
+	var detachedBases, cacheNotifications chan string
 	if cache != nil {
 		events := make(chan any)
 		cacheEvents = events
-		// Each output base can be removed at most once. This buffer lets
-		// base removal continue while the cache scans or detaches entries.
-		notifications := make(chan string, len(locations))
-		detachedBases = notifications
+		notifications := make(chan string)
+		cacheNotifications = notifications
 		go func() {
 			defer close(events)
 			runRepoCache(ctx, *cache, prune, notifications, events)
 		}()
 	}
-	if prune && len(locations) > 0 {
-		jobs = make(chan baseFinding)
-		// Two simultaneous recursive deletions are enough to let progress
-		// continue around a busy disk without flooding it with metadata I/O.
-		results = removeBases(ctx, jobs, min(workers, 2), operations.remove, detachedBases)
-	}
 	done := ctx.Done()
-	var waiting []baseFinding
+	// Forward dependencies without making the producer wait for another lane.
+	var waiting, cloneOffers []baseFinding
+	var cacheOffers []string
 	waitingForWorkspace := map[string][]baseFinding{}
 	removedWorkspaces := map[string]string{}
 	var cleanupErr error
@@ -128,37 +135,52 @@ func runCleanup(
 	update := time.NewTicker(250 * time.Millisecond)
 	defer update.Stop()
 
-	for findings != nil || results != nil || gitEvents != nil || cacheEvents != nil {
-		if findings == nil && cloneBases != nil {
+	for startup != nil || findings != nil || results != nil || gitEvents != nil || cacheEvents != nil {
+		if cloneBases != nil && (gitEvents == nil || startup == nil && findings == nil && len(cloneOffers) == 0) {
 			close(cloneBases)
 			cloneBases = nil
 		}
-		if findings == nil && gitEvents == nil && len(waiting) == 0 && jobs != nil {
+		if startup == nil && findings == nil && gitEvents == nil && len(waiting) == 0 && jobs != nil {
 			close(jobs)
 			jobs = nil
 		}
-		if results == nil && detachedBases != nil {
-			close(detachedBases)
-			detachedBases = nil
+		if cacheNotifications != nil && (cacheEvents == nil || startup == nil && results == nil && len(cacheOffers) == 0) {
+			close(cacheNotifications)
+			cacheNotifications = nil
 		}
-		var next baseFinding
-		var ready chan<- baseFinding
-		if len(waiting) != 0 {
-			next = waiting[0]
-			ready = jobs
-		}
+		next, ready := nextQueuedItem(waiting, jobs)
+		cloneNext, cloneReady := nextQueuedItem(cloneOffers, cloneBases)
+		cacheNext, cacheReady := nextQueuedItem(cacheOffers, cacheNotifications)
 		select {
 		case <-done:
 			// Inspectors can be blocked in a filesystem read. They have no
 			// mutations to finish, unlike a worker that is detaching a base.
-			findings, done, waiting = nil, nil, nil
+			startup, findings, done, waiting, cloneOffers, cacheOffers = nil, nil, nil, nil, nil, nil
+		case prepared := <-startup:
+			startup = nil
+			if prepared.err != nil {
+				cleanupErr = errors.Join(cleanupErr, prepared.err)
+				continue
+			}
+			locations := prepared.locations
+			report.total = len(locations)
+			report.addFilesystems(prepared.filesystems)
+			findings = scanBases(ctx, locations, workers, prepared.operations.inspect)
+			if prune && len(locations) != 0 {
+				jobs = make(chan baseFinding)
+				if cacheNotifications != nil {
+					detachedBases = make(chan string)
+				}
+				// Limit simultaneous recursive erasure to bound disk I/O.
+				results = removeBases(ctx, jobs, min(workers, 2), prepared.operations.remove, detachedBases)
+			}
 		case finding, ok := <-findings:
 			if !ok {
 				findings = nil
 				continue
 			}
 			if cloneBases != nil && finding.workspace != "" {
-				cloneBases <- finding
+				cloneOffers = append(cloneOffers, finding)
 			}
 			if finding.waitsForWorkspace {
 				if reason := removedWorkspaces[finding.workspace]; reason != "" {
@@ -231,9 +253,18 @@ func runCleanup(
 		case ready <- next:
 			waiting = waiting[1:]
 			report.activeRemovals++
+		case cloneReady <- cloneNext:
+			cloneOffers = cloneOffers[1:]
+		case cacheReady <- cacheNext:
+			cacheOffers = cacheOffers[1:]
+		case base := <-detachedBases:
+			if cacheNotifications != nil && ctx.Err() == nil {
+				cacheOffers = append(cacheOffers, base)
+			}
 		case result, ok := <-results:
 			if !ok {
 				results = nil
+				detachedBases = nil
 				continue
 			}
 			report.activeRemovals--

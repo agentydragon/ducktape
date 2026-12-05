@@ -84,7 +84,7 @@ func TestRunPrunesWhileInspectionIsBlocked(t *testing.T) {
 	entered := make(chan struct{})
 	deleted := make(chan struct{})
 	report := newReport(io.Discard, io.Discard, true, false, false, []baseLocation{ready, slow})
-	err := runCleanup(ctx, []baseLocation{ready, slow}, 2, true, baseOperations{
+	operations := baseOperations{
 		inspect: func(location baseLocation) baseFinding {
 			if location == slow {
 				close(entered)
@@ -107,7 +107,10 @@ func TestRunPrunesWhileInspectionIsBlocked(t *testing.T) {
 			}
 			return result
 		},
-	}, report, nil, nil, nil)
+	}
+	err := runCleanup(ctx, func(context.Context) baseStartup {
+		return baseStartup{locations: []baseLocation{ready, slow}, operations: operations}
+	}, 2, true, report, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,4 +280,38 @@ func holdBazelTestLock(t *testing.T, ctx context.Context, lockEnvironment string
 	}
 
 	return releaseLock
+}
+
+func TestBazelPreparationDoesNotBlockGitOrRepoCache(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	root := createGitRepository(t)
+	tree := fixtureWorktree(t, root, "landed")
+	events := startGitCleanup(ctx, gitPlan{path: root, worktrees: true, prune: true})
+	cache := newCacheFixture(t)
+	entry := createCacheEntry(t, cache, 1)
+	report := newReport(io.Discard, io.Discard, true, false, false, nil)
+
+	startup := func(ctx context.Context) baseStartup {
+		ticker := time.NewTicker(20 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			_, treeErr := os.Lstat(tree)
+			_, entryErr := os.Lstat(entry)
+			if errors.Is(treeErr, os.ErrNotExist) && errors.Is(entryErr, os.ErrNotExist) {
+				return baseStartup{}
+			}
+			select {
+			case <-ctx.Done():
+				return baseStartup{err: ctx.Err()}
+			case <-ticker.C:
+			}
+		}
+	}
+	if err := runCleanup(ctx, startup, 1, true, report, events, &cache, nil); err != nil || ctx.Err() != nil {
+		t.Fatalf("Git and cache did not prune during Bazel startup: %v, %v", err, ctx.Err())
+	}
+	if report.rows[gitWorktrees].removals[removed] != 1 || report.rows[repoCacheEntries].removals[removed] != 1 {
+		t.Fatalf("unexpected outcomes: %v", report.rows)
+	}
 }

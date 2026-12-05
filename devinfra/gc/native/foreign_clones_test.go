@@ -296,7 +296,9 @@ func TestForeignCloneRemovalReleasesWaitingBaseAndCache(t *testing.T) {
 		},
 	}
 	report := newReport(io.Discard, io.Discard, true, false, false, []baseLocation{base})
-	if err := runCleanup(ctx, []baseLocation{base}, 1, true, operations, report, events, &plan, provenance); err != nil {
+	if err := runCleanup(ctx, func(context.Context) baseStartup {
+		return baseStartup{locations: []baseLocation{base}, operations: operations}
+	}, 1, true, report, events, &plan, provenance); err != nil {
 		t.Fatal(err)
 	}
 	if report.removals[removed] != 1 || report.rows[repoCacheEntries].removals[removed] != 1 {
