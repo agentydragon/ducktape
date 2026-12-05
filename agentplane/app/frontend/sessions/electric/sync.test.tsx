@@ -1020,13 +1020,12 @@ it("cancels an in-flight snapshot when the shape closes", async () => {
 it("does not start retirement recovery after a shape closes during a 409", async () => {
   const sync = stubSync();
   sync.retire("entities-1", "entities-2");
-  let shape: Shape;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await sync.fetch(input, init);
     if (init?.method === "POST" && response.status === 409) shape.close();
     return response;
   });
-  shape = new Shape(
+  const shape = new Shape(
     `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
     () => {},
     () => {},
