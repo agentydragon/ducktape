@@ -41,13 +41,13 @@ pub(crate) use swc_ecma_ast::*;
 pub(crate) use swc_ecma_visit::{Visit, VisitWith};
 
 pub(crate) use analysis_domain::builtins::{self, Invocation};
-pub(crate) use analysis_domain::item_views::TopLevelItemView;
 pub(crate) use analysis_domain::primitive::evaluate;
 pub(crate) use analysis_vocabulary::effect::{
     CoerceSite, Effect, HavocCause, InvokeSite, binary_throws,
 };
 pub(crate) use analysis_vocabulary::execution_evidence::SourceLocator;
 pub(crate) use analysis_vocabulary::purity::{Effects, Purity};
+pub(crate) use js_ast::TopLevelItemView;
 
 mod array_spreads;
 pub mod callable_inference;

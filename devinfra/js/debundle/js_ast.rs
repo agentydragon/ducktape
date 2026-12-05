@@ -1,10 +1,12 @@
 use source_identity::{SourceUnitOrdinal, StatementId};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use binding_targets::{DeclShape, decl_shape, declaration_name_strings};
+use binding_targets::{
+    DeclShape, decl_shape, declaration_ids, declaration_name_strings, hoisted_var_ids,
+};
 use serde::{Deserialize, Serialize};
 use swc_atoms::{Atom, Wtf8Atom};
 use swc_common::comments::{Comment, CommentKind, Comments, SingleThreadedComments};
@@ -14,11 +16,11 @@ use swc_common::{
     Spanned, SyntaxContext,
 };
 use swc_ecma_ast::{
-    ArrayLit, CallExpr, Callee, ComputedPropName, Decl, EsReserved, ExportNamedSpecifier,
-    ExportSpecifier, Expr, ExprOrSpread, Id, Ident, IdentName, ImportDecl, ImportNamedSpecifier,
-    ImportPhase, ImportSpecifier, Lit, MemberExpr, MemberProp, MetaPropExpr, MetaPropKind, Module,
-    ModuleDecl, ModuleExportName, ModuleItem, NamedExport, NewExpr, Stmt, Str, VarDecl,
-    VarDeclKind, VarDeclarator,
+    ArrayLit, CallExpr, Callee, ComputedPropName, Decl, DefaultDecl, EsReserved, ExportDecl,
+    ExportNamedSpecifier, ExportSpecifier, Expr, ExprOrSpread, Id, Ident, IdentName, ImportDecl,
+    ImportNamedSpecifier, ImportPhase, ImportSpecifier, Lit, MemberExpr, MemberProp, MetaPropExpr,
+    MetaPropKind, Module, ModuleDecl, ModuleExportName, ModuleItem, NamedExport, NewExpr, Stmt,
+    Str, VarDecl, VarDeclKind, VarDeclarator,
 };
 use swc_ecma_codegen::text_writer::JsWriter;
 use swc_ecma_codegen::{Config, Emitter};
@@ -1079,6 +1081,115 @@ pub fn new_url_expr(source: &str) -> Expr {
         ]),
         type_args: None,
     })
+}
+
+#[derive(Clone)]
+pub enum TopLevelItemView<'a> {
+    Borrowed(&'a ModuleItem),
+    Owned {
+        item: ModuleItem,
+        provenance: SplitDeclaratorProvenance<'a>,
+    },
+}
+
+/// Original parent and child coordinates for a canonical comma-list split.
+/// The cloned analysis item is still the one consumed by per-source-unit
+/// analysis; this borrowed origin lets source-based proofs check that item
+/// against its exact original declarator without rediscovering it by name.
+#[derive(Clone)]
+pub struct SplitDeclaratorProvenance<'a> {
+    pub parent_item: &'a ModuleItem,
+    pub declarator_index: usize,
+}
+
+impl TopLevelItemView<'_> {
+    pub fn as_module_item(&self) -> &ModuleItem {
+        match self {
+            Self::Borrowed(item) => item,
+            Self::Owned { item, .. } => item,
+        }
+    }
+}
+
+/// View the top-level body as one statement per source unit. Multi-declarator
+/// top-level `var/let/const` statements are split into N
+/// single-declarator statements preserving source order; unchanged
+/// statements stay borrowed so the analyzer does not clone the whole
+/// app chunk just to get per-declarator ownership.
+pub fn top_level_item_views(body: &[ModuleItem]) -> Vec<TopLevelItemView<'_>> {
+    let mut out = Vec::with_capacity(body.len());
+    for item in body {
+        match item {
+            ModuleItem::Stmt(Stmt::Decl(Decl::Var(var))) if var.decls.len() > 1 => {
+                for (declarator_index, decl) in var.decls.iter().enumerate() {
+                    let single = VarDeclShape::of(var).with_decls(decl.span, vec![decl.clone()]);
+                    let item_view = ModuleItem::Stmt(Stmt::Decl(Decl::Var(Box::new(single))));
+                    out.push(TopLevelItemView::Owned {
+                        item: item_view,
+                        provenance: SplitDeclaratorProvenance {
+                            parent_item: item,
+                            declarator_index,
+                        },
+                    });
+                }
+            }
+            ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(export_decl)) => {
+                match &export_decl.decl {
+                    Decl::Var(var) if var.decls.len() > 1 => {
+                        for (declarator_index, decl) in var.decls.iter().enumerate() {
+                            let single =
+                                VarDeclShape::of(var).with_decls(decl.span, vec![decl.clone()]);
+                            let item_view =
+                                ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(ExportDecl {
+                                    span: decl.span,
+                                    decl: Decl::Var(Box::new(single)),
+                                }));
+                            out.push(TopLevelItemView::Owned {
+                                item: item_view,
+                                provenance: SplitDeclaratorProvenance {
+                                    parent_item: item,
+                                    declarator_index,
+                                },
+                            });
+                        }
+                    }
+                    _ => out.push(TopLevelItemView::Borrowed(item)),
+                }
+            }
+            _ => out.push(TopLevelItemView::Borrowed(item)),
+        }
+    }
+    out
+}
+
+pub fn collect_declared_names(item: &ModuleItem) -> BTreeSet<Id> {
+    match item {
+        ModuleItem::Stmt(Stmt::Decl(decl)) => declaration_names(decl),
+        ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(decl)) => declaration_names(&decl.decl),
+        ModuleItem::ModuleDecl(ModuleDecl::ExportDefaultDecl(decl)) => match &decl.decl {
+            DefaultDecl::Fn(fn_expr) => fn_expr
+                .ident
+                .as_ref()
+                .map(|id| BTreeSet::from([id.to_id()]))
+                .unwrap_or_default(),
+            DefaultDecl::Class(class_expr) => class_expr
+                .ident
+                .as_ref()
+                .map(|id| BTreeSet::from([id.to_id()]))
+                .unwrap_or_default(),
+            _ => BTreeSet::new(),
+        },
+        // `var` declarations hoist to module scope out of blocks
+        // (`try { var impl = ...; } catch { var impl = ...; }`,
+        // `if`, loop bodies). The enclosing top-level statement is
+        // the binding's source_unit.
+        ModuleItem::Stmt(stmt) => hoisted_var_ids(stmt).into_iter().collect(),
+        _ => BTreeSet::new(),
+    }
+}
+
+fn declaration_names(decl: &Decl) -> BTreeSet<Id> {
+    declaration_ids(decl).into_iter().collect()
 }
 
 #[cfg(test)]

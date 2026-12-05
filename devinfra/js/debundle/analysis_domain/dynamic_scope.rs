@@ -1,6 +1,7 @@
 //! Whole-chunk dynamic scope prevents stable lexical identity proofs.
 
 use super::*;
+use js_ast::TopLevelItemView;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DynamicScopeFact {

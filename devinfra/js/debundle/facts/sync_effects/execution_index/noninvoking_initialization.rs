@@ -2,10 +2,10 @@
 
 use analysis::facts::initialization_effects::CompletedInitialization;
 use analysis::facts::initialization_effects::OwnerInitializationCoverageRefusalReason;
-use analysis_domain::item_views::{SplitDeclaratorProvenance, TopLevelItemView};
 use analysis_vocabulary::inputs::ProofDependencies;
 use analysis_vocabulary::value::{Kind, Value};
 use js_ast::item_var_decl;
+use js_ast::{SplitDeclaratorProvenance, TopLevelItemView};
 use source_identity::SourceUnitOrdinal;
 use std::collections::BTreeSet;
 use swc_common::{Span, Spanned};
@@ -736,7 +736,7 @@ impl OriginalInitializer {
 mod source_identity_tests {
     use super::{InitializationSourceIdentity, OriginalInitializer};
     use analysis::facts::initialization_effects::OwnerInitializationCoverageRefusalReason;
-    use analysis_domain::item_views::top_level_item_views;
+    use js_ast::top_level_item_views;
     use source_identity::SourceUnitOrdinal;
     use swc_common::{Spanned, SyntaxContext};
     use swc_ecma_ast::Id;
