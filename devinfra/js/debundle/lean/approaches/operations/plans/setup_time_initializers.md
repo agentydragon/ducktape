@@ -21,6 +21,13 @@ Approved (2026-12-05): A, B, C, D0, E (E only where no new promise is needed). N
   | `getSpecificColorShades` call (editor 2002)         | colors                                           | C (local call) |
   | `new Random(Date.now())` (editor 3063)              | random                                           | —              |
 
+## Findings that change C and E
+
+- **Prototype-chain reads.** `o.k = v` (OrdinarySet, `setFrom`) and `k in o` walk the chain into `Object.prototype`/`Function.prototype`. Those live in region 0, and any world-talk unit can reach them (`__proto__` getter on a handed object) and define a setter there. So an initializer that assigns properties is order-dependent in the model, not just unproven: `__publicField`'s fresh-key branch (`key in C`, then `C[k] = v`), TS enum IIFEs, `new LocalClass()` whose constructor assigns `this.x`, `getSpecificColorShades`.
+  - Needs a promise like "no code changes the intrinsic prototypes during initialization", which may belong in the `standard-globals` layer. Owner decision.
+  - Without it, C covers only IIFEs that allocate and return (`charWidth`, `(e=>e)({…})`, memoizer factories), and E nothing.
+- **`utils` after B.** Its own may-throw unit is `ns=ra(i1())` (editor position 309), the first call of es6-promise-pool's thunk: moving it reorders the vendor body (F, pinned). B alone unblocks only the 1-unit es6-promise-pool owner. `utils` reads `ns` only in `X1`'s constructor, so leaving `ns` unclaimed plus lazy back edges ([lazy cycles](lazy_cycles.md), in design) unblocks it with no proof work. `scene/Scene` likewise with `is=ra(t1())`.
+
 ## Revised sizes after reading the machinery
 
 - **C** needs completion and locality through a call: `evalExpr` → `callFn` → invocation of a fresh closure, the body run, the `ret` flow. `ReadyCompletion` covers no call. The callee is a literal function expression, so locality stays unconditional (`PivotLocal`). ~800–1,200 lines, not ~400.
