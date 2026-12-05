@@ -50,7 +50,7 @@ def reads : HostPremise → List (HostRef × HostValue)
 
 /-- Every premise the CLI accepts by name. -/
 def catalog : List HostPremise :=
-  [.intrinsic .standardMathPI, .intrinsic .unreplacedSymbol]
+  [.intrinsic .standardMathPI]
 
 def ofId (name : String) : Except String HostPremise :=
   match catalog.find? (·.id == name) with

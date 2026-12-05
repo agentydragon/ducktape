@@ -1020,7 +1020,7 @@ refused.
 | Profile            | Premise                                                                                                                                                                                                  | What it admits                                                                                                                                                                      |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `standard-globals` | `unreplaced-Math`: throughout initialization, reading the global binding `Math` returns the unreplaced intrinsic `%Math%` and has no observable effects. It holds in any ECMAScript host.                | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
-| `standard-globals` | `unreplaced-Symbol`: throughout initialization, reading the global binding `Symbol` returns `%Symbol%`, and reading its `for` returns the intrinsic `%Symbol.for%`; neither read has observable effects. | A concretely lowered declaration initialized with `Symbol.for(<string literal>)` completes normally wherever it runs, so it can run ahead too.                                      |
+| `standard-globals` | `unreplaced-Symbol`: throughout initialization, reading the global binding `Symbol` returns `%Symbol%`, and reading its `for` returns the intrinsic `%Symbol.for%`; neither read has observable effects. | A declaration initialized with `Symbol.for(<string literal>)` completes normally wherever it runs, so it can run ahead too.                                                         |
 
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that
@@ -1047,11 +1047,11 @@ writes no state, and which unit registers a key first is unobservable. The
 [symbol registry fixture](fixtures/symbol_registry/) moves two
 `Symbol.for("app.element")` declarations, together and the second alone, into
 modules that run first; an object key, which ToString converts with user code,
-stays refused. A `const` initialized with a call stays an opaque unit in this
-route, so the fixture declares with `var`, as React's bundles do.
+stays refused. One declaration is a `var`, as in React's bundles, the other a
+`const`.
 
-Each premise can also be given alone, as `--host-premise unreplaced-Math` or
-`--host-premise unreplaced-Symbol`.
+`unreplaced-Math` can also be given alone, as `--host-premise unreplaced-Math`.
+`unreplaced-Symbol` comes only with `standard-globals`.
 
 The verdict adds `hostAssumptions`: `profile` (or `null`) and `premises`, each
 with `id`, `text` and `source` (`profile:<name>` or `flag`). It lists the

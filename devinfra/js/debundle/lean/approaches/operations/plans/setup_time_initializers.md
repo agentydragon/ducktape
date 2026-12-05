@@ -12,7 +12,7 @@ Paths relative to `devinfra/js/debundle/lean/`.
 - Today every class below evaluates to world talk or `unknown`:
   - `new WeakMap()` under `browser-page`: `opaqueConstructorRef` → `unknown` (`Value.lean`; `WeakMapBoundary.stableRead_newEmpty` proves a stable `WeakMap` read does not help).
   - esbuild runtime chunks (`chunk-BLPUKQJE.js`: `__commonJS`, `__toESM`; `chunk-DIC2VAWC.js`: `__publicField`) are [stand-ins](../README.md#untouched-modules-as-opaque-stand-ins): their exports are opaque functions, every call is world talk.
-  - `Object.*`, `navigator`, `toLocaleUpperCase`: `hostMember` → `unknown`, or a world step with no purity premise. `Symbol.for(<string literal>)` is pure under `unreplaced-Symbol`, but a single `const` call initializer is still an opaque unit.
+  - `Object.*`, `navigator`, `toLocaleUpperCase`: `hostMember` → `unknown`, or a world step with no purity premise. `Symbol.for(<string literal>)` is pure under `unreplaced-Symbol`.
 
 ## Measurements
 
