@@ -1,6 +1,6 @@
 import EsmSplit.Cli
 import EsmSplit.CoreJS.ConstructedOutput
-import EsmSplit.CoreJS.IndexedHoistedSwap
+import CoreJSResearch.IndexedHoistedSwap
 import EsmSplit.CoreJS.IndexedInputChecks
 import EsmSplit.CoreJS.IndexedSourceSchedule
 import EsmSplit.CoreJS.LinkWorld

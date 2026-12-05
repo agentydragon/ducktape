@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.TerminalEntryNames
+import CoreJSResearch.TerminalEntryNames
 import EsmSplit.Split
 
 open EsmSplit CoreJS.TerminalEntryNames

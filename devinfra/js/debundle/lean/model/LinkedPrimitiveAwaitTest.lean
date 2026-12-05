@@ -1,5 +1,5 @@
 import EsmSplit.ESTree.Decode
-import EsmSplit.CoreJS.LinkedPrimitiveAwait
+import CoreJSResearch.LinkedPrimitiveAwait
 
 open CoreJS Lean
 open CoreJS.PrimitiveAwait

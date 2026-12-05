@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.TerminalPlanSelection
+import CoreJSResearch.TerminalPlanSelection
 
 open CoreJS CoreJS.TerminalExportPlacement
 

@@ -1,7 +1,7 @@
 import EsmSplit.ESTree.Decode
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.PropertyTurn
+import CoreJSResearch.PropertyTurn
 import Lean.Data.Json
 
 open CoreJS Lean

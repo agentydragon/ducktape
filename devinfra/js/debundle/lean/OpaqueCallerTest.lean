@@ -1,7 +1,7 @@
 import EsmSplit.ESTree.Decode
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.OpaqueCaller
+import CoreJSResearch.OpaqueCaller
 
 open CoreJS CoreJS.LinkedBehavior
 open Lean (Json toJson)

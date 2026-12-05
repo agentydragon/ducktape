@@ -1,5 +1,5 @@
 import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.LinkedSuffix
+import CoreJSResearch.LinkedSuffix
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.Approaches.OrderedPlan.Input
 import SplitDeclaratorSchedule

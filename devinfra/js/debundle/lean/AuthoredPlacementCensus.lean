@@ -1,7 +1,7 @@
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.IndexedCheckedSplit
 import EsmSplit.CoreJS.LinkedInputCensus
-import EsmSplit.CoreJS.OrderedConstSyntax
+import CoreJSResearch.OrderedConstSyntax
 import EsmSplit.Approaches.OrderedPlan.Input
 
 /-! Diagnostic probes of the unchanged authored ownership and priority. This

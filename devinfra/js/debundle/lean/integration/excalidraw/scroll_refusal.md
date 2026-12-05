@@ -61,7 +61,7 @@ census also records eager `Array` at `#46` and `navigator.platform` at `#376`.
    but cache the arrow itself after it. Both orders complete; the returned
    field's identity differs. Neither a syntactically bare imported call nor the
    shape of its result is sufficient to prove commutation. The existing
-   [CoreJS wrapper theorem](../../EsmSplit/CoreJS/WrapperLinked.lean)
+   [CoreJS wrapper theorem](../../x/corejs_research/CoreJSResearch/WrapperLinked.lean)
    covers a modeled wrapper, not this provider and placement.
 2. **Specify typed-array allocation over a verified constructor value.** The
    first original lowering failure names the ambient `Uint8Array` lookup.
@@ -118,7 +118,7 @@ provider cannot be dropped or assumed to evaluate under pristine globals.
 
 ### Loader invocation after a shared prefix
 
-[WrapperLoader](../../EsmSplit/CoreJS/WrapperLoader.lean) proves how the
+[WrapperLoader](../../x/corejs_research/CoreJSResearch/WrapperLoader.lean) proves how the
 original loader runs from a state that already contains the checked closure.
 The pinned source test uses the existing linked lowerer and compares the
 entire lowered provider unit at `#7`, including the loader body, to the

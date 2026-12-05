@@ -1,5 +1,5 @@
 import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.PrimitiveAwait
+import CoreJSResearch.PrimitiveAwait
 import Lean.Data.Json
 
 open CoreJS Lean

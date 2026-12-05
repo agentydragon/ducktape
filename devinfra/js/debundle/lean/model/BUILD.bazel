@@ -140,8 +140,8 @@ test_runner(
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
-        "//devinfra/js/debundle/lean:corejs_property_turn",
         "//devinfra/js/debundle/lean:estree_decode",
+        "//devinfra/js/debundle/lean/x/corejs_research:corejs_property_turn",
     ],
 )
 
@@ -163,7 +163,7 @@ test_runner(
     src = "PrimitiveAwaitTest.lean",
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_primitive_await",
+        "//devinfra/js/debundle/lean/x/corejs_research:corejs_primitive_await",
     ],
 )
 
@@ -179,9 +179,9 @@ test_runner(
     src = "LinkedPrimitiveAwaitTest.lean",
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_linked_primitive_await",
-        "//devinfra/js/debundle/lean:corejs_primitive_await",
         "//devinfra/js/debundle/lean:estree_decode",
+        "//devinfra/js/debundle/lean/x/corejs_research:corejs_linked_primitive_await",
+        "//devinfra/js/debundle/lean/x/corejs_research:corejs_primitive_await",
     ],
 )
 
@@ -200,9 +200,9 @@ test_runner(
     name = "linked_async_method_test_runner",
     src = "LinkedAsyncMethodTest.lean",
     deps = [
-        "//devinfra/js/debundle/lean:corejs_linked_async_method",
-        "//devinfra/js/debundle/lean:corejs_primitive_await",
         "//devinfra/js/debundle/lean:estree_decode",
+        "//devinfra/js/debundle/lean/x/corejs_research:corejs_linked_async_method",
+        "//devinfra/js/debundle/lean/x/corejs_research:corejs_primitive_await",
     ],
 )
 

@@ -87,9 +87,9 @@ Handling ideas below are untested sketches, not decisions.
   - Promises: objects carry `PromiseSlot` (pending/fulfilled/rejected);
     `Promise.prototype.then`/`catch`/`finally` are host members only
     ("cannot run until the Promise jobs are modeled").
-  - Jobs: [`Turn.lean`](../../EsmSplit/CoreJS/Turn.lean) has a FIFO `Job`
+  - Jobs: [`Turn.lean`](../../x/corejs_research/CoreJSResearch/Turn.lean) has a FIFO `Job`
     queue (promise, env, body), used only by
-    [`PrimitiveAwait`](../../EsmSplit/CoreJS/PrimitiveAwait.lean) and not
+    [`PrimitiveAwait`](../../x/corejs_research/CoreJSResearch/PrimitiveAwait.lean) and not
     wired into module evaluation. Async functions run their synchronous
     prefix and return a pending Promise (`AsyncPrefix`).
 

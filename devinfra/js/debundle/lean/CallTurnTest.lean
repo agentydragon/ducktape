@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.PropertyTurn
+import CoreJSResearch.PropertyTurn
 import EsmSplit.CoreJS.StateMatch
 
 open CoreJS

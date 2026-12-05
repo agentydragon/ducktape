@@ -158,7 +158,7 @@ bbr test //devinfra/js/debundle/lean/integration/library_splits:zod_v3_linked_di
 
 ## Star forwarding and remaining obligations
 
-The [static star adapter](../../EsmSplit/CoreJS/StaticStarExports.lean) resolves
+The [static star adapter](../../x/corejs_research/CoreJSResearch/StaticStarExports.lean) resolves
 ordinary star exports in a closed graph of annotated ESTree module records. It
 excludes `default`, gives explicit local exports and named re-exports priority,
 and treats two routes as one only when they resolve to the same original binding. A conflict stays

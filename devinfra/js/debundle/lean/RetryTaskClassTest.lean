@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.DeferredClassCreation
+import CoreJSResearch.DeferredClassCreation
 import EsmSplit.ESTreeEmit
 import EsmSplit.ESTreeUnits
 import EsmSplit.Approaches.OrderedPlan.Input

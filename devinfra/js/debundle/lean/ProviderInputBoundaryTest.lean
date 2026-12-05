@@ -1,7 +1,7 @@
 import EsmSplit.ESTree.Decode
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.LinkedPivotCertificate
-import EsmSplit.CoreJS.SharedProviderBoundary
+import CoreJSResearch.SharedProviderBoundary
 
 open Lean (Json toJson)
 open CoreJS CoreJS.LinkedBehavior

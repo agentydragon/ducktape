@@ -1,9 +1,9 @@
 import EsmSplit.Cli
 import EsmSplit.CoreJS.AuthenticatedSource
-import EsmSplit.CoreJS.IndexedSourceFacts
+import CoreJSResearch.IndexedSourceFacts
 import EsmSplit.CoreJS.IndexedSourceSchedule
 import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.TerminalConstructorInput
+import CoreJSResearch.TerminalConstructorInput
 import EsmSplit.Approaches.OrderedPlan.Input
 
 open Lean (Json)

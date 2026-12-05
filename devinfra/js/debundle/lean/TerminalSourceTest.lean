@@ -1,5 +1,5 @@
 import EsmSplit.CoreJS.InteriorExportNames
-import EsmSplit.CoreJS.TerminalSource
+import CoreJSResearch.TerminalSource
 
 open CoreJS CoreJS.TerminalSource
 

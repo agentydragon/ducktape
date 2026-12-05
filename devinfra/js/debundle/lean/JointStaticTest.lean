@@ -1,5 +1,5 @@
 import EsmSplit.Cli
-import EsmSplit.CoreJS.JointStatic
+import CoreJSResearch.JointStatic
 import EsmSplit.Approaches.OrderedPlan.Input
 
 open Lean (Json)

@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.TerminalExportPlacement
+import CoreJSResearch.TerminalExportPlacement
 
 open CoreJS CoreJS.TerminalExportPlacement
 

@@ -27,7 +27,7 @@ Next work: [operations PLAN](approaches/operations/PLAN.md). Contract and accept
 | [`integration/`](integration/)                                              | Excalidraw and public-library splits                                                                      |
 | [`approaches/ordered_plan/`](approaches/ordered_plan/README.md)             | **Legacy** `lowersplit` route (below)                                                                     |
 
-`EsmSplit/CoreJS/` also holds proof-only research modules and constructors from the legacy route. Many files there named `Linked*` are the schedule checker the CLI uses. They are unrelated to the retired linked-certificate approach (kernel-evaluated certificates per split; deleted, see git history).
+`EsmSplit/CoreJS/` also holds constructors from the legacy route. Proof-only research modules, which no executable imports, live in [`x/corejs_research/`](x/corejs_research/README.md). Many files there named `Linked*` are the schedule checker the CLI uses. They are unrelated to the retired linked-certificate approach (kernel-evaluated certificates per split; deleted, see git history).
 
 ## Checks
 

@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.TerminalFootprints
+import CoreJSResearch.TerminalFootprints
 
 open CoreJS
 
