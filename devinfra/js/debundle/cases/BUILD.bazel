@@ -20,7 +20,7 @@ exports_files(
         "emission/catchall_exports/main.js",
         "emission/catchall_exports/read.probe.mjs",
     ],
-    visibility = ["//devinfra/js/debundle/lean/approaches/ordered_plan/linked:__pkg__"],
+    visibility = ["//devinfra/js/debundle/lean/x/ordered_plan/linked:__pkg__"],
 )
 
 exports_files(

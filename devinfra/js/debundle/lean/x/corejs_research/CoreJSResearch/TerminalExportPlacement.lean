@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.ResolvedPlacement
+import OrderedPlan.CoreJS.ResolvedPlacement
 import EsmSplit.CoreJS.Split
 
 /-! A terminal export list has a source ordinal and an owner even though it

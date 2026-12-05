@@ -25,7 +25,7 @@ Next work: [operations PLAN](approaches/operations/PLAN.md). Contract and accept
 | [`translation/`](translation/README.md)                                     | Node/Acorn frontend (used by `operations_with_node`) and the translation validator                        |
 | [`model/`](model/README.md)                                                 | Differential tests of CoreJS against Node                                                                 |
 | [`integration/`](integration/)                                              | Excalidraw and public-library splits                                                                      |
-| [`approaches/ordered_plan/`](approaches/ordered_plan/README.md)             | **Legacy** `lowersplit` route (below)                                                                     |
+| [`x/ordered_plan/`](x/ordered_plan/README.md)                               | **Legacy** `lowersplit` route (below)                                                                     |
 
 `EsmSplit/CoreJS/` also holds constructors from the legacy route. Proof-only research modules, which no executable imports, live in [`x/corejs_research/`](x/corejs_research/README.md). Many files there named `Linked*` are the schedule checker the CLI uses. They are unrelated to the retired linked-certificate approach (kernel-evaluated certificates per split; deleted, see git history).
 
@@ -44,7 +44,6 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 | --------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | Operations CLI tests                                | `bbr test "$p/approaches/operations/..."`                                             |
 | Audit the shared proofs                             | `bbr test "$p:axioms_test" "$p:corejs_axioms_test" "$p:operations_axioms_test"`       |
-| Compile the extra Lean proofs                       | `bbr test "$p:experiments_test"`                                                      |
 | Compare module evaluation order across 500 graphs   | `bbr test "$p/es_order:es_order_sweep_test"`                                          |
 | Check translation fixtures and effect cases         | `bbr test "$p/translation:fixtures_test" "$p/effects:effects_cases_test"`             |
 | Run a larger translation fuzz sample                | `bb run "$p/translation:translation_fuzz" -- --count 150 --seed 1 --require-accepted` |
@@ -65,7 +64,7 @@ Both frontends accept the existing ESTree JSON inputs.
 
 ## Legacy route
 
-- **Ordered plan (`lowersplit`, `split_diagnostic`). Legacy.** The caller supplies a deployment manifest, a placement and a certificate with the complete module plan, and Lean checks the whole plan at once. No live consumer uses it; only tests, censuses and the debundle case corpus run it. It is slated to move to `x/ordered_plan` once the CLI no longer imports its constructors. Its commands, certificate format and abstract planner theorem are in [`approaches/ordered_plan/README.md`](approaches/ordered_plan/README.md).
+- **Ordered plan (`lowersplit`, `split_diagnostic`). Legacy.** The caller supplies a deployment manifest, a placement and a certificate with the complete module plan, and Lean checks the whole plan at once. No live consumer uses it; only tests, censuses and the debundle case corpus run it. It lives in `x/ordered_plan/`; the CLI imports none of its modules. Delete it once the operations CLI covers what still runs it: the [debundle case corpus](debundle_cases/README.md) (`debundle_cases/`) and the Excalidraw `identity_baseline`, `lowering_census`, `excalidraw_authored_placements` and scroll-certificate replays in [`integration/excalidraw`](integration/excalidraw/README.md). Its commands, certificate format and abstract planner theorem are in [`x/ordered_plan/README.md`](x/ordered_plan/README.md).
 
 ## Further reading
 

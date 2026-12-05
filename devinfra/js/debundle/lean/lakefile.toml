@@ -9,6 +9,10 @@ name = "CoreJSResearch"
 srcDir = "x/corejs_research"
 
 [[lean_lib]]
+name = "OrderedPlan"
+srcDir = "x/ordered_plan"
+
+[[lean_lib]]
 name = "NativeJs"
 srcDir = "native_js"
 globs = ["NativeJs.+"]
@@ -18,20 +22,19 @@ name = "native_js"
 root = "NativeJs.Main"
 srcDir = "native_js"
 
-[[lean_lib]]
-name = "Experiments"
-
 [[lean_exe]]
 name = "lower"
 root = "EsmSplit.LowerMain"
 
 [[lean_exe]]
 name = "lowersplit"
-root = "EsmSplit.Approaches.OrderedPlan.Main"
+srcDir = "x/ordered_plan"
+root = "OrderedPlan.Main"
 
 [[lean_exe]]
 name = "split_diagnostic"
-root = "EsmSplit.Approaches.OrderedPlan.DiagnosticMain"
+srcDir = "x/ordered_plan"
+root = "OrderedPlan.DiagnosticMain"
 
 [[lean_exe]]
 name = "evalorder"
@@ -48,7 +51,3 @@ root = "EsmSplit.CoreJSMain"
 [[lean_exe]]
 name = "analysis_inventory"
 root = "AnalysisInventory"
-
-[[lean_exe]]
-name = "replicate_plan"
-root = "Experiments.ReplicatePlan"

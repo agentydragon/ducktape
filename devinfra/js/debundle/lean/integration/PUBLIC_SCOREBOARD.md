@@ -1,6 +1,6 @@
 # Historical public split-proof results
 
-These measurements predate the requirement for an authored certificate. Each snapshot describes its recorded revision. See the [current checker and fixture certificates](../approaches/ordered_plan/README.md#request-a-corejs-guarantee) for the supported contract.
+These measurements predate the requirement for an authored certificate. Each snapshot describes its recorded revision. See the [current checker and fixture certificates](../x/ordered_plan/README.md#request-a-corejs-guarantee) for the supported contract.
 
 ## Snapshot 2026-11-28 — devel `d6ad79790ebcf75be9deea8574c0d1be95a42f37`
 
@@ -333,7 +333,7 @@ and emitted namespace are `foo` and `x-y`,
 stdout is empty, and the saved probe prints `1 1`; disk checking covers live
 cells. Wrong-name and equal-value wrong-cell controls are not extra successes.
 
-The [two-job await fixture](../approaches/ordered_plan/linked/await_staged_link_test.mjs)
+The [two-job await fixture](../x/ordered_plan/linked/await_staged_link_test.mjs)
 is a 348-byte, 10-unit authored-only small input, not recovered application
 ownership. Its requested worker owns #0–4 and entry owns #5–9. The original
 two-file placement publishes and rereads; the modeled immediate

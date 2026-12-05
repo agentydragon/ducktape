@@ -13,13 +13,13 @@ js_library(
     name = "scope_metadata",
     srcs = ["scope_metadata.mjs"],
     visibility = [
-        "//devinfra/js/debundle/lean/approaches/ordered_plan:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/lean/lowering:__pkg__",
         "//devinfra/js/debundle/lean/model:__pkg__",
         "//devinfra/js/debundle/lean/native_js:__pkg__",
         "//devinfra/js/debundle/lean/translation/testing:__pkg__",
+        "//devinfra/js/debundle/lean/x/ordered_plan:__pkg__",
     ],
 )
 
@@ -27,12 +27,12 @@ js_library(
     name = "annotated_estree",
     srcs = ["annotated_estree.mjs"],
     visibility = [
-        "//devinfra/js/debundle/lean/approaches/ordered_plan/linked:__pkg__",
         "//devinfra/js/debundle/lean/debundle_cases:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/lean/native_js:__pkg__",
         "//devinfra/js/debundle/lean/translation/testing:__pkg__",
+        "//devinfra/js/debundle/lean/x/ordered_plan/linked:__pkg__",
     ],
     deps = [":scope_metadata"],
 )
@@ -65,10 +65,11 @@ js_binary(
     entry_point = "module_io.mjs",
     visibility = [
         "//devinfra/js/debundle/lean:__pkg__",
-        "//devinfra/js/debundle/lean/approaches/ordered_plan/linked:__pkg__",
         "//devinfra/js/debundle/lean/debundle_cases:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
+        "//devinfra/js/debundle/lean/x/ordered_plan:__pkg__",
+        "//devinfra/js/debundle/lean/x/ordered_plan/linked:__pkg__",
     ],
 )
 
@@ -458,17 +459,17 @@ js_test(
         ":scope_metadata",
         ":split_dump",
         "//devinfra/js/debundle/lean:corejs",
-        "//devinfra/js/debundle/lean:ordered_plan_move_census",
-        "//devinfra/js/debundle/lean:split_diagnostic",
-        "//devinfra/js/debundle/lean/approaches/ordered_plan/testing:deployment_manifest",
         "//devinfra/js/debundle/lean/model:to_core",
+        "//devinfra/js/debundle/lean/x/ordered_plan:ordered_plan_move_census",
+        "//devinfra/js/debundle/lean/x/ordered_plan:split_diagnostic",
+        "//devinfra/js/debundle/lean/x/ordered_plan/testing:deployment_manifest",
     ],
     entry_point = "corejs_ast_lowering_test.mjs",
     env = {
         "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
         "DUMP_AST": "$(rootpath :dump_ast)",
-        "MOVE_CENSUS": "$(rootpath //devinfra/js/debundle/lean:ordered_plan_move_census)",
-        "SPLIT_DIAGNOSTIC": "$(rootpath //devinfra/js/debundle/lean:split_diagnostic)",
+        "MOVE_CENSUS": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:ordered_plan_move_census)",
+        "SPLIT_DIAGNOSTIC": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:split_diagnostic)",
     },
 )
 
@@ -494,8 +495,6 @@ js_library(
     srcs = ["parser.mjs"],
     visibility = [
         "//devinfra/js/debundle/lean/approaches/operations:__pkg__",
-        "//devinfra/js/debundle/lean/approaches/ordered_plan:__pkg__",
-        "//devinfra/js/debundle/lean/approaches/ordered_plan/linked:__pkg__",
         "//devinfra/js/debundle/lean/debundle_cases:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
@@ -503,6 +502,8 @@ js_library(
         "//devinfra/js/debundle/lean/model:__pkg__",
         "//devinfra/js/debundle/lean/native_js:__pkg__",
         "//devinfra/js/debundle/lean/translation/testing:__pkg__",
+        "//devinfra/js/debundle/lean/x/ordered_plan:__pkg__",
+        "//devinfra/js/debundle/lean/x/ordered_plan/linked:__pkg__",
     ],
     deps = [
         ":annotated_estree",
