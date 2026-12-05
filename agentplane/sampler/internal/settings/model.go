@@ -142,7 +142,7 @@ func (c ModelConfig) Compatible(other ModelConfig, sameContextGroup bool) bool {
 	case protocol.APIStyleResponses:
 		return (c.ProviderModel == other.ProviderModel || sameContextGroup) && c.Responses.Compatible(other.Responses)
 	case protocol.APIStyleAnthropicMessages:
-		return c.ProviderModel == other.ProviderModel && c.Responses == other.Responses && c.AnthropicMessages.Compatible(other.AnthropicMessages)
+		return (c.ProviderModel == other.ProviderModel || sameContextGroup) && c.Responses == other.Responses && c.AnthropicMessages.Compatible(other.AnthropicMessages)
 	case protocol.APIStyleChatCompletions:
 		return (c.ProviderModel == other.ProviderModel || sameContextGroup) && c.ChatCompaction.Compatible(other.ChatCompaction)
 	default:

@@ -143,6 +143,7 @@ py_test(
         ":testing",
         ":testing_store",
         "//:conftest",
+        "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/native/testing:model_endpoint",
         "//agentplane/proto:event_pb2",
         "//agentplane/sampler:testing_fixtures",

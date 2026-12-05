@@ -768,7 +768,7 @@ func TestModelConfigCompatibilityTracksContinuationSemantics(t *testing.T) {
 	incompatibleAnthropic := anthropic
 	incompatibleAnthropic.AnthropicMessages = copyAnthropicMessages(anthropic.AnthropicMessages)
 	incompatibleAnthropic.AnthropicMessages.Thinking.Type = "disabled"
-	if anthropic.Compatible(incompatibleAnthropic, false) {
+	if anthropic.Compatible(incompatibleAnthropic, true) {
 		t.Fatal("different Anthropic thinking modes should not be compatible")
 	}
 	incompatibleAnthropic = anthropic
