@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 import grpc
@@ -35,13 +35,11 @@ RUNNER_READY_SECONDS = 120.0
 
 
 @dataclass(frozen=True)
-class NativePlatformClients:
-    """Real backend clients using each API's admitted fixture service role."""
+class NativeSandboxClients:
+    """Environment and Runner-control clients for native Sandbox ownership."""
 
     cluster: Cluster
     environment: EnvironmentServiceClient
-    dispatcher: SessionDispatcherClient
-    history: HistoryServiceClient
     control: SandboxControlClient
     host_control: SandboxControlClient
 
@@ -68,6 +66,14 @@ class NativePlatformClients:
                     if error.code != grpc.StatusCode.UNAVAILABLE:
                         raise
                 await asyncio.sleep(0.25)
+
+
+@dataclass(frozen=True)
+class NativePlatformClients(NativeSandboxClients):
+    """Native Sandbox, Dispatcher, and History clients."""
+
+    dispatcher: SessionDispatcherClient
+    history: HistoryServiceClient
 
 
 @asynccontextmanager
@@ -124,39 +130,51 @@ async def native_environment_client(
 
 
 @asynccontextmanager
-async def native_platform_clients(cluster: Cluster) -> AsyncIterator[NativePlatformClients]:
-    """Open native Environment, Dispatcher, History, and Runner-control clients once."""
-    async with AsyncExitStack() as opened:
+async def native_sandbox_clients(
+    cluster: Cluster, credentials: grpc.ChannelCredentials | None = None
+) -> AsyncIterator[NativeSandboxClients]:
+    if credentials is None:
         credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
-        environment_target = await opened.enter_async_context(
-            forward(cluster, f"service/{ENVIRONMENT_SERVICE}", remote_port=ENVIRONMENT_PORT)
-        )
-        environment = await opened.enter_async_context(
-            EnvironmentServiceClient.connect(
-                environment_target,
-                channel_credentials=credentials,
-                server_name=f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local",
-            )
-        )
-        dispatcher = await opened.enter_async_context(native_dispatcher_client(cluster, credentials))
-        history = await opened.enter_async_context(native_history_client(cluster, credentials))
-        yield NativePlatformClients(
+    server_name = f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local"
+    async with (
+        forward(cluster, f"service/{ENVIRONMENT_SERVICE}", remote_port=ENVIRONMENT_PORT) as target,
+        EnvironmentServiceClient.connect(
+            target, channel_credentials=credentials, server_name=server_name
+        ) as environment,
+    ):
+        yield NativeSandboxClients(
             cluster=cluster,
             environment=environment,
-            dispatcher=dispatcher,
-            history=history,
             control=SandboxControlClient(
-                control_target=environment_target,
+                control_target=target,
                 request_timeout_s=REQUEST_TIMEOUT_SECONDS,
                 channel_credentials=await service_svid_credentials(cluster, RUNTIME_PROXY_TEST_READER_SECRET),
-                server_name=f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local",
+                server_name=server_name,
             ),
             host_control=SandboxControlClient(
-                control_target=environment_target,
+                control_target=target,
                 request_timeout_s=REQUEST_TIMEOUT_SECONDS,
                 channel_credentials=await service_svid_credentials(cluster, "sessions-client-workload-tls"),
-                server_name=f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local",
+                server_name=server_name,
             ),
+        )
+
+
+@asynccontextmanager
+async def native_platform_clients(cluster: Cluster) -> AsyncIterator[NativePlatformClients]:
+    credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
+    async with (
+        native_sandbox_clients(cluster, credentials) as sandbox,
+        native_dispatcher_client(cluster, credentials) as dispatcher,
+        native_history_client(cluster, credentials) as history,
+    ):
+        yield NativePlatformClients(
+            cluster=cluster,
+            environment=sandbox.environment,
+            control=sandbox.control,
+            host_control=sandbox.host_control,
+            dispatcher=dispatcher,
+            history=history,
         )
 
 
