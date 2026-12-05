@@ -78,7 +78,7 @@ class CentralSamplerProps:
 
 @dataclass(frozen=True)
 class EgressProps:
-    # The interception CA's Secret/Bundle/ConfigMap name; the runner SandboxTemplate
+    # The interception CA's Secret/Bundle/ConfigMap name; the runner template
     # mounts the ConfigMap by the same name.
     ca_secret_name: str
     credentials_namespace: str
@@ -259,7 +259,7 @@ class Environment:
     # Binding scopes delegated (binding_delegation.py) after their catalog entries are removed, so
     # the bindings existing Sandboxes still hold can be cleaned up.
     kubernetes_binding_cleanup_namespaces: frozenset[str] = frozenset()
-    # Non-secret environment defaults shared by every SandboxTemplate workload container;
+    # Non-secret environment defaults shared by every runner template workload container;
     # the common pod builder applies them, and the runner explicitly forwards these names to harnesses.
     sandbox_workload_env: Mapping[str, str] = field(default_factory=lambda: {"TZ": "America/Los_Angeles"})
     # Image-owned values explicitly inherited by harnesses. Runtime configuration can override

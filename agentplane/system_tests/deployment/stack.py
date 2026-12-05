@@ -207,7 +207,7 @@ async def _seed_templates(cluster: Cluster, objects: list[dict[str, Any]]) -> No
     """Write each rendered template where Environments reads it, as staging's Crossplane provider does."""
     async with template_writer_client(cluster) as environment:
         for obj in objects:
-            await environment.create_template(obj["metadata"]["name"], obj["spec"])
+            await environment.create_template(obj["metadata"]["name"], obj["spec"]["forProvider"])
 
 
 def _ready_fixture_postgres_pod(
@@ -634,9 +634,13 @@ def running_stack(
                 setup.add_event("CRDs applied")
                 # Namespaces first, then CRD-backed and the rest; one apply tolerates ordering within a kind only.
                 namespaces = [d for d in fixture.objects if d["kind"] == "Namespace"]
+                # Records the Crossplane provider would write; the fixture seeds them through the services.
                 policy_kinds = {"EgressCredential", "PolicySet", "PolicyBinding"}
                 policies = [d for d in fixture.objects if d["kind"] in policy_kinds]
-                rest = [d for d in fixture.objects if d["kind"] not in {"Namespace", *policy_kinds}]
+                templates = [d for d in fixture.objects if d["kind"] == "EnvironmentTemplate"]
+                rest = [
+                    d for d in fixture.objects if d["kind"] not in {"Namespace", "EnvironmentTemplate", *policy_kinds}
+                ]
                 with tracer.start_as_current_span("system_test.manifests.apply"):
                     k3s.kubectl("apply", "-f", "-", input_text=yaml.safe_dump_all(namespaces))
                     if workspace_storage is not None:
@@ -672,7 +676,7 @@ def running_stack(
                     raise RuntimeError(f"Deployments not Available: {failed}")
                 setup.add_event("Deployments Available")
                 asyncio.run(_seed_policies(cluster, policies))
-                asyncio.run(_seed_templates(cluster, [d for d in rest if d["kind"] == "SandboxTemplate"]))
+                asyncio.run(_seed_templates(cluster, templates))
                 if deferred_import is not None:
                     deferred_import.result()
                     setup.add_event("images imported")

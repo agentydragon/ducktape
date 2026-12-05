@@ -1,8 +1,8 @@
 """Cluster pod policy: `harden` and `place`, each called once on a finished workload of any
 dialect -- a cdk8s-plus workload, a raw `k8s.Kube*` object, or a CRD that embeds a pod
 template. Both patch in only what the workload leaves unset, so a value stated at construction
-wins. They reach the pod spec through `POD_SPEC_PATHS`, keyed by API group and kind since two
-groups define a `SandboxTemplate`, which the fleet rules also read.
+wins. They reach the pod spec through `POD_SPEC_PATHS`, keyed by API group and kind, which the
+fleet rules also read.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ POD_SPEC_PATHS: dict[tuple[str, str], str] = {
     ("batch", "Job"): "/spec/template/spec",
     ("batch", "CronJob"): "/spec/jobTemplate/spec/template/spec",
     ("extensions.agents.x-k8s.io", "SandboxTemplate"): "/spec/podTemplate/spec",
-    ("agentplane.allegedly.works", "SandboxTemplate"): "/spec/pod/spec",
+    ("agentplane.m.allegedly.works", "EnvironmentTemplate"): "/spec/forProvider/pod/spec",
     ("", "PodTemplate"): "/template/spec",
     ("keda.sh", "ScaledJob"): "/spec/jobTargetRef/template/spec",
 }
@@ -37,11 +37,11 @@ def workload_kind(manifest: dict[str, Any]) -> tuple[str, str]:
 
 
 def embeds_pod(manifest: dict[str, Any]) -> bool:
-    """Whether a rendered object carries a pod spec at its `POD_SPEC_PATHS` path. Our SandboxTemplate
-    holds a Pod, a Firecracker launcher Pod, or a KubeVirt VM whose launcher KubeVirt builds."""
+    """Whether a rendered object carries a pod spec at its `POD_SPEC_PATHS` path. An Environments
+    template holds a Pod, a Firecracker launcher Pod, or a KubeVirt VM whose launcher KubeVirt builds."""
     kind = workload_kind(manifest)
     return kind in POD_SPEC_PATHS and not (
-        kind == ("agentplane.allegedly.works", "SandboxTemplate") and "vm" in manifest["spec"]
+        kind == ("agentplane.m.allegedly.works", "EnvironmentTemplate") and "vm" in manifest["spec"]["forProvider"]
     )
 
 
@@ -55,10 +55,10 @@ def pod_spec(manifest: dict[str, Any]) -> dict[str, Any]:
 
 def _pod_spec_path(manifest: dict[str, Any]) -> str:
     if (
-        workload_kind(manifest) == ("agentplane.allegedly.works", "SandboxTemplate")
-        and "firecracker" in manifest["spec"]
+        workload_kind(manifest) == ("agentplane.m.allegedly.works", "EnvironmentTemplate")
+        and "firecracker" in manifest["spec"]["forProvider"]
     ):
-        return "/spec/firecracker/pod/spec"
+        return "/spec/forProvider/firecracker/pod/spec"
     return POD_SPEC_PATHS[workload_kind(manifest)]
 
 

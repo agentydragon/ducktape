@@ -1,6 +1,6 @@
 """Per-action VM guest configuration and diagnostics."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from more_itertools import one
@@ -14,21 +14,32 @@ BOOT_RCU_WINDOW_ARG = "agentplane.boot-rcu-observe-window=360"
 SHUTDOWN_SYSRQ_ARG = "agentplane.shutdown-sysrq=1"
 
 
+def _vms(objects: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    """The VM spec of every rendered VM template."""
+    templates = (obj["spec"]["forProvider"] for obj in objects if obj["kind"] == "EnvironmentTemplate")
+    return (template["vm"] for template in templates if "vm" in template)
+
+
+def _oom_vm(objects: list[dict[str, Any]]) -> dict[str, Any]:
+    template = one(
+        obj for obj in objects if obj["kind"] == "EnvironmentTemplate" and obj["metadata"]["name"] == OOM_TEMPLATE
+    )
+    vm: dict[str, Any] = template["spec"]["forProvider"]["vm"]
+    return vm
+
+
 def select_native_profile(objects: list[dict[str, Any]], *, enabled: bool, profile_root: bool) -> None:
     """Select the manual profile root and opt-in sampler inside the VM test action."""
     if enabled and not profile_root:
         raise ValueError("native profiling requires //agentplane/system_tests/suites:test_vm_profile")
     if not enabled and not profile_root:
         return
-    oom_template = one(
-        obj for obj in objects if obj["kind"] == "SandboxTemplate" and obj["metadata"]["name"] == OOM_TEMPLATE
-    )
     if enabled:
-        boot = oom_template["spec"]["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
+        boot = _oom_vm(objects)["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
         boot["kernelArgs"] += " agentplane.native-profile=1"
     if profile_root:
-        for template in (obj for obj in objects if obj["kind"] == "SandboxTemplate" and "vm" in obj["spec"]):
-            spec = template["spec"]["vm"]["template"]["spec"]
+        for vm in _vms(objects):
+            spec = vm["template"]["spec"]
             root = one(disk for disk in spec["domain"]["devices"]["disks"] if "bootOrder" in disk)
             volume = one(volume for volume in spec["volumes"] if volume["name"] == root["name"])
             if "containerDisk" not in volume:
@@ -40,10 +51,7 @@ def select_boot_evidence(objects: list[dict[str, Any]], *, enabled: bool) -> Non
     """Select retained device-discovery evidence on the OOM guest in the VM system test."""
     if not enabled:
         return
-    template = one(
-        obj for obj in objects if obj["kind"] == "SandboxTemplate" and obj["metadata"]["name"] == OOM_TEMPLATE
-    )
-    boot = template["spec"]["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
+    boot = _oom_vm(objects)["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
     boot["kernelArgs"] += " agentplane.boot-evidence=1"
 
 
@@ -51,8 +59,8 @@ def select_boot_rcu_observer(objects: list[dict[str, Any]], *, enabled: bool) ->
     """Enable a bounded 360-sample boot observer on every test VM template."""
     if not enabled:
         return
-    for template in (obj for obj in objects if obj["kind"] == "SandboxTemplate" and "vm" in obj["spec"]):
-        boot = template["spec"]["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
+    for vm in _vms(objects):
+        boot = vm["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
         args = boot["kernelArgs"].split()
         for argument in (BOOT_RCU_OBSERVER_ARG, BOOT_RCU_WINDOW_ARG):
             if argument not in args:
@@ -64,8 +72,8 @@ def select_shutdown_sysrq(objects: list[dict[str, Any]], *, enabled: bool) -> No
     """Enable the experimental shutdown dump only on this test action's VMs."""
     if not enabled:
         return
-    for template in (obj for obj in objects if obj["kind"] == "SandboxTemplate" and "vm" in obj["spec"]):
-        boot = template["spec"]["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
+    for vm in _vms(objects):
+        boot = vm["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
         args = boot["kernelArgs"].split()
         if SHUTDOWN_SYSRQ_ARG not in args:
             args.append(SHUTDOWN_SYSRQ_ARG)
@@ -76,8 +84,8 @@ def select_libvirt_monitor_debug(objects: list[dict[str, Any]], *, enabled: bool
     """Enable libvirt QEMU-monitor debug logs only on this test action's VMs."""
     if not enabled:
         return
-    for template in (obj for obj in objects if obj["kind"] == "SandboxTemplate" and "vm" in obj["spec"]):
-        metadata = template["spec"]["vm"]["template"].setdefault("metadata", {})
+    for vm in _vms(objects):
+        metadata = vm["template"].setdefault("metadata", {})
         metadata.setdefault("labels", {})["debugLogs"] = "true"
         metadata.setdefault("annotations", {})["kubevirt.io/libvirt-log-filters"] = "1:qemu.qemu_monitor 3:*"
 

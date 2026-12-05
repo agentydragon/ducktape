@@ -1,4 +1,4 @@
-"""The runner's VM SandboxTemplate: the runner on the NixOS guest (agentplane/env/images/vm.nix), in a
+"""The runner's VM template: the runner on the NixOS guest (agentplane/env/images/vm.nix), in a
 KubeVirt VM the Sandbox Controller makes from `spec.vm` (agentplane/environments/SPEC.md § VMs).
 
 The guest gets what a runner Pod's container gets, as the disks vm.nix reads by serial: the public
@@ -13,10 +13,11 @@ launcher.
 
 from __future__ import annotations
 
-from agentplane_sandboxtemplate_crds.works.allegedly.agentplane import (
-    SandboxTemplate,
-    SandboxTemplateSpec,
-    SandboxTemplateSpecWorkspaceVolumeLayoutType,
+from agentplane_m_environmenttemplate_crds.works.allegedly.m.agentplane import (
+    EnvironmentTemplate,
+    EnvironmentTemplateSpec,
+    EnvironmentTemplateSpecForProvider,
+    EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ConfigMap
@@ -53,8 +54,8 @@ def _memory_quantity(memory_bytes: int) -> str:
     return f"{memory_bytes // mebibyte}Mi" if memory_bytes % mebibyte == 0 else str(memory_bytes)
 
 
-class EnvironmentVmTemplate(SandboxTemplate):
-    """Build one VM SandboxTemplate from an explicitly composed guest ConfigMap."""
+class EnvironmentVmTemplate(EnvironmentTemplate):
+    """Build one VM template from an explicitly composed guest ConfigMap."""
 
     def __init__(
         self,
@@ -121,11 +122,14 @@ class EnvironmentVmTemplate(SandboxTemplate):
             scope,
             id,
             metadata=ApiObjectMetadata(name=template_name, namespace=namespace),
-            spec=SandboxTemplateSpec(
-                vm=vm,
-                state_volume=template_storage.state_volume(state_storage_class, volume_mode="Filesystem"),
-                workspace_volume=template_storage.workspace_volume(
-                    workspace_storage_class, SandboxTemplateSpecWorkspaceVolumeLayoutType.BLOCK_FILESYSTEM
-                ),
+            spec=EnvironmentTemplateSpec(
+                for_provider=EnvironmentTemplateSpecForProvider(
+                    vm=vm,
+                    state_volume=template_storage.state_volume(state_storage_class, volume_mode="Filesystem"),
+                    workspace_volume=template_storage.workspace_volume(
+                        workspace_storage_class,
+                        EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.BLOCK_FILESYSTEM,
+                    ),
+                )
             ),
         )

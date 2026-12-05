@@ -32,8 +32,8 @@ def referenced_by(objects: list[dict]) -> bool:
     return any(
         volume.get("hostDisk", {}).get("path") == str(HOST_PATH)
         for doc in objects
-        if doc["kind"] == "SandboxTemplate" and "vm" in doc["spec"]
-        for volume in doc["spec"]["vm"]["template"]["spec"]["volumes"]
+        if doc["kind"] == "EnvironmentTemplate" and "vm" in doc["spec"]["forProvider"]
+        for volume in doc["spec"]["forProvider"]["vm"]["template"]["spec"]["volumes"]
     )
 
 
