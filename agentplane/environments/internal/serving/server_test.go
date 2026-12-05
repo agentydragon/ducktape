@@ -532,10 +532,8 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 		t, objects, servingTestNamespace, peertls.SandboxControllerURI, peertls.SandboxControllerURI, []string{servingTestNamespace},
 	)
 	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
-	workload.Sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: workload.Identity.Name}
-	if err := objects.Update(t.Context(), workload.Sandbox); err != nil {
-		t.Fatal(err)
-	}
+	rows, db := recordstoretesting.Listening(t)
+	recordstoretesting.Record(t, db, workload.Sandbox)
 
 	delayedPolicy := &delayedIdentitySnapshotPolicy{
 		PolicyServiceClient: policyFixture.Policy(),
@@ -574,7 +572,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 			Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 		},
 		PolicyNamespace: servingTestNamespace,
-	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, sandboxclaims.Disabled(), nil, nil, false)
+	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, sandboxclaims.Disabled(), nil, rows, true)
 	if err != nil {
 		t.Fatal(err)
 	}

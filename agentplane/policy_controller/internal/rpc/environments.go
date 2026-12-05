@@ -57,8 +57,9 @@ func (s *Service) sandbox(ctx context.Context, namespace, name, uid string) (liv
 	}, nil
 }
 
-// CLEANUP(added 2026-12-05): Remove KubernetesEnvironments once staging's Policy Controller settings name
-// environment_service, which needs this change's image pinned first; the Sandbox checks then read only EnvironmentService.
+// CLEANUP(added 2026-12-05): Remove KubernetesEnvironments, and require environment_service, once the Python test
+// launches of the Policy Controller (testing/policy_controller_process.py) name an EnvironmentService. Staging's
+// settings and the Go test fixtures already do; the Sandbox checks then read only EnvironmentService.
 
 // KubernetesEnvironments answers the Sandbox checks from Sandbox custom resources, for a Policy Controller whose
 // settings name no environment_service.

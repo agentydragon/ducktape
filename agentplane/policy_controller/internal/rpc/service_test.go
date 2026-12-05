@@ -46,7 +46,8 @@ import (
 
 type serviceTestClient struct {
 	client.WithWatch
-	policies *identitystore.Store
+	policies     *identitystore.Store
+	environments *testEnvironments
 }
 
 func (c *serviceTestClient) bindingNames(t *testing.T) []string {
@@ -73,7 +74,8 @@ func fixture(t *testing.T, objects ...any) (policyClients, *serviceTestClient) {
 	return fixtureWithWriters(t, []string{peertls.AppURI}, objects...)
 }
 
-// newTestService is the PolicyService over a fake cluster holding objects, with its per-method admission rules.
+// newTestService is the PolicyService over a fake cluster holding objects, with its per-method admission rules. A
+// *sandboxRecord among objects is a Sandbox EnvironmentService describes.
 func newTestService(t *testing.T, readers, writers []string, objects ...any) (*Service, auth.Methods, *serviceTestClient) {
 	t.Helper()
 	return newTestServiceWithRoles(t, readers, writers, nil, objects...)
@@ -82,7 +84,7 @@ func newTestService(t *testing.T, readers, writers []string, objects ...any) (*S
 func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwners map[string]ClaimOwnerKind, objects ...any) (*Service, auth.Methods, *serviceTestClient) {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme, sandboxapi.AddToScheme, workloadapi.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme, workloadapi.AddToScheme} {
 		if err := add(scheme); err != nil {
 			t.Fatal(err)
 		}
@@ -111,10 +113,13 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 		}
 	}
 	var liveObjects []client.Object
+	environments := newTestEnvironments()
 	for _, value := range objects {
 		switch object := value.(type) {
 		case *identitySeed:
 			// Identities are seeded in PostgreSQL, not represented as Kubernetes objects.
+		case *sandboxRecord:
+			environments.record(object)
 		case client.Object:
 			switch object := object.(type) {
 			case *policyapi.PolicySet, *policyapi.PolicyBinding:
@@ -133,8 +138,10 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 			t.Fatalf("unsupported fixture seed %T", value)
 		}
 	}
-	kube := &serviceTestClient{WithWatch: fake.NewClientBuilder().WithScheme(scheme).WithObjects(liveObjects...).Build(), policies: store}
-	service, err := New("policies", []string{"policies", "fake-workloads"}, KubernetesEnvironments(kube), readers, writers, nil, claimOwners, store)
+	kube := &serviceTestClient{
+		WithWatch: fake.NewClientBuilder().WithScheme(scheme).WithObjects(liveObjects...).Build(), policies: store, environments: environments,
+	}
+	service, err := New("policies", []string{"policies", "fake-workloads"}, environments, readers, writers, nil, claimOwners, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,11 +378,8 @@ func binding(name, subject string, sets ...string) *policyapi.PolicyBinding {
 	return &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: name, UID: types.UID("uid-" + name), ResourceVersion: "1", Generation: 1}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: "tools", Name: subject}, PolicySets: sets}}
 }
 
-func testSandbox(name, uid string) *sandboxapi.Sandbox {
-	return &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: name, UID: types.UID(uid)},
-		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent-" + name}},
-	}
+func testSandbox(name, uid string) *sandboxRecord {
+	return &sandboxRecord{namespace: "policies", name: name, uid: uid, identity: "agent-" + name}
 }
 
 func policySet(name string) *policyapi.PolicySet {
@@ -1031,12 +1035,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 			CredentialID: boxCredential, URI: "spiffe://agentplane/fake-workloads/agent-box/" + boxCredential,
 		},
 	}
-	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: "policies", Name: "agent", UID: sandboxUID, Finalizers: []string{"agentplane.allegedly.works/state-volume"},
-		},
-		Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent"}},
-	}
+	sandbox := &sandboxRecord{namespace: "policies", name: "agent", uid: sandboxUID, identity: "agent"}
 	standing := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: "standing", UID: oldUID},
 		Spec: workloadapi.WorkloadCredentialSpec{
@@ -1068,7 +1067,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	standingWriter := forCaller(peertls.CrossplaneProviderAgentplaneURI)
 	identity := &identitypb.Identity{Name: subject.Name, Uid: subject.UID}
 	spec := &policypb.EnsureWorkloadRegistrationRequest{Owner: &policypb.WorkloadRegistrationOwner{
-		Namespace: sandbox.Namespace, Name: sandbox.Name, SandboxUid: oldUID, Subject: identity,
+		Namespace: sandbox.namespace, Name: sandbox.name, SandboxUid: oldUID, Subject: identity,
 	}}
 	_, err = provisioner.EnsureWorkloadRegistration(ctx, spec)
 	wantCode(t, "replaced Sandbox cannot register", err, codes.NotFound)
@@ -1082,9 +1081,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	}
 	// A deleting Sandbox's Environment Runtime runs once more to seal its Sessions, so its
 	// controller still registers until teardown.
-	if err := kube.Delete(ctx, sandbox); err != nil {
-		t.Fatal(err)
-	}
+	kube.environments.requestDeletion(sandbox)
 	if response, err := provisioner.EnsureWorkloadRegistration(ctx, spec); err != nil || response.GetPending() == nil {
 		t.Fatalf("register deleting Sandbox = %v, %v", response, err)
 	}

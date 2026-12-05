@@ -51,8 +51,8 @@ type config struct {
 	WorkloadIssuer           string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces       []string                            `yaml:"workload_namespaces"`
 	WorkloadRegistrations    workloadRegistrationStore           `yaml:"workload_registrations"`
-	// EnvironmentService answers the Sandbox checks. CLEANUP(added 2026-12-05): required once staging sets it;
-	// without it the checks read Sandbox custom resources.
+	// EnvironmentService answers the Sandbox checks. CLEANUP(added 2026-12-05): required once the Python test
+	// launches set it (see policyrpc.KubernetesEnvironments); without it the checks read Sandbox custom resources.
 	EnvironmentService *environmentService `yaml:"environment_service"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
 	DatabaseMaxConnections int `yaml:"database_max_connections"`
