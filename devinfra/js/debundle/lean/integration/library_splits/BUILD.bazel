@@ -631,5 +631,5 @@ filegroup(
     name = "native_js_fixtures",
     testonly = True,
     srcs = _LIBRARY_SOURCES,
-    visibility = ["//devinfra/js/debundle/lean/x/native_js:__pkg__"],
+    visibility = ["//devinfra/js/debundle/lean/native_js:__pkg__"],
 )

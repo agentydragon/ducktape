@@ -36,6 +36,9 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 | Run the debundle case corpus                        | [Corpus commands](debundle_cases/README.md#run-it)                                    |
 | Lower public library bundles and check their splits | [Bundle commands](experiments/README.md#6-lower-the-ast-into-lean)                    |
 
+Set `SPLIT_PROOF_JS_FRONTEND=native` to try the [native Lean source parser](native_js/README.md)
+in `operations` and `lowersplit`. Both modes accept the existing ESTree JSON inputs.
+
 ## Request a CoreJS guarantee
 
 ```sh

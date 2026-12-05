@@ -145,7 +145,7 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
     let summarizing ← if summarized.isEmpty then pure none
       else some <$> startSummarizeModules root work summarized
     let cancel := do
-      if let some read := reading then read.run.cancel
+      if let some read := reading then read.cancel
       if let some read := summarizing then read.run.cancel
     try
       for file in layer do
@@ -167,7 +167,7 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
           result := next
           pending := dependencies ++ pending
       catch error =>
-        if let some read := reading then read.run.cancel
+        if let some read := reading then read.cancel
         throw error
     if let some read := reading then
       let files ← read.finish

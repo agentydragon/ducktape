@@ -62,7 +62,7 @@ esbuild(
     target = ["es2022"],
     visibility = [
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
-        "//devinfra/js/debundle/lean/x/native_js:__pkg__",
+        "//devinfra/js/debundle/lean/native_js:__pkg__",
     ],
     deps = [":app"],
 )

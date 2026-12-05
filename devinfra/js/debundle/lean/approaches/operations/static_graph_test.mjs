@@ -14,11 +14,11 @@ function copyInput(name, fixture = "static_graph") {
   return dir;
 }
 
-function split(input, out, entry = "consumer.mjs", flags = []) {
+function split(input, out, entry = "consumer.mjs", flags = [], frontend) {
   return spawnSync(
     process.env.OPERATIONS,
     [...flags, path.join(input, entry), path.join(input, "operations.json"), out],
-    { encoding: "utf8" }
+    { encoding: "utf8", env: frontend ? { ...process.env, SPLIT_PROOF_JS_FRONTEND: frontend } : process.env }
   );
 }
 
@@ -85,6 +85,24 @@ test("split a relative .js provider under an ESM package scope", async () => {
   const observe = (tree) => import(pathToFileURL(path.join(tree, "entry.js")));
   assert.equal((await observe(input)).result, 42);
   assert.equal((await observe(out)).result, 42);
+});
+
+test("native source loading splits and executes an entry with a full provider", async () => {
+  const input = copyInput("native-source", "js_graph");
+  writeFileSync(path.join(input, "package.json"), '{"type":"module"}');
+  const out = path.join(tmp, "native-out");
+  const result = split(input, out, "entry.js", ["--lower-all"], "native");
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["entry.js", "provider.js", "seed.mjs"]);
+  writeFileSync(path.join(out, "package.json"), '{"type":"module"}');
+  assert.equal((await import(pathToFileURL(path.join(out, "entry.js")))).result, 42);
+
+  writeFileSync(path.join(input, "provider.js"), 'export const seed = eval("42");');
+  const refusedOut = path.join(tmp, "native-refused");
+  const refused = split(input, refusedOut, "entry.js", ["--lower-all"], "native");
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.match(JSON.parse(refused.stdout).reason, /provider\.js: scope resolution does not support calls to eval/);
+  assert.equal(existsSync(refusedOut), false);
 });
 
 for (const [name, change, refusal] of [

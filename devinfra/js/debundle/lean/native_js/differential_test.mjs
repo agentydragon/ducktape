@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
-import { dumpParsed } from "../../translation/annotated_estree.mjs";
-import { acorn, eslintScope } from "../../translation/parser.mjs";
-import { parseModule } from "../../translation/scope_metadata.mjs";
+import { dumpParsed } from "../translation/annotated_estree.mjs";
+import { acorn, eslintScope } from "../translation/parser.mjs";
+import { parseModule } from "../translation/scope_metadata.mjs";
 
 const native = process.env.NATIVE_JS;
 assert.ok(native, "NATIVE_JS must point to the native parser executable");
