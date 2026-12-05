@@ -555,8 +555,12 @@ The command writes only the requested placement output files.
 `--proposal-fragment OWNER=FILE.yaml` arguments. Each file contains a nonempty
 `source_matches` list using the ordinary module-file syntax. Use a canonical,
 chunk-local owner path. Claims append to an existing module or create a new
-one; new owners without an explicit priority follow the shared tree's import
-priority in argument order. The priority is an input for a consumer to consider.
+one. A new owner the tree's import priority does not name goes after every
+owner it reads from and before every owner that reads from it, among the
+owners each output file retains, otherwise as late as possible (ties in
+argument order); the authored priority keeps its relative order. An owner cycle no order satisfies is broken at its added owner
+and listed under the spec-gap report's `order_cycles`. The priority is an input
+for a consumer to consider.
 
 For several chunks, use `spec resolve-placements --chunk CHUNK` once per
 requested chunk. It prepares the source artifact and resolves the full spec

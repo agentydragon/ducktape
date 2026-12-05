@@ -20,7 +20,9 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use transform_inputs::SpecSourceArgs;
 
+mod import_priority;
 mod spec_gaps;
+use import_priority::{OrderCycle, Priority, place_added_owners};
 use spec_gaps::{SpecGaps, chunk_spec_gaps};
 
 #[derive(Serialize)]
@@ -103,13 +105,19 @@ struct SelectorFragment {
 }
 
 /// Keep the tree's spelling (e.g. `scene/Shape`) and every existing field.
-/// New owners follow the shared tree's priority, in fragment argument order.
-fn assemble(spec: &mut PlacementSpec, chunk: &str, fragments: &[&ProposalFragment]) -> Result<()> {
+/// Returns the owners the fragments create that the authored import priority
+/// does not name, in argument order; `import_priority` places them.
+fn assemble(
+    spec: &mut PlacementSpec,
+    chunk: &str,
+    fragments: &[&ProposalFragment],
+) -> Result<Vec<ModulePath>> {
+    let mut added = Vec::new();
     if fragments.is_empty() {
-        return Ok(());
+        return Ok(added);
     }
     let modules = spec.logical_modules.entry(chunk.to_owned()).or_default();
-    let order = spec.import_order.entry(chunk.to_owned()).or_default();
+    let authored = spec.import_order.get(chunk);
     let mut paths = BTreeMap::new();
     for raw in modules.keys() {
         let owner = ModulePath::parse(raw, "")?;
@@ -135,8 +143,8 @@ fn assemble(spec: &mut PlacementSpec, chunk: &str, fragments: &[&ProposalFragmen
             path.display()
         );
         let raw = paths.entry(owner.clone()).or_insert_with(|| {
-            if !order.contains(owner) {
-                order.push(owner.clone());
+            if !authored.is_some_and(|order| order.contains(owner)) {
+                added.push(owner.clone());
             }
             owner.to_string()
         });
@@ -146,7 +154,7 @@ fn assemble(spec: &mut PlacementSpec, chunk: &str, fragments: &[&ProposalFragmen
             .source_matches
             .extend(fragment.source_matches);
     }
-    Ok(())
+    Ok(added)
 }
 
 enum PlacementShape {
@@ -336,13 +344,14 @@ fn resolve_placements_inner(
             "proposal fragment targets unrequested chunk {chunk:?}"
         );
     }
+    let mut added = BTreeMap::new();
     for chunk in chunks {
         let chunk_fragments = fragments
             .iter()
             .filter(|(fragment_chunk, _)| *fragment_chunk == chunk.as_str())
             .map(|(_, fragment)| *fragment)
             .collect::<Vec<_>>();
-        assemble(&mut spec, chunk, &chunk_fragments)?;
+        added.insert(chunk, assemble(&mut spec, chunk, &chunk_fragments)?);
     }
 
     let loaded = load_js_chunks(&spec.inputs.input_root, &spec.inputs.js_list_path)?;
@@ -410,27 +419,30 @@ fn resolve_placements_inner(
         let source_sha256 = source_hashes
             .remove(chunk)
             .context("missing chunk source hash")?;
-        let priority = spec
+        let authored = spec
             .import_order
             .get(chunk)
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let selection =
-            placement_view(&ownership, chunk, &source_sha256, priority, subset.as_ref())?;
+        let added = added.get(chunk).map(Vec::as_slice).unwrap_or_default();
+        let (selection, cycles) = placement_view(
+            &ownership,
+            chunk,
+            &source_sha256,
+            (authored, added),
+            subset.as_ref(),
+        )?;
         if let Some(canonical) = &mut canonical {
-            canonical.push(placement_view(
-                &ownership,
-                chunk,
-                &source_sha256,
-                priority,
-                None,
-            )?);
+            canonical.push(
+                placement_view(&ownership, chunk, &source_sha256, (authored, added), None)?.0,
+            );
         }
         gaps.push(chunk_spec_gaps(
             chunk,
             &selection.import_order,
             &selection.units,
             &ownership.references,
+            cycles,
         ));
         selected.push(selection);
     }
@@ -501,13 +513,15 @@ fn write_json<T: Serialize>(path: &Path, value: &T, fresh: bool) -> Result<()> {
         .with_context(|| format!("write resolved placement {}", path.display()))
 }
 
+/// `(authored, added)`: the tree's import priority and the owners only
+/// fragments create, placed by who reads whom in this view.
 fn placement_view(
     canonical: &CanonicalOwnership,
     chunk: &str,
     source_sha256: &str,
-    priority: &[ModulePath],
+    (authored, added): (&[ModulePath], &[ModulePath]),
     subset: Option<&OwnershipSubset>,
-) -> Result<ResolvedPlacement> {
+) -> Result<(ResolvedPlacement, Vec<OrderCycle>)> {
     let keep = subset.map(|view| {
         view.modules_for_chunk(chunk)
             .into_iter()
@@ -554,9 +568,14 @@ fn placement_view(
             );
         }
     }
+    let unit_owners: Vec<_> = units.iter().map(|unit| unit.owner.as_ref()).collect();
+    let Priority {
+        order: priority,
+        cycles,
+    } = place_added_owners(authored, added, &unit_owners, &canonical.references);
     let mut import_order = Vec::new();
     let mut seen = BTreeSet::new();
-    for path in priority {
+    for path in &priority {
         ensure!(
             seen.insert(path),
             "duplicate authored import priority {chunk}::{path}"
@@ -569,12 +588,15 @@ fn placement_view(
         owners.is_empty(),
         "retained owners absent from authored import priority in {chunk}: {owners:?}"
     );
-    Ok(ResolvedPlacement {
-        chunk_id: chunk.to_owned(),
-        source_sha256: source_sha256.to_owned(),
-        import_order,
-        units,
-    })
+    Ok((
+        ResolvedPlacement {
+            chunk_id: chunk.to_owned(),
+            source_sha256: source_sha256.to_owned(),
+            import_order,
+            units,
+        },
+        cycles,
+    ))
 }
 
 /// Export one chunk's resolved ownership without invoking a split backend.

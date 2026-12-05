@@ -10,6 +10,7 @@ use spec::ModulePath;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::ResolvedUnit;
+use super::import_priority::OrderCycle;
 
 /// Why a binding an owner reads is not in a module moved before it.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -55,6 +56,10 @@ pub struct ChunkSpecGaps {
     pub chunk_id: String,
     pub back_edges: Vec<BackEdge>,
     pub sandwiched: Vec<Sandwich>,
+    /// Owner cycles through proposal-added owners that no `import_order`
+    /// satisfies; each shows up as a `later` back edge.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub order_cycles: Vec<OrderCycle>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -91,6 +96,17 @@ impl SpecGaps {
     }
 }
 
+/// The first unit, in source order, declaring each binding.
+pub fn first_declaring(references: &[UnitReferences]) -> BTreeMap<&str, usize> {
+    let mut first = BTreeMap::new();
+    for (ordinal, unit) in references.iter().enumerate() {
+        for binding in &unit.declared {
+            first.entry(binding.as_str()).or_insert(ordinal);
+        }
+    }
+    first
+}
+
 /// `units` and `references` are indexed by ordinal; `import_order` is the
 /// order owners are moved in.
 pub fn chunk_spec_gaps(
@@ -98,18 +114,14 @@ pub fn chunk_spec_gaps(
     import_order: &[ModulePath],
     units: &[ResolvedUnit],
     references: &[UnitReferences],
+    order_cycles: Vec<OrderCycle>,
 ) -> ChunkSpecGaps {
     let rank: BTreeMap<&ModulePath, usize> = import_order
         .iter()
         .enumerate()
         .map(|(i, owner)| (owner, i))
         .collect();
-    let mut first_declaring = BTreeMap::<&str, usize>::new();
-    for (ordinal, unit) in references.iter().enumerate() {
-        for binding in &unit.declared {
-            first_declaring.entry(binding.as_str()).or_insert(ordinal);
-        }
-    }
+    let first_declaring = first_declaring(references);
     let mut edges = BTreeMap::<(&ModulePath, &str), BackEdge>::new();
     for (ordinal, (unit, refs)) in units.iter().zip(references).enumerate() {
         let Some(owner) = &unit.owner else { continue };
@@ -150,6 +162,7 @@ pub fn chunk_spec_gaps(
         chunk_id: chunk_id.to_owned(),
         sandwiched: sandwiched(units, references, &back_edges),
         back_edges,
+        order_cycles,
     }
 }
 
@@ -232,7 +245,7 @@ mod tests {
             refs(&["w"], &["x", "y"]),
             refs(&["z"], &["z", "x"]),
         ];
-        let gaps = chunk_spec_gaps("main", &order, &units, &references);
+        let gaps = chunk_spec_gaps("main", &order, &units, &references, Vec::new());
         assert_eq!(
             serde_json::to_value(&gaps).unwrap(),
             json!({
@@ -261,7 +274,7 @@ mod tests {
             unit(2, Some("b"), &[]),
         ];
         let references = [refs(&["p"], &[]), refs(&["q"], &[]), refs(&["r"], &[])];
-        let gaps = chunk_spec_gaps("main", &order, &units, &references);
+        let gaps = chunk_spec_gaps("main", &order, &units, &references, Vec::new());
         assert!(gaps.sandwiched.is_empty());
         assert!(gaps.back_edges.is_empty());
     }

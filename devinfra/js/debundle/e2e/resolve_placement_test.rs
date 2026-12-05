@@ -317,6 +317,21 @@ fn append_to_existing_and_new_modules_then_filter_the_joint_solve() {
 }
 
 #[test]
+fn a_new_fragment_owner_precedes_the_authored_owner_that_reads_it() {
+    // `shared` is authored; `seed` reads `local`, which the fragment moves
+    // into the new owner, so `new` must be imported first.
+    let source = "const local = 7; const seed = () => local;";
+    let view = json!({"modules":[
+        {"chunk":"static/app","module":"shared"},
+        {"chunk":"static/app","module":"new"}
+    ]});
+    let (run, full, selected) = resolve_fragments(source, &[("new", EXTRA)], view);
+    assert!(run.status.success(), "{}", run.stderr);
+    assert_eq!(full.unwrap()["import_order"], json!(["new", "shared"]));
+    assert_eq!(selected.unwrap()["import_order"], json!(["new", "shared"]));
+}
+
+#[test]
 fn batch_resolves_multiple_chunks_once_with_qualified_fragments_and_both_views() {
     let secondary_modules = [(
         "static/secondary",
