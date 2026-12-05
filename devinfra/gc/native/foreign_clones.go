@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/prometheus/procfs"
@@ -32,6 +31,7 @@ type foreignClone struct {
 	root, upstream, remoteURL string
 	checkPRs                  bool
 	bases                     []baseFinding
+	discoveredRoots           []string
 }
 
 func remoteURLs(ctx context.Context, path string) (map[string][]string, error) {
@@ -149,9 +149,14 @@ func discoverForeignClones(ctx context.Context, repo gitRepository, trees []gitW
 		}
 	}
 
+	paths := make([]string, 0, len(roots))
+	for root := range roots {
+		paths = append(paths, root)
+	}
+	slices.Sort(paths)
 	var result []foreignClone
 	var errs error
-	for root, locations := range roots {
+	for _, root := range paths {
 		matching, err := remoteURLs(ctx, root)
 		if err != nil {
 			errs = errors.Join(errs, fmt.Errorf("inspect remotes for %q: %w", root, err))
@@ -167,17 +172,17 @@ func discoverForeignClones(ctx context.Context, repo gitRepository, trees []gitW
 		if len(names) == 0 {
 			continue
 		}
-		sort.Strings(names)
+		slices.Sort(names)
 		name := names[0]
 		if slices.Contains(names, "origin") {
 			name = "origin"
 		}
 		upstream := matching[name][0]
 		result = append(result, foreignClone{
-			root: root, upstream: name, remoteURL: upstream, checkPRs: slices.Contains(remotes[repo.remote], upstream), bases: locations,
+			root: root, upstream: name, remoteURL: upstream, checkPRs: slices.Contains(remotes[repo.remote], upstream),
+			bases: roots[root], discoveredRoots: paths,
 		})
 	}
-	sort.Slice(result, func(i, j int) bool { return result[i].root < result[j].root })
 	return result, errs
 }
 
@@ -230,6 +235,14 @@ func (c foreignClone) snapshot(ctx context.Context, known []gitWorktree) (cloneS
 		}
 		if member.path != c.root && within(c.root, member.path) {
 			return snapshot, fmt.Errorf("clone is nested inside its linked checkout at %q", member.path)
+		}
+		for _, other := range c.discoveredRoots {
+			if other == c.root || !within(other, member.path) {
+				continue
+			}
+			if _, err := os.Lstat(other); !errors.Is(err, os.ErrNotExist) {
+				return snapshot, fmt.Errorf("checkout contains another independent repository at %q", other)
+			}
 		}
 		id, err := ownedCloneDirectory(member.path)
 		if err != nil {

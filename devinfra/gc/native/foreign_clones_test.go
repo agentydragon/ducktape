@@ -15,11 +15,16 @@ import (
 func fixtureClone(t *testing.T, source, remote string) string {
 	t.Helper()
 	clone := filepath.Join(canonicalTemp(t), "clone")
+	fixtureCloneAt(t, source, remote, clone)
+	return clone
+}
+
+func fixtureCloneAt(t *testing.T, source, remote, clone string) {
+	t.Helper()
 	fixtureGit(t, source, "clone", "--no-local", "--", source, clone)
 	fixtureGit(t, clone, "remote", "set-url", "origin", remote)
 	fixtureGit(t, clone, "config", "user.name", "workspace-gc Test")
 	fixtureGit(t, clone, "config", "user.email", "workspace-gc-test@example.invalid")
-	return clone
 }
 
 func assertClonePath(t *testing.T, path string, present bool) {
@@ -53,13 +58,21 @@ func TestForeignCloneCleanupCLI(t *testing.T) {
 	writeFixture(t, filepath.Join(stashed, "scratch"), []byte("local stash"))
 	fixtureGit(t, stashed, "stash", "--include-untracked")
 	unrelated := fixtureClone(t, source, "https://github.example/acme/unrelated")
+	outer := fixtureClone(t, source, remote)
+	writeFixture(t, filepath.Join(outer, ".git", "info", "exclude"), []byte("ignored/\n"))
+	inner := filepath.Join(outer, "ignored", "inner")
+	if err := os.Mkdir(filepath.Dir(inner), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fixtureCloneAt(t, source, "https://github.example/acme/nested-independent", inner)
+	writeFixture(t, filepath.Join(inner, "scratch"), []byte("do not delete through the enclosing clone"))
 
 	run := func(args ...string) (string, string) {
 		t.Helper()
 		plan := newCacheFixture(t)
 		t.Setenv("HOME", plan.outputRoot)
 		t.Setenv("XDG_STATE_HOME", filepath.Join(plan.outputRoot, "state"))
-		for _, workspace := range []string{nestedWorkspace, dirty, unique, stashed, unrelated, source} {
+		for _, workspace := range []string{nestedWorkspace, dirty, unique, stashed, unrelated, outer, inner, source} {
 			createBase(t, plan.outputRoot, workspace)
 		}
 		// A base under the opt-in clone may also be eligible under the
@@ -75,7 +88,7 @@ func TestForeignCloneCleanupCLI(t *testing.T) {
 		if err := cmd.ExecuteContext(t.Context()); err != nil {
 			t.Fatalf("workspace-gc %v: %v\n%s", args, err, &output)
 		}
-		if !strings.Contains(output.String(), "Foreign clones 4/4 inspected · 1 eligible · 2 kept · 1 review") {
+		if !strings.Contains(output.String(), "Foreign clones 5/5 inspected · 1 eligible · 2 kept · 2 review") {
 			t.Fatalf("unexpected clone report: %s", &output)
 		}
 		return output.String(), cacheEntry
@@ -95,12 +108,12 @@ func TestForeignCloneCleanupCLI(t *testing.T) {
 	assertClonePath(t, linked, true)
 
 	output, cacheEntry := run("all", "--prune", "--delete-foreign-clones")
-	if !strings.Contains(output, "Foreign clones 4/4 inspected · 1 eligible · 2 kept · 1 review · 1 removed · 0 skipped · 0 failed") {
+	if !strings.Contains(output, "Foreign clones 5/5 inspected · 1 eligible · 2 kept · 2 review · 1 removed · 0 skipped · 0 failed") {
 		t.Fatalf("expected one clone removal: %s", output)
 	}
 	assertClonePath(t, safe, false)
 	assertClonePath(t, linked, false)
-	for _, path := range []string{source, dirty, unique, stashed, unrelated} {
+	for _, path := range []string{source, dirty, unique, stashed, unrelated, outer, inner} {
 		assertClonePath(t, path, true)
 	}
 	assertCacheEntry(t, cacheEntry, false)
