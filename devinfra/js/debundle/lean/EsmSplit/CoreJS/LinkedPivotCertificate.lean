@@ -491,7 +491,7 @@ private def checkRuns (intrinsics : List StableIntrinsic) (ready : State World.p
     Except StructuralRefusal (Nat × PLift (RunsAgree intrinsics ready source candidate)) :=
   do
   let schedule ←
-    checkSchedule intrinsics ready incoming [] (source.map PreparedUnit.ofUnit)
+    checkSchedule intrinsics ready incoming [] (PreparedUnit.ofUnits source)
       (candidate.map LinkedUnit.id)
   let some ⟨same⟩ :=
     sameUnits? schedule.units
@@ -499,8 +499,8 @@ private def checkRuns (intrinsics : List StableIntrinsic) (ready : State World.p
   return (schedule.moves,
       ⟨by
         have scheduled := schedule.equivalent
-        simp only [List.reverse_nil, List.nil_append, List.map_map, Function.comp_def,
-          PreparedUnit.ofUnit, List.map_id'] at scheduled
+        simp only [List.reverse_nil, List.nil_append, PreparedUnit.ofUnits_units]
+          at scheduled
         exact scheduled.trans (RunsAgree.of_runs fun w _ _ n => by rw [runUnits_same n same])⟩)
 
 abbrev ScheduleResult (intrinsics : List StableIntrinsic) (source candidate : Program) :=
@@ -551,7 +551,9 @@ private theorem throwEquivalent_of_agree {intrinsics : List StableIntrinsic}
 interfaces can use the same linker witnesses. -/
 def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
-    (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false) :
+    (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
+    (incoming : Thunk (Option (CheckedIncoming before.ready)) :=
+      Thunk.mk fun _ => CheckedIncoming.of? before.ready) :
     Except StructuralRefusal (ScheduleResult intrinsics source candidate) := do
   let some ⟨initial⟩ :=
     StateMatch.probe before.ready
@@ -597,8 +599,6 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
         exact runs w display n
       return ⟨.allOutcomes, .singlePivot,
         ⟨equivalent, sameExports, throwEquivalent_of_runs equivalent⟩⟩
-  -- Built on the first pivot that needs an envelope, then shared by every pivot.
-  let incoming := Thunk.mk fun _ => CheckedIncoming.of? before.ready
   let runs ←
     match checkRuns intrinsics before.ready incoming sourceUnits candidateUnits with
     | .ok ok =>

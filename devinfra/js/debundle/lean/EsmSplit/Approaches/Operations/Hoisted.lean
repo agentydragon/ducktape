@@ -140,7 +140,9 @@ stable intrinsics, `StableIntrinsic.Worlds`); with none, in every world. Only
 the pivot proof uses them, to show that an initializer reading one completes
 normally wherever it runs. -/
 def checkLinkedMoveNaming (intrinsics : List StableIntrinsic) {source candidate : Program}
-    (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :
+    (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
+    (incoming : Thunk (Option (CheckedIncoming pair.before.ready)) :=
+      Thunk.mk fun _ => CheckedIncoming.of? pair.before.ready) :
     Except ExactProjectedSwap.ExchangeRefusal (PLift (SameExports source candidate ∧
       Preserves (StableIntrinsic.Worlds intrinsics) source candidate)) :=
   match checkExactMove pair allowInitializerSwap with
@@ -157,7 +159,7 @@ def checkLinkedMoveNaming (intrinsics : List StableIntrinsic) {source candidate 
     unless allowInitializerSwap do throw (located refusal.units exact)
     if let some id := throwingAdvance? intrinsics before after then
       throw (located (refusal.units ++ [id]) s!"{exact}; unit {id} may throw ahead of units it follows in the source")
-    match checkLinkedSchedules intrinsics pair.before pair.after {} with
+    match checkLinkedSchedules intrinsics pair.before pair.after {} (incoming := incoming) with
     | .ok ⟨level, _, ⟨equivalent, exports, throws⟩⟩ =>
       match level, equivalent with
       | .allOutcomes, runs =>

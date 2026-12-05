@@ -197,7 +197,7 @@ def checkKept? {w} (ready : State w) (pre crossed : List PreparedUnit) (pivot : 
           refine ⟨ne, fun a ha => ⟨?_, ?_⟩, fun node hn => ?_⟩
           · simp [keptAllowed, HeapNode.addr, ha, hk, ne]
           · simp [keptAllowed, HeapNode.addr, ha, hk, ne]
-          · exact List.all_eq_true.mp nodes node (by rw [v.exactNodes]; exact hn) }⟩
+          · exact List.all_eq_true.mp nodes node ((v.exactNodes node).mpr hn) }⟩
   none
 
 /-- The records a node points to in `ready`. -/
@@ -244,109 +244,9 @@ def keptEnvelope {w} (ready : State w) (window : List PreparedUnit) (r : Nat) :
 /-! ## Envelopes from incoming edges
 
 `keptEnvelope` walks forward from the window, so each pivot pays for
-everything the window reaches. Instead, index every edge of `ready` by its
-target once, and walk backward from the pivot's region: the records with a
-path into it are usually few, and the window must reach none of them. -/
-
-/-- The sources of every edge of one state, by target record and by target region. -/
-structure Incoming where
-  byNode : Std.HashMap HeapNode (Std.HashSet HeapNode)
-  byRegion : Std.HashMap Nat (Std.HashSet HeapNode)
-
-def Incoming.toNode (idx : Incoming) (dst : HeapNode) : Std.HashSet HeapNode :=
-  idx.byNode.getD dst {}
-
-def Incoming.toRegion (idx : Incoming) (q : Nat) : Std.HashSet HeapNode :=
-  idx.byRegion.getD q {}
-
-/-- Every edge of `s` is listed under its target and its target's region. -/
-structure Incoming.Complete {w} (s : State w) (idx : Incoming) : Prop where
-  node : ∀ src dst, Edge s src dst → src ∈ idx.toNode dst
-  region : ∀ src dst, Edge s src dst → src ∈ idx.toRegion dst.addr.region
-
-private def Incoming.addRows {α} (rows : Array (Array α)) (node : Addr → HeapNode)
-    (edges : α → List HeapNode) (byNode : Std.HashMap HeapNode (Std.HashSet HeapNode))
-    (byRegion : Std.HashMap Nat (Std.HashSet HeapNode)) :
-    Std.HashMap HeapNode (Std.HashSet HeapNode) × Std.HashMap Nat (Std.HashSet HeapNode) :=
-  Id.run do
-    let mut byNode := byNode
-    let mut byRegion := byRegion
-    for (row, region) in rows.zipIdx do
-      for (item, index) in row.zipIdx do
-        let src := node ⟨region, index⟩
-        for dst in edges item do
-          byNode := byNode.alter dst fun set => some ((set.getD {}).insert src)
-          byRegion := byRegion.alter dst.addr.region fun set => some ((set.getD {}).insert src)
-    return (byNode, byRegion)
-
-/-- Propose the index of `s`; `Incoming.complete?` checks it. -/
-def Incoming.of {w} (s : State w) : Incoming :=
-  let (byNode, byRegion) := Incoming.addRows s.heap .obj Obj.nodes {} {}
-  let (byNode, byRegion) := Incoming.addRows s.cells .cell Binding.nodes byNode byRegion
-  ⟨byNode, byRegion⟩
-
-private def edgesAll {α} (rows : Array (Array α)) (node : Addr → HeapNode)
-    (edges : α → List HeapNode) (ok : HeapNode → HeapNode → Bool) : Bool :=
-  rows.zipIdx.all fun (row, region) =>
-    row.zipIdx.all fun (item, index) => (edges item).all (ok (node ⟨region, index⟩))
-
-private theorem edgesAll_sound {α} {rows : Array (Array α)} {node edges ok}
-    (checked : edgesAll rows node edges ok = true) {a : Addr} {item : α}
-    (found : (rows[a.region]?).bind (·[a.index]?) = some item) :
-    ∀ dst ∈ edges item, ok (node a) dst = true := by
-  obtain ⟨row, hr, hi⟩ := Option.bind_eq_some_iff.mp found
-  have allRows := Array.all_eq_true_iff_forall_mem.mp checked
-  have allItems := allRows (row, a.region) (Array.mem_zipIdx_iff_getElem?.2 hr)
-  have entry :=
-    Array.all_eq_true_iff_forall_mem.mp allItems (item, a.index)
-      (Array.mem_zipIdx_iff_getElem?.2 hi)
-  simpa [List.all_eq_true] using entry
-
-private def Incoming.listed (idx : Incoming) (src dst : HeapNode) : Bool :=
-  (idx.toNode dst).contains src && (idx.toRegion dst.addr.region).contains src
-
-/-- Check that `idx` lists every edge of `s`. -/
-def Incoming.complete? {w} (s : State w) (idx : Incoming) : Option (PLift (idx.Complete s)) :=
-  if h : (edgesAll s.heap .obj Obj.nodes idx.listed &&
-      edgesAll s.cells .cell Binding.nodes idx.listed) = true then
-    have listed : ∀ src dst, Edge s src dst → idx.listed src dst = true := by
-      simp only [Bool.and_eq_true] at h
-      intro src dst edge
-      cases edge with
-      | obj ho hm => exact edgesAll_sound h.1 ho _ hm
-      | cell hc hm => exact edgesAll_sound h.2 hc _ hm
-    some ⟨{
-      node := fun src dst edge => by
-        have ok := listed src dst edge
-        simp only [Incoming.listed, Bool.and_eq_true] at ok
-        exact Std.HashSet.mem_iff_contains.mpr ok.1
-      region := fun src dst edge => by
-        have ok := listed src dst edge
-        simp only [Incoming.listed, Bool.and_eq_true] at ok
-        exact Std.HashSet.mem_iff_contains.mpr ok.2 }⟩
-  else
-    none
-
-/-- The incoming-edge index of a linked state, checked complete. -/
-structure CheckedIncoming {w} (ready : State w) where
-  idx : Incoming
-  complete : idx.Complete ready
-
-def CheckedIncoming.of? {w} (ready : State w) : Option (CheckedIncoming ready) :=
-  let idx := Incoming.of ready
-  (idx.complete? ready).map fun ⟨complete⟩ => ⟨idx, complete⟩
-
-/-- Walk backward from the sources of edges into region `r`, collecting every
-record outside it with a path into it. Stops at the first record `root` holds. -/
-private partial def Incoming.backward (idx : Incoming) (r : Nat) (root : HeapNode → Bool)
-    (stack : Array HeapNode) (bad : Std.HashSet HeapNode) : Option (Std.HashSet HeapNode) :=
-  match stack.back? with
-  | none => some bad
-  | some node =>
-    let stack := stack.pop
-    if node.addr.region == r || bad.contains node then idx.backward r root stack bad
-    else if root node then none
-    else idx.backward r root (stack ++ (idx.toNode node).toArray) (bad.insert node)
+everything the window reaches. Instead, walk backward from the pivot's region
+over `CheckedIncoming`: the records with a path into it are usually few, and
+the window must reach none of them. -/
 
 /-- The envelope: records outside region `r` with no path into it. -/
 def keptAway (r : Nat) (bad : Std.HashSet HeapNode) (node : HeapNode) : Bool :=
@@ -372,6 +272,15 @@ private theorem keptAway_false {r : Nat} {bad : Std.HashSet HeapNode} {node : He
   cases hb : bad.contains node <;> cases hr : node.addr.region == r <;>
     simp_all [bne, beq_iff_eq]
 
+/-- An opaque group none of whose functions is in the envelope, or whose list
+holds no cell of region `r` or of `bad`. -/
+private def groupAway (r : Nat) (bad : Std.HashSet HeapNode) (g : OpaqueGroup) : Bool :=
+  g.members.toList.all (fun x => !keptAway r bad x) ||
+    (!g.regions.contains r &&
+      bad.toList.all fun y => match y with
+        | .cell c => !g.addrs.contains c
+        | .obj _ => true)
+
 /-- Check the envelope `keptAway r bad` for a window. `bad` and `regions` are
 untrusted: closure follows from the complete index, and `regions` must tag every
 record of `bad`. -/
@@ -386,28 +295,46 @@ def CheckedIncoming.checkAway? {w} {ready : State w} (index : CheckedIncoming re
       (index.idx.toRegion (pivot.id + 1)).toList.all (fun x => !keptAway (pivot.id + 1) bad x) &&
       bad.toList.all (fun y => regions.contains y.addr.region &&
         (index.idx.toNode y).toList.all (fun x => !keptAway (pivot.id + 1) bad x)) &&
+      index.idx.groups.all (groupAway (pivot.id + 1) bad) &&
       !regions.contains 0 &&
       (pre ++ crossed).all (fun u => u.unit.id != pivot.id && !regions.contains (u.unit.id + 1) &&
         u.nodes.get.all (keptAway (pivot.id + 1) bad))) = true then by
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-    obtain ⟨⟨⟨⟨handed, into⟩, closed⟩, intrinsics⟩, scope⟩ := h
+    obtain ⟨⟨⟨⟨⟨handed, into⟩, closed⟩, groups⟩, intrinsics⟩, scope⟩ := h
     have tagged : ∀ y ∈ bad.toList, regions.contains y.addr.region = true := fun y hy => by
       have ok := List.all_eq_true.mp closed y hy
       simp only [Bool.and_eq_true] at ok
       exact ok.1
     -- A record with an edge into the region or into `bad` is outside the envelope.
-    have outside : ∀ x, x ∈ index.idx.toRegion (pivot.id + 1) ∨
-        (∃ y, bad.contains y = true ∧ x ∈ index.idx.toNode y) →
-        keptAway (pivot.id + 1) bad x = false := by
-      intro x hx
-      rcases hx with hx | ⟨y, hy, hx⟩
-      · have ok := List.all_eq_true.mp into x (Std.HashSet.mem_toList.mpr hx)
-        simpa using ok
-      · have ok := List.all_eq_true.mp closed y
-          (Std.HashSet.mem_toList.mpr (Std.HashSet.mem_iff_contains.mpr hy))
-        simp only [Bool.and_eq_true] at ok
-        have ok := List.all_eq_true.mp ok.2 x (Std.HashSet.mem_toList.mpr hx)
-        simpa using ok
+    have outside : ∀ src dst, Edge ready src dst → keptAway (pivot.id + 1) bad dst = false →
+        keptAway (pivot.id + 1) bad src = false := by
+      intro src dst edge hdst
+      rcases index.complete.edge edge with ⟨node, region⟩ | ⟨a, c, rfl, rfl, g, hg, member, ha, hr⟩
+      · rcases keptAway_false hdst with hdst | isBad
+        · rw [hdst] at region
+          have ok := List.all_eq_true.mp into src (Std.HashSet.mem_toList.mpr region)
+          simpa using ok
+        · have ok := List.all_eq_true.mp closed dst
+            (Std.HashSet.mem_toList.mpr (Std.HashSet.mem_iff_contains.mpr isBad))
+          simp only [Bool.and_eq_true] at ok
+          have ok := List.all_eq_true.mp ok.2 src (Std.HashSet.mem_toList.mpr node)
+          simpa using ok
+      · have ok := Array.all_eq_true_iff_forall_mem.mp groups g hg
+        simp only [groupAway, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at ok
+        rcases ok with none | ⟨notR, notBad⟩
+        · have ok := List.all_eq_true.mp none _ (Std.HashSet.mem_toList.mpr member)
+          simpa using ok
+        · exfalso
+          rcases keptAway_false hdst with hdst | isBad
+          · simp only [HeapNode.addr] at hdst
+            rw [hdst] at hr
+            rw [Std.HashSet.mem_iff_contains.mp hr] at notR
+            cases notR
+          · have ok := List.all_eq_true.mp notBad _
+              (Std.HashSet.mem_toList.mpr (Std.HashSet.mem_iff_contains.mpr isBad))
+            simp only [Bool.not_eq_true'] at ok
+            rw [Std.HashSet.mem_iff_contains.mp ha] at ok
+            cases ok
     exact some ⟨{
       access := {
         handed := fun a ha => Array.all_eq_true_iff_forall_mem.mp handed a ha
@@ -416,10 +343,7 @@ def CheckedIncoming.checkAway? {w} {ready : State w} (index : CheckedIncoming re
           cases hdst : keptAway (pivot.id + 1) bad dst with
           | true => rfl
           | false =>
-            have hx := outside src (by
-              rcases keptAway_false hdst with region | isBad
-              · exact .inl (region ▸ index.complete.region src dst edge)
-              · exact .inr ⟨dst, isBad, index.complete.node src dst edge⟩)
+            have hx := outside src dst edge hdst
             exact absurd hsrc (by rw [hx]; decide) }
       away := fun node h => by
         simp only [keptAway, Bool.and_eq_true, bne_iff_ne] at h
@@ -437,7 +361,7 @@ def CheckedIncoming.checkAway? {w} {ready : State w} (index : CheckedIncoming re
         refine ⟨ne, fun a ha => ⟨?_, ?_⟩, fun node hn => ?_⟩
         · exact keptAway_of_region tagged rne clean ha
         · exact keptAway_of_region tagged rne clean ha
-        · exact List.all_eq_true.mp nodes node (by rw [v.exactNodes]; exact hn) }⟩
+        · exact List.all_eq_true.mp nodes node ((v.exactNodes node).mpr hn) }⟩
   else
     none
 
@@ -456,7 +380,9 @@ def CheckedIncoming.window? {w} {ready : State w} (index : CheckedIncoming ready
   let root (node : HeapNode) : Bool :=
     node.addr.region == 0 || K.contains node.addr.region || handed.contains node ||
       captured.contains node
-  let bad ← index.idx.backward r root (index.idx.toRegion r).toArray {}
+  let seeds := index.idx.groups.foldl (fun acc g =>
+    if g.regions.contains r then acc ++ g.members.toArray else acc) (index.idx.toRegion r).toArray
+  let bad ← index.idx.backward r root seeds {}
   let regions : Std.HashSet Nat := bad.fold (fun s n => s.insert n.addr.region) {}
   let ⟨checks⟩ ← index.checkAway? pre crossed pivot bad regions
   return ⟨⟨_, checks⟩⟩
@@ -469,7 +395,7 @@ def checkWindow {w} (ready : State w) (incoming : Thunk (Option (CheckedIncoming
     (pre crossed : List PreparedUnit) (pivot : LinkedUnit) :
     Except StructuralRefusal
       (PLift (∃ A, KeptPivot ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot A)) := do
-  match checkPivot ready pre crossed pivot with
+  match checkPivot ready incoming pre crossed pivot with
   | .ok ⟨checks⟩ => return ⟨⟨_, checks.kept⟩⟩
   | .error (.coded code message) => throw (.coded code message)
   | .error why =>

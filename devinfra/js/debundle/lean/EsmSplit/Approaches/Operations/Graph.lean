@@ -307,6 +307,11 @@ structure CheckedLayout (intrinsics : List StableIntrinsic) (baseline : Program)
   installed : Program
   preserves : Preserves (StableIntrinsic.Worlds intrinsics) baseline installed
 
+/-- The link of the original graph, and its incoming-edge index once a check needs it. -/
+structure OriginalLink (p : Program) where
+  link : CheckedLink p World.probe []
+  incoming : Thunk (Option (CheckedIncoming link.ready))
+
 /-- The graph between operations. Every check compares the current layout,
 `parts`, with the original one, `before` (`installed` with template objects),
 so a state depends only on the operations that were applied to it. `layout`
@@ -322,7 +327,7 @@ structure GraphState where
   before : Program
   installed : Program
   /-- The link of `installed`, shared by every check: each links the same program. -/
-  originalLink : Except String (CheckedLink installed World.probe [])
+  originalLink : Except String (OriginalLink installed)
   layout : CheckedLayout intrinsics installed
 
 /-- Every accepted operation, a batch included, preserves the original graph. -/
@@ -356,7 +361,8 @@ def GraphState.init (intrinsics : List StableIntrinsic) (entry : String) (input 
   -- one template object the registry allocates for it.
   let installed ← LinkedInput.installTemplates before templates.toList
   return { intrinsics, entry, nodes, parts, templates := templates.toList, uses, before, installed
-           originalLink := checkLink installed
+           originalLink := (checkLink installed).map fun link =>
+             ⟨link, Thunk.mk fun _ => CheckedIncoming.of? link.ready⟩
            layout := { installed, preserves := Preserves.refl _ installed } }
 
 /-- Apply a rename to the part that holds its module. `facts` gives an
@@ -433,16 +439,17 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
   named (checkGraph after)
   let candidate ← named (LinkedInput.installTemplates after state.templates)
   -- `checkProbePair state.installed candidate`, with the original side shared.
+  let original ← named (state.originalLink.mapError ("original linker: " ++ ·))
   let pair : CheckedProbePair state.installed candidate :=
-    ⟨← named (state.originalLink.mapError ("original linker: " ++ ·)),
-      ← named ((checkLink candidate).mapError ("candidate linker: " ++ ·))⟩
+    ⟨original.link, ← named ((checkLink candidate).mapError ("candidate linker: " ++ ·))⟩
   -- The schedule check may refuse first while public names also differ.
   let edges : Unit → List BackEdge := fun _ => state.before.modules.flatMap fun original =>
     let resolve := (EntryExports.resolve original.name ·)
     match resolve pair.before.linked, resolve pair.after.linked with
     | .ok a, .ok b => backEdges parts original after a b
     | _, _ => []
-  let ⟨_, preserves⟩ ← (checkLinkedMoveNaming state.intrinsics pair (allowInitializerSwap := true)).mapError
+  let ⟨_, preserves⟩ ← (checkLinkedMoveNaming state.intrinsics pair (allowInitializerSwap := true)
+      (incoming := original.incoming)).mapError
     fun (refused : ExactProjectedSwap.ExchangeRefusal) =>
       ({ reason := refused.reason, units := refused.units, backEdges := edges () } : Refused)
   for original in state.before.modules do

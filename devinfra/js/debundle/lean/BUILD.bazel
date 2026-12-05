@@ -1033,9 +1033,16 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_incoming_index",
+    srcs = ["EsmSplit/CoreJS/IncomingIndex.lean"],
+    deps = [":corejs_reachability"],
+)
+
+lean_library(
     name = "corejs_linked_pivot_check",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCheck.lean"],
     deps = [
+        ":corejs_incoming_index",
         ":corejs_linked_pivot",
         ":corejs_literal_value",
         ":corejs_request_allocation",
@@ -2742,6 +2749,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.JointStatic",
         "EsmSplit.CoreJS.LinkWorld",
         "EsmSplit.CoreJS.LinkedCells",
+        "EsmSplit.CoreJS.IncomingIndex",
         "EsmSplit.CoreJS.KeptPivot",
         "EsmSplit.CoreJS.LinkedPivot",
         "EsmSplit.CoreJS.LinkedPivotCertificate",
