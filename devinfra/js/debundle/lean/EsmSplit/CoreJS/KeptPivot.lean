@@ -138,6 +138,38 @@ theorem KeptPivot.throw {ready : State W} {pre crossed pivot A}
     | unknown _ _ => rw [h] at run; cases run
     | fuel => rw [h] at run; cases run
 
+/-- Window units that stop keep the envelope. -/
+theorem KeptPivot.stop {ready : State W} {pre crossed pivot A}
+    (checks : KeptPivot ready pre crossed pivot A) {n : Nat} :
+    ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre ++ crossed) → ∀ (s t : State W) (why : String),
+      Access [] A s → runUnits n us s = .unknown why t → Access [] A t
+  | [], _, _, _, _, _, run => by cases run
+  | u :: us, mem, s, t, why, access, run => by
+    have hu := mem u List.mem_cons_self
+    rw [runUnits_cons_apply] at run
+    cases h : unitStep n u s with
+    | ok f t1 =>
+      rw [h] at run
+      exact KeptPivot.stop checks us (fun x hx => mem x (List.mem_cons_of_mem _ hx)) t1 t why
+        (checks.step hu access h).1 run
+    | unknown why' t' =>
+      rw [h] at run
+      cases run
+      have hp := (checks.frame n hu).accessible _ (Access.withRegion access (u.id + 1))
+        (checks.runs hu)
+      unfold unitStep runUnit at h
+      rw [inRegion_result] at h
+      cases h' : execStmt n u.env u.stmt { s with region := u.id + 1 } with
+      | unknown _ t'' =>
+        rw [h'] at h hp
+        cases h
+        exact hp
+      | ok _ _ => rw [h'] at h; cases h
+      | throw _ _ => rw [h'] at h; cases h
+      | fuel => rw [h'] at h; cases h
+    | throw _ _ => rw [h] at run; cases run
+    | fuel => rw [h] at run; cases run
+
 /-- **Unreachable observers, normal completion.** Rows outside the envelope may
 point into the pivot's region; the window never reaches them. -/
 theorem keptPivot_move {ready : State W} {pre crossed suffix : List LinkedUnit}

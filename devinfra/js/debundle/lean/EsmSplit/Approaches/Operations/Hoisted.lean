@@ -103,6 +103,12 @@ private def throwingAdvance? (intrinsics : List StableIntrinsic) (source candida
       done := done + 1
   return none
 
+/-- What a move check established against the source, in every world that
+satisfies the premises. -/
+abbrev Checked (premises : List HostPremise) (source candidate : Program) :=
+  (strength : Strength) ×
+    PLift (SameExports source candidate ∧ strength.Holds (HostPremise.Worlds premises) source candidate)
+
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run
 allocation-only declarations ahead of crossed units by the linked pivot rule:
 each moved initializer writes only its own region, the linked heap holds no
@@ -115,17 +121,18 @@ crossed unit writes it. A refusal lists the linked unit ids it names.
 The result holds in every world that satisfies `premises`
 (`HostPremise.Worlds`); with none, in every world. Only the pivot proof uses
 their stable intrinsics, to show that an initializer reading one completes
-normally wherever it runs. -/
+normally wherever it runs. Exact exchanges give equal runs (`.runs`); the
+pivot rule gives equal endings and equal effects up to a stop (`.stops`),
+or equal endings only (`.endings`) when the schedule rotates a local group. -/
 def checkLinkedMoveNaming (premises : List HostPremise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
-    Except ExactProjectedSwap.ExchangeRefusal (PLift (SameExports source candidate ∧
-      Preserves (HostPremise.Worlds premises) source candidate)) :=
+    Except ExactProjectedSwap.ExchangeRefusal (Checked premises source candidate) :=
   let intrinsics := HostPremise.intrinsics premises
   match checkExactMove pair allowInitializerSwap with
   | .ok ⟨exports, runs⟩ =>
-    return ⟨exports, preserves_of_runs fun w _ n => runs w n⟩
+    return ⟨.runs, exports, fun w _ display n => runs w display n⟩
   | .error refusal => do
     let before := unitsOf pair.before.linked
     let after := unitsOf pair.after.linked
@@ -138,24 +145,28 @@ def checkLinkedMoveNaming (premises : List HostPremise) {source candidate : Prog
     if let some id := throwingAdvance? intrinsics before after then
       throw (located (refusal.units ++ [id]) s!"{exact}; unit {id} may throw ahead of units it follows in the source")
     match checkLinkedSchedules intrinsics pair.before pair.after {} (incoming := incoming) with
-    | .ok ⟨level, _, ⟨equivalent, exports, throws⟩⟩ =>
+    | .ok ⟨level, stops, _, ⟨equivalent, exports, throws, stopped⟩⟩ =>
+      let worlds : ∀ w, HostPremise.Worlds premises w → StableIntrinsic.Worlds intrinsics w :=
+        fun _ => HostPremise.intrinsics_worlds
       match level, equivalent with
       | .allOutcomes, runs =>
-        return ⟨exports, preserves_of_runs fun w hw => runs w (HostPremise.intrinsics_worlds hw)⟩
+        return ⟨.runs, exports, fun w hw => runs w (worlds w hw)⟩
       | .normalCompletion, normal =>
-        return ⟨exports, Preserves.mono ⟨normal, throws⟩ fun _ => HostPremise.intrinsics_worlds⟩
+        if h : stops = true then
+          return ⟨.stops, exports,
+            Strength.Holds.mono (s := .stops) ⟨⟨normal, throws⟩, stopped h⟩ worlds⟩
+        else
+          return ⟨.endings, exports, Strength.Holds.mono (s := .endings) ⟨normal, throws⟩ worlds⟩
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}")
 
 def checkLinkedMove (premises : List HostPremise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :
-    Except String (PLift (SameExports source candidate ∧
-      Preserves (HostPremise.Worlds premises) source candidate)) :=
+    Except String (Checked premises source candidate) :=
   (checkLinkedMoveNaming premises pair allowInitializerSwap).mapError (·.reason)
 
 def checkHoistedMove (premises : List HostPremise) (source candidate : Program)
     (allowInitializerSwap := false) :
-    Except String (PLift (SameExports source candidate ∧
-      Preserves (HostPremise.Worlds premises) source candidate)) := do
+    Except String (Checked premises source candidate) := do
   checkLinkedMove premises (← checkProbePair source candidate) allowInitializerSwap
 
 end EsmSplit.Approaches.Operations

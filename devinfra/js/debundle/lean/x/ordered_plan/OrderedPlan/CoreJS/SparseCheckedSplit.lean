@@ -72,7 +72,7 @@ def construct {source request} (placement : Placement source request) (requested
   let checked ←
     (checkLinkedSchedules [] links.before links.after {}).mapError StructuralRefusal.reason
   match checked with
-  | ⟨.allOutcomes, .preservedOrder, ⟨equivalent, exports, _⟩⟩ =>
+  | ⟨.allOutcomes, _, .preservedOrder, ⟨equivalent, exports, _⟩⟩ =>
     have runs (w : World) (display : Display) (fuel : Nat) :
         runProgram w display fuel source = runProgram w display fuel output :=
       equivalent w (by simp [StableIntrinsic.Worlds]) display fuel

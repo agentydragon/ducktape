@@ -107,7 +107,7 @@ private def certifyWith (recordPivots : Std.HashSet Nat) (pivots : List Nat) (pr
     throw reason
   | .ok (original, candidate) =>
     let used := usedIntrinsics offered original
-    let ⟨level, method, ⟨certified⟩⟩ ← checkStructuralSchedule used original candidate recordPivots
+    let ⟨level, _, method, ⟨certified⟩⟩ ← checkStructuralSchedule used original candidate recordPivots
     return ⟨used, level, method,
         ⟨usedIntrinsics_subset offered original, pivots, original, candidate, decoded,
           certified.1, certified.2.1⟩⟩

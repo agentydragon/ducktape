@@ -132,12 +132,4 @@ def withProfile (a : HostAssumptions) (profile : HostPremiseProfile) : Except St
 
 end HostAssumptions
 
-namespace LinkedBehavior
-
-theorem Preserves.mono {worlds worlds' : World → Prop} {a b : Program}
-    (h : Preserves worlds a b) (sub : ∀ w, worlds' w → worlds w) : Preserves worlds' a b :=
-  ⟨fun w hw => h.1 w (sub w hw), fun w hw => h.2 w (sub w hw)⟩
-
-end LinkedBehavior
-
 end CoreJS

@@ -43,10 +43,15 @@ structure MoveOperation where
   deriving Repr, DecidableEq
 
 /-- `premises` are the host premises in force (`HostPremise.Worlds`); without
-any, `preserves` holds in every world. -/
+any, `holds` holds in every world. -/
 structure Transition (premises : List HostPremise) (source : Program) where
   output : Program
-  preserves : Preserves (HostPremise.Worlds premises) source output
+  strength : Strength
+  holds : strength.Holds (HostPremise.Worlds premises) source output
+
+theorem Transition.preserves {premises : List HostPremise} {source : Program}
+    (t : Transition premises source) : Preserves (HostPremise.Worlds premises) source t.output :=
+  t.holds.preserves
 
 private structure IndexedBaseline (baseline : Program) where
   source : AuthenticatedSource.IndexedSource
@@ -59,14 +64,21 @@ structure ProvenCoreJS where
   premises : List HostPremise
   baseline : Program
   program : Program
-  preserves : Preserves (HostPremise.Worlds premises) baseline program
+  /-- What the last check established against the baseline. -/
+  strength : Strength
+  holds : strength.Holds (HostPremise.Worlds premises) baseline program
   private indexed : Option (IndexedBaseline baseline) := none
+
+theorem ProvenCoreJS.preserves (state : ProvenCoreJS) :
+    Preserves (HostPremise.Worlds state.premises) state.baseline state.program :=
+  state.holds.preserves
 
 def initial (premises : List HostPremise) (program : Program) : ProvenCoreJS :=
   { premises
     baseline := program
     program
-    preserves := Preserves.refl _ program }
+    strength := .runs
+    holds := Strength.Holds.refl .runs _ program }
 
 private def primitiveConst : CoreJS.Stmt → Bool
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
@@ -206,14 +218,15 @@ private def checkPlanSchedule (premises : List HostPremise) {baseline : Program}
     unless EsmSplit.ValidWithOrder indexed.bundle spec plan True do
       throw "plan failed the placement, linkage or scope checks"
     let output := splitProgramIndexed indexed.source.source.body indexed.bundle plan
-    let ⟨_, preserves⟩ ←
+    let ⟨strength, ⟨_, holds⟩⟩ ←
       checkHoistedMove premises indexed.source.program output (allowInitializerSwap := orderChanged)
-    return { output, preserves := indexed.sourceEq ▸ preserves }
+    return { output, strength, holds := indexed.sourceEq ▸ holds }
   else
     let built ← PlacementConstructor.constructWithPlan indexed.source indexed.bundle spec plan
     return {
       output := built.program
-      preserves := preserves_of_runs fun world _ display fuel => by
+      strength := .runs
+      holds := fun world _ display fuel => by
         have sourceRun := congrArg (runProgram world display fuel) indexed.sourceEq
         rw [sourceRun.symm.trans (built.allOutcomes world display fuel)] }
 
@@ -286,8 +299,9 @@ def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.
   unless dependencies == operation.importOrder.order do
     throw s!"dependency import order for `{target.name}` must list exactly {dependencies}"
 
+/-- Check `operation` on the current program against the baseline. -/
 private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
-    Except String (Transition state.premises state.program) := do
+    Except String (Transition state.premises state.baseline) := do
   let nodes := state.indexed.map (·.source.nodes)
   let absent := (nodes.map (ModuleLocation.absentImportMetaKeys (HostPremise.importMetaAbsentKeys state.premises))).getD []
   operation.checkSelection state.program state.program.entry nodes absent
@@ -297,9 +311,9 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
       (planMove state.program operation spec)
     -- The simple-constant proof relates normal completions only; the linked
     -- schedule check adds uncaught exceptions.
-    let ⟨_, preserves⟩ ←
+    let ⟨strength, ⟨_, holds⟩⟩ ←
       checkHoistedMove state.premises state.baseline built.program (allowInitializerSwap := true)
-    return ({ output := built.program, preserves } : Transition state.premises state.baseline)
+    return ({ output := built.program, strength, holds } : Transition state.premises state.baseline)
   let result : Transition state.premises state.baseline ←
     match state.indexed with
     | none => denseMove ()
@@ -314,25 +328,24 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
   let some target := result.output.find operation.target
     | throw "the checked placement is missing the target module"
   operation.checkImportOrder target
-  -- Both placements have been checked against the same baseline. Reverse the
-  -- current state's proof to obtain the current-to-next transition.
-  return {
-    output := result.output
-    preserves := state.preserves.symm.trans result.preserves }
+  return result
 
 def apply (premises : List HostPremise) (source : Program) (operation : MoveOperation) :
     Except String (Transition premises source) :=
   checkedMove (initial premises source) operation
 
+/-- Each check relates the next program to the baseline directly, so the new
+state carries that check's strength. -/
 def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :
     Except String ProvenCoreJS := do
-  let transition ← checkedMove state operation
+  let result ← checkedMove state operation
   return {
     premises := state.premises
     baseline := state.baseline
     indexed := state.indexed
-    program := transition.output
-    preserves := state.preserves.trans transition.preserves }
+    program := result.output
+    strength := result.strength
+    holds := result.holds }
 
 theorem acceptedTransitionPreserves (state : ProvenCoreJS)
     (transition : Transition state.premises state.program) :
