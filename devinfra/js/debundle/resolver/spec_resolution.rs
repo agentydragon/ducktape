@@ -5,8 +5,8 @@ use selector_outcome::{
     BindingClaimant, ClaimOperation, ClaimValidationError, DuplicateBinding, SelectorKind,
 };
 use selector_resolve::{
-    AnonymousStatement, Chunk, Elimination, FrozenImportAnchor, Member, MemberSelector,
-    PlacementAnchors, Projection, Resolution, SpecModule,
+    AnonymousStatement, Chunk, FrozenImportAnchor, Member, MemberSelector, PlacementAnchors,
+    Projection, Resolution, SpecModule,
 };
 use source_match::ParsedSourceMatchSelector;
 use source_unit_census::SourceUnit;
@@ -398,10 +398,7 @@ pub fn project_chunk<'a>(
 
 /// Solve projections for all chunks together and return per-chunk results in
 /// the same order as the input.
-pub fn solve_projected_chunks<'a>(
-    chunks: Vec<ProjectedChunk<'a>>,
-    elimination: Elimination,
-) -> Result<Vec<ResolvedChunk>> {
+pub fn solve_projected_chunks<'a>(chunks: Vec<ProjectedChunk<'a>>) -> Result<Vec<ResolvedChunk>> {
     let mut source_chunks = Vec::with_capacity(chunks.len());
     let mut modules = Vec::with_capacity(chunks.len());
     let mut projections = Vec::with_capacity(chunks.len());
@@ -428,7 +425,6 @@ pub fn solve_projected_chunks<'a>(
             .zip(projections)
             .map(|((chunk, modules), projection)| (chunk, modules.as_slice(), projection))
             .collect(),
-        elimination,
     )?;
     resolutions
         .into_iter()
@@ -457,21 +453,14 @@ pub fn solve_projected_chunks<'a>(
 }
 
 /// Resolve a single set of compiled modules through the shared exact solver.
-pub fn resolve_chunk(
-    chunk: &Chunk<'_>,
-    modules: &[SpecModule],
-    elimination: Elimination,
-) -> Result<Resolution> {
-    let mut resolutions = resolve_chunks(&[(chunk, modules)], elimination)?;
+pub fn resolve_chunk(chunk: &Chunk<'_>, modules: &[SpecModule]) -> Result<Resolution> {
+    let mut resolutions = resolve_chunks(&[(chunk, modules)])?;
     Ok(resolutions.remove(0))
 }
 
 /// Resolve the same compiled modules against multiple source chunks together.
-pub fn resolve_chunks(
-    chunks: &[(&Chunk<'_>, &[SpecModule])],
-    elimination: Elimination,
-) -> Result<Vec<Resolution>> {
-    selector_resolve::resolve(chunks, elimination)
+pub fn resolve_chunks(chunks: &[(&Chunk<'_>, &[SpecModule])]) -> Result<Vec<Resolution>> {
+    selector_resolve::resolve(chunks)
 }
 
 /// Validate request construction and duplicate claims for one authored module.

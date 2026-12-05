@@ -2358,7 +2358,7 @@ The pipeline has three stages with different inputs and responsibilities:
 
 - **Frontend elaboration** (source and authored claims):
   `frontend_elaboration::elaborate` collects source AST structure, projects
-  eligible selector requests, solves them jointly once, and returns canonical
+  eligible selector requests, resolves them once, and returns canonical
   member claims, source-bound premises, and `AnalysisProjection`. This target
   has no dependency on analysis execution or lowering. Source preparation keeps
   original ASTs for configured source-premise providers under an analysis
@@ -3109,13 +3109,13 @@ named or anonymous claim shape indicated by the source units.
 
 ### Resolution
 
-An anonymous-statement entry is an entity of the joint selector program
-(<../SPEC.md>). Its `source_match.match` is a shape-matcher template — holes
+An anonymous-statement entry is a selector entity (<../SPEC.md> § Assignment).
+Its `source_match.match` is a shape-matcher template — holes
 and alpha-renaming as in any `source_match`; a bare `match:`, as above, keeps
-identifiers exact — and the entry takes exactly one of the top-level
-statements it matches, jointly with every other entity: `all_different` keeps
-two entries, from any modules or trees, off one statement. No place is `no_match`; several assignments are `ambiguous`, never
-settled by source order. Authoring: <selectors.md> § Anonymous side-effect
+identifiers exact — and the entry takes the one top-level statement it
+matches. Two entries, from any modules or trees, resolving to one statement
+are `unsatisfiable`. No place is `no_match`; several are `ambiguous`, never
+settled by source order or by other entries' claims. Authoring: <selectors.md> § Anonymous side-effect
 statements.
 
 The exactly-one contract is what keeps these entries safe. An anonymous
@@ -3128,8 +3128,8 @@ surfaces as `ambiguous` at validation time.
 Context windows (preceding statements that constrain the match, final
 anonymous statement the only claim, no top-level `STMT_LIST`, bare `match:` one
 statement): [SPEC § Matching](../SPEC.md#matching). A context declaration claimed
-by a member selector neither overlaps this anonymous claim nor enters
-`all_different` through it; repeated identical windows remain ambiguous.
+by a member selector neither overlaps this anonymous claim nor collides with
+it; repeated identical windows remain ambiguous.
 
 ### Constraints on the selector source
 

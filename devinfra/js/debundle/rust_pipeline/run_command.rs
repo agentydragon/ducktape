@@ -111,7 +111,6 @@ fn run(
                 keep_going,
                 report_dir_override: None,
                 list_template_identifiers: false,
-                elimination: selector_resolve::Elimination::Allowed,
                 effect_conflicts_jsonl,
                 effect_conflicts_chunks: effect_conflicts_chunks.into_iter().collect(),
                 full_reports: full_reports.into_iter().collect(),

@@ -30,23 +30,10 @@ use crate::{
 pub(crate) struct Projected {
     pub(crate) targets: Vec<SelectorTargetId>,
     pub(crate) rows: Vec<Vec<Place>>,
-    /// The entities its template names, each with the chunk identifier every
-    /// row bound at that name.
-    pub(crate) references: Vec<Reference>,
+    /// The entities its template names.
+    pub(crate) references: Vec<EntityRef>,
     /// Distinct rows its selector matched before any reference narrowed them.
     pub(crate) unreferenced_rows: usize,
-    /// Domains before any other spec entity narrowed the matcher rows.
-    /// A Hall witness on these supersets needs no relational premises.
-    pub(crate) original_source_units: Vec<BTreeMap<SourceUnitId, BTreeSet<String>>>,
-}
-
-/// A spec entity a template names, as a column of the naming entity's rows.
-pub(crate) struct Reference {
-    pub(crate) entity: EntityRef,
-    /// The referenced entity's target; `None` for a name pin on an import,
-    /// which is not resolved.
-    pub(crate) target: Option<SelectorTargetId>,
-    pub(crate) values: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -638,29 +625,9 @@ impl<'c, 'm> Resolve<'c, 'm> {
             rows: distinct.iter().map(|at| rows[*at].places.clone()).collect(),
             references: referenced
                 .into_iter()
-                .map(|(name, module_index, target)| Reference {
-                    entity: reference_entity(modules, &name, module_index),
-                    target,
-                    values: distinct
-                        .iter()
-                        .map(|at| rows[*at].free_bindings[&name].clone())
-                        .collect(),
-                })
+                .map(|(name, module_index, _)| reference_entity(modules, &name, module_index))
                 .collect(),
             unreferenced_rows,
-            original_source_units: (0..entity.rows[0].places.len())
-                .map(|position| {
-                    let mut source_units = BTreeMap::<SourceUnitId, BTreeSet<String>>::new();
-                    for row in &entity.rows {
-                        let place = &row.places[position];
-                        source_units
-                            .entry(place.source_unit)
-                            .or_default()
-                            .extend(place.binding.clone());
-                    }
-                    source_units
-                })
-                .collect(),
         });
         let table = distinct
             .iter()

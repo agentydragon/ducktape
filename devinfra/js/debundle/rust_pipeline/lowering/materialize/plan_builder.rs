@@ -23,7 +23,7 @@ use graph::placement_projection::{
 use js_ast::top_level_id;
 use ownership_subset::SelectedModule;
 use selector_outcome::{
-    Declaration, Entity, EntityRef, Outcome, ResolvedBy, SelectorOutcome, SelectorOutcomeReport,
+    Declaration, Entity, EntityRef, Outcome, SelectorOutcome, SelectorOutcomeReport,
 };
 use selector_ownership::MemberClaimProjection;
 use selector_ownership::chunk_ast::{TopLevelDecl, binding_declaration};
@@ -613,8 +613,6 @@ impl ChunkPlanBuilder {
         declaration_by_name: &HashMap<Id, Vec<StatementId>>,
     ) -> Result<()> {
         self.outcomes.list_templates(resolution.templates);
-        // Recorded last, once every claim is in.
-        let mut eliminated = Vec::new();
         for EntityOutcome {
             module: index,
             entity,
@@ -625,7 +623,7 @@ impl ChunkPlanBuilder {
             let Outcome::Resolved {
                 body_index,
                 binding,
-                resolved_by,
+                ..
             } = outcome.outcome.clone()
             else {
                 self.record(outcome)?;
@@ -692,12 +690,7 @@ impl ChunkPlanBuilder {
                     applied
                 }
             };
-            if matches!(
-                resolved_by,
-                ResolvedBy::Elimination { .. } | ResolvedBy::ReferencedBy { .. }
-            ) {
-                eliminated.push(outcome);
-            } else if let Some(placement) = &outcome.placement
+            if let Some(placement) = &outcome.placement
                 && let Some(entity) = &placement.entity
             {
                 self.outcomes.record_selector_result(
@@ -708,9 +701,7 @@ impl ChunkPlanBuilder {
                 );
             }
         }
-        eliminated
-            .into_iter()
-            .try_for_each(|outcome| self.record(outcome))
+        Ok(())
     }
 
     /// The outcome of `member` resolving to `binding`, which `existing_kind`

@@ -1,12 +1,10 @@
-//! Selector outcomes decided around the joint solve: a selector the shape
-//! matcher places too widely is `too_broad` without a solve, and one that is
-//! unique only because other selectors claimed its alternatives is `resolved`
-//! by elimination, with a warning.
+//! Unresolved selector outcomes and what they report: `too_broad` past the
+//! candidate cap, `no_match` with its nearest unclaimed statements, and
+//! `ambiguous` with what sets each candidate apart.
 
 use debundle_e2e_support::{
     FixtureOpts, Member, assert_fail_fast_stops_at_first_outcome, find_outcome, logical_module,
-    logical_module_with_anon, logical_module_with_anon_alpha, read_selector_outcomes,
-    run_dry_run_fixture, run_dry_run_rejection_fixture, validate_json,
+    logical_module_with_anon, read_selector_outcomes, run_dry_run_rejection_fixture,
 };
 use serde_json::{Value, json};
 
@@ -75,122 +73,13 @@ fn selector_over_candidate_cap_is_too_broad_and_others_still_resolve() {
     assert_eq!(outcomes.len(), 2, "{outcomes:#?}");
 }
 
-/// A too-broad selector is rejected before the solve that finds the
+/// A too-broad selector is rejected before the resolve that finds the
 /// duplicate claim, so fail-fast stops at it.
 #[test]
 fn fail_fast_stops_at_too_broad_selector() {
     let source = too_broad_fixture_source();
     let line = assert_fail_fast_stops_at_first_outcome(|| too_broad_fixture(&source), "too_broad");
     assert!(line.contains("as `TooBroad`"), "{line}");
-}
-
-/// `Either` matches both functions; `Other` matches only `second`. `Either`
-/// resolves to `first` solely because `Other` claimed its alternative.
-fn elimination_fixture() -> FixtureOpts<'static> {
-    FixtureOpts::new(
-        r#"function first() {
-  return "shared";
-}
-function second() {
-  return "other";
-}
-function third(value) {
-  return value.trim();
-}
-console.log(first(), second(), third(" ok "));
-"#,
-        vec![
-            logical_module(
-                "elimination/either",
-                &[Member::source_alpha(
-                    "Either",
-                    "function f() {\n  return EXPR;\n}",
-                )],
-            ),
-            logical_module(
-                "elimination/other",
-                &[Member::source_alpha(
-                    "Other",
-                    "function g() {\n  return \"other\";\n}",
-                )],
-            ),
-            logical_module(
-                "elimination/third",
-                &[Member::source_alpha(
-                    "Third",
-                    "function t(value) {\n  return value.trim();\n}",
-                )],
-            ),
-        ],
-    )
-}
-
-#[test]
-fn selector_unique_only_by_elimination_warns_and_run_succeeds() {
-    let fixture = run_dry_run_fixture(elimination_fixture());
-    let outcomes = read_selector_outcomes(&fixture.report_root);
-
-    let either = find_outcome(&outcomes, "resolved", "Either");
-    assert_eq!(either["severity"], "warning", "{either:#}");
-    // `Other` and `Third` are unique on their own candidates: no warning.
-    assert_eq!(outcomes.len(), 1, "{outcomes:#?}");
-    assert!(
-        fixture.stderr.contains(
-            "[warning: resolved] static/app::elimination/either as `Either` \
-             (source_matches[].bindings[`f`]): resolved by elimination to `first` (body[0]): \
-             its other matches are claimed by `Other` in elimination/other"
-        ),
-        "{}",
-        fixture.stderr
-    );
-}
-
-/// Anonymous statements are kept distinct like members: `either` matches both
-/// statements, `other` only the second, so `either` is unique only because
-/// `other` claimed its alternative.
-fn anonymous_elimination_fixture() -> FixtureOpts<'static> {
-    FixtureOpts::new(
-        r#"console.log("first");
-console.log("other");
-"#,
-        vec![
-            logical_module_with_anon_alpha("anonymous/either", &[], &["console.log(EXPR);"]),
-            logical_module_with_anon_alpha("anonymous/other", &[], &[r#"console.log("other");"#]),
-        ],
-    )
-}
-
-#[test]
-fn anonymous_statement_unique_only_by_elimination_warns() {
-    let fixture = run_dry_run_fixture(anonymous_elimination_fixture());
-    let outcomes = read_selector_outcomes(&fixture.report_root);
-    let [either] = outcomes.as_slice() else {
-        panic!("one elimination warning: {outcomes:#?}");
-    };
-    assert_eq!(
-        either["placement"],
-        json!({
-            "logical_module": "anonymous/either",
-            "entity": {"anonymous_statement": 0},
-            "selector_kind": "anonymous_statement",
-        }),
-        "{either:#}"
-    );
-    assert_eq!(either["severity"], "warning", "{either:#}");
-    assert_eq!(
-        either["outcome"],
-        json!({
-            "kind": "resolved",
-            "body_index": 0,
-            "resolved_by": {
-                "by": "elimination",
-                "claimers": [{"logical_module": "anonymous/other", "entity": {"anonymous_statement": 0}}],
-            },
-        })
-    );
-
-    let validate = validate_json(anonymous_elimination_fixture());
-    assert_eq!(validate["outcomes"], json!([either]), "{validate:#}");
 }
 
 const RENAMED_METHOD: &str = r#"class a {

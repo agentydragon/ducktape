@@ -1,11 +1,10 @@
 //! Every command that resolves a selector gives the same answer for the same
 //! selector and chunk, because they all call one resolve: `debundle-run
 //! --dry-run`, `spec validate` (`--spec` and `--source-file`), `spec
-//! match-selector`, the `synthesize-selectors` proof and the graph-backed
-//! commands (`describe` and the edit gate). They emit equal outcome records
-//! for it — `no_match`, `ambiguous` with the same candidates, `too_broad`,
-//! resolved by elimination — or all resolve it. `match-selector` resolves its
-//! probe alone, so a selector unique only by elimination is ambiguous there.
+//! match-selector` and the `synthesize-selectors` proof. They emit equal
+//! outcome records for it — `no_match`, `ambiguous` with the same candidates, `too_broad` —
+//! or all resolve it. Each decides a selector on its own candidates: another
+//! selector's claim never resolves it.
 //!
 //! Routing is checked once per outcome; other matching rules use a real
 //! pipeline run and Node output instead of repeating the command cross-product:
@@ -22,8 +21,8 @@ use debundle_e2e_support::{
     BindingGroup, Fixture, FixtureOpts, Member, assert_entry_output,
     assert_generated_module_after_entry_script, assert_module_source, logical_module,
     logical_module_with_binding_groups, outcomes, parse_stdout_json, process,
-    read_selector_outcomes, run_dry_run_fixture, run_dry_run_rejection_fixture, run_fixture,
-    run_match_selector, run_source_only_validate_json, run_spec_validate, run_synthesize_selectors,
+    read_selector_outcomes, run_dry_run_rejection_fixture, run_fixture, run_match_selector,
+    run_source_only_validate_json, run_spec_validate, run_synthesize_selectors,
     source_match_module_yaml, write_text_file, write_validate_fixture_spec,
 };
 use serde_json::{Value, json};
@@ -628,8 +627,7 @@ fn anything_declarator_floats_among_others() {
     );
 }
 
-/// `Either` matches `first` and `second`; `Other` matches only `second`, so
-/// `Either` is unique only because `Other` claimed its alternative.
+/// `Either` matches `first` and `second`; `Other` matches only `second`.
 const ELIMINATION_CHUNK: &str = r#"function first() {
   return "shared";
 }
@@ -677,36 +675,25 @@ fn elimination_tree() -> GraphFixture {
         .iter()
         .map(|(path, yaml)| (*path, yaml.as_str()))
         .collect();
-    GraphFixture::new(ELIMINATION_CHUNK, &modules)
+    GraphFixture::rejected(ELIMINATION_CHUNK, &modules)
 }
 
-/// Every command that resolves a spec resolves `Either` jointly, by
-/// elimination, with the same warning record; `match-selector`, which asks
-/// about one selector on its own, finds it ambiguous. The graph-backed
-/// commands (`describe` through `peel`, and the edit gate) claim `first` for
-/// it the way `run` does.
+/// `Other` claiming `second` does not resolve `Either`: every command finds
+/// it ambiguous.
 #[test]
-fn resolution_by_elimination_is_shared_by_every_spec_command() {
-    let fixture = run_dry_run_fixture(elimination_fixture());
-    let run = export_record(&read_selector_outcomes(&fixture.report_root), "Either")
-        .unwrap_or_else(|| panic!("run lists no outcome for Either:\n{}", fixture.stderr));
+fn another_selectors_claim_never_resolves_a_selector() {
+    let rejected = run_dry_run_rejection_fixture(elimination_fixture());
+    let run = export_record(&read_selector_outcomes(&rejected.report_root), "Either")
+        .unwrap_or_else(|| panic!("run lists no outcome for Either:\n{}", rejected.stderr));
+    assert_eq!(run["outcome"]["kind"], "ambiguous", "{run:#}");
     assert_eq!(
-        run["outcome"],
-        json!({
-            "kind": "resolved",
-            "body_index": 0,
-            "binding": "first",
-            "resolved_by": {
-                "by": "elimination",
-                "claimers": [{"logical_module": "elimination/other", "entity": {"export": "Other"}}],
-            },
-        }),
+        run["outcome"]["candidates"],
+        json!([{"body_index": 0, "binding": "first"}, {"body_index": 1, "binding": "second"}]),
         "{run:#}"
     );
 
     let spec = write_validate_fixture_spec(elimination_fixture());
     let out = run_spec_validate(&spec.spec_path, &["--format", "json"]);
-    assert!(out.status.success(), "stderr={}", out.stderr);
     let report: Value = serde_json::from_str(&out.stdout).unwrap();
     assert_eq!(
         outcomes(&report),
@@ -715,9 +702,7 @@ fn resolution_by_elimination_is_shared_by_every_spec_command() {
     );
 
     let tree = elimination_tree();
-    let source = tree.source_path();
-    let modules = &tree.modules;
-    let report = run_source_only_validate_json(modules, &source);
+    let report = run_source_only_validate_json(&tree.modules, &tree.source_path());
     let [source_only] = outcomes(&report) else {
         panic!("spec validate --source-file lists one outcome: {report:#}");
     };
@@ -726,39 +711,6 @@ fn resolution_by_elimination_is_shared_by_every_spec_command() {
         without(&run, &["chunk"]),
         "spec validate --source-file"
     );
-
-    let probe = run_match_selector(&source, EITHER, &["--target-binding", "f", "--no-slack"]);
-    let [probe] = outcomes(&probe) else {
-        panic!("match-selector reports one outcome: {probe:#}");
-    };
-    assert_eq!(
-        probe["outcome"],
-        json!({
-            "kind": "ambiguous",
-            "candidates": [{"body_index": 0, "binding": "first"}, {"body_index": 1, "binding": "second"}],
-            "truncated": false,
-            "differentiators": [
-                {"candidate_body_index": 0, "anchor_body_index": 0, "anchor": {"kind": "string_literal", "value": "shared"}},
-                {"candidate_body_index": 1, "anchor_body_index": 1, "anchor": {"kind": "string_literal", "value": "other"}},
-            ],
-        }),
-        "spec match-selector"
-    );
-
-    let describe = tree.command(&["describe", "elimination/either", "--format", "json"]);
-    assert!(describe.status.success(), "{describe:?}");
-    let describe: Value = serde_json::from_slice(&describe.stdout).unwrap();
-    assert_eq!(describe["source_unit_ids"], json!(["unit:0"]), "describe");
-
-    // The edit gate resolves every module's claims before accepting an edit.
-    let unassign = tree.command(&["bindings", "unassign", "third"]);
-    let stderr = String::from_utf8_lossy(&unassign.stderr);
-    assert!(unassign.status.success(), "edit gate: {stderr}");
-    assert!(
-        stderr.contains("resolved by elimination"),
-        "edit gate: {stderr}"
-    );
-    tree.assert_runs("shared other ok\n");
 }
 
 /// The record of the export `export_name` in `outcomes`, if one is listed.

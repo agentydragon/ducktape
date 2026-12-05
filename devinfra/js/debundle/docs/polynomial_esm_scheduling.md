@@ -35,7 +35,7 @@ other gate checks. Async modules and arbitrary alternate entry roots require
 separate models.
 
 The polynomial bounds below start with the explicit canonical graphs. They do
-not assert that selector matching, CP-SAT selector resolution, complete module
+not assert that selector matching, selector resolution, complete module
 placement search, or the entire CLI is polynomial. None of those algorithms is
 called by this constructor.
 

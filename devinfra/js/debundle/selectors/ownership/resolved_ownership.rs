@@ -40,7 +40,6 @@ pub struct CanonicalOwnership {
 pub fn resolve_ownership(
     inputs: Vec<FrontendChunkInput<'_>>,
     spec: &PlacementSpec,
-    elimination: selector_resolve::Elimination,
     warnings: &mut Vec<SelectorOutcome>,
     outcomes: &mut Vec<SelectorOutcome>,
 ) -> Result<BTreeMap<String, CanonicalOwnership>> {
@@ -50,7 +49,6 @@ pub fn resolve_ownership(
         &spec.unassigned_mode,
         &BTreeSet::new(),
         true,
-        elimination,
     )?;
     outcomes.extend(solved.iter().flat_map(|(_, resolved)| {
         resolved

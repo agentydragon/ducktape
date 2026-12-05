@@ -52,8 +52,6 @@ def _resolve_placement_action(ctx, chunks, batch = False):
     args += ["--out", shell.quote(out.short_path)]
     if subset:
         args += ["--ownership-subset", shell_execroot_path(subset.path)]
-    if ctx.attr.no_elimination:
-        args.append("--no-elimination")
     run_debundler(
         ctx,
         inputs = depset(ctx.files.ownership_subset + fragment_files, transitive = [plan.inputs]),
@@ -240,7 +238,6 @@ _PLACEMENT_ATTRS = dict(SPEC_ATTRS, **{
         cfg = "target",
         default = Label("//devinfra/js/debundle/resolver:debundle_resolve_placement"),
     ),
-    "no_elimination": attr.bool(doc = "Refuse a selector that is unique only because other selectors took its other candidates (`--no-elimination`; docs/selector_resolution.md § Strict resolution)."),
     "ownership_subset": attr.label(allow_single_file = [".json"]),
 })
 

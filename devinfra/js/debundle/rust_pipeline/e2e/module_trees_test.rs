@@ -1,5 +1,5 @@
 //! Module trees of a tree-authored spec: several trees may scope to one chunk,
-//! and every chunk's selectors resolve as one program.
+//! and each chunk's selectors resolve and report in that chunk.
 
 use debundle_e2e_support::process;
 use debundle_e2e_support::{
@@ -282,16 +282,22 @@ fn trees_sharing_a_chunk_claim_one_place() {
             2
         );
     }
-    assert_eq!(
-        outcome_kinds(&read_chunk_selector_outcomes(&run.report_root, "cli")),
-        [eliminated("cli")],
-    );
+    assert_no_selector_report(&run, "cli");
+}
+
+/// `chunk` resolved every selector, so it writes no selector report.
+fn assert_no_selector_report(run: &TreeRun, chunk: &str) {
+    let report = run
+        .report_root
+        .join(chunk)
+        .join("selector_diagnostics.json");
+    assert!(!report.exists(), "{}", report.display());
 }
 
 const CLI: &str = "function cliBroad() { return 'common-cli'; }\nfunction cliSpecific() { return 'specific-cli'; }\nconsole.log(cliBroad(), cliSpecific());\n";
 
-/// A broad selector unique only by elimination beside a specific one, in the
-/// tree rooted at `chunks/<chunk>`.
+/// Two selectors, each unique on its own, in the tree rooted at
+/// `chunks/<chunk>`.
 fn routes_module(chunk: &str) -> (String, String) {
     (
         format!("chunks/{chunk}/routes.yaml"),
@@ -299,7 +305,7 @@ fn routes_module(chunk: &str) -> (String, String) {
             r#"source_matches:
   - match: |
       function selected() {{
-        return ANYTHING;
+        return "common-{chunk}";
       }}
     bindings:
       - local: selected
@@ -380,33 +386,16 @@ fn outcome_kinds(outcomes: &[Value]) -> Vec<(String, Value)> {
         .collect()
 }
 
-/// `Broad<chunk>` resolved to the chunk's first declaration by elimination.
-fn eliminated(chunk: &str) -> (String, Value) {
-    (
-        format!("Broad{chunk}"),
-        json!({"kind": "resolved", "body_index": 0, "binding": format!("{chunk}Broad"),
-        "resolved_by": {"by": "elimination", "claimers": [
-            {"logical_module": "routes", "entity": {"export": format!("Specific{chunk}")}},
-        ]}}),
-    )
-}
-
-/// Every chunk reports its own outcomes, and an error in one chunk does not
-/// hide another chunk's.
+/// Each chunk reports only its own outcomes: the error in `print` stays out
+/// of `cli`'s report.
 #[test]
 fn multi_chunk_outcomes_are_per_chunk() {
     let run = run_multi_chunk(&[]);
     assert_failed(&run);
-    assert_eq!(
-        outcome_kinds(&read_chunk_selector_outcomes(&run.report_root, "cli")),
-        [eliminated("cli")],
-    );
+    assert_no_selector_report(&run, "cli");
     assert_eq!(
         outcome_kinds(&read_chunk_selector_outcomes(&run.report_root, "print")),
-        [
-            ("Missing".to_string(), json!({"kind": "no_match"})),
-            eliminated("print"),
-        ],
+        [("Missing".to_string(), json!({"kind": "no_match"}))],
     );
     assert!(
         run.result.stderr.contains("[no_match] print::missing"),
@@ -430,60 +419,4 @@ fn multi_chunk_fail_fast_stops_at_the_error() {
         "{}",
         run.result.stderr
     );
-}
-
-/// Each chunk's broad selector is unique only by elimination, so each chunk is
-/// its own solver group; the groups of independent chunks solve in parallel.
-#[test]
-fn solver_groups_of_many_chunks_resolve_together() {
-    let chunks = (0..12).map(|n| format!("chunk{n}")).collect::<Vec<_>>();
-    let sources = chunks
-        .iter()
-        .map(|chunk| {
-            format!(
-                "function {chunk}Broad() {{ return 'common-{chunk}'; }}\nfunction {chunk}Specific() {{ return 'specific-{chunk}'; }}\nconsole.log({chunk}Broad(), {chunk}Specific());\n"
-            )
-        })
-        .collect::<Vec<_>>();
-    let roots = chunks
-        .iter()
-        .map(|chunk| (format!("chunks/{chunk}"), chunk.as_str()))
-        .collect::<Vec<_>>();
-    let modules = chunks
-        .iter()
-        .map(|chunk| routes_module(chunk))
-        .collect::<Vec<_>>();
-    let run = run_tree_fixture(
-        &TreeFixture {
-            chunks: &chunks
-                .iter()
-                .zip(&sources)
-                .map(|(chunk, source)| (chunk.as_str(), source.as_str()))
-                .collect::<Vec<_>>(),
-            module_roots: &roots
-                .iter()
-                .map(|(root, chunk)| (root.as_str(), *chunk))
-                .collect::<Vec<_>>(),
-            modules: &modules
-                .iter()
-                .map(|(path, body)| (path.as_str(), body.as_str()))
-                .collect::<Vec<_>>(),
-        },
-        &[],
-    );
-    assert_succeeded(&run);
-    for chunk in &chunks {
-        assert_module_exports(
-            &run.out_root,
-            &format!("app/{chunk}/routes.js"),
-            &[&format!("Broad{chunk}"), &format!("Specific{chunk}")],
-            &[],
-        );
-        assert_module_source(
-            &run.out_root,
-            &format!("app/{chunk}/routes.js"),
-            &[&format!("common-{chunk}"), &format!("specific-{chunk}")],
-            &[],
-        );
-    }
 }

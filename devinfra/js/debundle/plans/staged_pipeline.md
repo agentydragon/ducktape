@@ -41,7 +41,7 @@ introducing explicit immutable stage results:
    projected premises. Start by recomputing this join and all dependent chunk
    facts when any global input changes. Reuse only unchanged local facts until
    dependency-level invalidation has its own proof.
-4. **Application:** keep selector resolution and its joint solve, ownership
+4. **Application:** keep selector resolution, ownership
    planning, lowering, gate validation, and whole-program emission rewrites
    downstream of source analysis. Their identity includes the selected chunks,
    module assignments, renames, ownership subset, graph options, vendor

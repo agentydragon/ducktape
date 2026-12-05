@@ -26,7 +26,7 @@ export { a, b, extra };
 const MODULES: &[(&str, &str)] = &[
     (
         "main/anchor.yaml",
-        "members: [{name: Anchor, selector: {binding: {name: anchor}}}]\n",
+        "members: [{name: Anchor, selector: {binding: {name: anchor}}}, {name: Other, selector: {binding: {name: other}}}]\n",
     ),
     (
         "main/fixed.yaml",
@@ -34,7 +34,7 @@ const MODULES: &[(&str, &str)] = &[
     ),
     (
         "main/kept.yaml",
-        "source_matches: [{match: 'const value = OBJECT.length;', bindings: [{local: value, name: Kept}]}]\n",
+        "source_matches: [{match: 'const value = Other.length;', bindings: [{local: value, name: Kept}]}]\n",
     ),
 ];
 
@@ -91,9 +91,8 @@ fn selected_fixture_with_view(view: Value, import_order: &[&str]) -> SelectedFix
 }
 
 fn selected_fixture() -> SelectedFixture {
-    // The full base resolves Kept to `b`: FixedA's template claims `a`, and
-    // Kept's claim is all_different from it. The selected
-    // view omits the base owners while retaining Kept and an overlay placement
+    // The full base resolves FixedA to `a` and Kept, through `Other`, to `b`.
+    // The selected view omits the base owners while retaining Kept and an overlay placement
     // that deliberately reuses the omitted `a` claim.
     let fixture = selected_fixture_with_view(
         json!({
@@ -315,48 +314,6 @@ console.log(JSON.stringify([Object.keys(kept).sort(), Object.keys(existing).sort
         let expected_owner = if binding == "b" { "kept" } else { "existing" };
         assert_eq!(json_module_path_for_unit(&graph_after, &id), expected_owner);
     }
-}
-
-#[test]
-fn omitted_all_different_anchor_changes_retained_identity_in_control() {
-    const WITH_OTHER_ANCHOR: &[(&str, &str)] = &[
-        (
-            "main/anchor.yaml",
-            "members: [{name: Anchor, selector: {binding: {name: anchor}}}]\n",
-        ),
-        (
-            "main/other.yaml",
-            "members: [{name: Other, selector: {binding: {name: other}}}]\n",
-        ),
-        (
-            "main/fixed.yaml",
-            "source_matches: [{match: 'const fixedB = Other.length;', bindings: [{local: fixedB, name: FixedB}]}]\n",
-        ),
-        (
-            "main/kept.yaml",
-            "source_matches: [{match: 'const value = OBJECT.length;', bindings: [{local: value, name: Kept}]}]\n",
-        ),
-    ];
-    let changed_premise_tree = TreeFixture {
-        chunks: &[("app", SOURCE)],
-        module_roots: &[("main", "app")],
-        modules: WITH_OTHER_ANCHOR,
-    };
-    let fixture = selected_fixture_for_tree(
-        &changed_premise_tree,
-        json!({"modules": [{"chunk":"app", "module":"kept"}]}),
-        &["kept"],
-    );
-    assert_node_output(
-        &fixture._run.out_root.join("app/app/entry.js"),
-        "0 1 8\n",
-        "",
-    );
-    let graph: Value = read_gzip_json(&fixture.graph);
-    let a = unit_id_for_binding(&graph, "a");
-    let b = unit_id_for_binding(&graph, "b");
-    assert_eq!(json_module_path_for_unit(&graph, &a), "kept");
-    assert_ne!(json_module_path_for_unit(&graph, &b), "kept");
 }
 
 #[test]

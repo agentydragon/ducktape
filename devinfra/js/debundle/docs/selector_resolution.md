@@ -10,14 +10,14 @@ each with the spec entities scoped to it, and returns one `SelectorOutcome`
 per entity. Every command that resolves selectors calls it, directly or as
 `Chunk::resolve` of one chunk:
 
-| Caller                                                                         | Chunks and entities                                                                                                                                                    | Uses the outcomes                                                                                       |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `run` (`lowering/materialize/`)                                                | every chunk, with every module of it (of every tree scoped to it), less what `run` claims itself: import-specifier pins, duplicate claims, pins on undeclared bindings | claims each resolved entity, records the rest (and elimination warnings) in `selector_diagnostics.json` |
-| `spec validate --spec`                                                         | as `run` (it is a keep-going dry run)                                                                                                                                  | reports every non-`ok` outcome and lists each matched template's free identifiers                       |
-| `spec validate --source-file` (`cli/validate.rs`)                              | one chunk file, with every module file                                                                                                                                 | reports every non-`ok` outcome and lists each matched template's free identifiers                       |
-| `spec match-selector` (`selectors/authoring/match_selector.rs`)                | the probe alone                                                                                                                                                        | reports its outcome                                                                                     |
-| `synthesize-selectors` proof (`selectors/authoring/selector_codemod.rs`)       | the candidate selector alone                                                                                                                                           | proven only when `resolved_by: own_selector` at the intended declaration                                |
-| edit gate, `describe`, `peel` (`selectors/resolution/anonymous_resolution.rs`) | every chunk source the dependency graph names, with module members as reference anchors, `source_matches[]`, and anonymous statements                                  | a claimed entity must resolve in one source and match in no other; name pins contribute static claims   |
+| Caller                                                                         | Chunks and entities                                                                                                                                                    | Uses the outcomes                                                                                     |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `run` (`lowering/materialize/`)                                                | every chunk, with every module of it (of every tree scoped to it), less what `run` claims itself: import-specifier pins, duplicate claims, pins on undeclared bindings | claims each resolved entity, records the rest in `selector_diagnostics.json`                          |
+| `spec validate --spec`                                                         | as `run` (it is a keep-going dry run)                                                                                                                                  | reports every non-`ok` outcome and lists each matched template's free identifiers                     |
+| `spec validate --source-file` (`cli/validate.rs`)                              | one chunk file, with every module file                                                                                                                                 | reports every non-`ok` outcome and lists each matched template's free identifiers                     |
+| `spec match-selector` (`selectors/authoring/match_selector.rs`)                | the probe alone                                                                                                                                                        | reports its outcome                                                                                   |
+| `synthesize-selectors` proof (`selectors/authoring/selector_codemod.rs`)       | the candidate selector alone                                                                                                                                           | proven only when `resolved_by: own_selector` at the intended declaration                              |
+| edit gate, `describe`, `peel` (`selectors/resolution/anonymous_resolution.rs`) | every chunk source the dependency graph names, with module members as reference anchors, `source_matches[]`, and anonymous statements                                  | a claimed entity must resolve in one source and match in no other; name pins contribute static claims |
 
 A command that needs a selector unique on its own resolves it as a spec of one
 entity: its outcome is then its own candidates' verdict.
@@ -36,7 +36,7 @@ Use `debundle spec resolve-placement --chunk CHUNK --out resolved.json` with the
 ordinary `--spec` or tree inputs to feed an independent split checker. The
 Bazel rule `debundle_resolve_placement` invokes the standalone
 `//devinfra/js/debundle/resolver:debundle_resolve_placement` binary with the same flags.
-Both entry points solve the canonical selectors jointly across all configured chunks.
+Both entry points resolve the canonical selectors of all configured chunks in one pass.
 An optional `--ownership-subset FILE` retains named modules, readable members,
 and authored anonymous statement indices **after** resolution. Unknown,
 ambiguous and conflicting claims fail the command even if the subset omits
@@ -65,7 +65,7 @@ residual groups, schedule the modules, emit JavaScript, or run the Rust gate.
 overlay. Its caller must first resolve the complete base assignment with the
 ordinary `Chunk::resolve`, freeze that canonical `Resolution`, and supply the
 source units already occupied after applying the caller's whole-unit closure.
-The ordinary base solve and its `all_different` constraints are unchanged.
+The ordinary base resolve is unchanged.
 
 Frozen base exports are read-only anchors, not overlay targets: their binding
 identities constrain `source_match` references. Named-import anchors are added
@@ -80,8 +80,7 @@ The supplied occupied set is the caller's post-closure ownership result as
 `SourceUnitOrdinal`s, not report-row `SourceUnitId`s or a raw selector-hit set.
 Every overlay target excludes those units from its candidate domain, and
 grouped or anonymous placements exclude a row if any claimed unit is occupied.
-Overlay targets remain mutually distinct under their own `all_different`
-constraints. The resolver validates that occupied ordinals belong to the chunk,
+Overlay targets that resolve to one source unit collide (§ Collisions). The resolver validates that occupied ordinals belong to the chunk,
 but does not compute ownership closure or decide which selectors should move.
 
 This API proves selector placement only. It does not validate the full spec,
@@ -111,69 +110,24 @@ The resolve is two halves, so `run` can do the first per chunk in parallel:
    with no place is `no_match`, one with over `MAX_CANDIDATES_PER_SELECTOR`
    (100, `selectors/resolution/selector_outcome.rs`) is `too_broad`, and a matcher error or a place
    with no source unit (an import specifier declares none) is `invalid` — all before
-   any solve. A name pin's places are the top-level declarations of its name
-   (of its kind); a pin with none is `no_match`. A `bindings[]` local the
+   any decision. A name pin's place is the first top-level declaration of its
+   name (when one is of its kind); a pin with none is `no_match`. A `bindings[]` local the
    template uses without declaring (pinning by use site) is placed at each
    non-import top-level declaration of the identifier it bound in that match;
    a match where it bound none, or two identifiers, yields no row.
    An anonymous `source_match` context matches a fixed contiguous statement
    window. Its row projects only the final statement's source unit; context source units
-   add no claims or `all_different` targets. Free-identifier bindings are
+   add no claims and never collide. Free-identifier bindings are
    threaded through the whole window.
-3. **Program.** Name pins lower to atoms over chunk facts
-   (`selector_ir_lowering`); candidates enter as one table of rows per entity.
-   `all_different` spans every non-pin target of the chunk, with one
-   representative per group, whichever module or tree it comes from.
-   `FactDomains` (`selector_constraint_model_builder`) indexes the facts the
-   program's atoms read.
-4. **Decision.** The program splits into groups of targets that interact: an
-   atom relates their variables, or `all_different` keeps them distinct and
-   they share a candidate source unit or binding. A group that is exactly one
-   `source_match` or anonymous-statement entity is decided from its own
-   candidates, and a lone name pin with one place is a constant. Every other
-   group is one CP-SAT problem over the program sliced to the group, solved
-   inside the `debundle` process (§ The solver); groups solve in parallel.
+3. **References.** Each entity's rows are narrowed by the entities its
+   template names until nothing changes (§ Template references).
+4. **Decision.** Each target is decided on its own rows: one distinct place
+   resolves it, several leave it `ambiguous` with those places. No target's
+   claim narrows another's candidates. Targets that resolve to one source unit
+   then collide (§ Collisions).
 
-No constraint relates two chunks' entities, so every group lies in one chunk,
-and a place is always one chunk's: two chunks never compete for it.
-
-## The solver
-
-`selectors/resolution/selector_ortools_cpsat_backend.rs` implements `SelectorProblemBackend` over
-OR-Tools' CP-SAT, linked into the `debundle` binary: a released `debundle` is one
-file that needs nothing beside it. `selectors/resolution/selector_ortools_cpsat_model.rs` builds
-OR-Tools' own `CpModelProto` (prost bindings of its `cp_model.proto`) from the
-compiled problem, and `ortools_cpsat_ffi.rs` — the only `unsafe` in the crate —
-calls CP-SAT's C API. The support search solves the model repeatedly, each time
-forbidding what it has found, until every projected variable is proven fixed or
-lists its alternatives (`MAX_ALTERNATIVES_PER_VARIABLE`).
-
-| Variable                                             | Meaning                                                                                                                              |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `DUCKTAPE_DEBUNDLE_ORTOOLS_CPSAT_NUM_SEARCH_WORKERS` | Search threads of one CP-SAT solve, default 1. Groups solve concurrently, so the process runs up to that many times the group count. |
-| `DUCKTAPE_DEBUNDLE_ORTOOLS_CPSAT_MAX_TIME_SECONDS`   | CP-SAT's `max_time_in_seconds` for each solve of the support search (not for a whole group), default none.                           |
-
-CP-SAT built without `NDEBUG` is about an order of magnitude slower and logs
-`CP-SAT is running in debug mode` to stderr. The library is linked only through
-`//devinfra/js/debundle/selectors/resolution:ortools_cp_solver`, which builds OR-Tools, protobuf and
-Abseil with `--compilation_mode=opt` whatever the consumer's mode is
-(<bazel_integration.md> § Solver build). That warning means a target links
-`@or-tools//ortools/sat/c_api:cp_solver_c` around it.
-
-Solving in process means a solve's failures are the process's:
-
-- An OR-Tools `CHECK` failure, or a group that exhausts memory, ends the whole
-  `debundle` process; `settle_references` keeping groups small is also what keeps
-  a solve's memory down.
-- CP-SAT checks `max_time_in_seconds` between presolve steps, so a step in
-  progress runs past it: on synthetic 400,000-tuple table models a 0.5 s limit
-  returned after 7.4 s and 7.9 s, and limits of 10 s to 60 s returned within 2 s
-  of the limit (2026-09-30). `SolveCpStopSearch` from a watchdog thread is
-  checked at the same points and returned no sooner, so none is used.
-- CP-SAT's default SIGINT handler replaces the process's own for good, so the
-  solver runs with `catch_sigint_signal` off and `^C` still ends `debundle`.
-- A solve runs on a thread with an 8 MiB stack, not on the caller's (a rayon
-  worker's is 2 MiB).
+No reference relates two chunks' entities, so a place is always one chunk's:
+two chunks never compete for it.
 
 ## Order
 
@@ -189,26 +143,19 @@ standalone `source_match` members, each in module order).
 
 `run` records outcomes in two passes over the chunks, each in chunk-id order:
 first the claims it makes itself (duplicate claims, in request order), then,
-once every chunk has resolved, each chunk's resolution outcomes followed by
-its elimination warnings. That is the order `--fail-fast` stops in
+once every chunk has resolved, each chunk's resolution outcomes. That is the
+order `--fail-fast` stops in
 (<../SPEC.md> § Modes).
 
 ## Outcomes
 
 The kinds and their severities are <../SPEC.md> § Outcomes; the record and
-its constants live in `selectors/resolution/selector_outcome.rs`. `MAX_LISTED_CANDIDATES` also bounds
-the solver's alternative search (`MAX_ALTERNATIVES_PER_VARIABLE`), so an
-`ambiguous` target lists what the solver found, not every place.
-
-`undecided` means CP-SAT stopped (at its `DUCKTAPE_DEBUNDLE_ORTOOLS_CPSAT_MAX_TIME_SECONDS`
-limit) before deciding the entity. The solver reports which projected variables
-it had proven fixed by then; an entity all of whose variables are among them
-still resolves.
+its constants live in `selectors/resolution/selector_outcome.rs`. An `ambiguous`
+entity lists at most `MAX_LISTED_CANDIDATES` of its places.
 
 Invalid causes travel from selector parsing, fact extraction, shape matching and
 source-unit mapping as native typed errors. `Rejection` distinguishes semantic
-invalidity from matcher invariant failures, which propagate operationally. The
-solver keeps typed stop reasons through the constraint backend and selector IR.
+invalidity from matcher invariant failures, which propagate operationally.
 `SelectorOutcome::to_report` and the corresponding report/synthesis projections
 are the explicit serialization boundary: they preserve typed context and project
 foreign parser diagnostics to messages and optional byte ranges. Reading a saved
@@ -218,20 +165,16 @@ report never reconstructs native parser errors from text.
 
 Every template row, member or anonymous statement, carries `free_bindings`: the
 chunk identifier each free template name bound throughout that match (a name
-that bound two identifiers is absent). Before the solve, the resolve classifies each free name
+that bound two identifiers is absent). The resolve classifies each free name
 (<../SPEC.md> § Matching) and narrows the entity's rows: a global must have
 bound itself, a name-pin reference the pinned name, and a reference to a
 projected `source_match` entity must be present at all.
 
 `settle_references` then repeats to a fixpoint: a referenced entity whose rows
-all bind one name for that export filters its referencers' rows to that name
-directly. Only a reference to an entity still open reaches the solver, as a
-column of the referencer's candidate table over the referenced entity's binding
-variable (`projected_binding_variable`), so equality comes from the shared
-variable. Settling first keeps groups small: with a column for every reference,
-the largest downstream spec chained 9,055 targets into one group and the solver
-ran out of memory (2026-09-24). An entity whose rows all disagree with a
-reference is `conflict` with the entities referenced.
+all bind one name for that export filters its referencers' rows to that name.
+A reference to an entity still open (its rows bind several names) narrows
+nothing. An entity whose rows all disagree with a reference is `conflict` with
+the entities referenced.
 
 A template with `AST_CONTAINS_BINDING(Anchor)` is matched only after this
 fixpoint gives each anchor a binding (a name pin, a frozen member, or a settled
@@ -241,23 +184,8 @@ every possible anchor binding instead would multiply rows by the references in
 each candidate and leave nearly every function declaration as a candidate,
 far past `MAX_CANDIDATES_PER_SELECTOR`.
 
-After the solve, an entity that had several rows before its references narrowed
-them resolves `resolved_by: own_references` when exactly one row agrees with
-the solved bindings of the entities it references; otherwise elimination below
-decides.
-
-## Resolved by elimination
-
-`all_different` can make a selector unique that is ambiguous on its own: its
-other candidates are claimed by other selectors. After a solve, each unique
-`source_match` or anonymous-statement entity's candidate rows are filtered by dropping every row whose
-source unit or binding another `all_different` target's solved value holds. When it
-had several rows and one survives, its outcome is `resolved` with
-`resolved_by: elimination` naming the claimers. When several survive and it
-still resolved, a template that references it picked the place:
-`resolved_by: referenced_by` naming those referrers. Either selector silently
-moves when a claimer or referrer is edited, so it should be anchored on its
-own. § Strict resolution makes both an error.
+An entity that had several places before its references narrowed them, and
+one after, resolves `resolved_by: own_references`.
 
 ## Nearest unclaimed
 
@@ -265,34 +193,19 @@ Once a chunk's outcomes are recorded, each `no_match` template entity gets the
 top-level statements no entity of the chunk resolved to that its template comes
 closest to (`add_nearest_unclaimed`, scored by `source_match_diagnostics::fact_near_misses`,
 bounded by `NEAREST_UNCLAIMED_MIN_SCORE` and `NEAREST_UNCLAIMED_LIMIT`). It
-runs after the solve because "unclaimed" needs every entity's result; only a
+runs after the decision because "unclaimed" needs every entity's result; only a
 one-statement template that is not all holes is scored.
 
 ## Strict resolution
 
-`--no-elimination` (`spec validate`, `spec resolve-placement(s)`,
-`debundle_resolve_placement`, and the Bazel rules' `no_elimination`) passes
-`Elimination::Forbidden` (<../selectors/resolution/selector_resolve/elimination.rs>):
-every entity must be unique on its own candidates, so a spec stays correct or
-fails loudly when a later bundle moves code. Default off.
-
-- **Solve.** The program is solved without `all_different`, so no claim narrows
-  another entity's candidates and groups only form through atoms and reference
-  columns.
-- **Demote.** A resolved `source_match` or anonymous-statement target is
-  `ambiguous`, listing its places, unless its rows that agree with the resolved
-  bindings of the entities its own template names hold one place for it. This
-  rejects `resolved_by: elimination` and `referenced_by`. It repeats to a fixpoint, so a
-  reference to a demoted entity no longer narrows its referrer.
-- **Collide.** Targets that `all_different` would keep apart but that resolve
-  to one source unit are `unsatisfiable`, the witness naming them and the unit.
-
-Still allowed: the entity's own template, its use-site pins (<selectors.md>
-§ Pinning by use site), the entities its template names
-(`resolved_by: own_references`, § Naming other entities). `nearest_unclaimed` and
-differentiators annotate failures and never resolve an entity, so they are
-unchanged. Placement-only resolution (§ Placement-only resolution) excludes
-occupied units by design and does not take the flag.
+Every entity must be unique on its own candidates, so a spec stays correct or
+fails loudly when a later bundle moves code. What may narrow an entity's
+candidates: its own template, its use-site pins (<selectors.md> § Pinning by
+use site), and the entities its template names (`resolved_by: own_references`,
+§ Naming other entities). Another entity's claim never does: a selector whose
+other matches are claimed elsewhere stays `ambiguous`, and so does one that
+only a referrer's template could place. `nearest_unclaimed` and
+differentiators annotate failures and never resolve an entity.
 
 ## Differentiators
 
@@ -308,57 +221,28 @@ get one. The index covers at most `MAX_LISTED_CANDIDATES` statements per side,
 so the pass stays within the interactive budget; with `truncated`, an unlisted
 place might share the anchor, so none is given.
 
-## Unsatisfiable programs
+## Collisions
 
-A contradiction stays inside its group, since each group is its own solve.
-The compiler's domain/table simplification or CP-SAT can prove infeasibility.
-Every target of that group then reports `unsatisfiable`, identified by the
-canonical first entity in `group`, rather than a syntactic `no_match`.
+Two `source_match` or anonymous-statement targets that resolve to one source
+unit, from any modules or trees of the chunk, are both `unsatisfiable`. A name
+pin may share its unit. The witness names the colliding entities and
+the unit with their bindings; a `source_matches[]` group colliding through one
+binding blocks its other bindings with the same witness. One group claims its
+statement once, so its own bindings never collide with each other, and neither
+does an anonymous template's context.
 
-The shared resolver explains already-proven failures from the original matcher
-candidate domains, retained **before template references narrow them**. For
-each IR `all_different` constraint, use its actual representative targets
-(one per ownership class). A known subset can prove a contradiction without guessing the rest.
-These domains over-approximate the full constraints: a failed matching proves
-infeasibility, but a successful matching says nothing about the full CSP.
+`conflict` remains the separate outcome for an entity whose rows all disagree
+with a template reference (§ Template references).
 
-`selector_conflict.rs` first detects colliding singleton claims, then uses
-iterative augmenting paths to find a maximum bipartite matching. Alternating
-reachability from unmatched claims yields a set of claims with fewer candidate
-source units than claims (a Hall witness). The report includes those selectors and
-their complete source unit union; other members of the group are described as blocked.
-The witness is sufficient, deterministic, and not necessarily minimal. No extra
-CSP solve is performed and diagnostic results never alter solver acceptance.
+### Rejected: joint assignment
 
-The diagnostic graph is capped at 256 claims, 25,600 edges, and 1,000,000 edge
-visits. Hitting a bound discards the tentative explanation. Contradictions
-requiring reference-driven narrowing may also have no ownership witness; they retain a group-level explanation. In particular,
-using a propagated singleton without its premises could falsely implicate a
-smaller subset, so narrowed candidate domains are never used here.
-
-`conflict` remains the separate pre-solve outcome for an entity whose rows all
-disagree with a template reference (§ Template references).
-
-### Rejected: localizing a contradiction with assumption cores
-
-Attributing every constraint to the targets owning its variables, presolving
-within targets only, and re-solving with one assumption literal per target
-reported each contradiction as a `conflict` among the targets of a CP-SAT core
-(sufficient assumptions for infeasibility) while the rest of the group
-resolved. It was dropped because each round is a full CP-SAT solve of a model
-that presolve across targets no longer shrinks, and CP-SAT returns one core per
-solve: the cost is (conflicts + 1) × the model's load time, not search.
-
-Measured with an optimized CP-SAT on one real 96 KB problem, 216 targets in
-one group, infeasible because two pairs of entities claimed the same
-declaration: proving the plain across-targets program infeasible took 22 ms.
-Localization ran three full solves, about 28 s each with presolve on (86 s in
-all, finding the same two size-2 cores) and about 3 s each with
-`cp_model_presolve:false` (9.4 s in all). Stack samples put the time in model
-expansion and loading (`ExpandCpModel`, `FullyCompressTuples`, `LoadBaseModel`,
-probing), not in search, and the `DUCKTAPE_DEBUNDLE_ORTOOLS_CPSAT_MAX_TIME_SECONDS`
-limit does not interrupt a presolve step (§ The solver). Duplicate claims are not a rare path:
-authoring specs in parallel produces several at once.
+The resolve once solved each group of interacting entities jointly with CP-SAT
+under `all_different`, so another entity's claim could decide an entity
+(`resolved_by: elimination` or `referenced_by`). Such an entity moved silently
+when its claimer was edited. On 2026-12-05, across Excalidraw, Tana web, Claude
+web and Claude CLI (14,895 entities), only 4 entities depended on it, and each
+had a use-site or `AST_CONTAINS_BINDING` anchor instead. Dropping the solver
+also dropped the OR-Tools build.
 
 ## The shape matcher
 
@@ -383,17 +267,14 @@ faithfully is `Unsupported` rather than approximated.
 
 ### Rejected: tree matching as solver constraints
 
-Encoding `source_match` as finite-domain constraints over AST nodes, so the
-solver matches instead of the shape matcher, was measured on the largest known
+Encoding `source_match` as finite-domain constraints over AST nodes, so a
+CP-SAT solver matches instead of the shape matcher, was measured on the largest known
 downstream chunk (6.81 MiB) and abandoned. With `-c opt` binaries the matcher
 resolved all 6,179 `source_match` selectors in 11.1s warmed; the native encoding
 took 7.1s for one, almost all of it model construction (the CP-SAT search of
 that request took 0.02s), and a whole spec timed out at 120s before reaching
 the solver. A finite-domain solver has no index over AST shape, so the encoding
-rebuilds what `selector_match::Index` already provides. Template references do
-not need it either: they share the referenced entity's binding variable
-(§ Template references), and negation and counting (not expressible yet,
-<selectors.md> § Pinning by relation) would be relation atoms over chunk facts. Measured `-c opt` on a 4-core host, 2026-09-17; the
+rebuilds what `selector_match::Index` already provides. Measured `-c opt` on a 4-core host, 2026-09-17; the
 ratio is the result.
 
 ### Rejected: binding free template names in the root frame

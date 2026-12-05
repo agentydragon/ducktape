@@ -128,58 +128,6 @@ fn warnings_survive_a_later_analysis_rejection() {
 }
 
 #[test]
-fn project_analysis_and_run_render_selector_warnings_once() {
-    let (saved, _fixture) = staged(FixtureOpts::new(
-        "function first() { return 'first'; }\nfunction second() { return 'other'; }\nconsole.log(first(), second());\n",
-        vec![
-            logical_module(
-                "elimination/either",
-                &[Member::source_alpha(
-                    "Either",
-                    "function f() { return EXPR; }",
-                )],
-            ),
-            logical_module(
-                "elimination/other",
-                &[Member::source_alpha(
-                    "Other",
-                    "function g() { return 'other'; }",
-                )],
-            ),
-        ],
-    ));
-    let project = saved.project(&saved.projection);
-    let standalone = command_with(
-        &projector_path(),
-        &[
-            "--spec",
-            path(&saved.spec),
-            "--out",
-            path(&saved.projection),
-        ],
-    );
-    for result in [project, standalone, saved.run(&[]).result] {
-        assert_ok(&result, "selector projection or run");
-        assert_eq!(
-            result.stderr.matches("[warning: resolved]").count(),
-            1,
-            "{}",
-            result.stderr
-        );
-        assert!(
-            result.stderr.contains("elimination/either"),
-            "{}",
-            result.stderr
-        );
-        assert!(
-            result.stderr.contains("resolved by elimination"),
-            "{}",
-            result.stderr
-        );
-    }
-}
-
-#[test]
 fn standalone_analysis_and_run_preserve_dangling_contract_warnings() {
     let contracts = [
         debundle_e2e_support::ChunkExportPurityBuilder::new("static/provider")

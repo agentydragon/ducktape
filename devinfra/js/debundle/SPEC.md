@@ -188,8 +188,8 @@ collide with any base owner, including omitted owners. The view cannot add
 semantic annotations or anonymous `no_reentry_call` premises; the complete base
 spec remains their owner.
 
-The full-base selector solve is authoritative. Retained claims keep their
-resolved identities, including claims made unique by elimination. Every base
+The full-base selector resolve is authoritative. Retained claims keep their
+resolved identities. Every base
 named export remains a fixed reference anchor for placement selectors, even
 when its owner is omitted. Named-import anchors carry binding identity without
 a local declaration unit. Only new placement targets compete in the placement
@@ -1384,8 +1384,8 @@ alpha-renamed. In order, it is:
 
 A place matches a reference only where the free name binds, throughout the
 match, the one chunk identifier the referenced entity takes, whichever selector
-pins that entity. A reference to an entity whose own selector fails before the
-joint solve (`no_match`, `too_broad`, `invalid`) alpha-renames.
+pins that entity. A reference to an entity whose own selector fails before
+references are applied (`no_match`, `too_broad`, `invalid`) alpha-renames.
 
 A `source_matches[]` binding may claim a free identifier of its template
 instead of a declaration (**pinning by use site**). Its entity is the top-level
@@ -1434,15 +1434,16 @@ Local match results are distinct from resolved assignment outcomes.
 
 ## Assignment
 
-Every chunk's entities form one program. Each entity takes exactly one of its
-matched places, jointly with every other entity:
+Each entity takes the one place its own candidates leave:
 
-- no two entities claim the same place, whichever modules or trees they come
-  from;
-- a template's references agree with the places their entities take.
+- the places its selector matches, narrowed only by the entities its template
+  references, once each of those is down to one binding;
+- another entity's claim never narrows them: an entity whose other places are
+  claimed elsewhere stays `ambiguous`.
 
-The answer is the **unique** assignment satisfying these. An assignment that
-holds only for some solutions of the joint problem is not an answer.
+No two `source_match` or anonymous-statement entities of a chunk may take the
+same place, whichever modules or trees they come from; two that do are
+`unsatisfiable`.
 
 ## Outcomes
 
@@ -1453,16 +1454,13 @@ Every entity gets exactly one outcome, in one record format shared by `run`,
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
 | `resolved`, `resolved_by: own_selector`   | its selector alone matches one place                                                                                                                                                       | ok       |
 | `resolved`, `resolved_by: own_references` | several places match its selector; only one agrees with the places of the `references` it names                                                                                            | ok       |
-| `resolved`, `resolved_by: elimination`    | unique only because the named `claimers` took its other places                                                                                                                             | warning  |
-| `resolved`, `resolved_by: referenced_by`  | its selector matches several places; the templates of the named `referrers`, which name it, pick one                                                                                       | warning  |
 | `no_match`                                | no place satisfies its selector and constraints; a one-statement template may list up to 3 `nearest_unclaimed` statements (no entity claims them), closest first, with where each diverges | error    |
-| `unsatisfiable`                           | its interacting group admits no joint assignment; optional `witness` proves an ownership conflict among a subset                                                                           | error    |
-| `ambiguous`                               | several assignments exist; at most 5 of its places are listed, with `truncated` when more exist, else with `differentiators` (below)                                                       | error    |
+| `unsatisfiable`                           | resolved to the same place as another entity; `witness` names the colliding entities and the place                                                                                         | error    |
+| `ambiguous`                               | its candidates leave several places; at most 5 are listed, with `truncated` when more exist, else with `differentiators` (below)                                                           | error    |
 | `conflict`                                | none of the places its selector matches agrees with where the entities its template references (`with`) resolve                                                                            | error    |
 | `too_broad`                               | its selector matches more than 100 places, and it takes no further part                                                                                                                    | error    |
 | `duplicate_claim`                         | resolved to a binding another entity already claims; `declaration` gives the original body index (`body_index`) and its keyword `kind` (`function`, `const`, `import`, ...)                | error    |
 | `invalid`                                 | its selector does not parse, uses an unsupported construct, or its matches do not map to places                                                                                            | error    |
-| `undecided`                               | the solver stopped before deciding it                                                                                                                                                      | error    |
 
 An `ambiguous` outcome's `differentiators` give each listed place that has one
 a stable anchor the other listed places lack: a literal, object key, class
@@ -1480,45 +1478,34 @@ their own typed details. Native parser and matcher causes remain intact until
 report projection; human output includes complete causes and selector context.
 Unexpected operational failures propagate as command errors.
 
-An `undecided` outcome's `reason` is `cp_sat_unknown` when CP-SAT stops before
-finding its first assignment, `incomplete_target_support` when it stops during
-support enumeration, or `backend_stopped` when a backend supplies no more precise
-stop reason. These classifications do not change which already-proven fixed
-targets resolve.
-
 Each `nearest_unclaimed[].reason` is a tagged object with a `code` and the
 corresponding syntax evidence (declarator index and shapes, class member key,
 item category/kind, or uncovered declarator gap). Scores rank diagnostic
 similarity only. Human output renders the same evidence at presentation time;
 serde does not render reason text.
 
-A contradiction affects only its group of interacting entities. Every member
-reports `unsatisfiable`, with `group` naming the group's first entity as a
-chunk-local identifier. An optional `witness` names distinct selector claims
-and their complete candidate-source-unit union, with fewer source units than claims.
-This proves an ownership conflict but need not be minimal. Each witness row records
-the post-split `source_unit` ordinal, original `body_index`, and matched bindings.
-Witness members participate in that conflict; other group members remain
-blocked. Without a witness, the group remains infeasible and the diagnostic
-states that no smaller ownership witness was found within diagnostic limits.
-Independent groups resolve normally.
+Entities that resolve to one place each report `unsatisfiable`, with `group`
+naming the first of them as a chunk-local identifier. The `witness` names them
+and the place: its post-split `source_unit` ordinal, original `body_index`, and
+their bindings there. Witness members participate in that conflict; the other
+bindings of their `source_matches[]` groups are blocked. Other entities
+resolve normally.
 
 `run` and `spec validate` in both modes give each entity the same outcome. The
 edit gate and `describe` resolve only `source_matches[]` entries and anonymous
 statements, without the spec's other members, and give those entities the same
-outcome except that one unique only because a member claimed its other places
-is `ambiguous` to them, and a template reference to any other
-member alpha-renames there. Only the pipeline
+outcome, except that a template reference to any other member alpha-renames
+there. Only the pipeline
 (`run`, `spec validate --spec`) reports `duplicate_claim`. `spec match-selector`
-resolves its selector as a spec of one entity, so a selector resolved by
-elimination or by its references in a spec is `ambiguous` there.
+resolves its selector as a spec of one entity, so a selector resolved by its
+references in a spec is `ambiguous` there.
 
 `spec validate` also reports selector-validation evidence independently of its
 issue rows. `checked` counts one member, one expanded
 `source_matches[].bindings[]` entry, or one anonymous statement that was
 evaluated; parse or resolution failures count as checked but not matched.
 `matched` counts checked entities whose final outcome is `resolved`, including
-those resolved by elimination or references. A module-level diagnostic such as
+those resolved by references. A module-level diagnostic such as
 a stale annotation can fail validation without adding a selector to these
 counts. `success` means there are no error-severity selector outcomes and every
 checked selector matched. It describes selector validation only; it does not

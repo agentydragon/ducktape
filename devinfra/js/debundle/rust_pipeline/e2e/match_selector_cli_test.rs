@@ -633,55 +633,6 @@ fn invalid_selector_reports_keep_native_parser_diagnostics_and_source_context() 
 }
 
 #[test]
-fn solver_stop_and_operational_settings_failure_remain_distinct() {
-    let (dir, source) = fixture(CHUNK);
-    let modules = dir.path().join("modules");
-    write_text_file(
-        &modules.join("probe.yaml"),
-        "source_matches:\n  - match: 'const first = renderPanel(EXPR);'\n    bindings: [first]\n  - match: 'const second = renderPanel(EXPR);'\n    bindings: [second]\n",
-    );
-    let run = |limit: &str, format: &str| {
-        process::debundle_output(
-            Command::new(debundler_path())
-                .args(["spec", "validate", "--modules"])
-                .arg(&modules)
-                .arg("--source-file")
-                .arg(&source)
-                .args(["--report-only", "--format", format])
-                .env("DUCKTAPE_DEBUNDLE_ORTOOLS_CPSAT_MAX_TIME_SECONDS", limit),
-        )
-        .unwrap_or_else(|err| panic!("{err}"))
-    };
-    // Smaller than the clock's resolution: CP-SAT stops before its initial
-    // search. No assertion depends on elapsed time or machine performance.
-    let stopped = run("1e-300", "json");
-    process::assert_success(&stopped);
-    let report: Value = serde_json::from_slice(&stopped.stdout).unwrap();
-    let outcomes = report["outcomes"].as_array().unwrap();
-    assert_eq!(outcomes.len(), 2, "{report:#}");
-    for outcome in outcomes {
-        assert_eq!(
-            outcome["outcome"],
-            json!({"kind": "undecided", "reason": "cp_sat_unknown"})
-        );
-    }
-    let text = run("1e-300", "text");
-    assert!(String::from_utf8_lossy(&text.stdout).contains("CP-SAT returned UNKNOWN"));
-    let operational = run("invalid", "json");
-    assert!(!operational.status.success());
-    assert!(
-        operational.stdout.is_empty(),
-        "{}",
-        String::from_utf8_lossy(&operational.stdout)
-    );
-    assert!(String::from_utf8_lossy(&operational.stderr).contains("must be a positive number"));
-    let control = run("", "json");
-    process::assert_success(&control);
-    let control: Value = serde_json::from_slice(&control.stdout).unwrap();
-    assert_eq!(control["counts"]["ambiguous"], 2, "{control:#}");
-}
-
-#[test]
 fn ambiguous_target_reports_each_position_in_the_selectors_coordinate_system() {
     let (_workspace, source) = fixture("var a = 1; var b = 2;");
     for (pattern, kind, positions) in [
