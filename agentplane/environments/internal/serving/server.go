@@ -60,7 +60,7 @@ type Server struct {
 // mutations and resume write.
 func New(
 	c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, policy policypb.PolicyServiceClient,
-	identities *identitycache.Cache, claims *sandboxclaims.Owner, records *recordstore.Store,
+	identities *identitycache.Cache, claims *sandboxclaims.Owner, inspector requester.Inspector, records *recordstore.Store,
 	serveRecords, authoritative bool,
 ) (*Server, error) {
 	if identities == nil {
@@ -74,10 +74,6 @@ func New(
 		return nil, fmt.Errorf("EnvironmentService listener TLS: %w", err)
 	}
 	objects, err := client.NewWithWatch(apiConfig, client.Options{Scheme: scheme})
-	if err != nil {
-		return nil, err
-	}
-	inspector, err := requester.NewPolicyService(policy)
 	if err != nil {
 		return nil, err
 	}

@@ -161,7 +161,7 @@ func run(c config) error {
 	ready := healthz.Ping
 	if c.EnvironmentService != nil {
 		server, err := serving.New(
-			*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, records,
+			*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, credentials, records,
 			c.RecordStore != nil && c.RecordStore.ServeReads, authoritative,
 		)
 		if err != nil {

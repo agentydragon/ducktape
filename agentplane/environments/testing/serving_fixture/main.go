@@ -14,6 +14,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -22,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func main() {
@@ -48,8 +51,10 @@ func run() error {
 	if err := sandboxapi.AddToScheme(scheme); err != nil {
 		return err
 	}
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		return err
+	for _, add := range []func(*runtime.Scheme) error{policyapi.AddToScheme, workloadapi.AddToScheme} {
+		if err := add(scheme); err != nil {
+			return err
+		}
 	}
 	namespace := os.Getenv("ENVIRONMENTS_TEST_NAMESPACE")
 	callers := split(os.Getenv("ENVIRONMENTS_TEST_CALLERS"))
@@ -82,6 +87,16 @@ func run() error {
 		return err
 	}
 	defer stopIdentities()
+	// App tests' Sandboxes carry native WorkloadCredentials (agentplane/sandboxes/testing/kubernetes.py), which their
+	// Policy Controller does not serve as registrations; read those directly.
+	objects, err := client.New(config, client.Options{Scheme: scheme})
+	if err != nil {
+		return err
+	}
+	registrations, err := requester.New(objects, objects)
+	if err != nil {
+		return err
+	}
 	server, err := serving.New(serving.Config{
 		PolicyNamespace: namespace,
 		RPC: listener.Config{
@@ -92,7 +107,7 @@ func run() error {
 		ServiceReaders: split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
 		WakeExecutors: split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
 		RuntimeProxy:  runtimeProxy,
-	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), nil, false, false)
+	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, nil, false, false)
 	if err != nil {
 		return err
 	}
