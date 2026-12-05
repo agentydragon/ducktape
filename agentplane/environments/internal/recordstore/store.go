@@ -132,7 +132,7 @@ func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*sandboxapi
 	err := s.db.QueryRowContext(ctx, `SELECT object, resource_version::text FROM sandbox_record
 		WHERE namespace = $1 AND name = $2`, name.Namespace, name.Name).Scan(&object, &version)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, apierrors.NewNotFound(sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource(), name.Name)
+		return nil, apierrors.NewNotFound(sandboxResource, name.Name)
 	}
 	if err != nil {
 		return nil, err
@@ -195,9 +195,9 @@ func (s *Store) Put(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 		sandbox.UID, sandbox.Namespace, sandbox.Name, object, version)
 }
 
-// Update records a newer version of a Sandbox that has a row. Without one it writes nothing: the Sandbox's removal
+// Replace records a newer version of a Sandbox that has a row. Without one it writes nothing: the Sandbox's removal
 // was recorded first.
-func (s *Store) Update(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+func (s *Store) Replace(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 	version, object, err := encode(sandbox)
 	if err != nil {
 		return err
@@ -234,7 +234,7 @@ func (s *Store) Created(ctx context.Context, sandbox *sandboxapi.Sandbox) {
 
 func (s *Store) Changed(ctx context.Context, sandbox *sandboxapi.Sandbox) {
 	if s != nil {
-		logFailure(ctx, "record a changed Sandbox", sandbox.Name, s.Update(ctx, sandbox))
+		logFailure(ctx, "record a changed Sandbox", sandbox.Name, s.Replace(ctx, sandbox))
 	}
 }
 
@@ -242,7 +242,7 @@ func (s *Store) Changed(ctx context.Context, sandbox *sandboxapi.Sandbox) {
 // Sandbox as objects, an uncached reader, returns it now, or drops its row once it is gone.
 func (s *Store) Refresh(ctx context.Context, objects client.Reader, name types.NamespacedName) {
 	if s != nil {
-		logFailure(ctx, "record a Sandbox's current state", name.Name, s.current(ctx, objects, name, s.Update))
+		logFailure(ctx, "record a Sandbox's current state", name.Name, s.current(ctx, objects, name, s.Replace))
 	}
 }
 
@@ -324,18 +324,24 @@ func (s *Store) now(ctx context.Context) (time.Time, error) {
 }
 
 // encode returns the Sandbox's resource version, refused unless it is the decimal integer KEP-5504 guarantees, and
-// its record without the fields a write changes regardless of content (version, field ownership).
+// its record.
 func encode(sandbox *sandboxapi.Sandbox) (string, []byte, error) {
 	version := sandbox.ResourceVersion
 	if _, err := resourceversion.CompareResourceVersion(version, version); err != nil {
 		return "", nil, fmt.Errorf("Sandbox %s/%s: %w", sandbox.Namespace, sandbox.Name, err)
 	}
-	record := sandbox.DeepCopy()
-	record.ResourceVersion = ""
-	record.ManagedFields = nil
-	record.SetGroupVersionKind(sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind))
-	object, err := json.Marshal(record)
+	object, err := record(sandbox)
 	return version, object, err
+}
+
+// record is the stored form of sandbox: its object with its kind, without its resource version, which has a column,
+// or its field ownership, which nothing reads.
+func record(sandbox *sandboxapi.Sandbox) ([]byte, error) {
+	stored := sandbox.DeepCopy()
+	stored.ResourceVersion = ""
+	stored.ManagedFields = nil
+	stored.SetGroupVersionKind(sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind))
+	return json.Marshal(stored)
 }
 
 func decode(object []byte, version string) (*sandboxapi.Sandbox, error) {

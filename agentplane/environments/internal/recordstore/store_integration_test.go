@@ -96,10 +96,10 @@ func TestPutKeepsTheNewestRecordOfEachName(t *testing.T) {
 	}
 }
 
-func TestUpdateChangesOnlyAnExistingRow(t *testing.T) {
+func TestReplaceChangesOnlyAnExistingRow(t *testing.T) {
 	store, db := openMigrated(t)
 	ctx := t.Context()
-	if err := store.Update(ctx, testSandbox("test-box", firstUID, "test-template-a", "7")); err != nil {
+	if err := store.Replace(ctx, testSandbox("test-box", firstUID, "test-template-a", "7")); err != nil {
 		t.Fatal(err)
 	}
 	if recorded(t, db, firstUID) != nil {
@@ -107,12 +107,12 @@ func TestUpdateChangesOnlyAnExistingRow(t *testing.T) {
 	}
 	put(t, store, testSandbox("test-box", firstUID, "test-template-a", "7"))
 	for _, version := range []string{"9", "8"} {
-		if err := store.Update(ctx, testSandbox("test-box", firstUID, "test-template-"+version, version)); err != nil {
+		if err := store.Replace(ctx, testSandbox("test-box", firstUID, "test-template-"+version, version)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if got := recorded(t, db, firstUID); got.Spec.Template != "test-template-9" {
-		t.Fatalf("template = %q, want the newest update's", got.Spec.Template)
+		t.Fatalf("template = %q, want the newest replacement's", got.Spec.Template)
 	}
 }
 
