@@ -550,8 +550,8 @@ pub fn logical_module_with_comment(
     logical_module_entry(path, members, &[], Vec::new(), Some(comment.into()))
 }
 
-/// Like [`logical_module`] but also emits an `anonymous_statements:`
-/// list. Each entry's source is matched (modulo spans) against
+/// Like [`logical_module`] but also emits `claim_statement: true`
+/// `source_matches[]` entries. Each entry's source is matched (modulo spans) against
 /// the chunk's top-level statements; the resolver requires exactly
 /// one match. Use this when the peel needs to co-move side-effect
 /// statements that have no binding name (decorator applications,

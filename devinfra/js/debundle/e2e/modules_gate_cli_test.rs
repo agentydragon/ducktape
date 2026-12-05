@@ -112,8 +112,10 @@ console.log(new Co().visible);
   - selector: {binding: {name: Co}}
   - selector: {binding: {name: Ro}}
   - selector: {binding: {name: Z}}
-anonymous_statements:
+source_matches:
   - match: 'Ro([Z], Co.prototype, "visible", 2);'
+    claim_statement: true
+    exact: true
     note: observable decorator side effect
 "#,
             ),

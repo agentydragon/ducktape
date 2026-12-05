@@ -642,7 +642,7 @@ fn tree_spec_members_are_proposed_as_resolved_members() {
             modules: &[
                 (
                     "tree/Probes/Outer.yaml",
-                    "members:\n  - name: trace\n    selector:\n      binding: { name: trace }\n  - name: alpha\n    selector:\n      binding: { name: alpha }\n  - name: gamma\n    selector:\n      binding: { name: gamma }\nanonymous_statements:\n  - match: \"globalThis.record = (key) => { trace.push(key); };\"\n",
+                    "members:\n  - name: trace\n    selector:\n      binding: { name: trace }\n  - name: alpha\n    selector:\n      binding: { name: alpha }\n  - name: gamma\n    selector:\n      binding: { name: gamma }\nsource_matches:\n  - match: \"globalThis.record = (key) => { trace.push(key); };\"\n    claim_statement: true\n    exact: true\n",
                 ),
                 (
                     "tree/Probes/Inner.yaml",

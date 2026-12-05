@@ -167,13 +167,13 @@ fn repeated_source_match_bodies_grouped_across_sites() {
     write(
         root,
         "b.yaml",
-        "anonymous_statements:\n  - match: |\n      var   x =   decorate(y);\n",
+        "source_matches:\n  - match: |\n      var   x =   decorate(y);\n    claim_statement: true\n    exact: true\n",
     );
     // A body that appears only once must not be reported.
     write(
         root,
         "c.yaml",
-        "anonymous_statements:\n  - match: 'register(z);'\n",
+        "source_matches:\n  - match: 'register(z);'\n    claim_statement: true\n    exact: true\n",
     );
     let report = compute_selector_debt(root).unwrap();
     assert_eq!(report.summary.source_match_total, 3);

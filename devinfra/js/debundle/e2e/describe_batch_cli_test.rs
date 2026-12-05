@@ -238,7 +238,7 @@ fn describe_resolves_joint_relations_and_anonymous_claims_across_roots() {
                 ),
                 (
                     "right/log.yaml",
-                    "anonymous_statements: [{match: 'console.log(\"tail\");'}]\n",
+                    "source_matches: [{claim_statement: true, exact: true, match: 'console.log(\"tail\");'}]\n",
                 ),
             ],
         },
@@ -406,7 +406,7 @@ fn batch_preserves_joint_source_matches_and_anonymous_module_claims() {
             ),
             (
                 "features/log.yaml",
-                "anonymous_statements: [{match: 'console.log(\"task\");'}]\n",
+                "source_matches: [{claim_statement: true, exact: true, match: 'console.log(\"task\");'}]\n",
             ),
         ],
     );
