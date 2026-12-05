@@ -164,7 +164,14 @@ from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSec
 from cluster.cdk8s.public_coder import egress as public_coder_egress
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.ssh_mcp import config as ssh_mcp
-from model_catalog.catalog import GPT6_RESPONSES_ROUTES, TABBYAPI_QWEN_STOCK, Provider, Route, TokenLimits
+from model_catalog.catalog import (
+    ANTHROPIC_API_ROUTES,
+    GPT6_RESPONSES_ROUTES,
+    TABBYAPI_QWEN_STOCK,
+    Provider,
+    Route,
+    TokenLimits,
+)
 
 _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
@@ -604,6 +611,7 @@ def environment(*, identity_catalog: bool) -> Environment:
                 for route in STAGING_APP_MODELS.central_sampler_chat
             },
             context_compatibility_groups={
+                "anthropic-api-claude5": [route.id for route in ANTHROPIC_API_ROUTES],
                 "chatgpt-sub-gpt6": [route.id for route in GPT6_RESPONSES_ROUTES],
                 "tabby-qwen3.8-flash-next": [
                     chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
