@@ -78,6 +78,7 @@
       nethogs
 
       # System diagnostics / tracing
+      bpftrace
       gdb
       lsof
       ltrace
