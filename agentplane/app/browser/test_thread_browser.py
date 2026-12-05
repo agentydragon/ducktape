@@ -18,7 +18,6 @@ import grpc
 import pytest
 import pytest_bazel
 from google.protobuf import json_format
-from kubernetes_asyncio import client as k8s_client
 from playwright.async_api import (
     APIResponse,
     Locator,
@@ -133,14 +132,7 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
             identity=identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
         ),
     )
-    await sandbox.custom_objects.delete_namespaced_custom_object(
-        "agentplane.allegedly.works",
-        "v1alpha1",
-        sandbox.namespace,
-        "sandboxes",
-        sandbox.name,
-        body=k8s_client.V1DeleteOptions(preconditions=k8s_client.V1Preconditions(uid=sandbox.uid)),
-    )
+    await sandbox.remove_sandbox()
     await history.set_attached(thread_id, thread_source.attached)
     await history.record(thread_id, thread_source.entries)
     await store.rename(thread_id, "Test archived thread")
@@ -2088,14 +2080,7 @@ async def test_transferred_commands_show_unknown_and_failed_delivery_after_reloa
                 localStorage.getItem(prefix + encodeURIComponent(thread) + ':' + encodeURIComponent(id)) === null))""",
             arg=[str(thread.id), ids],
         )
-        await sandbox.custom_objects.delete_namespaced_custom_object(
-            "agentplane.allegedly.works",
-            "v1alpha1",
-            sandbox.namespace,
-            "sandboxes",
-            sandbox.name,
-            body=k8s_client.V1DeleteOptions(preconditions=k8s_client.V1Preconditions(uid=sandbox.uid)),
-        )
+        await sandbox.remove_sandbox()
         await page.reload()
         for command_id, original, state in zip(ids, originals, ("Outcome unknown", "Delivery failed"), strict=True):
             row = page.locator(f'[data-command-id="{command_id}"]')

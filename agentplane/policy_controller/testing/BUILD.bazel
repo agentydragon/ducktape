@@ -25,6 +25,8 @@ py_library(
     data = ["//agentplane/policy_controller/cmd:policy-controller"],
     deps = [
         ":policy_client",
+        "//agentplane/environments/testing:environment_service_endpoint",
+        "//agentplane/environments/testing:sandbox_records",
         "//agentplane/net/peertls:config",
         "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/policy_controller:settings",
@@ -62,6 +64,8 @@ py_library(
     srcs = ["fixtures.py"],
     deps = [
         ":policy_controller_process",
+        "//agentplane/environments/testing:environment_service_endpoint",
+        "//agentplane/environments/testing:environment_service_process",
         "//agentplane/net/peertls:config",
         "//agentplane/testing:kubernetes_apiserver",
         "//testing:postgres",

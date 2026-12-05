@@ -23,7 +23,6 @@ from kubernetes_asyncio import client as k8s_client
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_result, wait_fixed
 
-from agentplane.crd_group import GROUP, VERSION
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.api.ingress import session_ingress_pb2, session_ingress_pb2_grpc
@@ -40,10 +39,9 @@ from agentplane.net.peertls.config import (
     PolicyServicePeer,
 )
 from agentplane.policy.v1 import policy_service_pb2
-from agentplane.policy_controller.testing.policy_controller_process import PolicyController
+from agentplane.policy_controller.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.policy_controller.testing.workload_registrations import request_registration, revoke_registration
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
-from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_KIND, SANDBOXES_PLURAL
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.go_process import (
     GoProcess,
@@ -150,6 +148,9 @@ class GoHistoryService:
     svid_ca: CertificateAuthority
     directory: Path
     policy_controller: PolicyController
+    # Each writer's Sandbox is registered through the Policy Controller of its namespace, whose EnvironmentService
+    # serves it.
+    policy_controllers: PolicyControllers
     _restart: RestartGoProcess
     _writer_credentials: dict[tuple[ServiceAccountRef, str | None, str | None], _WriterCredential] = field(
         default_factory=dict, init=False
@@ -209,7 +210,6 @@ class GoHistoryService:
         registered for a runner Pod when it has none and names that Identity. Otherwise a Sandbox of the writer's own,
         running as the Identity, is registered for a runner Pod.
         """
-        custom = k8s_client.CustomObjectsApi(self.api.api)
         core = k8s_client.CoreV1Api(self.api.api)
         for namespace in {writer.namespace, self.policy_controller.namespace}:
             try:
@@ -217,14 +217,8 @@ class GoHistoryService:
             except k8s_client.ApiException as error:
                 if error.status != 409:
                     raise
-        try:
-            sandbox = await custom.get_namespaced_custom_object(
-                GROUP, VERSION, writer.namespace, SANDBOXES_PLURAL, writer.name
-            )
-        except k8s_client.ApiException as error:
-            if error.status != 404:
-                raise
-        else:
+        records = self.policy_controllers.sandbox_records
+        if (sandbox := await records.get(writer.namespace, writer.name)) is not None:
             owner = policy_service_pb2.WorkloadRegistrationOwner(
                 namespace=writer.namespace, name=writer.name, sandbox_uid=sandbox["metadata"]["uid"]
             )
@@ -244,17 +238,8 @@ class GoHistoryService:
 
         identity = await self._writer_identity(writer, identity_name or f"history-{writer_id}", identity_uid)
         name = f"history-{writer_id}"
-        sandbox = await custom.create_namespaced_custom_object(
-            GROUP,
-            VERSION,
-            writer.namespace,
-            SANDBOXES_PLURAL,
-            {
-                "apiVersion": SANDBOX_API_VERSION,
-                "kind": SANDBOX_KIND,
-                "metadata": {"name": name},
-                "spec": {"template": "test-template", "running": True, "identity": {"name": identity.name}},
-            },
+        sandbox = await records.create(
+            writer.namespace, name, {"template": "test-template", "running": True, "identity": {"name": identity.name}}
         )
         owner = policy_service_pb2.WorkloadRegistrationOwner(
             namespace=writer.namespace, name=name, sandbox_uid=sandbox["metadata"]["uid"], subject=identity
@@ -280,11 +265,12 @@ class GoHistoryService:
 
     async def _register(self, owner: policy_service_pb2.WorkloadRegistrationOwner, *, pod_name: str) -> str:
         """Register `owner` for a runner Pod as the Sandbox Controller does, returning its URI."""
+        controller = await self.policy_controllers.serving(owner.namespace, workload_registrations=True)
         unbound = await request_registration(
-            self.policy_controller, self.api, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)
+            controller, self.api, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)
         )
         bound = await request_registration(
-            self.policy_controller,
+            controller,
             self.api,
             policy_service_pb2.EnsureWorkloadRegistrationRequest(
                 owner=owner, pod_uid=str(uuid4()), pod_name=pod_name, expected_credential_id=unbound.credential_id
@@ -419,6 +405,7 @@ async def go_history_service(
     *,
     api: KubernetesApiServer,
     policy_controller: PolicyController,
+    policy_controllers: PolicyControllers,
     directory: Path,
     writer_namespaces: Sequence[str] = (WRITER.namespace,),
     watch_lease_s: float = 300,
@@ -427,7 +414,7 @@ async def go_history_service(
 ) -> AsyncIterator[GoHistoryService]:
     """The Go History Service on `database_url`, using service SVID reads and workload SVID writes.
 
-    It resolves Identities through `policy_controller`, whose namespace holds the writers' Identities.
+    It resolves Identities through `policy_controller`, one of `policy_controllers`, which register writers' Sandboxes.
     """
     with listen_tcp() as reader_listener:
         svid_ca = svid_ca or make_ca("history test services")
@@ -518,6 +505,7 @@ async def go_history_service(
                 svid_ca=svid_ca,
                 directory=directory,
                 policy_controller=policy_controller,
+                policy_controllers=policy_controllers,
             )
             async with service.reader:
                 yield service

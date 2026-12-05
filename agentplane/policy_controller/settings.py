@@ -150,12 +150,13 @@ class Settings(BaseModel):
         description="Where workload registrations live; DATABASE requires workload_issuer.",
     )
 
-    # CLEANUP(added 2026-12-05): required once staging sets it; without it the Sandbox checks read Sandbox custom
-    #   resources.
     environment_service: EnvironmentServicePeer | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
-        description="EnvironmentService, which answers the Sandbox checks of launcher grants, Sandbox grants and registrations.",
+        description=(
+            "EnvironmentService, which answers the Sandbox checks of launcher grants, Sandbox grants and registrations, "
+            "and Kubernetes mode's owner checks; required in Kubernetes mode. Without it the Sandbox checks fail."
+        ),
     )
 
     database_max_connections: int = Field(
@@ -193,6 +194,8 @@ class Settings(BaseModel):
         if self.kubernetes_enabled:
             if not self.subject_namespaces or self.accounts_namespace is None:
                 raise ValueError("Kubernetes mode requires subject_namespaces and accounts_namespace")
+            if self.environment_service is None:
+                raise ValueError("Kubernetes mode requires environment_service")
         elif self.subject_namespaces or self.accounts_namespace or self.workload_issuer or self.workload_namespaces:
             raise ValueError("Kubernetes settings require kubernetes_enabled")
         if (self.workload_issuer is None) != (not self.workload_namespaces):

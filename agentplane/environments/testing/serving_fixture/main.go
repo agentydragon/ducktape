@@ -86,12 +86,15 @@ func run() error {
 		return err
 	}
 	defer stopIdentities()
-	// Templates live in the record store, as in deployment.
+	// Sandboxes and templates live in the record store, as in deployment.
 	records, err := recordstore.Open(ctx, os.Getenv("ENVIRONMENTS_TEST_DATABASE_URL"), 2)
 	if err != nil {
 		return err
 	}
 	defer records.Close()
+	if err := records.Listen(ctx); err != nil {
+		return err
+	}
 	// Sandbox registrations live in PolicyService, as in deployment.
 	registrations, err := requester.NewPolicyService(policyClient)
 	if err != nil {
@@ -107,7 +110,7 @@ func run() error {
 		ServiceReaders: split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
 		WakeExecutors: split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
 		RuntimeProxy:  runtimeProxy,
-	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, records, false)
+	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, records, true)
 	if err != nil {
 		return err
 	}

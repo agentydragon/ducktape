@@ -45,23 +45,15 @@ def dispatcher_database_url(postgres_admin_url: str, database_names: DatabaseNam
 
 
 @pytest.fixture
-def environments_database_url(postgres_admin_url: str, database_names: DatabaseNames) -> Iterator[str]:
-    with create_temporary_database(postgres_admin_url, database_names()) as url:
-        yield url
-
-
-@pytest.fixture
 async def gateway_service(
     api_server: KubernetesApiServer,
     policy_controllers: PolicyControllers,
     sandbox: SandboxCluster,
     dispatcher_database_url: str,
-    environments_database_url: str,
 ) -> AsyncIterator[GatewayProcess]:
     async with run_gateway(
         api_server.kubeconfig,
         database_url=dispatcher_database_url,
-        environments_database_url=environments_database_url,
         policy_controller=await policy_controllers.serving(sandbox.namespace),
     ) as service:
         yield service

@@ -195,6 +195,7 @@ py_library(
         "//agentplane/env/e2e/testing:process_fixtures",
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/history_service/testing:go_service",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher/testing:gateway_process",
         "@pypi//pytest",

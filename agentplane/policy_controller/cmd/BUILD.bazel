@@ -26,7 +26,6 @@ go_library(
         "//agentplane/policy_controller/internal/rpc",
         "//agentplane/policy_controller/internal/workloadprovisioner",
         "//agentplane/postgres/migrate",
-        "//agentplane/sandboxes/api",
         "@com_github_go_logr_logr//:logr",
         "@com_github_prometheus_client_golang//prometheus",
         "@com_github_prometheus_client_golang//prometheus/promhttp",
