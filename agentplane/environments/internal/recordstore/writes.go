@@ -11,54 +11,42 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
-	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/validation/field"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Create, Update, UpdateStatus and Delete write rows the way the API server writes a custom resource with a status
-// subresource: they take and return the same objects, check the same preconditions and fail with the same Kubernetes
-// errors, so code written against the API server writes Sandbox rows unchanged. Each write and its notice commit in
-// one transaction.
-//
-// Deviation: a create keeps the caller's UID, which must be set, instead of assigning one.
+// A Sandbox's record goes through Create, any number of WriteSpec and WriteStatus calls, RequestDeletion and, once its
+// teardown ended, Remove. Every write but Create takes the Sandbox as its caller read it, and applies only while the
+// record is still that incarnation at that resource version. A write that changes the row takes the next resource
+// version and notifies Channel in its transaction. The store checks nothing about the content: callers validate what
+// they write.
 
 var (
-	sandboxResource = sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource()
-	sandboxKind     = sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind).GroupKind()
-	metadataPath    = field.NewPath("metadata")
+	// ErrNameTaken: a Sandbox of that name is recorded, a deleting one included.
+	ErrNameTaken = errors.New("a Sandbox of that name is recorded")
+	// ErrChanged: another incarnation holds the name, or a later write changed the record since the caller read it.
+	ErrChanged = errors.New("the recorded Sandbox changed since it was read")
+	// ErrNotDeleting: nobody requested the Sandbox's deletion, so its record stays.
+	ErrNotDeleting = errors.New("the Sandbox's deletion was not requested")
 )
 
-// optimisticLockMessage is the API server's text for a write against an older resource version.
-const optimisticLockMessage = "the object has been modified; please apply your changes to the latest version and try again"
-
-// Create records a new Sandbox with generation 1, the creation time and no status, and sets sandbox to the record.
+// Create records a new Sandbox with sandbox's name, labels, annotations and spec, under a new UID, with generation 1,
+// the creation time and no status, and sets sandbox to the record.
 func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	if sandbox.ResourceVersion != "" {
-		return apierrors.NewBadRequest("resourceVersion should not be set on objects to be created")
-	}
-	if _, err := uuid.Parse(string(sandbox.UID)); err != nil {
-		return apierrors.NewInvalid(sandboxKind, sandbox.Name, field.ErrorList{
-			field.Invalid(metadataPath.Child("uid"), sandbox.UID, "a recorded Sandbox is created with its UID"),
-		})
-	}
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
 		var now time.Time
 		if err := tx.QueryRowContext(ctx, `SELECT now()`).Scan(&now); err != nil {
 			return err
 		}
-		created := sandbox.DeepCopy()
-		created.Generation = 1
-		created.CreationTimestamp = metav1.NewTime(now).Rfc3339Copy()
-		created.DeletionTimestamp = nil
-		created.DeletionGracePeriodSeconds = nil
-		created.Status = sandboxapi.SandboxStatus{}
-		created.ManagedFields = nil
-		if errs := apivalidation.ValidateObjectMetaAccessor(created, true, apivalidation.NameIsDNSSubdomain, metadataPath); len(errs) > 0 {
-			return apierrors.NewInvalid(sandboxKind, created.Name, errs)
+		created := &sandboxapi.Sandbox{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: sandbox.Namespace, Name: sandbox.Name, UID: types.UID(uuid.NewString()), Generation: 1,
+				CreationTimestamp: metav1.NewTime(now).Rfc3339Copy(),
+				Labels:            sandbox.Labels, Annotations: sandbox.Annotations,
+			},
+			Spec: *sandbox.Spec.DeepCopy(),
 		}
 		object, err := record(created)
 		if err != nil {
@@ -69,7 +57,7 @@ func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 			ON CONFLICT DO NOTHING RETURNING resource_version::text`,
 			created.UID, created.Namespace, created.Name, object).Scan(&created.ResourceVersion)
 		if errors.Is(err, sql.ErrNoRows) {
-			return apierrors.NewAlreadyExists(sandboxResource, created.Name)
+			return fmt.Errorf("create Sandbox %s/%s: %w", created.Namespace, created.Name, ErrNameTaken)
 		}
 		if err != nil {
 			return err
@@ -79,124 +67,87 @@ func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 	})
 }
 
-// Update writes the Sandbox's metadata and spec over its record of the same resource version, keeps its status,
-// and sets sandbox to the result. A spec change increments the generation. Removing the last finalizer of a
-// Sandbox being deleted removes its row.
-func (s *Store) Update(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return s.update(ctx, sandbox, func(current *sandboxapi.Sandbox) *sandboxapi.Sandbox {
-		updated := sandbox.DeepCopy()
-		updated.Status = current.Status
-		updated.ManagedFields = nil
-		// As the API server, an update leaves the fields it owns as they are; a different UID is refused earlier.
-		updated.UID = current.UID
-		updated.Generation = current.Generation
-		updated.CreationTimestamp = current.CreationTimestamp
-		if current.DeletionTimestamp != nil {
-			updated.DeletionTimestamp = current.DeletionTimestamp
+// WriteSpec writes sandbox's spec over its record; a changed spec takes the next generation.
+func (s *Store) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+	spec := sandbox.Spec.DeepCopy()
+	return s.write(ctx, sandbox, true, func(next *sandboxapi.Sandbox, _ time.Time) { next.Spec = *spec })
+}
+
+// WriteStatus writes sandbox's status over its record.
+func (s *Store) WriteStatus(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+	status := sandbox.Status.DeepCopy()
+	return s.write(ctx, sandbox, false, func(next *sandboxapi.Sandbox, _ time.Time) { next.Status = *status })
+}
+
+// RequestDeletion marks the Sandbox deleted at the database's time, with the next generation. Its record stays until
+// Remove. A Sandbox already marked stays as it is.
+func (s *Store) RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+	return s.write(ctx, sandbox, true, func(next *sandboxapi.Sandbox, now time.Time) {
+		if next.DeletionTimestamp == nil {
+			deleted := metav1.NewTime(now).Rfc3339Copy()
+			next.DeletionTimestamp = &deleted
 		}
-		if current.DeletionGracePeriodSeconds != nil && updated.DeletionGracePeriodSeconds == nil {
-			updated.DeletionGracePeriodSeconds = current.DeletionGracePeriodSeconds
-		}
-		if !equality.Semantic.DeepEqual(updated.Spec, current.Spec) {
-			updated.Generation++
-		}
-		return updated
 	})
 }
 
-// UpdateStatus writes the Sandbox's status over its record of the same resource version, keeps everything else, and
-// sets sandbox to the result.
-func (s *Store) UpdateStatus(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return s.update(ctx, sandbox, func(current *sandboxapi.Sandbox) *sandboxapi.Sandbox {
-		updated := current.DeepCopy()
-		updated.Status = *sandbox.Status.DeepCopy()
-		return updated
-	})
-}
-
-// Delete removes the named Sandbox's row, or, while it has finalizers, marks it deleted: it sets the deletion time,
-// a zero grace period and the next generation. A Sandbox already marked stays as it is.
-func (s *Store) Delete(ctx context.Context, name types.NamespacedName, preconditions metav1.Preconditions) error {
+// Remove deletes the record of a Sandbox whose deletion was requested, once its teardown ended.
+func (s *Store) Remove(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		current, now, err := lockRecord(ctx, tx, name)
+		current, _, err := lockRead(ctx, tx, sandbox)
 		if err != nil {
 			return err
 		}
-		if preconditions.UID != nil && *preconditions.UID != current.UID {
-			return apierrors.NewConflict(sandboxResource, name.Name, fmt.Errorf(
-				"Precondition failed: UID in precondition: %v, UID in object meta: %v", *preconditions.UID, current.UID))
+		if current.DeletionTimestamp == nil {
+			return fmt.Errorf("remove Sandbox %s/%s: %w", current.Namespace, current.Name, ErrNotDeleting)
 		}
-		if preconditions.ResourceVersion != nil && *preconditions.ResourceVersion != current.ResourceVersion {
-			return apierrors.NewConflict(sandboxResource, name.Name, fmt.Errorf(
-				"Precondition failed: ResourceVersion in precondition: %v, ResourceVersion in object meta: %v",
-				*preconditions.ResourceVersion, current.ResourceVersion))
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sandbox_record WHERE uid = $1`, current.UID); err != nil {
+			return err
 		}
-		if len(current.Finalizers) == 0 {
-			return removeRecord(ctx, tx, current)
-		}
-		if current.DeletionTimestamp != nil {
-			return nil
-		}
-		marked := current.DeepCopy()
-		deleted := metav1.NewTime(now).Rfc3339Copy()
-		var noGracePeriod int64
-		marked.DeletionTimestamp = &deleted
-		marked.DeletionGracePeriodSeconds = &noGracePeriod
-		marked.Generation++
-		return writeRecord(ctx, tx, marked)
+		return postgres.Notify(ctx, tx, Channel, key(current.Namespace, current.Name))
 	})
 }
 
-// update locks the record sandbox names, checks sandbox's UID and resource version against it, and writes what next
-// makes of it. A write that changes nothing keeps the record and its version.
-func (s *Store) update(ctx context.Context, sandbox *sandboxapi.Sandbox, next func(current *sandboxapi.Sandbox) *sandboxapi.Sandbox) error {
+// write stores what change makes of sandbox's record, unless that is the same record, and sets sandbox to the result.
+// With generational, a changed record takes the next generation, as a spec change or deletion does.
+func (s *Store) write(
+	ctx context.Context, sandbox *sandboxapi.Sandbox, generational bool, change func(next *sandboxapi.Sandbox, now time.Time),
+) error {
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		current, _, err := lockRecord(ctx, tx, types.NamespacedName{Namespace: sandbox.Namespace, Name: sandbox.Name})
+		current, now, err := lockRead(ctx, tx, sandbox)
 		if err != nil {
 			return err
 		}
-		if sandbox.ResourceVersion == "" {
-			return apierrors.NewInvalid(sandboxKind, sandbox.Name, field.ErrorList{
-				field.Invalid(metadataPath.Child("resourceVersion"), sandbox.ResourceVersion, "must be specified for an update"),
-			})
-		}
-		if sandbox.UID != "" && sandbox.UID != current.UID {
-			return apierrors.NewConflict(sandboxResource, sandbox.Name, fmt.Errorf(
-				"Precondition failed: UID in precondition: %v, UID in object meta: %v", sandbox.UID, current.UID))
-		}
-		if sandbox.ResourceVersion != current.ResourceVersion {
-			return apierrors.NewConflict(sandboxResource, sandbox.Name, errors.New(optimisticLockMessage))
-		}
-		updated := next(current)
-		updated.ResourceVersion = current.ResourceVersion
-		errs := apivalidation.ValidateObjectMetaAccessor(updated, true, apivalidation.NameIsDNSSubdomain, metadataPath)
-		errs = append(errs, apivalidation.ValidateObjectMetaAccessorUpdate(updated, current, metadataPath)...)
-		if len(errs) > 0 {
-			return apierrors.NewInvalid(sandboxKind, sandbox.Name, errs)
-		}
-		unchanged, err := sameRecord(updated, current)
+		next := current.DeepCopy()
+		change(next, now)
+		same, err := sameRecord(next, current)
 		if err != nil {
 			return err
 		}
-		switch {
-		case unchanged:
+		if same {
 			*sandbox = *current
 			return nil
-		case updated.DeletionTimestamp != nil && len(updated.Finalizers) == 0:
-			err = removeRecord(ctx, tx, updated)
-		default:
-			err = writeRecord(ctx, tx, updated)
 		}
+		if generational {
+			next.Generation++
+		}
+		object, err := record(next)
 		if err != nil {
 			return err
 		}
-		*sandbox = *updated
-		return nil
+		if err := tx.QueryRowContext(ctx, `UPDATE sandbox_record SET object = $2,
+				resource_version = GREATEST(nextval('sandbox_record_version'), resource_version + 1), mirrored_at = now()
+			WHERE uid = $1 RETURNING resource_version::text`, next.UID, object).Scan(&next.ResourceVersion); err != nil {
+			return err
+		}
+		*sandbox = *next
+		return postgres.Notify(ctx, tx, Channel, key(next.Namespace, next.Name))
 	})
 }
 
-// lockRecord reads the named record for update, with the transaction's time.
-func lockRecord(ctx context.Context, tx *sql.Tx, name types.NamespacedName) (*sandboxapi.Sandbox, time.Time, error) {
+// lockRead reads sandbox's record for update, with the transaction's time. It fails with ErrChanged unless the record
+// is the incarnation and resource version sandbox was read at.
+func lockRead(ctx context.Context, tx *sql.Tx, sandbox *sandboxapi.Sandbox) (*sandboxapi.Sandbox, time.Time, error) {
+	name := client.ObjectKeyFromObject(sandbox)
 	var object []byte
 	var version string
 	var now time.Time
@@ -209,28 +160,14 @@ func lockRecord(ctx context.Context, tx *sql.Tx, name types.NamespacedName) (*sa
 		return nil, now, err
 	}
 	current, err := decode(object, version)
-	return current, now, err
-}
-
-// writeRecord stores sandbox over its row under a newer resource version, which it sets on sandbox.
-func writeRecord(ctx context.Context, tx *sql.Tx, sandbox *sandboxapi.Sandbox) error {
-	object, err := record(sandbox)
 	if err != nil {
-		return err
+		return nil, now, err
 	}
-	if err := tx.QueryRowContext(ctx, `UPDATE sandbox_record SET object = $2,
-			resource_version = GREATEST(nextval('sandbox_record_version'), resource_version + 1), mirrored_at = now()
-		WHERE uid = $1 RETURNING resource_version::text`, sandbox.UID, object).Scan(&sandbox.ResourceVersion); err != nil {
-		return err
+	if current.UID != sandbox.UID || current.ResourceVersion != sandbox.ResourceVersion {
+		return nil, now, fmt.Errorf("Sandbox %s read as UID %s at version %s is recorded as UID %s at version %s: %w",
+			name, sandbox.UID, sandbox.ResourceVersion, current.UID, current.ResourceVersion, ErrChanged)
 	}
-	return postgres.Notify(ctx, tx, Channel, key(sandbox.Namespace, sandbox.Name))
-}
-
-func removeRecord(ctx context.Context, tx *sql.Tx, sandbox *sandboxapi.Sandbox) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sandbox_record WHERE uid = $1`, sandbox.UID); err != nil {
-		return err
-	}
-	return postgres.Notify(ctx, tx, Channel, key(sandbox.Namespace, sandbox.Name))
+	return current, now, nil
 }
 
 func sameRecord(a, b *sandboxapi.Sandbox) (bool, error) {

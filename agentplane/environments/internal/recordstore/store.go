@@ -26,6 +26,8 @@ import (
 // Channel is notified, in the committing transaction, with the "namespace/name" key of every changed row.
 const Channel = "sandbox_record_changes"
 
+var sandboxResource = sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource()
+
 // Store is an open connection pool on the migrated database.
 type Store struct {
 	db          *sql.DB
