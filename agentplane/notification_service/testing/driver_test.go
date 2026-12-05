@@ -348,10 +348,8 @@ func TestNotificationProcessDriver(t *testing.T) {
 func localProcessPolicyService(t *testing.T, namespace string) (identitycache.Peer, model.Identity) {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{policyapi.AddToScheme, workloadapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
+	if err := policyapi.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
 	}
 	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
 	policy, _ := policyservice.NewWithWorkloadReader(
@@ -373,9 +371,7 @@ func localProcessPolicyService(t *testing.T, namespace string) (identitycache.Pe
 			AcceptedBinding: &workloadapi.Binding{PodUID: processWorkloadPodUID},
 		},
 	}
-	if err := objects.Create(t.Context(), workload); err != nil {
-		t.Fatal(err)
-	}
+	policy.RegisterWorkload(t, workload)
 	return policy.Peer(), model.Identity{Name: identity.Name, UID: identity.UID}
 }
 

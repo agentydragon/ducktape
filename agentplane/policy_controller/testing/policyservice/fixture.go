@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -17,6 +16,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -36,9 +36,10 @@ type Fixture struct {
 	peers     map[string]identitycache.Peer
 	policy    policypb.PolicyServiceClient
 	manager   policypb.PolicyServiceClient
-	// records holds the policy records of this fixture.
-	records *identitystore.Store
-	objects client.WithWatch
+	// records holds the policy records of this fixture, in the database at databaseURL.
+	records     *identitystore.Store
+	databaseURL string
+	objects     client.WithWatch
 
 	mu    sync.Mutex
 	views []*identitycache.Cache
@@ -59,9 +60,25 @@ func NewWithWorkloadReader(t *testing.T, objects client.WithWatch, namespace, cl
 	return newServedFixture(t, objects, namespace, clientURI, workloadResolution{reader: workloadReaderURI, namespaces: workloadNamespaces})
 }
 
+// NewWithActionBoxes serves the Action Service (peertls.ActionsURI) as NewWithWorkloadReader does, and lets it
+// register its boxes in boxNamespaces, as the Policy Controller's `workload_writer_namespaces.actions` does. With no
+// workloadNamespaces it resolves no workloads.
+func NewWithActionBoxes(t *testing.T, objects client.WithWatch, namespace string, workloadNamespaces, boxNamespaces []string) *Fixture {
+	t.Helper()
+	if len(boxNamespaces) == 0 {
+		t.Fatal("PolicyService Action box writer requires box namespaces")
+	}
+	lookup := workloadResolution{namespaces: slices.Clone(workloadNamespaces), actionBoxes: slices.Clone(boxNamespaces)}
+	if len(workloadNamespaces) != 0 {
+		lookup.reader = peertls.ActionsURI
+	}
+	fixture, _ := newServedFixture(t, objects, namespace, peertls.ActionsURI, lookup)
+	return fixture
+}
+
 func newServedFixture(t *testing.T, objects client.WithWatch, namespace, clientURI string, lookup workloadResolution) (*Fixture, identitycache.Peer) {
 	t.Helper()
-	records := openRecords(t)
+	records, databaseURL := openRecords(t)
 	peer, managerPeer, lookupPeer := serve(t, objects, namespace, records, nil, clientURI, lookup)
 	connection, err := peer.Dial()
 	if err != nil {
@@ -71,7 +88,7 @@ func newServedFixture(t *testing.T, objects client.WithWatch, namespace, clientU
 	f := &Fixture{
 		t: t, namespace: namespace, peer: peer,
 		peers:  map[string]identitycache.Peer{clientURI: peer, peertls.CrossplaneProviderAgentplaneURI: managerPeer},
-		policy: policypb.NewPolicyServiceClient(connection), records: records, objects: objects,
+		policy: policypb.NewPolicyServiceClient(connection), records: records, databaseURL: databaseURL, objects: objects,
 	}
 	{
 		manager, err := managerPeer.Dial()
@@ -96,8 +113,7 @@ func NewAPIOnly(
 }
 
 // NewAPIOnlyWithWorkloadReader serves the production PolicyService without a Kubernetes API client and grants one
-// service caller a namespace-scoped workload lookup. ImportWorkloads switches the fixture's registration authority
-// to its PostgreSQL snapshot before a workload is resolved.
+// service caller a namespace-scoped workload lookup. RegisterWorkload stores the registrations it resolves.
 func NewAPIOnlyWithWorkloadReader(
 	t *testing.T, databaseURL, namespace string, serviceURIs []string,
 	claimOwners map[string]string, ca *peertesting.CA, workloadReaderURI string, workloadNamespaces []string,
@@ -132,17 +148,16 @@ func newAPIOnly(
 	if err := records.Listen(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	startRegistrations(t, records)
 	var objects client.WithWatch
 	if lookup.reader != "" {
+		// PolicyService still requires a Kubernetes client to serve workload namespaces; registrations are read from
+		// PostgreSQL.
 		scheme := runtime.NewScheme()
-		for _, add := range []func(*runtime.Scheme) error{policyapi.AddToScheme, workloadapi.AddToScheme} {
-			if err := add(scheme); err != nil {
-				t.Fatal(err)
-			}
+		if err := policyapi.AddToScheme(scheme); err != nil {
+			t.Fatal(err)
 		}
-		objects = migratingWorkloadClient{
-			WithWatch: clientfake.NewClientBuilder().WithScheme(scheme).Build(), store: records,
-		}
+		objects = clientfake.NewClientBuilder().WithScheme(scheme).Build()
 	}
 	readers := slices.Clone(serviceURIs)
 	if !slices.Contains(readers, peertls.CrossplaneProviderAgentplaneURI) {
@@ -168,7 +183,7 @@ func newAPIOnly(
 	return &Fixture{
 		t: t, namespace: namespace, peer: peers[primary], peers: peers,
 		policy: policypb.NewPolicyServiceClient(connection), manager: policypb.NewPolicyServiceClient(managerConnection),
-		records: records, objects: objects,
+		records: records, databaseURL: databaseURL, objects: objects,
 	}
 }
 
@@ -296,7 +311,7 @@ func (f *Fixture) CreateIdentityAndWait(t *testing.T, name string) auth.Identity
 
 // DeleteIdentityAndWait deletes identity through PolicyService and returns once every view has dropped it. It fails
 // where PolicyService refuses: an Identity named by a PolicyBinding it does not own, or one a
-// WorkloadCredential acts as. DeleteOutOfBandAndWait deletes those.
+// workload registration acts as. DeleteOutOfBandAndWait deletes those.
 func (f *Fixture) DeleteIdentityAndWait(t *testing.T, identity auth.Identity) {
 	t.Helper()
 	if _, err := f.policy.DeleteIdentity(t.Context(), &policypb.DeleteIdentityRequest{Namespace: f.namespace, Name: identity.Name, Uid: identity.UID}); err != nil {
@@ -327,14 +342,44 @@ func (f *Fixture) ReplaceIdentityAndWait(t *testing.T, identity auth.Identity) a
 	return created
 }
 
+// deleteOutOfBand deletes identity as a direct database edit would, past the store's refusal to delete an Identity that
+// live workload registrations name. Those registrations stay live.
 func (f *Fixture) deleteOutOfBand(t *testing.T, identity auth.Identity) {
 	t.Helper()
 	uid, err := uuid.Parse(identity.UID)
 	if err != nil {
 		t.Fatalf("Identity %+v has no database UID: %v", identity, err)
 	}
-	if _, err := f.records.Delete(t.Context(), identity.Name, uid, false); err != nil {
-		t.Fatalf("delete Identity %+v in the store: %v", identity, err)
+	db, err := postgres.Open(t.Context(), f.databaseURL, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	hidden, err := db.QueryContext(t.Context(), `UPDATE workload_registration SET revoked = true
+		WHERE NOT revoked AND object #>> '{spec,subject,identity,name}' = $1
+		AND COALESCE(object #>> '{spec,subject,identity,uid}', '') IN ('', $2) RETURNING uid`, identity.Name, uid.String())
+	if err != nil {
+		t.Fatalf("hide the registrations naming Identity %+v: %v", identity, err)
+	}
+	var registrations []uuid.UUID
+	for hidden.Next() {
+		var registration uuid.UUID
+		if err := hidden.Scan(&registration); err != nil {
+			t.Fatal(err)
+		}
+		registrations = append(registrations, registration)
+	}
+	if err := hidden.Err(); err != nil {
+		t.Fatal(err)
+	}
+	_, deleteErr := f.records.Delete(t.Context(), identity.Name, uid, false)
+	for _, registration := range registrations {
+		if _, err := db.ExecContext(t.Context(), `UPDATE workload_registration SET revoked = false WHERE uid = $1`, registration); err != nil {
+			t.Fatalf("restore registration %s: %v", registration, err)
+		}
+	}
+	if deleteErr != nil {
+		t.Fatalf("delete Identity %+v in the store: %v", identity, deleteErr)
 	}
 }
 

@@ -349,10 +349,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 		options.GitHub = server.github
 	}
 	server.notifications = NewNotifications(options)
-	svidResolver, err := auth.NewSVIDResolver(identityWorkload.Objects, []string{testNamespace}, identities)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svidResolver := identityWorkload.SVIDResolver(t, []string{testNamespace}, identities)
 	methods, err := Methods(options, svidResolver)
 	if err != nil {
 		t.Fatal(err)
@@ -452,7 +449,7 @@ func (s testServer) recreateSandbox(t *testing.T) {
 		t.Fatal("Identity workload fixture is unavailable")
 	}
 	s.workload.Workload.Delete(t)
-	successor := workloadauthtesting.NewWorkloadForIdentity(t, kube, testNamespace, sandboxName, s.workload.Identity)
+	successor := workloadauthtesting.NewWorkloadForIdentity(t, kube, s.workload.Policy, testNamespace, sandboxName, s.workload.Identity)
 	runSandboxAsIdentity(t, &successor.Workload)
 	s.workload = &successor
 	successorUID = string(successor.Sandbox.UID)

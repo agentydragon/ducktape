@@ -183,11 +183,8 @@ func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
 		}
 		result.Sandbox = sandbox
 		t.Cleanup(func() {
-			cleanup := context.Background()
-			for _, object := range []client.Object{result.Record, result.Sandbox} {
-				if err := client.IgnoreNotFound(result.Objects.Delete(cleanup, object)); err != nil {
-					t.Error(err)
-				}
+			if err := client.IgnoreNotFound(result.Objects.Delete(context.Background(), result.Sandbox)); err != nil {
+				t.Error(err)
 			}
 		})
 		return &result

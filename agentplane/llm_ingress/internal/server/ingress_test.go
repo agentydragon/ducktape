@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +31,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -47,7 +49,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/client-go/rest"
 )
 
 var ingressServerRlocation string
@@ -179,10 +180,7 @@ func newConfiguredIngressTestHandler(t *testing.T, c config) *ingressHandler {
 	if len(c.Attribution.JSONHeaders) == 0 && len(c.Attribution.Baggage) == 0 {
 		c.Attribution = defaultAttribution()
 	}
-	callers, err := auth.NewKubernetesSVIDResolver(api.Config, []string{testNamespace}, identityViewOf(t, testPolicyNamespace))
-	if err != nil {
-		t.Fatal(err)
-	}
+	callers := policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).SVIDResolver(t, []string{testNamespace}, identityViewOf(t, testPolicyNamespace))
 	handler, err := newIngressHandler(c, callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -1233,8 +1231,7 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	caller := identityWorkload(t)
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
-	unreachable := &rest.Config{Host: "http://127.0.0.1:1"}
-	callers, err := auth.NewKubernetesSVIDResolver(unreachable, []string{testNamespace}, identityViewOf(t, testPolicyNamespace))
+	callers, err := auth.NewSVIDResolverWithRecords(unavailableRecords{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1248,6 +1245,13 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	if response.StatusCode != http.StatusInternalServerError || len(backend.snapshotRequests()) != 0 || bytes.Contains(body, []byte(testBackendKey)) || bytes.Contains(body, []byte("127.0.0.1")) {
 		t.Fatalf("unsafe credential-read failure: status=%d body=%s backend requests=%d", response.StatusCode, body, len(backend.snapshotRequests()))
 	}
+}
+
+// unavailableRecords fails every registration read with a cause that names an internal address.
+type unavailableRecords struct{}
+
+func (unavailableRecords) Resolve(context.Context, *x509.Certificate) (resolver.Peer, error) {
+	return resolver.Peer{}, fmt.Errorf("%w: dial tcp 127.0.0.1:1: connect: connection refused", resolver.ErrUnavailable)
 }
 
 // fakePolicy serves one Identity and its workload proof through PolicyService, standing in for the Policy Controller.

@@ -244,6 +244,8 @@ func (r *requester) Inspect(ctx context.Context, owner Owner) (*Snapshot, error)
 	return InspectRecord(record, owner), nil
 }
 
+// ForRecords is the requester over records. PolicyService serves its workload writers with it over its
+// registration store; owners elsewhere reach that through NewPolicyService.
 func ForRecords(records Records) Lifecycle { return &requester{records: records} }
 
 // New returns a native Requester. The reader must read the API server directly.

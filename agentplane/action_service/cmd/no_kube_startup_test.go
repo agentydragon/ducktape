@@ -64,14 +64,12 @@ func TestRunServesPolicyServiceWorkloadSVIDWithoutKubernetes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy.ImportWorkloads(t, &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: workload.Namespace, Name: workload.Name, UID: types.UID(uuid.NewString()), Generation: 1,
-		},
+	policy.RegisterWorkload(t, &workloadapi.WorkloadCredential{
+		ObjectMeta: metav1.ObjectMeta{Namespace: workload.Namespace, Name: workload.Name},
 		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{
 			Name: identity.Name, UID: types.UID(identity.UID),
 		}}},
-		Status: workloadapi.WorkloadCredentialStatus{CredentialID: credentialID, URI: workloadURI, ObservedGeneration: 1},
+		Status: workloadapi.WorkloadCredentialStatus{CredentialID: credentialID, URI: workloadURI},
 	})
 
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
