@@ -752,8 +752,11 @@ own operation instead. The verdict carries the converted `moves` (chunk,
 owner, target, units, `importOrder` and `members`), so a refusal names owners:
 the batch refusal's `implicated` positions, or `operation N` (a step) with
 `--sequential`. With `--keep-going`, a refused batch is reported as
-`batchRefusal` and the steps are then checked one at a time as below; a step
-is accepted or refused whole.
+`batchRefusal` and the steps are then checked one at a time as below. A
+refused step of several owners (an import cycle) is not an operation: it is
+listed under `cycleStepRefusals` (`owners`, `reason`), and its owners are
+retried one at a time, so each owner has one final status. An owner refused on
+retry carries the step's reason as `cycleStepRefusal`.
 
 An authored list is never repaired. A list that omits a dependency, names an
 owner that did not move, or repeats an entry is refused
