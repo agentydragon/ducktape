@@ -1,8 +1,30 @@
 # bazel-diff selection latency
 
-Status: open. Most of each selection pass is `bazel-diff`'s own `bazel mod graph` call, which fails in this repository (exit 2). Its result is therefore wrong as well as slow.
+Status: fix in review (`ci-select/module-extensions-evaluate`). Two dependency module extensions fail under `bazel mod`. bazel-diff 81.1.0 (#21639, 2026-12-04) reacts by bisecting its repository queries, which roughly quadrupled selection time. The v47 measurements below predate that upgrade.
 
-## Where the time goes
+## bazel-diff 81: failing extensions cost ~35 Bazel commands per pass
+
+Each `generate-hashes` pass fingerprints module repositories through `bazel mod`, even with `--excludeExternalTargets`. When `mod graph` reports a failed extension, bazel-diff cannot prefetch repository mappings in one call. It instead splits its `mod dump_repo_mapping` batches, retrying each half that fails (exit 37). [Source at v81.1.0](https://github.com/Tinder/bazel-diff/blob/v81.1.0/src/bazel.rs) (`prefetch_module_mappings`, `run_mod_over_repos`).
+
+Matched passes on one runner, alternating configurations three times. `before` is devel `4d39f6a9`. `after` is the prototype with both dependency patches. [Runner log](https://app.buildbuddy.io/invocation/9d3fa22b-b581-4d3d-ac9a-4ed064b31f54).
+
+| Pass (warm server) | Bazel commands |    Duration |
+| ------------------ | -------------: | ----------: |
+| before             |             37 | 20.1–22.2 s |
+| after              |              6 |   5.4–7.2 s |
+
+A single 4-language edit selected the same 864 targets with and without the prototype ([equivalence run](https://app.buildbuddy.io/invocation/dedc6cdc-7161-46ee-b8b2-6c5815221f72)).
+
+In CI, all 7 PR selections between 22:05 and 01:50 UTC (2026-12-04/05) took 174–259 s, against 46–78 s on v47 earlier that day. The time sat before each pass's `bazel query`, where the `bazel mod` calls run: 58–165 s per pass, or about 2 s per command if each pass ran the same 37. Two v81 selections at 14:46–14:57 UTC (#22012, #22014) took 50–64 s, close to the runner measurement above. Why per-command cost rose after 22:00 is not established; the fix removes 31 of the 37 commands either way.
+
+The failing extensions:
+
+- protobuf 36.2 calls `crate.from_specs()` from the deprecated `@rules_rust//crate_universe:extension.bzl` without a lockfile. crate_universe rejects that in a non-root module.
+- envoy_api `0.0.0-20251216-6ef568c` imports `com_google_googleapis_imports`, which googleapis' `switched_rules` no longer generates.
+
+The fix patches Protobuf 36.2 to drop the failing call and pins [Envoy API `0.0.0-20260130-84e8436`](https://github.com/bazelbuild/bazel-central-registry/pull/8946), which uses per-language Google APIs modules. Keep `bazel mod graph` exiting 0 to avoid bringing back bisection.
+
+## bazel-diff 47: where the time went
 
 On a PR with nothing affected, `bazel_ci.py` spends about 44 s between driver start and runner completion. Example: [no-op job](https://github.com/agentydragon/ducktape/actions/runs/46331603145/job/141562515563), 30 Nov 2026.
 
@@ -48,12 +70,3 @@ Bazel itself spent 1.2 s inside one profiled CI `mod` command. The rest of each 
 | `bazel test //devinfra/ci/reports:test_publish` | 38.1 s, 39.2 s                                                   | 36.7 s, 36.7 s                                                |
 
 A committed lockfile is 19.3 MB, 16.1 MB of it `rules_distroless` APT metadata. It mainly helps cold runners, and the runner cache in `bazel_ci.py` already covers warm ones. On warm CI it changed nothing (table above).
-
-## Next step
-
-Make the probe unnecessary, or make it succeed:
-
-1. **Stop the wasted call.** bazel-diff's answer is wrong anyway, because `mod graph` fails. Upstream, ask for a flag that declares Bzlmod state, or that skips `BazelModService` when `--excludeExternalTargets` is set. Until then, a `-b` wrapper could answer `mod graph` itself, but that adds a shim to maintain.
-2. **Fix the failing extensions.** Find the module that uses `crate_universe` without a lockfile (`bazel mod show_extension @@rules_rust+//crate_universe:extension.bzl%crate`), and the `envoy_api` import of `com_google_googleapis_imports`. Override or patch them so that `bazel mod graph` exits 0.
-
-Either change should save 3–30 s per PR selection. Re-time with the probe PRs afterwards.
