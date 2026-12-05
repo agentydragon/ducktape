@@ -332,6 +332,38 @@ func checkWorktreePath(path string) (exists bool, err error) {
 
 const worktreeIndexFlagsReason = "worktree has assume-unchanged or skip-worktree index entries"
 
+var gitOperationMarkers = []struct {
+	path, reason string
+}{
+	{"rebase-merge", "rebase in progress"},
+	{"rebase-apply", "rebase or git am in progress"},
+	{"MERGE_HEAD", "merge in progress"},
+	{"CHERRY_PICK_HEAD", "cherry-pick in progress"},
+	{"REVERT_HEAD", "revert in progress"},
+	{"sequencer", "sequencer operation in progress"},
+	{"BISECT_LOG", "bisect in progress"},
+	{"BISECT_START", "bisect in progress"},
+}
+
+func gitOperationInProgress(ctx context.Context, path string) (string, error) {
+	for _, marker := range gitOperationMarkers {
+		output, err := gitOutput(gitCommand(ctx, path, "rev-parse", "--path-format=absolute", "--git-path", marker.path))
+		if err != nil {
+			return "", fmt.Errorf("cannot inspect Git operation state %q: %w", marker.path, err)
+		}
+		statePath := strings.TrimSuffix(output, "\n")
+		if !filepath.IsAbs(statePath) {
+			return "", fmt.Errorf("Git returned a non-absolute path for operation state %q", marker.path)
+		}
+		if _, err := os.Lstat(statePath); err == nil {
+			return marker.reason, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("cannot inspect Git operation state %q: %w", marker.path, err)
+		}
+	}
+	return "", nil
+}
+
 func hasWorktreeIndexFlags(ctx context.Context, path string) (bool, error) {
 	entries, err := gitOutput(gitCommand(ctx, path, "ls-files", "-v", "-z"))
 	if err != nil {
@@ -379,6 +411,13 @@ func (r gitRepository) removeWorktree(ctx context.Context, tree gitWorktree) err
 				}
 				if flagged {
 					return gitSkip(worktreeIndexFlagsReason)
+				}
+				operation, err := gitOperationInProgress(ctx, tree.path)
+				if err != nil {
+					return err
+				}
+				if operation != "" {
+					return gitSkip(operation)
 				}
 			}
 			return r.change(ctx, "worktree", "remove", "--", tree.path)

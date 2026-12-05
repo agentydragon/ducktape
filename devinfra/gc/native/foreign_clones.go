@@ -655,6 +655,15 @@ func (c foreignClone) remove(ctx context.Context, source gitRepository, original
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	operation, err := gitOperationInProgress(ctx, c.root)
+	if err != nil {
+		_ = os.Remove(quarantine)
+		return gitSkip(err.Error())
+	}
+	if operation != "" {
+		_ = os.Remove(quarantine)
+		return gitSkip(operation)
+	}
 	if err := unix.Renameat2(int(parent.Fd()), name, int(trash.Fd()), trashPayload, unix.RENAME_NOREPLACE); err != nil {
 		return err
 	}
