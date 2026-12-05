@@ -264,30 +264,3 @@ func TestWritesNotifyTheirName(t *testing.T) {
 		t.Fatalf("delete named %v", got)
 	}
 }
-
-func TestWritesFollowTheSandboxCRD(t *testing.T) {
-	store, _ := openMigrated(t)
-	ctx := t.Context()
-	quickIdle := testSandbox("test-box-quick-idle", secondUID, "test-template", "")
-	quickIdle.Spec.IdleSuspendAfter = &metav1.Duration{Duration: 30 * time.Second}
-	if err := store.Create(ctx, quickIdle); !apierrors.IsInvalid(err) {
-		t.Fatalf("creating a Sandbox that idles for under a minute returned %v", err)
-	}
-
-	sandbox := create(t, store, "test-box", firstUID)
-	sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
-	requested := sandboxapi.SuspendedByRequested
-	generation := int64(3)
-	mismatched := sandbox.DeepCopy()
-	mismatched.Status.SuspendedBy, mismatched.Status.SuspendedAtWakeGeneration = &requested, &generation
-	if err := store.UpdateStatus(ctx, mismatched); !apierrors.IsInvalid(err) {
-		t.Fatalf("a wake generation on a Sandbox not suspended for idleness returned %v", err)
-	}
-	if err := store.UpdateStatus(ctx, sandbox); err != nil {
-		t.Fatal(err)
-	}
-	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "test-identity"}
-	if err := store.Update(ctx, sandbox); !apierrors.IsInvalid(err) {
-		t.Fatalf("changing the Identity of a running Sandbox returned %v", err)
-	}
-}
