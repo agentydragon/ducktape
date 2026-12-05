@@ -65,6 +65,35 @@ test("the native stand-in frontend refuses direct eval before publication", () =
   assert.equal(existsSync(out), false);
 });
 
+test("the native printer terminates a statement whose former separator moved", async () => {
+  const input = path.join(tmp, "native-printer-asi");
+  mkdirSync(input);
+  const entry = path.join(input, "entry.mjs");
+  writeFileSync(
+    entry,
+    `/* 🧪 Source offsets count UTF-16 code units. */
+let state = 0
+if (true) /* keep */ state = 1
+const separator = 2;
+(() => { state += 2 })()
+export { state }
+`
+  );
+  writeFileSync(
+    path.join(input, "operations.json"),
+    JSON.stringify([{ source: "entry.mjs", target: "separate.mjs", units: [2] }])
+  );
+  const out = path.join(tmp, "native-printer-asi-out");
+  const result = split(input, out, "entry.mjs", [], { ...process.env, SPLIT_PROOF_OUTPUT_PRINTER: "native" });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "separate.mjs"]);
+  assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /if \(true\) \/\* keep \*\/ state = 1;\n\(\(\) =>/);
+  const original = await import(pathToFileURL(entry));
+  const emitted = await import(pathToFileURL(path.join(out, "entry.mjs")));
+  assert.equal(original.state, 3);
+  assert.equal(emitted.state, original.state);
+});
+
 test("split a provider, an importer and its worker while the original consumer observes the live export", async () => {
   const input = copyInput("source");
   // An unrelated sibling need not even parse.

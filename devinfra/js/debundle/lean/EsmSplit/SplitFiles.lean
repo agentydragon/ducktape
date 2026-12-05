@@ -1,6 +1,7 @@
 import EsmSplit.ESTree.Decode
 import EsmSplit.ESTree.Encode
 import EsmSplit.ESTree.OutputCheck
+import EsmSplit.ESTree.Print
 import EsmSplit.ESTree.StandInSummary
 import EsmSplit.ESTreeUnits
 import EsmSplit.ModulePath
@@ -358,10 +359,15 @@ private def auditOutput {α : Type} (reference candidate : IO (Except Certificat
     throw (IO.userError s!"output verifier disagrees: Acorn {expectedRefusal.getD "accepted"}; Lean {actualRefusal.getD "accepted"}")
   IO.ofExcept expected
 
+private def stageModule (stage : System.FilePath) (name text : String) : IO Unit := do
+  let file := stage / name
+  IO.FS.createDirAll (file.parent.getD stage)
+  IO.FS.writeFile file text
+
 /-- Verify every staged module before publishing the directory by rename. -/
 def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FilePath)
     (checkOnly timings : Bool) (check : Readback → IO (Except CertificationRefusal α))
-    (checkPhase : Option String := none) (preferNative := false) :
+    (checkPhase : Option String := none) (preferNative := false) (nativePrinter := false) :
     IO (Except CertificationRefusal α) := do
   let names := parts.flatMap (·.programs.keys)
   IO.ofExcept (EsmSplit.validateModulePaths names)
@@ -382,13 +388,13 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
     | some "native" => pure true
     | some value =>
       throw (IO.userError s!"unknown SPLIT_PROOF_OUTPUT_FRONTEND '{value}' (expected acorn or native)")
-  -- Printing and Acorn comparison share the same manifest.
-  let manifests ← if checkOnly && native then pure [] else
-    parts.zipIdx.mapM fun (part, i) => do
-      if part.verbatim then return (part, none)
-      let file := part.work / s!"output-programs-{i}.json"
-      IO.FS.writeFile file (ESTree.Encode.files part.programs).compress
-      return (part, some file)
+  -- Only the Node printer or the Acorn verifier needs serialized programs.
+  let needsManifests := !native || (!checkOnly && !nativePrinter)
+  let manifests ← parts.zipIdx.mapM fun (part, i) => do
+    if part.verbatim || !needsManifests then return (part, none)
+    let file := part.work / s!"output-programs-{i}.json"
+    IO.FS.writeFile file (ESTree.Encode.files part.programs).compress
+    return (part, some file)
   let checkWithTimings observed :=
     match checkPhase with
     | some phase => timePhase timings phase fun _ => check observed
@@ -418,14 +424,18 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
   try
     timePhase timings "output_staging" fun _ => do
         for (part, manifest) in manifests do
-          match manifest with
-          | none =>
+          if part.verbatim then
             let [name] := part.programs.keys |
               throw (IO.userError "expected one module for a verbatim source")
-            let file := stage / name
-            IO.FS.createDirAll (file.parent.getD stage)
-            IO.FS.writeFile file part.source
-          | some manifest =>
+            stageModule stage name part.source
+          else if nativePrinter then
+            let original ← IO.ofExcept (ESTree.OutputCheck.original part.source part.renames)
+            for (name, program) in part.programs.toList do
+              let text ← IO.ofExcept ((ESTree.Print.program original program).mapError fun why =>
+                s!"printing {name}: {why}")
+              stageModule stage name text
+          else
+            let some manifest := manifest | throw (IO.userError "missing program manifest for Node printing")
             let renames : System.FilePath := ⟨manifest.toString ++ ".renames.json"⟩
             IO.FS.writeFile renames (renamesJson part.renames).compress
             javascript #["--print"] #[manifest, stage, part.input, renames]

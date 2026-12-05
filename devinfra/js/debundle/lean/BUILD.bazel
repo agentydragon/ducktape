@@ -191,6 +191,12 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "estree_print",
+    srcs = ["EsmSplit/ESTree/Print.lean"],
+    deps = [":estree_output_check"],
+)
+
 executable_test(
     name = "estree_output_check_test",
     src = "ESTreeOutputCheckTest.lean",
@@ -1273,6 +1279,7 @@ lean_library(
         ":estree_decode",
         ":estree_encode",
         ":estree_output_check",
+        ":estree_print",
         ":estree_stand_in_summary",
         ":estree_units",
         ":module_path",

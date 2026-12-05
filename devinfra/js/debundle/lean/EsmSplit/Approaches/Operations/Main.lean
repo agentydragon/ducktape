@@ -111,15 +111,20 @@ private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.Origin
     (program : CoreJS.Program) (restore : String → ESTree.Program → ESTree.Program)
     (pinned : List String := []) (standIns : List CoreJS.Module := []) :
     IO Unit := do
-  let result ← certifyOutput parts out work false false (preferNative := true) fun readback => do
-    let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
-      files.insert name (restore name p)
-    let verified : Except String Unit := do
-      CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
-      let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
-        (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns)
-      return ()
-    pure (verified.mapError fun reason => { reason })
+  let nativePrinter ← match ← IO.getEnv "SPLIT_PROOF_OUTPUT_PRINTER" with
+    | none | some "node" => pure false
+    | some "native" => pure true
+    | some value => throw (IO.userError s!"unknown SPLIT_PROOF_OUTPUT_PRINTER '{value}' (expected node or native)")
+  let result ← certifyOutput parts out work false false (preferNative := true) (nativePrinter := nativePrinter)
+    fun readback => do
+      let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
+        files.insert name (restore name p)
+      let verified : Except String Unit := do
+        CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
+        let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
+          (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns)
+        return ()
+      pure (verified.mapError fun reason => { reason })
   if let .error refusal := result then throw (IO.userError refusal.reason)
 
 /-- Read a layer of newly encountered dependencies at a time. Requests come
