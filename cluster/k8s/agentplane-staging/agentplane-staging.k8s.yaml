@@ -3745,6 +3745,12 @@ data:
         }
       },
       "context_compatibility_groups": {
+        "chatgpt-sub-gpt6": [
+          "chatgpt-sub/oai-responses/gpt-6.2-astra",
+          "chatgpt-sub/oai-responses/gpt-6-luna",
+          "chatgpt-sub/oai-responses/gpt-6.2-sol",
+          "chatgpt-sub/oai-responses/gpt-6.1-terra"
+        ],
         "tabby-qwen3.8-flash-next": [
           "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k-chat-completions",
           "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw",

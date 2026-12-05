@@ -89,11 +89,17 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert chat_models
     assert all("chat_compaction" in model for model in chat_models)
     assert config["context_compatibility_groups"] == {
+        "chatgpt-sub-gpt6": [
+            "chatgpt-sub/oai-responses/gpt-6.2-astra",
+            "chatgpt-sub/oai-responses/gpt-6-luna",
+            "chatgpt-sub/oai-responses/gpt-6.2-sol",
+            "chatgpt-sub/oai-responses/gpt-6.1-terra",
+        ],
         "tabby-qwen3.8-flash-next": [
             "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k-chat-completions",
             "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw",
             "tabbyapi/oai-chat/qwen3.8-flash-next-abliterated",
-        ]
+        ],
     }
     llm_connection = config["connections"]["llm-ingress"]
     llm_service = llm_ingress.service(namespace)
