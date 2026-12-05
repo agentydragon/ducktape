@@ -121,7 +121,8 @@ test("refuse to initialize a binding a hoisted function reads before it runs", (
   rejectMove(
     "function peek() { return table.length; } console.log(peek()); const table = [1, 2]; export { table };",
     [2],
-    /the linked state already exposes the region of unit 2/
+    // `peek` lives in its declaration's row; masking it fails because that unit can reach it.
+    /the linked state already exposes the region of unit 2; exposed by object row 1 \(unit 0\); masking object rows \[1\]: unit 0 has access to observer region 1/
   );
 });
 
