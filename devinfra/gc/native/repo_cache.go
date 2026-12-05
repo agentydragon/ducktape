@@ -42,6 +42,7 @@ type repoCacheFinding struct {
 	verdict  verdict
 	reason   string
 	promoted bool
+	recovery bool
 }
 
 type repoCacheInventory struct {
@@ -104,7 +105,11 @@ func scanRepoCache(ctx context.Context, contents *os.File, host hostState) ([]re
 			return nil, err
 		}
 		name := entry.Name()
-		if name == repoCacheTrash || name == repoCacheLock {
+		if name == repoCacheTrash {
+			findings = append(findings, scanPendingCacheEntries(ctx, contents, host)...)
+			continue
+		}
+		if name == repoCacheLock {
 			continue
 		}
 		if !repoHashName.MatchString(name) {
@@ -333,6 +338,22 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 			inventory.filesystems = measureFilesystems([]string{filepath.Join(contents.Name(), repoCacheLock)})
 		}
 		events <- inventory
+		// Already-detached entries have left Bazel's lookup namespace.
+		// Their erasure can proceed while references to live entries are scanned.
+		var recovery []repoCacheFinding
+		active := items[:0]
+		for _, item := range items {
+			if !item.recovery {
+				active = append(active, item)
+				continue
+			}
+			events <- item
+			if prune && item.verdict == candidate {
+				recovery = append(recovery, item)
+			}
+		}
+		items = active
+		resumeCacheEntries(ctx, contents, recovery, events)
 		return nil
 	})
 	if err := scans.Wait(); err != nil {

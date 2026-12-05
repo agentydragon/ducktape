@@ -405,12 +405,21 @@ func eraseEntry(ctx context.Context, parent *os.File, name string) error {
 		return nil
 	case errors.Is(err, unix.ENOTDIR), errors.Is(err, unix.ELOOP):
 		// Remove files and symlinks by name without following them.
-		return unix.Unlinkat(int(parent.Fd()), name, 0)
+		return unlinkEntryIfPresent(parent, name, 0)
 	case err != nil:
 		return err
 	}
 	defer dir.Close()
+	if err := eraseDirectoryContents(ctx, dir); err != nil {
+		return err
+	}
+	return unlinkEntryIfPresent(parent, name, unix.AT_REMOVEDIR)
+}
 
+func eraseDirectoryContents(ctx context.Context, dir *os.File) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	var stat unix.Stat_t
 	if err := unix.Fstat(int(dir.Fd()), &stat); err != nil {
 		return err
@@ -430,12 +439,22 @@ func eraseEntry(ctx context.Context, parent *os.File, name string) error {
 				return err
 			}
 		}
-		if errors.Is(err, io.EOF) {
+		if errors.Is(err, io.EOF) || errors.Is(err, unix.ENOENT) {
+			// Another garbage collector may remove this directory while its
+			// descriptor is open. The caller still checks the parent name.
 			break
 		}
 		if err != nil {
 			return err
 		}
 	}
-	return unix.Unlinkat(int(parent.Fd()), name, unix.AT_REMOVEDIR)
+	return nil
+}
+
+func unlinkEntryIfPresent(parent *os.File, name string, flags int) error {
+	err := unix.Unlinkat(int(parent.Fd()), name, flags)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+	return err
 }
