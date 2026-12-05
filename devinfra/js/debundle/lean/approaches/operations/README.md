@@ -252,6 +252,17 @@ like a literal. A write to `o`, a getter or a missing key refuses the move. The
 [stable member read fixture](fixtures/stable_member_read/) moves
 `chosen = sizes.large` past a host call.
 
+An object or array literal can also read `o.k` among allocation-only values,
+as in `{ fontFamily: FONT_FAMILY.Excalifont, size: 20 }`
+([`PrefixProjection.lean`](../../EsmSplit/CoreJS/PrefixProjection.lean)).
+`o` must hold a record literal with distinct static keys and Number values,
+and every unit between the two, in each order, must be allocation-only. Each
+read is replaced by its value, evaluated at the same cost, and the literal
+then runs ahead like any allocation-only one. A write to `o` between them, or
+a read of a read (`o.k.j`), refuses the move. The
+[nested member read fixture](fixtures/nested_member_read/) moves both kinds
+of literal past a host call.
+
 A supported `export default <expression>` stays in its original module and
 evaluates once, in the checked statement order. The default import sees the
 value produced at that point, including when a referenced variable changes

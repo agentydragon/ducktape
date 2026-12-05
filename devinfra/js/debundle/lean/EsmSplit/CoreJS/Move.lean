@@ -583,6 +583,11 @@ theorem allocOnly_local (r : Nat) (R : Addr → Prop) (n : Nat) :
         rcases evalExpr_literalArithmetic (W := W) (n + 1) env _ he with hf | ⟨x, hx⟩
         · rw [hf]; exact local_outOfFuel
         · rw [hx]; exact local_pure _
+      case seq a b =>
+        change Local r R (evalExpr (n + 1) env (.seq a b) : M W Val)
+        rcases evalExpr_padded (W := W) (n + 1) env _ he with ⟨_, hf⟩ | ⟨_, hv⟩
+        · rw [hf]; exact local_outOfFuel
+        · rw [hv]; exact local_pure _
       case var x => exact local_readVar (hw x (by simp [Expr.readsNow]))
       case unary op operand =>
         simp only [Bool.and_eq_true] at he

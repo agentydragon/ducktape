@@ -569,6 +569,17 @@ theorem evalExpr_literalArithmetic (fuel : Nat) (env : Env) (e : Expr)
         | contradiction
         | exact Or.inr ⟨_, rfl⟩
 
+/-- A padded literal runs out of fuel below two steps and otherwise returns
+its literal, whatever the state. -/
+theorem evalExpr_padded (fuel : Nat) (env : Env) (e : Expr) (h : e.padded = true) :
+    fuel < 2 ∧ (evalExpr fuel env e : M W Val) = outOfFuel ∨
+      ∃ v, evalExpr (W := W) fuel env e = pure v := by
+  obtain ⟨b, rfl, literal⟩ := Expr.padded_iff h
+  match fuel with
+  | 0 | 1 => exact Or.inl ⟨by omega, rfl⟩
+  | n + 2 =>
+    cases b <;> simp only [Expr.isLiteral, Bool.false_eq_true] at literal <;> exact Or.inr ⟨_, rfl⟩
+
 theorem allocOnly_keeps (n : Nat) :
     (∀ env e (base s : State W),
         e.allocOnly = true → Extends base s → (evalExpr n env e s).Keeps base) ∧
@@ -601,6 +612,11 @@ theorem allocOnly_keeps (n : Nat) :
         rcases evalExpr_literalArithmetic (W := W) (n + 1) env _ he with hf | ⟨x, hx⟩
         · rw [hf]; trivial
         · rw [hx]; exact (inert_pure _).keeps hb
+      case seq a b =>
+        change (evalExpr (n + 1) env (.seq a b) s).Keeps base
+        rcases evalExpr_padded (W := W) (n + 1) env _ he with ⟨_, hf⟩ | ⟨_, hv⟩
+        · rw [hf]; trivial
+        · rw [hv]; exact (inert_pure _).keeps hb
       case var x => exact (inert_readVar env x).keeps hb
       case unary op operand =>
         simp only [Bool.and_eq_true] at he

@@ -820,6 +820,18 @@ private theorem replay_literalArithmetic {source target : World} :
       exact replay_lift (binop op leftValue rightValue)
     | _ => simp only [Expr.literalArithmetic, Bool.false_eq_true] at literal
 
+/-- `undefined` costs one step; the literal is replayed at the remaining fuel. -/
+private theorem replay_padded {source target : World} (fuel : Nat) (env : Env) (e : Expr)
+    (h : e.padded = true)
+    (literal : ∀ b, b.isLiteral = true →
+      ReplayEquivalent (evalExpr fuel env b : M source Val) (evalExpr fuel env b : M target Val)) :
+    ReplayEquivalent (evalExpr (fuel + 1) env e : M source Val)
+      (evalExpr (fuel + 1) env e : M target Val) := by
+  obtain ⟨b, rfl, isLiteral⟩ := Expr.padded_iff h
+  cases fuel with
+  | zero => exact replay_outOfFuel
+  | succ => exact literal b isLiteral
+
 private theorem replay_allocOnly {source target : World} :
     ∀ (fuel : Nat),
       (∀ env expr,
@@ -881,6 +893,10 @@ private theorem replay_allocOnly {source target : World} :
         have literal : (Expr.binary op left right).literalArithmetic = true := by
           simpa [Expr.allocOnly] using allocOnly
         exact replay_literalArithmetic (fuel + 1) env (.binary op left right) literal
+      | seq first second =>
+        refine replay_padded fuel env _ (by simpa [Expr.allocOnly] using allocOnly) fun b literal => ?_
+        cases b <;> simp only [Expr.isLiteral, Bool.false_eq_true] at literal
+        all_goals exact ihExpr env _ rfl trivial trivial
       | unary op operand =>
         simp only [Expr.allocOnly, Bool.and_eq_true] at allocOnly
         have noClassOperand : noClassExpr operand := by simpa [noClassExpr] using noClass

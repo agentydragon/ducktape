@@ -696,10 +696,12 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
             (fun u =>
               match u.stmt with
               | .decl _ _ (.get (.var _) (.str _)) => true
-              | .decl _ _ (.obj fields) =>
-                fields.any
-                  (fun field =>
-                    (field matches .init (.var _) _) || (field matches .init _ (.var _)))
+              | .decl _ _ e@(.obj fields) =>
+                PrefixProjection.nestedReads e ||
+                  fields.any
+                    (fun field =>
+                      (field matches .init (.var _) _) || (field matches .init _ (.var _)))
+              | .decl _ _ e@(.arr _) => PrefixProjection.nestedReads e
               | .decl _ _ (.binary op _ _) => op.numberArithmetic
               | _ => false) do
           throw why
