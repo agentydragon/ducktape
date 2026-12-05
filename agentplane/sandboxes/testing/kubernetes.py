@@ -238,15 +238,7 @@ async def sandbox_cluster(
             "kind": "WorkloadCredential",
             "metadata": {
                 "name": name,
-                "ownerReferences": [
-                    {
-                        "apiVersion": sandbox_resource.SANDBOX_API_VERSION,
-                        "kind": sandbox_resource.SANDBOX_KIND,
-                        "name": name,
-                        "uid": uid,
-                        "controller": True,
-                    }
-                ],
+                "labels": {sandbox_resource.SANDBOX_LABEL: name, sandbox_resource.SANDBOX_UID_LABEL: uid},
             },
             "spec": {
                 "subject": {"identity": {"name": identity_name, "uid": identity_uid}},

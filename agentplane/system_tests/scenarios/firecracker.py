@@ -32,6 +32,7 @@ from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.session import Session
 from agentplane.system_tests.driver.session_spec import environment_session_spec
+from agentplane.system_tests.driver.workload_registrations import live_registration
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep @pypi//protobuf
@@ -299,7 +300,7 @@ async def preserves_live_guest(
     }.items():
         assert mounts[mount] == filesystem, before
     credential_id = pod_json["metadata"]["labels"]["agentplane.allegedly.works/environment-runtime-credential"]
-    record = json.loads(await cluster.kubectl("get", "workloadcredential", view.target.name, "-o", "json"))
+    record = await live_registration(cluster, view.target.name)
     assert record["status"]["credentialID"] == credential_id, record["status"]
     secret_name = record["status"]["secretName"]
     running_credential = await _renew_credentials(cluster, secret_name)

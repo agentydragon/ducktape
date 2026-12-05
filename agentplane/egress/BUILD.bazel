@@ -49,6 +49,7 @@ py_test(
         ":sidecar_config",
         "//:conftest",
         "//agentplane:crd_group",
+        "//agentplane:sandbox_resource",
         "//agentplane:subjects",
         "//agentplane/egress/api/rules:egress_rules_pb2",
         "//agentplane/egress/api/rules:egress_rules_pb2_grpc",

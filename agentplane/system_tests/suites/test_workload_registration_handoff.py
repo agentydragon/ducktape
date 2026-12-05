@@ -20,6 +20,7 @@ from tenacity import AsyncRetrying, retry_if_exception_type, retry_if_result, st
 
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.crd_group import GROUP
+from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.deployment.pytest_plugin import load_stack_inputs
 from agentplane.system_tests.deployment.stack import StackInputs
@@ -32,6 +33,7 @@ from agentplane.system_tests.driver.native_sandbox import native_sandbox_scope
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
+from agentplane.system_tests.driver.workload_registrations import policy_sql
 from agentplane.system_tests.scenarios.workload_session import LiveWorkloadSession, live_workload_session
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -77,8 +79,11 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
                     "actions": [inputs.fixture.namespace],
                 },
                 "binding_sweep_interval_seconds": 2,
+                # The handoff starts from native registrations, which the base fixture no longer uses.
+                "workload_registrations": "kubernetes",
             },
         ),
+        ("environments-settings", "config.yaml", {"policy_service_workload_writer": False}),
         ("actions-settings", "settings.yaml", {"policy_service_workload_writer": False}),
     ]
     # The fixture's writer requests the native registration before the handoff. After
@@ -444,8 +449,7 @@ async def _drain_native_issuer(cluster: Cluster, original: _PolicyLeader) -> Non
     with pytest.raises(AssertionError, match="old issuer Pods still exist"):
         await _assert_native_issuer_drained(cluster, compatible_image)
     assert (
-        await _policy_sql(cluster, "SELECT phase || ':' || epoch FROM workload_registration_authority")
-        == "kubernetes:1"
+        await policy_sql(cluster, "SELECT phase || ':' || epoch FROM workload_registration_authority") == "kubernetes:1"
     )
     successor = await _roll_policy_leader(
         cluster, image=compatible_image, evidence="native-issuer-leader-transition.json"
@@ -458,8 +462,7 @@ async def _drain_native_issuer(cluster: Cluster, original: _PolicyLeader) -> Non
             assert original.pod_uid not in pod_uids
             assert successor.pod_uid in pod_uids
     assert (
-        await _policy_sql(cluster, "SELECT phase || ':' || epoch FROM workload_registration_authority")
-        == "kubernetes:1"
+        await policy_sql(cluster, "SELECT phase || ':' || epoch FROM workload_registration_authority") == "kubernetes:1"
     )
     (new_pod,) = [pod for pod in await _policy_pods(cluster) if pod["metadata"]["uid"] == successor.pod_uid]
     assert _policy_image_id(new_pod) != original_image_id
@@ -535,17 +538,9 @@ async def _check_native_registration_lifecycle(
     view = await create(name)
     identity = await sandbox_identity(cluster, view)
     registration = json.loads(await cluster.kubectl("get", "workloadcredential", name, "-o", "json"))
-    sandbox = json.loads(await cluster.kubectl("get", "sandbox", name, "-o", "json"))
-    assert registration["metadata"]["ownerReferences"] == [
-        {
-            "apiVersion": sandbox["apiVersion"],
-            "kind": "Sandbox",
-            "name": name,
-            "uid": view.target.uid,
-            "controller": True,
-            "blockOwnerDeletion": True,
-        }
-    ]
+    assert not registration["metadata"].get("ownerReferences")
+    assert registration["metadata"]["labels"][SANDBOX_LABEL] == name
+    assert registration["metadata"]["labels"][SANDBOX_UID_LABEL] == view.target.uid
     assert registration["spec"]["subject"]["identity"] == {"name": identity.name, "uid": identity.uid}
     binding = {"podUID": view.kubernetes_diagnostics.pod.uid}
     assert registration["spec"]["binding"] == registration["status"]["acceptedBinding"] == binding
@@ -658,26 +653,10 @@ def _ready(status: dict[str, Any]) -> bool:
     return any(c["type"] == "Ready" and c["status"] == "True" for c in status.get("conditions", []))
 
 
-async def _policy_sql(cluster: Cluster, statement: str) -> str:
-    return await cluster.exec(
-        "deployment/postgres",
-        "psql",
-        "--host=/tmp",
-        "--username=fixture_admin",
-        "--dbname=policy",
-        "--no-psqlrc",
-        "--tuples-only",
-        "--no-align",
-        "--set=ON_ERROR_STOP=1",
-        "--command",
-        statement,
-    )
-
-
 async def _registration_rows(cluster: Cluster, sandbox_name: str) -> list[dict[str, Any]]:
     # Read the disposable database directly: the writer RPC intentionally does not expose a
     # pending credential ID or the URI ledger. Include revoked rows to catch a replacement.
-    rows = await _policy_sql(
+    rows = await policy_sql(
         cluster,
         """SELECT coalesce(jsonb_agg(jsonb_build_object(
              'uid', uid, 'object', object, 'revoked', revoked,
@@ -1004,8 +983,7 @@ async def _dispose_action_box(
 
 async def _action_box_writer_cutover(cluster: Cluster, running: LiveWorkloadSession) -> None:
     assert (
-        await _policy_sql(cluster, "SELECT phase || ':' || epoch FROM workload_registration_authority")
-        == "kubernetes:1"
+        await policy_sql(cluster, "SELECT phase || ':' || epoch FROM workload_registration_authority") == "kubernetes:1"
     )
     policy_config = json.loads(await cluster.kubectl("get", "configmap", "policy-controller-settings", "-o", "json"))
     policy_settings = yaml.safe_load(policy_config["data"]["config.yaml"])
@@ -1429,7 +1407,8 @@ async def _interrupt_issuance(cluster: Cluster, create: Sandboxes, sandbox_name:
     assert _ready(record["status"])
     assert record["status"]["acceptedBinding"] == record["spec"]["binding"] == {"podUID": pod.uid}
     assert record["spec"]["pod"] == {"name": pod.name, "uid": pod.uid}
-    assert [owner["uid"] for owner in record["metadata"]["ownerReferences"]] == [view.target.uid]
+    assert record["metadata"]["labels"][SANDBOX_UID_LABEL] == view.target.uid
+    assert not record["metadata"].get("ownerReferences")
     (completed,) = await _issued_artifacts(cluster, uid, "certificates.cert-manager.io")
     assert completed["uid"] == certificate["uid"]
     assert completed["name"] == secret_name

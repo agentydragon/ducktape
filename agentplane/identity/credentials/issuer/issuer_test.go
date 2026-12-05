@@ -42,10 +42,7 @@ const (
 	subjectAccount = "test-agent"
 )
 
-var (
-	objects client.WithWatch
-	sandbox = schema.GroupVersionKind{Group: "agentplane.allegedly.works", Version: "v1alpha1", Kind: "Sandbox"}
-)
+var objects client.WithWatch
 
 func TestMain(m *testing.M) {
 	os.Exit(policyservice.RunTests(func() int { return run(m) }))
@@ -135,7 +132,7 @@ func eventually(t *testing.T, what string, check func() (bool, string)) {
 }
 
 func owner(name string) requester.Owner {
-	return requester.OwnedBy(&metav1.ObjectMeta{Namespace: testNamespace, Name: name, UID: types.UID("0f0e0d0c-0b0a-4908-8706-" + fmt.Sprintf("%012x", len(name)))}, sandbox)
+	return requester.ForSandbox(testNamespace, name, types.UID("0f0e0d0c-0b0a-4908-8706-"+fmt.Sprintf("%012x", len(name))))
 }
 
 func newRequester(t *testing.T) requester.Requester {

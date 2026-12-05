@@ -40,6 +40,7 @@ from agentplane.net.peertls.config import (
 )
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.proto import event_log_pb2, session_pb2
+from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.go_process import (
     GoProcess,
@@ -225,15 +226,7 @@ class GoHistoryService:
                 "kind": "WorkloadCredential",
                 "metadata": {
                     "name": workload_name,
-                    "ownerReferences": [
-                        {
-                            "apiVersion": api_version,
-                            "kind": "Sandbox",
-                            "name": writer.name,
-                            "uid": sandbox_uid,
-                            "controller": True,
-                        }
-                    ],
+                    "labels": {SANDBOX_LABEL: writer.name, SANDBOX_UID_LABEL: sandbox_uid},
                 },
                 "spec": {
                     "subject": {"identity": {"name": identity_name, "uid": identity.identity.uid}},

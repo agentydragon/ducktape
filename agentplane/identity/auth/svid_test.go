@@ -64,7 +64,7 @@ func TestSVIDResolvesTheRecordsSubjectAndPod(t *testing.T) {
 func TestSVIDResolvesAStandingWorkloadWithoutAPod(t *testing.T) {
 	policy, workload, leaf := svidWorkload(t)
 	record := workload.Record
-	record.OwnerReferences, record.Spec.Binding, record.Spec.Pod = nil, nil, nil
+	record.Labels, record.Spec.Binding, record.Spec.Pod = nil, nil, nil
 	if err := workload.Objects.Update(t.Context(), record); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestSVIDResolvesAnIdentitySubject(t *testing.T) {
 	}
 	// A standing workload's record has no owner to pin it to.
 	record := workload.Record
-	record.OwnerReferences, record.Spec.Binding, record.Spec.Pod = nil, nil, nil
+	record.Labels, record.Spec.Binding, record.Spec.Pod = nil, nil, nil
 	if err := workload.Objects.Update(t.Context(), record); err != nil {
 		t.Fatal(err)
 	}
