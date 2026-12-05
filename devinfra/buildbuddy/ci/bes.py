@@ -79,10 +79,10 @@ def fetch_blob(uri: str) -> bytes:
         raise BuildBuddyError(str(e)) from e
 
 
-def read(invocation_id: str) -> Invocation:
+def read(invocation_id: str, *, timeout: float = 120) -> Invocation:
     """Read an invocation through bbapi's stable structured export."""
     try:
-        raw = run("invocation", "export", invocation_id)
+        raw = run("invocation", "export", invocation_id, timeout=timeout)
     except CLIError as e:
         raise BuildBuddyError(str(e)) from e
     try:

@@ -38,16 +38,16 @@ EXPORT = b"""{
 
 
 def test_read_adapts_structured_export_and_preserves_present_zero_counts(monkeypatch) -> None:
-    calls: list[tuple[str, ...]] = []
+    calls: list[tuple[tuple[str, ...], float]] = []
 
-    def fake_run(*args: str) -> bytes:
-        calls.append(args)
+    def fake_run(*args: str, timeout: float) -> bytes:
+        calls.append((args, timeout))
         return EXPORT
 
     monkeypatch.setattr(bes, "run", fake_run)
-    invocation = read("inv-id")
+    invocation = read("inv-id", timeout=45)
 
-    assert calls == [("invocation", "export", "inv-id")]
+    assert calls == [(("invocation", "export", "inv-id"), 45)]
     assert invocation.outputs == [
         Output(
             label="//pkg:wheel",

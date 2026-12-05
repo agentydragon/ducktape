@@ -1,10 +1,12 @@
 name: Sync artifact pins
-# Periodically sync nix/artifact-pins.json with the latest GitHub Releases.
+# Periodically select published content identified by exact-source devel CI.
 # Replaces per-commit dispatch from bb_release.py — one commit per cycle
 # regardless of how many releases landed since the last sync.
 #
-# The hardcoded `devel` ref and push target will need to flip to `main` when
-# ducktape's default branch flips.
+# Pushes via the ducktape-automation GitHub App so the commit is bypass-actor
+# eligible for the main-protection ruleset (github-actions can't bypass on
+# personal-account repos). The hardcoded `devel` ref + push target will need
+# to flip to `main` when ducktape's default branch flips.
 "on":
   schedule:
     # GitHub throttles scheduled workflows to ~30 min intervals regardless of cron.
@@ -17,6 +19,7 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: write
+  actions: read
 jobs:
   sync:
     name: Sync pins
@@ -32,11 +35,18 @@ jobs:
         with:
           private_key: ${{ secrets.DUCKTAPE_AUTOMATION_PRIVATE_KEY }}
 
-      - name: Sync pins with latest releases
+      - uses: ./.github/actions/setup-nix-devtools
+        with:
+          installables: ".#bbapi"
+
+      - name: Sync pins with verified devel build identities
         id: sync
-        run: pip install uv && uv run devinfra/ci/sync_pins.py
+        run: |
+          pip install uv
+          uv run devinfra/ci/sync_pins.py --source-commit "$(git rev-parse HEAD)"
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
 
       - name: Push pin changes as the automation App
         uses: ./.github/actions/commit-and-push-as-app
@@ -47,3 +57,5 @@ jobs:
           paths: nix/artifact-pins.json
           message: "chore: sync artifact pins (${{ steps.sync.outputs.updated }})"
           branch: devel
+          # Reject a concurrent devel advance; the next sync recomputes from that source.
+          rebase: "false"

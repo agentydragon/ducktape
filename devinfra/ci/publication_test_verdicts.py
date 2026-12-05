@@ -20,7 +20,7 @@ from devinfra.buildbuddy.ci.bes import Invocation, TestSummary
 from devinfra.buildbuddy.ci.invocation_ids import invocation_id
 
 _LABEL = re.compile(r"//[^:\s]+:[^:\s]+\Z")
-_RBE_PIN_ERRORS = (OSError, ValueError, KeyError, TypeError)
+_RBE_PIN_ERRORS = (ValueError, KeyError, TypeError)
 
 
 def effective_rbe_image(override: str) -> str | None:
@@ -28,7 +28,15 @@ def effective_rbe_image(override: str) -> str | None:
     if override:
         return override
     try:
-        pins = json.loads(Path("devinfra/image_pins.json").read_text())
+        return rbe_image_from_json(Path("devinfra/image_pins.json").read_text())
+    except OSError:
+        return None
+
+
+def rbe_image_from_json(image_pins_json: str) -> str | None:
+    """Resolve the RBE image from one source revision's pin snapshot."""
+    try:
+        pins = json.loads(image_pins_json)
         image = pins["rbe_container"]["image"]
         digest = pins["rbe_container"]["digest"]
     except _RBE_PIN_ERRORS:
