@@ -281,15 +281,6 @@ def test_environment_receiver_can_watch_policy_and_mutate_only_desired_state(
             for verb in rule["verbs"]
         }
 
-    assert verbs("agentplane.allegedly.works", "sandboxes") == {
-        "get",
-        "list",
-        "watch",
-        "create",
-        "update",
-        "patch",
-        "delete",
-    }
     for resource in ("policysets", "policybindings", "policybindings/status"):
         assert not verbs("agentplane.allegedly.works", resource)
     assert verbs("", "serviceaccounts") == {"get", "list", "watch"}

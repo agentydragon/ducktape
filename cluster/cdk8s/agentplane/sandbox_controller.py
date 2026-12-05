@@ -383,18 +383,6 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
         "role",
         metadata=ApiObjectMetadata(name=role_name, namespace=namespace),
         rules=[
-            # Controller reconciliation and every-replica EnvironmentService management share
-            # Sandbox writes; the latter only changes the live object through guarded patches.
-            RolePolicyRule(
-                resources=[custom_resource(GROUP, "sandboxes")],
-                verbs=["get", "list", "watch", "create", "update", "patch", "delete"],
-            ),
-            # The controller is the only writer of Sandbox status, which holds the runner
-            # credential binding; Sandbox writers holding patch must not get this rule.
-            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes/status")], verbs=["update"]),
-            # A Pod's controller owner reference sets blockOwnerDeletion, which admission allows
-            # only to who may update the owner's finalizers.
-            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes/finalizers")], verbs=["update"]),
             RolePolicyRule(resources=[custom_resource(GROUP, "sandboxtemplates")], verbs=["get", "list", "watch"]),
             RolePolicyRule(
                 resources=[custom_resource("", "pods")], verbs=["get", "list", "watch", "create", "update", "delete"]

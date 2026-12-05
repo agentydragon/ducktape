@@ -9,7 +9,6 @@ import pytest_bazel
 import yaml
 from more_itertools import one
 
-from agentplane.crd_group import GROUP
 from agentplane.egress.settings import Settings as EgressSettings
 from agentplane.net.peertls.config import (
     APP_URI,
@@ -93,10 +92,8 @@ def test_tls_hop_and_rules_add_only_bound_sandbox_readers_and_tls_ports(
     assert one(port for port in proxy["ports"] if port["containerPort"] == PROXY_PORT)
 
     role = find_resource(staging_manifests, "Role", "egress")
-    sandbox_rules = [rule for rule in role["rules"] if "sandboxes" in rule["resources"]]
-    assert sandbox_rules == [{"apiGroups": [GROUP], "resources": ["sandboxes"], "verbs": ["get", "list", "watch"]}]
     # The proxy resolves workload SVIDs through PolicyService; it retains only the Kubernetes reads
-    # needed for Sandbox declarations and ServiceAccount-backed credentials.
+    # needed for ServiceAccount-backed credentials.
     assert not any("workloadcredentials" in rule["resources"] for rule in role["rules"])
     assert {"apiGroups": [""], "resources": ["serviceaccounts"], "verbs": ["get"]} in role["rules"]
     all_resources = [resource for rule in role["rules"] for resource in rule["resources"]]

@@ -51,7 +51,6 @@ class PolicyControllerRbac(Construct):
             "role",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             rules=[
-                RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get"]),
                 RolePolicyRule(
                     resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]
                 ),
@@ -97,9 +96,7 @@ class PolicyControllerRbac(Construct):
                 writer_rules = [
                     RolePolicyRule(
                         resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["create", "update", "delete"]
-                    ),
-                    # OwnerReferencesPermissionEnforcement checks this permission for blockOwnerDeletion.
-                    RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes/finalizers")], verbs=["update"]),
+                    )
                 ]
             issuer_role = Role(
                 self,

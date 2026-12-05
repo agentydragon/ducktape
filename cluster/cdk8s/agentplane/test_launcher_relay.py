@@ -17,7 +17,6 @@ import yaml
 from cdk8s import App, Chart
 from more_itertools import one
 
-from agentplane.crd_group import GROUP
 from agentplane.egress import sidecar_config
 from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
@@ -93,10 +92,7 @@ def test_tls_injection_grants_only_the_admission_controller_its_required_reads(
     assert binding["subjects"] == [
         {"apiGroup": "", "kind": "ServiceAccount", "name": "kyverno-admission-controller", "namespace": "kyverno"}
     ]
-    assert rbac.binding_rules(binding) == {
-        Permission(NAMESPACE, GROUP, "sandboxes", "get"),
-        Permission(NAMESPACE, "", "podtemplates", "get"),
-    }
+    assert rbac.binding_rules(binding) == {Permission(NAMESPACE, "", "podtemplates", "get")}
 
 
 def reads(

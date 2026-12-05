@@ -69,7 +69,6 @@ from kyverno_validatingpolicy_crds.io.kyverno.policies import (
     ValidatingPolicySpecVariables,
 )
 
-from agentplane.crd_group import GROUP
 from agentplane.egress import sidecar_config
 from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from cluster.cdk8s.agentplane import sandbox_pod
@@ -415,19 +414,12 @@ class LauncherRelayPolicy(Construct):
                 ),
             ),
         )
-        # The built-in view role does not cover Agentplane's CRDs. The policies read the relay PodTemplate;
-        # the injection names the VMI's credential Secret but never reads Secrets.
-        # CLEANUP(added 2026-12-05): Drop `sandboxes` with the Sandbox CRD; no policy reads one, and a Flux apply
-        #   could otherwise revoke it before the old policy is replaced.
+        # The policies read the relay PodTemplate; the injection names the VMI's credential Secret but never reads Secrets.
         reader = Role(
             self,
             "sandbox-reader",
             metadata=ApiObjectMetadata(name="launcher-relay-sandbox-reader", namespace=namespace),
-            rules=[
-                RolePolicyRule(
-                    resources=[custom_resource(GROUP, "sandboxes"), custom_resource("", "podtemplates")], verbs=["get"]
-                )
-            ],
+            rules=[RolePolicyRule(resources=[custom_resource("", "podtemplates")], verbs=["get"])],
         )
         RoleBinding(
             self,

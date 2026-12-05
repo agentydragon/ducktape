@@ -3876,12 +3876,10 @@ SandboxTemplates follow (`SANDBOX_TEMPLATE_RECORD_DB`).
 
 1. Drop `record_store.serve_reads` and `authoritative` from the settings once the staging image pin has the
    binary that accepts their absence, and the unread `mirrored_at` column in a migration of its own.
-2. Drop the `sandboxes` RBAC: the launcher Kyverno Role (its `CLEANUP` in `launcher_relay.py`), egress, the
-   Policy Controller, the Environments Role and the operator Action role.
-3. Move the Environments tests and the EnvironmentService serving fixture, which the App, sampler, Dispatcher
+2. Move the Environments tests and the EnvironmentService serving fixture, which the App, sampler, Dispatcher
    and Runtime e2e tests start, off Sandbox CRs. Then drop `recordstore.Records.Authoritative`, the
    controller's CR mode and the Policy Controller's `KubernetesEnvironments`.
-4. Delete the Sandbox CRD from `agentplane/crds`, then from the cluster by hand: its Kustomization does not
+3. Delete the Sandbox CRD from `agentplane/crds`, then from the cluster by hand: its Kustomization does not
    prune. Move or delete the manual `x/vm_kvm` cleanup probe, which still creates a Sandbox CR.
 
 ### `SANDBOX_TEMPLATE_RECORD_DB` — move SandboxTemplates into the Agentplane database
