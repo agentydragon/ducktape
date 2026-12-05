@@ -34,6 +34,19 @@ py_binary(
 )
 
 py_test(
+    name = "test_snapshot",
+    srcs = ["test_snapshot.py"],
+    deps = [
+        ":cleanup",
+        ":github",
+        ":inventory",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
     name = "test_interactive",
     srcs = ["test_interactive.py"],
     deps = [

@@ -2,11 +2,41 @@ from __future__ import annotations
 
 import json
 import subprocess
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 
 def run(*args: str, cwd: Path | None = None) -> str:
     return subprocess.run(args, cwd=cwd, check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+@contextmanager
+def fetched_refs(repo: Path, remote_url: str) -> Iterator[str]:
+    """Fetch into a per-run namespace and remove its refs on every normal exit."""
+    namespace = f"refs/branch-inventory/{uuid.uuid4().hex}"
+    try:
+        run(
+            "git",
+            "fetch",
+            "--quiet",
+            "--atomic",
+            "--no-auto-maintenance",
+            "--no-tags",
+            "--no-write-fetch-head",
+            remote_url,
+            f"+refs/heads/*:{namespace}/heads/*",
+            cwd=repo,
+        )
+        yield namespace
+    finally:
+        refs = run("git", "for-each-ref", "--format=%(refname)%09%(objectname)", f"{namespace}/", cwd=repo)
+        if refs:
+            commands = "".join(
+                f"delete {ref} {sha}\n" for ref, sha in (line.split("\t", 1) for line in refs.splitlines())
+            )
+            subprocess.run(["git", "update-ref", "--stdin"], input=commands, text=True, cwd=repo, check=True)
 
 
 def pages(endpoint: str) -> list[dict]:
