@@ -24,7 +24,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func main() {
@@ -93,13 +92,8 @@ func run() error {
 		return err
 	}
 	defer records.Close()
-	// App tests' Sandboxes carry native WorkloadCredentials (agentplane/sandboxes/testing/kubernetes.py), which their
-	// Policy Controller does not serve as registrations; read those directly.
-	objects, err := client.New(config, client.Options{Scheme: scheme})
-	if err != nil {
-		return err
-	}
-	registrations, err := requester.New(objects, objects)
+	// Sandbox registrations live in PolicyService, as in deployment.
+	registrations, err := requester.NewPolicyService(policyClient)
 	if err != nil {
 		return err
 	}

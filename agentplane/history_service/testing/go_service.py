@@ -205,8 +205,9 @@ class GoHistoryService:
     ) -> tuple[policy_service_pb2.WorkloadRegistrationOwner, str]:
         """The registration `writer`'s runner writes as, and its URI.
 
-        A Sandbox named `writer` lends its runner's registration when it runs as the Identity asked for. Otherwise a
-        Sandbox of the writer's own, running as the Identity, is registered for a runner Pod.
+        A Sandbox named `writer` lends its runner's registration when it runs as the Identity asked for, and is
+        registered for a runner Pod when it has none. Otherwise a Sandbox of the writer's own, running as the
+        Identity, is registered for a runner Pod.
         """
         custom = k8s_client.CustomObjectsApi(self.api.api)
         core = k8s_client.CoreV1Api(self.api.api)
@@ -224,20 +225,50 @@ class GoHistoryService:
             if error.status != 404:
                 raise
         else:
-            if identity_name in {None, sandbox["spec"]["identity"]["name"]}:
-                owner = policy_service_pb2.WorkloadRegistrationOwner(
-                    namespace=writer.namespace, name=writer.name, sandbox_uid=sandbox["metadata"]["uid"]
+            owner = policy_service_pb2.WorkloadRegistrationOwner(
+                namespace=writer.namespace, name=writer.name, sandbox_uid=sandbox["metadata"]["uid"]
+            )
+            async with self.policy_controller.client(SANDBOX_CONTROLLER_URI) as policy:
+                current = await policy.inspect_workload_registration(owner)
+            if current is None:
+                # A Sandbox no controller registered, as the app tests' runners are.
+                owner.subject.CopyFrom(
+                    await self._writer_identity(
+                        writer,
+                        identity_name or sandbox["spec"].get("identity", {}).get("name") or f"history-{writer_id}",
+                        identity_uid,
+                    )
                 )
-                async with self.policy_controller.client(SANDBOX_CONTROLLER_URI) as policy:
-                    current = await policy.inspect_workload_registration(owner)
-                if current is None:
-                    raise LookupError(f"Sandbox {writer} has no runner registration")
+                return owner, await self._register(owner, pod_name=writer.name)
+            if identity_name in {None, current.subject.name}:
                 if identity_uid not in {None, current.subject.uid}:
                     raise ValueError(f"Sandbox {writer} runs as another incarnation of Identity {identity_name!r}")
                 owner.subject.CopyFrom(current.subject)
                 return owner, workload_uri(writer.namespace, writer.name, current.credential_id)
 
-        identity_name = identity_name or f"history-{writer_id}"
+        identity = await self._writer_identity(writer, identity_name or f"history-{writer_id}", identity_uid)
+        name = f"history-{writer_id}"
+        sandbox = await custom.create_namespaced_custom_object(
+            GROUP,
+            VERSION,
+            writer.namespace,
+            SANDBOXES_PLURAL,
+            {
+                "apiVersion": SANDBOX_API_VERSION,
+                "kind": SANDBOX_KIND,
+                "metadata": {"name": name},
+                "spec": {"template": "test-template", "running": True, "identity": {"name": identity.name}},
+            },
+        )
+        owner = policy_service_pb2.WorkloadRegistrationOwner(
+            namespace=writer.namespace, name=name, sandbox_uid=sandbox["metadata"]["uid"], subject=identity
+        )
+        return owner, await self._register(owner, pod_name=name)
+
+    async def _writer_identity(
+        self, writer: ServiceAccountRef, identity_name: str, identity_uid: str | None
+    ) -> identity_pb2.Identity:
+        """`identity_name`, created unless `identity_uid` names the incarnation that must already exist."""
         if identity_uid is None:
             identity = await self.policy_controller.ensure_identity(
                 identity_name, f"History test writer {writer.namespace}/{writer.name}"
@@ -249,25 +280,10 @@ class GoHistoryService:
             identity = existing
         if identity_uid is not None and identity.identity.uid != identity_uid:
             raise ValueError(f"History writer Identity {identity_name!r} is not the attached incarnation")
-        name = f"history-{writer_id}"
-        sandbox = await custom.create_namespaced_custom_object(
-            GROUP,
-            VERSION,
-            writer.namespace,
-            SANDBOXES_PLURAL,
-            {
-                "apiVersion": SANDBOX_API_VERSION,
-                "kind": SANDBOX_KIND,
-                "metadata": {"name": name},
-                "spec": {"template": "test-template", "running": True, "identity": {"name": identity_name}},
-            },
-        )
-        owner = policy_service_pb2.WorkloadRegistrationOwner(
-            namespace=writer.namespace,
-            name=name,
-            sandbox_uid=sandbox["metadata"]["uid"],
-            subject=identity_pb2.Identity(name=identity_name, uid=identity.identity.uid),
-        )
+        return identity_pb2.Identity(name=identity_name, uid=identity.identity.uid)
+
+    async def _register(self, owner: policy_service_pb2.WorkloadRegistrationOwner, *, pod_name: str) -> str:
+        """Register `owner` for a runner Pod as the Sandbox Controller does, returning its URI."""
         unbound = await request_registration(
             self.policy_controller, self.api, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)
         )
@@ -275,10 +291,10 @@ class GoHistoryService:
             self.policy_controller,
             self.api,
             policy_service_pb2.EnsureWorkloadRegistrationRequest(
-                owner=owner, pod_uid=str(uuid4()), pod_name=name, expected_credential_id=unbound.credential_id
+                owner=owner, pod_uid=str(uuid4()), pod_name=pod_name, expected_credential_id=unbound.credential_id
             ),
         )
-        return owner, bound.uri
+        return bound.uri
 
     async def revoke_writer(self, writer: ServiceAccountRef, *, identity_name: str, identity_uid: str) -> None:
         """Remove the workload registration before deleting its Identity."""
