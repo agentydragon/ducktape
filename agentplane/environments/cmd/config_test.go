@@ -28,7 +28,7 @@ runner_security:
 `
 
 const (
-	recordStoreSettings = "record_store:\n  database_max_connections: 4\n  sweep_interval_s: 300\n"
+	recordStoreSettings = "record_store:\n  database_max_connections: 4\n"
 	testDatabaseURL     = "postgres://test-user:never-print-this@test-postgres/environments"
 )
 
@@ -66,7 +66,7 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 		Namespace: "agentplane", MetricsBindAddress: ":9090", HealthProbeBindAddress: ":9091",
 		RunnerGatewayTarget:    "environments.{namespace}.svc:8082",
 		RunnerGatewayTokenFile: "/var/run/secrets/agentplane-runner-gateway/token",
-		RecordStore:            &recordStoreConfig{DatabaseMaxConnections: 4, SweepIntervalSeconds: 300}, DatabaseURL: testDatabaseURL,
+		RecordStore:            &recordStoreConfig{DatabaseMaxConnections: 4}, DatabaseURL: testDatabaseURL,
 		RunnerSecurity: peertls.Security{Mode: peertls.MutualTLS, TLS: &peertls.Config{
 			CertFile: "/run/agentplane/sandbox-controller-client-tls/tls.crt",
 			KeyFile:  "/run/agentplane/sandbox-controller-client-tls/tls.key",
@@ -396,7 +396,7 @@ func TestDisabledIdentityClaimsNeverDialPolicyService(t *testing.T) {
 	}
 }
 
-func TestRecordStoreTakesItsDatabaseURLAndBothLimits(t *testing.T) {
+func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 	const url = "postgres://test-user:never-print-this@test-postgres/other-environments"
 	block := recordStoreSettings
 	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+block))
@@ -405,18 +405,13 @@ func TestRecordStoreTakesItsDatabaseURLAndBothLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (recordStoreConfig{DatabaseMaxConnections: 4, SweepIntervalSeconds: 300}); c.RecordStore == nil || *c.RecordStore != want || c.DatabaseURL != url {
+	if want := (recordStoreConfig{DatabaseMaxConnections: 4}); c.RecordStore == nil || *c.RecordStore != want || c.DatabaseURL != url {
 		t.Fatalf("record store = %+v with URL %q, want %+v", c.RecordStore, c.DatabaseURL, want)
 	}
-	serving := block + "  serve_reads: true\n"
-	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+environmentServiceSettings+serving))
-	if c, err := loadConfig(); err != nil || !c.RecordStore.ServeReads {
-		t.Fatalf("serving reads: %+v, %v", c.RecordStore, err)
-	}
-	authoritative := "record_store:\n  database_max_connections: 4\n  serve_reads: true\n  authoritative: true\n"
-	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+environmentServiceSettings+authoritative))
-	if c, err := loadConfig(); err != nil || !c.RecordStore.Authoritative {
-		t.Fatalf("authoritative rows: %+v, %v", c.RecordStore, err)
+	deployed := block + "  serve_reads: true\n  authoritative: true\n"
+	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+deployed))
+	if _, err := loadConfig(); err != nil {
+		t.Fatalf("the record_store staging renders: %v", err)
 	}
 	writers := environmentServiceSettings + "  template_writers: [spiffe://agentplane/app]\n"
 	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+writers+block))
@@ -427,17 +422,13 @@ func TestRecordStoreTakesItsDatabaseURLAndBothLimits(t *testing.T) {
 	for name, settings := range map[string]struct {
 		content, url string
 	}{
-		"no block":                 {settingsWithoutRecordStore, url},
-		"block without the URL":    {settingsWithoutRecordStore + block, ""},
-		"no connections":           {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 0\n", 1), url},
-		"too many connections":     {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 101\n", 1), url},
-		"missing sweep interval":   {settingsWithoutRecordStore + strings.Replace(block, "  sweep_interval_s: 300\n", "", 1), url},
-		"unknown record_store key": {settingsWithoutRecordStore + block + "  unknown_setting: 1\n", url},
-		"reads without a service":  {settingsWithoutRecordStore + serving, url},
-		"authoritative without reads": {
-			settingsWithoutRecordStore + environmentServiceSettings + strings.Replace(authoritative, "  serve_reads: true\n", "", 1), url,
-		},
-		"authoritative with a sweep": {settingsWithoutRecordStore + environmentServiceSettings + authoritative + "  sweep_interval_s: 300\n", url},
+		"no block":                    {settingsWithoutRecordStore, url},
+		"block without the URL":       {settingsWithoutRecordStore + block, ""},
+		"no connections":              {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 0\n", 1), url},
+		"too many connections":        {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 101\n", 1), url},
+		"unknown record_store key":    {settingsWithoutRecordStore + block + "  unknown_setting: 1\n", url},
+		"reads from the API server":   {settingsWithoutRecordStore + block + "  serve_reads: false\n", url},
+		"custom resources as records": {settingsWithoutRecordStore + block + "  authoritative: false\n", url},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, settings.content))

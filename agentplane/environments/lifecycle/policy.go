@@ -47,7 +47,7 @@ type Options struct {
 	OperatorServiceCallers []string
 	EnvironmentRules       *reader.Index[access.Rule]
 	PolicyReady            func() error
-	// Records receives each Sandbox a resume writes; nil while the record store is off.
+	// Records holds the Sandbox records with AuthoritativeRecords; otherwise it is unused.
 	Records *recordstore.Store
 	// AuthoritativeRecords makes Records the Sandbox records, which resume reads and writes instead of the custom
 	// resources.

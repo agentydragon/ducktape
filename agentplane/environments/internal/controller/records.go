@@ -15,9 +15,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/source"
 )
 
-// The controller's Sandbox records are the custom resources, or with Rows, the Environments database's rows. A
-// custom resource carries StateVolumeFinalizer until its teardown ends; a deleted row stays until the controller
-// removes it.
+// The controller's Sandbox records are the Environments database's rows, Rows, or without Rows, which only tests leave
+// unset (recordstore.Records' CLEANUP), the custom resources. A custom resource carries StateVolumeFinalizer until its
+// teardown ends; a deleted row stays until the controller removes it.
 
 // sandboxes reads Sandboxes from objects, or with Rows from their rows; every other kind comes from objects.
 func (r *Reconciler) sandboxes(objects client.Reader) client.Reader {

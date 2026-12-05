@@ -101,7 +101,7 @@ func run() error {
 		ServiceReaders: split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
 		WakeExecutors: split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
 		RuntimeProxy:  runtimeProxy,
-	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), nil, records, false, false)
+	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), nil, records, false)
 	if err != nil {
 		return err
 	}

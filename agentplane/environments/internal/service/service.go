@@ -77,18 +77,15 @@ func New(
 	if namespace == "" || objects == nil || identities == nil || lifecycleManager == nil || options.Claims == nil {
 		return nil, errors.New("Sandbox namespace, uncached Kubernetes watch client, Identity reader, lifecycle manager and Identity claims are required")
 	}
-	if options.ServeRecords && options.Records == nil {
-		return nil, errors.New("serving Sandbox records needs the record store")
-	}
-	if options.AuthoritativeRecords && !options.ServeRecords {
-		return nil, errors.New("authoritative Sandbox records must serve reads")
+	if options.AuthoritativeRecords && options.Records == nil {
+		return nil, errors.New("authoritative Sandbox records need the record store")
 	}
 	if options.TemplateWriters.Len() != 0 && options.Records == nil {
 		return nil, errors.New("template writers need the record store")
 	}
 	var sandboxObjects client.Reader = objects
 	var rows *recordstore.Store
-	if options.ServeRecords {
+	if options.AuthoritativeRecords {
 		sandboxObjects, rows = recordstore.Reader{Store: options.Records, Objects: objects}, options.Records
 	}
 	sandboxes, err := sandboxreader.New(namespace, sandboxObjects, identities)
@@ -115,13 +112,10 @@ func New(
 type Options struct {
 	// Claims holds the Identity claims of the Sandboxes the service binds; required.
 	Claims *sandboxclaims.Owner
-	// Records receives each Sandbox the service writes; nil while the record store is off.
+	// Records holds the templates; nil while the record store is off.
 	Records *recordstore.Store
-	// ServeRecords answers Get, List and Watch from Records, which must be listening. Mutations keep reading the API
-	// server unless AuthoritativeRecords: their optimistic writes need the current resource version of what they write.
-	ServeRecords bool
-	// AuthoritativeRecords makes Records the Sandbox records, which mutations read and write instead of the custom
-	// resources; it needs ServeRecords.
+	// AuthoritativeRecords makes Records, which must be listening, the Sandbox records, which reads, watches and
+	// mutations use instead of the custom resources.
 	AuthoritativeRecords bool
 	RuntimeDiagnostics   RuntimeDiagnostics
 	WorkloadInspector    requester.Inspector

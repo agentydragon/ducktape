@@ -146,18 +146,7 @@ func run(c config) error {
 		Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 		Suspender:         runtimecontrol.GatewaySuspender{Target: c.RunnerGatewayTarget, TokenFile: c.RunnerGatewayTokenFile, TLS: c.RunnerGatewayTLS},
-		Templates:         records,
-	}
-	if c.RecordStore.Authoritative {
-		reconciler.Rows = records
-	} else {
-		mirror := &recordstore.Mirror{
-			Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Store: records, Namespace: c.Namespace,
-			SweepInterval: time.Duration(c.RecordStore.SweepIntervalSeconds) * time.Second,
-		}
-		if err := mirror.SetupWithManager(mgr); err != nil {
-			return err
-		}
+		Templates:         records, Rows: records,
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err
@@ -168,8 +157,7 @@ func run(c config) error {
 	ready := healthz.Ping
 	if c.EnvironmentService != nil {
 		server, err := serving.New(
-			*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, inspector, records,
-			c.RecordStore.ServeReads, c.RecordStore.Authoritative,
+			*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, inspector, records, true,
 		)
 		if err != nil {
 			return err

@@ -39,32 +39,28 @@ type config struct {
 	RunnerGatewayTokenFile string             `mapstructure:"runner_gateway_token_file"`
 	// IdentityClaims turns the Sandboxes' claims on their Identities on or off; required.
 	IdentityClaims identityClaimsConfig `mapstructure:"identity_claims"`
-	// RecordStore is the Environments database: the templates Sandboxes name, and every Sandbox record in Namespace,
-	// as a copy while the custom resources stay the authority or as the records themselves. Required.
+	// RecordStore is the Environments database: the templates Sandboxes name, and every Sandbox record in Namespace.
+	// Required.
 	RecordStore *recordStoreConfig `mapstructure:"record_store"`
 	// DatabaseURL is the runtime Secret input for RecordStore; it is never in the settings file.
 	DatabaseURL string `mapstructure:"-"`
 }
 
-// recordStoreConfig is the `record_store` block. The connection limit is required, and so is the sweep interval
-// unless the rows are authoritative; serve_reads and authoritative default to off.
+// recordStoreConfig is the `record_store` block. The connection limit is required.
 type recordStoreConfig struct {
 	DatabaseMaxConnections int `mapstructure:"database_max_connections"`
-	// SweepIntervalSeconds is the period of the mirror's sweep, which drops rows of Sandboxes deleted while no replica
-	// led. Authoritative rows have no mirror and take none.
-	SweepIntervalSeconds int `mapstructure:"sweep_interval_s"`
-	// ServeReads answers EnvironmentService Get, List and Watch from the rows instead of the API server.
-	ServeReads bool `mapstructure:"serve_reads"`
-	// Authoritative makes the rows the Sandbox records: the controller, EnvironmentService and resume read and write
-	// them, and nothing reads or copies the custom resources.
-	Authoritative bool `mapstructure:"authoritative"`
+	// CLEANUP(added 2026-12-05): Remove ServeReads and Authoritative once settings.py stops rendering them, which
+	// waits until the staging image pin includes this change. The rows are the only Sandbox records; these keys may
+	// only say so.
+	ServeReads    *bool `mapstructure:"serve_reads"`
+	Authoritative *bool `mapstructure:"authoritative"`
 }
 
-// validateRecordStore requires the block, which the controller reads templates from, with its database URL, and
-// settings that agree with its mode.
+// validateRecordStore requires the block, which the controller reads templates and Sandboxes from, with its database
+// URL.
 func (c config) validateRecordStore() error {
 	if c.RecordStore == nil {
-		return errors.New("record_store is required: the Sandbox Controller reads templates from it")
+		return errors.New("record_store is required: the Sandbox Controller reads templates and Sandboxes from it")
 	}
 	if c.DatabaseURL == "" {
 		return fmt.Errorf("record_store needs %s", databaseURLEnv)
@@ -72,17 +68,10 @@ func (c config) validateRecordStore() error {
 	if c.RecordStore.DatabaseMaxConnections < 1 || c.RecordStore.DatabaseMaxConnections > maxDatabaseConnections {
 		return fmt.Errorf("record_store.database_max_connections must be between 1 and %d", maxDatabaseConnections)
 	}
-	switch {
-	case c.RecordStore.Authoritative && c.RecordStore.SweepIntervalSeconds != 0:
-		return errors.New("record_store.sweep_interval_s is for the mirror, which authoritative rows turn off")
-	case !c.RecordStore.Authoritative && c.RecordStore.SweepIntervalSeconds <= 0:
-		return errors.New("record_store.sweep_interval_s must be positive")
-	}
-	if c.RecordStore.ServeReads && c.EnvironmentService == nil {
-		return errors.New("record_store.serve_reads needs environment_service")
-	}
-	if c.RecordStore.Authoritative && !c.RecordStore.ServeReads {
-		return errors.New("record_store.authoritative needs serve_reads")
+	for key, value := range map[string]*bool{"serve_reads": c.RecordStore.ServeReads, "authoritative": c.RecordStore.Authoritative} {
+		if value != nil && !*value {
+			return fmt.Errorf("record_store.%s cannot be false: Sandboxes are recorded only as rows", key)
+		}
 	}
 	return nil
 }

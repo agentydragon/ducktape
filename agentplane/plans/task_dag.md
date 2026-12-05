@@ -3865,22 +3865,24 @@ child created since #22202 and #22212 carries a Sandbox owner reference. With
 `record_store.authoritative` (#22232), the `environments` database's `sandbox_record` rows are the
 records: EnvironmentService, resume and the controller read and write them, the controller wakes on
 their NOTIFY, the store assigns new UIDs, and nothing reads or mirrors the CRs. Staging and the
-system-test fixture run it. Staging Sandboxes created before the switch keep their CRs, finalizers and older children's owner references,
-which nothing reads. If registration shares a database with Identity, a reference could replace
-the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`). Related: `KUBERNETES_DECOUPLING_DESIGN`.
+system-test fixture run it, and the Environments binary has no mirror and no other mode. Staging has had no
+Sandbox CR since 2026-12-05, when the 3 left from before the switch were deleted with their children orphaned.
+If registration shares a database with Identity, a reference could replace the Sandbox claim
+(`IDENTITY_CLAIMS_RETIRE`). Related: `KUBERNETES_DECOUPLING_DESIGN`.
 SandboxTemplates follow (`SANDBOX_TEMPLATE_RECORD_DB`).
 [Architecture review and Environment sketch](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 
-**Remaining: retire the CR** per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change),
-after staging runs authoritative:
+**Remaining: retire the CR** per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
 
-1. Strip the old Sandbox owner references from children. This comes before any CR deletion, because
-   Kubernetes garbage collection deletes objects whose owner is gone.
-2. Delete the CR instances in their own data PR, held until the WorkloadCredential cutover
-   confirms its Certificate transfer.
-3. Delete the CRD and the `sandboxes` RBAC: the launcher Kyverno Role (its `CLEANUP` in
-   `launcher_relay.py`), egress, the Policy Controller, and the operator Action role. Move or delete
-   the manual `x/vm_kvm` cleanup probe, which still creates a Sandbox CR.
+1. Drop `record_store.serve_reads` and `authoritative` from the settings once the staging image pin has the
+   binary that accepts their absence, and the unread `mirrored_at` column in a migration of its own.
+2. Drop the `sandboxes` RBAC: the launcher Kyverno Role (its `CLEANUP` in `launcher_relay.py`), egress, the
+   Policy Controller, the Environments Role and the operator Action role.
+3. Move the Environments tests and the EnvironmentService serving fixture, which the App, sampler, Dispatcher
+   and Runtime e2e tests start, off Sandbox CRs. Then drop `recordstore.Records.Authoritative`, the
+   controller's CR mode and the Policy Controller's `KubernetesEnvironments`.
+4. Delete the Sandbox CRD from `agentplane/crds`, then from the cluster by hand: its Kustomization does not
+   prune. Move or delete the manual `x/vm_kvm` cleanup probe, which still creates a Sandbox CR.
 
 ### `SANDBOX_TEMPLATE_RECORD_DB` — move SandboxTemplates into the Agentplane database
 

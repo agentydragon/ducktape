@@ -70,8 +70,8 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   Sandbox without an owner reference or the name.
 - [`teardown.go`](internal/controller/teardown.go): a deleted Sandbox's Pod and VM, then its PVCs and launch
   ConfigMap, found by the UID label, deleted before the Sandbox's record goes.
-- [`records.go`](internal/controller/records.go): where the controller reads, writes and releases Sandbox records,
-  the custom resources or, with `record_store.authoritative`, the rows.
+- [`records.go`](internal/controller/records.go): where the controller reads, writes and releases Sandbox records:
+  the rows, or the custom resources in tests that leave `Rows` unset.
 - [`vm.go`](internal/controller/vm.go): a VM Sandbox's VirtualMachine (types from `kubevirt.io/api`), its run strategy,
   and the VMI and virt-launcher Pod its status comes from.
 - [`internal/runtimecredentials`](internal/runtimecredentials): credential decisions, Identity subject fences
@@ -118,31 +118,22 @@ in-cluster config or `KUBECONFIG`, serves metrics on `:8080` and `/healthz`/`/re
 on `:8081`, and replicas elect a leader by a Lease in the namespace.
 
 With the required `record_store` block, every replica migrates the Environments PostgreSQL database
-(URL in `AGENTPLANE_ENVIRONMENTS_DATABASE_URL`) before the manager starts. The leader then copies each
-Sandbox in the namespace into `sandbox_record`, one row per name holding the whole object and, in its
-own column, its resource version; it removes the row once the API server no longer has the name. A
-row takes only a newer resource version (they compare as integers, KEP-5504), so a late copy never
-replaces a newer one. EnvironmentService and resume also write each Sandbox they create or change
-through to its row before answering; a failed write-through is logged and left to the leader. A sweep
-at startup and every `sweep_interval_s` drops rows of Sandboxes deleted while no replica led. Every
+(URL in `AGENTPLANE_ENVIRONMENTS_DATABASE_URL`) before the manager starts. Its `sandbox_record` rows are
+the Sandbox records, one row per name holding the whole object and, in its own column, its resource
+version; no Sandbox custom resource is read or written. `serve_reads` and `authoritative` are accepted
+only as `true`. EnvironmentService and resume create, change and request deletion of rows, each write
+refused, as the API server would, when the row changed since it was read or the name is taken. Every
 row change NOTIFYs `sandbox_record_changes` with the row's `namespace/name` in its transaction. The
-custom resources stay the authority unless `authoritative` is set.
+controller reads its Sandboxes from the rows, writes their status there and removes a deleted Sandbox's
+row once its teardown ends; it is woken by row notices and relists every row when the LISTEN connection
+returns. Rows have no admission, so EnvironmentService checks what the CRD did: an Identity changes only
+while nothing runs.
 
-With `serve_reads` (it needs `environment_service`), EnvironmentService answers Get, List and Watch
-from the rows: a watch re-reads a Sandbox when its row's notice arrives, and every row it shows or
+EnvironmentService answers Get, List and Watch from the rows: a watch re-reads a Sandbox when its row's notice arrives, and every row it shows or
 the table holds when the LISTEN connection drops or returns. The Runtime proxy reads Sandboxes from
 the rows too, with no Sandbox informer: it reconciles a Sandbox's Runtime observer when its row's
 notice arrives, and every recorded Sandbox when the LISTEN connection drops or returns. Its Pods and
-KubeVirt objects stay informer reads. A replica is not ready while that connection is down. Mutations
-still read the API server, whose `resourceVersion` their optimistic writes need.
-
-With `authoritative` (it needs `serve_reads`, and replaces `sweep_interval_s`), the rows are the Sandbox
-records and no Sandbox custom resource is read or written. EnvironmentService and resume create, change and
-request deletion of rows, each write refused, as the API server would, when the row changed since it was read
-or the name is taken. The controller reads its Sandboxes from the rows, writes their status there and removes a
-deleted Sandbox's row once its teardown ends; it is woken by row notices and relists every row when the LISTEN
-connection returns. The mirror is off. Rows have no admission, so EnvironmentService checks what the CRD did:
-an Identity changes only while nothing runs.
+KubeVirt objects stay informer reads. A replica is not ready while that connection is down.
 
 The record store also holds the templates Sandboxes name, as `environment_template` rows written through
 EnvironmentService's template RPCs by the services in `environment_service.template_writers`
