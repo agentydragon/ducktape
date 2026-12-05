@@ -97,6 +97,9 @@ The operator listed the directions without ranking them. The DAG also tracks the
   store and harness-identity decisions
 - [Session and Environment model](session_environment_model.md) — selected placement baseline and
   open zero-environment Session, attachment, authority and lifetime decisions
+- [Session lifecycle](session_lifecycle.md) — today's Session states, stopped Sessions that can or
+  cannot restart, and what stopping does to subscriptions, archive, Crossplane declarations and
+  Sandbox deletion
 - [Session command authority](session_send_authority.md) — retained outcomes, revocation and
   cross-principal inbox sends
 - [Credential destination transport](../egress/plans/credential_transport.md) — historical source

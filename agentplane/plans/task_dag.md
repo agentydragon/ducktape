@@ -3354,6 +3354,9 @@ stores. This does not decide central attachment policy.
 
 ### `SESSION_AND_INBOX_LIFETIME` — decide Session and inbox lifetimes
 
+[Session lifecycle](session_lifecycle.md) walks through today's Session states and proposes stopped
+Sessions with derived restartability; its open questions feed this decision.
+
 Managed-agent edits, removal, environment loss and recovery are consolidated in
 [persistent agents](persistent_agents.md#authority-wake-and-lifetime); the wider central/deletion
 decision below retains its existing owner and gate.
