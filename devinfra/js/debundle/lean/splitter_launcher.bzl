@@ -14,7 +14,7 @@ def _splitter_launcher_impl(ctx):
         output = ctx.outputs.out,
         substitutions = {
             "{CORE}": runfile(ctx.executable.core),
-            "{MODULE_IO}": runfile(ctx.executable.module_io),
+            "{MODULE_IO}": runfile(ctx.executable.module_io) if ctx.executable.module_io else "",
         },
         is_executable = True,
     )
@@ -23,15 +23,15 @@ _splitter_launcher = rule(
     implementation = _splitter_launcher_impl,
     attrs = {
         "core": attr.label(cfg = "target", executable = True, mandatory = True),
-        "module_io": attr.label(cfg = "target", executable = True, mandatory = True),
+        "module_io": attr.label(cfg = "target", executable = True),
         "out": attr.output(mandatory = True),
         "template": attr.label(allow_single_file = [".sh"], mandatory = True),
     },
 )
 
-def splitter_binary(name, core):
-    """Run a Lean entry point with module_io from the tool's runfiles."""
-    module_io = "//devinfra/js/debundle/lean/translation:module_io"
+def splitter_binary(name, core, with_node = True):
+    """Run a Lean entry point with optional Node helper runfiles."""
+    module_io = "//devinfra/js/debundle/lean/translation:module_io" if with_node else None
     _splitter_launcher(
         name = name + "_launcher",
         out = name + "_launcher.sh",
@@ -42,7 +42,7 @@ def splitter_binary(name, core):
     sh_binary(
         name = name,
         srcs = [":" + name + "_launcher"],
-        data = [core, module_io],
+        data = [core] + ([module_io] if module_io else []),
         use_bash_launcher = True,
         visibility = ["//devinfra/js/debundle/lean:__subpackages__"],
     )

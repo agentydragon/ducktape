@@ -41,6 +41,8 @@ def startJavascript (flags : Array String) (paths : Array System.FilePath) : IO 
   let args := flags ++ paths.map fun p => (if p.isAbsolute then p else cwd / p).toString
   let (cmd, args) ←
     match ← IO.getEnv "SPLIT_PROOF_MODULE_IO" with
+    | some "" => throw (IO.userError
+        "Node helper unavailable. Use //devinfra/js/debundle/lean:operations_with_node for Acorn or Node modes.")
     | some exe => pure (exe, args)
     | none =>
       do

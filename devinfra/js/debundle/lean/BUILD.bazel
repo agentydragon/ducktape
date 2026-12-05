@@ -1880,11 +1880,16 @@ lean_library(
 splitter_binary(
     name = "operations",
     core = ":operations_core",
+    with_node = False,
+)
+
+splitter_binary(
+    name = "operations_with_node",
+    core = ":operations_core",
 )
 
 lean_binary(
     name = "operations_core",
-    visibility = ["//devinfra/js/debundle/lean/approaches/operations:__pkg__"],
     deps = [":operations_main"],
 )
 

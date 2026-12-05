@@ -6,6 +6,10 @@ set -euo pipefail
 # direct-compaction stall on each fault and mostly falls back to small pages.
 # Measured on the operations CLI: up to 17 s of 44 s wall in the kernel.
 export MIMALLOC_ALLOW_THP=0
-SPLIT_PROOF_MODULE_IO=$(rlocation '{MODULE_IO}')
+module_io='{MODULE_IO}'
+SPLIT_PROOF_MODULE_IO=
+if [[ -n "$module_io" ]]; then
+  SPLIT_PROOF_MODULE_IO=$(rlocation "$module_io")
+fi
 export SPLIT_PROOF_MODULE_IO
 exec "$(rlocation '{CORE}')" "$@"
