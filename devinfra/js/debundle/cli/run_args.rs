@@ -77,14 +77,14 @@ pub struct RunArgs {
     pub effect_conflicts_jsonl: bool,
     /// Export JSONL only for these materialized chunks (repeatable). Analysis
     /// and bounded reports still cover the full configured input.
-    #[arg(long = "effect-conflicts-chunk", requires = "effect_conflicts_jsonl", value_parser = artifact::paths::normalize_module_path)]
+    #[arg(long = "effect-conflicts-chunk", requires = "effect_conflicts_jsonl", value_parser = paths::normalize_module_path)]
     pub effect_conflicts_chunks: Vec<String>,
     /// Emit diagnostic evidence independently of full graphs (repeatable):
     /// translation_validation, export_reentry, or residual_atomic_groups.
     #[arg(long = "full-report", value_name = "KIND")]
     pub full_reports: Vec<FullReportKind>,
     /// Select only these full-report sinks; all summaries and checks stay exact.
-    #[arg(long = "full-report-chunk", requires = "full_reports", value_parser = artifact::paths::normalize_module_path)]
+    #[arg(long = "full-report-chunk", requires = "full_reports", value_parser = paths::normalize_module_path)]
     pub full_report_chunks: Vec<String>,
 }
 

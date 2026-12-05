@@ -33,6 +33,8 @@ rust_library(
         "//devinfra/js/debundle:source_identity",
         "//devinfra/js/debundle/analyze",
         "//devinfra/js/debundle/artifacts:artifact",
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "//devinfra/js/debundle/artifacts:paths",
         "//devinfra/js/debundle/spec",
         "@crates//:anyhow",
         "@crates//:rayon",

@@ -27,7 +27,6 @@ Nothing outside `rust_pipeline/` depends on it. Enforced by Bazel `visibility`: 
    - `selector_resolve → analysis_domain → inference` (`StatementKind`): #22068.
    - `:resolved_placement → :ownership_subset → :spec_resolution → analysis_vocabulary → {saved_purity,analysis_projection_wire}_proto` (`KnownEffect`): #22065.
    - `:resolved_placement → :prepare_chunks → :program_analysis → analysis_domain`: resolver needs only entry ASTs, not the `ChunkAnalysisReport` manifest; give it a manifest-free entry path.
-   - `artifacts:artifact → analysis_model`: open; `analysis_model` must leave the pipeline list or `artifact` must drop it.
 
    Check: `bbr query 'deps(//devinfra/js/debundle:debundle_resolve_placement) intersect //devinfra/js/debundle/...'` lists no `rust_pipeline/` member.
 

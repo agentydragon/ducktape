@@ -2,8 +2,9 @@ use super::*;
 use crate::test_support::{collect_test_program_summary, test_bundle};
 use analysis_model::{PrimKinds, StableExportValue};
 use analysis_vocabulary::inputs::PrimitiveExportCell;
+use artifact::ChunkBundle;
 use artifact::reports::ChunkFileRecord;
-use artifact::{ChunkBundle, FileMetadata, FileRole, JsFile, JsFileBody};
+use js_chunk::{FileMetadata, FileRole, JsFile, JsFileBody};
 use program_analysis::analyze_program_shallow;
 use spec::ChunkExportPurity;
 

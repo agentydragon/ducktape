@@ -1,5 +1,5 @@
-use artifact::paths::is_path_specifier;
 use artifact::runtime_resources::{RuntimeResourceKind, RuntimeResourceUse};
+use paths::is_path_specifier;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
@@ -11,7 +11,6 @@ use swc_common::{Span, Spanned, SyntaxContext};
 use swc_ecma_ast::*;
 use swc_ecma_visit::{Visit, VisitWith};
 
-use artifact::FileRole;
 use artifact::reports::{
     ChunkAnalysisReport, ChunkCounts, ChunkFileRecord, ChunkModuleKind, ChunkRuntimeFacts,
     ExportAliasRecord, ImportRecord, ImportSpecifierKind, ImportSpecifierRecord, InteropUse,
@@ -28,6 +27,7 @@ use js_ast::{
     ParsedGlobalUses, ParsedJsModule, SourceLineIndex, is_dotted_import_meta_property,
     is_worker_constructor, item_decl, str_value,
 };
+use js_chunk::FileRole;
 
 mod loader_phase;
 mod loader_reach;

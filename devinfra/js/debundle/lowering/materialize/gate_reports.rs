@@ -14,7 +14,6 @@ use analysis::{BindingId, ModuleId, ModuleRole};
 use analysis_model::DepKind;
 use analysis_projection::AnalysisProjection;
 use anyhow::{Result, bail, ensure};
-use artifact::paths::join_module_path;
 use artifact::reports::DirectoryDependencyFact;
 use frontend_elaboration::ResolvedMemberSite;
 use gate::{
@@ -30,6 +29,7 @@ use output_layout::{
     SELECTOR_DIAGNOSTICS_REPORT, SPEC_LINT_REPORT, TRANSLATION_VALIDATION_REPORT,
 };
 use ownership_subset::SelectedModule;
+use paths::join_module_path;
 use report_io::JsonlReport;
 use source_identity::ChunkId;
 use std::collections::{BTreeMap, BTreeSet};

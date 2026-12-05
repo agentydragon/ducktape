@@ -557,7 +557,7 @@ fn report_chunk_id(root: &Path, report_path: &Path) -> Result<String> {
     let parent = relative
         .parent()
         .context("selector report path has no chunk directory")?;
-    let chunk = artifact::paths::module_path_from_path(parent);
+    let chunk = paths::module_path_from_path(parent);
     if chunk.is_empty() {
         bail!("selector report is not nested under a chunk directory");
     }

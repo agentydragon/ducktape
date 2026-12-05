@@ -38,10 +38,11 @@ use crate::visitors::{IdentifierRenamer, RenameCaptureProbe};
 use analysis::ModuleId;
 use anyhow::Result;
 use artifact::reports::SelectedModuleLowering;
-use artifact::{ArtifactIndexes, ChunkBundle, FileMetadata, FileRole, JsFile, JsFileBody};
+use artifact::{ArtifactIndexes, ChunkBundle};
 use gate::AssignmentAnalysis;
 use js_ast::top_level_id;
 use js_ast::{ParsedJsModule, synthesized_module};
+use js_chunk::{FileMetadata, FileRole, JsFile, JsFileBody};
 use rayon::prelude::*;
 use rename_ledger::{
     RenameIntent, RenameLedger, RenameOrigin, RenameScope, ScopeOccupancy, SealValidation,

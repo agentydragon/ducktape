@@ -10,12 +10,13 @@ use rayon::prelude::*;
 use swc_common::GLOBALS;
 
 use artifact::metrics::{OutputFileMetric, OutputMetrics, OutputRole, write_tree_reports};
-use artifact::paths::{join_module_path, path_from_module_path};
 use artifact::reports::{
     ChunkDecompositionOutput, ChunkManifest, ChunkValidationSummary, SelectedModuleLowering,
 };
-use artifact::{ChunkArtifact, EmissionFiles, FileRole, JsFile};
+use artifact::{ChunkArtifact, EmissionFiles};
+use js_chunk::{FileRole, JsFile};
 use output_layout::CHUNK_REPORT;
+use paths::{join_module_path, path_from_module_path};
 use report_io::write_json;
 
 pub struct MaterializedScripts {

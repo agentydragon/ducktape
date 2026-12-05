@@ -133,7 +133,8 @@ mod tests {
     use super::*;
     use crate::test_support::{collect_test_program_summary, test_bundle_parsed_in};
     use analysis_vocabulary::inputs::AnalysisInputs;
-    use artifact::{ChunkBundle, JsFile};
+    use artifact::ChunkBundle;
+    use js_chunk::JsFile;
     use std::process::Command;
     use swc_common::{GLOBALS, Globals};
 

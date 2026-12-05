@@ -1,10 +1,10 @@
 use analysis::reports::author_inputs::AuthorInputLocations;
 use analysis_vocabulary::inputs::NativeIntegrity;
 use anyhow::{Result, bail};
-use artifact::paths::{path_from_module_path, relative_module_path};
 use graph::report::ProgramGraphReport;
 use graph_provenance::GraphProvenance;
 use output_layout::{DEPENDENCY_GRAPH_REPORT, PROGRAM_GRAPH_REPORT};
+use paths::{path_from_module_path, relative_module_path};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};

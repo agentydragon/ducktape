@@ -2,8 +2,8 @@
 
 use super::AnalysisSpec;
 use anyhow::{Context, Result};
-use artifact::load_js_chunks;
 use graph_provenance::{InputCapture, ProvenanceRoots};
+use js_chunk::load_js_chunks;
 use prepare_chunks::prepare_js_chunks;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
