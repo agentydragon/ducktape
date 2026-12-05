@@ -140,10 +140,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--patch-equivalence", action="store_true", help="also compare individual commits by patch ID (slower)"
     )
     parser.add_argument("--workers", type=int, default=4, help="parallel patch comparisons (default: 4)")
+    parser.add_argument(
+        "--batch-size", type=int, default=50, help="atomic GitHub deletions per batch (1-50; default: 50)"
+    )
     args = parser.parse_args(argv)
     args.interactive = args.interactive or not (args.preview or args.apply or args.output)
     if args.workers < 1:
         parser.error("--workers must be positive")
+    if not 1 <= args.batch_size <= 50:
+        parser.error("--batch-size must be between 1 and 50")
     if args.apply and not args.output:
         parser.error("--apply requires --output for the results ledger")
     if args.apply and args.apply.resolve() == args.output.resolve():
@@ -180,6 +185,7 @@ def main() -> None:
                 candidates,
                 args.output,
                 local,
+                batch_size=args.batch_size,
             )
             counts = Counter(result["status"] for result in ledger["results"])
             print(f"Cleanup results: {dict(counts)}; ledger: {args.output}", file=sys.stderr)
@@ -221,6 +227,7 @@ def main() -> None:
                 candidates,
                 result_path,
                 local,
+                batch_size=args.batch_size,
             )
             counts = Counter(result["status"] for result in ledger["results"])
             print(f"Cleanup results: {dict(counts)}; ledger: {result_path}", file=sys.stderr)
