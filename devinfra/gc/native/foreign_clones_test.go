@@ -230,7 +230,7 @@ func TestPausedRebaseInForeignClonePrimaryCheckoutRequiresReview(t *testing.T) {
 		t.Fatalf("foreign clone primary checkout with a paused rebase was not kept: %s: %s", verdict, reason)
 	}
 	var skip gitSkip
-	if err := clone.remove(t.Context(), repo, snapshot, nil); !errors.As(err, &skip) || !strings.Contains(skip.Error(), "rebase in progress") {
+	if err := clone.remove(t.Context(), repo, snapshot, nil, canonicalTemp(t), source); !errors.As(err, &skip) || !strings.Contains(skip.Error(), "rebase in progress") {
 		t.Fatalf("foreign clone removal did not recheck the paused rebase: %v", err)
 	}
 	if _, err := os.Stat(state); err != nil {
