@@ -34,9 +34,11 @@ the installed skill descriptions and files.
 
 `skills_registry.json` (hand-written) decides what is built and released. Each
 entry carries the skill `name`, release `pkg`, Bazel `target`, released `filename`,
-and optional `nix` setting (default `true`; `false` means released but not pinned
-or deployed by Nix). `release_assets.py` resolves each target's path from the
-build event stream. Consumers: `.github/workflows/release.yml`,
+and `tests` selector for its frontmatter test, plus optional `nix` (default
+`true`; `false` means released but not pinned or deployed by Nix). The test label
+uses the same field semantics as other release groups. Historical registry
+snapshots without `tests` keep an empty selector. `release_assets.py` resolves each
+target's path from the build event stream. Consumers: `.github/workflows/release.yml`,
 `devinfra/ci/artifacts.py` (pin sync), `flake.nix` / `nix/packages/default.nix`. A
 `skill_package` with no registry entry is valid — just not released or deployed.
 
@@ -46,7 +48,8 @@ build event stream. Consumers: `.github/workflows/release.yml`,
    validated when `skill_package` builds it). No `allowed-tools` without approval
    (<AGENTS.md>).
 2. `skills/<name>/BUILD.bazel` with `skill_package(name, srcs)`.
-3. Add a `skills_registry.json` entry to ship it.
+3. Add a `skills_registry.json` entry to ship it, including its
+   `//<package>:<name>_frontmatter_test` label in `tests`.
 4. After CI publishes the `skill-<name>` release group, `sync-pins` seeds its pin in
    `nix/artifact-pins.json` (unless `nix: false`); then activate the host's Nix config. Nix
    assembly skips registered skills without a pin, so the first release can precede

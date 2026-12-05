@@ -13,7 +13,6 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 
-from devinfra.bazel.workspace import BazelLabel
 from devinfra.buildbuddy.ci.bes import Output, merge, read
 
 #: `bb remote build` materializes an output the stream reports at `path` here.
@@ -69,34 +68,13 @@ def parse_releases(artifact_targets_json: str, skills_registry_json: str) -> lis
         if (owned := [pin for pin in pins.values() if pin["release"] == name])
     ]
     # One release per deployable skill; skills/skills_registry.json is the SSOT.
-    # defs.bzl generates the frontmatter test beside the archive, from the same
-    # macro name. Derive its label from the archive target rather than duplicating
-    # a package path or adding another registry field.
+    # Missing `tests` is valid for historical source snapshots read by pin sync.
     skills = json.loads(skills_registry_json)["skills"]
     rows.extend(
-        Release(pkg=skill["pkg"], assets=((skill["target"], skill["filename"]),), tests=_skill_frontmatter_test(skill))
+        Release(pkg=skill["pkg"], assets=((skill["target"], skill["filename"]),), tests=skill.get("tests", ""))
         for skill in skills
     )
     return rows
-
-
-def _skill_frontmatter_test(skill: Mapping[str, object]) -> str:
-    """Derive a skill's sibling frontmatter test label from its archive label."""
-    pkg = skill.get("pkg", "<unknown>")
-    target = skill.get("target")
-    if not isinstance(target, str):
-        raise ValueError(f"skill {pkg!r} archive target must be a Bazel label; got {target!r}")
-    try:
-        archive = BazelLabel.parse(target)
-    except ValueError as error:
-        raise ValueError(f"skill {pkg!r} has invalid archive target {target!r}: {error}") from error
-    if not archive.name.endswith("_skill") or archive.name == "_skill":
-        raise ValueError(
-            f"skill {pkg!r} archive target {target!r} must name a `<name>_skill` target "
-            "to derive its sibling `<name>_frontmatter_test`"
-        )
-    test = dataclasses.replace(archive, name=f"{archive.name.removesuffix('_skill')}_frontmatter_test")
-    return str(test)
 
 
 def resolve_asset_output(by_label: Mapping[str, list[Output]], target: str, filename: str) -> Output:

@@ -184,10 +184,7 @@ py_library(
         "//skills:skills_registry.json",
     ],
     visibility = ["//:__subpackages__"],
-    deps = [
-        "//devinfra/bazel:workspace",
-        "//devinfra/buildbuddy/ci:bes",
-    ],
+    deps = ["//devinfra/buildbuddy/ci:bes"],
 )
 
 py_library(
@@ -346,7 +343,6 @@ py_test(
     srcs = ["test_release_assets.py"],
     deps = [
         ":release_assets",
-        "//devinfra/bazel:workspace",
         "//devinfra/buildbuddy/ci:bes",
         "@pypi//pytest",
         "@pypi//pytest_bazel",

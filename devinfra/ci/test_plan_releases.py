@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 import pytest_bazel
 
-from devinfra.buildbuddy.ci.bes import Output, TestSummary
+from devinfra.buildbuddy.ci.bes import Output
 from devinfra.ci.plan_releases import content_hash, is_published, main, matrix_include, plan
 from devinfra.ci.publication_test_verdicts import TestEvidence
-from devinfra.ci.release_assets import Release, load_releases
+from devinfra.ci.release_assets import Release, load_releases, parse_releases
 from devinfra.ci.release_content_hash import release_content_hash_from_digests
 from devinfra.ci.release_lookup import ReleaseLookupError
 
@@ -104,38 +104,21 @@ def test_a_release_whose_tests_push_ci_already_failed_gets_no_job() -> None:
     assert matrix_include(decided, TestEvidence(problem=None, failed_labels=frozenset({"//:a_test"}))) == []
 
 
-def _registered_skill_releases() -> list[Release]:
-    skill_packages = {skill["pkg"] for skill in json.loads(SKILLS_REGISTRY.read_text())["skills"]}
-    releases = [
-        release for release in load_releases(ARTIFACT_TARGETS, SKILLS_REGISTRY) if release.pkg in skill_packages
-    ]
-    assert {release.pkg for release in releases} == skill_packages
-    return releases
+def test_skill_test_config_flows_to_planner_and_old_snapshots_keep_empty_selector() -> None:
+    configured_skill, historical_skill = json.loads(SKILLS_REGISTRY.read_text())["skills"][:2]
+    releases = {release.pkg: release for release in load_releases(ARTIFACT_TARGETS, SKILLS_REGISTRY)}
+    configured = releases[configured_skill["pkg"]]
+    historical = parse_releases(
+        '{"pins": {}, "releases": {}}',
+        json.dumps({"skills": [{key: value for key, value in historical_skill.items() if key != "tests"}]}),
+    )[0]
 
-
-def test_failed_registered_skill_frontmatter_test_blocks_only_its_release() -> None:
-    failed, unrelated = _registered_skill_releases()[:2]
-    decided = [(failed, False), (unrelated, False)]
-    evidence = TestEvidence(problem="test invocation failed", failed_labels=frozenset({failed.tests}))
-
-    rows = matrix_include(decided, evidence)
-
-    assert [row["pkg"] for row in rows] == [unrelated.pkg]
-    assert rows[0]["tests"] == unrelated.tests
-
-
-def test_registered_skill_frontmatter_pass_is_reused_from_bazel_ci() -> None:
-    [skill] = _registered_skill_releases()[:1]
-    evidence = TestEvidence(
-        problem=None,
-        summaries={
-            skill.tests: [TestSummary(label=skill.tests, configuration_id="cfg", status="PASSED", attempt_count=1)]
-        },
-    )
-
-    rows = matrix_include([(skill, False)], evidence)
-
-    assert rows == [skill.as_matrix_row() | {"reuse_test_verdict": "true"}]
+    assert configured.tests == configured_skill["tests"]
+    assert configured.tests
+    assert historical.tests == ""
+    evidence = TestEvidence(problem="test invocation failed", failed_labels=frozenset({configured.tests}))
+    rows = matrix_include([(configured, False), (historical, False)], evidence)
+    assert [(row["pkg"], row["tests"]) for row in rows] == [(historical.pkg, "")]
 
 
 def test_the_tag_looked_up_is_the_content_tag() -> None:
