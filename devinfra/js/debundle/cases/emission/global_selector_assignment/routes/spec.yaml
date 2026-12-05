@@ -107,7 +107,7 @@ logical_modules:
             function targetRoute(input) {
               const first = sharedRead(input, "user");
               const second = sharedRuntime.normalize(first);
-              return sharedRuntime.emit("route", commonWrap("common", second), ANYTHING);
+              return sharedRuntime.emit("route", commonWrap("common", second), "slot-11");
             }
           bindings:
             - local: "targetRoute"

@@ -1417,7 +1417,7 @@ debundle_e2e_test(
 )
 
 debundle_e2e_test(
-    name = "no_elimination_test",
+    name = "strict_resolution_test",
     size = "small",
     deps = [
         "@crates//:serde_json",

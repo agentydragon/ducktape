@@ -1,6 +1,6 @@
-# Plan: one template language, no joint solve
+# Plan: one template language, no CP-SAT
 
-Scope: drop CP-SAT joint solving for a fixed point, and collapse the template
+Scope: delete the CP-SAT backend, and collapse the template
 surface to a minimal hole set. Every selector is a template, a
 name pin (`selector.binding.name`, debt) or a reference: the relational member
 selectors are gone (`cross_ref` #22057, `makes_decorate_call` #22120,
@@ -11,95 +11,22 @@ Constraints: skeletons, never unit ordinals; nothing bakes output-module
 contiguity in (<../lean/PLAN.md> § "Contiguous modules are not a requirement");
 readable for spec authors.
 
-## 1. Elimination measurement (2026-12-05)
+## 1. Delete the CP-SAT backend
 
-Inputs: Ducktape `38f7b60bed`, gaffer-private `origin/main` `338689828`.
-Specs: Excalidraw `excalidraw/spec` (chunks `main`, `editor`); Tana web
-`tana/re/web/78d928dca7/spec` (main chunk); Claude web
-`claude/web/re/2026-10-23-dd67f2f258/spec` (62 chunks); Claude CLI
-`claude/cli/re/2.1.292/spec` (72 chunks, extracted locally with
-`devinfra/js/bun_standalone_extract.py` from the pinned npm tarball, sha256
-matches `MODULE.bazel`).
-
-Method: `-c opt` `debundle_resolve_placement batch` (built with `bbr`), run
-locally per spec with an uncommitted patch that solves each spec twice through
-`selector_ownership::solve_selectors` (`Elimination::Allowed`, then
-`Forbidden`) and dumps every `SelectorOutcome`, `Resolution.templates`, and
-per-entity rows/open reference columns right after `settle_references`. Diff =
-same entity, different place or resolved → unresolved. Wall time for all three
-solves: Tana 16 s / 1.5 GB RSS, Claude CLI 12 s / 3.6 GB, Claude web 7 s, Excalidraw 1.5 s. P1
-below lands the dump as a real flag.
-
-### `resolved_by` per spec
-
-| Spec       | Entities | `own_selector` | `own_references` | `elimination` | `referenced_by` | `--no-elimination` changes |
-| ---------- | -------: | -------------: | ---------------: | ------------: | --------------: | -------------------------: |
-| Excalidraw |      474 |            466 |                6 |             1 |               1 |              2 → ambiguous |
-| Tana web   |    9,701 |          9,481 |              220 |             0 |               0 |              1 → ambiguous |
-| Claude web |    1,587 |          1,572 |               15 |             0 |               0 |              1 → ambiguous |
-| Claude CLI |    3,133 |          3,127 |                6 |             0 |               0 |                          0 |
-
-No other placement moved: every other entity resolves to the same unit and
-binding in both modes.
-
-### Entities that need joint solving
-
-| Spec       | Entity                                                                 | Default                                                       | Strict                              | Fix                                                                                                                                                                                                            | Effort    |
-| ---------- | ---------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| Excalidraw | `editor/packages/excalidraw/element/typeChecks:isBindingElementType`   | `elimination` (claimers `canHaveArrowheads`, `toolIsArrow`)   | ambiguous (`p7`@175, `EM`/`MM`@199) | Byte-identical `(t) => t === "arrow"` copies. Claim it by use site in `isBindingElement`'s entry (`bindings: [{local: isBindingElementType, ...}]`, the template already calls it); drop the standalone entry. | 2 lines   |
-| Excalidraw | `editor/packages/math/vector:vectorMagnitudeSq`                        | `referenced_by` `vectorMagnitude`                             | ambiguous                           | Same: use-site claim in `vectorMagnitude`'s entry (`Math.sqrt(vectorMagnitudeSq(v))`).                                                                                                                         | 2 lines   |
-| Tana web   | `features/transcription/AudioCaptureErrorKind:isAudioCaptureErrorKind` | `own_selector` (a `cross_ref` made unique by `all_different`) | ambiguous                           | Retired with `cross_ref` (#22057): `AST_CONTAINS_BINDING(AudioCaptureErrorKind)` template (#22051) or use-site claim.                                                                                          | in flight |
-| Claude web | `events/send:useSendSessionEvents` (`static/shared-m-4-CfAenJqw`)      | `own_selector` (`cross_ref` → `fitsKeepaliveBodyLimit`)       | ambiguous                           | Same as above.                                                                                                                                                                                                 | in flight |
-
-Matches the 2026-12-04 baseline in <../TODO.md> § Strict selector resolution
-for Excalidraw and Tana; Claude web/CLI were unmeasured before.
-
-### Does a plain fixed point reproduce `own_references`?
-
-Yes, on all four specs. After the `settle_references` fixpoint (already a
-plain loop: an entity whose rows all bind one name filters its referencers),
-the strict program held **no** reference column whose referencer was still
-open: Tana 0 of 6,847 template entities; Excalidraw 2, Claude web 2, Claude CLI
-1, each from a referencer already down to one row (that column only pins the
-_referenced_ entity, the `referenced_by` direction strict demotes) or onto a
-`cross_ref` anchor. So every strict `own_references` (247 total) was decided
-before CP-SAT. 15 Tana decorator-trio groups (e.g.
-`app/panel/state/PanelUIStateSupport:__decorate_nt`) still had 2–82 rows with no open
-column: alignment multiplicity (`STMT_LIST` positions, wildcard bindings) over
-one place, so a per-entity "distinct places" check decides them. Caveat: the
-dump counted rows, not distinct places; the strict outcomes (no column, still
-`resolved`) imply one place each.
-
-Consequence: once relational selectors are gone and strict is the only mode,
-CP-SAT has nothing left to decide. The resolver reduces to: match → narrow by
-references/globals → `settle_references` fixpoint (with `AST_CONTAINS_BINDING`
-deferral, already a loop) → per-entity unique place → post-hoc collision check
-(`unsatisfiable` from `selector_conflict.rs`, bipartite matching, no CP-SAT).
-
-### Work
-
-- **P1** `debundle_resolve_placement --outcomes-out FILE`: every outcome
-  (`resolved_by` included) and `templates` as JSON. The oracle for P2 and §2's
-  migration. Replaces this measurement's uncommitted patch.
-- **P2** Excalidraw: the two use-site claims above; check strict-clean on all
-  four specs (`no_elimination = True` on `spec_placements` and a gaffer twin).
-- **P3** Strict becomes the only mode: delete `Elimination::Allowed`,
-  `resolved_by: elimination|referenced_by`, `--no-elimination`/`no_elimination`
-  (Ducktape rule attrs; gaffer passes none). Gaffer impact only if a spec
-  regresses — rerun P1 on gaffer `main` first.
-- **P4** Delete the CP-SAT backend: `selector_ortools_cpsat_*`,
-  `ortools_cpsat_ffi.rs`, `//devinfra/js/debundle/selectors/resolution:ortools_cp_solver`,
-  `DUCKTAPE_DEBUNDLE_ORTOOLS_CPSAT_*`, `undecided`, the `@or-tools` module dep
-  and its `pybind11_abseil` workaround in root `MODULE.bazel` (check other
-  consumers first). Gate: P1 outcomes and canonical placements identical
-  before/after on all four specs. Blocked on relational retirement (its atoms
-  are the remaining solver users). Payoff: no OR-Tools (+ its Abseil) source
-  build, a large part of the cold gaffer debundler build; no in-process `CHECK`
-  aborts, solver stack or time-limit caveats.
+Strict resolution is the only mode, decided without a joint solve
+(<../docs/selector_resolution.md> § Strict resolution). Left (**P4**): delete
+`selector_ortools_cpsat_*`, `selector_backend_solver`,
+`selector_constraint_{backend,model_builder}`, `ortools_cpsat_ffi.rs`, the
+`ortools_cp_solver*` targets, the selector IR's atoms and tables, the
+selector-warning plumbing (`Severity::Warning` no longer occurs), the
+`@or-tools` module dep and its `pybind11_abseil` workaround in root
+`MODULE.bazel` (check other consumers first). Gate: `--outcomes-out` and
+canonical placements byte-identical before/after on Excalidraw, Tana web,
+Claude web and Claude CLI.
 
 ## 2. One template language (for owner review)
 
-### Census (same snapshot)
+### Census (Ducktape `38f7b60bed`, gaffer-private `338689828`, 2026-12-05)
 
 Template forms:
 
@@ -222,8 +149,9 @@ Consumers: Ducktape (Excalidraw, e2e fixtures, lean integration proposals) and
 gaffer-private (Tana web, Claude web, Claude CLI; pinned by
 `DUCKTAPE_COMMIT`). Usage per feature: § Census.
 
-1. **P1 oracle** (§1). Equivalence = canonical `resolve_placement` JSON and P1
-   outcome JSON byte-identical before/after, every spec; plus Excalidraw
+1. **Oracle:** `debundle_resolve_placement --outcomes-out` (<../docs/cli.md>).
+   Equivalence = canonical `resolve_placement` JSON and outcome JSON
+   byte-identical before/after, every spec; plus Excalidraw
    `spec_output_test` and gaffer `regen_js` byte-identical.
 2. **Expand (Ducktape PR):** parser accepts `ANYTHING_RUN`, `AST_CONTAINS`,
    `@Name`, comment-labels, hole gensym pre-pass,

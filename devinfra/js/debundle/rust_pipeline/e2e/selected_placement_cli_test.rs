@@ -15,7 +15,7 @@ fn options() -> FixtureOpts<'static> {
     let modules = [
         (
             "anchor",
-            "members: [{name: Anchor, selector: {binding: {name: anchor}}}]",
+            "members: [{name: Anchor, selector: {binding: {name: anchor}}}, {name: Other, selector: {binding: {name: other}}}]",
         ),
         (
             "fixed",
@@ -23,7 +23,7 @@ fn options() -> FixtureOpts<'static> {
         ),
         (
             "kept",
-            "source_matches: [{match: 'const value = OBJECT.length;', bindings: [{local: value, name: Kept}]}]",
+            "source_matches: [{match: 'const value = Other.length;', bindings: [{local: value, name: Kept}]}]",
         ),
     ]
     .into_iter()
@@ -34,7 +34,7 @@ fn options() -> FixtureOpts<'static> {
 
 #[test]
 fn new_placement_can_claim_an_omitted_unit_without_changing_retained_identity() {
-    // FixedA disambiguates Kept in the full base. Both full-base claims must
+    // Kept resolves through Other in the full base. Both full-base claims must
     // retain their resolved identities even when only Kept owns output here.
     let base = run_fixture(options().with_import_order(&["anchor", "fixed", "kept"]));
     assert_entry_output(&base, "0 1\n");

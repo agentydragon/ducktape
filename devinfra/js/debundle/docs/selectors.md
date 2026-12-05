@@ -144,10 +144,6 @@ Reject as if stable (leave selector debt instead):
   order), and discriminators unique only deep in a nest;
 - uniqueness borrowed from an unrelated neighbour, including neighbour-borrowed
   literals;
-- uniqueness that holds only because other selectors claimed the alternatives
-  or named it (`resolved_by: elimination` or `referenced_by`, a warning naming
-  the claimers or referrers): it breaks as soon as one of them moves. `match-selector` resolves a selector alone, so a
-  candidate it proves unique does not have this problem;
 - bare numbers (`0`, `1`), booleans, ubiquitous literals, and a generic object
   key with its value holed (`{ name: ANYTHING }`);
 - minified identifiers: they alpha-rename, and one spelled like another
@@ -708,7 +704,7 @@ source_matches:
 - The anchor binds like a free reference to that entity, so it must agree with
   the template's other uses of the same name.
 
-The anchor must have a binding before the joint solve: a name pin, or a
+The anchor must have a binding before the template is matched: a name pin, or a
 `source_match` entity whose rows already agree on one binding (possibly through
 another `AST_CONTAINS_BINDING` entity whose own anchors settle). The resolver
 matches the template only then. An anchor that never settles makes the
@@ -822,9 +818,8 @@ somewhere" match, and pinning `close` before `open` would not match a class
 that defines `open` first. When more than one alignment is possible the
 leftmost is used; that interior choice never changes _which_ declaration
 matched. A selector that matches more than one top-level declaration is
-`ambiguous` unless other entities' claims eliminate the rest, which resolves it
-with `resolved_by: elimination` and a warning, or a template naming it picks
-one, `resolved_by: referenced_by` and a warning (<../SPEC.md> § Outcomes).
+`ambiguous`, even when other entities claim the rest or a template naming it
+could pick one (<../SPEC.md> § Assignment).
 
 For class fingerprints, keep method bodies as loose as the selector permits.
 If a stable method name and order are the real anchors, put `STMT_LIST;` in the

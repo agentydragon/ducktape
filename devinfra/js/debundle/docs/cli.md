@@ -580,9 +580,7 @@ both views, use fresh output paths. In Bazel, pass the fragment labels and
 owners in `debundle_resolve_placement(proposal_fragments = {...})` for one
 chunk, or `debundle_resolve_placements(chunks = [...], proposal_fragments =
 {...})` for a batch; fragment values are `OWNER` and `CHUNK::OWNER`,
-respectively. The unfiltered output filename is set with `canonical_out`. `--no-elimination`
-(rule attribute `no_elimination = True`) fails the command for a selector that
-is unique only by elimination (<selector_resolution.md> § Strict resolution).
+respectively. The unfiltered output filename is set with `canonical_out`.
 `--outcomes-out FILE` (rule attribute `outcomes_out`) also writes every
 selector's outcome record (<../SPEC.md> § Outcomes, `resolved_by` included) as
 one JSON array in selector-identity order, even when a claim then fails the
@@ -841,17 +839,13 @@ reporting every selector problem: it takes the **same inputs** (`--spec` /
 `--tree-config` + package roots) and runs the full pipeline, not only the
 modules tree. Its source-only
 preflight mode (`--modules` plus `--source-file` or `--source-root
---chunk`) needs no pipeline build and resolves the module files jointly with
-the same resolve as `run`. How its outcomes differ from the pipeline's:
+--chunk`) needs no pipeline build and resolves the module files with the same
+resolve as `run`. How its outcomes differ from the pipeline's:
 <../SPEC.md> § Outcomes; also, a name pin on a binding the chunk does not
 declare is `no_match` in this mode but an unmatched claim in `run`.
 `validate` prints the complete report, then exits nonzero if any outcome has
-error severity. Warnings do not fail validation. Pass `--report-only` to keep
-the report but exit zero for selector errors, for example when collecting
-diagnostics across several chunks.
-Pass `--no-elimination` to require every selector to be unique on its own
-candidates; one unique only by elimination is then `ambiguous`
-(<selector_resolution.md> § Strict resolution).
+error severity. Pass `--report-only` to keep the report but exit zero for
+selector errors, for example when collecting diagnostics across several chunks.
 
 To list annotations the engine may already infer, run `debundle spec lint`
 with the same inputs as `spec validate`. It costs one validate pass, whatever
@@ -948,12 +942,6 @@ selector validation only, not gate acceptance, emission, or runtime behavior;
 `--report-only` changes only the exit status for selector errors. If the full
 pipeline cannot produce reports for all configured chunks, validation returns
 the pipeline error rather than publishing partial counts.
-
-Each group of interacting selectors is one in-process CP-SAT solve
-(<selector_resolution.md> § The solver) in `debundle-run`, `spec validate`, and in
-the edit gate, `describe` and `peel` when they resolve source claims. The
-solver is linked into both executables. `match-selector` and `synthesize-selectors`
-resolve one selector at a time and never solve.
 
 ### Inspecting source
 

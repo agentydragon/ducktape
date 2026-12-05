@@ -1,6 +1,6 @@
-//! `--no-elimination`: a selector must be unique on its own candidates. Two
-//! byte-identical functions are told apart by elimination (refused) or by
-//! pinning each through its own use site (accepted).
+//! A selector must be unique on its own candidates. Two byte-identical
+//! functions are not told apart by another selector claiming one of them,
+//! only by pinning each through its own use site.
 
 use debundle_e2e_support::saved_analysis::command;
 use debundle_e2e_support::*;
@@ -22,7 +22,7 @@ fn special_by_use_site() -> BindingGroup {
     BindingGroup::source_alpha(r#"console.log("special", s);"#, &[("s", "Special")])
 }
 
-/// `Plain` resolves to `first` only because `Special` took `second`.
+/// `Special` takes `second`, which leaves `Plain` ambiguous.
 fn elimination_fixture() -> FixtureOpts<'static> {
     FixtureOpts::new(
         SOURCE,
@@ -86,23 +86,13 @@ fn assert_both_copies_claimed(output: Option<Value>) {
 }
 
 #[test]
-fn elimination_resolves_by_default() {
+fn another_selectors_claim_leaves_a_selector_ambiguous() {
     let (result, output) = resolve_placement(elimination_fixture(), &[]);
-    assert!(result.status.success(), "{}", result.stderr);
-    assert_both_copies_claimed(output);
-}
-
-#[test]
-fn no_elimination_refuses_a_selector_unique_only_by_elimination() {
-    let (result, output) = resolve_placement(elimination_fixture(), &["--no-elimination"]);
     assert!(!result.status.success(), "{}", result.stderr);
     assert_eq!(output, None);
 
     let fixture = write_validate_fixture_spec(elimination_fixture());
-    let validate = run_spec_validate(
-        &fixture.spec_path,
-        &["--no-elimination", "--format", "json"],
-    );
+    let validate = run_spec_validate(&fixture.spec_path, &["--format", "json"]);
     let report: Value = serde_json::from_str(&validate.stdout)
         .unwrap_or_else(|err| panic!("{err}: {}", validate.stdout));
     let [plain] = outcomes(&report) else {
@@ -126,20 +116,18 @@ fn no_elimination_refuses_a_selector_unique_only_by_elimination() {
 }
 
 #[test]
-fn no_elimination_accepts_use_site_anchors() {
-    let (result, output) = resolve_placement(use_site_fixture(), &["--no-elimination"]);
+fn use_site_anchors_tell_byte_identical_copies_apart() {
+    let (result, output) = resolve_placement(use_site_fixture(), &[]);
     assert!(result.status.success(), "{}", result.stderr);
     assert_both_copies_claimed(output);
 }
 
 /// `--outcomes-out` beside `--out`: the command's result and the outcome of
 /// each entity by export name.
-fn resolve_outcomes(extra: &[&str]) -> (CommandResult, Vec<(String, Value)>) {
+fn resolve_outcomes(opts: FixtureOpts<'_>) -> (CommandResult, Vec<(String, Value)>) {
     let workspace = tempfile::tempdir().unwrap();
     let path = workspace.path().join("outcomes.json");
-    let mut args = vec!["--outcomes-out", path.to_str().unwrap()];
-    args.extend(extra);
-    let (result, _) = resolve_placement(elimination_fixture(), &args);
+    let (result, _) = resolve_placement(opts, &["--outcomes-out", path.to_str().unwrap()]);
     let report: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     let outcomes = report
         .as_array()
@@ -160,19 +148,19 @@ fn resolve_outcomes(extra: &[&str]) -> (CommandResult, Vec<(String, Value)>) {
 
 #[test]
 fn outcomes_out_records_how_each_selector_resolved() {
-    let (result, outcomes) = resolve_outcomes(&[]);
+    let (result, outcomes) = resolve_outcomes(use_site_fixture());
     assert!(result.status.success(), "{}", result.stderr);
     let [(plain, plain_outcome), (special, special_outcome)] = outcomes.as_slice() else {
         panic!("{outcomes:#?}");
     };
     assert_eq!((plain.as_str(), special.as_str()), ("Plain", "Special"));
-    assert_eq!(plain_outcome["resolved_by"]["by"], "elimination");
+    assert_eq!(plain_outcome["resolved_by"]["by"], "own_selector");
     assert_eq!(special_outcome["resolved_by"]["by"], "own_selector");
 }
 
 #[test]
 fn outcomes_out_is_written_when_a_claim_fails() {
-    let (result, outcomes) = resolve_outcomes(&["--no-elimination"]);
+    let (result, outcomes) = resolve_outcomes(elimination_fixture());
     assert!(!result.status.success(), "{}", result.stderr);
     let plain = outcomes
         .iter()

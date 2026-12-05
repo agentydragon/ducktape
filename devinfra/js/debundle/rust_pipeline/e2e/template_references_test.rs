@@ -178,12 +178,12 @@ fn anonymous_statement_reference_picks_the_agreeing_statement() {
     );
 }
 
-/// `Widget` matches two identical classes on its own; only the template of
-/// `DefaultWidget`, which constructs one of them, makes it unique. That is as
-/// fragile as elimination, so it warns and names the referrer.
+/// `Widget` matches two identical classes on its own. The template of
+/// `DefaultWidget`, which constructs one of them, does not pick one for it:
+/// a referrer never narrows what it references.
 #[test]
-fn entity_unique_only_through_a_referrer_warns() {
-    let fixture = run_fixture(
+fn a_referrer_does_not_resolve_what_it_references() {
+    let rejected = run_dry_run_rejection_fixture(
         FixtureOpts::new(
             r#"class a {
   open() {
@@ -214,18 +214,13 @@ console.log(c.open(), new b().open());
         )
         .with_import_order(&["widgets/widget", "widgets/default", "residual"]),
     );
-    let outcomes = read_selector_outcomes(&fixture.report_root);
-    let widget = find_outcome(&outcomes, "resolved", "Widget");
-    assert_eq!(widget["severity"], "warning", "{widget:#}");
+    let outcomes = read_selector_outcomes(&rejected.report_root);
+    let widget = find_outcome(&outcomes, "ambiguous", "Widget");
     assert_eq!(
-        widget["outcome"]["resolved_by"],
-        json!({
-            "by": "referenced_by",
-            "referrers": [{"logical_module": "widgets/default", "entity": {"export": "DefaultWidget"}}],
-        }),
+        widget["outcome"]["candidates"],
+        json!([{"body_index": 0, "binding": "a"}, {"body_index": 1, "binding": "b"}]),
         "{widget:#}"
     );
-    assert_eq!(widget["outcome"]["binding"], "a", "{widget:#}");
 }
 
 /// `Widget` is exported by two modules and the template's own module exports

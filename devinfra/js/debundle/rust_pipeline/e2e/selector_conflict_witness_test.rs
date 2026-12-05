@@ -1,5 +1,6 @@
-//! E2E coverage for the ownership witnesses attached to unsatisfiable selector
-//! groups. These fixtures drive the real CLI with small synthetic JavaScript.
+//! E2E coverage for the ownership witnesses attached to selectors that resolve
+//! to the same source unit. These fixtures drive the real CLI with small
+//! synthetic JavaScript.
 
 use debundle_e2e_graph_support::GraphFixture;
 use debundle_e2e_support::{
@@ -67,229 +68,6 @@ fn duplicate_singletons_report_the_same_group_and_ownership_witness() {
 
     let validate = validate_json(duplicate_singletons_fixture());
     assert_eq!(validate["outcomes"], json!([left, right]), "{validate:#}");
-}
-
-#[test]
-fn three_selectors_over_two_source_units_report_a_hall_witness() {
-    let source = r#"function first() { return "shared"; }
-function second() { return "shared"; }
-"#;
-    let modules = [
-        ("hall/one", "One"),
-        ("hall/two", "Two"),
-        ("hall/three", "Three"),
-    ]
-    .into_iter()
-    .map(|(path, export)| {
-        logical_module(
-            path,
-            &[Member::source_alpha(
-                export,
-                "function selected() { return EXPR; }",
-            )],
-        )
-    })
-    .collect();
-    let rejected = run_dry_run_rejection_fixture(FixtureOpts::new(source, modules));
-    let outcomes = read_selector_outcomes(&rejected.report_root);
-
-    for export in ["One", "Two", "Three"] {
-        let record = find_outcome(&outcomes, "unsatisfiable", export);
-        assert_eq!(
-            record["outcome"]["group"]["logical_module"], "hall/one",
-            "{record:#}"
-        );
-        let conflict = witness(record);
-        assert_eq!(
-            conflict["selectors"].as_array().unwrap().len(),
-            3,
-            "{record:#}"
-        );
-        assert_eq!(
-            conflict["selectors"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|selector| selector["logical_module"].as_str().unwrap())
-                .collect::<Vec<_>>(),
-            ["hall/one", "hall/three", "hall/two"],
-            "{record:#}"
-        );
-        assert_eq!(
-            conflict["source_units"],
-            json!([
-                {"source_unit": 0, "body_index": 0, "bindings": ["first"]},
-                {"source_unit": 1, "body_index": 1, "bindings": ["second"]},
-            ]),
-            "{record:#}"
-        );
-    }
-}
-
-fn chain_with_bystander_and_independent_resolution() -> FixtureOpts<'static> {
-    FixtureOpts::new(
-        r#"function x() { return "x"; }
-function y() { return "y"; }
-function z() {
-  const marker = 1;
-  return "z";
-}
-const u = 1;
-const v = 2;
-console.log(x(), y(), z(), u, v);
-"#,
-        vec![
-            logical_module(
-                "chain/a",
-                &[Member::source_alpha(
-                    "A",
-                    "function selected() { return \"x\"; }",
-                )],
-            ),
-            logical_module(
-                "chain/b",
-                &[Member::source_alpha(
-                    "B",
-                    "function selected() { return EXPR; }",
-                )],
-            ),
-            logical_module(
-                "chain/c",
-                &[Member::source_alpha(
-                    "C",
-                    "function selected() { return \"y\"; }",
-                )],
-            ),
-            logical_module(
-                "chain/bystander",
-                &[Member::source_alpha(
-                    "Bystander",
-                    "function selected() { STMT_LIST; }",
-                )],
-            ),
-            logical_module(
-                "resolved/either",
-                &[Member::source_alpha("Either", "const selected = EXPR;")],
-            ),
-            logical_module(
-                "resolved/only-v",
-                &[Member::source_alpha("OnlyV", "const selected = 2;")],
-            ),
-        ],
-    )
-}
-
-#[test]
-fn deficient_chain_explains_participants_and_blocked_bystander() {
-    let rejected = run_dry_run_rejection_fixture(chain_with_bystander_and_independent_resolution());
-    let outcomes = read_selector_outcomes(&rejected.report_root);
-
-    let a = find_outcome(&outcomes, "unsatisfiable", "A");
-    let b = find_outcome(&outcomes, "unsatisfiable", "B");
-    let c = find_outcome(&outcomes, "unsatisfiable", "C");
-    let bystander = find_outcome(&outcomes, "unsatisfiable", "Bystander");
-    let chain_witness = witness(a);
-    assert_eq!(
-        chain_witness["selectors"],
-        json!([
-            {"logical_module": "chain/a", "entity": {"export": "A"}},
-            {"logical_module": "chain/b", "entity": {"export": "B"}},
-            {"logical_module": "chain/c", "entity": {"export": "C"}},
-        ]),
-        "{a:#}"
-    );
-    for record in [b, c, bystander] {
-        assert_eq!(&record["outcome"]["witness"], chain_witness, "{record:#}");
-    }
-    assert!(
-        !chain_witness["selectors"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|selector| selector["logical_module"] == "chain/bystander"),
-        "bystander must be outside the sufficient witness: {chain_witness:#}"
-    );
-    let a_line = rejected
-        .stderr
-        .lines()
-        .find(|line| line.contains("as `A`"))
-        .unwrap();
-    let bystander_line = rejected
-        .stderr
-        .lines()
-        .find(|line| line.contains("as `Bystander`"))
-        .unwrap();
-    assert!(
-        a_line.contains("participates in ownership conflict"),
-        "{a_line}"
-    );
-    assert!(
-        bystander_line.contains("blocked by ownership conflict"),
-        "{bystander_line}"
-    );
-
-    let either = find_outcome(&outcomes, "resolved", "Either");
-    assert_eq!(
-        either["outcome"],
-        json!({
-            "kind": "resolved",
-            "body_index": 3,
-            "binding": "u",
-            "resolved_by": {
-                "by": "elimination",
-                "claimers": [{"logical_module": "resolved/only-v", "entity": {"export": "OnlyV"}}],
-            },
-        }),
-        "{either:#}"
-    );
-}
-
-#[test]
-fn reference_narrowing_does_not_make_an_unsound_ownership_witness() {
-    let rejected = run_dry_run_rejection_fixture(FixtureOpts::new(
-        r#"const state = { nextUniqueId: 0 };
-function first() { return state.nextUniqueId++; }
-function second() { return state.nextUniqueId++; }
-const a = () => first();
-const b = () => second();
-console.log(a(), b());
-"#,
-        vec![
-            logical_module(
-                "narrowed/anchor",
-                &[Member::source_alpha(
-                    "generateId",
-                    "function generateId() { return state.nextUniqueId++; }",
-                )],
-            ),
-            logical_module(
-                "narrowed/use-a",
-                &[Member::source_alpha(
-                    "UseA",
-                    "const use = () => generateId();",
-                )],
-            ),
-            logical_module(
-                "narrowed/use-b",
-                &[Member::source_alpha(
-                    "UseB",
-                    "const use = () => generateId();",
-                )],
-            ),
-        ],
-    ));
-    let outcomes = read_selector_outcomes(&rejected.report_root);
-    for export in ["generateId", "UseA", "UseB"] {
-        let record = find_outcome(&outcomes, "unsatisfiable", export);
-        assert!(record["outcome"].get("witness").is_none(), "{record:#}");
-    }
-    assert!(
-        rejected
-            .stderr
-            .contains("no smaller ownership witness found"),
-        "reference contradiction should use the no-witness explanation:\n{}",
-        rejected.stderr
-    );
 }
 
 #[test]
@@ -382,30 +160,10 @@ fn source_only_validate_preserves_the_serialized_witness() {
     );
 }
 
+/// `UseA` and `UseB` each match `a` and `b`; resolving `Target` to `first`
+/// narrows both to `a`, where they collide.
 #[test]
-fn oversized_group_keeps_a_bounded_group_level_diagnostic() {
-    let modules = (0..257)
-        .map(|index| {
-            logical_module(
-                &format!("claims/{index:03}"),
-                &[Member::source_alpha(
-                    "Selected",
-                    "function selected() { return 1; }",
-                )],
-            )
-        })
-        .collect();
-    let report = validate_json(FixtureOpts::new("function actual() { return 1; }", modules));
-    assert_eq!(outcomes(&report).len(), 257);
-    for record in outcomes(&report) {
-        assert_eq!(record["outcome"]["kind"], "unsatisfiable");
-        assert!(record["outcome"].get("witness").is_none());
-        assert_eq!(record["outcome"]["group"]["logical_module"], "claims/000");
-    }
-}
-
-#[test]
-fn settled_reference_singletons_do_not_omit_their_premise_from_a_witness() {
+fn selectors_narrowed_onto_one_unit_by_a_reference_collide() {
     let report = validate_json(FixtureOpts::new(
         "function first() { return 1; } function second() { return 2; } \
          const a = () => first(); const b = () => second();",
@@ -427,11 +185,18 @@ fn settled_reference_singletons_do_not_omit_their_premise_from_a_witness() {
             ),
         ],
     ));
-    // Both use selectors become singleton {a} only because Target selects
-    // first. Without that premise their original domains {a,b} are compatible.
-    // Do not falsely claim that UseA and UseB alone form a contradiction.
     for name in ["UseA", "UseB"] {
         let record = find_outcome(outcomes(&report), "unsatisfiable", name);
-        assert!(record["outcome"].get("witness").is_none(), "{record:#}");
+        assert_eq!(
+            witness(record),
+            &json!({
+                "selectors": [
+                    {"logical_module": "use_a", "entity": {"export": "UseA"}},
+                    {"logical_module": "use_b", "entity": {"export": "UseB"}},
+                ],
+                "source_units": [{"source_unit": 2, "body_index": 2, "bindings": ["a"]}],
+            }),
+            "{record:#}"
+        );
     }
 }

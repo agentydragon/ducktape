@@ -111,7 +111,13 @@ fn anonymous_statement(index: usize, match_source: &str) -> AnonymousStatement {
 
 fn resolved_base_modules() -> Vec<SpecModule> {
     vec![
-        module("anchor-owner", vec![binding_member("anchor", "anchor")]),
+        module(
+            "anchor-owner",
+            vec![
+                binding_member("anchor", "anchor"),
+                binding_member("other", "other"),
+            ],
+        ),
         module(
             "fixed-owner",
             vec![source_match_member("FixedA", "a", "const a = anchor.x;")],
@@ -121,7 +127,7 @@ fn resolved_base_modules() -> Vec<SpecModule> {
             vec![source_match_member(
                 "Kept",
                 "value",
-                "const value = ANYTHING.x;",
+                "const value = other.x;",
             )],
         ),
     ]
@@ -132,7 +138,7 @@ fn overlay_uses_frozen_full_resolution_and_only_excludes_occupied_units() {
     with_chunk(|chunk| {
         let base = resolved_base_modules();
         let base_resolution = chunk.resolve(&base).unwrap();
-        // Full-base all_different assigns `FixedA` to a and forces `Kept` to b.
+        // `FixedA` resolves to a, and `Kept`, through `other`, to b.
         assert_eq!(resolved_body(&base_resolution, 1, 0), 2);
         assert_eq!(resolved_body(&base_resolution, 2, 0), 3);
 
