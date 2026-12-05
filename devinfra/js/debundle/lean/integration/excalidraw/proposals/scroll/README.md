@@ -1,12 +1,10 @@
 # Scroll dependency selectors for the pinned editor
 
-These three files contain additional `source_matches` for the v0.18.1
-editor. Append each list to the corresponding owner in a scratch copy of
-the full editor spec, creating the file if necessary. In the editor import
-priority, insert `packages/excalidraw/scene/shape` and
-`packages/utils/geometry/shape`, in that order, immediately before
-`packages/excalidraw/scene/scroll`. This keeps the ordinary Rust gate fixture
-separate from the proposal.
+These selectors are now in the editor spec tree (`element/bounds`,
+`scene/Shape`, `utils/geometry/shape`), with `packages/excalidraw/scene/shape`
+and `packages/utils/geometry/shape` immediately before
+`packages/excalidraw/scene/scroll` in the editor import priority. The rest of
+this note records how the proposal was validated.
 
 Start with the 225-binding selection from devel at `d1778691`. Keep its claims
 and select all ten names in these files plus `isOutsideViewPort` from the
