@@ -15,7 +15,6 @@ go_library(
         "//agentplane/environments/internal/runtimecontrol",
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/serving",
-        "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/requester",
         "//agentplane/net/peertls",
         "//agentplane/observability",

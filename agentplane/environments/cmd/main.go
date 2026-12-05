@@ -25,7 +25,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecontrol"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -68,9 +67,6 @@ func run(c config) error {
 	if err := kubevirtv1.AddToScheme(scheme); err != nil {
 		return err
 	}
-	if err := workloadapi.AddToScheme(scheme); err != nil {
-		return err
-	}
 	restConfig := ctrl.GetConfigOrDie()
 	restConfig.WrapTransport = observability.WrapHTTPTransport(restConfig.WrapTransport)
 	kubeVirt, err := servesKubeVirt(restConfig)
@@ -105,10 +101,6 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
-	credentials, err := requester.New(mgr.GetAPIReader(), mgr.GetClient())
-	if err != nil {
-		return err
-	}
 	states := sandboxcontroller.NewRuntimeStates(runtimecontrol.RuntimeWatcher{Security: c.RunnerSecurity}, time.Now)
 	if err := mgr.Add(states); err != nil {
 		return err
@@ -118,13 +110,9 @@ func run(c config) error {
 		return fmt.Errorf("PolicyService Identity view: %w", err)
 	}
 	defer stopIdentities()
-	var inspector requester.Inspector
-	if c.PolicyServiceWorkloadWriter {
-		lifecycle, err := requester.NewPolicyService(policyClient)
-		if err != nil {
-			return err
-		}
-		credentials, inspector = lifecycle, lifecycle
+	credentials, err := requester.NewPolicyService(policyClient)
+	if err != nil {
+		return err
 	}
 	claims, err := c.IdentityClaims.owner(func() (identityclaims.Claims, error) {
 		return identityclaims.NewClient(policyClient), nil
@@ -157,7 +145,7 @@ func run(c config) error {
 	ready := healthz.Ping
 	if c.EnvironmentService != nil {
 		server, err := serving.New(
-			*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, inspector, records, true,
+			*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, credentials, records, true,
 		)
 		if err != nil {
 			return err

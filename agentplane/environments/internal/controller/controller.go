@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -68,8 +67,8 @@ type Reconciler struct {
 	// Seals a Sandbox's Sessions through its Environment Runtime before it stops or is deleted.
 	Quiescer Quiescer
 	States   *RuntimeStates
-	// Requests each incarnation's WorkloadCredential, which the Policy Controller issues.
-	Credentials requester.Requester
+	// Requests and reads each incarnation's registration through PolicyService, whose Policy Controller issues it.
+	Credentials requester.Lifecycle
 	// Identities supplies whole Identity observations through PolicyService; required.
 	Identities *identitycache.Cache
 	// Claims holds the claim of each Sandbox on the Identity it names; required, and Disabled makes no claim.
@@ -335,8 +334,8 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 	if blocked, err := r.teardown(ctx, sandbox, w); err != nil || blocked != nil {
 		return w, blocked, err
 	}
-	// Nothing runs as the Sandbox any more. Its WorkloadCredential goes, and the record's
-	// Certificates and their Secrets with it.
+	// Nothing runs as the Sandbox any more. Its registration is revoked, and the Policy Controller
+	// collects its Certificates and their Secrets.
 	if err := r.Credentials.Revoke(ctx, runtimecredentials.Owner(sandbox)); err != nil {
 		return w, nil, err
 	}
@@ -668,7 +667,7 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 	if slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == volume }) {
 		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the state volume %s itself", template.Name, volume)}
 	}
-	// A Sandbox acts as its Identity through its WorkloadCredential, never a ServiceAccount token.
+	// A Sandbox acts as its Identity through its workload credential, never a ServiceAccount token.
 	spec.ServiceAccountName, spec.AutomountServiceAccountToken = "default", new(false)
 	if blocked := withLaunch(sandbox, template, spec); blocked != nil {
 		return nil, blocked
@@ -978,9 +977,9 @@ func podHasSchedulingFailure(pod *corev1.Pod) bool {
 	return failed
 }
 
-// SetupWithManager wires the watches: each Sandbox, its ConfigMap and WorkloadCredential,
-// the Pods, VMIs and state PVC carrying its label, the Events about those Pods, and the templates
-// and Identity it names.
+// SetupWithManager wires the watches: each Sandbox, its ConfigMap, the Pods, VMIs and state PVC
+// carrying its label, the Events about those Pods, and the templates and Identity it names. A starting
+// workload retries until PolicyService reports its credential issued.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if r.Rows != nil && r.Namespace == "" {
 		return errors.New("Sandbox rows need the Sandbox namespace")
@@ -1036,15 +1035,6 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if r.States != nil {
 		setup = setup.WatchesRawSource(source.Channel(r.States.Events, &handler.EnqueueRequestForObject{}))
 	}
-	// A starting workload waits for the Policy Controller to issue its WorkloadCredential. The
-	// requester reads the record uncached, so this watch only spares the runtimeCredentialRetry wait.
-	setup = setup.Watches(&workloadapi.WorkloadCredential{}, handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []reconcile.Request {
-		name, _, ok := obj.(*workloadapi.WorkloadCredential).Sandbox()
-		if !ok {
-			return nil
-		}
-		return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: name}}}
-	}))
 	if r.KubeVirt {
 		setup = setup.Watches(&kubevirtv1.VirtualMachine{}, bySandboxLabel).Watches(&kubevirtv1.VirtualMachineInstance{}, bySandboxLabel)
 	}

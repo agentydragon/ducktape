@@ -244,10 +244,10 @@ func (r *requester) Inspect(ctx context.Context, owner Owner) (*Snapshot, error)
 	return InspectRecord(record, owner), nil
 }
 
-func ForRecords(records Records) Requester { return &requester{records: records} }
+func ForRecords(records Records) Lifecycle { return &requester{records: records} }
 
 // New returns a native Requester. The reader must read the API server directly.
-func New(reader client.Reader, writer client.Writer) (Requester, error) {
+func New(reader client.Reader, writer client.Writer) (Lifecycle, error) {
 	records, err := NativeRecords(reader, writer)
 	if err != nil {
 		return nil, err
