@@ -3822,8 +3822,8 @@ neither holds Sandbox RBAC. Sandbox record access left outside Environments:
   Sandbox reads. KubeVirt launcher admission reads the VirtualMachine's Sandbox labels, not the
   Sandbox.
 
-Remaining slice: Bazel visibility keeping `sandboxes/api`, `sandboxreader` and `environments/lifecycle` inside
-Environments.
+Remaining slice: Bazel visibility keeping `sandboxes/api` and `environments/lifecycle` inside Environments.
+`sandboxreader` is already Go-internal to Environments (`environments/internal/sandboxreader`).
 **Exit:** nothing outside `environments/` can import the Sandbox API or readers, and no deployment
 outside Environments holds Sandbox RBAC except operator diagnostics roles.
 
@@ -3863,10 +3863,9 @@ If registration shares a database with Identity, a reference could replace the S
 
 **Remaining: retire the CR** per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
 
-1. Move the `sandboxes/sandboxreader` tests off Sandbox CRs. Everything else in Environments already reads and
-   writes only rows.
-2. Delete the Sandbox CRD from `agentplane/crds`, then from the cluster by hand: its Kustomization does not
-   prune. Move or delete the manual `x/vm_kvm` cleanup probe, which still creates a Sandbox CR.
+Delete the Sandbox CRD from `agentplane/crds`, then from the cluster by hand: its Kustomization does not prune.
+Move or delete the manual `x/vm_kvm` cleanup probe, which still creates a Sandbox CR. Environments and its tests
+already read and write only rows.
 
 ### `ENVIRONMENT_RECORD_GRANULARITY` — reconsider the Environment record's granularity
 

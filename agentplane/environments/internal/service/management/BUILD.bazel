@@ -17,7 +17,7 @@ go_library(
         "//agentplane/policy/identityclaims",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/sandboxes/api",
-        "//agentplane/sandboxes/sandboxreader",
+        "//agentplane/environments/internal/sandboxreader",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",
         "@io_k8s_client_go//util/retry",

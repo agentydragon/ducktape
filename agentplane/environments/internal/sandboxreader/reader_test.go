@@ -2,18 +2,21 @@ package sandboxreader_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"sync/atomic"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -32,15 +35,18 @@ var (
 	apiClient  client.WithWatch
 )
 
-// TestMain runs one API server for every test; each test works in a namespace of its own.
+// TestMain runs one API server for every test; each test works in a namespace of its own, with Sandbox records of its
+// own.
 func TestMain(m *testing.M) {
-	os.Exit(policyservicetesting.RunTests(func() int { return runWithAPIServer(m) }))
+	os.Exit(policyservicetesting.RunTests(func() int {
+		return recordstoretesting.RunTests(func() int { return runWithAPIServer(m) })
+	}))
 }
 
 func runWithAPIServer(m *testing.M) int {
 	return kubeapiserver.Run(m, func(server *kubeapiserver.Server) (err error) {
 		scheme := runtime.NewScheme()
-		for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, sandboxapi.AddToScheme, policyapi.AddToScheme} {
+		for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme} {
 			if err := add(scheme); err != nil {
 				return err
 			}
@@ -50,12 +56,14 @@ func runWithAPIServer(m *testing.M) int {
 	})
 }
 
-// fixture is one test's namespace on the shared API server.
+// fixture is one test's namespace on the shared API server, and its Sandbox records.
 type fixture struct {
 	t         *testing.T
 	namespace string
 	// policy serves the namespace's Identities; tests create them only through it.
 	policy *policyservicetesting.Fixture
+	rows   *recordstore.Store
+	db     *sql.DB
 }
 
 func newFixture(t *testing.T) fixture {
@@ -63,6 +71,7 @@ func newFixture(t *testing.T) fixture {
 	f := fixture{t: t, namespace: fmt.Sprintf("test-%d", namespaces.Add(1))}
 	f.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: f.namespace}})
 	f.policy = policyservicetesting.New(t, apiClient, f.namespace, peertls.SandboxControllerURI)
+	f.rows, f.db = recordstoretesting.Listening(t)
 	return f
 }
 
@@ -74,9 +83,14 @@ func (f fixture) create(object client.Object) {
 	}
 }
 
+// objects reads Sandboxes from the test's records and every other kind from the API server, as Environments reads.
+func (f fixture) objects() client.Reader {
+	return recordstore.Reader{Store: f.rows, Objects: apiClient}
+}
+
 func (f fixture) reader() *sandboxreader.Reader {
 	f.t.Helper()
-	reader, err := sandboxreader.New(f.namespace, apiClient, f.identities())
+	reader, err := sandboxreader.New(f.namespace, f.objects(), f.identities())
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -94,7 +108,7 @@ func (f fixture) sandbox(name string) *sandboxapi.Sandbox {
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: name},
 		Spec:       sandboxapi.SandboxSpec{Template: "test-template"},
 	}
-	f.create(resource)
+	recordstoretesting.Record(f.t, f.db, resource)
 	return resource
 }
 
@@ -212,7 +226,7 @@ func TestExecutionAccountFailsClosedForMissingOrReplacedResources(t *testing.T) 
 	})
 }
 
-// failingObjectReader fails reads of one kind, a fault the API server does not produce on demand.
+// failingObjectReader fails reads of one kind, a fault neither the records nor the API server produce on demand.
 type failingObjectReader struct {
 	client.Reader
 	sandboxErr, accountErr error
@@ -245,7 +259,7 @@ func TestExecutionAccountPropagatesKubernetesReadErrorsWithoutIdentity(t *testin
 		{name: "ServiceAccount read", fail: failingObjectReader{accountErr: errors.New("api unavailable")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.fail.Reader = apiClient
+			tc.fail.Reader = f.objects()
 			reader, err := sandboxreader.New(f.namespace, tc.fail, f.identities())
 			if err != nil {
 				t.Fatal(err)
@@ -276,7 +290,7 @@ func TestGetReadsTheSandboxAndItsIdentity(t *testing.T) {
 	}
 }
 
-// uidlessReader reads Sandboxes without their UID, which no API server serves.
+// uidlessReader reads Sandboxes without their UID, which no record holds.
 type uidlessReader struct{ client.Reader }
 
 func (r uidlessReader) Get(ctx context.Context, key types.NamespacedName, object client.Object, options ...client.GetOption) error {
@@ -288,7 +302,7 @@ func (r uidlessReader) Get(ctx context.Context, key types.NamespacedName, object
 func TestGetRefusesWhatHasNoSandboxOrNoUsableIdentity(t *testing.T) {
 	f := newFixture(t)
 	f.sandbox("no-uid")
-	reader, err := sandboxreader.New(f.namespace, uidlessReader{apiClient}, f.identities())
+	reader, err := sandboxreader.New(f.namespace, uidlessReader{f.objects()}, f.identities())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,8 +371,8 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveSandbox(t *testing.
 		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "missing-identity"}},
 	}
 	identity := f.policy.CreateIdentityAndWait(f.t, "present-identity")
-	for _, object := range []client.Object{named, dangling} {
-		f.create(object)
+	for _, sandbox := range []*sandboxapi.Sandbox{named, dangling} {
+		recordstoretesting.Record(f.t, f.db, sandbox)
 	}
 	unnamed := f.sandbox("names-no-identity")
 	reader := f.reader()

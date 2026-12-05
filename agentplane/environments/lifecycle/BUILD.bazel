@@ -16,7 +16,7 @@ go_library(
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/sandboxes/api",
-        "//agentplane/sandboxes/sandboxreader",
+        "//agentplane/environments/internal/sandboxreader",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/api/errors",
         "@io_k8s_apimachinery//pkg/types",
