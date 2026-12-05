@@ -3668,9 +3668,8 @@ neither holds Sandbox RBAC. Sandbox record access left outside Environments:
   [registration handoff](../docs/workload_registration_cutover.md).
 - **Session Dispatcher:** `sandboxes/api` constants only.
 - **Not record reads:** History ingress and the Dispatcher mailbox check that a credential's
-  Kubernetes owner is a Sandbox (`ENVIRONMENT_ATTACHMENT_AUTH`). Egress, inference and History keep
-  Sandbox RBAC from their retired workload readers until their Kubernetes cleanup. KubeVirt launcher
-  admission reads the Sandbox chain as provisioning.
+  Kubernetes owner is a Sandbox (`ENVIRONMENT_ATTACHMENT_AUTH`). The Egress Role still grants
+  Sandbox reads. KubeVirt launcher admission reads the Sandbox chain as provisioning.
 
 Remaining slices, each its own PR: Policy Controller reads; Bazel visibility
 keeping `sandboxes/api`, `sandboxreader` and `environments/lifecycle` inside Environments.

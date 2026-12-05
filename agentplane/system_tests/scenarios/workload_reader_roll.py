@@ -481,6 +481,7 @@ async def live_session_continues_after_the_reader_roll(
                 "after-egress-settings-restore", "Read the marker after restoring the Egress Pod template."
             )
             await _wait_for_service_account_get(cluster, "egress", GROUP, "workloadcredentials", expected=False)
+            await _wait_for_service_account_get(cluster, "llm-ingress", GROUP, "sandboxes", expected=False)
             # Exercise an old selector-bearing settings file, then the generated selector-free
             # file on a replacement ingress Pod. The actual Session call verifies workload
             # authentication still resolves through the scoped PolicyService grant.
@@ -491,7 +492,9 @@ async def live_session_continues_after_the_reader_roll(
                 "settings.yaml",
                 {"resolve_workloads_via_policy_service": True},
             ) as legacy_settings:
-                await _assert_direct_registration_read_absent(cluster, "role/llm-ingress-sandbox-reader")
+                await _wait_for_service_account_get(
+                    cluster, "llm-ingress", GROUP, "workloadcredentials", expected=False
+                )
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-inference-legacy-settings", "Read the marker with the legacy setting.")
                 async with _roll_settings(
@@ -502,7 +505,9 @@ async def live_session_continues_after_the_reader_roll(
                     {},
                     remove={"resolve_workloads_via_policy_service"},
                 ):
-                    await _assert_direct_registration_read_absent(cluster, "role/llm-ingress-sandbox-reader")
+                    await _wait_for_service_account_get(
+                        cluster, "llm-ingress", GROUP, "workloadcredentials", expected=False
+                    )
                     assert await credential_id() == original_credential_id
                     await check_next_turn(
                         "after-inference-selector-removal", "Read the marker with selector-free settings."
