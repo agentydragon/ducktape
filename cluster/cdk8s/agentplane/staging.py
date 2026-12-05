@@ -644,7 +644,6 @@ def environment(*, identity_catalog: bool) -> Environment:
         ),
         settle_deltas=True,
         history_event_block_writes=True,
-        sandbox_policy_service_workload_writer=True,
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),
         llm_ingress=LlmIngressProps(
@@ -689,7 +688,6 @@ def environment(*, identity_catalog: bool) -> Environment:
         ),
         actions=ActionsProps(
             central_sampler_session_delegation=True,
-            policy_service_workload_writer=True,
             hostname=_ACTIONS_HOSTNAME,
             operator_oidc=_FEDERATION_TARGET,
             caller_service_account_namespaces=frozenset({STAGING_NAMESPACE, haku_namespace.NAMESPACE}),

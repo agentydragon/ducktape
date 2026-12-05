@@ -403,7 +403,6 @@ def actions_props(
 ) -> ActionsProps:
     return ActionsProps(
         central_sampler_session_delegation=central_sampler_session_delegation,
-        policy_service_workload_writer=True,
         operator_oidc=operator_oidc,
         caller_service_account_namespaces=frozenset({NAMESPACE}),
         mcp_servers={},
@@ -471,7 +470,6 @@ def environment(
         if runtime is not SandboxRuntime.POD
         else None,
         vm_console_autologin=True,
-        sandbox_policy_service_workload_writer=True,
     )
 
 
