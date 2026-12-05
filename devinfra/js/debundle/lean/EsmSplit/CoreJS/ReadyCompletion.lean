@@ -326,10 +326,6 @@ def Expr.keyName? : Expr → Option String
   | .str k => k.toString?
   | _ => none
 
-def Expr.isLiteral : Expr → Bool
-  | .undef | .null | .bool _ | .num _ | .str _ => true
-  | _ => false
-
 /-- The decoded names of object literal entries. -/
 def propNames : List PropDef → List String
   | [] => []
@@ -441,6 +437,7 @@ def Expr.total : Expr → Bool
   | .undef | .null | .bool _ | .num _ | .str _ | .var _ | .host _ | .this | .func _
   | .regexp _ => true
   | e@(.binary ..) => e.literalArithmetic
+  | e@(.seq ..) => e.padded
   | .unary op operand => localUnaryOperand op operand && operand.isLiteral
   | .cls _ _ _ members =>
     totalMembers members && (staticFieldNames members).Nodup &&
@@ -473,7 +470,7 @@ mutual
 /-- A fuel bound above which a total expression completes. -/
 def Expr.need : Expr → Nat
   | e@(.binary ..) => e.arithDepth
-  | .unary _ _ => 2
+  | .unary _ _ | .seq _ _ => 2
   | .arr elems => needAll elems + 1
   | .obj props => needProps props + 1
   | .cls _ _ _ members => max (members.length + 1) (needStatic members) + 1
@@ -949,6 +946,11 @@ theorem total_completes (n : Nat) :
         obtain ⟨x, hx⟩ := evalExpr_literalArithmetic_ok (W := W) env (n + 1) _ hr
           (by simpa [Expr.need] using hn)
         exact ⟨_, s, by rw [hx]; rfl, hs⟩
+      case seq a b =>
+        change ∃ v t, evalExpr (n + 1) env (.seq a b) s = .ok v t ∧ Sized t
+        rcases evalExpr_padded (W := W) (n + 1) env _ hr with ⟨small, _⟩ | ⟨v, hv⟩
+        · simp only [Expr.need] at hn; omega
+        · exact ⟨v, s, by rw [hv]; rfl, hs⟩
       case unary op operand =>
         simp only [Bool.and_eq_true] at hr
         change ∃ v t, evalExpr (n + 1) env (.unary op operand) s = .ok v t ∧ Sized t

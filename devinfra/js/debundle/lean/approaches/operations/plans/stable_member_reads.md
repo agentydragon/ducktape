@@ -87,8 +87,8 @@ Admitted:
 
 - Initializer `o.k`: `.get (.var o) (.str (.text k))`, non-computed string key.
 - `o`'s declarer: `.decl _ o (.obj ps)` with every key a static string (`.str (.text _)`), keys distinct, values allocation-only; a fact for `k` only when its value is a primitive literal (today: all values numbers).
-- Today and steps 2–3: every unit between the declarer and the read in **each** order is allocation-only (`Extends`) or a recognized projection step. Step 4: or isolated from `o`'s region while that region is closed.
-- Step 3: `o.k` as a leaf inside an object or array literal (`DEFAULT_ELEMENT_PROPS = {roughness: ROUGHNESS.artist, …}`), via `padded` admitted by `allocOnly`/`ready`/`total`/`readsNow`.
+- Today and step 2: every unit between the declarer and the read in **each** order is allocation-only (`Extends`) or a recognized projection step. Step 4: or isolated from `o`'s region while that region is closed.
+- `o.k` as a leaf inside an object or array literal among allocation-only values (`DEFAULT_ELEMENT_PROPS = {roughness: ROUGHNESS.artist, …}`; `PrefixProjection.nestedReads`), replaced by `.seq .undef (.num x)` (`Expr.padded`, admitted by `allocOnly`/`ready`/`total`). Fixture [`nested_member_read`](../fixtures/nested_member_read/).
 
 Refused (fact never made, or forgotten):
 
@@ -104,11 +104,10 @@ Refused (fact never made, or forgotten):
 
 Each PR adds a fixture under `approaches/operations/fixtures/` per [bug reproductions](../../../../docs/bug_reproductions.md), with a negative case for each refusal it touches.
 
-2. **`lean-literal-record-facts`**: `.numbers` → `.fields` (primitive values, mixed allocation-only records), `literalRecord_origin`, `padded` for strings/booleans/null/undefined, `pureInitializer?` and `ExactProjectedSwap.checkClosed` cases. `RecordOrigin.lean` ~+80, `PrefixProjection.lean` ~+60/−30, `LinkedPivotCheck.lean` ~+30. ~250 lines.
-3. **`lean-nested-member-reads`**: `padded` in the fragment; `Leaf` with a 2-step cost for `o.k`. `Fragment.lean` ~+15, `Frame.lean` (`allocOnly_keeps`) ~+25, `ReadyInitializer.lean` ~+25, `ReadyCompletion.lean` ~+40, local/frame cases (`decl_local`, `ExpressionFrame`) ~+30, `PrefixProjection.lean` ~+50. ~250 lines. Independent of 2 except for string leaves.
-4. **`lean-region-framed-facts`**: the step-4 transport above. `LinkedPivotInit.lean` ~+30, `PrefixProjection.lean` ~+250 (new import of `LinkedPivotReads`/`LinkedPivotCheck`; check for cycles), fixture with an effectful unit between record and read. ~350 lines. Needed for reads across unrecognized units, e.g. `COLOR_PALETTE.black` read from another module.
+- **Step 2, `lean-literal-record-facts`**: `.numbers` → `.fields` (primitive values, mixed allocation-only records), `literalRecord_origin`, string/boolean/null/undefined leaves in `leaf?` (`Expr.padded` already admits them), `pureInitializer?` and `ExactProjectedSwap.checkClosed` cases. `RecordOrigin.lean` ~+80, `PrefixProjection.lean` ~+60/−30, `LinkedPivotCheck.lean` ~+30. ~250 lines.
+- **Step 4, `lean-region-framed-facts`**: the step-4 transport above. `LinkedPivotInit.lean` ~+30, `PrefixProjection.lean` ~+250 (new import of `LinkedPivotReads`/`LinkedPivotCheck`; check for cycles), fixture with an effectful unit between record and read. ~350 lines. Needed for reads across unrecognized units, e.g. `COLOR_PALETTE.black` read from another module.
 
-2 and 3 can run in parallel; 4 after 2.
+4 after 2.
 
 Other `constants` blockers after `An`, from upstream `constants.ts` (order in the bundle unverified), not in this plan: `MIME_TYPES = {…, ...IMAGE_MIME_TYPES}` (spread), `ALLOWED_PASTE_MIME_TYPES` (`Object.values`, spread), `LIBRARY_DISABLED_TYPES = new Set(…)`, `EXPORT_SOURCE = window.… || window.location.origin`. `constants` does not extract on this plan alone.
 

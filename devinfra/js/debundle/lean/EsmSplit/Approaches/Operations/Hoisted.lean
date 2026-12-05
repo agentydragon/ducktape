@@ -92,8 +92,10 @@ private def numericShape : Expr → Bool
 /-- The first executable unit that runs ahead of a unit it followed in the
 source and is neither an allocation-only declaration or statement, a
 declaration whose initializer `intrinsics` prove pure (`pureInitializer?`), nor
-a declaration whose initializer is a member read `o.k` or Number arithmetic,
-which `PrefixProjection` may replace by a pure stand-in.
+a declaration whose initializer is a member read `o.k`, Number arithmetic, or
+a literal holding such reads among allocation-only values
+(`PrefixProjection.nestedReads`), which `PrefixProjection` may replace by a pure
+stand-in.
 The pivot proof relates normal completions only, so a unit run ahead must not
 throw: that would suppress output the source produces before an uncaught
 exception. This is only a fast pre-filter. Every unit run ahead is proven not to throw there by the linked
@@ -113,7 +115,9 @@ private def throwingAdvance? (intrinsics : List StableIntrinsic) (source candida
       -- property, and arithmetic over known Number bindings, by pure
       -- stand-ins; the linked check refuses any other such initializer.
       | .decl _ _ (.get (.var _) (.str (.text _))) => true
-      | .decl _ _ e => (e matches .binary ..) && numericShape e || (pureInitializer? intrinsics e).isSome
+      | .decl _ _ e =>
+        (e matches .binary ..) && numericShape e || PrefixProjection.nestedReads e ||
+          (pureInitializer? intrinsics e).isSome
       | _ => false
     if done < i && !u.stmt.quietAhead && u.stmt.allocs.isNone && !pure then
       return some u.id
