@@ -8,6 +8,7 @@ go_library(
         "git_run.go",
         "github.go",
         "main.go",
+        "progress.go",
         "removal.go",
         "report.go",
         "run.go",
@@ -15,10 +16,10 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/devinfra/gc/native",
     visibility = ["//visibility:private"],
     deps = [
-        "@com_github_charmbracelet_x_ansi//:ansi",
         "@com_github_dustin_go_humanize//:go-humanize",
         "@com_github_prometheus_procfs//:procfs",
         "@com_github_spf13_cobra//:cobra",
+        "@land_charm_bubbletea_v2//:bubbletea",
         "@land_charm_lipgloss_v2//:lipgloss",
         "@org_golang_x_sync//errgroup",
         "@org_golang_x_sys//unix",
@@ -41,7 +42,7 @@ go_test(
     ],
     embed = [":native_lib"],
     deps = [
-        "@com_github_charmbracelet_x_ansi//:ansi",
+        "@land_charm_bubbletea_v2//:bubbletea",
         "@land_charm_lipgloss_v2//:lipgloss",
     ],
 )
