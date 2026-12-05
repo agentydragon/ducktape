@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -12,8 +13,6 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -27,17 +26,18 @@ type reconcilerIdentities struct {
 	identity auth.Identity
 }
 
-var identitiesOf sync.Map // *Reconciler -> reconcilerIdentities
+// identitiesOf is keyed by a test Reconciler's Rows, which a Reconciler standing for a controller restart shares.
+var identitiesOf sync.Map // *recordstore.Store -> reconcilerIdentities
 
 func registerIdentities(t *testing.T, r *Reconciler, policy *policyservicetesting.Fixture, identity auth.Identity) {
 	t.Helper()
-	identitiesOf.Store(r, reconcilerIdentities{policy: policy, identity: identity})
-	t.Cleanup(func() { identitiesOf.Delete(r) })
+	identitiesOf.Store(r.Rows, reconcilerIdentities{policy: policy, identity: identity})
+	t.Cleanup(func() { identitiesOf.Delete(r.Rows) })
 }
 
 func identitiesFor(t *testing.T, r *Reconciler) reconcilerIdentities {
 	t.Helper()
-	found, ok := identitiesOf.Load(r)
+	found, ok := identitiesOf.Load(r.Rows)
 	if !ok {
 		t.Fatal("reconciler was not built by newReconciler or newCredentialReconciler")
 	}
@@ -92,7 +92,20 @@ func assertNoAccountOrBinding(t *testing.T, c client.Client) {
 
 func recordSubject(t *testing.T, r *Reconciler) workloadapi.Subject {
 	t.Helper()
-	return readRecord(t, r.Client, getSandbox(t, r)).Spec.Subject
+	return readRecord(t, r, getSandbox(t, r)).Spec.Subject
+}
+
+// registerAs registers the Sandbox's workload as acting as identity, bound to binding, as an earlier start under that
+// Identity left it.
+func registerAs(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, identity auth.Identity, binding requester.Binding) {
+	t.Helper()
+	if _, err := r.Credentials.Ensure(t.Context(), requester.Request{
+		Owner:   runtimecredentials.Owner(sandbox),
+		Subject: requester.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
+		Binding: binding,
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestASandboxActingAsNoLiveIdentityStartsNothingAndCreatesNothing(t *testing.T) {
@@ -104,8 +117,8 @@ func TestASandboxActingAsNoLiveIdentityStartsNothingAndCreatesNothing(t *testing
 				t.Fatalf("Pod %s started with no live identity", pod.Name)
 			}
 			assertNoAccountOrBinding(t, c)
-			if err := c.Get(context.Background(), sandboxKey, &workloadapi.WorkloadCredential{}); !apierrors.IsNotFound(err) {
-				t.Errorf("WorkloadCredential: %v, want none while nothing may start", err)
+			if registered(t, r, sandboxKey) {
+				t.Error("a registration exists while nothing may start")
 			}
 			sandbox := getSandbox(t, r)
 			if reason := runningReason(t, r); reason != "IdentityMissing" {
@@ -144,23 +157,9 @@ func TestASandboxActingAsALiveIdentityRunsOnTheDefaultAccountWithItsCredential(t
 	}
 }
 
-func TestSandboxRevokesALegacyCredentialWithoutIdentityBeforeStart(t *testing.T) {
-	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{
-		Namespace: namespace,
-		Name:      sandboxName,
-		UID:       sandboxUID,
-	}}
-	legacy := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: namespace,
-			Name:      sandboxName,
-			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(
-				sandbox, sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind),
-			)},
-		},
-		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{}},
-	}
-	r, c := newIdentityReconciler(t, "test-agent", legacy)
+func TestSandboxRevokesACredentialOfAnotherIdentityBeforeStart(t *testing.T) {
+	r, _ := newIdentityReconciler(t, "test-agent")
+	registerAs(t, r, getSandbox(t, r), policyOf(t, r).CreateIdentityAndWait(t, "other-agent"), nil)
 
 	requests, err := r.runtimeCredentialRequests(context.Background(), getSandbox(t, r))
 	if err != nil {
@@ -173,47 +172,28 @@ func TestSandboxRevokesALegacyCredentialWithoutIdentityBeforeStart(t *testing.T)
 	if blocked == nil || blocked.Reason != "IdentityChanged" {
 		t.Fatalf("RequestStart blocked = %v, want IdentityChanged", blocked)
 	}
-	if err := c.Get(context.Background(), sandboxKey, &workloadapi.WorkloadCredential{}); !apierrors.IsNotFound(err) {
-		t.Errorf("legacy WorkloadCredential = %v, want revoked before the Identity is requested", err)
+	if registered(t, r, sandboxKey) {
+		t.Error("the other Identity's registration was not revoked before the Identity is requested")
 	}
 }
 
-func TestRunningSandboxReplacesLegacyCredentialWithoutIdentityWithoutRetargeting(t *testing.T) {
-	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{
-		Namespace: namespace,
-		Name:      sandboxName,
-		UID:       sandboxUID,
-	}}
-	legacy := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: namespace,
-			Name:      sandboxName,
-			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(
-				sandbox, sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind),
-			)},
-		},
-		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{},
-			Binding: &workloadapi.Binding{PodUID: "legacy-pod-uid"},
-			Pod:     &workloadapi.PodRef{Name: sandboxName, UID: "legacy-pod-uid"},
-		},
-	}
-	r, c := newIdentityReconciler(t, "test-agent", legacy)
-	sandbox = getSandbox(t, r)
-	before := readRecord(t, c, sandbox).Spec
+func TestRunningSandboxReplacesACredentialOfAnotherIdentityWithoutRetargeting(t *testing.T) {
+	r, _ := newIdentityReconciler(t, "test-agent")
+	sandbox := getSandbox(t, r)
+	earlier := requester.Pod{Name: sandboxName, UID: "earlier-pod-uid"}
+	registerAs(t, r, sandbox, policyOf(t, r).CreateIdentityAndWait(t, "other-agent"), earlier)
+	before := readRecord(t, r, sandbox).Spec
 
 	requests, err := r.runtimeCredentialRequests(context.Background(), sandbox)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, changed, pending, err := requests.RequestIncarnation(
-		context.Background(), sandbox, requester.Pod{Name: sandboxName, UID: "legacy-pod-uid"},
-	)
+	_, changed, pending, err := requests.RequestIncarnation(context.Background(), sandbox, earlier)
 	if err != nil || !changed || pending != nil {
 		t.Fatalf("RequestIncarnation = changed %v, pending %v, error %v; want changed with no request", changed, pending, err)
 	}
-	if after := readRecord(t, c, sandbox).Spec; !equality.Semantic.DeepEqual(after, before) {
-		t.Errorf("legacy WorkloadCredential spec changed in place: before %+v, after %+v", before, after)
+	if after := readRecord(t, r, sandbox).Spec; !equality.Semantic.DeepEqual(after, before) {
+		t.Errorf("the registration was retargeted in place: before %+v, after %+v", before, after)
 	}
 }
 

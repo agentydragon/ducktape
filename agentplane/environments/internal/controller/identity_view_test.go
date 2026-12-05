@@ -283,7 +283,7 @@ func TestIdentityChangeRetriesAFailedList(t *testing.T) {
 // resyncs, so the held start retries once the view answers; a Reconcile in between reads Unknown, then the live Identity.
 func TestAHeldStartIsRequeuedWhenTheViewGoesStaleAndRecovers(t *testing.T) {
 	view := newControllableViewWithGrace(t, 50*time.Millisecond)
-	view.setIdentity(defaultTestIdentity, viewIdentityUID)
+	view.setIdentity(defaultTestIdentity, "00000000-0000-4000-8000-00000000000a")
 	changes := startIdentityChangeSource(t, view, testSandboxes(t, "held"))
 
 	// The stream breaks; the view keeps answering through the grace, then turns stale on expiry.

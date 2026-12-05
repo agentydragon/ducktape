@@ -9,13 +9,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 type testFirecrackerStatus struct {
@@ -147,7 +145,7 @@ func TestFirecrackerReconcileSuspendsWithoutQuiescingOrDeletingPod(t *testing.T)
 	status := &testFirecrackerStatus{state: FirecrackerState{PodUID: "uid-pod", Phase: "running"}}
 	r.FirecrackerStatus = status
 	for attempt := 0; attempt < 8 && getPod(t, c) == nil; attempt++ {
-		issueCredential(t, c, sandboxKey)
+		issueCredential(t, r, sandboxKey)
 		if _, err := r.Reconcile(context.Background(), request); err != nil {
 			t.Fatal(err)
 		}
@@ -280,23 +278,17 @@ func TestFirecrackerLauncherLossAfterStatusConflictRetainsState(t *testing.T) {
 			ctx := context.Background()
 			r, c := newReconciler(t, true, firecrackerTemplate())
 			concurrentWrites := 0
-			r.Credentials = testRequester(t, interceptor.NewClient(c.(client.WithWatch), interceptor.Funcs{
-				Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
-					if err := c.Update(ctx, obj, opts...); err != nil {
-						return err
-					}
-					if record, ok := obj.(*workloadapi.WorkloadCredential); ok && record.Spec.Pod != nil {
-						// A concurrent Sandbox writer races the final status update after the
-						// launcher is created and its credential is bound, before publication.
-						concurrentWrites++
-						changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.WakeGeneration++ })
-					}
-					return nil
-				},
-			}))
+			credentials := r.Credentials
+			r.Credentials = racingBind{Lifecycle: credentials, race: func(context.Context) error {
+				// A concurrent Sandbox writer races the final status update after the launcher is
+				// created and its credential is bound, before publication.
+				concurrentWrites++
+				changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.WakeGeneration++ })
+				return nil
+			}}
 			conflicted := false
 			for range 5 {
-				issueCredential(t, c, sandboxKey)
+				issueCredential(t, r, sandboxKey)
 				_, err := r.Reconcile(ctx, request)
 				if errors.Is(err, recordstore.ErrChanged) {
 					conflicted = true
@@ -326,7 +318,7 @@ func TestFirecrackerLauncherLossAfterStatusConflictRetainsState(t *testing.T) {
 			if deleting {
 				deleteSandbox(t, r)
 			}
-			restarted := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), Identities: r.Identities, States: NewRuntimeStates(nil, r.Now), Now: r.Now, Quiescer: &fakeQuiescer{}, Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates}
+			restarted := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, KubeVirt: true, Credentials: credentials, Identities: r.Identities, States: NewRuntimeStates(nil, r.Now), Now: r.Now, Quiescer: &fakeQuiescer{}, Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates}
 			if _, err := restarted.Reconcile(ctx, request); err != nil {
 				t.Fatal(err)
 			}
@@ -342,4 +334,29 @@ func TestFirecrackerLauncherLossAfterStatusConflictRetainsState(t *testing.T) {
 			}
 		})
 	}
+}
+
+// racingBind is a Lifecycle that runs race once an Ensure has bound the record to a new Pod.
+type racingBind struct {
+	requester.Lifecycle
+	race func(context.Context) error
+}
+
+func (r racingBind) Ensure(ctx context.Context, request requester.Request) (requester.Credential, error) {
+	before, err := r.Inspect(ctx, request.Owner)
+	if err != nil {
+		return nil, err
+	}
+	credential, err := r.Lifecycle.Ensure(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	after, err := r.Inspect(ctx, request.Owner)
+	if err != nil {
+		return nil, err
+	}
+	if before != nil && after != nil && after.RequestedPodUID != "" && after.RequestedPodUID != before.RequestedPodUID {
+		return credential, r.race(ctx)
+	}
+	return credential, nil
 }

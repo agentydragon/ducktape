@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -39,8 +38,6 @@ import (
 	ctrlconfig "sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
-
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
 
 func withCertificateCRD(t *testing.T) kubeapiserver.Option {
@@ -148,12 +145,12 @@ func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 	if _, err := kube.Clientset.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	// The serving controller acts through WorkloadCredentials and has no use for either resource.
+	// The serving controller watches only Sandboxes' labelled children and Pod Events: it keeps Sandboxes in rows and
+	// registers their workloads through PolicyService.
 	if _, err := kube.Clientset.RbacV1().Roles(ns).Create(ctx, &rbacv1.Role{
 		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "sandbox-controller"},
 		Rules: []rbacv1.PolicyRule{
 			{APIGroups: []string{""}, Resources: []string{"pods", "persistentvolumeclaims", "configmaps", "events"}, Verbs: []string{"get", "list", "watch"}},
-			{APIGroups: []string{policyapi.SchemeGroupVersion.Group}, Resources: []string{"workloadcredentials"}, Verbs: []string{"get", "list", "watch"}},
 		},
 	}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
@@ -284,15 +281,12 @@ func startController(t *testing.T, ns string) controllerFixture {
 		States:     NewRuntimeStates(nil, time.Now), Now: time.Now,
 		Rows: rows, Namespace: ns, Templates: rows,
 	}
-	r.Credentials, err = requester.New(mgr.GetAPIReader(), mgr.GetClient())
-	if err != nil {
-		t.Fatal(err)
-	}
+	r.Credentials = policy.WorkloadLifecycle(t)
 	if err := r.SetupWithManager(mgr); err != nil {
 		t.Fatal(err)
 	}
-	// The Policy Controller's issuer, which the Sandbox Controller requests its credentials from.
-	if err := (&issuer.Reconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Issuer: "test-runner-issuer"}).SetupWithManager(mgr); err != nil {
+	// The Policy Controller's provisioner, which issues the credentials the Sandbox Controller registers.
+	if err := mgr.Add(policy.WorkloadProvisioner(t, mgr.GetClient(), mgr.GetAPIReader(), ns)); err != nil {
 		t.Fatal(err)
 	}
 	if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}); err != nil {

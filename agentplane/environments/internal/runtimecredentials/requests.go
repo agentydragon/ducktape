@@ -129,10 +129,10 @@ func Identity(sandbox *sandboxapi.Sandbox, lookup IdentityLookup) (requester.Ide
 
 // credentialSubject is who the Sandbox's WorkloadCredential is requested for. An incarnation keeps
 // the Identity its record already names: a running workload never changes identity, even when that
-// Identity goes. A non-Identity record is unsupported; changed says a running incarnation must be
-// replaced, or an unbound record revoked before it is requested anew. blocked says no credential
-// may be requested now: no incarnation may start (Identity missing or unknown), or, for a running
-// incarnation, its credential cannot be requested while the Identity is unknown.
+// Identity goes. changed says a running incarnation must be replaced, or an unbound record revoked
+// before it is requested anew. blocked says no credential may be requested now: no incarnation may
+// start (Identity missing or unknown), or, for a running incarnation, its credential cannot be
+// requested while the Identity is unknown.
 //
 // Unknown never sets changed: only a current view that lacks the Identity may replace a workload.
 func (r Requests) credentialSubject(sandbox *sandboxapi.Sandbox, incarnation bool) (subject requester.Identity, changed bool, blocked *Gate) {
@@ -145,13 +145,8 @@ func (r Requests) credentialSubject(sandbox *sandboxapi.Sandbox, incarnation boo
 	_, unknown := r.Identity.(UnknownIdentity)
 	unknown = unknown && sandbox.Spec.Identity != nil
 	switch {
-	case incarnation && recorded.Name != "":
-		return recorded, gate == nil && recorded != desired, nil
 	case incarnation && recordExists:
-		// A Sandbox credential must name an Identity. An owned record with another subject cannot
-		// authenticate this incarnation, so replace it instead of carrying a legacy subject. This holds
-		// whatever the view says, stale included: it never depends on the Identity.
-		return desired, true, nil
+		return recorded, gate == nil && recorded != desired, nil
 	case incarnation && unknown:
 		// Whether the incarnation's credential record is gone for good cannot be told without the
 		// Identity; keep the workload and decide once the view answers.
@@ -162,7 +157,7 @@ func (r Requests) credentialSubject(sandbox *sandboxapi.Sandbox, incarnation boo
 	case gate != nil:
 		return requester.Identity{}, false, gate
 	default:
-		return desired, recordExists && (recorded.Name == "" || recorded != desired), nil
+		return desired, recordExists && recorded != desired, nil
 	}
 }
 

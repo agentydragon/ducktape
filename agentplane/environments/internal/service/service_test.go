@@ -214,18 +214,19 @@ func serveDiscoveryWithOptions(t *testing.T, policy *policyservicetesting.Fixtur
 	return environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, service) })), delegated
 }
 
-// serveDiscoveryWithComponentReader reads registrations from the WorkloadCredentials among objects.
+// serveDiscoveryWithComponentReader is serveDiscoveryWithPolicy over a new PolicyService.
 func serveDiscoveryWithComponentReader(t *testing.T, objects testObjects, catalog runtimeconfig.Catalog, wakeServiceCallers []string) environmentpb.EnvironmentServiceClient {
 	t.Helper()
-	policy := newPolicy(t, objects)
-	registrations, err := requester.New(objects.objects, objects.objects)
-	if err != nil {
-		t.Fatal(err)
-	}
+	return serveDiscoveryWithPolicy(t, newPolicy(t, objects), objects, catalog, wakeServiceCallers)
+}
+
+// serveDiscoveryWithPolicy reads Identities and workload registrations from policy.
+func serveDiscoveryWithPolicy(t *testing.T, policy *policyservicetesting.Fixture, objects testObjects, catalog runtimeconfig.Catalog, wakeServiceCallers []string) environmentpb.EnvironmentServiceClient {
+	t.Helper()
 	service, err := New(discoveryNamespace, objects.objects, policy.View(), catalog, discoveryLifecycle(t, policy, objects, wakeServiceCallers), objects.options(Options{
 		Claims:         sandboxclaims.Disabled(),
 		ServiceReaders: sets.New(peertls.ActionsURI), ServiceManagers: sets.New(peertls.ActionsURI), ServiceLaunchers: sets.New(peertls.RuntimeProxyURI),
-		WorkloadInspector: registrations,
+		WorkloadInspector: policy.WorkloadLifecycle(t),
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -306,28 +307,32 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	}
 }
 
-func TestIdentityRecordIsOnlyTheCurrentSandboxOwnedCredential(t *testing.T) {
+func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
 	request := &environmentpb.GetEnvironmentRequest{Target: target}
-	controller := true
-	owner := metav1.OwnerReference{APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: sandboxName, UID: sandboxUID, Controller: &controller}
 	for _, test := range []struct {
-		name     string
-		record   *workloadapi.WorkloadCredential
-		expected string
+		name string
+		// holder is the UID of the Sandbox the registration is for, which acts as identity; empty registers nothing.
+		holder, identity string
+		expected         string
 	}{
 		{name: "no retained record"},
-		{name: "identity subject", record: &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: sandboxName, OwnerReferences: []metav1.OwnerReference{owner}}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: "review-agent", UID: "identity-uid"}}}}, expected: "review-agent"},
-		{name: "legacy subject without Identity", record: &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: sandboxName, OwnerReferences: []metav1.OwnerReference{owner}}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{}}}},
-		{name: "prior Sandbox owner", record: &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: sandboxName, OwnerReferences: []metav1.OwnerReference{{APIVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name, UID: "old-sandbox-uid"}}}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: "old-agent", UID: "old-identity-uid"}}}}},
-		{name: "noncontroller reference", record: &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: sandboxName, OwnerReferences: []metav1.OwnerReference{{APIVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name, UID: owner.UID}}}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: "other-agent", UID: "other-identity-uid"}}}}},
+		{name: "current Sandbox", holder: sandboxUID, identity: "review-agent", expected: "review-agent"},
+		{name: "prior Sandbox of the name", holder: "old-sandbox-uid", identity: "old-agent"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			objects := []client.Object{sandboxObject(sandboxUID), executionAccountObject(sandboxUID)}
-			if test.record != nil {
-				objects = append(objects, test.record)
+			objects := readerWithObjects(t, sandboxObject(sandboxUID), executionAccountObject(sandboxUID))
+			policy := newPolicy(t, objects)
+			if test.holder != "" {
+				identity := policy.CreateIdentityAndWait(t, test.identity)
+				if _, err := policy.WorkloadLifecycle(t).Ensure(t.Context(), requester.Request{
+					Owner:   requester.ForSandbox(discoveryNamespace, sandboxName, types.UID(test.holder)),
+					Subject: requester.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
+				}); err != nil {
+					t.Fatal(err)
+				}
 			}
-			rpc := serveDiscoveryWithComponentReader(t, readerWithObjects(t, objects...), runtimeconfig.Catalog{}, nil)
+			rpc := serveDiscoveryWithPolicy(t, policy, objects, runtimeconfig.Catalog{}, nil)
 			got, err := rpc.GetEnvironmentIdentityRecord(serviceContext(t, peertls.ActionsURI), request)
 			if err != nil || got.GetIdentity().GetName() != test.expected {
 				t.Fatalf("identity record = %v, %v; want %q", got, err, test.expected)

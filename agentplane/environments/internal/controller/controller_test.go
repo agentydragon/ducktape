@@ -16,7 +16,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
@@ -117,7 +116,7 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 	tracker := clienttesting.NewObjectTracker(scheme, serializer.NewCodecFactory(scheme).UniversalDecoder())
 	podCount := 0
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjectTracker(tracker).WithObjects(objects...).
-		WithStatusSubresource(&kubevirtv1.VirtualMachineInstance{}, &workloadapi.WorkloadCredential{}).
+		WithStatusSubresource(&kubevirtv1.VirtualMachineInstance{}).
 		WithIndex(&corev1.Event{}, eventObjectUID, eventInvolvedUID).
 		WithInterceptorFuncs(interceptor.Funcs{Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 			// The API server assigns a PVC UID on creation; the fake tracker does not.
@@ -143,7 +142,7 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 		Claims: sandboxclaims.Disabled(),
 		Client: c, Objects: c, KubeVirt: true, Quiescer: &fakeQuiescer{},
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
-		Credentials: testRequester(t, c), Identities: policy.View(), Now: func() time.Time { return testNow },
+		Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), Now: func() time.Time { return testNow },
 		Rows: rows, Namespace: namespace, Templates: testTemplates{},
 	}
 	if template != nil {
@@ -166,7 +165,7 @@ func deleteIdentity(t *testing.T, r *Reconciler, identity auth.Identity) {
 func reconcileOnce(t *testing.T, r *Reconciler) {
 	t.Helper()
 	for attempt := 0; attempt < 5; attempt++ {
-		issueCredential(t, r.Client, sandboxKey)
+		issueCredential(t, r, sandboxKey)
 		if _, err := r.Reconcile(context.Background(), request); err != nil {
 			t.Fatal(err)
 		}
@@ -916,9 +915,8 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	connect(t, r, string(getPod(t, c).UID))
-	if record := getOrNil[workloadapi.WorkloadCredential](t, c, sandboxKey); record == nil || len(record.OwnerReferences) != 0 ||
-		record.Labels[sandboxapi.SandboxUIDLabel] != sandboxUID {
-		t.Fatalf("the running Sandbox's WorkloadCredential = %v, want one held by its UID label", record)
+	if record := policyOf(t, r).Workload(t, namespace, sandboxName); record.Labels[sandboxapi.SandboxUIDLabel] != sandboxUID {
+		t.Fatalf("the running Sandbox's registration = %v, want one held by its UID label", record)
 	}
 	r.Quiescer.(*fakeQuiescer).err = errors.New("Environment Runtime unreachable")
 	deleteSandbox(t, r)
@@ -955,9 +953,8 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
 		t.Fatalf("Sandbox still present after its finalizer's work: %v", err)
 	}
-	// No owner reference ties the record to the Sandbox CR, so only teardown removes it.
-	if getOrNil[workloadapi.WorkloadCredential](t, c, sandboxKey) != nil {
-		t.Fatal("the WorkloadCredential outlived its Sandbox's teardown")
+	if registered(t, r, sandboxKey) {
+		t.Fatal("the registration outlived its Sandbox's teardown")
 	}
 }
 
