@@ -79,7 +79,7 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
                 "binding_sweep_interval_seconds": 2,
             },
         ),
-        ("actions-settings", "settings.yaml", {"policy_service_workload_writer": True}),
+        ("actions-settings", "settings.yaml", {"policy_service_workload_writer": False}),
     ]
     # The fixture's writer requests the native registration before the handoff. After
     # import the fence still refuses its native writes and the writer uses PostgreSQL.
@@ -96,23 +96,6 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
             {"apiGroups": [GROUP], "resources": ["sandboxes/finalizers"], "verbs": ["update"]},
         ]
     )
-    (actions_role,) = (
-        item
-        for item in inputs.fixture.objects
-        if item["kind"] == "Role"
-        and item["metadata"].get("namespace") == inputs.fixture.namespace
-        and item["metadata"]["name"] == "actions"
-    )
-    (actions_registration_rule,) = (
-        rule
-        for rule in actions_role["rules"]
-        if rule["apiGroups"] == [GROUP]
-        and rule["resources"] == ["workloadcredentials"]
-        and {"create", "update", "delete"} <= set(rule["verbs"])
-    )
-    actions_registration_rule["verbs"] = [
-        verb for verb in actions_registration_rule["verbs"] if verb not in {"create", "update", "delete"}
-    ]
     for name, filename, patch in settings_patches:
         (config,) = (
             item
@@ -835,15 +818,19 @@ async def _assert_actions_writer_mode(cluster: Cluster, config_map: str, *, poli
     assert targets == {pod["metadata"]["name"] for pod in ready}
 
 
-@asynccontextmanager
-async def _roll_actions_writer(cluster: Cluster, *, policy_service: bool) -> AsyncIterator[None]:
-    deployment = json.loads(await cluster.kubectl("get", "deployment/actions", "-o", "json"))
+def _actions_settings_slot(deployment: dict[str, Any]) -> int:
     (slot,) = [
         index
         for index, volume in enumerate(deployment["spec"]["template"]["spec"]["volumes"])
         if volume.get("configMap", {}).get("name") == "actions-settings"
         or volume.get("configMap", {}).get("name", "").startswith("actions-settings-roll-")
     ]
+    return slot
+
+
+async def _set_actions_writer_mode(cluster: Cluster, *, policy_service: bool) -> None:
+    deployment = json.loads(await cluster.kubectl("get", "deployment/actions", "-o", "json"))
+    slot = _actions_settings_slot(deployment)
     original_name = deployment["spec"]["template"]["spec"]["volumes"][slot]["configMap"]["name"]
     original = json.loads(await cluster.kubectl("get", "configmap", original_name, "-o", "json"))
     settings = yaml.safe_load(original["data"]["settings.yaml"])
@@ -862,32 +849,17 @@ async def _roll_actions_writer(cluster: Cluster, *, policy_service: bool) -> Asy
         },
     )
 
-    async def apply(name: str, mode: bool) -> None:
-        await cluster.kubectl(
-            "patch",
-            "deployment/actions",
-            "--type=json",
-            "-p",
-            json.dumps(
-                [{"op": "replace", "path": f"/spec/template/spec/volumes/{slot}/configMap/name", "value": name}]
-            ),
-        )
-        await cluster.wait_for_rollout("deployment/actions")
-        await _assert_actions_writer_mode(cluster, name, policy_service=mode)
-
-    async def restore() -> None:
-        original_mode = yaml.safe_load(original["data"]["settings.yaml"])["policy_service_workload_writer"]
-        await apply(original_name, original_mode)
-        await cluster.kubectl("delete", "configmap", replacement, "--ignore-not-found")
-
-    try:
-        await apply(replacement, policy_service)
-        yield
-    except BaseException as error:
-        await cleanup_without_masking(error, restore)
-        raise
-    else:
-        await restore()
+    await cluster.kubectl(
+        "patch",
+        "deployment/actions",
+        "--type=json",
+        "-p",
+        json.dumps(
+            [{"op": "replace", "path": f"/spec/template/spec/volumes/{slot}/configMap/name", "value": replacement}]
+        ),
+    )
+    await cluster.wait_for_rollout("deployment/actions")
+    await _assert_actions_writer_mode(cluster, replacement, policy_service=policy_service)
 
 
 async def _set_actions_registration_writes(cluster: Cluster, *, allow: bool) -> None:
@@ -1087,48 +1059,55 @@ async def _action_box_writer_cutover(cluster: Cluster, running: LiveWorkloadSess
             await policies.wait_for_effective_policy(
                 read_policy, identity_name=identity["name"], binding_sets={binding: {policy_set}}
             )
+            deployment = json.loads(await cluster.kubectl("get", "deployment/actions", "-o", "json"))
+            settings_name = deployment["spec"]["template"]["spec"]["volumes"][_actions_settings_slot(deployment)][
+                "configMap"
+            ]["name"]
+            await _assert_actions_writer_mode(cluster, settings_name, policy_service=False)
+            await _assert_actions_registration_writes(cluster, allowed=True)
+            await running.check_next_turn(
+                "after-actions-native-writer", "Read the marker while Actions starts on the native writer."
+            )
+            native_box = "before-writer-switch"
+            native_pod, native_registration = await _create_action_box(
+                cluster, submit, identity, native_box, policy_service=False
+            )
+            boxes[native_box] = native_pod
+            await _assert_action_box_authenticated(submit, native_box)
+
+            await _set_actions_writer_mode(cluster, policy_service=True)
+            await _set_actions_registration_writes(cluster, allow=False)
+            await _assert_actions_registration_writes(cluster, allowed=False)
+            await running.check_next_turn(
+                "after-actions-policy-writer", "Read the marker after the PolicyService writer roll."
+            )
+            await _assert_action_box_authenticated(submit, native_box)
+            await _dispose_action_box(cluster, submit, native_box, native_pod, native_registration)
+            del boxes[native_box]
+
+            policy_box = "through-policy-writer"
+            policy_pod, policy_registration = await _create_action_box(
+                cluster, submit, identity, policy_box, policy_service=True
+            )
+            boxes[policy_box] = policy_pod
+            await _assert_action_box_authenticated(submit, policy_box)
+
             await _set_actions_registration_writes(cluster, allow=True)
-            async with _roll_actions_writer(cluster, policy_service=False):
-                await _assert_actions_registration_writes(cluster, allowed=True)
-                await running.check_next_turn(
-                    "after-actions-native-writer", "Read the marker after the native writer roll."
-                )
-                native_box = "before-writer-switch"
-                native_pod, native_registration = await _create_action_box(
-                    cluster, submit, identity, native_box, policy_service=False
-                )
-                boxes[native_box] = native_pod
-                await _assert_action_box_authenticated(submit, native_box)
+            await _set_actions_writer_mode(cluster, policy_service=False)
+            await _assert_actions_registration_writes(cluster, allowed=True)
+            await running.check_next_turn(
+                "after-actions-writer-rollback", "Read the marker after rolling Actions back to native."
+            )
+            await _assert_action_box_authenticated(submit, policy_box)
+            await _dispose_action_box(cluster, submit, policy_box, policy_pod, policy_registration)
+            del boxes[policy_box]
+            listed = await submit("list", {})
+            assert not listed.execution.result.struct_value.fields["sandboxes"].list_value.values
 
-                async with _roll_actions_writer(cluster, policy_service=True):
-                    await _set_actions_registration_writes(cluster, allow=False)
-                    await _assert_actions_registration_writes(cluster, allowed=False)
-                    await running.check_next_turn(
-                        "after-actions-policy-writer", "Read the marker after the PolicyService writer roll."
-                    )
-                    await _assert_action_box_authenticated(submit, native_box)
-                    await _dispose_action_box(cluster, submit, native_box, native_pod, native_registration)
-                    del boxes[native_box]
-
-                    policy_box = "through-policy-writer"
-                    policy_pod, policy_registration = await _create_action_box(
-                        cluster, submit, identity, policy_box, policy_service=True
-                    )
-                    boxes[policy_box] = policy_pod
-                    await _assert_action_box_authenticated(submit, policy_box)
-
-                    await _set_actions_registration_writes(cluster, allow=True)
-                    async with _roll_actions_writer(cluster, policy_service=False):
-                        await _assert_actions_registration_writes(cluster, allowed=True)
-                        await running.check_next_turn(
-                            "after-actions-writer-rollback", "Read the marker after rolling Actions back to native."
-                        )
-                        await _assert_action_box_authenticated(submit, policy_box)
-                        await _dispose_action_box(cluster, submit, policy_box, policy_pod, policy_registration)
-                        del boxes[policy_box]
-                        listed = await submit("list", {})
-                        assert not listed.execution.result.struct_value.fields["sandboxes"].list_value.values
-                    await _set_actions_registration_writes(cluster, allow=False)
+            # The core handoff test below exercises box writes through PostgreSQL. Restore that
+            # fixture state after the native rollback, while keeping this phase to three rolls.
+            await _set_actions_registration_writes(cluster, allow=False)
+            await _set_actions_writer_mode(cluster, policy_service=True)
             await running.check_next_turn(
                 "after-actions-writer-test-restore", "Read the marker after restoring the fixture's Actions settings."
             )
@@ -1138,7 +1117,7 @@ async def _action_box_writer_cutover(cluster: Cluster, running: LiveWorkloadSess
         finally:
 
             async def cleanup() -> None:
-                # All writer-mode contexts restore the fixture's PolicyService writer before this cleanup runs.
+                # Permit cleanup through whichever writer mode the failed step left active.
                 await _set_actions_registration_writes(cluster, allow=True)
                 for name, pod_name in tuple(boxes.items()):
                     await submit("dispose", {"name": name})
@@ -1154,7 +1133,10 @@ async def _action_box_writer_cutover(cluster: Cluster, running: LiveWorkloadSess
 
 async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSession) -> None:
     """Create, authenticate with, and dispose an Actions box through the PostgreSQL writer."""
-    actions_config = json.loads(await cluster.kubectl("get", "configmap", "actions-settings", "-o", "json"))
+    deployment = json.loads(await cluster.kubectl("get", "deployment/actions", "-o", "json"))
+    slot = _actions_settings_slot(deployment)
+    config_map = deployment["spec"]["template"]["spec"]["volumes"][slot]["configMap"]["name"]
+    actions_config = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))
     actions_settings = yaml.safe_load(actions_config["data"]["settings.yaml"])
     assert actions_settings["policy_service_workload_writer"] is True
     policy_config = json.loads(await cluster.kubectl("get", "configmap", "policy-controller-settings", "-o", "json"))
