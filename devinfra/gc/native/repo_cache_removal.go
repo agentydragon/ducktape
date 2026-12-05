@@ -53,7 +53,10 @@ func lockRepoCache(contents *os.File) (*os.File, error) {
 	return lock, nil
 }
 
-type repoCacheOutcome struct{ removalResult }
+type repoCacheOutcome struct {
+	removalResult
+	busy bool
+}
 
 // Include the detached directory identity in its name so a subsequent run
 // can resume our erasure without touching Bazel's own trash.
@@ -169,7 +172,7 @@ func resumeCacheEntries(ctx context.Context, contents *os.File, items []repoCach
 				events <- cleanupRemoval{}
 			}
 		}
-		events <- repoCacheOutcome{result}
+		events <- repoCacheOutcome{removalResult: result}
 	}
 }
 
@@ -235,11 +238,12 @@ func (p repoCachePlan) pruneEntries(ctx context.Context, contents *os.File, item
 	trash, results, err := p.detachCacheEntries(ctx, contents, items)
 	if err != nil {
 		status := failed
-		if errors.Is(err, errRepoCacheBusy) || errors.Is(err, context.Canceled) {
+		busy := errors.Is(err, errRepoCacheBusy)
+		if busy || errors.Is(err, context.Canceled) {
 			status = skipped
 		}
 		for _, item := range items {
-			events <- repoCacheOutcome{removalResult{path: item.path, status: status, reason: err.Error()}}
+			events <- repoCacheOutcome{removalResult: removalResult{path: item.path, status: status, reason: err.Error()}, busy: busy}
 		}
 		return
 	}
@@ -252,7 +256,7 @@ func (p repoCachePlan) pruneEntries(ctx context.Context, contents *os.File, item
 			result = finishCacheEntry(ctx, trash, result)
 			events <- cleanupRemoval{}
 		}
-		events <- repoCacheOutcome{result}
+		events <- repoCacheOutcome{removalResult: result}
 	}
 }
 

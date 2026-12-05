@@ -50,6 +50,7 @@ type baseReport struct {
 	rows                map[itemKind]reportRow
 	checkingPRs         int
 	cacheActivity       string
+	cacheLockSkips      int
 	activeRemovals      int
 	deleteForeignClones bool
 	warnings            []string
@@ -261,10 +262,12 @@ func (r *baseReport) cacheInspected(ctx context.Context, item repoCacheFinding) 
 	}
 }
 
-func (r *baseReport) cacheFinished(result removalResult) {
+func (r *baseReport) cacheFinished(result repoCacheOutcome) {
 	r.rows[repoCacheEntries].removals[result.status]++
 	r.log.Info("repo cache cleanup", "path", result.path, "status", result.status, "reason", result.reason, "trash", result.trash)
-	if result.status != removed {
+	if result.busy {
+		r.cacheLockSkips++
+	} else if result.status != removed {
 		message := fmt.Sprintf("%s %q: %s", result.status, result.path, result.reason)
 		if result.trash != "" {
 			message += fmt.Sprintf(" (%q)", result.trash)
@@ -345,6 +348,9 @@ func (r *baseReport) finish(interrupted bool) {
 func (r *baseReport) printDetails() {
 	if r.rows[gitForeignClones].verdicts[candidate] > 0 && !r.deleteForeignClones {
 		fmt.Fprintln(r.out, "Use --prune --delete-foreign-clones to remove eligible independent clones.")
+	}
+	if r.cacheLockSkips > 0 {
+		fmt.Fprintf(r.out, "Bazel's repo cache was busy. Skipped %d entries.\n", r.cacheLockSkips)
 	}
 	for _, warning := range r.warnings {
 		fmt.Fprintln(r.out, warning)
