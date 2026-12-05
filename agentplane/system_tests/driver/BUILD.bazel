@@ -744,6 +744,7 @@ py_library(
         ":sandbox_ownership",
         ":tracing",
         "//agentplane:crd_group",
+        "//agentplane:sandbox_resource",
         "//agentplane/app/testing:client",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/proto:identity_pb2",

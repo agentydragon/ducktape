@@ -37,7 +37,7 @@ func testVMRuntimeOwnership(t *testing.T, mode peertls.SecurityMode) {
 			vm.UID = "replacement-vm-uid"
 		},
 		"foreign Sandbox": func(_ *sandboxapi.Sandbox, _ *corev1.Pod, _ *kubevirtv1.VirtualMachineInstance, vm *kubevirtv1.VirtualMachine) {
-			vm.OwnerReferences[0].UID = "other-sandbox-uid"
+			vm.Labels[sandboxapi.SandboxUIDLabel] = "other-sandbox-uid"
 		},
 		"foreign VM group": func(_ *sandboxapi.Sandbox, _ *corev1.Pod, vmi *kubevirtv1.VirtualMachineInstance, _ *kubevirtv1.VirtualMachine) {
 			vmi.OwnerReferences[0].APIVersion = "other.example/v1"
@@ -56,7 +56,7 @@ func testVMRuntimeOwnership(t *testing.T, mode peertls.SecurityMode) {
 			}
 			vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{
 				Name: sandbox.Name, Namespace: sandbox.Namespace, UID: "vm-uid",
-				OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(sandbox, sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind))},
+				Labels: map[string]string{sandboxapi.SandboxLabel: sandbox.Name, sandboxapi.SandboxUIDLabel: string(sandbox.UID)},
 			}}
 			vmi := &kubevirtv1.VirtualMachineInstance{ObjectMeta: metav1.ObjectMeta{
 				Name: sandbox.Name, Namespace: sandbox.Namespace, UID: "vmi-uid",

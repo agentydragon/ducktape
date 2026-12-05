@@ -13,19 +13,18 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kubevirtv1 "kubevirt.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 // KubeVirt maps Filesystem.Name to QEMU's virtiofs tag, which is limited to 36 UTF-8 bytes.
 const maxVirtiofsTagBytes = 36
 
-// vm is the Sandbox's VirtualMachine, or nil; a same-name VM it does not control is not its.
+// vm is the Sandbox's VirtualMachine, or nil; a same-name VM without its UID label is not its.
 func (r *Reconciler) vm(ctx context.Context, sandbox *sandboxapi.Sandbox) (*kubevirtv1.VirtualMachine, error) {
 	var vm kubevirtv1.VirtualMachine
 	if err := r.Get(ctx, client.ObjectKeyFromObject(sandbox), &vm); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
-	if !metav1.IsControlledBy(&vm, sandbox) {
+	if !ownedBy(&vm, sandbox) {
 		return nil, nil
 	}
 	return &vm, nil
@@ -143,9 +142,6 @@ func (r *Reconciler) startVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w
 			w.vm.Annotations[runtimecredentials.LastVMIUIDAnnotation] = lastVMIUID
 		}
 		return w, nil, r.Update(ctx, w.vm)
-	}
-	if err := controllerutil.SetControllerReference(sandbox, vm, r.Scheme()); err != nil {
-		return w, nil, err
 	}
 	if err := r.Create(ctx, vm); err != nil {
 		if apierrors.IsAlreadyExists(err) {

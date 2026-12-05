@@ -203,13 +203,10 @@ func podIsReadyForSandbox(pod *corev1.Pod, sandbox sandboxView) bool {
 	if !ready {
 		return false
 	}
-	owner := metav1.GetControllerOf(pod)
-	if owner == nil {
-		return false
+	// A virt-launcher Pod is its VMI's, which runtimeDestination follows to the Sandbox's VM; any other Pod of the
+	// Sandbox carries its UID label.
+	if owner := metav1.GetControllerOf(pod); owner != nil && owner.APIVersion == sandboxVMIAPIVer && owner.Kind == sandboxVMIKind {
+		return pod.Labels[sandboxapi.SandboxLabel] == sandbox.identity.Name
 	}
-	if owner.APIVersion == sandboxapi.GroupVersion.String() && owner.Kind == sandboxapi.SandboxKind {
-		return owner.Name == sandbox.identity.Name && string(owner.UID) == sandbox.identity.Uid
-	}
-	return owner.APIVersion == sandboxVMIAPIVer && owner.Kind == sandboxVMIKind &&
-		pod.Labels[sandboxapi.SandboxLabel] == sandbox.identity.Name
+	return pod.Labels[sandboxapi.SandboxLabel] == sandbox.identity.Name && pod.Labels[sandboxapi.SandboxUIDLabel] == sandbox.identity.Uid
 }

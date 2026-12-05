@@ -255,13 +255,13 @@ func (r *Reconciler) workload(ctx context.Context, sandbox *sandboxapi.Sandbox) 
 	return w, nil
 }
 
-// pod is the Sandbox's Pod, or nil; a same-name Pod it does not control is not its.
+// pod is the Sandbox's Pod, or nil; a same-name Pod without its UID label is not its.
 func (r *Reconciler) pod(ctx context.Context, sandbox *sandboxapi.Sandbox) (*corev1.Pod, error) {
 	var pod corev1.Pod
 	if err := r.Get(ctx, client.ObjectKeyFromObject(sandbox), &pod); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
-	if !metav1.IsControlledBy(&pod, sandbox) {
+	if !ownedBy(&pod, sandbox) {
 		return nil, nil
 	}
 	return &pod, nil
@@ -280,7 +280,7 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 	if err != nil {
 		return w, nil, err
 	}
-	own := pvc != nil && metav1.IsControlledBy(pvc, sandbox)
+	own := pvc != nil && ownedBy(pvc, sandbox)
 	// Without an owned state PVC the Sandbox never had an Environment Runtime. A retained published
 	// incarnation still needs sealing even when its Pod disappeared before deletion.
 	needsQuiesce := own && !sandboxSessionsQuiesced(sandbox)
@@ -485,7 +485,7 @@ func (r *Reconciler) claim(ctx context.Context, sandbox *sandboxapi.Sandbox, nam
 
 // claimConflict is why the Sandbox cannot use a PVC of its name: it is another's, or going.
 func claimConflict(pvc *corev1.PersistentVolumeClaim, sandbox *sandboxapi.Sandbox, reason string) *unready {
-	if metav1.IsControlledBy(pvc, sandbox) && pvc.DeletionTimestamp.IsZero() {
+	if ownedBy(pvc, sandbox) && pvc.DeletionTimestamp.IsZero() {
 		return nil
 	}
 	return &unready{reason: reason, message: fmt.Sprintf("PVC %s belongs to another Sandbox or is being deleted", pvc.Name)}
@@ -610,9 +610,6 @@ func (r *Reconciler) converge(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 	if blocked != nil {
 		return w, blocked, nil
 	}
-	if err := controllerutil.SetControllerReference(sandbox, pod, r.Scheme()); err != nil {
-		return w, nil, err
-	}
 	if err := r.Create(ctx, pod); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			// A Pod this Sandbox does not control holds the name.
@@ -718,9 +715,14 @@ func render(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate, c
 }
 
 // sandboxLabels label an object made for the Sandbox: its name maps the object's events back to the Sandbox, and its
-// UID finds the object for teardown.
+// UID makes the object the Sandbox's. No owner reference does: a Sandbox need not be a Kubernetes object.
 func sandboxLabels(sandbox *sandboxapi.Sandbox) map[string]string {
 	return map[string]string{sandboxapi.SandboxLabel: sandbox.Name, sandboxapi.SandboxUIDLabel: string(sandbox.UID)}
+}
+
+// ownedBy reports whether obj is the Sandbox's: it carries the Sandbox's UID label.
+func ownedBy(obj metav1.Object, sandbox *sandboxapi.Sandbox) bool {
+	return obj.GetLabels()[sandboxapi.SandboxUIDLabel] == string(sandbox.UID)
 }
 
 func withSandboxLabels(labels map[string]string, sandbox *sandboxapi.Sandbox) map[string]string {
@@ -1007,7 +1009,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	})
 	setup := ctrl.NewControllerManagedBy(mgr).
 		For(&sandboxapi.Sandbox{}).
-		Owns(&corev1.ConfigMap{}).
+		Watches(&corev1.ConfigMap{}, bySandboxLabel).
 		// A virt-launcher Pod is its VMI's, not the Sandbox's, so Pods map back by the label.
 		Watches(&corev1.Pod{}, bySandboxLabel).
 		Watches(&corev1.PersistentVolumeClaim{}, bySandboxLabel).
@@ -1020,7 +1022,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	// requester reads the record uncached, so this watch only spares the runtimeCredentialRetry wait.
 	setup = setup.Owns(&workloadapi.WorkloadCredential{})
 	if r.KubeVirt {
-		setup = setup.Owns(&kubevirtv1.VirtualMachine{}).Watches(&kubevirtv1.VirtualMachineInstance{}, bySandboxLabel)
+		setup = setup.Watches(&kubevirtv1.VirtualMachine{}, bySandboxLabel).Watches(&kubevirtv1.VirtualMachineInstance{}, bySandboxLabel)
 	}
 	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &sandboxapi.Sandbox{}, identityIndex, func(obj client.Object) []string {
 		if identity := obj.(*sandboxapi.Sandbox).Spec.Identity; identity != nil {

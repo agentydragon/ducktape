@@ -18,7 +18,7 @@ from opentelemetry.trace import Span
 from agentplane.crd_group import GROUP, VERSION
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2, session_pb2
-from agentplane.sandbox_resource import SANDBOX_API_VERSION
+from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped, sandbox_status
 from agentplane.system_tests.driver.executor import Executor
@@ -270,9 +270,9 @@ async def _volumes(
     state = await _object(cluster, "pvc", f"{name}-state")
     workspace = await _object(cluster, "pvc", f"{name}-workspace")
     assert state["status"]["phase"] == workspace["status"]["phase"] == "Bound"
-    assert any(owner["uid"] == uid and owner.get("controller") for owner in state["metadata"]["ownerReferences"])
+    assert state["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
     record = workspace["metadata"].get("annotations", {}).get(RECORD)
-    assert any(owner["uid"] == uid and owner.get("controller") for owner in workspace["metadata"]["ownerReferences"])
+    assert workspace["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
     assert record is not None
     binding = sandbox_status(await environment.get_environment(target))["volumes"]["workspace"]
     assert binding["name"] == workspace["metadata"]["name"]
@@ -544,9 +544,7 @@ async def fresh_workspace_storage_survives_replacement(
             halted = await _object(cluster, "virtualmachine", name)
             assert halted["metadata"]["uid"] == workload_uid
             assert halted["spec"]["runStrategy"] == "Halted"
-            assert any(
-                owner["uid"] == uid and owner.get("controller") for owner in halted["metadata"]["ownerReferences"]
-            )
+            assert halted["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
             # Delete only this recorded, fully stopped fixture VM. The Sandbox-owned workspace
             # claim survives replacement of its VM.
             await _delete(cluster, "virtualmachines", name, workload_uid, group="kubevirt.io", version="v1")

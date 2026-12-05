@@ -21,6 +21,7 @@ from agentplane.harness_host import harness_host_pb2
 from agentplane.native.codex import wire
 from agentplane.native.codex.testing import frames, responses_sse
 from agentplane.proto import identity_pb2, session_pb2
+from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
@@ -270,11 +271,9 @@ async def vm_sandbox_turn(
 async def _capture_native_profile(cluster: Cluster, sandbox_name: str, sandbox_uid: str) -> Path:
     """Copy the selected guest's perf.data from its local-path state PVC before Sandbox teardown."""
     claim = json.loads(await cluster.kubectl("get", "pvc", f"{sandbox_name}-state", "-o", "json"))
-    assert claim["metadata"]["labels"]["agentplane.allegedly.works/sandbox"] == sandbox_name
-    assert any(
-        owner["kind"] == "Sandbox" and owner["name"] == sandbox_name and owner["uid"] == sandbox_uid
-        for owner in claim["metadata"]["ownerReferences"]
-    )
+    labels = claim["metadata"]["labels"]
+    assert labels[SANDBOX_LABEL] == sandbox_name
+    assert labels[SANDBOX_UID_LABEL] == sandbox_uid
     volume = json.loads(await cluster.kubectl("get", "pv", claim["spec"]["volumeName"], "-o", "json"))
     assert volume["spec"]["claimRef"]["uid"] == claim["metadata"]["uid"]
     assert volume["spec"]["claimRef"]["namespace"] == cluster.namespace

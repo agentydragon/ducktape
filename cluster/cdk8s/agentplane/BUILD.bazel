@@ -1490,6 +1490,7 @@ py_library(
     deps = [
         ":sandbox_pod",
         "//agentplane:crd_group",
+        "//agentplane:sandbox_resource",
         "//agentplane/egress:sidecar_config",
         "//cluster/cdk8s:api_resource",
         "//cluster/cdk8s/providers/kyverno:mutatingpolicy",
@@ -1516,6 +1517,7 @@ py_test(
         ":sandbox_pod",
         "//:conftest",
         "//agentplane:crd_group",
+        "//agentplane:sandbox_resource",
         "//cluster/cdk8s:agent_rbac_test_support",
         "//cluster/cdk8s:conftest",
         "//cluster/cdk8s/kyverno:apply",

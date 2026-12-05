@@ -466,9 +466,8 @@ func TestRunningSandboxGetsStateVolumeAndPod(t *testing.T) {
 	if pvc == nil {
 		t.Fatal("no state PVC")
 	}
-	owner := metav1.GetControllerOf(pvc)
-	if owner == nil || owner.UID != "uid-sandbox" || (owner.BlockOwnerDeletion != nil && *owner.BlockOwnerDeletion) {
-		t.Errorf("state PVC owner = %v; want the Sandbox, without blocking its deletion so foreground deletion cannot remove the state before the seal", owner)
+	if len(pvc.OwnerReferences) != 0 {
+		t.Errorf("state PVC owner references = %v, want none", pvc.OwnerReferences)
 	}
 	if pvc.Labels[sandboxapi.SandboxLabel] != sandboxName || pvc.Labels[sandboxapi.SandboxUIDLabel] != "uid-sandbox" {
 		t.Errorf("state PVC labels = %v", pvc.Labels)
@@ -481,8 +480,9 @@ func TestRunningSandboxGetsStateVolumeAndPod(t *testing.T) {
 	if pod == nil {
 		t.Fatal("no Pod")
 	}
-	if !metav1.IsControlledBy(pod, getSandbox(t, c)) {
-		t.Errorf("Pod owner references = %v", pod.OwnerReferences)
+	// A Sandbox need not be a Kubernetes object, so nothing it makes may depend on one for garbage collection.
+	if len(pod.OwnerReferences) != 0 {
+		t.Errorf("Pod owner references = %v, want none", pod.OwnerReferences)
 	}
 	if pod.Labels[sandboxapi.SandboxLabel] != sandboxName || pod.Labels[sandboxapi.SandboxUIDLabel] != "uid-sandbox" ||
 		pod.Labels["app.kubernetes.io/name"] != "test-runner" {
@@ -637,7 +637,7 @@ func TestPodGoneOnItsOwnIsReplaced(t *testing.T) {
 	if getPod(t, c) == nil {
 		t.Fatal("a running Sandbox whose Pod went away got no new one")
 	}
-	if pvc := getPVC(t, c); pvc == nil || !metav1.IsControlledBy(pvc, getSandbox(t, c)) {
+	if pvc := getPVC(t, c); pvc == nil || !ownedBy(pvc, getSandbox(t, c)) {
 		t.Fatal("the state PVC did not survive the Pod")
 	}
 }

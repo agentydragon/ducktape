@@ -13,7 +13,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 func TestStateVolumeCreationRecordsLayoutAndBindsIdentity(t *testing.T) {
@@ -45,12 +44,9 @@ func TestStateVolumeRejectsUnrecordedOwnedClaimWithoutReplacingData(t *testing.T
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: namespace,
 			Name:      StateVolumeName(sandbox.Name),
-			Labels:    map[string]string{sandboxapi.SandboxLabel: sandbox.Name},
+			Labels:    sandboxLabels(sandbox),
 		},
 		Spec: *template.Spec.StateVolume.Claim.DeepCopy(),
-	}
-	if err := controllerutil.SetControllerReference(sandbox, legacy, r.Scheme(), controllerutil.WithBlockOwnerDeletion(false)); err != nil {
-		t.Fatal(err)
 	}
 	if err := c.Create(context.Background(), legacy); err != nil {
 		t.Fatal(err)

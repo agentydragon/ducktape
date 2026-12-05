@@ -8,7 +8,6 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 const WorkspaceRecordAnnotation = "agentplane.allegedly.works/workspace-record"
@@ -37,7 +36,7 @@ func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandbox
 	}
 	if workspace == nil {
 		// A VM template's DataVolume claim is not a managed workspace claim.
-		if binding != nil || (pvc != nil && metav1.IsControlledBy(pvc, sandbox)) {
+		if binding != nil || (pvc != nil && ownedBy(pvc, sandbox)) {
 			return layoutMismatch("retained workspace cannot lose its layout declaration"), nil
 		}
 		return nil, nil

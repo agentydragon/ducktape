@@ -8,7 +8,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 // createClaim records layout with the claim, before its identity is persisted on the Sandbox.
@@ -24,9 +23,6 @@ func (r *Reconciler) createClaim(ctx context.Context, sandbox *sandboxapi.Sandbo
 			Annotations: map[string]string{annotation: string(encoded)},
 		},
 		Spec: *spec.DeepCopy(),
-	}
-	if err := controllerutil.SetControllerReference(sandbox, pvc, r.Scheme(), controllerutil.WithBlockOwnerDeletion(false)); err != nil {
-		return nil, err
 	}
 	if err := r.Create(ctx, pvc); err != nil {
 		if !apierrors.IsAlreadyExists(err) {
