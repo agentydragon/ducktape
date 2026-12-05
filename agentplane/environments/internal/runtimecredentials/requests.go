@@ -51,10 +51,10 @@ type Requests struct {
 	Record    *requester.Snapshot
 }
 
-// Owner is the Sandbox as its WorkloadCredential's owner: the record takes the Sandbox's
-// name and goes with it.
+// Owner is the Sandbox as its WorkloadCredential's holder: the record takes the Sandbox's name,
+// and teardown revokes it.
 func Owner(sandbox *sandboxapi.Sandbox) requester.Owner {
-	return requester.OwnedBy(sandbox, sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind))
+	return requester.ForSandbox(sandbox.Namespace, sandbox.Name, sandbox.UID)
 }
 
 // RequestStart asks for the unbound credential the Sandbox's next incarnation starts

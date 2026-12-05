@@ -8,6 +8,7 @@ import (
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -17,17 +18,13 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const testNamespace = "test-requests"
 
-var (
-	objects client.Client
-	sandbox = schema.GroupVersionKind{Group: "agentplane.allegedly.works", Version: "v1alpha1", Kind: "Sandbox"}
-)
+var objects client.Client
 
 func TestMain(m *testing.M) {
 	os.Exit(kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
@@ -46,11 +43,12 @@ func TestMain(m *testing.M) {
 }
 
 // The owner is data to the requester: no Sandbox exists here.
-func owner(name string, uid types.UID) Owner {
-	return OwnedBy(&metav1.ObjectMeta{Namespace: testNamespace, Name: name, UID: uid}, sandbox)
-}
+func owner(name string, uid types.UID) Owner { return ForSandbox(testNamespace, name, uid) }
 
-func controllerUID(owner Owner) types.UID { return owner.Holder.(Controller).Reference.UID }
+// labelsOf reports the Sandbox labels the record carries, and whether it has any owner reference.
+func labelsOf(record *workloadapi.WorkloadCredential) (name string, uid types.UID, owned bool) {
+	return record.Labels[sandboxapi.SandboxLabel], types.UID(record.Labels[sandboxapi.SandboxUIDLabel]), len(record.OwnerReferences) != 0
+}
 
 func newRequester(t *testing.T) Requester {
 	t.Helper()
@@ -109,7 +107,7 @@ func TestARequestIsPendingUntilIssuedForItsCurrentSpec(t *testing.T) {
 		t.Fatalf("first Ensure = %+v", credential)
 	}
 	created := record(t, "test-lifecycle")
-	if controller := metav1.GetControllerOf(created); controller == nil || controller.UID != controllerUID(request.Owner) || controller.Kind != "Sandbox" ||
+	if name, uid, owned := labelsOf(created); name != "test-lifecycle" || uid != "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" || owned ||
 		created.Spec.Subject.Identity == nil || created.Spec.Subject.Identity.Name != "test-agent" || created.Spec.Binding != nil {
 		t.Fatalf("created %+v", created)
 	}
@@ -168,22 +166,22 @@ func TestAnEarlierOwnersRecordIsReplacedAndAForeignOneKept(t *testing.T) {
 		t.Fatalf("an earlier owner's record = %+v", credential)
 	}
 	ensure(t, requester, later)
-	if controller := metav1.GetControllerOf(record(t, "test-reused")); controller.UID != controllerUID(later.Owner) {
-		t.Fatalf("the record is still the earlier owner's: %+v", controller)
+	if _, uid, _ := labelsOf(record(t, "test-reused")); uid != "cccccccc-cccc-4ccc-8ccc-cccccccccccc" {
+		t.Fatalf("the record is still the earlier owner's: %s", uid)
 	}
 
 	foreign := Request{
-		Owner:   OwnedBy(&metav1.ObjectMeta{Namespace: testNamespace, Name: "test-reused", UID: "dddddddd-dddd-4ddd-8ddd-dddddddddddd"}, corev1.SchemeGroupVersion.WithKind("Pod")),
+		Owner:   Owner{Namespace: testNamespace, Name: "test-reused", Holder: Unowned{Labels: map[string]string{"test.example/owner-uid": "foreign"}}},
 		Subject: Identity{Name: "test-agent"},
 	}
 	if credential, ok := ensure(t, requester, foreign).(Pending); !ok || credential.Reason != "RecordConflict" {
-		t.Fatalf("another kind's record = %+v", credential)
+		t.Fatalf("another holder's record = %+v", credential)
 	}
 	if err := requester.Revoke(t.Context(), foreign.Owner); err != nil {
 		t.Fatal(err)
 	}
-	if controller := metav1.GetControllerOf(record(t, "test-reused")); controller.UID != controllerUID(later.Owner) {
-		t.Fatalf("a foreign request changed the record: %+v", controller)
+	if _, uid, _ := labelsOf(record(t, "test-reused")); uid != "cccccccc-cccc-4ccc-8ccc-cccccccccccc" {
+		t.Fatalf("a foreign request changed the record: %s", uid)
 	}
 
 	if err := requester.Revoke(t.Context(), later.Owner); err != nil {
@@ -196,29 +194,6 @@ func TestAnEarlierOwnersRecordIsReplacedAndAForeignOneKept(t *testing.T) {
 	if err := requester.Revoke(t.Context(), later.Owner); err != nil {
 		t.Fatalf("revoking a gone record: %v", err)
 	}
-}
-
-// An owner of several workloads, as a ServiceAccount is of its boxes, holds one record per
-// workload, each named after it; revoking one leaves the others.
-func TestAnOwnerHoldsARecordPerWorkloadName(t *testing.T) {
-	requester := newRequester(t)
-	account := OwnedBy(&metav1.ObjectMeta{Namespace: testNamespace, Name: "test-box-caller", UID: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"},
-		corev1.SchemeGroupVersion.WithKind("ServiceAccount"))
-	first, second := account, account
-	first.Name, second.Name = "test-box-caller-first", "test-box-caller-second"
-	for _, box := range []Owner{first, second} {
-		ensure(t, requester, Request{Owner: box, Subject: Identity{Name: "test-box-caller"}})
-		if controller := metav1.GetControllerOf(record(t, box.Name)); controller == nil || controller.UID != controllerUID(account) {
-			t.Fatalf("record %s is not the account's: %+v", box.Name, controller)
-		}
-	}
-	if err := requester.Revoke(t.Context(), first); err != nil {
-		t.Fatal(err)
-	}
-	if err := objects.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: first.Name}, &workloadapi.WorkloadCredential{}); !apierrors.IsNotFound(err) {
-		t.Fatalf("revoked record survived: %v", err)
-	}
-	record(t, second.Name)
 }
 
 // An unowned record is told from another's by its labels alone: a same-named record of another
@@ -241,7 +216,7 @@ func TestAnUnownedRecordIsKnownByItsLabels(t *testing.T) {
 
 	successor := Request{Owner: labelled("successor"), Subject: Identity{Name: "test-agent", UID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}}
 	controlled := Request{Owner: owner("test-unowned", "cccccccc-cccc-4ccc-8ccc-cccccccccccc"), Subject: first.Subject}
-	for name, other := range map[string]Request{"other labels": successor, "a controller": controlled} {
+	for name, other := range map[string]Request{"other labels": successor, "a Sandbox": controlled} {
 		if credential, ok := ensure(t, requester, other).(Pending); !ok || credential.Reason != "RecordConflict" {
 			t.Errorf("%s: %+v, want RecordConflict", name, credential)
 		}
@@ -261,20 +236,50 @@ func TestAnUnownedRecordIsKnownByItsLabels(t *testing.T) {
 	}
 }
 
-// A record a controller owns is not an unowned owner's, even with its labels.
-func TestAControlledRecordIsNotAnUnownedOnes(t *testing.T) {
+// A Sandbox's record is not an unowned owner's, even with its labels, nor the Sandbox's any more.
+func TestASandboxRecordIsNotAnUnownedOnes(t *testing.T) {
 	requester := newRequester(t)
-	controlled := Request{Owner: owner("test-controlled", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"), Subject: Identity{Name: "test-agent"}}
-	ensure(t, requester, controlled)
-	existing := record(t, "test-controlled")
+	held := Request{Owner: owner("test-held", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"), Subject: Identity{Name: "test-agent"}}
+	ensure(t, requester, held)
+	existing := record(t, "test-held")
 	labels := map[string]string{"test.example/owner-uid": "first"}
-	existing.Labels = map[string]string{"test.example/owner-uid": "first", UnownedLabel: "true"}
+	existing.Labels["test.example/owner-uid"], existing.Labels[UnownedLabel] = "first", "true"
 	if err := objects.Update(t.Context(), existing); err != nil {
 		t.Fatal(err)
 	}
-	unowned := Request{Owner: Owner{Namespace: testNamespace, Name: "test-controlled", Holder: Unowned{Labels: labels}}, Subject: Identity{Name: "test-agent"}}
-	if credential, ok := ensure(t, requester, unowned).(Pending); !ok || credential.Reason != "RecordConflict" {
-		t.Fatalf("a controlled record = %+v, want RecordConflict", credential)
+	unowned := Request{Owner: Owner{Namespace: testNamespace, Name: "test-held", Holder: Unowned{Labels: labels}}, Subject: Identity{Name: "test-agent"}}
+	for name, request := range map[string]Request{"unowned": unowned, "Sandbox": held} {
+		if credential, ok := ensure(t, requester, request).(Pending); !ok || credential.Reason != "RecordConflict" {
+			t.Errorf("%s: a record with both holders' labels = %+v, want RecordConflict", name, credential)
+		}
+	}
+}
+
+// A record written with its Sandbox's owner reference is the Sandbox's, and takes the Sandbox's
+// labels in place of the reference.
+func TestARecordWithItsSandboxsOwnerReferenceTakesItsLabels(t *testing.T) {
+	requester := newRequester(t)
+	request := Request{Owner: owner("test-referenced", "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"), Subject: Identity{Name: "test-agent"}}
+	referenced := &workloadapi.WorkloadCredential{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-referenced", OwnerReferences: []metav1.OwnerReference{{
+			APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: "test-referenced",
+			UID: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", Controller: new(true),
+		}}},
+		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: "test-agent"}}},
+	}
+	if err := objects.Create(t.Context(), referenced); err != nil {
+		t.Fatal(err)
+	}
+	issue(t, referenced, firstID, nil, metav1.ConditionTrue, "Issued")
+	if credential, ok := ensure(t, requester, request).(Issued); !ok || credential.ID != firstID {
+		t.Fatalf("the Sandbox's referenced record = %+v", credential)
+	}
+	relabelled := record(t, "test-referenced")
+	if name, uid, owned := labelsOf(relabelled); name != "test-referenced" || uid != "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" || owned || relabelled.UID != referenced.UID {
+		t.Fatalf("relabelled %+v", relabelled.ObjectMeta)
+	}
+	if credential, ok := ensure(t, requester, request).(Issued); !ok || credential.ID != firstID {
+		t.Fatalf("the relabelled record = %+v", credential)
 	}
 }
 

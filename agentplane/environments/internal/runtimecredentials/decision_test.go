@@ -98,7 +98,7 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 		if err != nil || gate == nil || gate.Reason != "IdentityChanged" || len(credentials.requests) != 0 || len(credentials.revoked) != 1 {
 			t.Fatalf("gate=%v, err=%v, requester=%+v", gate, err, credentials)
 		}
-		if holder := credentials.revoked[0].Holder.(requester.Controller); holder.Reference.UID != sandbox.UID {
+		if holder := credentials.revoked[0].Holder.(requester.Sandbox); holder.UID != sandbox.UID {
 			t.Fatalf("revocation owner = %+v", holder)
 		}
 	})

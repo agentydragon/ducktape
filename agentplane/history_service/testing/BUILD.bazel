@@ -148,6 +148,7 @@ py_library(
     data = ["//agentplane/history_service/cmd:history-service"],
     deps = [
         "//agentplane:crd_group",
+        "//agentplane:sandbox_resource",
         "//agentplane:subjects",
         "//agentplane/grpc:calls",
         "//agentplane/history_service:client",

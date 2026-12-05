@@ -29,7 +29,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -415,12 +414,7 @@ func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *env
 		return nil, err
 	}
 	target := request.GetTarget()
-	owner := requester.Owner{Namespace: target.GetNamespace(), Name: target.GetName(), Holder: requester.Controller{
-		Reference: metav1.OwnerReference{
-			APIVersion: api.GroupVersion.String(), Kind: api.SandboxKind,
-			Name: target.GetName(), UID: types.UID(target.GetUid()), Controller: new(true),
-		},
-	}}
+	owner := requester.ForSandbox(target.GetNamespace(), target.GetName(), types.UID(target.GetUid()))
 	if s.workloadInspector != nil {
 		record, err := s.workloadInspector.Inspect(ctx, owner)
 		if err != nil {

@@ -334,7 +334,11 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 	if blocked, err := r.teardown(ctx, sandbox, w); err != nil || blocked != nil {
 		return w, blocked, err
 	}
-	// The WorkloadCredential, its Certificates and their Secrets go with the Sandbox.
+	// Nothing runs as the Sandbox any more. Its WorkloadCredential goes, and the record's
+	// Certificates and their Secrets with it.
+	if err := r.Credentials.Revoke(ctx, runtimecredentials.Owner(sandbox)); err != nil {
+		return w, nil, err
+	}
 	controllerutil.RemoveFinalizer(sandbox, StateVolumeFinalizer)
 	return w, nil, r.Update(ctx, sandbox)
 }
@@ -1020,7 +1024,13 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	// A starting workload waits for the Policy Controller to issue its WorkloadCredential. The
 	// requester reads the record uncached, so this watch only spares the runtimeCredentialRetry wait.
-	setup = setup.Owns(&workloadapi.WorkloadCredential{})
+	setup = setup.Watches(&workloadapi.WorkloadCredential{}, handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []reconcile.Request {
+		name, _, ok := obj.(*workloadapi.WorkloadCredential).Sandbox()
+		if !ok {
+			return nil
+		}
+		return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: name}}}
+	}))
 	if r.KubeVirt {
 		setup = setup.Watches(&kubevirtv1.VirtualMachine{}, bySandboxLabel).Watches(&kubevirtv1.VirtualMachineInstance{}, bySandboxLabel)
 	}

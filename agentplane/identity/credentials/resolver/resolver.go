@@ -12,6 +12,7 @@ import (
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -40,7 +41,8 @@ type Identity struct {
 type Peer struct {
 	Workload workloadid.ID
 	Subject  Identity
-	// Owner is the record's controller owner reference; nil for a standing workload.
+	// Owner is the Sandbox the record is for, as a controller owner reference; nil for any other
+	// workload.
 	Owner *metav1.OwnerReference
 	// Binding is the accepted incarnation; nil for a standing workload.
 	Binding *workloadapi.Binding
@@ -148,7 +150,12 @@ func (r *Resolver) ResolveID(ctx context.Context, workload workloadid.ID) (Peer,
 	if record.Status.CredentialID != workload.CredentialID || record.Status.URI != uri {
 		return Peer{}, fmt.Errorf("%w: WorkloadCredential %s no longer issues credential %s", ErrRefused, key, workload.CredentialID)
 	}
-	peer := Peer{Workload: workload, Owner: metav1.GetControllerOfNoCopy(&record)}
+	peer := Peer{Workload: workload}
+	if name, uid, ok := record.Sandbox(); ok {
+		peer.Owner = &metav1.OwnerReference{
+			APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: name, UID: uid, Controller: new(true),
+		}
+	}
 	// An owned incarnation is proven only through its accepted binding, and clearing or replacing
 	// the binding revokes it before the component has rotated the ID. Only an ownerless record with
 	// no binding, a standing workload, needs none.

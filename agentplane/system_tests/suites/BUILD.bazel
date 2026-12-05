@@ -829,6 +829,7 @@ py_test(
     deps = [
         "//:conftest",
         "//agentplane:crd_group",
+        "//agentplane:sandbox_resource",
         "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/deployment:pytest_plugin",

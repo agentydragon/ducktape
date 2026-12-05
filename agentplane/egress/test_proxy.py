@@ -49,6 +49,7 @@ from agentplane.egress.testing.sidecar_process import sidecar_process
 from agentplane.identity.auth import listener
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, PolicyServicePeer
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyController
+from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes import CustomObjectsClient
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver
@@ -359,18 +360,7 @@ async def issue_record(
         {
             "apiVersion": _API_VERSION,
             "kind": "WorkloadCredential",
-            "metadata": {
-                "name": SANDBOX_A,
-                "ownerReferences": [
-                    {
-                        "apiVersion": _API_VERSION,
-                        "kind": "Sandbox",
-                        "name": SANDBOX_A,
-                        "uid": sandbox_uid,
-                        "controller": True,
-                    }
-                ],
-            },
+            "metadata": {"name": SANDBOX_A, "labels": {SANDBOX_LABEL: SANDBOX_A, SANDBOX_UID_LABEL: sandbox_uid}},
             "spec": {
                 "subject": {"identity": {"name": SUBJECT_A, "uid": identity_uid}},
                 "binding": {"podUID": pod_uid},
@@ -772,9 +762,7 @@ async def _write_record(
     """A record as its requester writes it and the issuer accepts it; returns the URI and credential ID it issues."""
     metadata: dict[str, Any] = {"name": name}
     if owner_uid is not None:
-        metadata["ownerReferences"] = [
-            {"apiVersion": _API_VERSION, "kind": "Sandbox", "name": SANDBOX_A, "uid": owner_uid, "controller": True}
-        ]
+        metadata["labels"] = {SANDBOX_LABEL: SANDBOX_A, SANDBOX_UID_LABEL: owner_uid}
     body = {"apiVersion": _API_VERSION, "kind": "WorkloadCredential", "metadata": metadata, "spec": spec}
     await custom.create_namespaced_custom_object(GROUP, VERSION, SANDBOX_NAMESPACE, WORKLOAD_CREDENTIALS_PLURAL, body)
     uri = workload_uri(SANDBOX_NAMESPACE, name, STANDING_CREDENTIAL_ID)
