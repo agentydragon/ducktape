@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.ModuleInput
+import EsmSplit.ESTree.ClassSelf
 import EsmSplit.ESTree.Map
 import EsmSplit.ESTree.Node
 import EsmSplit.ESTreeEmit
@@ -254,11 +255,13 @@ def restoreItem (restore : String → String) (worker : String → Bool) (import
       { local_ := restoreName restore s.local_
         exported := if ownExports then restoreName restore s.exported else s.exported } }
   | _ =>
+    let classSelf := ClassSelf.reference item
     Id.run <| ESTree.Map.moduleItem {
       function := fun f => pure { f with opaqueCaptures := f.opaqueCaptures.map (·.map restore) }
       taggedQuasi := pure
       identifier := fun id =>
-        if id.binding == some .module || id.binding == some .imported then { id with name := restore id.name }
+        if id.binding == some .module || id.binding == some .imported || classSelf id then
+          { id with name := restore id.name }
         else id } item
 
 def restoreProgram (restore : String → String) (worker : String → Bool) (name : String) (p : Program) : Program :=

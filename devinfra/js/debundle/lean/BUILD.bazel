@@ -189,6 +189,12 @@ lean_library(
 )
 
 lean_library(
+    name = "estree_class_self",
+    srcs = ["EsmSplit/ESTree/ClassSelf.lean"],
+    deps = [":estree_node"],
+)
+
+lean_library(
     name = "estree_map",
     srcs = ["EsmSplit/ESTree/Map.lean"],
     deps = [":estree_syntax"],
@@ -213,6 +219,7 @@ lean_library(
     name = "estree_output_check",
     srcs = ["EsmSplit/ESTree/OutputCheck.lean"],
     deps = [
+        ":estree_class_self",
         ":estree_map",
         ":estree_node",
         ":estree_units",
@@ -1045,6 +1052,7 @@ lean_library(
     deps = [
         ":corejs_module_input",
         ":corejs_syntax",
+        ":estree_class_self",
         ":estree_map",
         ":lower_module",
         ":module_path",
@@ -1446,6 +1454,7 @@ lean_library(
     srcs = ["EsmSplit/Approaches/Operations/Rename.lean"],
     deps = [
         ":corejs_module_input",
+        ":estree_class_self",
         ":estree_emit",
         ":estree_map",
         ":estree_node",
