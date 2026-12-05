@@ -24,6 +24,7 @@ ducktapePkgs
     inherit pkgs;
     inherit (ducktapePkgs) bb bbapi;
   };
+  inherit (pkgs) ansible;
   # Focused PATH for running .pre-commit-config.yaml hooks via `nix shell` or CI.
   precommit = pkgs.symlinkJoin {
     name = "ducktape-precommit";

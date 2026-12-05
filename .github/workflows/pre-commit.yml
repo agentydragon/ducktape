@@ -36,10 +36,6 @@ jobs:
         with:
           installables: ".#precommit"
 
-      - name: Install Ansible Galaxy roles
-        if: steps.changed-files.outputs.needs_ansible_roles == 'true'
-        uses: ./.github/actions/ansible-galaxy-roles
-
       - name: Run pre-commit
         env:
           # no-commit-to-branch is a local guard against committing directly to
@@ -65,3 +61,19 @@ jobs:
           else
             pre-commit run --all-files --show-diff-on-failure -v
           fi
+
+      - name: Install pinned Ansible
+        if: steps.changed-files.outputs.needs_ansible_roles == 'true'
+        run: nix profile install .#ansible
+
+      - name: Install Ansible Galaxy roles
+        if: steps.changed-files.outputs.needs_ansible_roles == 'true'
+        uses: ./.github/actions/ansible-galaxy-roles
+
+      - name: Check Ansible playbook syntax
+        if: steps.changed-files.outputs.needs_ansible_roles == 'true'
+        run: |
+          set -euo pipefail
+          git ls-files -z -- ':(glob)ansible/*.yaml' ':(exclude)ansible/inventory.yaml' ':(exclude)ansible/requirements.yaml' > "$RUNNER_TEMP/ansible-playbooks"
+          mapfile -d '' -t playbooks < "$RUNNER_TEMP/ansible-playbooks"
+          ansible/scripts/run-syntax-check.sh "${playbooks[@]}"
