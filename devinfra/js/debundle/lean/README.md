@@ -41,6 +41,8 @@ JavaScript source. Set `SPLIT_PROOF_JS_FRONTEND=acorn` to select the Acorn parse
 Both modes accept the existing ESTree JSON inputs.
 Set `SPLIT_PROOF_OUTPUT_AUDIT=1` to compare Acorn and Lean verdicts on staged
 output before publication or during `--check-output`.
+Set `SPLIT_PROOF_OUTPUT_FRONTEND=native` to use Lean alone for output verification.
+This selection takes precedence over the audit and also works with `--check-output`.
 
 ## Request a CoreJS guarantee
 
