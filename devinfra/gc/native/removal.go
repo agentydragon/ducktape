@@ -133,7 +133,7 @@ func checkLock(base, lock *os.File) error {
 	if err := unix.Fstat(int(lock.Fd()), &stat); err != nil {
 		return err
 	}
-	current, err := statAt(base, "lock")
+	current, err := statAt(base, lock.Name())
 	if err != nil {
 		return err
 	}

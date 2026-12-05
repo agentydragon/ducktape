@@ -22,7 +22,7 @@ type commandOptions struct {
 }
 
 type cleanupScope struct {
-	bases, worktrees, branches bool
+	bases, worktrees, branches, repoCache bool
 }
 
 func newCommand() *cobra.Command {
@@ -37,16 +37,17 @@ func newCommand() *cobra.Command {
 	flags.StringVar(&opts.repo, "repo", ".", "Path inside the Git repository to inspect")
 	flags.BoolVar(&opts.noPRs, "no-prs", false, "Skip GitHub PR lookups")
 	flags.BoolVar(&opts.showAll, "all", false, "Show individual findings and removals")
-	flags.BoolVar(&opts.sizes, "sizes", false, "Measure allocated size of eligible Bazel bases in preview")
+	flags.BoolVar(&opts.sizes, "sizes", false, "Measure allocated size of eligible Bazel bases and repo-cache entries in preview")
 	flags.IntVar(&opts.workers, "workers", min(runtime.GOMAXPROCS(0), 8), "Concurrent Bazel inspections")
 
-	all := cleanupScope{bases: true, worktrees: true, branches: true}
+	all := cleanupScope{bases: true, worktrees: true, branches: true, repoCache: true}
 	opts.bind(root, all, "prune")
 	root.AddCommand(
-		opts.bind(&cobra.Command{Use: "all", Short: "Inspect Git worktrees, local branches, and Bazel bases"}, all, "prune"),
+		opts.bind(&cobra.Command{Use: "all", Short: "Inspect Git worktrees, local branches, Bazel bases, and repository contents"}, all, "prune"),
 		opts.bind(&cobra.Command{Use: "worktrees", Short: "Inspect Git worktrees"}, cleanupScope{worktrees: true}, "prune"),
 		opts.bind(&cobra.Command{Use: "branches", Short: "Inspect local Git branches"}, cleanupScope{branches: true}, "prune"),
 		opts.bind(&cobra.Command{Use: "bazel-bases", Short: "Inspect unused Bazel output bases"}, cleanupScope{bases: true}, "delete"),
+		opts.bind(&cobra.Command{Use: "repo-cache", Short: "Inspect unreferenced Bazel repository contents"}, cleanupScope{repoCache: true}, "delete"),
 	)
 	return root
 }
@@ -85,13 +86,16 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 	}
 	var locations []baseLocation
 	var baseErr error
-	if scope.bases {
-		if opts.outputRoot == "" {
-			opts.outputRoot, baseErr = defaultBazelOutputRoot()
-		}
-		if baseErr == nil {
-			locations, baseErr = discoverBases(opts.outputRoot, filepath.Join(home, ".claude", "session-env"))
-		}
+	if (scope.bases || scope.repoCache) && opts.outputRoot == "" {
+		opts.outputRoot, baseErr = defaultBazelOutputRoot()
+	}
+	sessionRoot := filepath.Join(home, ".claude", "session-env")
+	var cache *repoCachePlan
+	if scope.repoCache && baseErr == nil {
+		cache = &repoCachePlan{outputRoot: opts.outputRoot, sessionRoot: sessionRoot}
+	}
+	if scope.bases && baseErr == nil {
+		locations, baseErr = discoverBases(opts.outputRoot, sessionRoot)
 	}
 	report := newReport(command.OutOrStdout(), command.ErrOrStderr(), prune, opts.showAll, opts.sizes, locations)
 	report.showBases = scope.bases
@@ -118,7 +122,7 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 		}
 		events = startGitCleanup(ctx, plan)
 	}
-	err = runCleanup(ctx, locations, opts.workers, prune, operations, report, events)
+	err = runCleanup(ctx, locations, opts.workers, prune, operations, report, events, cache)
 	report.finish(ctx.Err() != nil)
 	if ctx.Err() != nil {
 		return ctx.Err()

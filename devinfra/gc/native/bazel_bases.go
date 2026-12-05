@@ -65,8 +65,8 @@ type hostState struct {
 
 var mountEscapes = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 
-func readHost(ctx context.Context, proc procfs.FS) (hostState, error) {
-	state := hostState{liveBases: map[string]bool{}, unreadablePID: map[int]error{}}
+func readMounts(proc procfs.FS) (hostState, error) {
+	var state hostState
 	mounts, err := proc.GetMounts()
 	if err != nil {
 		return state, fmt.Errorf("read mounts: %w", err)
@@ -74,7 +74,15 @@ func readHost(ctx context.Context, proc procfs.FS) (hostState, error) {
 	for _, mount := range mounts {
 		state.mounts = append(state.mounts, mountEscapes.Replace(mount.MountPoint))
 	}
+	return state, nil
+}
 
+func readHost(ctx context.Context, proc procfs.FS) (hostState, error) {
+	state, err := readMounts(proc)
+	if err != nil {
+		return state, err
+	}
+	state.liveBases, state.unreadablePID = map[string]bool{}, map[int]error{}
 	processes, err := proc.AllProcs()
 	if err != nil {
 		return state, fmt.Errorf("list processes: %w", err)
@@ -153,7 +161,7 @@ func discoverBases(root, sessionRoot string) ([]baseLocation, error) {
 
 	sessionRoot, sessions, sessionErr := readRoot(sessionRoot)
 	for _, session := range sessions {
-		if !session.IsDir() {
+		if !session.IsDir() && session.Type()&os.ModeSymlink == 0 {
 			continue
 		}
 		sessionPath := filepath.Join(sessionRoot, session.Name())

@@ -23,13 +23,13 @@ type filesystemUsage struct {
 	before uint64
 }
 
-type gitReportRow struct {
+type reportRow struct {
 	total    int
 	verdicts map[verdict]int
 	removals map[removalStatus]int
 }
 
-func (r gitReportRow) scanned() int {
+func (r reportRow) scanned() int {
 	return r.verdicts[candidate] + r.verdicts[keep] + r.verdicts[review]
 }
 
@@ -47,7 +47,7 @@ type baseReport struct {
 	prune       bool
 	live        *terminalProgress
 	showBases   bool
-	gitRows     map[itemKind]gitReportRow
+	rows        map[itemKind]reportRow
 	checkingPRs bool
 	warnings    []string
 }
@@ -57,7 +57,7 @@ func newReport(out, progress io.Writer, prune, showAll, sizes bool, locations []
 		out: out, progressOut: progress, prune: prune, showAll: showAll, sizes: sizes,
 		total: len(locations), verdicts: map[verdict]int{}, removals: map[removalStatus]int{},
 		log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
-		showBases: true, gitRows: map[itemKind]gitReportRow{},
+		showBases: true, rows: map[itemKind]reportRow{},
 	}
 	if prune {
 		paths := make([]string, 0, len(locations))
@@ -158,16 +158,18 @@ func (r *baseReport) inspected(ctx context.Context, finding baseFinding) {
 	if r.showAll {
 		fmt.Fprintf(r.out, "%s %q: %s\n", finding.verdict, finding.location.path, finding.reason)
 	}
-	// Exact sizing can be much slower than inspection. It runs only in
-	// preview when explicitly requested.
 	if r.sizes && finding.verdict == candidate {
-		size, err := exec.CommandContext(ctx, "du", "-sx", "-B1", "--", finding.location.path).Output()
-		amount, _, _ := strings.Cut(string(size), "\t")
-		if n, parseErr := strconv.ParseUint(amount, 10, 64); err == nil && parseErr == nil {
-			fmt.Fprintf(r.out, "%s allocated in %q\n", humanize.IBytes(n), finding.location.path)
-		} else {
-			r.warn(fmt.Sprintf("Size unavailable for %q", finding.location.path))
-		}
+		r.printSize(ctx, finding.location.path)
+	}
+}
+
+func (r *baseReport) printSize(ctx context.Context, path string) {
+	size, err := exec.CommandContext(ctx, "du", "-sx", "-B1", "--", path).Output()
+	amount, _, _ := strings.Cut(string(size), "\t")
+	if n, parseErr := strconv.ParseUint(amount, 10, 64); err == nil && parseErr == nil {
+		fmt.Fprintf(r.out, "%s allocated in %q\n", humanize.IBytes(n), path)
+	} else {
+		r.warn(fmt.Sprintf("Size unavailable for %q", path))
 	}
 }
 
@@ -198,22 +200,26 @@ func (r *baseReport) cleanupSummary() string {
 }
 
 func (r *baseReport) addGitInventory(inventory gitInventory) {
+	r.addInventory(inventory.kind, inventory.total, inventory.filesystems)
+}
+
+func (r *baseReport) addInventory(kind itemKind, total int, filesystems []filesystemUsage) {
 	seen := map[uint64]bool{}
 	for _, fs := range r.filesystems {
 		seen[fs.device] = true
 	}
-	for _, fs := range inventory.filesystems {
+	for _, fs := range filesystems {
 		if !seen[fs.device] {
 			r.filesystems = append(r.filesystems, fs)
 		}
 	}
-	r.gitRows[inventory.kind] = gitReportRow{
-		total: inventory.total, verdicts: map[verdict]int{}, removals: map[removalStatus]int{},
+	r.rows[kind] = reportRow{
+		total: total, verdicts: map[verdict]int{}, removals: map[removalStatus]int{},
 	}
 }
 
 func (r *baseReport) gitInspected(item gitFinding) {
-	r.gitRows[item.kind].verdicts[item.verdict]++
+	r.rows[item.kind].verdicts[item.verdict]++
 	r.log.Info("inspected Git item", "kind", item.kind, "item", item.item, "verdict", item.verdict, "reason", item.reason)
 	if item.verdict == review {
 		r.warn(fmt.Sprintf("Review %s %q: %s", strings.ToLower(string(item.kind)), item.item, item.reason))
@@ -224,7 +230,7 @@ func (r *baseReport) gitInspected(item gitFinding) {
 }
 
 func (r *baseReport) gitFinished(item gitOutcome) {
-	r.gitRows[item.kind].removals[item.status]++
+	r.rows[item.kind].removals[item.status]++
 	r.log.Info("Git cleanup", "kind", item.kind, "item", item.item, "status", item.status, "reason", item.reason)
 	if item.status != removed || item.reason != "" {
 		r.warn(fmt.Sprintf("%s %q: %s", item.status, item.item, item.reason))
@@ -234,17 +240,51 @@ func (r *baseReport) gitFinished(item gitOutcome) {
 	}
 }
 
+func (r *baseReport) cacheInspected(ctx context.Context, item repoCacheFinding) {
+	row := r.rows[repoCacheEntries]
+	if item.promoted {
+		row.verdicts[keep]--
+	}
+	row.verdicts[item.verdict]++
+	r.log.Info("inspected repo cache entry", "path", item.path, "verdict", item.verdict, "reason", item.reason, "last_used", item.lastUsed)
+	if item.verdict == review {
+		r.warn(fmt.Sprintf("Review repo cache entry %q: %s", item.path, item.reason))
+	}
+	if r.showAll {
+		fmt.Fprintf(r.out, "Repo cache %s %q: %s\n", item.verdict, item.path, item.reason)
+	}
+	if r.sizes && item.verdict == candidate {
+		r.printSize(ctx, item.path)
+	}
+}
+
+func (r *baseReport) cacheFinished(result removalResult) {
+	r.rows[repoCacheEntries].removals[result.status]++
+	r.log.Info("repo cache cleanup", "path", result.path, "status", result.status, "reason", result.reason, "trash", result.trash)
+	if result.status != removed {
+		message := fmt.Sprintf("%s %q: %s", result.status, result.path, result.reason)
+		if result.trash != "" {
+			message += fmt.Sprintf(" (%q)", result.trash)
+		}
+		r.warn(message)
+	}
+	if r.showAll {
+		fmt.Fprintf(r.out, "Repo cache %s %q\n", result.status, result.path)
+	}
+}
+
 func (r *baseReport) failures() int {
 	count := r.removals[failed] + r.removals[pending]
-	for _, row := range r.gitRows {
-		count += row.removals[failed]
+	for _, row := range r.rows {
+		count += row.removals[failed] + row.removals[pending]
 	}
 	return count
 }
 
 func (r *baseReport) tracksSpace() bool {
-	_, worktrees := r.gitRows[gitWorktrees]
-	return r.showBases || worktrees
+	_, worktrees := r.rows[gitWorktrees]
+	_, cache := r.rows[repoCacheEntries]
+	return r.showBases || worktrees || cache
 }
 
 func (r *baseReport) finish(interrupted bool) {
@@ -257,8 +297,9 @@ func (r *baseReport) finish(interrupted bool) {
 			}
 			lipgloss.Fprintln(output, r.progressFrame(title).render(width-1))
 			skippedCount, pendingCount, failedCount := r.removals[skipped], r.removals[pending], r.removals[failed]
-			for _, row := range r.gitRows {
+			for _, row := range r.rows {
 				skippedCount += row.removals[skipped]
+				pendingCount += row.removals[pending]
 				failedCount += row.removals[failed]
 			}
 			if skippedCount+pendingCount+failedCount > 0 {
@@ -277,12 +318,16 @@ func (r *baseReport) finish(interrupted bool) {
 			fmt.Fprintln(r.out, r.cleanupSummary())
 		}
 	}
-	for _, kind := range []itemKind{gitWorktrees, gitBranches} {
-		if row, ok := r.gitRows[kind]; ok {
+	for _, kind := range []itemKind{gitWorktrees, gitBranches, repoCacheEntries} {
+		if row, ok := r.rows[kind]; ok {
 			fmt.Fprintf(r.out, "%s %d/%d inspected · %d eligible · %d kept · %d review",
 				kind, row.scanned(), row.total, row.verdicts[candidate], row.verdicts[keep], row.verdicts[review])
 			if r.prune {
-				fmt.Fprintf(r.out, " · %d removed · %d skipped · %d failed", row.removals[removed], row.removals[skipped], row.removals[failed])
+				fmt.Fprintf(r.out, " · %d removed · %d skipped", row.removals[removed], row.removals[skipped])
+				if row.removals[pending] != 0 {
+					fmt.Fprintf(r.out, " · %d awaiting recovery", row.removals[pending])
+				}
+				fmt.Fprintf(r.out, " · %d failed", row.removals[failed])
 			}
 			fmt.Fprintln(r.out)
 		}

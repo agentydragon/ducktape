@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func canonicalTemp(t *testing.T) string {
@@ -105,7 +107,7 @@ func TestRunPrunesWhileInspectionIsBlocked(t *testing.T) {
 			}
 			return result
 		},
-	}, report, nil)
+	}, report, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,18 +184,29 @@ func TestRemovalRechecksDirectoryIdentity(t *testing.T) {
 }
 
 func TestBazelLockHolder(t *testing.T) {
-	path := os.Getenv("WORKSPACE_GC_TEST_LOCK_BASE")
-	if path == "" {
+	var lock *os.File
+	var err error
+	if path := os.Getenv("WORKSPACE_GC_TEST_LOCK_BASE"); path != "" {
+		dir, err := openDirectory(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer dir.Close()
+		lock, err = lockBase(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else if path := os.Getenv("WORKSPACE_GC_TEST_LOCK_CACHE"); path != "" {
+		lock, err = os.OpenFile(filepath.Join(path, repoCacheLock), os.O_RDWR|os.O_CREATE, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shared := unix.Flock_t{Type: unix.F_RDLCK, Whence: io.SeekStart}
+		if err := unix.FcntlFlock(lock.Fd(), unix.F_SETLK, &shared); err != nil {
+			t.Fatal(err)
+		}
+	} else {
 		return
-	}
-	dir, err := openDirectory(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer dir.Close()
-	lock, err := lockBase(dir)
-	if err != nil {
-		t.Fatal(err)
 	}
 	defer lock.Close()
 	fmt.Println("locked")
@@ -209,33 +222,7 @@ func TestBusyBazelLockDoesNotBlockOtherRemoval(t *testing.T) {
 	free := createBase(t, root, filepath.Join(root, "free"))
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	binary, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.CommandContext(ctx, binary, "-test.run=^TestBazelLockHolder$")
-	cmd.Env = append(os.Environ(), "WORKSPACE_GC_TEST_LOCK_BASE="+busy.path)
-	release, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		release.Close()
-		if err := cmd.Wait(); err != nil {
-			t.Error(err)
-		}
-	}()
-	line, err := bufio.NewReader(stdout).ReadString('\n')
-	if err != nil || line != "locked\n" {
-		t.Fatalf("lock helper did not acquire the lock: %q, %v", line, err)
-	}
+	defer holdBazelTestLock(t, ctx, "WORKSPACE_GC_TEST_LOCK_BASE="+busy.path)()
 
 	var output bytes.Buffer
 	command := newCommand()
@@ -256,4 +243,38 @@ func TestBusyBazelLockDoesNotBlockOtherRemoval(t *testing.T) {
 	if _, err := os.Stat(free.path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unrelated base was not removed: %v", err)
 	}
+}
+
+func holdBazelTestLock(t *testing.T, ctx context.Context, lockEnvironment string) func() {
+	t.Helper()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, binary, "-test.run=^TestBazelLockHolder$")
+	cmd.Env = append(os.Environ(), lockEnvironment)
+	release, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	releaseLock := func() {
+		release.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Error(err)
+		}
+	}
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil || line != "locked\n" {
+		releaseLock()
+		t.Fatalf("lock helper did not acquire the lock: %q, %v", line, err)
+	}
+
+	return releaseLock
 }
