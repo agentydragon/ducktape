@@ -544,8 +544,8 @@ rec {
     description = "BuildBuddy API CLI";
   };
 
-  # Skills data: $out/share/claude-hooks/skills/<name>/. Each Nix-enabled skill
-  # has a `skill-<name>` artifact pin (registry: skills/skills_registry.json);
+  # Skills data: $out/share/claude-hooks/skills/<name>/. Include Nix-enabled skills
+  # with a `skill-<name>` artifact pin (registry: skills/skills_registry.json);
   # each `.skill` zip is already rooted under `<name>/`.
   skills =
     let
