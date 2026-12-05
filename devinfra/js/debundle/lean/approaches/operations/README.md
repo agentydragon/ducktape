@@ -534,7 +534,8 @@ and ordinary static imports.
 Import cycles in the input or the output are admitted. The model links and
 evaluates them in ECMA-262 order ("Programs" in
 [`Eval.lean`](../../EsmSplit/CoreJS/Eval.lean)); the host is assumed to do the
-same, which the [cycle fixtures](fixtures/import_cycles/) check against Node.
+same, with enough stack for the output's [import depth](#import-depth), which
+the [cycle fixtures](fixtures/import_cycles/) check against Node.
 A move whose cycle would run a read before its binding's initialization is
 refused by the schedule check. A worker may read a binding left in an original
 module only if that module already exports it.
@@ -1080,6 +1081,30 @@ read each other only inside arrows. The entry declares
 `["b.mjs", "a.mjs"]`, so it enters the cycle at `b.mjs`, whose first
 import is `a.mjs`, and `a.mjs` runs first as in the source. Declaring
 `["a.mjs"]` instead runs `b.mjs` first, which the schedule check refuses.
+
+## Import depth
+
+**Premise (host).** The host links and evaluates the emitted modules in
+ECMA-262 order, with enough stack for the output's import depth: the most
+modules on the linker's depth-first stack at once, entry included. The model
+has no stack limit, so a host that throws a `RangeError` while linking a deep
+graph falls outside every guarantee. An import cycle of N modules evaluated in
+a chosen order needs depth at least N ([plan](plans/lazy_cycles.md), Finding 4).
+
+`--max-import-depth N` (a leading flag in every mode) refuses to emit an output
+deeper than N, outside the proof: the refusal names the depth and the deepest
+chain (`output import depth D exceeds --max-import-depth N: entry.mjs → … `).
+It is off by default. Measured limits for a cyclic chain
+([`debug/module_depth/`](debug/module_depth/)):
+
+| Host                         | Passes | Throws `RangeError` |
+| ---------------------------- | ------ | ------------------- |
+| Chromium 159, default stack  | 2,500  | 3,000               |
+| Node v24.22.3, default stack | 735    | 740                 |
+
+Use about `--max-import-depth 2000` for a spec deployed to browsers. A Node
+harness that runs a deeper output passes `--stack-size` (e.g.
+`--stack-size=4000` loads 2,000). Firefox and Safari are not measured.
 
 ## Output printer
 

@@ -10,7 +10,7 @@ const fixtures = path.join(import.meta.dirname, "fixtures", "lazy_cycles");
 const tmp = process.env.TEST_TMPDIR;
 
 /** Run `operations` on fixture `name`'s entry; `operations` defaults to its `operations.json`. */
-function split(name, run, operations) {
+function split(name, run, operations, flags = []) {
   const entry = path.join(fixtures, name, "entry.mjs");
   const file = path.join(tmp, `${run}.json`);
   writeFileSync(
@@ -18,7 +18,7 @@ function split(name, run, operations) {
     JSON.stringify(operations ?? JSON.parse(readFileSync(path.join(fixtures, name, "operations.json"), "utf8")))
   );
   const out = path.join(tmp, run);
-  const result = spawnSync(process.env.OPERATIONS, [entry, file, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, [...flags, entry, file, out], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
   return { entry, out, status: result.status, verdict: JSON.parse(result.stdout) };
@@ -106,4 +106,14 @@ const initReversed = () =>
 
 test("a top-level call into the cycle ahead of its callee's declaration is refused", () => {
   refused("init_call", "init-call-reversed", initReversed(), /throw|source order|cannot exchange/);
+});
+
+test("--max-import-depth refuses an output whose import chain is deeper, before publishing", () => {
+  // The linker's stack holds entry.mjs, b.mjs and a.mjs at once.
+  const deep = split("two_module", "depth-2", undefined, ["--max-import-depth", "2"]);
+  assert.equal(deep.status, 1, JSON.stringify(deep.verdict));
+  assert.match(deep.verdict.reason, /output import depth 3 exceeds --max-import-depth 2: entry\.mjs → b\.mjs → a\.mjs/);
+  assert.equal(existsSync(deep.out), false);
+  const enough = split("two_module", "depth-3", undefined, ["--max-import-depth", "3"]);
+  assert.equal(enough.status, 0, JSON.stringify(enough.verdict));
 });
