@@ -149,8 +149,15 @@ pins. This applies to explicit labels and recursive package patterns such as
 Selectors that require Bazel expansion to map a failure to the release, such as
 test suites and repository aliases, can only hold a pin when the mapping is
 explicit in the selector itself. Missing, unverified, or ambiguous test evidence
-leaves build-based selection in effect. Skills without configured release tests
-keep their existing pin selection. Sync reuses CI and launches no tests.
+leaves build-based selection in effect. Each registered skill release derives
+its frontmatter-test selector from its archive target in
+`skills/skills_registry.json`; no second selector is stored. On publication,
+the exact default-config passing summary can replace the per-release test step,
+while missing or ambiguous evidence keeps that step enabled. A confirmed
+frontmatter-test failure blocks only that skill's release. During pin sync, a
+confirmed failure holds only that skill's current pins; missing or ambiguous
+evidence leaves build-based selection in effect. Pin sync reads CI summaries
+and launches no tests.
 
 Missing/expired BuildBuddy build evidence, missing assets or asset digests, and failed
 verification retain the affected pins. An unrelated CI failure does not block

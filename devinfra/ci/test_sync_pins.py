@@ -2,9 +2,11 @@ import base64
 import dataclasses
 import hashlib
 import io
+import json
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import httpx
 import pytest
@@ -18,11 +20,14 @@ from devinfra.ci.artifacts import Artifact, Pin, Sources, release_asset_url
 from devinfra.ci.pin_publication import Configuration
 from devinfra.ci.pin_publication_test_support import SOURCE, normal, output, release as release_row, run
 from devinfra.ci.plan_releases import content_hash
+from devinfra.ci.release_assets import load_releases
 from devinfra.ci.release_content_hash import content_tag
 from devinfra.ci.sync_pins import missing_wheel_imports
 
 BUILD = str(invocation_id(run_id="200", attempt="1", role="build"))
 TEST = str(invocation_id(run_id="200", attempt="1", role="test"))
+ARTIFACT_TARGETS = Path("devinfra/ci/artifact_targets.json")
+SKILLS_REGISTRY = Path("skills/skills_registry.json")
 
 
 def _wheel(files: dict[str, str]) -> bytes:
@@ -174,6 +179,73 @@ def _configure(monkeypatch, tmp_path, filenames, selected):
     monkeypatch.setenv("GH_TOKEN", "test-token")
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "github-output"))
     return repo, current
+
+
+def test_registered_skill_frontmatter_failure_holds_only_its_pin(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    registry = json.loads(SKILLS_REGISTRY.read_text())
+    skills = [skill for skill in registry["skills"] if skill.get("nix", True)]
+    releases_by_pkg = {
+        release.pkg: release for release in load_releases(ARTIFACT_TARGETS, SKILLS_REGISTRY) if release.tests
+    }
+    selected_skills = [releases_by_pkg[skill["pkg"]] for skill in skills[:2]]
+    assert len(selected_skills) == 2
+    filenames = {release.pkg: release.assets[0][1] for release in selected_skills}
+    selected = {
+        release.pkg: SimpleNamespace(
+            tag_name=content_tag(release.pkg, "a" * 64),
+            target_commitish="feature-origin",
+            draft=False,
+            prerelease=False,
+        )
+        for release in selected_skills
+    }
+    repo, _ = _configure(monkeypatch, tmp_path, filenames, selected)
+    get_release = repo.get_release
+    lookups: list[str] = []
+
+    def lookup(tag: str) -> SimpleNamespace:
+        lookups.append(tag)
+        return cast(SimpleNamespace, get_release(tag))
+
+    repo.get_release = lookup
+    repo.configuration = Configuration(
+        releases=selected_skills,
+        artifacts=[Artifact(pkg=release.pkg, filename=filenames[release.pkg]) for release in selected_skills],
+        rbe_image="registry/image@sha256:" + "a" * 64,
+    )
+
+    build = dataclasses.replace(
+        normal([output(target, filename) for release in selected_skills for target, filename in release.assets]),
+        successful=False,
+    )
+    monkeypatch.setattr(sync_pins, "read_build", {BUILD: build}.get)
+    assert build.explicit_cmd_line is not None
+    repo.test_invocations[TEST] = dataclasses.replace(
+        build,
+        outputs=[],
+        invocation_id=TEST,
+        command="test",
+        explicit_cmd_line=(*build.explicit_cmd_line[:-1], f"--invocation_id={TEST}", "//..."),
+        exit_code_name="TESTS_FAILED",
+        test_summaries=[TestSummary(label=selected_skills[0].tests, configuration_id="cfg", status="FAILED")],
+    )
+    source = tmp_path / "pins.json"
+    old = {
+        name: Pin(url=release_asset_url(content_tag(name, "b" * 64), filename), sha256=HASH)
+        for name, filename in filenames.items()
+    }
+    source.write_text(Sources(pins=old).model_dump_json())
+
+    sync_pins.main(["--source-commit", SOURCE])
+
+    pins = Sources.model_validate_json(source.read_text()).pins
+    failed, unrelated = selected_skills
+    assert pins[failed.pkg].url == old[failed.pkg].url
+    assert pins[unrelated.pkg].url == release_asset_url(selected[unrelated.pkg].tag_name, filenames[unrelated.pkg])
+    assert repo.test_reads == [TEST]
+    assert lookups == [selected[unrelated.pkg].tag_name]
 
 
 @pytest.mark.parametrize(
