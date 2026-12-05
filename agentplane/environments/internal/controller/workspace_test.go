@@ -150,6 +150,39 @@ func TestWorkspaceChangeRefusesResumeAndRetainsClaimAndHaltedVM(t *testing.T) {
 	}
 }
 
+// A Pod's directory workspace is held to its creation record the same way: a template edit to its claim refuses the
+// resume before any Pod starts, and the claim keeps its data.
+func TestPodWorkspaceClaimChangeRefusesResumeAndRetainsClaim(t *testing.T) {
+	template := workspaceTemplate("pod", sandboxapi.DirectoryTree)
+	r, c := newReconciler(t, true, template)
+	reconcileOnce(t, r)
+	pvc := getWorkspacePVC(t, c)
+	pvc.Annotations["test.example/data-marker"] = "retain"
+	if err := c.Update(context.Background(), pvc); err != nil {
+		t.Fatal(err)
+	}
+	setRunning(t, c, false)
+	quiesceSessions(t, r)
+	reconcileOnce(t, r)
+	if getPod(t, c) != nil {
+		t.Fatal("the suspended Sandbox kept its Pod")
+	}
+	template.Spec.WorkspaceVolume.Claim.Resources.Requests[corev1.ResourceStorage] = resource.MustParse("3Gi")
+	replaceTemplate(t, r, template)
+	setRunning(t, c, true)
+	reconcileOnce(t, r)
+	after := getWorkspacePVC(t, c)
+	if after.UID != pvc.UID || after.Annotations["test.example/data-marker"] != "retain" {
+		t.Fatal("workspace data/identity was replaced")
+	}
+	if getPod(t, c) != nil {
+		t.Fatal("a Pod started despite the changed claim")
+	}
+	if runningReason(t, c) != "VolumeLayoutMismatch" {
+		t.Fatalf("reason = %s", runningReason(t, c))
+	}
+}
+
 func TestWorkspaceRestartRecoversCreationRecordAfterFailedStatusWrite(t *testing.T) {
 	template := workspaceTemplate("vm", sandboxapi.RawDiskImage)
 	r, c := newReconciler(t, true, template)
