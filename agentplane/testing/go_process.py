@@ -133,9 +133,13 @@ async def go_process(
             binary, env=process_env, stdout=log, stderr=log, pass_fds=tuple(pass_fds)
         )
     running = GoProcess(process=process, stderr=stderr, readiness=readiness)
+    body_error: BaseException | None = None
     try:
         await running.ready()
         yield running
+    except BaseException as error:
+        body_error = error
+        raise
     finally:
         if process.returncode is None:
             process.terminate()
@@ -152,7 +156,8 @@ async def go_process(
                 process.kill()
                 await process.wait()
             stopped = await asyncio.to_thread(stderr.read_text)
-            raise AssertionError(f"process did not terminate within its grace budget:\n{stopped}") from None
+            # Keep the test's own failure in view: it may be what left the process busy.
+            raise AssertionError(f"process did not terminate within its grace budget:\n{stopped}") from body_error
         assert process.returncode == (-signal.SIGKILL if running.killed else 0), await asyncio.to_thread(
             stderr.read_text
         )

@@ -301,7 +301,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                         await exchange.send(
                             *response_stream([CustomToolCall("shell-patch", "exec", code)], model="test-model").events
                         )
-                    async with await endpoint.next() as exchange:
+                    async with await endpoint.next_after_cold_tool() as exchange:
                         outputs = [
                             item for item in exchange.request.body["input"] if item["type"] == "custom_tool_call_output"
                         ]
