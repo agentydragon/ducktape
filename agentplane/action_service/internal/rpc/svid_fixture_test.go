@@ -113,7 +113,10 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 		}
 		binding := &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: "admit-" + name}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: name}}, PolicySets: []string{"fixture-admission"}}}
 		s.namespace.identities.SeedPolicies(t, binding)
-		eventually.Eventually(t, "the workload Identity binding", func() bool { return s.index.AdmitsIdentity(identity) })
+		eventually.Eventually(t, "the workload Identity binding", func() bool {
+			admitted, _ := s.index.AdmitsIdentity(identity)
+			return admitted
+		})
 	}
 	for selector, uri := range map[string]string{readerCertificate: peertls.NotificationsURI, secondReaderCertificate: peertls.AppURI, edgeCertificate: peertls.MCPEdgeURI, samplerCertificate: peertls.CentralSamplerURI} {
 		issued := ca.Issue(t, uri)
@@ -174,6 +177,7 @@ func (s *served) removeCallerBinding(t *testing.T) {
 	t.Helper()
 	s.namespace.identities.DeleteDatabasePolicyBinding(t, "admit-"+s.caller.Identity.Name)
 	eventually.Eventually(t, "the caller binding removal", func() bool {
-		return !s.index.AdmitsIdentity(auth.Identity{Name: s.caller.Identity.Name, UID: s.caller.Identity.UID})
+		admitted, _ := s.index.AdmitsIdentity(auth.Identity{Name: s.caller.Identity.Name, UID: s.caller.Identity.UID})
+		return !admitted
 	})
 }
