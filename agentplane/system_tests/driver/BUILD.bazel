@@ -334,13 +334,16 @@ py_library(
     deps = [
         ":cleanup_diagnostics",
         ":cluster",
+        ":environment_transport",
         ":identity",
         ":native_auth",
+        ":native_platform",
+        ":sandbox",
         ":sandbox_cleanup",
-        ":sandbox_object",
         ":sandbox_ownership",
         ":tls",
         ":tracing",
+        "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/history_service:client",
         "//agentplane/proto:identity_pb2",
@@ -453,11 +456,11 @@ py_test(
     deps = [
         ":central_sampler",
         ":cluster",
+        ":environment_transport",
         ":sandbox_cleanup",
         "//:conftest",
         "//agentplane/proto:identity_pb2",
         "//agentplane/system_tests:conftest",
-        "@pypi//kubernetes_asyncio",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -624,6 +627,7 @@ py_library(
     srcs = ["identity.py"],
     deps = [
         ":cluster",
+        ":native_platform",
         ":policy_service",
         "//agentplane:crd_group",
         "//agentplane/environments/v1:environment_service_pb2",
@@ -845,10 +849,10 @@ py_library(
     name = "sandbox_cleanup",
     srcs = ["sandbox_cleanup.py"],
     deps = [
-        ":cluster",
+        ":environment_transport",
         ":tracing",
-        "//agentplane:crd_group",
-        "@pypi//kubernetes_asyncio",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//protobuf",
     ],
 )
 
@@ -956,15 +960,6 @@ py_test(
         "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
-    ],
-)
-
-py_library(
-    name = "sandbox_object",
-    srcs = ["sandbox_object.py"],
-    deps = [
-        ":cluster",
-        "//agentplane:sandbox_resource",
     ],
 )
 

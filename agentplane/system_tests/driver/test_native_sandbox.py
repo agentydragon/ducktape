@@ -36,9 +36,9 @@ async def test_native_scope_releases_acknowledged_incarnation_but_retains_uncert
     async def delete_identity(_cluster: Cluster, identity: ScenarioIdentity) -> None:
         released.append(("identity", identity["uid"]))
 
-    async def delete_sandbox(_cluster: Cluster, name: str, uid: str) -> None:
-        assert name == "owned-native"
-        released.append(("sandbox", uid))
+    async def delete_sandbox(_environment: EnvironmentServiceClient, target: EnvironmentTarget) -> None:
+        assert target.name == "owned-native"
+        released.append(("sandbox", target.uid))
 
     async def snapshots() -> AsyncIterator[list[environment_service_pb2.EnvironmentDescriptor]]:
         yield [
@@ -84,7 +84,7 @@ async def test_native_scope_retains_identity_when_sandbox_cleanup_is_unconfirmed
     async def create_identity(_cluster: Cluster, _name: str, _policies: list[str]) -> ScenarioIdentity:
         return identity
 
-    async def fail_delete(_cluster: Cluster, _name: str, _uid: str) -> None:
+    async def fail_delete(_environment: EnvironmentServiceClient, _target: EnvironmentTarget) -> None:
         raise RuntimeError("Sandbox deletion was not confirmed")
 
     original = RuntimeError("runner was not ready")
@@ -132,8 +132,8 @@ async def test_native_scope_never_releases_a_foreign_namespace_namesake(monkeypa
     async def delete_identity(_cluster: Cluster, identity: ScenarioIdentity) -> None:
         identities.append(identity["uid"])
 
-    async def delete_sandbox(_cluster: Cluster, name: str, uid: str) -> None:
-        deleted.append((name, uid))
+    async def delete_sandbox(_environment: EnvironmentServiceClient, target: EnvironmentTarget) -> None:
+        deleted.append((target.name, target.uid))
 
     monkeypatch.setattr(native_sandbox, "create_scenario_identity", create_identity)
     monkeypatch.setattr(native_sandbox, "delete_scenario_identity", delete_identity)
@@ -161,8 +161,8 @@ async def test_wrong_name_acknowledgement_is_owned_before_contract_failure(monke
     async def delete_identity(_cluster: Cluster, _identity: ScenarioIdentity) -> None:
         events.append("identity")
 
-    async def delete_sandbox(_cluster: Cluster, name: str, uid: str) -> None:
-        assert (name, uid) == ("unexpected", "acknowledged-uid")
+    async def delete_sandbox(_environment: EnvironmentServiceClient, target: EnvironmentTarget) -> None:
+        assert (target.name, target.uid) == ("unexpected", "acknowledged-uid")
         events.append("sandbox")
 
     monkeypatch.setattr(native_sandbox, "create_scenario_identity", create_identity)

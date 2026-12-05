@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 import grpc
 import pytest
 import yaml
+from google.protobuf.duration_pb2 import Duration
 from kubernetes_asyncio import client as k8s
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
@@ -29,8 +30,15 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.containerd_task import stopped_container_task
 from agentplane.system_tests.driver.dispatcher_operations import session_until
 from agentplane.system_tests.driver.dispatcher_transport import forward, service_caller
+from agentplane.system_tests.driver.environment_transport import (
+    EnvironmentServiceClient,
+    is_ready,
+    is_stopped,
+    sandbox_status,
+)
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
+from agentplane.system_tests.driver.native_platform import native_environment_client
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 from agentplane.system_tests.driver.sandbox_cleanup import delete_sandbox
 from agentplane.system_tests.driver.sandbox_diagnostics import (
@@ -38,14 +46,14 @@ from agentplane.system_tests.driver.sandbox_diagnostics import (
     capture_cleanup_diagnostics,
     container_mount_sources,
 )
-from agentplane.system_tests.driver.sandbox_object import create_sandbox_object
 from agentplane.system_tests.driver.session_spec import environment_session_spec
-from agentplane.system_tests.driver.tls import service_credentials, service_svid_credentials
+from agentplane.system_tests.driver.tls import service_credentials
 from agentplane.system_tests.driver.tracing import tracer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 WORKLOAD = "sessions"
 BOUND_SECONDS = 300
+WAKE_SECONDS = 120
 type Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub
 
 
@@ -64,17 +72,17 @@ async def _delete_pod(cluster: Cluster, name: str, uid: str) -> None:
 async def _cleanup_sandbox(
     crictl_command: tuple[str, ...],
     cluster: Cluster,
-    name: str,
-    uid: str,
+    environment: EnvironmentServiceClient,
+    target: identity_pb2.EnvironmentTarget,
     *,
     session_ids: list[str],
     command_ids: list[str],
 ) -> None:
     try:
-        await delete_sandbox(cluster, name, uid)
+        await delete_sandbox(environment, target)
     except Exception as error:
         await capture_without_masking(
-            error, lambda: capture_cleanup_diagnostics(crictl_command, cluster, name, session_ids, command_ids)
+            error, lambda: capture_cleanup_diagnostics(crictl_command, cluster, target.name, session_ids, command_ids)
         )
         raise
 
@@ -315,17 +323,14 @@ async def _replace_original_with_peer(
 
 
 async def _assert_running_identity_change_rejected(
-    cluster: Cluster,
-    environments: environment_service_pb2_grpc.EnvironmentServiceStub,
-    change: environments_pb.SetEnvironmentIdentityRequest,
-    original_identity: str,
+    environment: EnvironmentServiceClient, change: environments_pb.SetEnvironmentIdentityRequest, original_identity: str
 ) -> None:
     last_unavailable: grpc.aio.AioRpcError | None = None
     try:
         async with asyncio.timeout(30):
             while True:
                 with pytest.raises(grpc.aio.AioRpcError) as attempt:
-                    await environments.SetEnvironmentIdentity(change, timeout=15)
+                    await environment.stub.SetEnvironmentIdentity(change, timeout=15)
                 error = attempt.value
                 if error.code() != grpc.StatusCode.UNAVAILABLE:
                     assert error.code() == grpc.StatusCode.FAILED_PRECONDITION, error
@@ -334,10 +339,9 @@ async def _assert_running_identity_change_rejected(
                 # A PolicyService outage can preempt the running-Sandbox admission check.
                 # Require the same running Sandbox and Identity before retrying the negative probe.
                 last_unavailable = error
-                sandbox = json.loads(await cluster.kubectl("get", "sandbox", change.target.name, "-o", "json"))
-                assert sandbox["metadata"]["uid"] == change.target.uid
-                assert sandbox["spec"]["running"] is True
-                assert sandbox["spec"]["identity"]["name"] == original_identity
+                sandbox = await environment.get_environment(change.target)
+                assert sandbox.configuration.running
+                assert sandbox.identity_name == original_identity
                 await asyncio.sleep(0.25)
     except TimeoutError:
         raise TimeoutError(
@@ -370,12 +374,13 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         authentication, caller, _caller_uid = await service_caller(
             cluster, NATIVE_CLIENT_NAME, certificate_secret=NATIVE_CLIENT_SVID_SECRET
         )
+        environment = await stack.enter_async_context(native_environment_client(cluster))
         identities = await stack.enter_async_context(AsyncExitStack())
         identity = await identities.enter_async_context(scenario_identity(cluster, sandbox, policies))
-        resource = await create_sandbox_object(
-            cluster, sandbox, template=POD_TEMPLATE, identity=identity["name"], running=False
+        target_handle = await environment.create_environment(
+            environments_pb.CreateEnvironmentRequest(name=sandbox, template=POD_TEMPLATE, identity=identity["name"])
         )
-        uid = resource["metadata"]["uid"]
+        uid = target_handle.uid
         evidence["sandbox_uid"] = uid
         cleaned = False
 
@@ -387,7 +392,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
                         lambda: capture_cleanup_diagnostics(crictl_command, cluster, sandbox, [session], [command]),
                     )
                 await _cleanup_sandbox(
-                    crictl_command, cluster, sandbox, uid, session_ids=[session], command_ids=[command]
+                    crictl_command, cluster, environment, target_handle, session_ids=[session], command_ids=[command]
                 )
 
         async def cleanup_on_exit(
@@ -397,12 +402,11 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
             return False
 
         stack.push_async_exit(cleanup_on_exit)
-        await cluster.kubectl(
-            "wait",
-            f"sandbox.agentplane.allegedly.works/{sandbox}",
-            "--for=jsonpath={.status.stopStage}=Stopped",
-            "--timeout=300s",
-        )
+        # EnvironmentService creates running Environments. Stopping this one once it is Ready makes the
+        # operator's stop, not startup, what the Session waits on.
+        await environment.wait_for_environment(target_handle, is_ready, timeout_s=BOUND_SECONDS)
+        await environment.suspend_environment(target_handle)
+        await environment.wait_for_environment(target_handle, is_stopped, timeout_s=BOUND_SECONDS)
         server_credentials = authentication.channel_credentials
         target = await stack.enter_async_context(forward(cluster))
         channel = await stack.enter_async_context(
@@ -457,9 +461,9 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         assert waiting.status.delivery_blocker.kind == lifecycle_pb.DELIVERY_BLOCKER_KIND_OPERATOR_REQUESTED_STOP
         assert waiting.status.wake_assessment.state == lifecycle_pb.WAKE_STATE_DENIED
         assert waiting.status.wake_assessment.reason == lifecycle_pb.WAKE_REASON_OPERATOR_REQUESTED_STOP
-        waiting_sandbox = json.loads(await cluster.kubectl("get", "sandbox", sandbox, "-o", "json"))
-        assert waiting_sandbox["spec"].get("running") is False
-        assert waiting_sandbox["spec"].get("wakeGeneration", 0) == 0
+        waiting_sandbox = await environment.get_environment(target_handle)
+        assert not waiting_sandbox.configuration.running
+        assert waiting_sandbox.actions.wake_generation == 0
         evidence["waiting_reason"] = waiting.status.reason
         caller_view = json.loads(await cluster.kubectl("get", "pod", caller, "-o", "json"))
         evidence["caller_phase"] = caller_view.get("status", {}).get("phase")
@@ -487,14 +491,8 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         await stack.enter_async_context(settlement_gate)
         if crash_mid_delivery:
             await settlement_gate.enter_async_context(_held_delivery_settlement(cluster, command))
-        await cluster.kubectl(
-            "patch",
-            "sandbox.agentplane.allegedly.works",
-            sandbox,
-            "--type=merge",
-            "-p",
-            json.dumps({"metadata": {"uid": uid}, "spec": {"running": True, "wakeGeneration": 1}}),
-        )
+        resumed = await environment.resume_environment(target_handle)
+        assert resumed.wake_generation == 1
         if crash_mid_delivery:
             evidence["blocked_settlement"] = await _wait_for_blocked_settlement(cluster, command)
             peer = await stack.enter_async_context(
@@ -581,20 +579,8 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
             evidence["next_command"] = next_command
             evidence["replayed_admission_cursor"] = admitted.admission.cursor
         if replica_failover:
-            await cluster.kubectl(
-                "patch",
-                "sandbox.agentplane.allegedly.works",
-                sandbox,
-                "--type=merge",
-                "-p",
-                json.dumps({"metadata": {"uid": uid}, "spec": {"running": False}}),
-            )
-            await cluster.kubectl(
-                "wait",
-                f"sandbox.agentplane.allegedly.works/{sandbox}",
-                "--for=jsonpath={.status.stopStage}=Stopped",
-                "--timeout=300s",
-            )
+            await environment.suspend_environment(target_handle)
+            await environment.wait_for_environment(target_handle, is_stopped, timeout_s=BOUND_SECONDS)
             suspended = await session_until(
                 stub,
                 session,
@@ -643,7 +629,12 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 assert first.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
                 streams.append(stream)
             await _cleanup_sandbox(
-                crictl_command, cluster, sandbox, uid, session_ids=cleanup_sessions, command_ids=cleanup_commands
+                crictl_command,
+                cluster,
+                environment,
+                target_handle,
+                session_ids=cleanup_sessions,
+                command_ids=cleanup_commands,
             )
             cleaned = True
             deleted = await session_until(
@@ -677,37 +668,18 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
             assert listed.dispatches[0].state == retained.dispatch.state
             evidence["deletion_observed_replicas"] = [item["metadata"]["uid"] for item in live]
         else:
-            environment_target = await stack.enter_async_context(
-                forward(cluster, "service/environments", remote_port=8082)
-            )
-            environment_channel = await stack.enter_async_context(
-                dial(
-                    environment_target,
-                    channel_credentials=await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET),
-                    server_name=f"environments.{cluster.namespace}.svc.cluster.local",
-                )
-            )
-            environments = environment_service_pb2_grpc.EnvironmentServiceStub(environment_channel)
-            target_handle = identity_pb2.EnvironmentTarget(namespace=cluster.namespace, name=sandbox, uid=uid)
             next_identity = await identities.enter_async_context(
                 scenario_identity(cluster, f"{sandbox}-next", policies)
             )
             change = environments_pb.SetEnvironmentIdentityRequest(
                 target=target_handle, identity_name=next_identity["name"]
             )
-            await _assert_running_identity_change_rejected(cluster, environments, change, identity["name"])
-            await environments.SuspendEnvironment(
-                environments_pb.EnvironmentMutationRequest(target=target_handle), timeout=15
-            )
-            await cluster.kubectl(
-                "wait",
-                f"sandbox.agentplane.allegedly.works/{sandbox}",
-                "--for=jsonpath={.status.stopStage}=Stopped",
-                "--timeout=300s",
-            )
-            await environments.SetEnvironmentIdentity(change, timeout=15)
-            rebound = json.loads(await cluster.kubectl("get", "sandbox", sandbox, "-o", "json"))
-            assert rebound["spec"]["identity"]["name"] == next_identity["name"]
+            await _assert_running_identity_change_rejected(environment, change, identity["name"])
+            await environment.suspend_environment(target_handle)
+            await environment.wait_for_environment(target_handle, is_stopped, timeout_s=BOUND_SECONDS)
+            await environment.stub.SetEnvironmentIdentity(change, timeout=15)
+            rebound = await environment.get_environment(target_handle)
+            assert rebound.identity_name == next_identity["name"]
             retained_session = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
             assert retained_session.session.identity == session_status.session.identity
             assert retained_session.session.identity.name == identity["name"]
@@ -759,6 +731,13 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
 async def deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notification_sends(
     crictl_command: tuple[str, ...], cluster: Cluster
 ) -> None:
+    async with native_environment_client(cluster) as environment:
+        await _wakes_only_opted_in_sandbox(crictl_command, cluster, environment)
+
+
+async def _wakes_only_opted_in_sandbox(
+    crictl_command: tuple[str, ...], cluster: Cluster, environment: EnvironmentServiceClient
+) -> None:
     deployments: dict[str, object] = {}
     for name in (WORKLOAD, "environments", NATIVE_CLIENT_NAME, "notifications"):
         deployment = json.loads(await cluster.kubectl("get", "deployment", name, "-o", "json"))
@@ -800,16 +779,16 @@ async def deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notificati
     # Closed in cleanup, after the Sandbox that acts as it.
     identities = AsyncExitStack()
     identity = await identities.enter_async_context(scenario_identity(cluster, sandbox, policies))
-    resource = await create_sandbox_object(
-        cluster,
-        sandbox,
-        template=POD_TEMPLATE,
-        identity=identity["name"],
-        running=True,
-        wakeOnSend=True,
-        idleSuspendAfter="1m",
+    target_handle = await environment.create_environment(
+        environments_pb.CreateEnvironmentRequest(
+            name=sandbox,
+            template=POD_TEMPLATE,
+            identity=identity["name"],
+            wake_on_send=True,
+            idle_suspend_after=Duration(seconds=60),
+        )
     )
-    uid = resource["metadata"]["uid"]
+    uid = target_handle.uid
     evidence["sandbox_uid"] = uid
     cleaned = False
 
@@ -820,33 +799,23 @@ async def deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notificati
                 await capture_without_masking(
                     error, lambda: capture_cleanup_diagnostics(crictl_command, cluster, sandbox, [session], [command])
                 )
-            await _cleanup_sandbox(crictl_command, cluster, sandbox, uid, session_ids=[session], command_ids=[command])
+            await _cleanup_sandbox(
+                crictl_command, cluster, environment, target_handle, session_ids=[session], command_ids=[command]
+            )
             await identities.aclose()
             cleaned = True
 
     try:
-        await cluster.kubectl(
-            "wait", f"sandbox.agentplane.allegedly.works/{sandbox}", "--for=condition=Ready=True", "--timeout=300s"
-        )
-        initial = json.loads(await cluster.kubectl("get", "sandbox", sandbox, "-o", "json"))
-        initial_incarnation = initial.get("status", {}).get("incarnation", {}).get("uid")
+        initial = await environment.wait_for_environment(target_handle, is_ready, timeout_s=BOUND_SECONDS)
+        initial_incarnation = initial.observed_state.runtime_incarnation_uid
         assert initial_incarnation
-        await cluster.kubectl(
-            "wait",
-            f"sandbox.agentplane.allegedly.works/{sandbox}",
-            "--for=jsonpath={.status.suspendedBy}=Idle",
-            "--timeout=300s",
+        stopped = await environment.wait_for_environment(
+            target_handle,
+            lambda view: view.observed_state.suspended_by == "Idle" and is_stopped(view),
+            timeout_s=BOUND_SECONDS,
         )
-        await cluster.kubectl(
-            "wait",
-            f"sandbox.agentplane.allegedly.works/{sandbox}",
-            "--for=jsonpath={.status.stopStage}=Stopped",
-            "--timeout=300s",
-        )
-        stopped = json.loads(await cluster.kubectl("get", "sandbox", sandbox, "-o", "json"))
-        assert stopped["spec"]["running"] is True
-        assert stopped["status"]["suspendedBy"] == "Idle"
-        assert stopped["status"]["suspendedAtWakeGeneration"] == stopped["spec"]["wakeGeneration"] == 0
+        assert stopped.configuration.running
+        assert sandbox_status(stopped)["suspendedAtWakeGeneration"] == stopped.actions.wake_generation == 0
         evidence["initial_incarnation"] = initial_incarnation
         app_authentication, app_pod, app_pod_uid = await service_caller(
             cluster, NATIVE_CLIENT_NAME, certificate_secret=NATIVE_CLIENT_SVID_SECRET
@@ -901,26 +870,15 @@ async def deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notificati
                 )
                 assert created.session.status.materialization == pb.SessionStatus.SESSION_MATERIALIZATION_WAITING
                 assert queued.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
-                await cluster.kubectl(
-                    "wait",
-                    f"sandbox.agentplane.allegedly.works/{sandbox}",
-                    "--for=jsonpath={.spec.wakeGeneration}=1",
-                    "--timeout=120s",
+                waking = await environment.wait_for_environment(
+                    target_handle, lambda view: view.actions.wake_generation == 1, timeout_s=WAKE_SECONDS
                 )
-                waking = json.loads(await cluster.kubectl("get", "sandbox", sandbox, "-o", "json"))
-                assert waking["spec"]["running"] is True
-                assert waking["spec"]["wakeGeneration"] == 1
-                evidence["wake_generation"] = waking["spec"]["wakeGeneration"]
+                assert waking.configuration.running
+                evidence["wake_generation"] = waking.actions.wake_generation
                 path.write_text(json.dumps(evidence, indent=2) + "\n")
 
-                await cluster.kubectl(
-                    "wait",
-                    f"sandbox.agentplane.allegedly.works/{sandbox}",
-                    "--for=condition=Ready=True",
-                    "--timeout=300s",
-                )
-                ready = json.loads(await cluster.kubectl("get", "sandbox", sandbox, "-o", "json"))
-                ready_incarnation = ready.get("status", {}).get("incarnation", {}).get("uid")
+                ready = await environment.wait_for_environment(target_handle, is_ready, timeout_s=BOUND_SECONDS)
+                ready_incarnation = ready.observed_state.runtime_incarnation_uid
                 assert ready_incarnation
                 assert ready_incarnation != initial_incarnation
                 admitted = await _dispatch_until(

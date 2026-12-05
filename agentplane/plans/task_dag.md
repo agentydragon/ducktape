@@ -3886,9 +3886,9 @@ reference could replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`). Related:
 1. Writes to the row, without a projection (operator, 2026-12-05: "Cut over without a projection").
    From the switch the CR's spec and status stay as they were; the CR is only the owner-reference
    anchor and new Environments' UID source. Rolling the switch back resumes from those CRs and loses
-   later changes. Before the switch, the readers of the CR's spec or status read Environments: the
-   Policy Controller's Sandbox checks (`ENVIRONMENT_SERVICE_SOLE_OWNER`) and the system-test driver.
-   Then a row store with Kubernetes write rules: version preconditions, finalizers, deletion marks,
+   later changes. Before the switch, the Policy Controller's Sandbox checks read Environments
+   (`ENVIRONMENT_SERVICE_SOLE_OWNER`). The switch also decides what a CR delete means: the deletion-fence
+   system test deletes a running Sandbox's CR, which `DeleteEnvironment` refuses. Then a row store with Kubernetes write rules: version preconditions, finalizers, deletion marks,
    and the CRD's schema and CEL rules on each write. Then the switch: EnvironmentService, the
    lifecycle policy and the controller read and write the row, the controller reconciles from the
    change feed, and the mirror goes. A deleted row stays until the controller's teardown finishes;

@@ -15,6 +15,7 @@ import grpc
 from kubernetes_asyncio import client as k8s
 from kubernetes_asyncio.client.exceptions import ApiException
 
+from agentplane.environments.v1.environment_service_pb2 import CreateEnvironmentRequest
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination, ServiceAccount
@@ -24,6 +25,7 @@ from agentplane.session_dispatcher.dispatcher.api.session import session_dispatc
 from agentplane.system_tests.driver import sandbox_cleanup
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_ready
 from agentplane.system_tests.driver.identity import (
     LAUNCH_DEFAULT_POLICY_SETS,
     create_scenario_identity,
@@ -31,7 +33,8 @@ from agentplane.system_tests.driver.identity import (
     identity_ref,
 )
 from agentplane.system_tests.driver.native_auth import RUNTIME_PROXY_TEST_READER_SECRET
-from agentplane.system_tests.driver.sandbox_object import create_sandbox_object
+from agentplane.system_tests.driver.native_platform import native_environment_client
+from agentplane.system_tests.driver.sandbox import SANDBOX_READY_SECONDS
 from agentplane.system_tests.driver.sandbox_ownership import release_owned_sandboxes, remember_sandbox
 from agentplane.system_tests.driver.tls import service_svid_credentials
 from agentplane.system_tests.driver.tracing import tracer
@@ -49,6 +52,7 @@ class CentralStack:
     history: HistoryServiceClient
     sandbox: str
     sandbox_uid: str
+    environment: EnvironmentServiceClient
     identity: Identity
     incarnation_uid: str
     gateway_target: str
@@ -81,21 +85,21 @@ async def _address(cluster: Cluster, core: k8s.CoreV1Api, service: str, port: in
 
 @asynccontextmanager
 async def _owned_native_sandbox(
-    cluster: Cluster, name: str, template: str
+    cluster: Cluster, environment: EnvironmentServiceClient, name: str, template: str
 ) -> AsyncIterator[tuple[EnvironmentTarget, Identity]]:
     """Own the acknowledged native Sandbox before readiness work and release its Identity last.
 
     Yields the Sandbox and the exact Identity incarnation it runs as."""
     async with AsyncExitStack() as cleanup:
         identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
-        created = await create_sandbox_object(cluster, name, template=template, identity=identity["name"], running=True)
-        metadata = created["metadata"]
-        target = EnvironmentTarget(namespace=metadata["namespace"], name=metadata["name"], uid=metadata["uid"])
+        target = await environment.create_environment(
+            CreateEnvironmentRequest(name=name, template=template, identity=identity["name"])
+        )
         owned: list[EnvironmentTarget] = []
         remember_sandbox(owned, target)
 
         async def release(target: EnvironmentTarget) -> None:
-            await sandbox_cleanup.delete_sandbox(cluster, target.name, target.uid)
+            await sandbox_cleanup.delete_sandbox(environment, target)
 
         async def release_owned(
             _exc_type: type[BaseException] | None, exc: BaseException | None, _traceback: TracebackType | None
@@ -204,17 +208,19 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
             connection = await stack.enter_async_context(cluster.api_client())
             core = k8s.CoreV1Api(connection)
             sandbox = "systest-central-" + uuid4().hex[:8]
+            environment = await cleanup.enter_async_context(native_environment_client(cluster))
             sandbox_target, sandbox_identity = await cleanup.enter_async_context(
-                _owned_native_sandbox(cluster, sandbox, template)
+                _owned_native_sandbox(cluster, environment, sandbox, template)
             )
             sandbox, uid = sandbox_target.name, sandbox_target.uid
             with tracer.start_as_current_span(
                 "system_test.central_sampler.sandbox.ready",
                 attributes={"sandbox.name": sandbox, "sandbox.uid": uid, "sandbox.template": template},
             ):
-                await cluster.kubectl("wait", f"sandbox/{sandbox}", "--for=condition=Ready=True", "--timeout=300s")
-            ready = json.loads(await cluster.kubectl("get", "sandbox", sandbox, "-o", "json"))
-            incarnation = ready["status"]["incarnation"]["uid"]
+                ready = await environment.wait_for_environment(
+                    sandbox_target, is_ready, timeout_s=SANDBOX_READY_SECONDS
+                )
+            incarnation = ready.observed_state.runtime_incarnation_uid
             sampler_target = await _address(cluster, core, SERVICE, 8083)
             sampler_pod = await _pod(cluster, core, SERVICE)
             stack.push_async_callback(capture_sampler_diagnostics, cluster, core)
@@ -272,6 +278,7 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 history=history,
                 sandbox=sandbox,
                 sandbox_uid=uid,
+                environment=environment,
                 identity=sandbox_identity,
                 incarnation_uid=incarnation,
                 gateway_target=gateway_target,

@@ -729,8 +729,10 @@ async def sampler_roll_retains_active_turn_and_history_accepts_next_input(
         assert not snapshot.blocked
         assert not snapshot.attached.active_turn_id
         assert snapshot.expected_incarnation_uid == deployed.incarnation_uid
-        sandbox = json.loads(await cluster.kubectl("get", "sandbox", deployed.sandbox, "-o", "json"))
-        assert sandbox["status"]["incarnation"]["uid"] == deployed.incarnation_uid
+        sandbox = await deployed.environment.get_environment(
+            identity_pb2.EnvironmentTarget(namespace=cluster.namespace, name=deployed.sandbox, uid=deployed.sandbox_uid)
+        )
+        assert sandbox.observed_state.runtime_incarnation_uid == deployed.incarnation_uid
         gateway_after = json.loads(
             await cluster.kubectl("get", "pods", "-l", "app.kubernetes.io/name=sessions", "-o", "json")
         )
