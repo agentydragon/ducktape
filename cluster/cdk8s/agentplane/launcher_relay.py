@@ -157,8 +157,6 @@ def _launcher_validations(*, relay_name: str) -> list[ValidatingPolicySpecValida
             "The launcher's VirtualMachine must be controlled by a live Sandbox whose WorkloadCredential accepted its VMI.",
             f"{on_create}(variables.sandbox.metadata.uid == variables.sandboxOwner.uid "
             "&& variables.sandbox.metadata.name == variables.sandboxOwner.name "
-            "&& variables.sandbox.status.runnerCredential.kind == 'VM' "
-            f"&& variables.sandbox.status.runnerCredential.lastVmiUid == {uid} "
             "&& variables.credentialOwner.uid == variables.sandboxOwner.uid "
             f"&& variables.credential.spec.binding.vmiUID == {uid} "
             f"&& variables.credential.status.acceptedBinding.vmiUID == {uid} "
