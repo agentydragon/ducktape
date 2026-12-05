@@ -105,9 +105,10 @@ def reads : HostPromise → List (HostRef × HostValue)
   | .importMetaAbsent key => [(.importMeta key, .undef)]
   | .standardGlobals => []
 
-/-- Every promise the CLI accepts by name. -/
+/-- Every promise the CLI accepts by name. The facts a bundle implies are listed
+in the verdict but are not promises of their own. -/
 def catalog : List HostPromise :=
-  [.standardGlobals, .intrinsic .standardMathPI, .importMetaAbsent "env"]
+  [.standardGlobals, .importMetaAbsent "env"]
 
 def ofId (name : String) : Except String HostPromise :=
   match catalog.find? (·.id == name) with

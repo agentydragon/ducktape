@@ -14,12 +14,9 @@ structure StableIntrinsic where
 
 namespace StableIntrinsic
 
-def mathPI : StableIntrinsic :=
-  ⟨"Math.PI", "Math", "window.Math", "PI", .number 0x400921fb54442d18⟩
-
-/-- `Math.PI` read through the unreplaced global `Math`. Unlike `mathPI`, the
-property value is ECMAScript semantics (`intrinsicConstant?`); only the binding
-is a premise. -/
+/-- `Math.PI` read through the unreplaced global `Math`. The property value is
+ECMAScript semantics (`intrinsicConstant?`); only the binding is a premise. In a
+browser `window.Math` is this global, so no separate browser descriptor exists. -/
 def standardMathPI : StableIntrinsic :=
   ⟨"unreplaced-Math", "Math", "Math", "PI", .number 0x400921fb54442d18⟩
 
@@ -31,7 +28,7 @@ def objectDefineProperty : StableIntrinsic :=
 premises are still enforced by the caller when selecting a proof strategy. -/
 def readContract (j : Lean.Json) : Except String (HostProfile × List StableIntrinsic) := do
   let presets : List (HostProfile × StableIntrinsic) :=
-    [(.browserPage, .mathPI), (.ecmascript, .objectDefineProperty)]
+    [(.ecmascript, .objectDefineProperty)]
   match
     presets.find?
       (fun (p, d) =>

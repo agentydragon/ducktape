@@ -34,7 +34,6 @@ const bundle = [
   { id: "standard-globals", impliedBy: null },
   { id: "unreplaced-Math", impliedBy: "standard-globals" },
 ];
-const alone = [{ id: "unreplaced-Math", impliedBy: null }];
 
 /** `hostPromises` without the promise texts. */
 function promises(verdict) {
@@ -47,7 +46,6 @@ for (const [kind, unit, target] of [
 ]) {
   for (const [how, flags, expected] of [
     ["the standard-globals promise", ["--host-promise", "standard-globals"], bundle],
-    ["the unreplaced-Math promise alone", ["--host-promise", "unreplaced-Math"], alone],
   ]) {
     test(`a ${kind} Math.PI read moves ahead of the prologue only under ${how}`, () => {
       const operations = operationsFile(unit, target);
@@ -82,11 +80,8 @@ for (const [name, flags, reason] of [
     ["--host-promise", "standard-globals", "--host-promise", "standard-globals"],
     /host promise `standard-globals` is given twice \(already given\)/,
   ],
-  [
-    "a promise that another given promise implies",
-    ["--host-promise", "standard-globals", "--host-promise", "unreplaced-Math"],
-    /host promise `unreplaced-Math` is given twice \(already implied by `standard-globals`\)/,
-  ],
+  // A fact `standard-globals` implies is not a promise of its own.
+  ["an implied fact", ["--host-promise", "unreplaced-Math"], /unknown host promise `unreplaced-Math`/],
 ]) {
   test(`${name} is refused`, () => {
     const { verdict } = run(flags, operationsFile(1, "angle.mjs"), 1);

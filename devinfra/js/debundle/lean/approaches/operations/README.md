@@ -1015,8 +1015,8 @@ guarantee is weakened. Refused: an unknown id; a promise given twice,
 directly or through an implication; two promises that fix one host read to
 different results.
 
-| Promise            | Statement                                                                                                                                                                           | What it admits                                                                                                                                                                      |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Promise            | Statement                                                                                                                                                                                         | What it admits                                                                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `standard-globals` | Implies `unreplaced-Math`: throughout initialization, reading the global binding `Math` returns the unreplaced intrinsic `%Math%` and has no observable effects. It holds in any ECMAScript host. | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
 
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
@@ -1035,8 +1035,6 @@ that patch intrinsics by name (`translate` route) does not narrow it. Lowered
 code cannot replace `Math` within a modeled run: an assignment to a global
 binding does not lower, and a property write to a host value such as
 `globalThis` is `unknown`.
-
-`unreplaced-Math` can also be given alone, as `--host-promise unreplaced-Math`.
 
 | Promise                  | Statement                                                                                                                                                                                                                                                                                               | What it admits                                                                                                                                                                     |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1061,11 +1059,9 @@ The verdict adds `hostPromises`: every promise in force, each with `id`,
 given one). It lists the promises offered to every move, not which moves
 needed them. The [host promise test](host_profile_test.mjs) moves
 `const ANGLE = Math.PI / 12` and `var HALF = Math.PI / 2` ahead of a logging
-prologue: each is refused without promises, accepted with `standard-globals`
-or `unreplaced-Math` alone, and the consumer prints the same output.
-
-The ordered-plan route's `browser-page` contract still uses `Math.PI`,
-which premises the property value as a host observation of `window.Math`.
+prologue: each is refused without promises, accepted with `standard-globals`,
+and the consumer prints the same output. A fact a bundle implies, such as
+`unreplaced-Math`, is listed in the verdict but cannot be given on its own.
 
 ## Import order
 
