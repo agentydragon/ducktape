@@ -12,7 +12,7 @@ use selector_ownership::{
 use serde::{Deserialize, Serialize};
 use source_identity::ChunkId;
 use spec::annotations::SourceMatchClaim;
-use spec::{ModulePath, PlacementSpec};
+use spec::{LogicalModule, ModuleImport, ModulePath, PlacementSpec};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -29,6 +29,9 @@ struct ResolvedPlacement {
     chunk_id: String,
     source_sha256: String,
     import_order: Vec<ModulePath>,
+    /// Authored `imports:` lists of owners in `import_order`, copied verbatim.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    module_imports: BTreeMap<ModulePath, Vec<ModuleImport>>,
     units: Vec<ResolvedUnit>,
 }
 
@@ -340,6 +343,9 @@ fn resolve_placements_inner(
     }
 
     let loaded = load_js_chunks(&spec.inputs.input_root, &spec.inputs.js_list_path)?;
+    check_import_chunks(&spec.logical_modules, |id| {
+        loaded.chunk_table.get(id).is_some()
+    })?;
     // Hash the actual bytes supplied to SWC. SourceMap can normalize a UTF-8 BOM.
     let mut source_hashes = BTreeMap::new();
     for chunk in chunks {
@@ -404,17 +410,20 @@ fn resolve_placements_inner(
             .map(Vec::as_slice)
             .unwrap_or_default();
         let added = added.get(chunk).map(Vec::as_slice).unwrap_or_default();
-        let (selection, cycles) = placement_view(
+        let modules = spec.logical_modules.get(chunk);
+        let (mut selection, cycles) = placement_view(
             &ownership,
             chunk,
             &source_sha256,
             (authored, added),
             subset.as_ref(),
         )?;
+        selection.module_imports = declared_imports(modules, &selection.import_order)?;
         if let Some(canonical) = &mut canonical {
-            canonical.push(
-                placement_view(&ownership, chunk, &source_sha256, (authored, added), None)?.0,
-            );
+            let mut view =
+                placement_view(&ownership, chunk, &source_sha256, (authored, added), None)?.0;
+            view.module_imports = declared_imports(modules, &view.import_order)?;
+            canonical.push(view);
         }
         gaps.push(chunk_spec_gaps(
             chunk,
@@ -525,10 +534,50 @@ fn placement_view(
             chunk_id: chunk.to_owned(),
             source_sha256: source_sha256.to_owned(),
             import_order,
+            module_imports: BTreeMap::new(),
             units,
         },
         cycles,
     ))
+}
+
+/// Every `chunk:` entry of a declared import list names an input chunk.
+fn check_import_chunks(
+    logical_modules: &BTreeMap<String, BTreeMap<String, LogicalModule>>,
+    known: impl Fn(&str) -> bool,
+) -> Result<()> {
+    for (chunk, modules) in logical_modules {
+        for (module, declared) in modules {
+            for entry in declared.imports.iter().flatten() {
+                if let ModuleImport::Chunk { chunk: id } = entry {
+                    ensure!(
+                        known(id),
+                        "{chunk}::{module}: imports: unknown chunk `{id}` (not an input chunk)"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The authored `imports:` lists of the owners `import_order` retains, copied
+/// verbatim. Owners without a list are absent: the consumer derives theirs.
+fn declared_imports(
+    modules: Option<&BTreeMap<String, LogicalModule>>,
+    import_order: &[ModulePath],
+) -> Result<BTreeMap<ModulePath, Vec<ModuleImport>>> {
+    let mut out = BTreeMap::new();
+    for (raw, module) in modules.into_iter().flatten() {
+        let Some(imports) = &module.imports else {
+            continue;
+        };
+        let owner = ModulePath::parse(raw, "")?;
+        if import_order.contains(&owner) {
+            out.insert(owner, imports.clone());
+        }
+    }
+    Ok(out)
 }
 
 /// Export one chunk's resolved ownership without invoking a split backend.
@@ -590,5 +639,58 @@ impl ResolvePlacementsArgs {
             &fragments,
             PlacementShape::Batch,
         )
+    }
+}
+
+#[cfg(test)]
+mod declared_imports_tests {
+    use super::*;
+
+    fn path(raw: &str) -> ModulePath {
+        ModulePath::parse(raw, "").unwrap()
+    }
+
+    fn modules() -> BTreeMap<String, LogicalModule> {
+        let declared = |imports| LogicalModule {
+            imports: Some(imports),
+            ..LogicalModule::default()
+        };
+        BTreeMap::from([
+            (
+                "a".to_owned(),
+                declared(vec![
+                    ModuleImport::Module { module: path("b") },
+                    ModuleImport::Chunk {
+                        chunk: "vendor".to_owned(),
+                    },
+                ]),
+            ),
+            ("b".to_owned(), LogicalModule::default()),
+            (
+                "filtered".to_owned(),
+                declared(vec![ModuleImport::Module { module: path("a") }]),
+            ),
+        ])
+    }
+
+    #[test]
+    fn retained_owners_keep_their_authored_lists_verbatim() {
+        let modules = modules();
+        let declared = declared_imports(Some(&modules), &[path("a"), path("b")]).unwrap();
+        assert_eq!(
+            declared,
+            BTreeMap::from([(path("a"), modules["a"].imports.clone().unwrap())])
+        );
+    }
+
+    #[test]
+    fn a_chunk_entry_must_name_an_input_chunk() {
+        let chunks = BTreeMap::from([("main".to_owned(), modules())]);
+        assert!(check_import_chunks(&chunks, |id| id == "vendor").is_ok());
+        let error = check_import_chunks(&chunks, |_| false).unwrap_err();
+        assert!(
+            error.to_string().contains("unknown chunk `vendor`"),
+            "{error}"
+        );
     }
 }
