@@ -84,14 +84,6 @@ private theorem frames_requireObj (r R) (v : Val) :
     | exact frames_pure r R _
     | exact frames_unknown r R _
 
-private theorem frames_parent (r R) (proto : Option WVal) :
-    Frames r R (parentOf proto : M W _) := by
-  cases proto with
-  | none => exact frames_pure r R _
-  | some p =>
-    exact
-      (frames_fromW r R p).bind' fun v => (frames_requireObj r R v).bind' fun _ => frames_pure r R _
-
 private theorem parent_safe (r R cells A) (proto : Option WVal)
     (root : proto = none → A (.obj objectProto)) :
     ReachFrame G r R cells A (fun parent => ∀ a ∈ parent, A (.obj a)) (parentOf (W := W) proto) := by
@@ -155,7 +147,6 @@ theorem reachFrame_create {r R cells A} (call : Call W) (args : List Val)
       | exact fresh none (by simp)
       | exact fresh _ (by simpa using (safeVal_obj.1 (h ▸ prototype)))
       | exact reachFrame_unknown r R cells A _ _
-
 
 /-- The largest envelope excluding the protected region and the initializer's read cells.
 Its closure under heap edges is still an obligation on the initial state. -/

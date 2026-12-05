@@ -7,11 +7,6 @@ namespace CoreJS.IndexedAllocatedCells
 
 variable {W : World}
 
-/-- A completed allocation sequence retains every cell it returned. -/
-theorem newCells_present (bs : List (Name × Binding)) {s s' : State W} {frame : List (Name × Addr)}
-    (h : newCells bs s = .ok frame s') : ∀ p ∈ frame, ∃ b, s'.cellAt p.2 = some b :=
-  (newCells_allocation bs h).2.2.present
-
 /-- Allocating top-level frames preserves cells that existed before allocation. -/
 theorem declareTops_preserves_cells :
     ∀ (tops : List (Nat × Stmt)) {s s' : State W} {frames : List (Nat × List (Name × Addr))},
