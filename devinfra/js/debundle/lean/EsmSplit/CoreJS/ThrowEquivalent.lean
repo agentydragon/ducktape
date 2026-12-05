@@ -159,12 +159,6 @@ theorem runUnits_keep {n : Nat} {P : State W → Prop} {crossed : List LinkedUni
         (keep t t1 f u (mem u List.mem_cons_self) ht h) run
     | throw | unknown | fuel => rw [h] at run; cases run
 
-theorem put_out (t : State W) (r : Nat) (H : Array Obj) (C : Array Binding) :
-    (t.put r H C).out = t.out := rfl
-
-theorem put_world (t : State W) (r : Nat) (H : Array Obj) (C : Array Binding) :
-    (t.put r H C).world = t.world := rfl
-
 /-- Every exposed node lies in a closed envelope that holds the thrown value. -/
 theorem Exposed.envelope {A : HeapNode → Prop} {t : State W} {v : Val} (access : Access [] A t)
     (safe : SafeVal A v) {node : HeapNode} (h : Exposed t v node) : A node := by

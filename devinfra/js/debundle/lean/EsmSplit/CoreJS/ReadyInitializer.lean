@@ -427,10 +427,6 @@ theorem SafeOn.bind {α β : Type} {P : State W → Prop} {m : M W α} {f : α �
 theorem safeOn_pure {α : Type} (P : State W → Prop) (a : α) : SafeOn P (pure a : M W α) :=
   fun _ hs => ⟨trivial, fun _ _ h => by cases h; exact hs⟩
 
-theorem safeOn_unknown {α : Type} (P : State W → Prop) (why : String) :
-    SafeOn P (unknown why : M W α) :=
-  fun _ _ => ⟨trivial, fun _ _ h => by cases h⟩
-
 /-- The class under construction: its prototype object, open, and the
 constructor, open except for its non-configurable `prototype`. -/
 def ClassOpen (proto c : Addr) (s : State W) : Prop :=
