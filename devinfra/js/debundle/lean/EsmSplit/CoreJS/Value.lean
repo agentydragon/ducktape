@@ -274,8 +274,8 @@ structure World where
   next request. It sees the program's objects only through what it was handed, and its own state. -/
   talk : Told → σ → Request × σ
 
-/-- A concrete world for linker checks and fuel selection. The linked certificate
-still proves execution and exports for every world. -/
+/-- The concrete world the linker check runs in. `LinkWorld` transports a checked
+link to every world. -/
 def World.probe : World where
   σ := Unit
   init := ()

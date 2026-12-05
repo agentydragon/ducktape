@@ -27,7 +27,7 @@ Next work: [operations PLAN](approaches/operations/PLAN.md). Contract and accept
 | [`integration/`](integration/)                                              | Excalidraw and public-library splits                                                                      |
 | [`approaches/ordered_plan/`](approaches/ordered_plan/README.md)             | **Legacy** `lowersplit` route (below)                                                                     |
 
-`EsmSplit/CoreJS/` also holds proof-only research modules and constructors from the legacy route. Many files there named `Linked*` are the schedule checker the CLI uses. They are not part of the retired [linked-certificate approach](approaches/linked_certificate/README.md).
+`EsmSplit/CoreJS/` also holds proof-only research modules and constructors from the legacy route. Many files there named `Linked*` are the schedule checker the CLI uses. They are unrelated to the retired linked-certificate approach (kernel-evaluated certificates per split; deleted, see git history).
 
 ## Checks
 
@@ -63,10 +63,9 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 
 Both frontends accept the existing ESTree JSON inputs.
 
-## Legacy and retired routes
+## Legacy route
 
 - **Ordered plan (`lowersplit`, `split_diagnostic`). Legacy.** The caller supplies a deployment manifest, a placement and a certificate with the complete module plan, and Lean checks the whole plan at once. No live consumer uses it; only tests, censuses and the debundle case corpus run it. It is slated to move to `x/ordered_plan` once the CLI no longer imports its constructors. Its commands, certificate format and abstract planner theorem are in [`approaches/ordered_plan/README.md`](approaches/ordered_plan/README.md).
-- **Linked certificate. Retired.** Kernel-evaluated certificates per split. [`approaches/linked_certificate/README.md`](approaches/linked_certificate/README.md)
 
 ## Further reading
 

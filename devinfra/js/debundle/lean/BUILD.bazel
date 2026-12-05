@@ -597,12 +597,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_write_expr",
-    srcs = ["EsmSplit/CoreJS/WriteExpr.lean"],
-    deps = [":corejs_move"],
-)
-
-lean_library(
     name = "corejs_reachability",
     srcs = ["EsmSplit/CoreJS/Reachability.lean"],
     deps = [":corejs_opaque_frame"],
@@ -630,18 +624,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_fresh_writes",
-    srcs = ["EsmSplit/CoreJS/FreshWrites.lean"],
-    deps = [":corejs_class_origin"],
-)
-
-lean_library(
-    name = "corejs_literal_record",
-    srcs = ["EsmSplit/CoreJS/LiteralRecord.lean"],
-    deps = [":corejs_class_origin"],
-)
-
-lean_library(
     name = "corejs_binding_moves",
     srcs = ["EsmSplit/CoreJS/BindingMoves.lean"],
     deps = [
@@ -649,15 +631,6 @@ lean_library(
         ":corejs_binding_footprint",
         ":corejs_linked_cells",
         ":corejs_move",
-    ],
-)
-
-lean_library(
-    name = "corejs_batch_state",
-    srcs = ["EsmSplit/CoreJS/BatchState.lean"],
-    deps = [
-        ":corejs_fresh_writes",
-        ":corejs_write_expr",
     ],
 )
 
@@ -697,15 +670,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_dense_array",
-    srcs = ["EsmSplit/CoreJS/DenseArray.lean"],
-    deps = [
-        ":corejs_class_parents",
-        ":corejs_move",
-    ],
-)
-
-lean_library(
     name = "corejs_state_match",
     srcs = ["EsmSplit/CoreJS/StateMatch.lean"],
     deps = [
@@ -720,7 +684,6 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Declaration/Artifacts.lean"],
     deps = [
         ":corejs_declaration_certificate",
-        ":corejs_dense_array",
         ":corejs_linked_behavior",
         ":corejs_linked_deployment",
         ":corejs_module_input",
@@ -875,16 +838,6 @@ lean_proof_test(
         "CoreJS.ConstructedOutput.checkRealizedOutput_sound",
     ],
     deps = [":corejs_constructed_output"],
-)
-
-lean_library(
-    name = "corejs_linked_local_move",
-    srcs = ["EsmSplit/CoreJS/LinkedLocalMove.lean"],
-    deps = [
-        ":corejs_linked_behavior",
-        ":corejs_literal_record",
-        ":corejs_move",
-    ],
 )
 
 lean_library(
@@ -1962,59 +1915,6 @@ lean_proof_test(
     deps = [":checked_artifact"],
 )
 
-# Retired linked-certificate approach, kept as evidence and out of routine CI (`manual`):
-# approaches/linked_certificate/README.md.
-lean_library(
-    name = "linked_certificate_proof",
-    testonly = True,
-    srcs = ["EsmSplit/Approaches/LinkedCertificate/Proof.lean"],
-    tags = ["manual"],
-    deps = [
-        ":corejs_batch_state",
-        ":corejs_class_parents",
-        ":corejs_dense_array",
-        ":corejs_linked_behavior",
-        ":corejs_linked_input",
-        ":corejs_linked_local_move",
-        ":corejs_literal_record",
-        ":corejs_syntax_match",
-    ],
-)
-
-lean_library(
-    name = "linked_certificate_quote_corejs",
-    testonly = True,
-    srcs = ["EsmSplit/Approaches/LinkedCertificate/QuoteCoreJS.lean"],
-    tags = ["manual"],
-    deps = [":corejs_linked_behavior"],
-)
-
-lean_library(
-    name = "linked_certificate_probe",
-    testonly = True,
-    srcs = ["EsmSplit/Approaches/LinkedCertificate/Probe.lean"],
-    tags = ["manual"],
-    deps = [
-        ":corejs_link_world",
-        ":corejs_probe_replay",
-        ":corejs_state_match",
-        ":linked_certificate_proof",
-        ":linked_certificate_quote_corejs",
-    ],
-)
-
-lean_library(
-    name = "linked_certificate_examples",
-    testonly = True,
-    srcs = ["EsmSplit/Approaches/LinkedCertificate/Examples.lean"],
-    tags = ["manual"],
-    visibility = ["//devinfra/js/debundle/lean/approaches/linked_certificate:__pkg__"],
-    deps = [
-        ":corejs_linked_pivot_certificate",
-        ":linked_certificate_probe",
-    ],
-)
-
 # Input-only consumers do not need to compile or link the certification workflows.
 lean_library(
     name = "lowersplit_input",
@@ -2088,7 +1988,7 @@ lean_proof_test(
     deps = [":corejs_indexed_prototype_write"],
 )
 
-# Diagnostic runs need no linked certificate evaluator or structural proofs.
+# Diagnostic runs need no structural proofs.
 lean_library(
     name = "lowersplit_diagnostic_core_modules",
     srcs = ["EsmSplit/Approaches/OrderedPlan/DiagnosticMain.lean"],
@@ -2714,7 +2614,6 @@ lean_proof_test(
     name = "corejs_axioms_test",
     allow_empty = True,
     modules = [
-        "EsmSplit.CoreJS.BatchState",
         "EsmSplit.CoreJS.BindingCertificate",
         "EsmSplit.CoreJS.BindingFootprint",
         "EsmSplit.CoreJS.BindingFrame",
@@ -2729,11 +2628,9 @@ lean_proof_test(
         "EsmSplit.CoreJS.Declaration.Certificate",
         "EsmSplit.CoreJS.Declaration.Input",
         "EsmSplit.CoreJS.Declaration.Program",
-        "EsmSplit.CoreJS.DenseArray",
         "EsmSplit.CoreJS.EvaluatorFrame",
         "EsmSplit.CoreJS.ExpressionFrame",
         "EsmSplit.CoreJS.Frame",
-        "EsmSplit.CoreJS.FreshWrites",
         "EsmSplit.CoreJS.Fuel",
         "EsmSplit.CoreJS.HeritageCertificate",
         "EsmSplit.CoreJS.HeritageMove",
@@ -2748,7 +2645,6 @@ lean_proof_test(
         "EsmSplit.CoreJS.LinkedPivotCheck",
         "EsmSplit.CoreJS.LinkedPivotInit",
         "EsmSplit.CoreJS.LinkedPivotReads",
-        "EsmSplit.CoreJS.LiteralRecord",
         "EsmSplit.CoreJS.LiteralValue",
         "EsmSplit.CoreJS.MetadataCell",
         "EsmSplit.CoreJS.MetadataLink",
@@ -2778,7 +2674,6 @@ lean_proof_test(
         "EsmSplit.CoreJS.ThrowPivot",
         "EsmSplit.CoreJS.WrapperLinked",
         "EsmSplit.CoreJS.WrapperMove",
-        "EsmSplit.CoreJS.WriteExpr",
     ],
     required_theorems = [
         "CoreJS.evaluatorFrames",
@@ -2789,11 +2684,6 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.pivotFrameOk_sound",
         "CoreJS.LinkedBehavior.certifyDeployment",
         "CoreJS.LinkedBehavior.certifyStructuralASTs",
-        "CoreJS.DenseArray.reduce",
-        "CoreJS.evalExpr_obj_string_fields",
-        "CoreJS.lookup_literalProperties",
-        "CoreJS.LinkedBehavior.ends_iff",
-        "CoreJS.LinkedBehavior.different_probe_states_refute_equivalence",
         "CoreJS.LinkedBehavior.normalEquivalent_of_shared",
         "CoreJS.LinkedBehavior.CheckedProbePair.sameExports",
         "CoreJS.StaticProviderBoundary.liveCells",
@@ -2826,12 +2716,9 @@ lean_proof_test(
         "CoreJS.wrapper_var_commutes_at",
         "CoreJS.wrapperVar_origin",
         "CoreJS.WrapperLinked.normal_iff",
-        "CoreJS.WriteExpr.eval",
         "CoreJS.cellFootprint_lift",
         "CoreJS.CellFootprint.bind",
         "CoreJS.plainClassVar_origin",
-        "CoreJS.evalExpr_seq_batch",
-        "CoreJS.setProp_many_fresh",
         "CoreJS.RecordOrigin.literalVar_origin",
         "CoreJS.RecordOrigin.literalRecord_origin",
         "CoreJS.CellFootprint.preserves",
@@ -3039,7 +2926,6 @@ lean_proof_test(
         "CoreJS.BindingCertificateExamples.rejects_out_of_bounds_footprint",
     ],
     deps = [
-        ":corejs_batch_state",
         ":corejs_binding_certificate",
         ":corejs_binding_footprint",
         ":corejs_binding_frame",
@@ -3054,11 +2940,9 @@ lean_proof_test(
         ":corejs_declaration_certificate",
         ":corejs_declaration_input",
         ":corejs_declaration_program",
-        ":corejs_dense_array",
         ":corejs_evaluator_frame",
         ":corejs_expression_frame",
         ":corejs_frame",
-        ":corejs_fresh_writes",
         ":corejs_fuel",
         ":corejs_heritage_certificate",
         ":corejs_heritage_move",
@@ -3071,7 +2955,6 @@ lean_proof_test(
         ":corejs_linked_pivot",
         ":corejs_linked_pivot_certificate",
         ":corejs_linked_pivot_check",
-        ":corejs_literal_record",
         ":corejs_literal_value",
         ":corejs_metadata_cell",
         ":corejs_metadata_link",
@@ -3099,7 +2982,6 @@ lean_proof_test(
         ":corejs_throw_pivot",
         ":corejs_wrapper_linked",
         ":corejs_wrapper_move",
-        ":corejs_write_expr",
         ":static_provider_boundary",
     ],
 )
@@ -4471,7 +4353,6 @@ lean_proof_test(
         "CoreJS.newCells_fresh",
     ],
     deps = [
-        ":corejs_batch_state",
         ":corejs_binding_certificate",
         ":corejs_binding_footprint",
         ":corejs_binding_moves",
@@ -4484,13 +4365,11 @@ lean_proof_test(
         ":corejs_declaration_program",
         ":corejs_entry_exports",
         ":corejs_frame",
-        ":corejs_fresh_writes",
         ":corejs_fuel",
         ":corejs_heritage_certificate",
         ":corejs_heritage_move",
         ":corejs_linked_behavior",
         ":corejs_linked_cells",
-        ":corejs_literal_record",
         ":corejs_move",
         ":corejs_opaque_frame",
         ":corejs_opaque_input",
@@ -4499,7 +4378,6 @@ lean_proof_test(
         ":corejs_split",
         ":corejs_stable_intrinsic_descriptor",
         ":corejs_structural_refusal",
-        ":corejs_write_expr",
     ],
 )
 
