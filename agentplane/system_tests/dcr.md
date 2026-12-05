@@ -9,10 +9,14 @@ with PKCE and state. It checks both loopback and hosted-style HTTPS redirect URI
 SDK redirect callback before authorization or token exchange. The auth-server fixture supplies
 upstream OIDC discovery.
 
-`//agentplane/system_tests/suites/mcp:test_services_mcp` and
-`//agentplane/system_tests/suites/mcp:test_delegation` each open a fresh SDK connection against the
+`//agentplane/app:test_external_mcp` runs the production App, Edge, Actions and Policy Controller
+with PostgreSQL and a signed OIDC fixture. It signs into the App, grants the client a Connection
+through the operator API, then denies an externally submitted Action through that API. It reads
+the retained denial back with the caller's exact Identity UID and Connection grant provenance.
+
+`//agentplane/system_tests/suites/mcp:test_delegation` opens a fresh SDK connection against the
 deployed Edge image and generated configuration through the k3s Service and port-forward
-([deployment guide](deployment/README.md)). Connection setup checks that the unauthenticated
-challenge advertises discovery on the configured loopback Edge URL, then registers, completes
-operator consent and OAuth through Dex with the fixture CA, and initializes the authenticated
-MCP session. Those cases exercise the granted Identity and Action boundaries after setup.
+([deployment guide](deployment/README.md)). Setup checks that the unauthenticated challenge
+advertises discovery on the configured loopback Edge URL, then registers, completes operator
+consent and OAuth through Dex with the fixture CA, and initializes the authenticated MCP session.
+The case exercises the granted Identity and Action boundaries with the App scaled to zero.

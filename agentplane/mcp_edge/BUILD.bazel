@@ -7,14 +7,20 @@ package(default_visibility = ["//agentplane/mcp_edge:__subpackages__"])
 py_library(
     name = "oauth_settings",
     srcs = ["oauth_settings.py"],
-    visibility = ["//agentplane/system_tests/deployment:__pkg__"],
+    visibility = [
+        "//agentplane/app:__pkg__",
+        "//agentplane/system_tests/deployment:__pkg__",
+    ],
     deps = ["@pypi//pydantic"],
 )
 
 py_library(
     name = "settings",
     srcs = ["settings.py"],
-    visibility = ["//cluster/cdk8s:deployment_consumers"],
+    visibility = [
+        "//agentplane/app:__pkg__",
+        "//cluster/cdk8s:deployment_consumers",
+    ],
     deps = [
         ":oauth_settings",
         "//agentplane/identity/operator:settings",

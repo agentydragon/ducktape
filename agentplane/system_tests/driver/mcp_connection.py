@@ -1,9 +1,9 @@
-"""An external MCP client using real registration, operator consent and Dex authorization."""
+"""An external MCP client using real registration, operator consent and upstream authorization."""
 
 import asyncio
 import logging
 import ssl
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -24,11 +24,7 @@ from pydantic import AnyUrl
 
 from agentplane.mcp_edge.api.connection import connection_service_pb2
 from agentplane.proto import identity_pb2
-from agentplane.system_tests.driver.operator_login import (
-    LoginBlockedError,
-    OperatorCredentials,
-    follow_dex_authorization,
-)
+from agentplane.system_tests.driver.operator_login import LoginBlockedError
 
 REDIRECT_URI = "http://127.0.0.1:49152/test-mcp-callback"
 
@@ -80,10 +76,10 @@ async def _authorize(
     *,
     server: str,
     operator: httpx.AsyncClient,
-    credentials: OperatorCredentials,
+    authorize_upstream: Callable[[str, httpx.AsyncClient], Awaitable[tuple[str, str]]],
     identity: identity_pb2.Identity,
     browser: httpx.AsyncClient,
-    dex_browser: httpx.AsyncClient,
+    upstream_browser: httpx.AsyncClient,
 ) -> AuthorizationCodeResult:
     __tracebackhide__ = True
     authorization, edge = httpx.URL(url), _origin(httpx.URL(server))
@@ -117,9 +113,7 @@ async def _authorize(
     _require(response.status_code == 200, "MCP consent decision was refused")
     decided = ParseDict(response.json(), connection_service_pb2.DecideConnectionEnrollmentResponse())
     _require(decided.HasField("redirect_url"), "MCP consent did not return an authorization URL")
-    state, code = await follow_dex_authorization(
-        decided.redirect_url, dex_browser, credentials, callback_origin=edge, callback_path="/auth/callback"
-    )
+    state, code = await authorize_upstream(decided.redirect_url, upstream_browser)
     callback = await browser.get(edge.join("/auth/callback").copy_merge_params({"state": state, "code": code}))
     _require(callback.is_redirect, "MCP upstream callback did not redirect to the client")
     redirect = callback.url.join(callback.headers["location"])
@@ -136,7 +130,7 @@ async def connected_session(
     *,
     server: str,
     operator: httpx.AsyncClient,
-    credentials: OperatorCredentials,
+    authorize_upstream: Callable[[str, httpx.AsyncClient], Awaitable[tuple[str, str]]],
     identity: identity_pb2.Identity,
     ca_bundle: Path,
 ) -> AsyncIterator[ExternalMCPSession]:
@@ -163,7 +157,7 @@ async def connected_session(
             browser = await resources.enter_async_context(
                 httpx.AsyncClient(verify=trust, timeout=15, follow_redirects=False)
             )
-            dex_browser = await resources.enter_async_context(
+            upstream_browser = await resources.enter_async_context(
                 httpx.AsyncClient(verify=trust, timeout=15, follow_redirects=False)
             )
 
@@ -174,10 +168,10 @@ async def connected_session(
                     url,
                     server=server,
                     operator=operator,
-                    credentials=credentials,
+                    authorize_upstream=authorize_upstream,
                     identity=identity,
                     browser=browser,
-                    dex_browser=dex_browser,
+                    upstream_browser=upstream_browser,
                 )
 
             async def callback() -> AuthorizationCodeResult:

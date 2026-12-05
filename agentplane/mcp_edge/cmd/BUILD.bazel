@@ -105,4 +105,8 @@ go_binary(
     name = "mcp-edge",
     embed = [":mcp_edge_lib"],
     pure = "on",
+    visibility = [
+        "//agentplane/app:__pkg__",
+        "//agentplane/mcp_edge:__subpackages__",
+    ],
 )

@@ -59,6 +59,7 @@ py_library(
     name = "settings",
     srcs = ["settings.py"],
     visibility = [
+        "//agentplane/app:__pkg__",
         "//agentplane/egress/testing:__pkg__",
         "//agentplane/policy_controller/testing:__pkg__",
         "//agentplane/system_tests/deployment:__pkg__",
