@@ -371,6 +371,10 @@ def _shell_execroot_path(path):
         return shell.quote(path)
     return '"${OLDPWD}"/' + shell.quote(path)
 
+# Deviation: the pipeline's Rust tools use `cfg = "target"`, not "exec". The Rust tests
+# already build every Debundle crate in the target configuration; exec tools built them a
+# second time. Target-configuration tools are fastbuild, so `.bazelrc` raises target Rust
+# to `-Copt-level=1`, which keeps tool run time near the exec build's.
 _SPEC_ATTRS = {
     "spec": attr.label(
         allow_single_file = True,

@@ -129,6 +129,14 @@ common:quiet --show_progress_rate_limit=30
 # compiles.
 build --@rules_rust//rust/settings:pipelined_compilation=True
 
+# Debundle's pipeline tools build in the target configuration (devinfra/js/debundle/pipeline.bzl),
+# sharing the crates its tests build. At opt-level 0 they ran 2-4x slower (Excalidraw
+# analysis 22 -> 86 s); opt-level 1 restores exec-build run time and also speeds up Rust
+# tests. Measured 2026-12-05 with a js_ast edit: 1149 -> 977 remote actions, Rust compile
+# 6088 -> 4437 worker-s, test runs 2103 -> 1085 worker-s. See
+# devinfra/debug/2026_12_05_dev_loop_speed/README.md § B.
+build --@rules_rust//rust/settings:extra_rustc_flag=-Copt-level=1
+
 # Keep the global Go race setting stable across test and build commands so
 # analysis can be reused. Non-pure go_binary roots that publish normal
 # executables explicitly set race = "off"; pure = "on" targets stay no-cgo.
