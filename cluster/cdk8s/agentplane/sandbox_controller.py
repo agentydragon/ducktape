@@ -396,10 +396,11 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
                 verbs=["get", "list", "watch", "create", "update", "delete"],
             ),
             # Update adds and removes the Sandbox owner reference; patch backfills the durable
-            # state-volume layout record on an older controller-owned claim.
+            # state-volume layout record on an older controller-owned claim; delete tears a
+            # deleted Sandbox's claims down.
             RolePolicyRule(
                 resources=[custom_resource("", "persistentvolumeclaims")],
-                verbs=["get", "list", "watch", "create", "update", "patch"],
+                verbs=["get", "list", "watch", "create", "update", "patch", "delete"],
             ),
             # A VM Sandbox's VM, kept halted while it is stopped, and the VMI it reads status from.
             RolePolicyRule(
@@ -411,7 +412,8 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
             ),
             # Each Sandbox's launch ConfigMap (its identity and bootstrap), kept current while it lives.
             RolePolicyRule(
-                resources=[custom_resource("", "configmaps")], verbs=["get", "list", "watch", "create", "patch"]
+                resources=[custom_resource("", "configmaps")],
+                verbs=["get", "list", "watch", "create", "patch", "delete"],
             ),
             # Resolve the caller's ServiceAccount for SVID revocation.
             RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get", "list", "watch"]),

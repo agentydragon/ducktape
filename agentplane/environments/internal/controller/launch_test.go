@@ -12,7 +12,7 @@ import (
 
 func getLaunch(t *testing.T, c client.Client) (*corev1.ConfigMap, launch) {
 	t.Helper()
-	configMap := getOrNil[corev1.ConfigMap](t, c, client.ObjectKey{Namespace: namespace, Name: LaunchConfigMapName(sandboxName)})
+	configMap := getOrNil[corev1.ConfigMap](t, c, launchKey)
 	if configMap == nil {
 		return nil, launch{}
 	}

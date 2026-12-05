@@ -64,7 +64,12 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   Bazel inputs, so no generated Go file is committed.
 - [`controller.go`](internal/controller/controller.go): one reconcile per `Sandbox`. Its VM (`Owns`), its ConfigMap,
   WorkloadCredential, its Pods, VMI and state PVC (by the Sandbox label), and the
-  templates and Identity it names (by a field index) map back to it.
+  templates and Identity it names (by a field index) map back to it. Every object the controller makes for a
+  Sandbox also carries the Sandbox's UID label (`agentplane.allegedly.works/sandbox-uid`), which names its
+  Sandbox without an owner reference or the name; [`labels.go`](internal/controller/labels.go) adds it to
+  children made before it existed.
+- [`teardown.go`](internal/controller/teardown.go): a deleted Sandbox's Pod and VM, then its PVCs and launch
+  ConfigMap, found by the UID label, deleted before the finalizer clears.
 - [`vm.go`](internal/controller/vm.go): a VM Sandbox's VirtualMachine (types from `kubevirt.io/api`), its run strategy,
   and the VMI and virt-launcher Pod its status comes from.
 - [`internal/runtimecredentials`](internal/runtimecredentials): credential decisions, Identity subject fences
@@ -130,12 +135,13 @@ still read the API server, whose `resourceVersion` their optimistic writes need.
 
 ## Design notes
 
-- **A finalizer on every Sandbox**, unlike the Policy Controller: the seal and the Pod or VM
-  must be done before the Sandbox, and with it the owned state PVC, can go.
+- **A finalizer on every Sandbox**, unlike the Policy Controller: the seal, the Pod or VM and the
+  PVCs must be gone before the Sandbox can go.
 - **The PVC's owner reference does not block deletion.** Under foreground propagation or namespace
   deletion a blocking reference would remove the state while a sealing runner still writes to it.
-- **The Pod is deleted before the finalizer clears**, in separate reconciles, so the PVC, which
-  garbage collection removes afterwards, never goes while a container can still write to it.
+- **The controller deletes the PVCs, not garbage collection**, and only once no Pod, VM or VMI of
+  the Sandbox is left, so a PVC never goes while a container can still write to it. It finds them
+  by the UID label, so teardown does not depend on the Sandbox CR's owner references.
 - **The runner seals, the controller asks.** The seal is a unary `EnvironmentRuntime.Quiesce` through the Environments
   proxy. The controller records the last request time for that runner incarnation before calling,
   and makes at most three attempts on transient `Unavailable` replies within one 30-second handshake, opening a new connection through the stable
@@ -173,8 +179,7 @@ still read the API server, whose `resourceVersion` their optimistic writes need.
   Controller-bound Runtime UID and may call using the current Sandbox UID,
   workload UID and Runtime boot ID.
 - **Gotcha:** a deleted Sandbox whose runner cannot seal stays in `Quiescing`. To give up on the seal,
-  remove the finalizer by hand: the PVC is owned, so it goes with the Sandbox, and the Pod or VM
-  with it.
+  remove the finalizer by hand: the PVCs and the Pod or VM are owned, so they go with the Sandbox.
 - **No Pod waits on its Identity's bindings' readers.** Every reader fails closed, so a grant applied
   after the Pod starts only refuses its first requests, as for a running Pod whose
   Identity's grants change; a gate would make every Sandbox depend on every reader, optional ones included.

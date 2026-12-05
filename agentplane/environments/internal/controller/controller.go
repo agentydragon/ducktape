@@ -158,6 +158,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		return ctrl.Result{}, err
 	}
 	r.trackRuntime(&sandbox, w)
+	if err := r.labelChildren(ctx, &sandbox); err != nil {
+		return ctrl.Result{}, err
+	}
 	if !sandbox.DeletionTimestamp.IsZero() {
 		r.idle.forget(req.NamespacedName)
 		if !controllerutil.ContainsFinalizer(&sandbox, StateVolumeFinalizer) {
@@ -267,8 +270,8 @@ func (r *Reconciler) pod(ctx context.Context, sandbox *sandboxapi.Sandbox) (*cor
 	return &pod, nil
 }
 
-// finalize seals the Sandbox's Sessions, then deletes the Pod, then the state PVC once no Pod can
-// be writing to it, then lets the Sandbox go. Each step's watch event runs the next. It returns why
+// finalize seals the Sandbox's Sessions, then tears its workload and volumes down, then lets the
+// Sandbox go. Each step's watch event runs the next. It returns why
 // the Sandbox is still there, or nil once the finalizer is removed.
 func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (workload, *unready, error) {
 	if w.pod == nil && !sandboxSessionsQuiesced(sandbox) && sandbox.Status.Volumes != nil && sandbox.Status.Volumes.State != nil &&
@@ -331,23 +334,8 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		}
 		return w, blocked, nil
 	}
-	if w.pod != nil {
-		if err := r.deleteIfLive(ctx, w.pod); err != nil {
-			return w, nil, err
-		}
-		return w, &unready{reason: "Deleting", stage: sandboxapi.StopStageDeleting, message: fmt.Sprintf("Pod %s is being deleted", w.pod.Name)}, nil
-	}
-	if w.vm != nil {
-		// The VM's DataVolumes, the VM-local workspace among them, go with it.
-		if err := r.deleteIfLive(ctx, w.vm); err != nil {
-			return w, nil, err
-		}
-		return w, &unready{reason: "Deleting", stage: sandboxapi.StopStageDeleting, message: fmt.Sprintf("VM %s is being deleted", w.vm.Name)}, nil
-	}
-	if w.vmi != nil {
-		// KubeVirt removes a VMI only once its virt-launcher Pod is gone, so no guest still writes to
-		// the state PVC after this.
-		return w, &unready{reason: "Deleting", stage: sandboxapi.StopStageDeleting, message: fmt.Sprintf("VMI %s is being deleted", w.vmi.Name)}, nil
+	if blocked, err := r.teardown(ctx, sandbox, w); err != nil || blocked != nil {
+		return w, blocked, err
 	}
 	// The WorkloadCredential, its Certificates and their Secrets go with the Sandbox.
 	controllerutil.RemoveFinalizer(sandbox, StateVolumeFinalizer)
@@ -716,7 +704,7 @@ func render(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate, c
 		annotations = map[string]string{}
 	}
 	annotations[RenderedSpecAnnotation] = renderedSpec(spec)
-	labels := withSandboxLabel(podTemplate.Labels, sandbox)
+	labels := withSandboxLabels(podTemplate.Labels, sandbox)
 	if template.Spec.Firecracker != nil {
 		annotations[FirecrackerRunningAnnotation] = "true"
 		labels[EnvironmentBackendLabel] = "firecracker"
@@ -733,12 +721,18 @@ func render(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate, c
 	}, nil
 }
 
-func withSandboxLabel(labels map[string]string, sandbox *sandboxapi.Sandbox) map[string]string {
+// sandboxLabels label an object made for the Sandbox: its name maps the object's events back to the Sandbox, and its
+// UID finds the object for teardown.
+func sandboxLabels(sandbox *sandboxapi.Sandbox) map[string]string {
+	return map[string]string{sandboxapi.SandboxLabel: sandbox.Name, sandboxapi.SandboxUIDLabel: string(sandbox.UID)}
+}
+
+func withSandboxLabels(labels map[string]string, sandbox *sandboxapi.Sandbox) map[string]string {
 	labels = maps.Clone(labels)
 	if labels == nil {
 		labels = map[string]string{}
 	}
-	labels[sandboxapi.SandboxLabel] = sandbox.Name
+	maps.Copy(labels, sandboxLabels(sandbox))
 	return labels
 }
 

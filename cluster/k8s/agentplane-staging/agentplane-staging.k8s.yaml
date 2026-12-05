@@ -6952,6 +6952,7 @@ rules:
       - create
       - update
       - patch
+      - delete
   - apiGroups:
       - kubevirt.io
     resources:
@@ -6981,6 +6982,7 @@ rules:
       - watch
       - create
       - patch
+      - delete
   - apiGroups:
       - ""
     resources:
