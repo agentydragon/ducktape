@@ -58,5 +58,5 @@ func (r *Reconciler) readIdentity(sandbox *sandboxapi.Sandbox) (runtimecredentia
 
 // owned is the metadata of an object named after the Sandbox and labeled with it.
 func owned(sandbox *sandboxapi.Sandbox) metav1.ObjectMeta {
-	return metav1.ObjectMeta{Name: sandbox.Name, Namespace: sandbox.Namespace, Labels: map[string]string{sandboxapi.SandboxLabel: sandbox.Name}}
+	return metav1.ObjectMeta{Name: sandbox.Name, Namespace: sandbox.Namespace, Labels: sandboxLabels(sandbox)}
 }

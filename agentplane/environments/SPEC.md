@@ -259,7 +259,7 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   reformatting occurs. [Storage contract](../docs/sandbox_storage.md).
 - A kind change cannot discard a retained VM's DataVolume disks. Custom VM templates without a
   managed workspace declaration continue to use their own DataVolumes across stop/start.
-- The VM, its VMI and its virt-launcher Pod carry the Sandbox label. The controller does not set
+- The VM, its VMI and its virt-launcher Pod carry the Sandbox name and UID labels. The controller does not set
   the launcher's ServiceAccount: KubeVirt sets one only from a volume the guest could read, so the
   namespace's launcher admission sets the default account with token automount disabled.
 

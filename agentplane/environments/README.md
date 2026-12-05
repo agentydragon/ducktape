@@ -64,7 +64,10 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   Bazel inputs, so no generated Go file is committed.
 - [`controller.go`](internal/controller/controller.go): one reconcile per `Sandbox`. Its VM (`Owns`), its ConfigMap,
   WorkloadCredential, its Pods, VMI and state PVC (by the Sandbox label), and the
-  templates and Identity it names (by a field index) map back to it.
+  templates and Identity it names (by a field index) map back to it. Every object the controller makes for a
+  Sandbox also carries the Sandbox's UID label (`agentplane.allegedly.works/sandbox-uid`), which names its
+  Sandbox without an owner reference or the name; [`labels.go`](internal/controller/labels.go) adds it to
+  children made before it existed.
 - [`vm.go`](internal/controller/vm.go): a VM Sandbox's VirtualMachine (types from `kubevirt.io/api`), its run strategy,
   and the VMI and virt-launcher Pod its status comes from.
 - [`internal/runtimecredentials`](internal/runtimecredentials): credential decisions, Identity subject fences
