@@ -283,14 +283,15 @@ private def checkOperationsDeclarationContext (n : ESTree.Node) (kind : String)
   if FromESTree.needsOpaqueContext n (wholeUnit := true) (superMembers := true) (newTarget := true) (location := location) then
     throw (.unclassified s!"{kind} requires source-module or method context")
 
-private def opaqueInitializer : Option ESTree.Expr → Bool
+private def callInitializer : Option ESTree.Expr → Bool
   | some (.call ..) | some (.member _) | some (.chain _) => true
   | _ => false
 
-private def opaqueConstInitializer : ESTree.Stmt → Bool
+/-- `const x = <call | member | chain>`. -/
+private def constCallInitializer : ESTree.Stmt → Bool
   | .declaration (.variable { kind := .const, declarations, .. }) =>
     match declarations.toList with
-    | [{ id := .identifier _, init, .. }] => opaqueInitializer init
+    | [{ id := .identifier _, init, .. }] => callInitializer init
     | _ => false
   | _ => false
 
@@ -298,6 +299,17 @@ private def opaqueConstInitializer : ESTree.Stmt → Bool
 private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (imports : List Name)
     (declaring : List (Name × Nat)) (origin : Nat) (providerSite : Option (String × Nat)) (j : ESTree.Stmt) (exported : Bool) :
     Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
+  -- The scope-annotated unit, lowered by `FromESTree` at `located`.
+  let lowerConcrete' (located : Option String) : Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
+    let (ast, sites) := numberSites origin format.scripts j
+    if exported then
+      let .declaration d := ast | throw (.unclassified "expected a module declaration")
+      let (bindings, s) ←
+        (FromESTree.linkedDeclaration imports declaring d profile located).mapError StructuralRefusal.unclassified
+      return (s, bindings, sites.templates.toList)
+    return (← (FromESTree.linkedUnit imports declaring ast profile located).mapError StructuralRefusal.unclassified, [],
+        sites.templates.toList)
+  let lowerConcrete := lowerConcrete' none
   let retain (loaderNames : Option (List Name)) := do
     let s ←
       match format with
@@ -375,8 +387,14 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       match j with
       | .if_ .. | .block _ | .try_ .. | .for_ .. | .forIn .. | .forOf .. | .while_ .. | .doWhile .. => true
       | _ => false
-    if located.isNone && ((!exported && compound) || opaqueConstInitializer j) then
+    if located.isNone && !exported && compound then
       return ← retain none
+    if located.isNone && constCallInitializer j then
+      -- Lowered concretely, like a `var`; retained only where that fails, e.g.
+      -- an initializer that needs its original method or module context.
+      return ← (do
+        checkOperationsDeclarationContext (.stmt j) ((checkedDeclarationSyntax j).getD (ESTree.Node.stmt j).type)
+        lowerConcrete).tryCatch fun _ => retain none
     -- Concrete lowering resolves names statically, so it never sees the cells a
     -- direct `eval` reaches.
     checkOperationsDeclarationContext (.stmt j) ((checkedDeclarationSyntax j).getD (ESTree.Node.stmt j).type)
@@ -390,13 +408,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
         throw (.unclassified "expected a local class declaration without template sites")
       let stmt ← (FromESTree.linkedDeferredInstanceClass imports declaring ast).mapError StructuralRefusal.unclassified
       return (stmt, [], [])
-  if exported then
-    let .declaration d := ast | throw (.unclassified "expected a module declaration")
-    let (bindings, s) ←
-      (FromESTree.linkedDeclaration imports declaring d profile located).mapError StructuralRefusal.unclassified
-    return (s, bindings, sites.templates.toList)
-  return (← (FromESTree.linkedUnit imports declaring ast profile located).mapError StructuralRefusal.unclassified, [],
-      sites.templates.toList)
+  lowerConcrete' located
 
 /-- A named default declaration exports its module binding. A retained named
 declaration uses the same checked captures and execution as the corresponding

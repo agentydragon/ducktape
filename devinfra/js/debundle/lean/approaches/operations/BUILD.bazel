@@ -574,6 +574,20 @@ js_test(
 )
 
 js_test(
+    name = "const_initializer_test",
+    data = [
+        "fixtures/const_initializer/consumer.mjs",
+        "fixtures/const_initializer/entry.mjs",
+        "fixtures/const_member_read/consumer.mjs",
+        "fixtures/const_member_read/entry.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "const_initializer_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "host_profile_test",
     data = [
         "fixtures/host_profile/consumer.mjs",
