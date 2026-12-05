@@ -609,19 +609,19 @@ func TestTerminalProgressFitsAndAligns(t *testing.T) {
 func TestProgressBarColorsMatchCleanupFates(t *testing.T) {
 	row := progressRow{total: 12, kept: 4, eligible: 4, needsReview: 2, removed: 2}
 	style := lipgloss.NewStyle()
-	want := style.Foreground(lipgloss.Color("8")).Render("━━━━") +
-		style.Foreground(lipgloss.Color("2")).Render("━━") +
-		style.Foreground(lipgloss.Color("6")).Render("━━") +
-		style.Foreground(lipgloss.Color("3")).Render("━━") +
+	want := style.Foreground(lipgloss.BrightBlack).Render("━━━━") +
+		style.Foreground(lipgloss.Green).Render("━━") +
+		style.Foreground(lipgloss.Cyan).Render("━━") +
+		style.Foreground(lipgloss.Yellow).Render("━━") +
 		style.Faint(true).Render("──")
 	if got := row.renderBar(12, true); got != want || lipgloss.Width(got) != 12 {
 		t.Fatalf("bar = %q, want %q", got, want)
 	}
 
 	row.removed = 0
-	want = style.Foreground(lipgloss.Color("8")).Render("━━━━") +
-		style.Foreground(lipgloss.Color("6")).Render("━━━━") +
-		style.Foreground(lipgloss.Color("3")).Render("━━") +
+	want = style.Foreground(lipgloss.BrightBlack).Render("━━━━") +
+		style.Foreground(lipgloss.Cyan).Render("━━━━") +
+		style.Foreground(lipgloss.Yellow).Render("━━") +
 		style.Faint(true).Render("──")
 	if got := row.renderBar(12, true); got != want {
 		t.Fatalf("preview bar = %q, want %q", got, want)

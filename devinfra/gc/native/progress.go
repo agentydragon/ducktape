@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image/color"
 	"os"
 	"strings"
 
@@ -27,13 +28,13 @@ func (r progressRow) renderBar(width int, colors bool) string {
 	}
 	removedCount := min(r.removed, r.eligible)
 	segments := [...]struct {
-		count int
-		color string
+		count      int
+		foreground color.Color
 	}{
-		{r.kept, "8"},                    // gray: kept
-		{removedCount, "2"},              // green: removed
-		{r.eligible - removedCount, "6"}, // cyan: eligible
-		{r.needsReview, "3"},             // yellow: needs review
+		{r.kept, lipgloss.BrightBlack},
+		{removedCount, lipgloss.Green},
+		{r.eligible - removedCount, lipgloss.Cyan},
+		{r.needsReview, lipgloss.Yellow},
 	}
 	var bar strings.Builder
 	count, filled := 0, 0
@@ -45,7 +46,7 @@ func (r progressRow) renderBar(width int, colors bool) string {
 		if end > filled {
 			fill := strings.Repeat("━", end-filled)
 			if colors {
-				fill = style.Foreground(lipgloss.Color(segment.color)).Render(fill)
+				fill = style.Foreground(segment.foreground).Render(fill)
 			}
 			bar.WriteString(fill)
 		}
