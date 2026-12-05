@@ -27,10 +27,17 @@ gateway on 0.150.1. Gaps to close:
 
 - [ ] Make Git credentials work inside Codex's sandbox. The global `insteadOf` rewrite sends HTTPS to
       SSH, and SSH rejects its config there because of file ownership. Use HTTPS with `gh` as the
-      credential helper. Also run `pre-commit install` when provisioning a fresh clone.
+      credential helper. Also run `pre-commit install` when provisioning a fresh clone. The
+      #22384 worker avoided the rewrite with `GIT_CONFIG_GLOBAL=/dev/null` on every `git` and `bbr`
+      call.
+- [ ] Teach `bbr` to track invocation IDs for `bbr mod`. It runs `bbr mod graph` but reports no
+      BuildBuddy link, so the worker couldn't cite its module-resolution check.
 - [ ] Add standard items to the worker prompt:
   - name a fixed cutoff sha instead of "current devel";
-  - validate with `bbr --run_from_commit=<pushed sha>`;
+  - validate with `bbr --run_from_commit=<pushed sha>`, taking the full sha from `git rev-parse`
+    (a worker once guessed a full sha from a short one);
+  - find affected targets by source search and package-scoped queries; `rdeps(//..., …)` expands
+    unrelated Debian image repositories and fails on snapshot 404s;
   - say whether test results may come from cache;
   - run one `bbr` at a time;
   - while gaffer-private's GitHub Actions billing block lasts, expect red, unstarted checks.
