@@ -55,10 +55,11 @@ def validate_plan(report: dict, slug: str, default: str) -> list[dict]:
 
 
 class GitHubRemote:
-    def __init__(self, slug: str, remote_url: str, repo: Path):
+    def __init__(self, slug: str, remote_url: str, repo: Path, namespace: str):
         self.slug = slug
         self.remote_url = remote_url
         self.repo = repo
+        self.namespace = namespace
 
     def default_branch(self) -> str:
         return str(json.loads(run("gh", "api", f"repos/{self.slug}"))["default_branch"])
@@ -87,14 +88,16 @@ class GitHubRemote:
             "git",
             "fetch",
             "--quiet",
+            "--atomic",
+            "--no-auto-maintenance",
             "--no-tags",
             "--no-write-fetch-head",
             self.remote_url,
-            f"+refs/heads/{default}:refs/heads/{default}",
+            f"+refs/heads/{default}:{self.namespace}/recheck/default",
             cwd=self.repo,
         )
         result = subprocess.run(
-            ["git", "merge-base", "--is-ancestor", sha, f"refs/heads/{default}"], cwd=self.repo, check=False
+            ["git", "merge-base", "--is-ancestor", sha, f"{self.namespace}/recheck/default"], cwd=self.repo, check=False
         )
         if result.returncode not in (0, 1):
             raise subprocess.CalledProcessError(result.returncode, result.args)
