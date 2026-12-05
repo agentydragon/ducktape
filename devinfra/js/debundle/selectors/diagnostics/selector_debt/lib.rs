@@ -493,7 +493,7 @@ impl<'a> DebtTally<'a> {
     ) -> Result<()> {
         for (index, statement) in module.anonymous_statements.iter().enumerate() {
             let selector = statement.selector();
-            if statement.identifiers == SourceMatchIdentifierMode::Exact {
+            if statement.identifiers == spec::SourceMatchIdentifierMode::Exact {
                 self.exact_statements.push(ExactStatement {
                     module: module_path.to_owned(),
                     index,

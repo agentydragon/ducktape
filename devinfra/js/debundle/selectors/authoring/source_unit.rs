@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use selector_outcome::Outcome;
 use selector_resolve::{EntityIndex, SpecModule};
 use source_match::ParsedSourceMatchSelector;
-use spec::annotations::{SourceMatch, SourceMatchBinding, SourceMatchClaim};
+use spec::annotations::{SourceMatchBinding, SourceMatchClaim};
 use spec::{SourceMatchBindingDetail, SourceMatchIdentifierMode};
 use swc_ecma_ast::*;
 use synthesis_failure::SynthesisSkipReason;
