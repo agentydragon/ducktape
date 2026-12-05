@@ -303,10 +303,10 @@ def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -
 
 
 def _template_pods(documents: list[Body]) -> Iterator[tuple[str, Body]]:
-    """Every Sandbox Pod shape: Pod and Firecracker SandboxTemplates, and the command boxes' PodTemplates."""
+    """Every Sandbox Pod shape: Pod and Firecracker Environments templates, and the command boxes' PodTemplates."""
     for doc in documents:
-        if doc["kind"] == "SandboxTemplate":
-            spec = doc["spec"]
+        if doc["kind"] == "EnvironmentTemplate":
+            spec = doc["spec"]["forProvider"]
             pod = spec.get("pod") or spec.get("firecracker", {}).get("pod")
             if pod is not None:
                 yield doc["metadata"]["name"], pod["spec"]

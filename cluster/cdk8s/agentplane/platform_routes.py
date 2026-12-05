@@ -1,6 +1,6 @@
 """The Agentplane services runners call over the egress sidecar's shared platform listener
 (agentplane/egress/platform_routes.py). From this one list come:
-- the sidecar's routes and the runner's endpoint flags in the runner SandboxTemplates;
+- the sidecar's routes and the runner's endpoint flags in the runner templates;
 - the network rules on both ends.
 
 The sidecar presents its SVID to Rules, Notification, History and model configuration through the central

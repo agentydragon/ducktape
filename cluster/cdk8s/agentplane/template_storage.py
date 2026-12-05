@@ -1,16 +1,16 @@
-"""Retained state and workspace claims for Agentplane's three SandboxTemplate backends."""
+"""Retained state and workspace claims for Agentplane's three template backends."""
 
 from typing import Any
 
-from agentplane_sandboxtemplate_crds.works.allegedly.agentplane import (
-    SandboxTemplateSpecStateVolume,
-    SandboxTemplateSpecStateVolumeLayout,
-    SandboxTemplateSpecStateVolumeLayoutFilesystem,
-    SandboxTemplateSpecStateVolumeLayoutType,
-    SandboxTemplateSpecWorkspaceVolume,
-    SandboxTemplateSpecWorkspaceVolumeLayout,
-    SandboxTemplateSpecWorkspaceVolumeLayoutFilesystem,
-    SandboxTemplateSpecWorkspaceVolumeLayoutType,
+from agentplane_m_environmenttemplate_crds.works.allegedly.m.agentplane import (
+    EnvironmentTemplateSpecForProviderStateVolume,
+    EnvironmentTemplateSpecForProviderStateVolumeLayout,
+    EnvironmentTemplateSpecForProviderStateVolumeLayoutFilesystem,
+    EnvironmentTemplateSpecForProviderStateVolumeLayoutType,
+    EnvironmentTemplateSpecForProviderWorkspaceVolume,
+    EnvironmentTemplateSpecForProviderWorkspaceVolumeLayout,
+    EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutFilesystem,
+    EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType,
 )
 from cdk8s_plus_34 import k8s
 
@@ -34,34 +34,36 @@ def _claim(storage_class: str, size: str, mode: str | None) -> dict[str, Any]:
 
 def state_volume(
     storage_class: str, *, volume_mode: str | None = None, raw_disk: bool = False
-) -> SandboxTemplateSpecStateVolume:
+) -> EnvironmentTemplateSpecForProviderStateVolume:
     # Firecracker keeps its guest state disk and checkpoints on this claim.
-    return SandboxTemplateSpecStateVolume(
+    return EnvironmentTemplateSpecForProviderStateVolume(
         name=STATE,
         claim=_claim(storage_class, "100Gi" if raw_disk else "10Gi", volume_mode),
-        layout=SandboxTemplateSpecStateVolumeLayout(
-            type=SandboxTemplateSpecStateVolumeLayoutType.RAW_DISK_IMAGE
+        layout=EnvironmentTemplateSpecForProviderStateVolumeLayout(
+            type=EnvironmentTemplateSpecForProviderStateVolumeLayoutType.RAW_DISK_IMAGE
             if raw_disk
-            else SandboxTemplateSpecStateVolumeLayoutType.DIRECTORY_TREE,
-            filesystem=SandboxTemplateSpecStateVolumeLayoutFilesystem.EXT4 if raw_disk else None,
+            else EnvironmentTemplateSpecForProviderStateVolumeLayoutType.DIRECTORY_TREE,
+            filesystem=EnvironmentTemplateSpecForProviderStateVolumeLayoutFilesystem.EXT4 if raw_disk else None,
         ),
     )
 
 
 def workspace_volume(
-    storage_class: str, layout: SandboxTemplateSpecWorkspaceVolumeLayoutType
-) -> SandboxTemplateSpecWorkspaceVolume:
-    return SandboxTemplateSpecWorkspaceVolume(
+    storage_class: str, layout: EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType
+) -> EnvironmentTemplateSpecForProviderWorkspaceVolume:
+    return EnvironmentTemplateSpecForProviderWorkspaceVolume(
         name=WORKSPACE,
         claim=_claim(
             storage_class,
             "10Gi",
-            "Block" if layout == SandboxTemplateSpecWorkspaceVolumeLayoutType.BLOCK_FILESYSTEM else "Filesystem",
+            "Block"
+            if layout == EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.BLOCK_FILESYSTEM
+            else "Filesystem",
         ),
-        layout=SandboxTemplateSpecWorkspaceVolumeLayout(
+        layout=EnvironmentTemplateSpecForProviderWorkspaceVolumeLayout(
             type=layout,
             filesystem=None
-            if layout == SandboxTemplateSpecWorkspaceVolumeLayoutType.DIRECTORY_TREE
-            else SandboxTemplateSpecWorkspaceVolumeLayoutFilesystem.EXT4,
+            if layout == EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.DIRECTORY_TREE
+            else EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutFilesystem.EXT4,
         ),
     )

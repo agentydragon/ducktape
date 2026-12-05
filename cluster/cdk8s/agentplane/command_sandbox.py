@@ -2,7 +2,7 @@
 with no harness and no state volume. The command box runs the plain sandbox image
 (agentplane/env/images/sandbox.nix) and costs the namespace quota what a command needs; the build box is
 the same box sized for a build, on the build image (agentplane/env/images/build.nix), which adds Bazel
-and its toolchain. Each is a core PodTemplate, not a SandboxTemplate: the Action Service creates
+and its toolchain. Each is a core PodTemplate, not an Environments template: the Action Service creates
 every box as a plain Pod from one, and staging.py offers both by name (`TEMPLATES`).
 """
 

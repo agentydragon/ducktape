@@ -107,14 +107,14 @@ def test_firecracker_launcher_has_kvm_and_guest_storage(rendered: dict[str, Any]
     assert pod["securityContext"]["seccompProfile"] == {"type": "RuntimeDefault"}
     launcher = one(container for container in pod["containers"] if container["name"] == "environment-runtime")
     assert launcher["resources"]["limits"]["devices.kubevirt.io/kvm"] == 1
-    guest_memory = rendered["spec"]["firecracker"]["memoryMiB"] * 1024**2
+    guest_memory = rendered["spec"]["forProvider"]["firecracker"]["memoryMiB"] * 1024**2
     memory_request = launcher["resources"]["requests"]["memory"]
     memory_limit = launcher["resources"]["limits"]["memory"]
     assert memory_request > guest_memory
     assert memory_limit - memory_request >= guest_memory
     for volume in ("stateVolume", "workspaceVolume"):
-        assert rendered["spec"][volume]["claim"]["storageClassName"] == "guest-storage"
-        assert rendered["spec"][volume]["layout"] == {"type": "RawDiskImage", "filesystem": "ext4"}
+        assert rendered["spec"]["forProvider"][volume]["claim"]["storageClassName"] == "guest-storage"
+        assert rendered["spec"]["forProvider"][volume]["layout"] == {"type": "RawDiskImage", "filesystem": "ext4"}
 
 
 def test_firecracker_launch_presets_use_the_guest_workspace() -> None:

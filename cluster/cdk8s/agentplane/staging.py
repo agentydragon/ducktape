@@ -14,8 +14,7 @@ from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import (
     KubernetesRoleSetSpecForProvider,
 )
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
-from agentplane_sandboxtemplate_crds.works.allegedly.agentplane import SandboxTemplate
-from cdk8s import ApiObject, ApiObjectMetadata, App, Chart, Duration, JsonPatch
+from cdk8s import ApiObjectMetadata, App, Chart, Duration
 from cdk8s_plus_34 import DeploymentStrategy, PercentOrAbsolute, ServiceAccount
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
@@ -145,7 +144,6 @@ from cluster.cdk8s.agentplane.sandbox_pod import (
     tool_config_grant,
 )
 from cluster.cdk8s.agentplane.service_database import Database
-from cluster.cdk8s.api_objects import api_objects_in
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
@@ -1096,24 +1094,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     add_staging_egress_credentials(
         chart, namespace=env.namespace, credentials_namespace=env.egress.credentials_namespace
     )
-    _declare_environment_templates(chart)
     return chart
-
-
-def _declare_environment_templates(chart: Chart) -> None:
-    """Declare each finished SandboxTemplate's spec as the same-named EnvironmentTemplate record, which
-    crossplane-provider-agentplane writes to Environments. Call it after every template exists."""
-    # CLEANUP(added 2026-12-05): Once Sandboxes start from EnvironmentTemplate records and the
-    #   SandboxTemplate resources are dropped, build typed EnvironmentTemplates in their place.
-    for template in [obj for obj in api_objects_in(chart) if isinstance(obj, SandboxTemplate)]:
-        manifest = template.to_json()
-        ApiObject(
-            chart,
-            f"environment-template-{template.name}",
-            api_version="agentplane.m.allegedly.works/v1alpha1",
-            kind="EnvironmentTemplate",
-            metadata=ApiObjectMetadata(name=template.name, namespace=manifest["metadata"]["namespace"]),
-        ).add_json_patch(JsonPatch.add("/spec", {"forProvider": manifest["spec"]}))
 
 
 def _add_launch_accounts(chart: Chart, env: Environment, *, role_sets: Mapping[str, KubernetesRoleSet]) -> None:

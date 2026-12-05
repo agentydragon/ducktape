@@ -69,19 +69,18 @@ def test_pod_hardening_covers_init_containers_and_crd_pod_templates() -> None:
         "metadata": {"name": "runner"},
         "spec": {"podTemplate": {"spec": {**_HARDENED, "containers": [{"name": "runner"}]}}},
     }
-    # Same kind, another group, another pod path.
-    own_sandbox = {
-        "apiVersion": "agentplane.allegedly.works/v1alpha1",
-        "kind": "SandboxTemplate",
+    own_template = {
+        "apiVersion": "agentplane.m.allegedly.works/v1alpha1",
+        "kind": "EnvironmentTemplate",
         "metadata": {"name": "own"},
-        "spec": {"pod": {"spec": {"containers": [{"name": "runner", "resources": _RESOURCES}]}}},
+        "spec": {"forProvider": {"pod": {"spec": {"containers": [{"name": "runner", "resources": _RESOURCES}]}}}},
     }
     # KubeVirt builds a VM template's launcher Pod; the template holds no pod spec to check.
-    own_vm_sandbox = {
-        "apiVersion": "agentplane.allegedly.works/v1alpha1",
-        "kind": "SandboxTemplate",
+    own_vm_template = {
+        "apiVersion": "agentplane.m.allegedly.works/v1alpha1",
+        "kind": "EnvironmentTemplate",
         "metadata": {"name": "own-vm"},
-        "spec": {"vm": {"template": {"spec": {"domain": {"devices": {}}}}}},
+        "spec": {"forProvider": {"vm": {"template": {"spec": {"domain": {"devices": {}}}}}}},
     }
     scaled_job = {
         "apiVersion": "keda.sh/v1alpha1",
@@ -96,11 +95,11 @@ def test_pod_hardening_covers_init_containers_and_crd_pod_templates() -> None:
     )
     assert [
         error.split(":")[0]
-        for error in pod_hardening([sandbox, own_sandbox, own_vm_sandbox, scaled_job, deployment], unhardened=set())
+        for error in pod_hardening([sandbox, own_template, own_vm_template, scaled_job, deployment], unhardened=set())
     ] == [
         "SandboxTemplate/runner container runner",
         "SandboxTemplate/runner container runner",
-        "SandboxTemplate/own container runner",
+        "EnvironmentTemplate/own container runner",
         "ScaledJob/ci container job",
         "Deployment/with-init container migrate",
         "Deployment/with-init container migrate",

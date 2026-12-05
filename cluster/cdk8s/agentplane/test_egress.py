@@ -280,10 +280,10 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
         assert route["upstream"] == environments.authority
         assert route["transport"] == {"mode": "tls_connect", "server_uri": SANDBOX_CONTROLLER_URI}
 
-    pod_template = find_resource(staging_manifests, "SandboxTemplate", "environment-tools")
+    pod_template = find_resource(staging_manifests, "EnvironmentTemplate", "environment-tools")
     pod_runner = one(
         container
-        for container in pod_template["spec"]["pod"]["spec"]["containers"]
+        for container in pod_template["spec"]["forProvider"]["pod"]["spec"]["containers"]
         if container["name"] == "environment-runtime"
     )
     pod_env = {entry["name"]: entry["value"] for entry in pod_runner["env"] if "value" in entry}
@@ -294,7 +294,7 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
     assert all(
         source.get("serviceAccountToken", {}).get("audience")
         not in {"session-dispatcher", "agentplane-history-service"}
-        for volume in pod_template["spec"]["pod"]["spec"]["volumes"]
+        for volume in pod_template["spec"]["forProvider"]["pod"]["spec"]["volumes"]
         for source in volume.get("projected", {}).get("sources", [])
     )
 
