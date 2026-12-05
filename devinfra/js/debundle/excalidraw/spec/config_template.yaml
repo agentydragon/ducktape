@@ -65,6 +65,12 @@ import_order:
     - packages/excalidraw/element/resizetest
     - packages/excalidraw/element/heading
   main:
+    - vendor/jotai/esm/vanilla
+    - vendor/jotai/esm/react
+    - vendor/jotai/esm/react/utils
+    - vendor/jotai_scope/index.modern
+    - vendor/zustand/esm/vanilla
+    - vendor/zustand/esm/index
     - __auto/residual_groups/0007
     - __auto/residual_groups/0014
     - packages/excalidraw/components/stats/draginput
