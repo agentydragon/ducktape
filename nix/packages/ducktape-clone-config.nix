@@ -8,6 +8,6 @@ pkgs.writeShellApplication {
   runtimeInputs = [ pkgs.git ];
   text = ''
     branches=(${lib.escapeShellArgs branches})
-    ${builtins.readFile ../../devinfra/git/clone-config.sh}
+    ${builtins.readFile ../../devinfra/git/clone_config.sh}
   '';
 }
