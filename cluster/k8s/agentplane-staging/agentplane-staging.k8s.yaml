@@ -12617,11 +12617,15 @@ data:
         - agentplane-staging
       actions:
         - agentplane-staging
+      standing:
+        - haku-ci
+        - haku-sandbox
     workload_issuer: agentplane-workload
     workload_namespaces:
       - agentplane-staging
       - haku-ci
       - haku-sandbox
+    workload_registrations: database
     environment_service:
       target: environments.agentplane-staging.svc.cluster.local:8082
       request_timeout_s: 15
