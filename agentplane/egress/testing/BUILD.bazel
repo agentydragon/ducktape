@@ -45,10 +45,8 @@ py_library(
     deps = [
         "//agentplane/net/peertls:config",
         "//agentplane/policy_controller/testing:policy_controller_process",
-        "//agentplane/testing:certificate_crd",
         "//agentplane/testing:kubernetes_apiserver",
         "//testing:postgres",
         "//util:db_url",
-        "@pypi//pyyaml",
     ],
 )
