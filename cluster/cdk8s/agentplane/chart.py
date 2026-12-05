@@ -107,6 +107,7 @@ def environment_chart(
         env,
         database_url=Database.EGRESS.url(chart, namespace=env.namespace),
         runners=environment_sandbox.pods(env.namespace),
+        inference_enabled=env.central_sampler is not None and "egress-inference" in env.central_sampler.connections,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
         tls_passthrough_services=[

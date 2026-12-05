@@ -51,9 +51,10 @@ flowchart LR
         notif[Notification TLS RPC :8080; signed webhook HTTP :8081]
         actions[Action TLS RPC :8080]
         edge["MCP edge<br/>mTLS gRPC 8443 + HTTP 8081"]
-        egress[Egress proxy]
+        egress["Egress proxy :8888<br/>optional embedded inference listener"]
         egressRules[Rules and EgressAdmin TLS gRPC :8081]
-        llm[LLM inference HTTP and ModelConfig RPC over TLS :8080]
+        llm[Standalone LLM ingress Service :8080]
+        egressInference["Optional egress-inference Service :8080<br/>embedded LLM handler; LLM ingress SVID"]
         electric[Electric]
         sampler[Central sampler TLS gRPC :8083]
         samplerdb[(Sampler PostgreSQL)]
@@ -139,7 +140,10 @@ flowchart LR
     sampler -.->|optional Action tools: service mTLS and Session delegation, gRPC| actions
     sampler -->|Executor gRPC via environments:8082, sampler SVID mTLS| sandboxctl
     sampler -->|mTLS sampler SVID + typed Session delegation: journal push| hs
-    sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
+    sampler -->|Current staging route: Responses HTTPS, sampler SVID mTLS + typed Identity/Session delegation| llm
+    sampler -->|Optional direct route when enabled: same SVID and typed delegation| egressInference
+    llm -->|model API| responses
+    egressInference -->|model API| responses
     sampler -->|direct Anthropic Messages API| anthropic
     notif -->|Workload credential resolution: Notifications SVID mTLS| policy
     actions -->|Action Pods| k8s
@@ -291,9 +295,10 @@ dashed arrows are runner-initiated platform routes.
 
 The optional central sampler runs as its own Deployment and Service in staging and the
 [k3s acceptance scenarios](../system_tests/README.md#central-sampler), using the shared cdk8s
-construct and its own image. Responses models call LLM ingress with the sampler service SVID over
-mTLS and typed execution Identity/Session delegation; selected Anthropic API models use a dedicated
-mounted key and a host-pinned Cilium egress rule.
+construct and its own image. Staging keeps its Responses route on the standalone `llm-ingress`
+Service. The optional `egress-inference` Service uses the same handler, LLM ingress SVID and trusted
+sampler Identity/Session delegation while the old address remains available. Selected Anthropic API
+models use a dedicated mounted key and a host-pinned Cilium egress rule.
 
 ## Session delivery
 
@@ -427,7 +432,8 @@ flowchart LR
     execution[Execution Service]
     executor[Execution backend]
     history[History ingress and Thread fold]
-    llm[LLM ingress]
+    llm[Standalone LLM ingress Service]
+    egressInference["Optional egress-inference Service<br/>embedded LLM handler; LLM ingress SVID"]
     responses[Responses API providers]
     anthropic[Anthropic Messages API]
     dispatcher -->|HarnessHost gRPC :8083; Sessions service SVID mTLS| sampler
@@ -439,7 +445,10 @@ flowchart LR
     runtime -->|direct Executor calls| execution
     execution -->|loopback gRPC or Codex WebSocket| executor
     sampler -->|mTLS sampler SVID + typed Session delegation: acknowledged journal outbox| history
-    sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
+    sampler -->|Current staging route: Responses HTTPS, sampler SVID mTLS + typed delegation| llm
+    sampler -->|Optional direct route when enabled: same SVID and typed Identity/Session delegation| egressInference
+    llm -->|model API| responses
+    egressInference -->|model API| responses
     sampler -->|Anthropic Messages API| anthropic
 ```
 
@@ -454,9 +463,9 @@ grant access. Application RPCs use only the TLS listener; port 8081 serves healt
 The staging picker gives direct Anthropic models only to the central sampler, keeping them out of the
 subscription-backed Codex and Claude harnesses. The Anthropic key is copied by ESO from the existing
 LiteLLM-owned secret and mounted only in the sampler container; Cilium pins direct API traffic to
-`api.anthropic.com` and its TLS server name. Responses calls use the LLM ingress HTTPS endpoint with
-the sampler's service SVID over mTLS and typed Identity/Session delegation. The ingress authorizes
-the recorded effective Identity; the sampler certificate supplies only the actor proof.
+`api.anthropic.com` and its TLS server name. The staging Responses route still uses the standalone
+LLM ingress HTTPS endpoint. The optional direct endpoint keeps the same server SVID and trusted
+sampler attribution, and is enabled separately before route handoff.
 
 The sampler lazily starts one shared Codex host process when code-mode work needs it and multiplexes
 logical Sessions through it. The host retains per-Session `store()` / `load()` values across cells
@@ -749,8 +758,9 @@ flowchart LR
     subgraph vm_pod[VM launcher Pod]
         relay[Egress relay]
     end
-    egress[Egress proxy]
-    llm[LLM ingress]
+    egress["Egress proxy :8888<br/>optional embedded inference listener"]
+    llm["Standalone LLM ingress Service :8080"]
+    egressInference["Optional egress-inference Service :8080<br/>same LLM ingress SVID"]
     litellm[LiteLLM]
     other((Other endpoints))
     mcp_servers((MCP servers))
@@ -774,9 +784,10 @@ flowchart LR
     egress -->|Secret and Sandbox watches, Kubernetes account lookup| k8s
     egress -->|policy-approved requests| other
     egress -.->|opaque TLS; Rules verifies SVID :8081| rules[Rules and EgressAdmin TLS gRPC :8081]
-    egress -.->|opaque TLS to shared SVID RPC listener :8080| llm
-    sampler -->|HTTPS mTLS :8080; sampler SVID + typed Identity/Session delegation| llm
-    llm -->|model API + server-held key| litellm
+    egress -.->|opaque TLS CONNECT to the existing llm-ingress address| llm
+    sampler -->|direct HTTPS mTLS :8080; sampler SVID + typed Identity/Session delegation, when enabled| egressInference
+    llm -->|model API; virtual key only to configured LiteLLM| litellm
+    egressInference -->|model API; virtual key only to configured LiteLLM| litellm
     actions -->|MCP calls| mcp_servers
     actions -->|REST + web push| github
 ```
@@ -786,10 +797,12 @@ ServiceAccount as the policy subject; no bearer authenticates it. Rules uses tha
 authentication policy
 and terminates TLS through an opaque central tunnel;
 the proxy never asserts the caller. History, Notifications, Sessions and Actions apply their
-own method authorization. LLM ingress authenticates
-workload and service SVIDs on its primary TLS listener, with no bearer admission. With `service_callers` configured, the central sampler's TLS listener
-presents its service SVID and admits exact service peers. Its History exporter presents the
-sampler SVID with typed Session delegation for the effective Identity. Only LLM ingress holds the LiteLLM key.
+own method authorization. Both inference endpoints authenticate workload and service SVIDs on their
+TLS listeners, with no bearer admission. The optional embedded handler verifies the existing LLM
+ingress SVID; with `service_callers` configured, it admits the exact central sampler SVID and
+preserves typed effective Identity and Session attribution. Its configured upstream receives the
+LiteLLM virtual key. The standalone endpoint remains for clients using the old address during the
+staged handoff.
 The Qwen Chat Completions canary posts to `/v1/chat/completions` over this hop. LiteLLM forwards it
 to TabbyAPI using the same Qwen model as the existing Responses route.
 Kubernetes retains its destination-scoped projected token until the later impersonation cutover.
