@@ -16,6 +16,10 @@ CLI does with identity requests.
 
 The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) gives the current Rust output counts by input chunk and known original owner, with emitted bytes and historical overlap reported separately.
 
+## Timing
+
+`operations_resolved_bench` runs `operations_resolved` and reports the CLI's wall time as `elapsedMs`. It is tagged `bench` and `manual`, so CI never runs it. Run it by label before and after a change to the Operations checker, ideally on the same runner: `bbr test //devinfra/js/debundle/lean/integration/excalidraw:operations_resolved_bench`. A Tana slice needs gaffer-private's snapshot, so it cannot be a target here.
+
 ## Full-spec refusals
 
 `operations_resolved` checks every authored owner of the Lean spec
