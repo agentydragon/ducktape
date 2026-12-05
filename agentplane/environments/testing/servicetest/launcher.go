@@ -22,6 +22,7 @@ import (
 
 // Launcher serves production launch and inventory read handlers over TLS to the exact Actions service SVID, as
 // orchestration_v1's deployment grants them, resolving Identities through policy, the PolicyService of namespace.
+// policy's Sandbox checks read these Environments, as the Policy Controller's do.
 func Launcher(t *testing.T, namespace string, objects client.WithWatch, policy *policyservicetesting.Fixture) environmentpb.EnvironmentServiceClient {
 	t.Helper()
 	identities := policy.View()
@@ -33,19 +34,21 @@ func Launcher(t *testing.T, namespace string, objects client.WithWatch, policy *
 	}
 	service, err := environmentservice.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
 		Claims:           sandboxclaims.Disabled(),
-		ServiceReaders:   sets.New(peertls.ActionsURI),
+		ServiceReaders:   sets.New(peertls.ActionsURI, peertls.PolicyControllerURI),
 		ServiceLaunchers: sets.New(peertls.ActionsURI),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	actions := []string{peertls.ActionsURI}
-	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(nil), actions, nil, actions, nil, nil)
+	readers := []string{peertls.ActionsURI, peertls.PolicyControllerURI}
+	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(nil), readers, nil, actions, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	connection := grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, methods, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
-	}, peertls.ActionsURI)
+	}, readers...)
+	policy.ReadEnvironmentsFrom(environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(connection, peertls.PolicyControllerURI)))
 	return environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(connection, peertls.ActionsURI))
 }

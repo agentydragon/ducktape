@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -18,9 +19,10 @@ import (
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
-	"k8s.io/apimachinery/pkg/runtime"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 // waitTimeout bounds a wait for a view to observe a write; a view that has not caught up by then is wedged.
@@ -40,9 +42,36 @@ type Fixture struct {
 	records     *identitystore.Store
 	databaseURL string
 	objects     client.WithWatch
+	// environments answers the Sandbox checks.
+	environments *environments
 
 	mu    sync.Mutex
 	views []*identitycache.Cache
+}
+
+// environments is the EnvironmentService the Sandbox checks read once a test names one. Until then they answer
+// Unavailable, as a Policy Controller reading no EnvironmentService does.
+type environments struct {
+	mu     sync.Mutex
+	reader environmentpb.EnvironmentServiceClient
+}
+
+func (e *environments) GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest, options ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error) {
+	e.mu.Lock()
+	reader := e.reader
+	e.mu.Unlock()
+	if reader == nil {
+		return nil, status.Error(codes.Unavailable, "the test names no EnvironmentService")
+	}
+	return reader.GetEnvironment(ctx, request, options...)
+}
+
+// ReadEnvironmentsFrom has the Sandbox checks (launcher grants, Sandbox grants and Sandbox workload registrations)
+// read Environments from reader, a client of EnvironmentService as the Policy Controller.
+func (f *Fixture) ReadEnvironmentsFrom(reader environmentpb.EnvironmentServiceClient) {
+	f.environments.mu.Lock()
+	defer f.environments.mu.Unlock()
+	f.environments.reader = reader
 }
 
 // New serves PolicyService from PostgreSQL, using objects for live Kubernetes APIs.
@@ -79,7 +108,8 @@ func NewWithActionBoxes(t *testing.T, objects client.WithWatch, namespace string
 func newServedFixture(t *testing.T, objects client.WithWatch, namespace, clientURI string, lookup workloadResolution) (*Fixture, identitycache.Peer) {
 	t.Helper()
 	records, databaseURL := openRecords(t)
-	peer, managerPeer, lookupPeer := serve(t, objects, namespace, records, nil, clientURI, lookup)
+	sandboxes := &environments{}
+	peer, managerPeer, lookupPeer := serve(t, namespace, records, sandboxes, nil, clientURI, lookup)
 	connection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)
@@ -89,6 +119,7 @@ func newServedFixture(t *testing.T, objects client.WithWatch, namespace, clientU
 		t: t, namespace: namespace, peer: peer,
 		peers:  map[string]identitycache.Peer{clientURI: peer, peertls.CrossplaneProviderAgentplaneURI: managerPeer},
 		policy: policypb.NewPolicyServiceClient(connection), records: records, databaseURL: databaseURL, objects: objects,
+		environments: sandboxes,
 	}
 	{
 		manager, err := managerPeer.Dial()
@@ -149,16 +180,6 @@ func newAPIOnly(
 		t.Fatal(err)
 	}
 	startRegistrations(t, records)
-	var objects client.WithWatch
-	if lookup.reader != "" {
-		// PolicyService still requires a Kubernetes client to serve workload namespaces; registrations are read from
-		// PostgreSQL.
-		scheme := runtime.NewScheme()
-		if err := policyapi.AddToScheme(scheme); err != nil {
-			t.Fatal(err)
-		}
-		objects = clientfake.NewClientBuilder().WithScheme(scheme).Build()
-	}
 	readers := slices.Clone(serviceURIs)
 	if !slices.Contains(readers, peertls.CrossplaneProviderAgentplaneURI) {
 		readers = append(readers, peertls.CrossplaneProviderAgentplaneURI)
@@ -168,7 +189,8 @@ func newAPIOnly(
 	for uri, kind := range claimOwners {
 		owners[uri] = policyrpc.ClaimOwnerKind(kind)
 	}
-	peers := serveConfigured(t, objects, namespace, records, readers, serviceURIs, managers, owners, ca, lookup)
+	sandboxes := &environments{}
+	peers := serveConfigured(t, namespace, records, sandboxes, readers, serviceURIs, managers, owners, ca, lookup)
 	primary := serviceURIs[0]
 	connection, err := peers[primary].Dial()
 	if err != nil {
@@ -183,7 +205,7 @@ func newAPIOnly(
 	return &Fixture{
 		t: t, namespace: namespace, peer: peers[primary], peers: peers,
 		policy: policypb.NewPolicyServiceClient(connection), manager: policypb.NewPolicyServiceClient(managerConnection),
-		records: records, databaseURL: databaseURL, objects: objects,
+		records: records, databaseURL: databaseURL, environments: sandboxes,
 	}
 }
 

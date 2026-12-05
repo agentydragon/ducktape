@@ -7,28 +7,20 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 var (
 	integrationDatabase *postgres.Database
 	kube                *kubeapiserver.Server
-	// apiClient writes policy objects, Sandboxes and their workload credentials for integration tests.
-	apiClient client.Client
 	// sandboxToken proves the ServiceAccount of the Sandbox sandboxName, which a Sandbox runs as by its own
 	// name.
 	sandboxToken string
-	// sandboxUID is the UID the API server gave the Sandbox sandboxName.
+	// sandboxUID is the UID of the acceptance workloads' Sandbox sandboxName.
 	sandboxUID string
 )
 
@@ -42,27 +34,10 @@ func TestMain(m *testing.M) {
 
 func useAPIServer(server *kubeapiserver.Server) (err error) {
 	kube = server
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, policyapi.AddToScheme, sandboxapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			return err
-		}
-	}
-	if apiClient, err = client.New(server.Config, client.Options{Scheme: scheme}); err != nil {
-		return err
-	}
 	ctx := context.Background()
-	if err := apiClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testNamespace}}); err != nil {
+	if _, err := server.Clientset.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testNamespace}}, metav1.CreateOptions{}); err != nil {
 		return err
 	}
-	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: sandboxName},
-		Spec:       sandboxapi.SandboxSpec{Template: "test-template"},
-	}
-	if err := apiClient.Create(ctx, sandbox); err != nil {
-		return err
-	}
-	sandboxUID = string(sandbox.UID)
 	sandboxToken, err = server.WorkloadToken(ctx, auth.Account{Namespace: testNamespace, Name: sandboxName}, testAudience)
 	return err
 }
