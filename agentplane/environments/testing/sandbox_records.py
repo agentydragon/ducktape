@@ -20,6 +20,8 @@ from util.db_url import render_postgresql_url
 
 # recordstore.Channel in agentplane/environments/internal/recordstore/store.go.
 _CHANNEL = "sandbox_record_changes"
+# The database's time in RFC 3339 seconds, as the record store's own timestamps are.
+_NOW = """SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')"""
 
 
 @dataclass(frozen=True)
@@ -31,10 +33,7 @@ class SandboxRecords:
     async def create(self, namespace: str, name: str, spec: dict[str, Any]) -> dict[str, Any]:
         """Record a new Sandbox under a new UID with generation 1, as EnvironmentService creates one; return it."""
         async with self._transaction() as connection:
-            # RFC 3339 in seconds, as the record store's own creation times are.
-            created_at = await connection.fetchval(
-                """SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')"""
-            )
+            created_at = await connection.fetchval(_NOW)
             sandbox: dict[str, Any] = {
                 "apiVersion": sandbox_resource.SANDBOX_API_VERSION,
                 "kind": sandbox_resource.SANDBOX_KIND,
@@ -81,15 +80,22 @@ class SandboxRecords:
         """Merge `patch` (JSON merge patch semantics) into the recorded status, as the Sandbox Controller writes it."""
         return await self._write(namespace, name, "status", patch)
 
+    async def request_deletion(self, namespace: str, name: str) -> dict[str, Any]:
+        """Mark the Sandbox deleted at the database's time, with the next generation, as EnvironmentService does. Its
+        record stays until `remove`; a Sandbox already marked stays as it is."""
+        async with self._transaction() as connection:
+            row = await _locked(connection, namespace, name)
+            sandbox = json.loads(row["object"])
+            if "deletionTimestamp" in sandbox["metadata"]:
+                return _with_version(sandbox, row["resource_version"])
+            sandbox["metadata"]["deletionTimestamp"] = await connection.fetchval(_NOW)
+            sandbox["metadata"]["generation"] += 1
+            version = await _update(connection, sandbox)
+        return _with_version(sandbox, version)
+
     async def _write(self, namespace: str, name: str, part: str, patch: dict[str, Any]) -> dict[str, Any]:
         async with self._transaction() as connection:
-            row = await connection.fetchrow(
-                "SELECT object, resource_version::text FROM sandbox_record WHERE namespace = $1 AND name = $2 FOR UPDATE",
-                namespace,
-                name,
-            )
-            if row is None:
-                raise LookupError(f"no Sandbox {namespace}/{name} is recorded")
+            row = await _locked(connection, namespace, name)
             sandbox = json.loads(row["object"])
             changed = _merge(sandbox.get(part, {}), patch)
             if changed == sandbox.get(part, {}):
@@ -97,14 +103,7 @@ class SandboxRecords:
             sandbox[part] = changed
             if part == "spec":
                 sandbox["metadata"]["generation"] += 1
-            version = await connection.fetchval(
-                """UPDATE sandbox_record SET object = $2::jsonb,
-                    resource_version = GREATEST(nextval('sandbox_record_version'), resource_version + 1)
-                WHERE uid = $1 RETURNING resource_version::text""",
-                sandbox["metadata"]["uid"],
-                json.dumps(sandbox),
-            )
-            await connection.execute("SELECT pg_notify($1, $2)", _CHANNEL, f"{namespace}/{name}")
+            version = await _update(connection, sandbox)
         return _with_version(sandbox, version)
 
     async def remove(self, namespace: str, name: str, uid: str) -> None:
@@ -128,6 +127,31 @@ class SandboxRecords:
                 yield connection
         finally:
             await connection.close()
+
+
+async def _locked(connection: asyncpg.Connection, namespace: str, name: str) -> asyncpg.Record:
+    row = await connection.fetchrow(
+        "SELECT object, resource_version::text FROM sandbox_record WHERE namespace = $1 AND name = $2 FOR UPDATE",
+        namespace,
+        name,
+    )
+    if row is None:
+        raise LookupError(f"no Sandbox {namespace}/{name} is recorded")
+    return row
+
+
+async def _update(connection: asyncpg.Connection, sandbox: dict[str, Any]) -> str:
+    """Store `sandbox` over its row under the next resource version and notify the change; return that version."""
+    version = await connection.fetchval(
+        """UPDATE sandbox_record SET object = $2::jsonb,
+            resource_version = GREATEST(nextval('sandbox_record_version'), resource_version + 1)
+        WHERE uid = $1 RETURNING resource_version::text""",
+        sandbox["metadata"]["uid"],
+        json.dumps(sandbox),
+    )
+    metadata = sandbox["metadata"]
+    await connection.execute("SELECT pg_notify($1, $2)", _CHANNEL, f"{metadata['namespace']}/{metadata['name']}")
+    return version
 
 
 def _with_version(sandbox: dict[str, Any], version: str) -> dict[str, Any]:

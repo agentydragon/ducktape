@@ -3816,29 +3816,25 @@ the record is then one service's change. Since 2026-12-04, `orchestration_v1` (#
 Session Dispatcher (#22026, #22027, #22029) read and wake Sandboxes through EnvironmentService, and
 neither holds Sandbox RBAC. Sandbox record access left outside Environments:
 
-- **Policy Controller:** the `KubernetesEnvironments` fallback until it is deleted. Its launcher-grant,
-  Sandbox-grant and registration checks and its owner check for Sandbox-owned policy records read
-  EnvironmentService (#22170, #22197; staging sets `environment_service`).
 - **Session Dispatcher:** `sandboxes/api` constants only.
 - **Not record reads:** History ingress and the Dispatcher mailbox check that a credential's
   Kubernetes owner is a Sandbox (`ENVIRONMENT_ATTACHMENT_AUTH`). The Egress Role still grants
   Sandbox reads. KubeVirt launcher admission reads the VirtualMachine's Sandbox labels, not the
   Sandbox.
 
-Remaining slices, each its own PR: delete the Policy Controller's `KubernetesEnvironments` fallback; Bazel visibility
-keeping `sandboxes/api`, `sandboxreader` and `environments/lifecycle` inside Environments.
+Remaining slice: Bazel visibility keeping `sandboxes/api`, `sandboxreader` and `environments/lifecycle` inside
+Environments.
 **Exit:** nothing outside `environments/` can import the Sandbox API or readers, and no deployment
 outside Environments holds Sandbox RBAC except operator diagnostics roles.
 
 Bazel visibility goes last (checked 2026-12-05). Outside `environments/`, production code imports
-`sandboxes/api` for the Policy Controller reads, the two owner checks under
+`sandboxes/api` for the Policy Controller's Sandbox owner references, the two owner checks under
 `ENVIRONMENT_ATTACHMENT_AUTH`, the App's `IsValidSandboxName`, the Runtime proxy metadata keys and
 target template (Dispatcher, `environmentruntimeclient`), and `SuspendedByRequested` and
 `StopStageStopped`, which the Dispatcher compares with the EnvironmentDescriptor's `suspended_by`
-and `stop_stage` strings. About 20 tests in orchestration_v1, the App, Notification Service, identity
-auth, History, Policy Controller and the Dispatcher seed Sandbox objects directly and need
-Environments test support first. Constant moves alone do not change who reads the record, so they
-wait for the visibility PR.
+and `stop_stage` strings. Identity auth's SVID test support still builds Sandbox objects as
+credential owners. Constant moves alone do not change who reads the record, so they wait for the
+visibility PR.
 
 ### `SANDBOX_RECORD_DB` — move the durable Sandbox record into an Agentplane database
 
@@ -3867,9 +3863,9 @@ If registration shares a database with Identity, a reference could replace the S
 
 **Remaining: retire the CR** per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
 
-1. Move the Environments tests and the EnvironmentService serving fixture, which the App, sampler, Dispatcher
-   and Runtime e2e tests start, off Sandbox CRs. Then drop `recordstore.Records.Authoritative`, the
-   controller's CR mode and the Policy Controller's `KubernetesEnvironments`.
+1. Drop `recordstore.Records.Authoritative` and the controller's CR mode, and move the `sandboxes/sandboxreader`
+   tests off Sandbox CRs. The EnvironmentService serving fixture and the tests that start it already record
+   Sandboxes as rows.
 2. Delete the Sandbox CRD from `agentplane/crds`, then from the cluster by hand: its Kustomization does not
    prune. Move or delete the manual `x/vm_kvm` cleanup probe, which still creates a Sandbox CR.
 

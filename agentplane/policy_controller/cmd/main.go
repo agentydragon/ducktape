@@ -44,7 +44,6 @@ import (
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/workloadprovisioner"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
 func main() {
@@ -118,7 +117,7 @@ func run(c config) error {
 	}
 	var mgr manager.Manager
 	if c.KubernetesEnabled {
-		mgr, environments, err = setupKubernetes(c, store, environments, registrationChanges)
+		mgr, err = setupKubernetes(c, store, environments, registrationChanges)
 		if err != nil {
 			return err
 		}
@@ -188,21 +187,17 @@ func run(c config) error {
 	return group.Wait()
 }
 
-// setupKubernetes builds the manager and its controllers. It returns environments, or without it, the reader of
-// Sandbox custom resources that stands in for EnvironmentService. registrationChanges wakes the registration
-// provisioner.
+// setupKubernetes builds the manager and its controllers, whose owner checks read environments. registrationChanges
+// wakes the registration provisioner.
 func setupKubernetes(
 	c config, store *identitystore.Store, environments policyrpc.EnvironmentReader, registrationChanges <-chan struct{},
-) (manager.Manager, policyrpc.EnvironmentReader, error) {
+) (manager.Manager, error) {
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := policyapi.AddToScheme(scheme); err != nil {
-		return nil, nil, err
-	}
-	if err := sandboxapi.AddToScheme(scheme); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	ours := labels.SelectorFromSet(labels.Set{
 		policycontroller.ManagedByLabel:     policycontroller.FieldManager,
@@ -228,7 +223,7 @@ func setupKubernetes(
 	}
 	config, err := ctrl.GetConfig()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	config.WrapTransport = observability.WrapHTTPTransport(config.WrapTransport)
 	mgr, err := ctrl.NewManager(config, ctrl.Options{
@@ -243,14 +238,7 @@ func setupKubernetes(
 		Cache:                   cache.Options{ByObject: byObject},
 	})
 	if err != nil {
-		return nil, nil, err
-	}
-	if environments == nil {
-		objects, err := client.New(config, client.Options{Scheme: scheme})
-		if err != nil {
-			return nil, nil, err
-		}
-		environments = policyrpc.KubernetesEnvironments(objects)
+		return nil, err
 	}
 	sweepInterval := time.Duration(c.BindingSweepIntervalSeconds) * time.Second
 	reconciler := &policycontroller.Reconciler{
@@ -264,7 +252,7 @@ func setupKubernetes(
 		Environments:        environments,
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if c.WorkloadIssuer != "" {
 		open := func(ctx context.Context) (workloadprovisioner.AuthorityRecords, error) {
@@ -272,13 +260,13 @@ func setupKubernetes(
 		}
 		provisioner, err := workloadprovisioner.NewDriver(open, sweepInterval, registrationChanges, c.WorkloadNamespaces, mgr.GetClient(), mgr.GetAPIReader(), c.WorkloadIssuer)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if err := mgr.Add(provisioner); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
-	return mgr, environments, nil
+	return mgr, nil
 }
 
 // healthProbeServer serves /healthz and /readyz, with per-check subpaths, the way the manager's own probe server does.

@@ -253,8 +253,8 @@ async def policy_controller(
     syntax), which it migrates at startup. With no kubeconfig it runs the catalog API without starting Kubernetes reconciliation.
 
     With a `workload_issuer`, it keeps workload registrations in that database, and the Sandbox Controller and the
-    Crossplane provider may request them in every one of `workload_namespaces`. With `environments`, its Sandbox
-    checks read that EnvironmentService, which serves those records.
+    Crossplane provider may request them in every one of `workload_namespaces`. With `environments`, which a
+    kubeconfig requires, its Sandbox checks read that EnvironmentService, which serves those records.
     """
     if kubeconfig is not None:
         await _ensure_namespace(kubeconfig, policy_namespace)

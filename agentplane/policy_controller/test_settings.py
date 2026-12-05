@@ -17,12 +17,26 @@ from agentplane.net.peertls.config import (
 from agentplane.policy_controller.settings import EnvironmentServicePeer, Settings, WorkloadRegistrationStore
 
 
+def environment_service(
+    server_uri: str = SANDBOX_CONTROLLER_URI, client_uri: str = POLICY_CONTROLLER_URI
+) -> EnvironmentServicePeer:
+    tls = ClientTLS(
+        ca_file=Path("/test/ca.crt"),
+        server_uri=server_uri,
+        cert_file=Path("/test/tls.crt"),
+        key_file=Path("/test/tls.key"),
+        client_uri=client_uri,
+    )
+    return EnvironmentServicePeer(target="environments.test.invalid:8082", request_timeout_s=5, tls=tls)
+
+
 def values(**overrides: Any) -> dict[str, Any]:
     return {
         "policy_namespace": "test-policies",
         "subject_namespaces": {"test-policies"},
         "accounts_namespace": "test-accounts",
         "grpc_tls": ServerTLSListener(listen=":8083", cert_file=Path("/test/tls.crt"), key_file=Path("/test/tls.key")),
+        "environment_service": environment_service(),
         "database_max_connections": 8,
         "binding_sweep_interval_seconds": 60,
     } | overrides
@@ -72,7 +86,8 @@ def test_database_registrations_require_the_issuer() -> None:
 
 
 def test_api_only_settings_render_without_kubernetes_namespaces() -> None:
-    settings = values(kubernetes_enabled=False)
+    # Without EnvironmentService, its Sandbox checks fail.
+    settings = values(kubernetes_enabled=False, environment_service=None)
     del settings["subject_namespaces"]
     del settings["accounts_namespace"]
     dumped = Settings(**settings).model_dump(mode="json")
@@ -112,22 +127,17 @@ def test_unknown_key_and_retired_identity_store_are_rejected() -> None:
 def test_environment_service_is_environments_reached_with_the_policy_controller_svid(
     server_uri: str, client_uri: str, accepted: bool
 ) -> None:
-    tls = ClientTLS(
-        ca_file=Path("/test/ca.crt"),
-        server_uri=server_uri,
-        cert_file=Path("/test/tls.crt"),
-        key_file=Path("/test/tls.key"),
-        client_uri=client_uri,
-    )
-
-    def peer() -> EnvironmentServicePeer:
-        return EnvironmentServicePeer(target="environments.test.invalid:8082", request_timeout_s=5, tls=tls)
-
     if accepted:
-        assert Settings(**values(environment_service=peer())).environment_service is not None
+        assert Settings(**values(environment_service=environment_service(server_uri, client_uri))).environment_service
     else:
         with pytest.raises(ValidationError):
-            peer()
+            environment_service(server_uri, client_uri)
+
+
+def test_kubernetes_mode_requires_environment_service() -> None:
+    """Its owner checks read EnvironmentService."""
+    with pytest.raises(ValidationError, match="Kubernetes mode requires environment_service"):
+        Settings(**values(environment_service=None))
 
 
 @pytest.mark.parametrize("connections", [0, 101])
