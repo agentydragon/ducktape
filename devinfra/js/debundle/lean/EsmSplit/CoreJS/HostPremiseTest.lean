@@ -24,3 +24,7 @@ def main : IO Unit := do
   require (explicit.profile.isNone && explicit.list.map (·.id) == ["unreplaced-Math"]) "explicit premise without profile"
   require ((HostPremise.ofId "Math.E").toOption.isNone) "unknown premise"
   require ((HostPremiseProfile.ofName "node").toOption.isNone) "unknown profile"
+  -- `Math.min` read through the unreplaced `Math` is the method's identity.
+  let d := StableIntrinsic.standardMathPI
+  require (d.evalValue? (d.memberExpr "min")).isSome "a Math method read is pure under unreplaced-Math"
+  require (d.evalValue? (d.memberExpr "tau")).isNone "a non-method Math key is not"

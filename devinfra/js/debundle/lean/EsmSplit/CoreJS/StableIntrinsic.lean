@@ -91,6 +91,42 @@ private def readMatch (d : StableIntrinsic) : (e : Expr) → Option (PLift (e = 
     else none
   | _ => none
 
+/-- `binding.key` for a method `key` of the namespace the world answers for
+(`hostNamespaces`), such as `Math.min`: the method's identity. Only the
+binding read is premised. -/
+def memberExpr (d : StableIntrinsic) (key : String) : Expr :=
+  .get (.prim (.globalRef d.binding) []) (.str key)
+
+private theorem evalMember_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w) {key : String}
+    (method : ((hostNamespaces.lookup d.owner).getD []).contains key = true) (env : Env) (n : Nat) :
+    evalExpr (W := w) (n + 3) env (d.memberExpr key) = pure (.host s!"{d.owner}.{key}") := by
+  have binding : (readHostRef (.binding d.binding) : M w Val) = pure (.host d.owner) :=
+    pureRead hw.1
+  change
+    (readHostRef (.binding d.binding) >>= fun base => getProp (callFn _) base (.str key) :
+        M w Val) =
+      _
+  rw [binding, M.pure_bind]
+  change hostMember d.owner key = _
+  simp only [hostMember, method, ↓reduceIte]
+
+private def memberMatch (d : StableIntrinsic) :
+    (e : Expr) →
+      Option ((key : String) ×' (e = d.memberExpr key ∧
+        ((hostNamespaces.lookup d.owner).getD []).contains key = true))
+  | .get (.prim (.globalRef name) []) (.str text) =>
+    if hn : name = d.binding then
+      match hk : ((hostNamespaces.lookup d.owner).getD []).find? (fun (k : String) => decide ((k : JSString) = text)) with
+      | some key =>
+        some ⟨key, by
+          have found := List.find?_some hk
+          have same : JSString.text key = text := by simpa using found
+          rw [memberExpr, hn, ← same],
+          List.elem_eq_true_of_mem (List.mem_of_find?_eq_some hk)⟩
+      | none => none
+    else none
+  | _ => none
+
 /-- Use existing evaluator semantics for division, after both operands have
 been proved Numbers. No rewriting of the initializer or coercion is allowed. -/
 def evalValue? (d : StableIntrinsic) (e : Expr) :
@@ -104,6 +140,15 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
           ∀ w, d.Satisfied w → ∀ fuel env, 4 ≤ fuel →
             ∃ value : Val, evalExpr (W := w) fuel env e = pure value)) :=
   do
+  if let some ⟨key, eq, method⟩ := d.memberMatch e then
+    return ⟨⟨fun w hw fuel env => by
+        rw [eq]
+        match fuel with
+        | 0 | 1 | 2 => exact Or.inl rfl
+        | n + 3 => exact Or.inr ⟨_, evalMember_ok hw method env n⟩,
+      fun w hw fuel env h => by
+        obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 3 := ⟨fuel - 3, by omega⟩
+        exact eq ▸ ⟨_, evalMember_ok hw method env n⟩⟩⟩
   let ⟨route⟩ ←
     if h : d.dispatched = true then
       some (PLift.up h)
