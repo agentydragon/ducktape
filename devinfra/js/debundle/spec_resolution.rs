@@ -1,6 +1,5 @@
 //! Compile spec claims into request types and resolve those requests against source chunks.
 
-use analysis_vocabulary::inputs::KnownEffect;
 use anyhow::{Result, bail};
 use selector_outcome::{
     BindingClaimant, ClaimOperation, ClaimValidationError, DuplicateBinding, SelectorKind,
@@ -12,7 +11,7 @@ use selector_resolve::{
 use source_match::ParsedSourceMatchSelector;
 use source_unit_census::SourceUnit;
 use spec::annotations::BindingAnnotation;
-use spec::{LogicalModule, MemberEffect, UnassignedMode};
+use spec::{LogicalModule, UnassignedMode};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone)]
@@ -247,22 +246,6 @@ fn apply_binding_annotations(
         requests[indices[0]].annotation = annotation.clone();
     }
     Ok(())
-}
-
-pub fn known_effect_from_member_effect(effect: MemberEffect) -> Option<KnownEffect> {
-    match effect {
-        MemberEffect::Default => None,
-        MemberEffect::TypescriptDecorateHelper => Some(KnownEffect::TypescriptDecorateHelper),
-        MemberEffect::TypescriptMetadataDecorateHelper => {
-            Some(KnownEffect::TypescriptMetadataDecorateHelper)
-        }
-        MemberEffect::TypescriptMetadataDecorateHelperWithMemberDecorators => {
-            Some(KnownEffect::TypescriptMetadataDecorateHelperWithMemberDecorators)
-        }
-        MemberEffect::TypescriptMetadataDecorateHelperThreeArgs => {
-            Some(KnownEffect::TypescriptMetadataDecorateHelperThreeArgs)
-        }
-    }
 }
 
 /// Convert one parsed selector into the selector engine's module member.
