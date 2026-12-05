@@ -27,6 +27,7 @@ in this document. The following parts still need a data or process decision.
 | Inference                 | The combined binary is on `devel`. Staging serves standalone inference.                                                                                      | Land the opt-in endpoint, verify the hosted and sampler paths through staging cutover and rollback, then retire the standalone deployment. [Inference cutover](#should-llm-ingress-run-in-the-central-egress-proxy)                          |
 | Command execution         | Dispatcher checks the execution Identity UID at admission and again before delivering queued Session commands. Standalone shell Actions run in Action boxes. | Choose the API for running a standalone command in an Environment. Enforce its Identity binding when accepting the command and again before executing queued work. [Command authorization](#who-can-run-commands-in-an-environment)          |
 | Kubernetes-free operation | An external MCP client completes a remote Action without an API server in the integration test.                                                              | Choose which other workflows a cluster-free installation must support and exercise their full paths. [Deployment examples and evidence](#which-capabilities-can-run-on-their-own)                                                            |
+| Canonical UIDs            | Sessions, Connections, Action requests, subscriptions and the Dispatcher queue reference records by UID.                                                     | Switch the name references this review lists to UIDs, starting after each record moves to a database. [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)                                                                      |
 | Database migrations       | Services run versioned Goose migrations at startup.                                                                                                          | Squash the migrations after the cutovers settle. Verify fresh and already-deployed schemas. [Later database cleanup](#what-the-review-can-change)                                                                                            |
 
 For completed work, see the [Identity and policy migrations](#boundaries-discussed-so-far), [Kubernetes account and grant migration](#who-owns-requests-for-kubernetes-accounts-and-access) and [egress credential migration](#where-does-an-egress-credential-get-its-value). Git-provisioned Identities already follow Crossplane → PolicyService → PostgreSQL. Identity deletion still checks native workload registrations until their handoff.
@@ -41,7 +42,7 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 - Where should first-party routes terminate? Who may spend through the inference gateway? [Sidecar routing](#how-should-a-sandbox-sidecar-reach-agentplane-services) · [Inference grants](#should-llm-ingress-run-in-the-central-egress-proxy)
 - Should receivers trust facts carried in the workload certificate and a pushed revocation list instead of asking PolicyService on every request? [Certificate verification](#can-certificates-and-revocation-replace-the-per-request-lookup)
 - For the registration handoff, is a pinned rollback image sufficient or should Pod admission enforce compatible issuer images? [Issuer rollback](#where-does-workload-registration-end-and-provisioning-begin)
-- Should stored references and requests between services carry UIDs, with names only for lookup? The operator's tentative, unconfirmed take: "use uids internally but allow lookup by name". [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)
+- Should a Git declaration resolve a name to a UID once, or on every reconcile so that it follows a reused name? [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)
 
 ## What Agentplane must support
 
@@ -521,9 +522,13 @@ rule. Settle this contract across components before deciding which need shared s
 
 ### Where does Agentplane use names, and where UIDs?
 
-**Open, with a tentative take.** On December 5 the operator offered a "tentative unconfirmed take":
-"use uids internally but allow lookup by name". It extends the convention above from Identities to
-every record. Traced on `devel` at 29712d2e from code, not staging data.
+**Direction, December 5.** The operator first offered a "tentative unconfirmed take": "use uids
+internally but allow lookup by name". In reply to the inventory below, they added: "yeah, i think
+we should probably just enforce unique names, and otherwise use uid as the canonical identifier".
+This review reads that as names unique among live records of a kind, which a lookup needs, and UIDs
+in every stored reference and every request between services. Display labels, such as a
+Connection's display name or a thread title, stay free text. It extends the convention above from
+Identities to every record. Inventory traced on `devel` at 29712d2e from code, not staging data.
 [Identity ownership](identity_ownership.md#what-names-an-identity) lists each Identity reference
 and what deletion does to it; the table below summarizes those.
 
@@ -602,7 +607,7 @@ routes take a name. The web UI's Identity delete check matches Sessions by name 
 pin a UID.
 [CLI](../cli/internal/session_dispatcher/session_dispatcher.go) · [Delete checks](identity_ownership.md#three-delete-checks-that-disagree)
 
-#### What adopting the tentative take would change
+#### What the direction changes
 
 Read "internally" as every stored reference between records and every request between services.
 Names stay unique among live records of a kind, as Identity names are today, so a lookup by name
@@ -621,21 +626,22 @@ has at most one answer.
 - **Kubernetes namespaces leave the Agentplane API.** A UID is unique without one. Objects the
   provisioner creates can keep Kubernetes names; renaming existing PVCs would need the
   [staging data preservation](../docs/staging_data_preservation.md) procedure.
-- **Git declarations still use names.** The planned Crossplane kinds can resolve a name before
-  calling the API. Crossplane's standard cross-resource references make this an explicit choice per
-  reference: resolve once (`IfNotPresent`, the default) or on every reconcile (`Always`). Following
-  a reused name becomes a visible property of the declaration, not of the stored record. A successor
-  is adopted on the provider's next reconcile, not at once. Those references resolve against other
-  managed resources, so a declaration naming an API-created record needs a lookup through the
-  Agentplane API instead.
+- **Git declarations still use names.** _Open:_ resolve once or on every reconcile. The planned
+  Crossplane kinds can resolve a name before calling the API. Crossplane's standard cross-resource
+  references make this an explicit choice per reference: resolve once (`IfNotPresent`, the default)
+  or on every reconcile (`Always`). Following a reused name becomes a visible property of the
+  declaration, not of the stored record. A successor is adopted on the provider's next reconcile,
+  not at once. Those references resolve against other managed resources, so a declaration naming an
+  API-created record needs a lookup through the Agentplane API instead.
   [Reference policy](https://github.com/crossplane/crossplane-runtime/blob/v1.20.0/apis/common/v1/resource.go)
 
-Already consistent with it: Session IDs, Connections, Action requests, subscriptions, a Dispatcher
-queue keyed by Environment UID, [commands addressed to an Environment UID](#who-can-run-commands-in-an-environment)
+Already consistent with the direction: Session IDs, Connections, Action requests, subscriptions,
+a Dispatcher queue keyed by Environment UID, [commands addressed to an Environment UID](#who-can-run-commands-in-an-environment)
 and the [attachment key](#where-does-workload-registration-end-and-provisioning-begin) by
 Environment UID and credential ID. The [decided Environment move](#what-is-an-environment-across-backends)
-carries today's record over as one row, name references included. Switching those to UIDs would
-come after the move, like the other refactors.
+carries today's record over as one row, name references included. Switching those to UIDs comes
+after the move, like the other refactors.
+[Task](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup)
 
 ### When is a distributed Identity claim worth keeping?
 
