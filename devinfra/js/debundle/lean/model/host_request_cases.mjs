@@ -1,6 +1,8 @@
 // Programs that call host values the model does not answer for (`Told.host` in `Value.lean`). The model hands the
 // world the receiver and the arguments; the world's script says what Node's builtin does with them, as requests.
 // `hostMembers` are the members of host values that the world reads as host values (`Run.lean`, `Decode.hostRefs`).
+// A case with `profile: "open-world-references"` lowers globals as the operations CLI does, as world reads; its
+// `hostBindings` are the globals the world reads as host values.
 // A host script's registers: 0 is the host value, 1 is `this`, then the arguments, then the answer to each request.
 // Every script must be reached (`hostLeft` 0), and the run must agree with Node.
 const r = (k) => ["r", k];
@@ -118,6 +120,45 @@ export const hostRequestCases = [
           ["get", r(3), s("a")],
           ["set", r(2), s("a"), r(5)],
           ["done", r(2)],
+        ],
+      },
+    ],
+  },
+  {
+    name: "console.log under the operations CLI's profile is a host call whose world prints, objects included",
+    source: `
+      const box = { label: "box" };
+      console.log("start");
+      console.log("object", box);
+      console.log("end", box.label);
+    `,
+    profile: "open-world-references",
+    hostBindings: ["console"],
+    hostMembers: [["console", "log"]],
+    hostScripts: [
+      {
+        fn: "console.log",
+        steps: [
+          ["prim", "log", r(2)],
+          ["done", ["u"]],
+        ],
+      },
+      {
+        // The world inspects the object it is handed and prints what Node's `util.inspect` makes of it.
+        fn: "console.log",
+        expectedKeys: [["label"]],
+        steps: [
+          ["keys", r(3)],
+          ["get", r(3), s("label")],
+          ["prim", "log", r(2), s("{ label: 'box' }")],
+          ["done", ["u"]],
+        ],
+      },
+      {
+        fn: "console.log",
+        steps: [
+          ["prim", "log", r(2), r(3)],
+          ["done", ["u"]],
         ],
       },
     ],
