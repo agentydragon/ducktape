@@ -36,6 +36,7 @@ py_test(
         ":artifacts",  # keep: the test constructs pin metadata
         ":sync_pins",
         "//:conftest",
+        "@pypi//pygithub",
         "@pypi//pytest",  # keep: the test uses parametrization and monkeypatch
         "@pypi//pytest_bazel",
     ],

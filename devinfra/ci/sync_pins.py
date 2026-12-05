@@ -14,6 +14,7 @@ import io
 import os
 import sys
 import zipfile
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +25,6 @@ if str(_REPO_ROOT) not in sys.path:
 
 import httpx
 from github import Auth, Github
-from github.GithubException import GithubException
 
 from devinfra.ci.artifacts import ARTIFACTS, REPO, Pin, Sources, release_asset_url, sources_path, url_sha256
 from devinfra.ci.release_content_hash import tag_package
@@ -54,32 +54,30 @@ def download_wheel(url: str) -> bytes:
     return response.content
 
 
-def release_is_on_devel(repo: Any, release: Any, devel_sha: str, reachable: dict[str, bool]) -> bool:
-    """Whether a release was built from a commit reachable from current devel.
+def release_is_on_devel(repo: Any, tag: str, devel_sha: str, reachable: dict[str, bool]) -> bool:
+    """Whether a release's Git tag points to a commit reachable from current devel.
 
     Release workflows can be manually dispatched from any ref.  A release from a
     feature branch must not become the repository-wide pin merely because it is
     newer than the last release from devel.
     """
-    target = release.target_commitish
-    if not target:
+    # GitHub ignores a release's target_commitish when the tag already exists.
+    target = repo.get_git_ref(f"tags/{tag}").object
+    while target.type == "tag":
+        target = repo.get_git_tag(target.sha).object
+    if target.type != "commit":
         return False
-    if target not in reachable:
-        try:
-            comparison = repo.compare(target, devel_sha)
-        except GithubException as error:
-            print(f"{release.tag_name}: cannot compare {target} with devel: {error}")
-            reachable[target] = False
-        else:
-            reachable[target] = comparison.status in {"ahead", "identical"}
-    return reachable[target]
+    if target.sha not in reachable:
+        comparison = repo.compare(target.sha, devel_sha)
+        reachable[target.sha] = comparison.status in {"ahead", "identical"}
+    return reachable[target.sha]
 
 
 def main() -> None:
     gh_token = os.environ["GH_TOKEN"]
     repo = Github(auth=Auth.Token(gh_token)).get_repo(REPO)
 
-    # Sort newest-first — GitHub's REST API does not guarantee chronological order.
+    # Prefer newer source commit dates, even if an older source was published later.
     # Scan the full list, not a newest-N window: with ~40 per-skill families
     # (skill-*), a rarely-changed skill's latest release can sit far down the
     # list, and truncating would silently freeze (or never create) its pin.
@@ -89,16 +87,17 @@ def main() -> None:
     devel_sha = repo.get_branch("devel").commit.sha
     reachable: dict[str, bool] = {}
 
+    @cache
+    def is_on_devel(tag: str) -> bool:
+        # Grouped assets may share a tag. Let API errors abort the sync so an
+        # unresolved newer release cannot cause pins to fall back to an older one.
+        return release_is_on_devel(repo, tag, devel_sha, reachable)
+
     sources = Sources.model_validate_json(sources_path().read_text())
 
     releases_by_package = {
         artifact.pkg: next(
-            (
-                r
-                for r in releases
-                if tag_package(r.tag_name) == artifact.release_tag_prefix
-                and release_is_on_devel(repo, r, devel_sha, reachable)
-            ),
+            (r for r in releases if tag_package(r.tag_name) == artifact.release_tag_prefix and is_on_devel(r.tag_name)),
             None,
         )
         for artifact in ARTIFACTS
