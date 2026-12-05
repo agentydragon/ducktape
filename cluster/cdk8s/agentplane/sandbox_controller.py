@@ -11,6 +11,7 @@ from cdk8s_plus_34 import (
     ContainerResources,
     Cpu,
     CpuResources,
+    DeploymentStrategy,
     EnvValue,
     MemoryResources,
     Role,
@@ -187,6 +188,10 @@ def _add_controller_workload(
         telemetry_enabled=True,
         registry_secret_name=registry_secret_name,
         service_account=service_account,
+        # CLEANUP(added 2026-12-05): Return to env.replicas once staging's Environments Pods all run with
+        #   `record_store.authoritative`. A replica still treating the custom resources as the records must not lead
+        #   or answer writes beside one treating the rows as the records: its mirror would overwrite and sweep rows.
+        replica_profile=replace(env.replicas, strategy=DeploymentStrategy.recreate()),
     )
 
     # Preserve the OpenTelemetry service identity across the deployment rename.
