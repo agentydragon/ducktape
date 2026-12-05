@@ -159,7 +159,7 @@ func TestPodWorkspaceClaimChangeRefusesResumeAndRetainsClaim(t *testing.T) {
 	if err := c.Update(context.Background(), pvc); err != nil {
 		t.Fatal(err)
 	}
-	setRunning(t, c, false)
+	setRunning(t, r, false)
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
 	if getPod(t, c) != nil {
@@ -167,7 +167,7 @@ func TestPodWorkspaceClaimChangeRefusesResumeAndRetainsClaim(t *testing.T) {
 	}
 	template.Spec.WorkspaceVolume.Claim.Resources.Requests[corev1.ResourceStorage] = resource.MustParse("3Gi")
 	replaceTemplate(t, r, template)
-	setRunning(t, c, true)
+	setRunning(t, r, true)
 	reconcileOnce(t, r)
 	after := getWorkspacePVC(t, c)
 	if after.UID != pvc.UID || after.Annotations["test.example/data-marker"] != "retain" {
@@ -176,8 +176,8 @@ func TestPodWorkspaceClaimChangeRefusesResumeAndRetainsClaim(t *testing.T) {
 	if getPod(t, c) != nil {
 		t.Fatal("a Pod started despite the changed claim")
 	}
-	if runningReason(t, c) != "VolumeLayoutMismatch" {
-		t.Fatalf("reason = %s", runningReason(t, c))
+	if runningReason(t, r) != "VolumeLayoutMismatch" {
+		t.Fatalf("reason = %s", runningReason(t, r))
 	}
 }
 
