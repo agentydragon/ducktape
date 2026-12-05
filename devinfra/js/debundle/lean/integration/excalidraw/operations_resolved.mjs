@@ -64,14 +64,12 @@ const report = {
   reason: verdict.reason,
   batchRefusal: verdict.batchRefusal,
   accepted: (verdict.moves ?? []).map(owner),
+  // A refused run of owners is one refusal whose request lists its `moves`.
   refused: verdict.refused
     .filter((refusal) => !isRename(refusal))
-    .map(({ operation, request, reason, missingDependencies }) => ({
-      operation,
-      ...owner(request),
-      reason,
-      missingDependencies,
-    })),
+    .flatMap(({ operation, request, reason, missingDependencies }) =>
+      (request.moves ?? [request]).map((move) => ({ operation, ...owner(move), reason, missingDependencies }))
+    ),
   renames: verdict.renames ?? [],
   refusedRenames: renameRefusals.map(({ operation, request, reason, category }) => ({
     operation,
