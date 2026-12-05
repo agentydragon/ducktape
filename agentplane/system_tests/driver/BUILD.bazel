@@ -1021,3 +1021,9 @@ py_library(
         "@pypi//protobuf",
     ],
 )
+
+py_library(
+    name = "workload_registrations",
+    srcs = ["workload_registrations.py"],
+    deps = [":cluster"],
+)
