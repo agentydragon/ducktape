@@ -135,6 +135,7 @@ def identity (profile : HostProfile) : HostRef → Option String
     let owner ← receiver.dropPrefix? "window."
     guard (((BrowserGlobals.methods.lookup owner.toString).getD []).contains key)
     return receiver ++ "." ++ key
+  | .importMeta _ => none
 
 /-- An allowed opaque constructor can be retained in deferred code. A reached lookup ends
 the modeled execution before argument evaluation, even inside a catch clause. -/
@@ -165,6 +166,7 @@ def assumptions (p : HostPremises) : List String :=
         match ref with
         | .binding name => name
         | .property receiver key => receiver ++ "." ++ key
+        | .importMeta key => "import.meta." ++ key
       let wellKnown :=
         match ref with
         | .property "Symbol" key =>

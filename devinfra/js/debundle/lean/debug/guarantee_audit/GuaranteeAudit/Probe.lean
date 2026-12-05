@@ -38,6 +38,7 @@ def answering : World where
   hostRef := fun
     | .binding n, st => some (.identity n, st)
     | .property r k, st => some (.identity s!"{r}.{k}", st)
+    | .importMeta _, st => some (.undef, st)
   talk := fun _ st => (.done (.prim .undef), st)
 
 /-- Read the entry and its static dependencies. `lowered`: the modules besides

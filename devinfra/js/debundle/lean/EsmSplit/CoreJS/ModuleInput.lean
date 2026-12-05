@@ -58,6 +58,15 @@ def isImportMetaUrl : ESTree.Expr → Bool
       (ESTreeName.identifier url).toOption == some "url"
   | _ => false
 
+private def isImportMeta : ESTree.Expr → Bool
+  | .metaProperty { name := "import", .. } { name := "meta", .. } => true
+  | _ => false
+
+/-- A non-optional `import.meta.<key>` read. -/
+def isImportMetaKey (key : String) : ESTree.Expr → Bool
+  | .member { object, property := .identifier p, optional := false } => isImportMeta object && p.name == key
+  | _ => false
+
 /-- A URL string whose resolution against a module's URL depends at most on that URL's origin: a path-absolute
 (`/x`) or scheme-relative (`//host/x`) reference, or one with a scheme followed by `//`. The URL parser strips
 only leading C0 controls and spaces, which neither form starts with, and removes tabs and newlines anywhere,

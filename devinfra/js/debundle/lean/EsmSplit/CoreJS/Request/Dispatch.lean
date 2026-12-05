@@ -289,6 +289,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | regExpGet getter => exact reachFrame_readRegExp away call hf root getter _ (safe_arg safe 0)
   | globalTypeof name => exact reachFrame_observeGlobalTypeof r R cells A name
   | globalRef name => exact reachFrame_readHostRef r R cells A (.binding name)
+  | importMeta key => exact reachFrame_readHostRef r R cells A (.importMeta key)
   | wellKnownSymbol
     sym =>
     apply (reachFrame_readHostRef r R cells A (.property "Symbol" sym.member)).bind
