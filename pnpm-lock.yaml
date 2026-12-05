@@ -248,8 +248,8 @@ importers:
         specifier: 19.3.0
         version: 19.3.0(react@19.3.0)
       roughjs:
-        specifier: 4.6.4
-        version: 4.6.4
+        specifier: 4.6.6
+        version: 4.6.6
 
   props/frontend:
     dependencies:
