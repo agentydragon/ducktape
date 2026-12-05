@@ -2679,6 +2679,8 @@ spec:
       namespace: ducktape-flux
     - name: valkey
       namespace: ducktape-flux
+    - name: volsync
+      namespace: ducktape-flux
   interval: 10m
   path: ./cluster/k8s/forgejo
   prune: true
