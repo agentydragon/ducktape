@@ -132,6 +132,51 @@ func TestWorktreeRemovalRejectsNewChanges(t *testing.T) {
 	}
 }
 
+func TestWorktreeIndexFlagsPreventPrune(t *testing.T) {
+	for _, flag := range []string{"assume-unchanged", "skip-worktree"} {
+		t.Run(flag, func(t *testing.T) {
+			root := createGitRepository(t)
+			name := "tracked\nfile"
+			writeFixture(t, filepath.Join(root, name), []byte("saved"))
+			fixtureGit(t, root, "add", "--", name)
+			fixtureGit(t, root, "commit", "-m", "track file")
+			setFixtureDefault(t, root)
+			wt := fixtureWorktree(t, root, "landed")
+			repo, err := openGitRepository(t.Context(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			trees, err := repo.worktrees(t.Context())
+			if err != nil || len(trees) != 2 {
+				t.Fatalf("list worktrees: %v, %v", trees, err)
+			}
+			tree := trees[1]
+			finding := findWorktree(t.Context(), repo, tree, false, worktreeUse{}, nil)
+			if finding.verdict != candidate {
+				t.Fatalf("expected clean worktree to be eligible: %+v", finding)
+			}
+
+			fixtureGit(t, wt, "update-index", "--"+flag, "--", name)
+			path := filepath.Join(wt, name)
+			writeFixture(t, path, []byte("uncommitted edit"))
+			if status := fixtureGit(t, wt, "status", "--porcelain=v1"); status != "" {
+				t.Fatalf("fixture edit is visible to Git status: %q", status)
+			}
+			preview := findWorktree(t.Context(), repo, tree, false, worktreeUse{}, nil)
+			if preview.verdict != keep || preview.reason != worktreeIndexFlagsReason {
+				t.Fatalf("preview did not protect the flagged worktree: %+v", preview)
+			}
+			outcome := gitRemoval(finding, repo.removeWorktree(t.Context(), tree))
+			if outcome.status != skipped || outcome.reason != worktreeIndexFlagsReason {
+				t.Fatalf("removal did not recheck the index flags: %+v", outcome)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != "uncommitted edit" {
+				t.Fatalf("hidden edit was not preserved: %q, %v", data, err)
+			}
+		})
+	}
+}
+
 func TestGitHubWaitDoesNotHoldBazelAndWorktreeUnblocksItsBase(t *testing.T) {
 	root := createGitRepository(t)
 	wt := fixtureWorktree(t, root, "already-landed")
