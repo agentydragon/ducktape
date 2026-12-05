@@ -449,7 +449,7 @@ private structure Lowering where
   /-- The path of the module a unit stays in when its `import()` requests and `import.meta.url` reads lower
   concretely: each literal request that resolves from it, and each non-optional `import.meta.url` read. -/
   location : Option String := none
-  /-- The `import.meta` keys that a host premise makes absent in every module (`HostPremise.importMetaAbsent`),
+  /-- The `import.meta` keys that a host promise makes absent in every module (`HostPromise.importMetaAbsent`),
   for a module whose metadata object no code can reach otherwise (`ModuleLocation.importMetaSealed`). A read
   `import.meta.<key>` lowers to the host read `HostRef.importMeta key`, the same in every module. -/
   absent : List String := []
@@ -944,7 +944,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     return if cx.derivedThis || cx.beforeSuper then .var derivedReceiverName else .this
   | .member m =>
     if let some key := cx.absent.find? (ModuleInput.isImportMetaKey · e) then
-      -- The same host read in every module (`HostRef.importMeta`); a premise fixes its result.
+      -- The same host read in every module (`HostRef.importMeta`); a promise fixes its result.
       return .prim (.importMeta key) []
     if let some path := cx.location then
       if ModuleInput.isImportMetaUrl e then

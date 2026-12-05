@@ -22,7 +22,7 @@ function run(flags, unit, target, expectedExit) {
   return { verdict: JSON.parse(result.stdout), out };
 }
 
-const standard = ["--host-profile", "standard-globals"];
+const standard = ["--host-promise", "standard-globals"];
 
 test("the fixture logs the prologue, then the Math reads", () => {
   assert.deepEqual(original, { output: "prologue\n1 true 2.718281828459045 2 undefined\n", exports: {} });

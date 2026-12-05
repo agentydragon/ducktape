@@ -30,16 +30,15 @@ test("the fixture logs the prologue and reads Math.PI and Math.E", () => {
   });
 });
 
-const profile = {
-  profile: "standard-globals",
-  premises: [{ id: "unreplaced-Math", source: "profile:standard-globals" }],
-};
-const flagged = { profile: null, premises: [{ id: "unreplaced-Math", source: "flag" }] };
+const bundle = [
+  { id: "standard-globals", impliedBy: null },
+  { id: "unreplaced-Math", impliedBy: "standard-globals" },
+];
+const alone = [{ id: "unreplaced-Math", impliedBy: null }];
 
-/** `hostAssumptions` without the premise texts. */
-function assumptions(verdict) {
-  const host = verdict.hostAssumptions;
-  return host && { profile: host.profile, premises: host.premises.map(({ id, source }) => ({ id, source })) };
+/** `hostPromises` without the promise texts. */
+function promises(verdict) {
+  return verdict.hostPromises?.map(({ id, impliedBy }) => ({ id, impliedBy }));
 }
 
 for (const [kind, unit, target] of [
@@ -47,8 +46,8 @@ for (const [kind, unit, target] of [
   ["var", 3, "half.mjs"],
 ]) {
   for (const [how, flags, expected] of [
-    ["the standard-globals profile", ["--host-profile", "standard-globals"], profile],
-    ["an explicit unreplaced-Math premise", ["--host-premise", "unreplaced-Math"], flagged],
+    ["the standard-globals promise", ["--host-promise", "standard-globals"], bundle],
+    ["the unreplaced-Math promise alone", ["--host-promise", "unreplaced-Math"], alone],
   ]) {
     test(`a ${kind} Math.PI read moves ahead of the prologue only under ${how}`, () => {
       const operations = operationsFile(unit, target);
@@ -58,12 +57,12 @@ for (const [kind, unit, target] of [
         refused.verdict.reason,
         new RegExp(`unit ${unit} may throw ahead of units it follows in the source`)
       );
-      assert.equal(refused.verdict.hostAssumptions, undefined);
+      assert.equal(refused.verdict.hostPromises, undefined);
       assert.equal(existsSync(refused.out), false);
 
       const { verdict, out } = run(flags, operations, 0);
       assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", target].toSorted());
-      assert.deepEqual(assumptions(verdict), expected);
+      assert.deepEqual(promises(verdict), expected);
       copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
       assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
     });
@@ -71,28 +70,22 @@ for (const [kind, unit, target] of [
 }
 
 test("standard-globals offers no Math.E read", () => {
-  const { verdict } = run(["--host-profile", "standard-globals"], operationsFile(2, "e.mjs"), 1);
+  const { verdict } = run(["--host-promise", "standard-globals"], operationsFile(2, "e.mjs"), 1);
   assert.match(verdict.reason, /unit 2 may throw ahead of units it follows in the source/);
-  assert.deepEqual(assumptions(verdict), profile);
+  assert.deepEqual(promises(verdict), bundle);
 });
 
 for (const [name, flags, reason] of [
-  ["an unknown host profile", ["--host-profile", "node"], /unknown host profile `node`/],
-  ["an unknown host premise", ["--host-premise", "Math.E"], /unknown host premise `Math.E`/],
+  ["an unknown host promise", ["--host-promise", "Math.E"], /unknown host promise `Math.E`/],
   [
-    "a second host profile",
-    ["--host-profile", "standard-globals", "--host-profile", "standard-globals"],
-    /--host-profile is given twice/,
+    "a promise given twice",
+    ["--host-promise", "standard-globals", "--host-promise", "standard-globals"],
+    /host promise `standard-globals` is given twice \(already given\)/,
   ],
   [
-    "a premise the profile already has",
-    ["--host-profile", "standard-globals", "--host-premise", "unreplaced-Math"],
-    /host premise `unreplaced-Math` is given twice \(already from profile:standard-globals\)/,
-  ],
-  [
-    "a premise given twice",
-    ["--host-premise", "unreplaced-Math", "--host-premise", "unreplaced-Math"],
-    /host premise `unreplaced-Math` is given twice \(already from flag\)/,
+    "a promise that another given promise implies",
+    ["--host-promise", "standard-globals", "--host-promise", "unreplaced-Math"],
+    /host promise `unreplaced-Math` is given twice \(already implied by `standard-globals`\)/,
   ],
 ]) {
   test(`${name} is refused`, () => {

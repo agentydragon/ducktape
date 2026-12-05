@@ -45,7 +45,7 @@ js_test(
     size = "large",
     # The esbuild bundle keeps jotai's and zustand's `import.meta.env` reads; a page sees `undefined`.
     args = [
-        "--host-premise",
+        "--host-promise",
         "import-meta-absent-env",
     ],
     data = [
@@ -71,7 +71,7 @@ js_test(
     size = "large",
     # The esbuild bundle keeps jotai's and zustand's `import.meta.env` reads; a page sees `undefined`.
     args = [
-        "--host-premise",
+        "--host-promise",
         "import-meta-absent-env",
     ],
     data = [
