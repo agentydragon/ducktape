@@ -448,10 +448,10 @@ func runGitPipeline(
 	var lookupErr error
 	for inspections != nil || batches != nil ||
 		len(worktreeProofs)+len(branchProofs)+len(worktreeQueue)+len(branchQueue)+inFlight > 0 {
-		nextWorktreeProof, worktreeProofReady := nextGitJob(worktreeProofs, worktreeJobs)
-		nextBranchProof, branchProofReady := nextGitJob(branchProofs, branchJobs)
-		nextWorktree, worktreeReady := nextGitJob(worktreeQueue, worktreeDeletes)
-		nextBranch, branchReady := nextGitJob(branchQueue, branchDeletes)
+		nextWorktreeProof, worktreeProofReady := nextQueuedItem(worktreeProofs, worktreeJobs)
+		nextBranchProof, branchProofReady := nextQueuedItem(branchProofs, branchJobs)
+		nextWorktree, worktreeReady := nextQueuedItem(worktreeQueue, worktreeDeletes)
+		nextBranch, branchReady := nextQueuedItem(branchQueue, branchDeletes)
 		select {
 		case <-done:
 			done = nil
@@ -523,7 +523,7 @@ func runGitPipeline(
 }
 
 // A nil channel disables the select case until its queue has work.
-func nextGitJob[T any](queue []T, jobs chan<- T) (T, chan<- T) {
+func nextQueuedItem[T any](queue []T, jobs chan<- T) (T, chan<- T) {
 	if len(queue) != 0 {
 		return queue[0], jobs
 	}

@@ -208,6 +208,13 @@ func (r *baseReport) addGitInventory(inventory gitInventory) {
 }
 
 func (r *baseReport) addInventory(kind itemKind, total int, filesystems []filesystemUsage) {
+	r.addFilesystems(filesystems)
+	r.rows[kind] = reportRow{
+		total: total, verdicts: map[verdict]int{}, removals: map[removalStatus]int{},
+	}
+}
+
+func (r *baseReport) addFilesystems(filesystems []filesystemUsage) {
 	seen := map[uint64]bool{}
 	for _, fs := range r.filesystems {
 		seen[fs.device] = true
@@ -216,9 +223,6 @@ func (r *baseReport) addInventory(kind itemKind, total int, filesystems []filesy
 		if !seen[fs.device] {
 			r.filesystems = append(r.filesystems, fs)
 		}
-	}
-	r.rows[kind] = reportRow{
-		total: total, verdicts: map[verdict]int{}, removals: map[removalStatus]int{},
 	}
 }
 

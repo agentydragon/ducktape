@@ -317,7 +317,7 @@ func TestGitHubWaitDoesNotHoldBazelAndWorktreeUnblocksItsBase(t *testing.T) {
 		}
 	}})
 
-	err := runCleanup(ctx, locations, 2, true, baseOperations{
+	operations := baseOperations{
 		inspect: func(location baseLocation) baseFinding {
 			finding := inspectBase(location, hostState{})
 			if location == dependent {
@@ -348,7 +348,10 @@ func TestGitHubWaitDoesNotHoldBazelAndWorktreeUnblocksItsBase(t *testing.T) {
 			}
 			return result
 		},
-	}, report, events, nil, nil)
+	}
+	err := runCleanup(ctx, func(context.Context) baseStartup {
+		return baseStartup{locations: locations, operations: operations}
+	}, 2, true, report, events, nil, nil)
 	if err != nil || ctx.Err() != nil {
 		t.Fatalf("cleanup failed or stalled: %v, %v", err, ctx.Err())
 	}

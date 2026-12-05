@@ -89,7 +89,6 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 	if err != nil {
 		return err
 	}
-	var locations []baseLocation
 	var baseErr error
 	if (scope.bases || scope.repoCache) && opts.outputRoot == "" {
 		opts.outputRoot, baseErr = defaultBazelOutputRoot()
@@ -99,10 +98,7 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 	if scope.repoCache && baseErr == nil {
 		cache = &repoCachePlan{outputRoot: opts.outputRoot, sessionRoot: sessionRoot}
 	}
-	if scope.bases && baseErr == nil {
-		locations, baseErr = discoverBases(opts.outputRoot, sessionRoot)
-	}
-	report := newReport(command.OutOrStdout(), command.ErrOrStderr(), prune, opts.showAll, opts.sizes, locations)
+	report := newReport(command.OutOrStdout(), command.ErrOrStderr(), prune, opts.showAll, opts.sizes, nil)
 	report.showBases = scope.bases
 	report.deleteForeignClones = deleteForeignClones
 	if log, err := report.openLog(home); err == nil {
@@ -112,18 +108,15 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 	}
 	defer report.stopProgress()
 
-	var operations baseOperations
-	if len(locations) != 0 {
-		operations, err = bazelOperations(ctx)
-		if err != nil {
-			baseErr = errors.Join(baseErr, err)
-			locations = nil
+	var prepare func(context.Context) baseStartup
+	if scope.bases && baseErr == nil {
+		prepare = func(ctx context.Context) baseStartup {
+			return prepareBazel(ctx, opts.outputRoot, sessionRoot, prune)
 		}
 	}
 	var cloneBases chan baseFinding
 	if scope.foreignClones {
-		// The scan publishes one finding per base. Discovery must not back up Bazel cleanup.
-		cloneBases = make(chan baseFinding, len(locations))
+		cloneBases = make(chan baseFinding)
 	}
 	var events <-chan any
 	if scope.worktrees || scope.branches {
@@ -136,7 +129,7 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 		}
 		events = startGitCleanup(ctx, plan)
 	}
-	err = runCleanup(ctx, locations, opts.workers, prune, operations, report, events, cache, cloneBases)
+	err = runCleanup(ctx, prepare, opts.workers, prune, report, events, cache, cloneBases)
 	report.finish(ctx.Err() != nil)
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -145,6 +138,26 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 		err = errors.Join(err, errors.New("some deletions are incomplete"))
 	}
 	return errors.Join(baseErr, err)
+}
+
+func prepareBazel(ctx context.Context, outputRoot, sessionRoot string, prune bool) baseStartup {
+	locations, err := discoverBases(outputRoot, sessionRoot)
+	if err != nil || len(locations) == 0 {
+		return baseStartup{err: err}
+	}
+	operations, err := bazelOperations(ctx)
+	if err != nil {
+		return baseStartup{err: err}
+	}
+	startup := baseStartup{locations: locations, operations: operations}
+	if prune {
+		paths := make([]string, 0, len(locations))
+		for _, location := range locations {
+			paths = append(paths, location.path)
+		}
+		startup.filesystems = measureFilesystems(paths)
+	}
+	return startup
 }
 
 func bazelOperations(ctx context.Context) (baseOperations, error) {
