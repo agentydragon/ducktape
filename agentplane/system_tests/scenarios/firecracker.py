@@ -9,6 +9,7 @@ import shlex
 import ssl
 import tempfile
 import textwrap
+from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -22,6 +23,7 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.proto import session_pb2
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment_transport import sandbox_status
 from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import RUNNER_READY_SECONDS, NativePlatformClients
 from agentplane.system_tests.driver.native_sandbox import wait_until_running
@@ -316,26 +318,23 @@ async def preserves_live_guest(
     assert initial.environment_runtime_boot_id
     # Exercise the conditional idle admission barrier as well as the VM primitive.
     # The live background child remains eligible for RAM-preserving autosuspend.
-    await cluster.kubectl(
-        "patch", "sandbox", view.target.name, "--type=merge", "-p", json.dumps({"spec": {"idleSuspendAfter": "1m"}})
-    )
+    await environment.set_environment_idle_suspend(view.target, timedelta(minutes=1))
     status = await wait_for_checkpoint(1)
-    stopped = json.loads(await cluster.kubectl("get", "sandbox", view.target.name, "-o", "json"))
-    assert stopped["status"]["suspendedBy"] == "Idle", stopped["status"]
-    assert stopped["status"]["firecrackerSuspension"]["phase"] == "Checkpointing", stopped["status"]
+    stopped = await environment.get_environment(view.target)
+    assert stopped.observed_state.suspended_by == "Idle", stopped.observed_state
+    stopped_status = sandbox_status(stopped)
+    assert stopped_status["firecrackerSuspension"]["phase"] == "Checkpointing", stopped_status
     pod_json = json.loads(await cluster.kubectl("get", "pod", pod.name, "-o", "json"))
     assert pod_json["metadata"]["uid"] == pod.uid
     assert all(row.get("restartCount", 0) == 0 for row in pod_json["status"]["containerStatuses"])
     thaw_credential = await _renew_credentials(cluster, secret_name)
-    await cluster.kubectl(
-        "patch", "sandbox", view.target.name, "--type=merge", "-p", json.dumps({"spec": {"idleSuspendAfter": None}})
-    )
+    await environment.set_environment_idle_suspend(view.target, None)
     await environment.resume_environment(view.target)
     resumed = await wait_until_running(environment, view.target)
     await _wait_for_served_certificate(cluster, pod.name, thaw_credential)
     assert resumed.kubernetes_diagnostics.pod.uid == pod.uid
-    resumed_sandbox = json.loads(await cluster.kubectl("get", "sandbox", view.target.name, "-o", "json"))
-    assert resumed_sandbox["status"]["firecrackerSuspension"]["phase"] == "Released", resumed_sandbox["status"]
+    resumed_status = sandbox_status(await environment.get_environment(view.target))
+    assert resumed_status["firecrackerSuspension"]["phase"] == "Released", resumed_status
     restored: session_pb2.EnvironmentRuntimeStatus = await AsyncRetrying(
         stop=stop_after_delay(RUNNER_READY_SECONDS),
         wait=wait_fixed(2),

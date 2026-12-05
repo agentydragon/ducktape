@@ -61,7 +61,7 @@ async def native_sandbox_scope(
                 raise RuntimeError(
                     f"EnvironmentService target {target.namespace}/{target.name} is outside this fixture"
                 )
-            await delete_sandbox(cluster, target.name, target.uid)
+            await delete_sandbox(platform.environment, target)
 
         async def release_owned(
             _exc_type: type[BaseException] | None, exc: BaseException | None, _traceback: TracebackType | None

@@ -2,41 +2,23 @@
 
 from __future__ import annotations
 
-import json
-
-from kubernetes_asyncio import client as k8s
-
-from agentplane.crd_group import GROUP, VERSION
-from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.proto import identity_pb2
+from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped
 from agentplane.system_tests.driver.tracing import tracer
 
+# `identity_pb2.pyi` imports google.protobuf, which mypy follows for this direct dependency.
+# gazelle:include_dep @pypi//protobuf
 
-async def delete_sandbox(cluster: Cluster, name: str, uid: str) -> None:
-    """Stop and delete only the acknowledged Sandbox UID, then wait for its name to disappear."""
-    if not name or not uid:
-        raise ValueError("Sandbox name and UID are required for cleanup")
+STOP_SECONDS = 300
+DELETE_SECONDS = 120
+
+
+async def delete_sandbox(environment: EnvironmentServiceClient, target: identity_pb2.EnvironmentTarget) -> None:
+    """Stop and delete only the acknowledged Sandbox UID, then wait until it is gone."""
     with tracer.start_as_current_span(
         "system_test.sandbox_cleanup", record_exception=False, set_status_on_exception=False
     ):
-        await cluster.kubectl(
-            "patch",
-            "sandbox",
-            name,
-            "--type=merge",
-            "-p",
-            json.dumps({"metadata": {"uid": uid}, "spec": {"running": False}}),
-        )
-        await cluster.kubectl(
-            "wait", f"sandbox/{name}", "--for=jsonpath={.status.operatingMode}=Suspended", "--timeout=300s"
-        )
-        await cluster.kubectl("wait", f"sandbox/{name}", "--for=jsonpath={.status.stopStage}=Stopped", "--timeout=300s")
-        async with cluster.api_client() as connection:
-            await k8s.CustomObjectsApi(connection).delete_namespaced_custom_object(
-                GROUP,
-                VERSION,
-                cluster.namespace,
-                "sandboxes",
-                name,
-                body=k8s.V1DeleteOptions(preconditions=k8s.V1Preconditions(uid=uid)),
-            )
-        await cluster.kubectl("wait", f"sandbox/{name}", "--for=delete", "--timeout=120s")
+        await environment.suspend_environment(target)
+        await environment.wait_for_environment(target, is_stopped, timeout_s=STOP_SECONDS)
+        await environment.delete_environment(target)
+        await environment.wait_for_environment_removal(target, timeout_s=DELETE_SECONDS)
