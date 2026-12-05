@@ -552,7 +552,6 @@ py_test(
     srcs = ["test_pki_lifecycle.py"],
     data = [
         ":pki_lifecycle_images",
-        "//agentplane/crds",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "//agentplane/system_tests/suites:probe_manifests.json",
         K3S_BINARY,

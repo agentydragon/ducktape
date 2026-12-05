@@ -54,6 +54,7 @@ def test_vm_clean_certification_requires_empty_vm_inventory_and_removed_storage_
             return "storageclass/test-leftover" if leftover == "storage_class" else ""
         raise AssertionError(args)
 
+    monkeypatch.setattr(stack, "_no_sandboxes_left", lambda _node, _fixture: None)
     monkeypatch.setattr(stack, "_baseline_clean", clean_workloads)
     monkeypatch.setattr(node, "kubectl", kubectl)
     fixture = rendered_fixture.RenderedFixture(
