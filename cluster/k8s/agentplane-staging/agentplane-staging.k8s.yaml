@@ -10778,8 +10778,8 @@ spec:
   forProvider:
     description: Haku's operator UI, haku-anki and haku-jupyter, in haku-sandbox.
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
-kind: WorkloadCredential
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: StandingWorkloadRegistration
 metadata:
   annotations:
     description: The SVID haku-ui's egress sidecar presents to the egress proxy.
@@ -10787,12 +10787,11 @@ metadata:
   name: haku-ui
   namespace: haku-sandbox
 spec:
-  subject:
-    identity:
-      name: haku-ui
+  forProvider:
+    identityName: haku-ui
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
-kind: WorkloadCredential
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: StandingWorkloadRegistration
 metadata:
   annotations:
     description: The SVID haku-anki's egress sidecar presents to the egress proxy.
@@ -10800,12 +10799,11 @@ metadata:
   name: haku-anki
   namespace: haku-sandbox
 spec:
-  subject:
-    identity:
-      name: haku-ui
+  forProvider:
+    identityName: haku-ui
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
-kind: WorkloadCredential
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: StandingWorkloadRegistration
 metadata:
   annotations:
     description: The SVID haku-jupyter's egress sidecar presents to the egress proxy.
@@ -10813,9 +10811,8 @@ metadata:
   name: haku-jupyter
   namespace: haku-sandbox
 spec:
-  subject:
-    identity:
-      name: haku-ui
+  forProvider:
+    identityName: haku-ui
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -10835,8 +10832,8 @@ spec:
   forProvider:
     description: haku-ci's builds, through its egress relay.
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
-kind: WorkloadCredential
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: StandingWorkloadRegistration
 metadata:
   annotations:
     description: The SVID haku-ci's egress relay presents to the egress proxy.
@@ -10844,9 +10841,8 @@ metadata:
   name: haku-ci-egress
   namespace: haku-ci
 spec:
-  subject:
-    identity:
-      name: haku-ci-egress
+  forProvider:
+    identityName: haku-ci-egress
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
