@@ -21,7 +21,7 @@ var registrationResource = schema.GroupResource{
 }
 
 // EnableWorkloadAuthoritySelection routes registrations by the store's authority phase instead of
-// to native records. `workload_registrations: database` and the handoff fixture turn it on.
+// to native records. `workload_registrations: database` turns it on.
 func (s *Service) EnableWorkloadAuthoritySelection() {
 	s.selectWorkloadAuthority = true
 }
