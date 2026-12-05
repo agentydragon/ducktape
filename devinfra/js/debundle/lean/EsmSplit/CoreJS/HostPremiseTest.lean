@@ -25,6 +25,8 @@ def main : IO Unit := do
     | throw (IO.userError "explicit premise refused")
   require (explicit.profile.isNone && explicit.list.map (·.id) == ["unreplaced-Math"]) "explicit premise without profile"
   require ((HostPremise.ofId "Math.E").toOption.isNone) "unknown premise"
+  -- An implied fact of `standard-globals` is not a promise a run names.
+  require ((HostPremise.ofId "unreplaced-Symbol").toOption.isNone) "unreplaced-Symbol is not in the catalog"
   require ((HostPremiseProfile.ofName "node").toOption.isNone) "unknown profile"
   -- `Math.min` read through the unreplaced `Math` is the method's identity.
   let d := StableIntrinsic.standardMathPI

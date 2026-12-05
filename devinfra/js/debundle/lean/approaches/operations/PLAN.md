@@ -65,9 +65,7 @@ Handling ideas below are untested sketches, not decisions.
       ([CoreJS well-known symbols](../../model/README.md)). Across the
       probed app's 96 chunks, `Symbol.for` appears 139 times (130 calls,
       mostly React-style `const x = Symbol.for("…")`) and `Symbol(` 152 times.
-      Single `const` call initializers still decode as opaque units
-      (`opaqueConstInitializer`), so those registrations reach the model
-      only inside functions or as `var`/`let`. `.description` and
+      `.description` and
       non-literal `Symbol(desc)` are not modeled.
 
 ### Larger items
