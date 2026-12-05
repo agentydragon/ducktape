@@ -23,6 +23,15 @@ class ClaimOwnerKind(StrEnum):
     CONNECTION = "connection"
 
 
+class WorkloadRegistrationStore(StrEnum):
+    """Where workload registrations live. CLEANUP(added 2026-12-05): remove with the native WorkloadCredential path
+    once staging runs DATABASE."""
+
+    KUBERNETES = "kubernetes"
+    # The first start abandons the native records: their workloads request new registrations.
+    DATABASE = "database"
+
+
 class WorkloadWriterNamespaces(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -34,8 +43,13 @@ class WorkloadWriterNamespaces(BaseModel):
         exclude_if=lambda value: not value,
         description="Namespaces in which Actions may manage Action-box registrations.",
     )
+    standing: Set[str] = Field(
+        default_factory=frozenset,
+        exclude_if=lambda value: not value,
+        description="Namespaces in which the Crossplane provider may manage standing registrations.",
+    )
 
-    @field_serializer("sandbox_controller", "actions")
+    @field_serializer("sandbox_controller", "actions", "standing")
     def sorted_names(self, names: Set[str]) -> list[str]:
         return sorted(names)
 
@@ -130,6 +144,11 @@ class Settings(BaseModel):
         default_factory=frozenset,
         description="Namespaces whose WorkloadCredentials this controller issues; empty issues none.",
     )
+    workload_registrations: WorkloadRegistrationStore = Field(
+        default=WorkloadRegistrationStore.KUBERNETES,
+        exclude_if=lambda value: value is WorkloadRegistrationStore.KUBERNETES,
+        description="Where workload registrations live; DATABASE requires workload_issuer.",
+    )
 
     # CLEANUP(added 2026-12-05): required once staging sets it; without it the Sandbox checks read Sandbox custom
     #   resources.
@@ -178,10 +197,15 @@ class Settings(BaseModel):
             raise ValueError("Kubernetes settings require kubernetes_enabled")
         if (self.workload_issuer is None) != (not self.workload_namespaces):
             raise ValueError("workload_issuer and workload_namespaces are set together")
+        if self.workload_registrations is WorkloadRegistrationStore.DATABASE and self.workload_issuer is None:
+            raise ValueError("database workload_registrations requires workload_issuer")
         for namespaces in self.workload_reader_namespaces.values():
             if not namespaces or not namespaces <= self.workload_namespaces:
                 raise ValueError("each workload reader scope requires at least one issuer namespace")
         writers = self.workload_writer_namespaces
-        if writers and not (writers.sandbox_controller | writers.actions) <= self.workload_namespaces:
+        if (
+            writers
+            and not (writers.sandbox_controller | writers.actions | writers.standing) <= self.workload_namespaces
+        ):
             raise ValueError("workload writer scopes require issuer namespaces")
         return self

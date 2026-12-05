@@ -43,6 +43,7 @@ import (
 	policycontroller "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/controller"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/workloadprovisioner"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
@@ -107,10 +108,22 @@ func run(c config) error {
 	if err := store.Listen(ctx); err != nil {
 		return err
 	}
+	var registrationChanges <-chan struct{}
+	if c.WorkloadRegistrations == databaseWorkloadRegistrations {
+		if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
+			return fmt.Errorf("start PostgreSQL workload registrations: %w", err)
+		}
+		changes, unsubscribe, err := store.SubscribeRegistrations()
+		if err != nil {
+			return err
+		}
+		defer unsubscribe()
+		registrationChanges = changes
+	}
 	var mgr manager.Manager
 	var objects client.WithWatch
 	if c.KubernetesEnabled {
-		mgr, objects, err = setupKubernetes(c, store)
+		mgr, objects, err = setupKubernetes(c, store, registrationChanges)
 		if err != nil {
 			return err
 		}
@@ -129,6 +142,9 @@ func run(c config) error {
 	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, environments, c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.ClaimOwners, store)
 	if err != nil {
 		return err
+	}
+	if c.WorkloadRegistrations == databaseWorkloadRegistrations {
+		api.EnableWorkloadAuthoritySelection()
 	}
 	enableHandoffFixture(api)
 	if err := api.ConfigureWorkloadWriters(c.WorkloadWriterNamespaces); err != nil {
@@ -192,7 +208,8 @@ func run(c config) error {
 	return group.Wait()
 }
 
-func setupKubernetes(c config, store *identitystore.Store) (manager.Manager, client.WithWatch, error) {
+// registrationChanges wakes the PostgreSQL registration provisioner; it is nil for native registrations.
+func setupKubernetes(c config, store *identitystore.Store, registrationChanges <-chan struct{}) (manager.Manager, client.WithWatch, error) {
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return nil, nil, err
@@ -227,10 +244,13 @@ func setupKubernetes(c config, store *identitystore.Store) (manager.Manager, cli
 		}
 	}
 	issuesWorkloadCredentials := c.WorkloadIssuer != ""
+	databaseRegistrations := c.WorkloadRegistrations == databaseWorkloadRegistrations
 	if issuesWorkloadCredentials {
 		// Its records and the Certificates it creates for them, in the namespaces it issues for.
-		byObject[&workloadapi.WorkloadCredential{}] = cache.ByObject{Namespaces: only(c.WorkloadNamespaces...)}
 		byObject[issuer.NewCertificate()] = cache.ByObject{Namespaces: only(c.WorkloadNamespaces...)}
+		if !databaseRegistrations {
+			byObject[&workloadapi.WorkloadCredential{}] = cache.ByObject{Namespaces: only(c.WorkloadNamespaces...)}
+		}
 	}
 	config, err := ctrl.GetConfig()
 	if err != nil {
@@ -268,7 +288,18 @@ func setupKubernetes(c config, store *identitystore.Store) (manager.Manager, cli
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return nil, nil, err
 	}
-	if issuesWorkloadCredentials {
+	if issuesWorkloadCredentials && databaseRegistrations {
+		open := func(ctx context.Context) (workloadprovisioner.AuthorityRecords, error) {
+			return policyrpc.OpenPostgresIssuerRecords(ctx, store)
+		}
+		provisioner, err := workloadprovisioner.NewDriver(open, sweepInterval, registrationChanges, c.WorkloadNamespaces, mgr.GetClient(), mgr.GetAPIReader(), c.WorkloadIssuer)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := mgr.Add(provisioner); err != nil {
+			return nil, nil, err
+		}
+	} else if issuesWorkloadCredentials {
 		workloadCredentials := &issuer.Reconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Issuer: c.WorkloadIssuer}
 		if err := configureHandoffFixtureIssuer(c, mgr, workloadCredentials, store, sweepInterval); err != nil {
 			return nil, nil, err

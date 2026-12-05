@@ -74,3 +74,42 @@ func TestLeaderDriverDiscoversAuthorityAndRetriesUntilCanceled(t *testing.T) {
 		}
 	})
 }
+
+func TestRegistrationChangeStartsThePassAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		start := time.Now()
+		opens := make(chan time.Duration)
+		wake := make(chan struct{}, 1)
+		inventory := &schedulerInventory{}
+		worker := Driver{
+			every: 30 * time.Second,
+			wake:  wake,
+			open: func(context.Context) (AuthorityRecords, error) {
+				opens <- time.Since(start)
+				return inventory, nil
+			},
+			sweep: func(context.Context, AuthorityRecords) (time.Duration, error) { return 0, nil },
+		}
+		stopped := make(chan error, 1)
+		go func() { stopped <- worker.Start(ctx) }()
+		if got := <-opens; got != 0 {
+			t.Fatalf("first pass at %v", got)
+		}
+		time.Sleep(10 * time.Second)
+		wake <- struct{}{}
+		if got := <-opens; got != 10*time.Second {
+			t.Fatalf("woken pass at %v, want 10s", got)
+		}
+		// The interval restarts after the woken pass.
+		if got := <-opens; got != 40*time.Second {
+			t.Fatalf("interval pass at %v, want 40s", got)
+		}
+		synctest.Wait()
+		cancel()
+		if err := <-stopped; err != nil {
+			t.Fatal(err)
+		}
+	})
+}

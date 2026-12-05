@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -200,5 +201,61 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 	record.Spec.Subject.Identity.UID = types.UID(next.UID.String())
 	if _, err := store.CreateWorkloadRegistration(ctx, 2, record); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T) {
+	store, _ := openMigrated(t)
+	ctx := t.Context()
+	if err := store.Listen(ctx); err != nil {
+		t.Fatal(err)
+	}
+	changes, unsubscribe, err := store.SubscribeRegistrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribe()
+	for range 2 {
+		if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if state, err := store.RegistrationAuthority(ctx); err != nil || state != (RegistrationAuthority{Phase: "postgres", Epoch: 2}) {
+			t.Fatalf("fresh start selected %+v, %v", state, err)
+		}
+	}
+	subject, err := store.Create(ctx, "agent", "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := fixtureRegistration(t, "fresh", firstUID, subject.UID.String(), false)
+	record.Generation, record.Status = 1, workloadapi.WorkloadCredentialStatus{}
+	// Drop a wakeup from the LISTEN connection being established.
+	select {
+	case <-changes:
+	default:
+	}
+	if _, err := store.CreateWorkloadRegistration(ctx, 2, record); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changes:
+	case <-time.After(30 * time.Second):
+		t.Fatal("a new registration did not wake the provisioner")
+	}
+}
+
+func TestFreshPostgresRegistrationsRefuseAFrozenStore(t *testing.T) {
+	store, _ := openMigrated(t)
+	ctx := t.Context()
+	if err := store.ImportFrozenWorkloadRegistrations(ctx, 1, "snapshot", []*workloadapi.WorkloadCredential{
+		fixtureRegistration(t, "standing", firstUID, "", false),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.FreezeWorkloadRegistrations(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StartPostgresWorkloadRegistrations(ctx); !errors.Is(err, ErrRegistrationFenced) {
+		t.Fatalf("fresh start over a frozen store = %v", err)
 	}
 }
