@@ -14,10 +14,8 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/go-logr/logr"
@@ -44,9 +42,7 @@ const (
 
 var objects client.WithWatch
 
-func TestMain(m *testing.M) {
-	os.Exit(policyservice.RunTests(func() int { return run(m) }))
-}
+func TestMain(m *testing.M) { os.Exit(run(m)) }
 
 // run serves the tests with the issuer running in a manager, and stops the manager before the
 // control plane.
@@ -444,13 +440,17 @@ func leaf(t *testing.T, ca *transporttesting.CA, name string) *x509.Certificate 
 	return parsed
 }
 
+// subjectView holds only subjectAccount, which the tests' requests name without pinning a UID; the issuer never reads
+// Identities.
+type subjectView struct{}
+
+func (subjectView) GetIdentityUID(_ context.Context, name string) (string, bool, error) {
+	return "00000000-0000-4000-8000-0000000000a1", name == subjectAccount, nil
+}
+
 func newResolver(t *testing.T) *resolver.Resolver {
 	t.Helper()
-	// Each test's PolicyService has its own PostgreSQL clone, so the subject Identity is the test's own; the issuer
-	// never reads Identities.
-	policy := policyservice.New(t, objects, testNamespace, peertls.SessionsURI)
-	policy.CreateIdentityAndWait(t, subjectAccount)
-	resolves, err := resolver.New(objects, []string{testNamespace}, policy.View())
+	resolves, err := resolver.New(objects, []string{testNamespace}, subjectView{})
 	if err != nil {
 		t.Fatal(err)
 	}
