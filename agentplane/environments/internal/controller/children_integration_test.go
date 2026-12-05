@@ -277,6 +277,7 @@ func startController(t *testing.T, ns string) controllerFixture {
 	r := &Reconciler{
 		Claims: sandboxclaims.Disabled(),
 		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: false,
+		Quiescer:   noSessions{},
 		Identities: policy.View(),
 		States:     NewRuntimeStates(nil, time.Now), Now: time.Now,
 		Rows: rows, Namespace: ns, Templates: rows,
@@ -465,4 +466,12 @@ func runningReasonIs(ctx context.Context, rows *recordstore.Store, key client.Ob
 	}
 	condition := meta.FindStatusCondition(sandbox.Status.Conditions, sandboxapi.ConditionRunning)
 	return condition != nil && condition.Reason == reason
+}
+
+// noSessions stands in for the Environment Runtime, which does not run here: with no Sessions to seal, every quiesce
+// is final at once.
+type noSessions struct{}
+
+func (noSessions) Quiesce(context.Context, *sandboxapi.Sandbox, *time.Time) (QuiesceResult, error) {
+	return QuiesceResult{}, nil
 }
