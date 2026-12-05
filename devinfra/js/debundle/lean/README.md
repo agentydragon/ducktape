@@ -1,20 +1,35 @@
 # Splitting a bundle into ES modules, with a Lean proof
 
-Give the splitter a deployment manifest. The manifest names the source chunks, the placement request, and the certificate. The placement says where each source unit belongs. The certificate supplies a concrete module plan with the imports, exports, and statement order that realize those placements, together with the proof rule used to check it. Lean checks that plan against the decoded source before the CLI publishes any files. [Certificate format and example](#request-a-corejs-guarantee)
+The product here is the **operations CLI**, `//devinfra/js/debundle/lean:operations`. You give it a JavaScript bundle and a log of operations: move these source units into that module, rename this binding. Lean checks each operation against the original program before the CLI publishes any files. An accepted operation preserves normal completion and uncaught exceptions in every modeled host, and it keeps the same public exports and live bindings. A refused operation names the reason and changes nothing. [Operations CLI](approaches/operations/README.md)
 
-The [import guarantees specification](docs/import_guarantees.md) describes the additional obligations for claims about external clients and deployment in a JavaScript runtime.
+```sh
+p=devinfra/js/debundle/lean
+fixture="$PWD/$p/approaches/operations/fixtures/simple_move"
+bb run "//$p:operations" -- "$fixture/entry.mjs" "$fixture/operation.json" "$PWD/split-output"
+```
 
-[`SUPPORT.md`](SUPPORT.md) inventories the syntax, standard library and host
-features the intended inputs require. [CoreJS coverage](model/README.md) tracks
-the fragment exercised by the model tests.
+The CLI also takes the selector resolver's ownership export instead of a hand-written log: `operations --placements resolved.json --chunk ID=MODULE … ENTRY.js OUT`. See [Moves from resolved selector ownership](approaches/operations/README.md#moves-from-resolved-selector-ownership).
 
-Approach-specific code lives under [`approaches/`](approaches/). The current
-explicit placement and certificate workflow is documented in
-[`approaches/ordered_plan`](approaches/ordered_plan/README.md); the planned
-operation-driven workflow is described in
-[`approaches/operations`](approaches/operations/README.md). The retired
-linked-certificate approach is kept as evidence in
-[`approaches/linked_certificate`](approaches/linked_certificate/README.md).
+After printing, the CLI reparses the staged output and checks that it lowers to the program Lean constructed. The guarantee is about the CoreJS model of JavaScript. It relies on the parser, scope annotations, lowering and the model's fidelity. [Uncaught exceptions](approaches/operations/README.md#uncaught-exceptions) states the guarantee. [Host profiles](approaches/operations/README.md#host-profiles) lists the optional host premises. The [import guarantees specification](docs/import_guarantees.md) covers external clients and deployment.
+
+Next work: [operations PLAN](approaches/operations/PLAN.md). Contract and acceptance: [PLAN.md](PLAN.md). Required inputs: [`SUPPORT.md`](SUPPORT.md). Fragment covered by the model tests: [CoreJS coverage](model/README.md).
+
+## Layout
+
+| Path                                                                        | What                                                                                                      |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| [`EsmSplit/Approaches/Operations/`](EsmSplit/Approaches/Operations/)        | The CLI in Lean: operation log, moves, renames, resolver placements                                       |
+| [`approaches/operations/`](approaches/operations/)                          | CLI docs, plan, JavaScript tests and fixtures                                                             |
+| [`EsmSplit/CoreJS/`](EsmSplit/CoreJS/)                                      | CoreJS: the JavaScript model, its linker and evaluator, and the schedule proofs the CLI checks moves with |
+| [`EsmSplit/ESTree/`](EsmSplit/ESTree/), [`native_js/`](native_js/README.md) | Typed ESTree and the Lean JavaScript parser                                                               |
+| [`translation/`](translation/README.md)                                     | Node/Acorn frontend (used by `operations_with_node`) and the translation validator                        |
+| [`model/`](model/README.md)                                                 | Differential tests of CoreJS against Node                                                                 |
+| [`integration/`](integration/)                                              | Excalidraw and public-library splits                                                                      |
+| [`approaches/ordered_plan/`](approaches/ordered_plan/README.md)             | **Legacy** `lowersplit` route (below)                                                                     |
+
+`EsmSplit/CoreJS/` also holds proof-only research modules and constructors from the legacy route. Many files there named `Linked*` are the schedule checker the CLI uses. They are not part of the retired [linked-certificate approach](approaches/linked_certificate/README.md).
+
+## Checks
 
 From the repository root, run the same checks as CI:
 
@@ -23,11 +38,12 @@ p=//devinfra/js/debundle/lean
 bbr test "$p/..." --config=ci
 ```
 
-Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused checks and longer experiments, use the following commands with the same `p` (`out` is an absolute output path):
+Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused checks and longer experiments, use the following commands with the same `p`:
 
 | Task                                                | Command                                                                               |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Audit the shared proofs                             | `bbr test "$p:axioms_test" "$p:corejs_axioms_test"`                                   |
+| Operations CLI tests                                | `bbr test "$p/approaches/operations/..."`                                             |
+| Audit the shared proofs                             | `bbr test "$p:axioms_test" "$p:corejs_axioms_test" "$p:operations_axioms_test"`       |
 | Compile the extra Lean proofs                       | `bbr test "$p:experiments_test"`                                                      |
 | Compare module evaluation order across 500 graphs   | `bbr test "$p/es_order:es_order_sweep_test"`                                          |
 | Check translation fixtures and effect cases         | `bbr test "$p/translation:fixtures_test" "$p/effects:effects_cases_test"`             |
@@ -36,163 +52,24 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 | Run the debundle case corpus                        | [Corpus commands](debundle_cases/README.md#run-it)                                    |
 | Lower public library bundles and check their splits | [Bundle commands](experiments/README.md#6-lower-the-ast-into-lean)                    |
 
-`operations` and `lowersplit` use the [native Lean parser](native_js/README.md) for
-JavaScript source. Bazel's `operations` target ships the Lean launcher and core.
-Use `//devinfra/js/debundle/lean:operations_with_node` for Operations runs that
-explicitly select Acorn, Node printing, or the Acorn output audit. Set
-`SPLIT_PROOF_JS_FRONTEND=acorn` to select the Acorn parser.
-Both modes accept the existing ESTree JSON inputs.
-Native JavaScript source loading also selects Lean output verification by default.
-Acorn source loading and annotated ESTree inputs use Acorn output verification by default.
-Set `SPLIT_PROOF_OUTPUT_AUDIT=1` to compare Acorn and Lean verdicts on staged
-output before publication or during `--check-output`.
-Set `SPLIT_PROOF_OUTPUT_FRONTEND=acorn` to select Acorn output verification explicitly.
-Set `SPLIT_PROOF_OUTPUT_FRONTEND=native` to select Lean alone, including when the audit is enabled.
+## Frontends and printer
 
-## Request a CoreJS guarantee
+`operations` parses JavaScript with the [native Lean parser](native_js/README.md), prints with the Lean printer and verifies output in Lean. The Bazel `operations` target ships only the Lean launcher and core. Use `//devinfra/js/debundle/lean:operations_with_node` to select Acorn, Node printing, or the Acorn output audit:
 
-```sh
-bb run //devinfra/js/debundle/lean:lowersplit -- deployment.json out
-bb run //devinfra/js/debundle/lean:lowersplit -- deployment.json out --check-output
-```
+- `SPLIT_PROOF_JS_FRONTEND=acorn`: Acorn parser. The default printer becomes `node`, and output verification becomes Acorn.
+- `SPLIT_PROOF_OUTPUT_PRINTER=node|native`: choose the printer explicitly.
+- `SPLIT_PROOF_OUTPUT_AUDIT=1`: compare Acorn and Lean verdicts on staged output before publication or during `--check-output`.
+- `SPLIT_PROOF_OUTPUT_FRONTEND=acorn|native`: choose output verification explicitly. `native` selects Lean alone, even with the audit enabled.
 
-Both commands read the placement and certificate paths from the deployment manifest. A certificate that fails verification returns a rejection (exit 1). Success returns a JSON verdict with `scope: ordered-plan` and `guarantee: all-outcomes` (exit 0).
+Both frontends accept the existing ESTree JSON inputs.
 
-To run the committed example from the repository root, pass absolute input and output paths to the Bazel launcher.
+## Legacy and retired routes
 
-```sh
-fixture="$PWD/devinfra/js/debundle/lean/approaches/ordered_plan/linked/fixtures/ordered_plan"
-bb run //devinfra/js/debundle/lean:lowersplit -- "$fixture/deployment.json" "$PWD/out"
-```
-
-For the source `const seed = 7; export const result = seed;`, put the following files beside `source.mjs`. The deployment names the source and placement files relative to the manifest.
-
-**deployment.json**
-
-```json
-{
-  "entry": "entry.mjs",
-  "chunks": [{ "logical_path": "entry.mjs", "source_file": "source.mjs" }],
-  "placement": "placement.json",
-  "certificate": "certificate.json"
-}
-```
-
-**placement.json**
-
-```json
-{
-  "entry": "entry.mjs",
-  "modules": { "part.mjs": ["#0"], "entry.mjs": ["#1"] },
-  "order": ["part.mjs"],
-  "sequential": true
-}
-```
-
-**certificate.json**
-
-```json
-{
-  "format": 1,
-  "plan": {
-    "entry": "entry.mjs",
-    "modules": [
-      { "name": "entry.mjs", "stmts": [1], "imports": [["part.mjs", ["seed"]]], "exports": [] },
-      { "name": "part.mjs", "stmts": [0], "imports": [], "exports": [["seed", "seed"]] }
-    ]
-  },
-  "proof": { "kind": "ordered-plan" }
-}
-```
-
-List modules in the spec decoder’s module-name order (lexicographic). Within each module, `stmts` lists zero-based source ordinals in execution order. An import gives the target module and the names it supplies. An empty names list requests evaluation for side effects. A glue export pairs its public name with its local binding. Source-level inline exports stay on their declarations. The [committed fixtures](approaches/ordered_plan/linked/fixtures/ordered_plan) give further examples.
-
-The checker accepts one import-free source chunk, a sequential placement spec, and `.mjs` output paths. Helpers may extract a prefix of variable declarations. The entry can keep the remaining declarations and modeled top-level statements, including calls, writes to its own bindings, and throws. For example, a helper can own `const seed = 7;` while the entry keeps `export const result = seed;` and `console.log(result);`. The statement lists and imports in the certificate already specify the boundary. [Worked example](approaches/ordered_plan/linked/fixtures/retained_remainder/basic)
-
-Every source unit must occur once with its requested owner. Lean checks the linked execution order and the cells used by each statement and public export. Reads of recognized host names such as `console` consult the modeled world on both sides. Unsupported source units, standalone export lists, top-level function hoists, and changes to execution order still prevent acceptance.
-
-A successful [Lean construction](EsmSplit/CoreJS/IndexedInlineConstructor.lean) carries the placement proof, the equality of public export names and live bindings, and equality of `runProgram` on the original and constructed CoreJS programs for every modeled world and fuel. The CLI prints the files to a staging directory, reparses them, and checks that their CoreJS representation matches that construction before publication. `--check-output` runs the same checks against an existing tree. The JavaScript claim relies on parsing, scope annotations, lowering, and the fidelity of the CoreJS model. External callers and runtime resolution need separate arguments.
-
-For placement and conflict reports, run the separate `:split_diagnostic` command. It can write report sidecars.
-
-## What is proved
-
-The abstract theorem below applies to a plan and its stated footprints. The planner uses its `Valid` checks. For the artifact guarantee of
-the normal splitter, see [CoreJS certification](#request-a-corejs-guarantee).
-
-[`EsmSplit/Correct.lean`](EsmSplit/Correct.lean):
-
-```lean
-def Correct (B : Bundle) (P : Plan) : Prop :=
-  (P.execOrder.Nodup ∧ ∀ x, x ∈ P.execOrder ↔ x < B.length)      -- every statement runs exactly once
-  ∧ Hygienic B P                                                   -- every name means what it meant
-  ∧ ∀ (V W : Type) (M : Meaning V W) (s0 : St V W),                -- whatever the statements mean:
-      B.exec M s0 P.execOrder = B.exec M s0 (List.range B.length)  -- same values, same world
-
-theorem split_correct {B : Bundle} {S : Spec} {P : Plan} (h : Valid B S P) : Correct B P
-```
-
-For any statement semantics satisfying `Meaning`, an accepted plan executes
-each statement once, preserves binding resolution, and leaves the same
-top-level values and world state.
-
-`Valid` is a conjunction of decidable checks ([`Plan.lean`](EsmSplit/Plan.lean)):
-
-| Check                       | Says                                                                                                                  |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `Faithful`                  | each statement sits in exactly the module the spec names; no selector is dangling                                     |
-| `Linkable`                  | each import names a binding another module declares and exports; no name is bound twice; each glue export is declared |
-| `ExportsUnique`             | no module exports a name twice: its glue keeps clear of the names its own `export` statements publish                 |
-| `Hygienic`                  | each name a statement mentions resolves, through imports, to the declaration it had in the bundle                     |
-| `AssignsHome`               | code that assigns a name sits in the module that declares it (ES imports are read-only)                               |
-| `Permutes`                  | the split runs every statement exactly once                                                                           |
-| `OrderOk`                   | in the order the split runs them, conflicting statements keep their bundle order                                      |
-| `UniqueDefs`, `ReadsClosed` | side conditions: one flat scope; read sets are closed under calls                                                     |
-
-A statement **binds** the names it declares and the names it may assign (`writes`: reassigned variables, objects whose contents it changes,
-including what the functions it calls change; unknown code lists them all). These named mutable things are _cells_.
-A statement may also read names it does not mention, through a function it calls that it reached through an object (`deps`); they order it like `eager` names do.
-Two statements **conflict** ([`Bundle.lean`](EsmSplit/Bundle.lean)) if both have effects,
-or one reads a name the other binds (either direction), or both bind the same name.
-A hoisted `function` declaration never conflicts: it exists before any code runs.
-Everything else may be reshuffled freely. `assigns` is a different list: where the code that assigns a name physically sits, which decides where it must live (`AssignsHome`).
-
-The order the split runs in is computed by `Plan.visit`: a model of ES module evaluation.
-It goes depth first over `import`s in source order, runs each module once, and skips a module that is already being entered.
-That last rule cuts import cycles.
-
-[`Semantics.lean`](EsmSplit/Semantics.lean) proves pairwise commutation of
-nonconflicting statements (`step_comm`) and lifts it to the plan's execution
-order (`exec_reorder`).
-`lean:axioms_test` checks axiom dependencies;
-`leanchecker` replays the declarations.
-
-## What is not proved
-
-The abstract theorem assumes footprint soundness for the supplied program.
-[`Lower.lean`](EsmSplit/Lower.lean) scans declarations, eager and deferred
-names, and assignment sites. [The Effects analysis](effects/README.md) supplies
-writes, indirect reads and world effects under its printed premises.
-
-`Meaning` models one flat environment. Using that theorem for JavaScript assumes
-that `Hygienic` justifies flattening and that `Plan.visit` agrees with module
-evaluation. The [module-order experiment](experiments/README.md#10-does-the-models-module-order-match-node)
-compares that order with Node. In a structural preview, external imports count as
-preexisting bindings. The diagnostic admission check keeps source imports and
-exports in the entry. The emitter writes source imports before generated imports. Preserving external initialization order assumes synchronous dependencies
-and unchanged resolution of relative specifiers. Diagnostic glue exports may widen
-the entry's public surface.
-
-For the normal splitter, the [CoreJS artifact guarantee](#request-a-corejs-guarantee)
-states the parser, binding annotation, lowering, printer, model and compiler premises. The
-[footprint proof inventory](docs/footprint_soundness.md#current-proof-inventory)
-lists the Effects summaries already covered by separate CoreJS certificates.
-For validation of a separately authored tree, see the
-[translation validator's renaming premise](translation/README.md#trusted).
+- **Ordered plan (`lowersplit`, `split_diagnostic`). Legacy.** The caller supplies a deployment manifest, a placement and a certificate with the complete module plan, and Lean checks the whole plan at once. No live consumer uses it; only tests, censuses and the debundle case corpus run it. It is slated to move to `x/ordered_plan` once the CLI no longer imports its constructors. Its commands, certificate format and abstract planner theorem are in [`approaches/ordered_plan/README.md`](approaches/ordered_plan/README.md).
+- **Linked certificate. Retired.** Kernel-evaluated certificates per split. [`approaches/linked_certificate/README.md`](approaches/linked_certificate/README.md)
 
 ## Further reading
 
-- [Production acceptance and proof work](PLAN.md)
 - [Unchanged deferred functions and opaque calls](docs/deferred_call_equivalence.md)
 - [Structural checker experiments and Node comparisons](experiments/README.md)
 - [Historical scale measurements](experiments/TIMINGS.md)

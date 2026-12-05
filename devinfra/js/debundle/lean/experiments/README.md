@@ -1,6 +1,6 @@
 # Experiments: what it costs to go further
 
-Start with the [Bazel commands](../README.md). The sections below record proof and workload experiments at the time they were run. For current commands and certificate coverage, see the [splitter contract](../README.md#request-a-corejs-guarantee).
+Start with the [Bazel commands](../README.md). The sections below record proof and workload experiments at the time they were run. For current commands and certificate coverage, see the [splitter contract](../approaches/ordered_plan/README.md#request-a-corejs-guarantee).
 Line counts are Lean code lines (no comments, no blank lines).
 
 ## 1. Sound plans without a spec
@@ -171,7 +171,7 @@ The bundles also contain statements that assign to a top-level name (lodash 1, a
 - A proof about the analysis. `Lower.lean` is `partial` over untyped JSON, so the kernel cannot run it and Lean cannot prove things about it.
   The principled endpoint is a typed ESTree with structural recursion: then `decide` can run the analysis inside the kernel and the certificate covers parse output → footprints → plan.
 - A semantics. The frame assumption is unchanged. Only its _footprint side_ moved into Lean.
-- Imports from outside modules, top-level reassignment, and `import.meta`: rejected or guarded, not modeled. `lowersplit` keeps a bundle's `import` statements in the entry and writes them first; that this keeps the order of evaluation is argued in the [README](../README.md#what-is-not-proved), not proved.
+- Imports from outside modules, top-level reassignment, and `import.meta`: rejected or guarded, not modeled. `lowersplit` keeps a bundle's `import` statements in the entry and writes them first; that this keeps the order of evaluation is argued in the [README](../approaches/ordered_plan/README.md#what-is-not-proved), not proved.
 
 ### Public bundle inputs
 
@@ -189,7 +189,7 @@ Compare their footprints with `bb run "$p/lowering:compare_footprints" -- "$out/
 
 ## 7. Library placement experiments
 
-Current end-to-end certificate tests use committed plans and check both publication and disk verification. [Fixture certificates and commands](../README.md#request-a-corejs-guarantee)
+Current end-to-end certificate tests use committed plans and check both publication and disk verification. [Fixture certificates and commands](../approaches/ordered_plan/README.md#request-a-corejs-guarantee)
 
 The scheduled diagnostic sweep and its preview runner have been retired. The counts below are historical results from 2,892 placements of six bundles; the result files remain archived under [split results](../integration/library_splits/results), but there are no runnable sweep targets.
 
