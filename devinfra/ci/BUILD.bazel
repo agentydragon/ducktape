@@ -40,6 +40,7 @@ py_test(
         ":release_content_hash",
         ":sync_pins",
         "//:conftest",
+        "//devinfra/buildbuddy/ci:bes",
         "//devinfra/buildbuddy/ci:invocation_ids",
         "@pypi//httpx",
         "@pypi//pygithub",
@@ -54,6 +55,7 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         ":artifacts",
+        ":publication_evidence",
         ":publication_test_verdicts",
         ":release_assets",
         ":release_content_hash",

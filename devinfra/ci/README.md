@@ -141,7 +141,18 @@ stamped bytes and the unstamped tag hash. A matching complete release originally
 created on a feature branch is reusable when exact devel evidence independently
 selects its content; unrelated feature releases cannot enter the selection.
 
-Missing/expired BuildBuddy evidence, missing assets or asset digests, and failed
+Before promoting that content, sync checks the selected Bazel job's terminal
+test invocation, following verified cache retries. A recorded failure, timeout,
+or failure to build in a configured test holds that release group's current
+pins. This applies to explicit labels and recursive package patterns such as
+`//pkg/...`. Named external repositories must match the recorded spelling.
+Selectors that require Bazel expansion to map a failure to the release, such as
+test suites and repository aliases, can only hold a pin when the mapping is
+explicit in the selector itself. Missing, unverified, or ambiguous test evidence
+leaves build-based selection in effect. Skills without configured release tests
+keep their existing pin selection. Sync reuses CI and launches no tests.
+
+Missing/expired BuildBuddy build evidence, missing assets or asset digests, and failed
 verification retain the affected pins. An unrelated CI failure does not block
 successful package jobs. Pending first attempts can remain in flight as pins
 advance to the last eligible source. API failures before the final write leave
@@ -162,8 +173,9 @@ unclassified read failure.
 
 No-op syncs write neither pins nor provenance metadata, avoiding a commit/CI
 loop. A pin-only sync commit runs CI normally and settles without another pin
-commit when the artifact content is unchanged. Sync reads one normal build and
-only necessary package builds (four concurrent reads, 45 seconds per read).
+commit when the artifact content is unchanged. Sync reads one normal build,
+only necessary package builds (four concurrent reads), and the selected test
+invocation and any cache-retry lineage (45 seconds per BuildBuddy read).
 Source discovery makes at most two API calls per examined commit, plus three
 registry/image reads and one exact-tag lookup per release group. Unchanged pins need no asset downloads.
 The workflow retains its 10-minute budget; a timeout leaves the remote pins
