@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/identity/credentials/testing"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -19,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 )
 
 // registrationReader reads the fixture's registrations, as PolicyService's own resolver does.
@@ -69,18 +72,63 @@ func (f *Fixture) SVIDResolver(t *testing.T, namespaces []string, identities res
 	return svids
 }
 
+// testWorkloadIssuer is the ClusterIssuer the fixture's provisioner names in Certificates.
+const testWorkloadIssuer = "test-workload-issuer"
+
+// WorkloadLifecycle requests and inspects the fixture's registrations as PolicyService does behind its workload writer
+// RPCs, for owners' tests that serve no RPC.
+func (f *Fixture) WorkloadLifecycle(t *testing.T) requester.Lifecycle {
+	t.Helper()
+	records, err := policyrpc.OpenPostgresIssuerRecords(t.Context(), f.records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return requester.ForRecords(records)
+}
+
+// ProvisionWorkloads runs the Policy Controller's workload provisioner once over the fixture's registrations in
+// namespace, writing Certificates through objects.
+func (f *Fixture) ProvisionWorkloads(t *testing.T, objects client.Client, namespace string) {
+	t.Helper()
+	if err := f.provision(t.Context(), objects, namespace); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *Fixture) provision(ctx context.Context, objects client.Client, namespace string) error {
+	records, err := policyrpc.OpenPostgresIssuerRecords(ctx, f.records)
+	if err != nil {
+		return err
+	}
+	return workloadprovisioner.ReconcileOnce(ctx, records, []string{namespace}, objects, objects, testWorkloadIssuer)
+}
+
+// WorkloadProvisioner is the Policy Controller's workload provisioner over the fixture's registrations in namespace,
+// woken by every registration change, for a test's manager to run. It writes Certificates through objects and reads
+// them through reader.
+func (f *Fixture) WorkloadProvisioner(t *testing.T, objects client.Client, reader client.Reader, namespace string) manager.Runnable {
+	t.Helper()
+	changes, unsubscribe, err := f.records.SubscribeRegistrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(unsubscribe)
+	open := func(ctx context.Context) (workloadprovisioner.AuthorityRecords, error) {
+		return policyrpc.OpenPostgresIssuerRecords(ctx, f.records)
+	}
+	driver, err := workloadprovisioner.NewDriver(open, time.Second, changes, []string{namespace}, objects, reader, testWorkloadIssuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return driver
+}
+
 // Issuance issues the fixture's registrations in namespace as the Policy Controller's provisioner would, writing
 // Certificates and Secrets through objects, which must read the API server directly; it plays cert-manager with ca.
 func (f *Fixture) Issuance(objects client.Client, ca *transporttesting.CA, namespace string) workloadidentitytesting.Issuance {
 	return workloadidentitytesting.Issuance{
 		Objects: objects, CA: ca, Namespace: namespace,
-		Provision: func(ctx context.Context) error {
-			records, err := policyrpc.OpenPostgresIssuerRecords(ctx, f.records)
-			if err != nil {
-				return err
-			}
-			return workloadprovisioner.ReconcileOnce(ctx, records, []string{namespace}, objects, objects, "test-workload-issuer")
-		},
+		Provision: func(ctx context.Context) error { return f.provision(ctx, objects, namespace) },
 	}
 }
 

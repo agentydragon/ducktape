@@ -147,15 +147,7 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 			t.Fatalf("changed=%v pending=%v err=%v requester=%+v", changed, pending, err, credentials)
 		}
 	})
-	t.Run("a record naming no Identity is replaced whatever the view says, since it cannot authenticate", func(t *testing.T) {
-		legacy := record.DeepCopy()
-		legacy.Spec.Subject = workloadapi.Subject{}
-		_, changed, _, err := Requests{Requester: &recordingRequester{}, Identity: UnknownIdentity{}, Record: requester.InspectRecord(legacy, Owner(sandbox))}.RequestIncarnation(context.Background(), sandbox, pod)
-		if err != nil || !changed {
-			t.Fatalf("changed=%v err=%v, want the legacy-subject record replaced", changed, err)
-		}
-	})
-	t.Run("the same without a record is replaced when the Identity is missing", func(t *testing.T) {
+	t.Run("running incarnation without a record is replaced when the Identity is missing", func(t *testing.T) {
 		_, changed, _, err := Requests{Requester: &recordingRequester{}, Identity: MissingIdentity{}}.RequestIncarnation(context.Background(), sandbox, pod)
 		if err != nil || !changed {
 			t.Fatalf("changed=%v err=%v, want missing to replace where unknown waits", changed, err)

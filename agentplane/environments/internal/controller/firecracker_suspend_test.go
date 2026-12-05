@@ -56,7 +56,7 @@ func firecrackerIdleController(t *testing.T) (*Reconciler, client.Client, *time.
 	r.FirecrackerStatus = status
 	r.Suspender = suspender
 	for attempt := 0; attempt < 8 && getPod(t, c) == nil; attempt++ {
-		issueCredential(t, c, sandboxKey)
+		issueCredential(t, r, sandboxKey)
 		if _, err := r.Reconcile(context.Background(), request); err != nil {
 			t.Fatal(err)
 		}
