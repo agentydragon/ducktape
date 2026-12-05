@@ -13,7 +13,7 @@ from python.runfiles import Runfiles
 from devinfra.buildbuddy.ci.bes import BuildBuddyError, Invocation, Output, TestSummary
 from devinfra.buildbuddy.ci.invocation_ids import invocation_id
 from devinfra.ci import publication_evidence
-from devinfra.ci.publication_test_verdicts import TestEvidence, TestGate, verify
+from devinfra.ci.publication_test_verdicts import TestEvidence, TestEvidenceStatus, TestGate, verify
 from testing.threaded_http import serve_http_in_thread
 
 RUN_ID = "4077673030700"
@@ -127,6 +127,16 @@ def test_passing_tests_from_a_failed_sweep_are_not_reused() -> None:
     evidence = evidence_for(push_sweep([summary("//a:test", "PASSED"), summary("//b:test", "FAILED")]))
     assert not evidence.is_covered("//a:test")[0]
     assert evidence.already_failed("//b:test")[0]
+
+
+def test_failed_terminal_invocation_with_no_summaries_is_still_verified() -> None:
+    invocation = dataclasses.replace(push_sweep([]), successful=False, exit_code_name="BUILD_FAILURE")
+
+    evidence = evidence_for(invocation)
+
+    assert evidence.status is TestEvidenceStatus.VERIFIED
+    assert evidence.problem is not None
+    assert evidence.summaries == {}
 
 
 @pytest.mark.parametrize(

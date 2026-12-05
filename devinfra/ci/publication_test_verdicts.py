@@ -124,6 +124,17 @@ class TestGate(Enum):
     BLOCK = auto()
 
 
+class TestEvidenceStatus(Enum):
+    """Whether invocation provenance and terminal status were verified.
+
+    VERIFIED does not imply that every test passed or that summaries were
+    complete enough to attribute failures to a release selector.
+    """
+
+    UNKNOWN = "unknown"
+    VERIFIED = "verified"
+
+
 @dataclasses.dataclass(frozen=True)
 class TestEvidence:
     """Verified failures and reusable passes from one unmerged push-CI invocation."""
@@ -131,6 +142,7 @@ class TestEvidence:
     problem: str | None
     summaries: Mapping[str, list[TestSummary]] = dataclasses.field(default_factory=dict)
     failed_labels: frozenset[str] = frozenset()
+    status: TestEvidenceStatus = TestEvidenceStatus.UNKNOWN
 
     def publication_gate(
         self, artifact: str, selector: str | None, *, action: str, uses_default_config: bool = True
@@ -230,4 +242,5 @@ def verify(
         problem=None if invocation.successful else "test invocation has no successful terminal BuildFinished event",
         summaries=summaries,
         failed_labels=failures,
+        status=TestEvidenceStatus.VERIFIED,
     )
