@@ -12,7 +12,8 @@ CUTOFF = NOW - timedelta(days=30)
 
 
 def _release(tag: str, days_old: int) -> Release:
-    return Release(tag=tag, created_at=NOW - timedelta(days=days_old))
+    date = NOW - timedelta(days=days_old)
+    return Release(tag=tag, created_at=date, published_at=date)
 
 
 def test_pinned_tags_reads_our_download_urls_and_ignores_foreign_ones():
@@ -44,6 +45,20 @@ def test_deletes_only_stale_releases():
         "release/example/sha256-aaaaaaaaaaaa",
         "release/example/sha256-bbbbbbbbbbbb",
     ]
+
+
+def test_uses_publication_date_for_age_and_commit_date_for_newest():
+    recent_backfill = "release/example/sha256-aaaaaaaaaaaa"
+    old_backfill = "release/example/sha256-bbbbbbbbbbbb"
+    newest_source = "release/example/sha256-cccccccccccc"
+    unknown_publication = "release/example/sha256-dddddddddddd"
+    releases = [
+        Release(tag=recent_backfill, created_at=NOW - timedelta(days=120), published_at=NOW - timedelta(days=1)),
+        Release(tag=old_backfill, created_at=NOW - timedelta(days=90), published_at=NOW - timedelta(days=35)),
+        _release(newest_source, 60),
+        Release(tag=unknown_publication, created_at=NOW - timedelta(days=85), published_at=None),
+    ]
+    assert releases_to_delete(releases, pinned=set(), cutoff=CUTOFF) == [old_backfill]
 
 
 def test_keeps_the_newest_release_of_each_package_however_old():

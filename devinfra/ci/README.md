@@ -124,10 +124,11 @@ maintenance branch, name it `release/<component>/<release-line>`, for example
 ## Release retention
 
 [Pruning](../../.github/workflows/prune-releases.yml) runs daily. It deletes
-non-draft, non-prerelease releases whose GitHub `created_at` is over 30 days old,
-except pinned releases and the newest release per component. Deletion removes
-the Git tag as well as the GitHub release. Only `release/<component>/sha256-<hash>`
-tags are managed; historical flat tags are left in place.
+non-draft, non-prerelease releases whose GitHub `published_at` is over 30 days old,
+except pinned releases and the release with the newest source commit date per
+component. Deletion removes the Git tag as well as the GitHub release. Only
+`release/<component>/sha256-<hash>` tags are managed; historical flat tags are
+left in place.
 
 ## Bootstrap dependencies
 
