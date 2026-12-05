@@ -26,9 +26,14 @@ from agentplane.net.peertls.config import (
     ServerTLSListener,
     ServiceSPIFFEID,
 )
-from agentplane.policy_controller.settings import ClaimOwnerKind, Settings, WorkloadWriterNamespaces
+from agentplane.policy_controller.settings import (
+    ClaimOwnerKind,
+    EnvironmentServicePeer,
+    Settings,
+    WorkloadWriterNamespaces,
+)
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import database, workload_tls
+from cluster.cdk8s.agentplane import database, environment_service, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.cert_manager.cluster_ca import WORKLOAD_ISSUER
@@ -47,6 +52,8 @@ _TLS_PORT = 8083
 # Per replica, and the service holds no other database connections.
 _DATABASE_CONNECTIONS = 8
 _BINDING_SWEEP_INTERVAL_SECONDS = 60
+# Bounds each Sandbox check, which answers a grant, revocation or registration request.
+_ENVIRONMENT_SERVICE_TIMEOUT_SECONDS = 15
 _BINDING_EXPIRY_METRIC = "agentplane_policy_binding_expiry_overdue_seconds"
 _OVERDUE_SECONDS = 300
 _STARTUP_PERIOD_SECONDS = 5
@@ -142,6 +149,11 @@ class PolicyController(Construct):
                 GATEWAY_SESSIONS_URI: ClaimOwnerKind.SESSION,
                 MCP_EDGE_URI: ClaimOwnerKind.CONNECTION,
             },
+            environment_service=EnvironmentServicePeer(
+                target=environment_service.environments_service(namespace).authority,
+                request_timeout_s=_ENVIRONMENT_SERVICE_TIMEOUT_SECONDS,
+                tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=POLICY_CONTROLLER_URI),
+            ),
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval_seconds=_BINDING_SWEEP_INTERVAL_SECONDS,
         )
@@ -200,7 +212,12 @@ class PolicyController(Construct):
                     else [self.crossplane_provider_agentplane.admit(tls_service(namespace).pod_port)]
                 ),
             ],
-            egress=[cilium.dns_egress(), EgressRule.to_entities(Entity.KUBE_APISERVER), database.egress(namespace)],
+            egress=[
+                cilium.dns_egress(),
+                EgressRule.to_entities(Entity.KUBE_APISERVER),
+                database.egress(namespace),
+                environment_service.environments_service(namespace).egress(),
+            ],
         )
         ServiceMonitor(
             self,

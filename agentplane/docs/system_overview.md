@@ -149,6 +149,7 @@ flowchart LR
     gw -->|workload resolution, policy watches, mailbox and environment readiness: Sessions SVID mTLS| policy
     sandboxctl -->|policy watches, EnvironmentReady and workload resolution: Sandbox Controller SVID mTLS| policy
     policy -->|workload registrations, native account resources and RBAC reconciliation| k8s
+    policy -->|EnvironmentService GetEnvironment for launcher grants, Sandbox grants and registrations: Policy Controller SVID mTLS via environments:8082| sandboxctl
     policy -->|PolicySets, PolicyBindings, Identities and claims| policydb
     sandboxctl --> k8s
     sandboxctl -->|leader mirrors Sandbox records; EnvironmentService and the Runtime proxy read them, woken by NOTIFY| environmentsdb

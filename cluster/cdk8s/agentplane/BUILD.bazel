@@ -262,6 +262,7 @@ py_library(
     deps = [
         ":database",
         ":environment",
+        ":environment_service",
         ":service_workload",
         ":workload_tls",
         "//agentplane/net/peertls:config",
