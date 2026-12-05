@@ -244,6 +244,10 @@ inductive HostResult where
 inductive HostRef where
   | binding (name : String)
   | property (receiver key : String)
+  /-- `import.meta.<key>`: one observation for every module, so lowering it is
+  faithful only under a premise that makes every module's read agree
+  (`HostPremise.importMetaAbsent`). -/
+  | importMeta (key : String)
   deriving DecidableEq, Repr
 
 /-- A direct host read can return an opaque identity or the exact bits of a Number.
@@ -251,11 +255,13 @@ Neither result grants a handle to a CoreJS heap object. -/
 inductive HostValue where
   | identity (name : String)
   | number (bits : UInt64)
+  | undef
   deriving DecidableEq
 
 def HostValue.val : HostValue → Val
   | .identity name => .host name
   | .number bits => .num (Float.ofBits bits)
+  | .undef => .undef
 
 /-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
 and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
@@ -1174,6 +1180,7 @@ def readHostRef (ref : HostRef) : M W Val := fun s =>
       match ref with
       | .binding n => n
       | .property receiver key => s!"{receiver}.{key}"
+      | .importMeta key => s!"import.meta.{key}"
     .unknown s!"unsupported host reference {name}" s
 
 /-- Receivers whose property lookup can be answered by a host observation.
@@ -1635,6 +1642,8 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     observeGlobalTypeof name
   | .globalRef name =>
     readHostRef (.binding name)
+  | .importMeta key =>
+    readHostRef (.importMeta key)
   | .wellKnownSymbol sym =>
     let value ← readHostRef (.property "Symbol" sym.member)
     if value == .host sym.description then
