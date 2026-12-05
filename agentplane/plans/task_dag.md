@@ -3659,28 +3659,22 @@ RPCs, clients, settings and fixtures.
 ### `ENVIRONMENT_SERVICE_SOLE_OWNER` — EnvironmentService is the only reader and writer of Sandbox records
 
 **In progress (thread "Migrate Sandbox records behind EnvironmentService", 2026-12-04).** Moving
-the record is then one service's change. Inventory at `aca94bd3` of Sandbox record access outside
-Environments:
+the record is then one service's change. Since 2026-12-04, `orchestration_v1` (#22025) and the
+Session Dispatcher (#22026, #22027, #22029) read and wake Sandboxes through EnvironmentService, and
+neither holds Sandbox RBAC. Sandbox record access left outside Environments:
 
-- **Session Dispatcher:** a Sandbox informer for delivery inventory and readiness; uncached reads for
-  the execution Identity and account, `bind_session` grants and `session_inbox_access` tags.
-  Automatic wake patches `spec.running` and `spec.wakeGeneration` through `environments/lifecycle`.
-- **`orchestration_v1`:** reads after launch, on every Session command and for refused-launch
-  Identity cleanup.
 - **Policy Controller:** launcher-grant and Sandbox-grant checks, and owner garbage collection of
   Sandbox-owned policy records. The Sandbox check in `EnsureWorkloadRegistration` moves with the
   [registration handoff](../docs/workload_registration_cutover.md).
 - **App:** no reads; its Sandbox, SandboxTemplate and Pod RBAC is unused.
+- **Session Dispatcher:** `sandboxes/api` constants only.
 - **Not record reads:** History ingress and the Dispatcher mailbox check that a credential's
   Kubernetes owner is a Sandbox (`ENVIRONMENT_ATTACHMENT_AUTH`). Egress, inference and History keep
   Sandbox RBAC from their retired workload readers until their Kubernetes cleanup. KubeVirt launcher
   admission reads the Sandbox chain as provisioning.
 
-Slices, each its own PR: `orchestration_v1` reads; EnvironmentService additions for the Dispatcher
-(inbox tags on the descriptor, an automatic-wake RPC, Sessions as reader); Dispatcher reads;
-Dispatcher wake, with the wake budget staying in Sessions; Policy Controller reads; RBAC removal
-once the new images run; Bazel visibility keeping `sandboxes/api`, `sandboxreader` and
-`environments/lifecycle` inside Environments.
+Remaining slices, each its own PR: Policy Controller reads; App RBAC removal; Bazel visibility
+keeping `sandboxes/api`, `sandboxreader` and `environments/lifecycle` inside Environments.
 **Exit:** nothing outside `environments/` can import the Sandbox API or readers, and no deployment
 outside Environments holds Sandbox RBAC except operator diagnostics roles.
 

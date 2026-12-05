@@ -1190,7 +1190,6 @@ async def _action_box_policy_writer(cluster: Cluster, running: LiveWorkloadSessi
         ("create", "pods/exec"),
         ("get", "podtemplates"),
         ("get", "serviceaccounts"),
-        ("list", f"sandboxes.{GROUP}"),
     ):
         assert await can_i(verb, resource) == "yes"
 

@@ -11,8 +11,8 @@ The listener verifies workload certificates locally and resolves registrations t
 using the Sessions service SVID, scoped to the Sandbox namespace. The Dispatcher reads Sandboxes
 through EnvironmentService as a service reader: a `WatchEnvironments` inventory for delivery and
 uncached `GetEnvironment` and `ListEnvironments` reads for authorization, execution Identity and
-cleanup. It requests automatic wake there too, as a `WakeEnvironment` executor, and has no
-Kubernetes client.
+cleanup. It requests automatic wake there too, as a `WakeEnvironment` executor. It has no
+Kubernetes client, API token, RBAC or kube-apiserver egress.
 
 To roll back across the workload reader migration, first deploy the preceding PolicyService-only
 image with the current settings. After it is serving, restore

@@ -117,11 +117,8 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert (runner_gateway.NAME, "8080") not in ingress
     assert (egress.NAME, str(runner_gateway.sessions_service(staging.ENV.namespace).pod_port)) in ingress
     assert (sandbox_controller.NAME, "8080") not in ingress
-    role = find_resource(docs, "Role", runner_gateway.NAME)
-    assert {resource: set(rule["verbs"]) for rule in role["rules"] for resource in rule["resources"]} == {
-        "serviceaccounts": {"get", "list", "watch"},
-        "sandboxes": {"get", "list", "watch", "patch"},
-    }
+    # Sessions reaches Sandboxes only through EnvironmentService, without Kubernetes API credentials.
+    assert find_resource(docs, "ServiceAccount", runner_gateway.NAME)["automountServiceAccountToken"] is False
     assert not any(
         doc["kind"] in {"ClusterRole", "ClusterRoleBinding"} and "token-reviewer" in doc["metadata"]["name"]
         for doc in docs
@@ -181,7 +178,6 @@ def test_session_delegation_is_a_dispatcher_caller_without_wake_authority(scratc
     )
     settings = yaml.safe_load(config.data["settings.yaml"])
     assert set(settings["dispatcher_service_callers"]) == {APP_URI, NOTIFICATIONS_URI}
-    assert ACTIONS_URI not in settings.get("wake_service_callers", [])
 
 
 def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: list[dict[str, Any]]) -> None:
@@ -230,15 +226,12 @@ def test_dispatcher_senders_have_credentials_and_egress(staging_manifests: list[
     container = one(pod["containers"])
     settings = config_map_yaml(staging_manifests, f"{runner_gateway.NAME}-settings", "settings.yaml")
     callers = set(settings["dispatcher_service_callers"])
-    wakers = set(settings.get("wake_service_callers", []))
     senders = (app.NAME, notifications.NAME, actions.NAME)
     assert callers == {
         uri
         for sender in senders
         for uri in find_resource(staging_manifests, "Certificate", f"{sender}-workload")["spec"]["uris"]
     }
-    # The Dispatcher's own SVID attributes its in-process mailbox notices; it is no RPC caller.
-    assert wakers - {GATEWAY_SESSIONS_URI} <= callers
     database = find_resource(staging_manifests, "Database", "session-dispatcher")["spec"]
     assert database["name"] == "session_dispatcher"
     assert database["owner"] == "session_dispatcher"
