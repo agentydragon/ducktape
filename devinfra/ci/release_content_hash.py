@@ -13,7 +13,7 @@ TAG_HASH_LENGTH = 12
 
 
 def content_tag(pkg: str, content_hash: str) -> str:
-    return f"{pkg}-{content_hash[:TAG_HASH_LENGTH]}"
+    return f"release/{pkg}/sha256-{content_hash[:TAG_HASH_LENGTH]}"
 
 
 def tag_package(tag: str) -> str | None:
