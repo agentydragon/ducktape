@@ -758,11 +758,11 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
     (incoming : Thunk (Option (IncomingRegions before.ready)) :=
-      Thunk.mk fun _ => IncomingRegions.prepare? before.ready) :
+      Thunk.mk fun _ => IncomingRegions.prepare? before.ready)
+    (initial : Thunk (Option (PLift (before.ready = after.ready))) :=
+      Thunk.mk fun _ => StateMatch.probe before.ready after.ready) :
     Except StructuralRefusal (ScheduleResult intrinsics source candidate) := do
-  let some ⟨initial⟩ :=
-    StateMatch.probe before.ready
-      after.ready | throw (.unclassified "the linked initial states differ")
+  let some ⟨initial⟩ := initial.get | throw (.unclassified "the linked initial states differ")
   let ⟨exportsEqual⟩ ←
     if checked : exportsMatchFrom before after = true then
       pure (PLift.up checked)

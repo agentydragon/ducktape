@@ -29,10 +29,11 @@ functions and export cells. Once those are installed, only the non-inert
 schedule needs to be compared. The initializer rule checks every adjacent
 exchange against the actual linked prefix. -/
 private def checkExactMove {source candidate : Program} (pair : CheckedProbePair source candidate)
+    (initial : Option (PLift (pair.before.ready = pair.after.ready)))
     (allowInitializerSwap : Bool) :
     Except ExactProjectedSwap.ExchangeRefusal (PLift (SameExports source candidate ∧
       ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel candidate)) := do
-  let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready |
+  let some ⟨ready⟩ := initial |
     throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
   let a := unitsOf pair.before.linked
   let b := unitsOf pair.after.linked
@@ -130,7 +131,10 @@ def checkLinkedMoveNaming (premises : List HostPremise) {source candidate : Prog
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked premises source candidate) :=
   let intrinsics := HostPremise.intrinsics premises
-  match checkExactMove pair allowInitializerSwap with
+  -- Both checks compare the two linked heaps, whose closures carry their whole
+  -- function bodies: compare them once.
+  let initial := Thunk.mk fun _ => StateMatch.probe pair.before.ready pair.after.ready
+  match checkExactMove pair initial.get allowInitializerSwap with
   | .ok ⟨exports, runs⟩ =>
     return ⟨.runs, exports, fun w _ display n => runs w display n⟩
   | .error refusal => do
@@ -144,7 +148,8 @@ def checkLinkedMoveNaming (premises : List HostPremise) {source candidate : Prog
     unless allowInitializerSwap do throw (located refusal.units exact)
     if let some id := throwingAdvance? intrinsics before after then
       throw (located (refusal.units ++ [id]) s!"{exact}; unit {id} may throw ahead of units it follows in the source")
-    match checkLinkedSchedules intrinsics pair.before pair.after {} (incoming := incoming) with
+    match checkLinkedSchedules intrinsics pair.before pair.after {} (incoming := incoming)
+        (initial := initial) with
     | .ok ⟨level, stops, _, ⟨equivalent, exports, throws, stopped⟩⟩ =>
       let worlds : ∀ w, HostPremise.Worlds premises w → StableIntrinsic.Worlds intrinsics w :=
         fun _ => HostPremise.intrinsics_worlds
