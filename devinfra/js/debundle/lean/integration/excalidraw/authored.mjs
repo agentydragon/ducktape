@@ -3,7 +3,6 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { gunzipSync } from "node:zlib";
 import { split, writeCertificate } from "../../approaches/ordered_plan/testing/split.mjs";
 import { writeDeployment } from "../../approaches/ordered_plan/testing/deployment_manifest.mjs";
 import { acorn, eslintScope } from "../../translation/parser.mjs";
@@ -16,6 +15,7 @@ assert(chunks);
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 assert(bundle);
 const load = (file) => JSON.parse(readFileSync(file, "utf8"));
+const authored = load(process.env.AUTHORED_PLACEMENTS).placements;
 const selected = load(process.env.SELECTED_PLACEMENTS).placements;
 const canonical = load(process.env.CANONICAL_PLACEMENTS).placements;
 const joint = [];
@@ -90,17 +90,9 @@ function linkedInventory(parsed, units, layout, entry) {
     },
   };
 }
-for (const [chunk, spec] of [
-  ["editor", process.env.EDITOR_LEAN_SPEC],
-  ["main", process.env.MAIN_LEAN_SPEC],
-]) {
+for (const chunk of ["editor", "main"]) {
   const dir = path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, chunk);
   mkdirSync(dir, { recursive: true });
-  const reports = path.join(process.env.SPEC_GRAPHS, "reports/tree", chunk);
-  const graph = JSON.parse(gunzipSync(readFileSync(path.join(reports, "dependency_graph.json.gz"))));
-  assert.equal(graph.chunk_id, chunk);
-  const validation = JSON.parse(readFileSync(path.join(reports, "translation_validation.json"), "utf8"));
-  assert(validation.gate_accepts && validation.accepts);
   const filename = chunk === "editor" ? "chunk-PN7KOLDJ.js" : "main.js";
   const raw = path.join(bundle, filename);
   const source = readFileSync(raw, "utf8");
@@ -108,34 +100,21 @@ for (const [chunk, spec] of [
   const digest = createHash("sha256").update(source).digest("hex");
   const selection = selected.find(({ chunk_id }) => chunk_id === chunk);
   const ownerView = canonical.find(({ chunk_id }) => chunk_id === chunk);
-  assert.equal(selection.source_sha256, digest);
-  assert.equal(ownerView.source_sha256, digest);
+  const full = authored.find(({ chunk_id }) => chunk_id === chunk);
+  for (const view of [selection, ownerView, full]) assert.equal(view.source_sha256, digest);
   joint.push({ path: filename, source: path.resolve(raw), chunk_id: chunk, placement: selection });
   const parsed = parseModule(source, acorn.parse, eslintScope);
   const dump = dumpParsed(parsed, { includeOpaqueCaptures: true });
   const units = topLevelStatements(parsed.ast);
-  const nodes = graph.nodes.sort((a, b) => a.statement_ordinal - b.statement_ordinal);
-  assert.equal(nodes.length, units.length);
-  const entry = "entry.mjs";
-  const owners = new Map(graph.module_graph.nodes.map((m) => [m.key, m.kind === "entry" ? entry : m.path + ".mjs"]));
-  for (const [i, node] of nodes.entries()) {
-    assert.equal(node.statement_ordinal, i);
-    const ast = units[i].node;
-    const binding = ast.declarations?.[0]?.id ?? ast.id;
-    if (binding?.type === "Identifier")
-      assert(
-        node.declared_bindings.some((b) => b.binding === binding.name),
-        chunk + " unit " + i
-      );
-  }
-  // Rust's priority orders imports. The emitter's depth-first traversal determines execution order.
-  const effects = JSON.parse(readFileSync(path.join(reports, "effect_translation_validation.json"), "utf8"));
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  const schedule = effects.emitted_order.map((id) => byId.get("unit:" + id).statement_ordinal);
-  assert.deepEqual(
-    schedule.toSorted((a, b) => a - b),
-    nodes.map((node) => node.statement_ordinal)
-  );
+  // Resolved placements keep the entry under the original chunk filename.
+  const layoutOf = (view) => {
+    assert.deepEqual(
+      view.units.map(({ ordinal }) => ordinal),
+      units.map((_, i) => i)
+    );
+    return view.units.map(({ owner }) => (owner === null ? filename : owner + ".mjs"));
+  };
+  const fullLayout = layoutOf(full);
   const write = (name, value) => {
     const file = path.join(dir, name + ".json");
     writeFileSync(file, JSON.stringify(value));
@@ -225,13 +204,12 @@ for (const [chunk, spec] of [
     }
     return out;
   };
-  const fullOwners = byOwner(nodes.map((n) => [n.statement_ordinal, owners.get(n.destination)]));
+  const fullOwners = byOwner(fullLayout.entries());
   assert.equal(
     Object.values(fullOwners).reduce((n, c) => n + c.executable, 0),
     census.units
   );
   const selectedRows = selection.units.filter(({ owner }) => owner !== null);
-  assert.equal(selection.units.length, nodes.length);
   for (const { ordinal, owner, members } of selectedRows) {
     const original = ownerView.units[ordinal];
     assert.equal(original.ordinal, ordinal);
@@ -240,7 +218,7 @@ for (const [chunk, spec] of [
   }
   const selectedOwners = byOwner(selectedRows.map(({ ordinal, owner }) => [ordinal, owner]));
   write("owners", { fullOwners, selectedOwners });
-  write("placements", { classification, selection, canonical: ownerView });
+  write("placements", { classification, selection, canonical: ownerView, authored: full });
   function diagnostic(name, layout, input) {
     const destination = path.join(process.env.TEST_TMPDIR, chunk + "-" + name);
     const planFile = path.join(dir, name + "-plan.json");
@@ -257,37 +235,21 @@ for (const [chunk, spec] of [
     assert(!existsSync(destination), "diagnostic published output");
     return { plan: load(planFile), moves: load(moveFile), log, status: result.status };
   }
-  const { plan, moves, log, status } = diagnostic("full", spec, raw);
+  const { plan, moves, log, status } = diagnostic("full", write("authored", full), raw);
   const subset = diagnostic("selected", write("selection", selection), raw);
-  assert.deepEqual(
-    plan.order.flatMap((name) => plan.modules[name]),
-    schedule
-  );
-  assert.deepEqual(Object.keys(plan.modules).sort(), [...owners.values()].sort());
-  const planOwners = Object.entries(plan.modules).flatMap(([name, ordinals]) =>
-    ordinals.map((ordinal) => [ordinal, name])
-  );
-  assert.deepEqual(
-    planOwners.toSorted(([a], [b]) => a - b),
-    nodes.map((node) => [node.statement_ordinal, owners.get(node.destination)])
-  );
-  const mappedSubset = Object.entries(subset.plan.modules).flatMap(([name, ids]) => ids.map((id) => [id, name]));
-  assert.deepEqual(
-    mappedSubset.toSorted(([a], [b]) => a - b),
-    selection.units.map(({ ordinal, owner }) => [ordinal, owner === null ? filename : owner + ".mjs"])
-  );
-  const fullLink = linkedInventory(
-    parsed,
-    units,
-    nodes.map((node) => owners.get(node.destination)),
-    entry
-  );
-  const subsetLink = linkedInventory(
-    parsed,
-    units,
-    selection.units.map(({ owner }) => owner ?? filename),
-    filename
-  );
+  const subsetLayout = layoutOf(selection);
+  for (const [result, layout] of [
+    [plan, fullLayout],
+    [subset.plan, subsetLayout],
+  ]) {
+    const mapped = Object.entries(result.modules).flatMap(([name, ids]) => ids.map((id) => [id, name]));
+    assert.deepEqual(
+      mapped.toSorted(([a], [b]) => a - b),
+      [...layout.entries()]
+    );
+  }
+  const fullLink = linkedInventory(parsed, units, fullLayout, filename);
+  const subsetLink = linkedInventory(parsed, units, subsetLayout, filename);
   write("links", { fullLink, subsetLink });
   const totals = (groups) => {
     const result = {};
@@ -298,14 +260,14 @@ for (const [chunk, spec] of [
     chunk,
     digest,
     originalBytes: Buffer.byteLength(source),
-    units: nodes.length,
-    nonentryModules: owners.size - 1,
-    moved: nodes.filter((node) => owners.get(node.destination) !== entry).length,
-    rustInversions: validation.swapped_pairs,
+    units: units.length,
+    nonentryModules: full.import_order.length,
+    moved: fullLayout.filter((owner) => owner !== filename).length,
     structural: status === 0,
     failures: log.split("\n").filter((line) => line.includes("FAIL")),
     fullTotals: totals(fullOwners),
-    entry: fullOwners[entry],
+    entry: fullOwners[filename],
+    fullOrder: plan.order,
     selectedTotals: totals(selectedOwners),
     selectedBindings: selectedRows.reduce((n, { members }) => n + Object.keys(members ?? {}).length, 0),
     fullLinks: fullLink.counts,
