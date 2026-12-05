@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func fixtureGit(t *testing.T, path string, args ...string) string {
@@ -244,24 +245,25 @@ func TestTerminalProgressUpdatesWithoutBlanking(t *testing.T) {
 	var writes progressWrites
 	live.paint(&writes, "Scan\nBazel bases 0/10")
 	live.paint(&writes, "Scan\nBazel bases 0/10")
-	if len(writes) != 1 || !strings.HasPrefix(writes[0], "\x1b[?25l") {
+	if len(writes) != 1 || !strings.HasPrefix(writes[0], ansi.HideCursor) {
 		t.Fatalf("stable frame should write once and hide the cursor: %q", writes)
 	}
 
 	live.paint(&writes, "Scan\nBazel bases 1/10")
-	if len(writes) != 2 || strings.Contains(writes[1], "\x1b[2K") ||
-		!strings.Contains(writes[1], "Bazel bases 1/10\x1b[K") {
+	if len(writes) != 2 || strings.Contains(writes[1], ansi.EraseEntireLine) ||
+		!strings.Contains(writes[1], "Bazel bases 1/10"+ansi.EraseLineRight) {
 		t.Fatalf("changed frame should replace text in a single write: %q", writes)
 	}
 
 	live.paint(&writes, "Scan")
-	if len(writes) != 3 || writes[2] != "\r\x1b[1AScan\x1b[K\n\r\x1b[K\x1b[1A" {
+	wantShrink := "\r" + ansi.CursorUp(1) + "Scan" + ansi.EraseLineRight + "\n\r" + ansi.EraseLineRight + ansi.CursorUp(1)
+	if len(writes) != 3 || writes[2] != wantShrink {
 		t.Fatalf("shrinking a frame should remove its old trailing line: %q", writes)
 	}
 
 	live.clear(&writes)
 	live.clear(&writes)
-	if len(writes) != 4 || !strings.HasSuffix(writes[3], "\x1b[?25h") {
+	if len(writes) != 4 || !strings.HasSuffix(writes[3], ansi.ShowCursor) {
 		t.Fatalf("clearing the frame should restore the cursor once: %q", writes)
 	}
 }

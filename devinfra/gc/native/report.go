@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/dustin/go-humanize"
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
@@ -339,12 +340,12 @@ func (p *terminalProgress) paint(out io.Writer, frame string) {
 	var patch strings.Builder
 	oldLines := 0
 	if p.frame == "" {
-		patch.WriteString("\x1b[?25l")
+		patch.WriteString(ansi.HideCursor)
 	} else {
 		oldLines = strings.Count(p.frame, "\n") + 1
 		patch.WriteByte('\r')
 		if oldLines > 1 {
-			fmt.Fprintf(&patch, "\x1b[%dA", oldLines-1)
+			patch.WriteString(ansi.CursorUp(oldLines - 1))
 		}
 	}
 
@@ -356,11 +357,11 @@ func (p *terminalProgress) paint(out io.Writer, frame string) {
 			patch.WriteString("\n\r")
 		}
 		patch.WriteString(row)
-		patch.WriteString("\x1b[K")
+		patch.WriteString(ansi.EraseLineRight)
 	}
 	if extra := oldLines - len(rows); extra > 0 {
-		patch.WriteString(strings.Repeat("\n\r\x1b[K", extra))
-		fmt.Fprintf(&patch, "\x1b[%dA", extra)
+		patch.WriteString(strings.Repeat("\n\r"+ansi.EraseLineRight, extra))
+		patch.WriteString(ansi.CursorUp(extra))
 	}
 	_, _ = io.WriteString(out, patch.String())
 	p.frame = frame
@@ -374,11 +375,11 @@ func (p *terminalProgress) clear(out io.Writer) {
 	var patch strings.Builder
 	for i := 0; i <= strings.Count(p.frame, "\n"); i++ {
 		if i > 0 {
-			patch.WriteString("\x1b[1A")
+			patch.WriteString(ansi.CursorUp(1))
 		}
-		patch.WriteString("\r\x1b[2K")
+		patch.WriteString("\r" + ansi.EraseEntireLine)
 	}
-	patch.WriteString("\x1b[?25h")
+	patch.WriteString(ansi.ShowCursor)
 	_, _ = io.WriteString(out, patch.String())
 	p.frame = ""
 }

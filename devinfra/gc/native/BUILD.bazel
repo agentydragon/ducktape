@@ -15,6 +15,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/devinfra/gc/native",
     visibility = ["//visibility:private"],
     deps = [
+        "@com_github_charmbracelet_x_ansi//:ansi",
         "@com_github_dustin_go_humanize//:go-humanize",
         "@com_github_prometheus_procfs//:procfs",
         "@com_github_spf13_cobra//:cobra",
@@ -39,5 +40,8 @@ go_test(
         "git_test.go",
     ],
     embed = [":native_lib"],
-    deps = ["@land_charm_lipgloss_v2//:lipgloss"],
+    deps = [
+        "@com_github_charmbracelet_x_ansi//:ansi",
+        "@land_charm_lipgloss_v2//:lipgloss",
+    ],
 )

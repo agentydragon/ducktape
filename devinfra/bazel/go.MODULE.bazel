@@ -524,6 +524,7 @@ use_repo(
     "com_github_blacktop_go_macho",
     "com_github_bradleyfalzon_ghinstallation_v2",
     "com_github_cespare_xxhash_v2",
+    "com_github_charmbracelet_x_ansi",
     "com_github_cheynewallace_tabby",
     "com_github_coreos_go_iptables",
     "com_github_coreos_go_systemd_v22",
