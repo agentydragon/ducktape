@@ -155,7 +155,17 @@ func resumeCacheEntries(ctx context.Context, contents *os.File, items []repoCach
 		case err != nil:
 			result.reason = err.Error()
 		default:
-			result = finishCacheEntry(ctx, trash, result)
+			// Check mounts again before each recursive erase. openat2 checks
+			// for mount crossings if the topology changes during erasure.
+			host, err := cacheMounts()
+			switch {
+			case err != nil:
+				result.reason = err.Error()
+			case host.mountUnder(item.path) != "":
+				result.reason = "detached repo cache entry contains a mount"
+			default:
+				result = finishCacheEntry(ctx, trash, result)
+			}
 		}
 		events <- repoCacheOutcome{result}
 	}

@@ -338,23 +338,35 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 			inventory.filesystems = measureFilesystems([]string{filepath.Join(contents.Name(), repoCacheLock)})
 		}
 		events <- inventory
+		// Already-detached entries have left Bazel's lookup namespace.
+		// Their erasure can proceed while references to live entries are scanned.
+		var recovery []repoCacheFinding
+		active := items[:0]
+		for _, item := range items {
+			if !item.recovery {
+				active = append(active, item)
+				continue
+			}
+			events <- item
+			if prune && item.verdict == candidate {
+				recovery = append(recovery, item)
+			}
+		}
+		items = active
+		resumeCacheEntries(ctx, contents, recovery, events)
 		return nil
 	})
 	if err := scans.Wait(); err != nil {
 		events <- repoCacheProblem{err}
 		return
 	}
-	var ready, recovery []repoCacheFinding
+	var ready []repoCacheFinding
 	waiting := map[string][]*deferredRepoCacheEntry{}
 	for _, item := range items {
 		if ctx.Err() != nil {
 			return
 		}
-		if item.verdict == candidate && item.recovery {
-			if prune {
-				recovery = append(recovery, item)
-			}
-		} else if item.verdict == candidate {
+		if item.verdict == candidate {
 			parents := refs[item.path]
 			switch {
 			case refsErr != nil:
@@ -379,7 +391,6 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 	if !prune {
 		return
 	}
-	resumeCacheEntries(ctx, contents, recovery, events)
 
 	promote := func(base string) {
 		for _, item := range waiting[base] {
