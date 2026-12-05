@@ -728,28 +728,30 @@ reads the graph as usual, then converts each chunk before any move runs:
 - **Moves.** One move per owner, in `import_order`, from the chunk to
   `<chunk dir>/<chunk ID>/<owner>.mjs`. `--exclude CHUNK::OWNER` leaves an
   owner's units in the chunk.
-- **Runs.** A run is a maximal interval of `import_order` covered by owners
-  that read a later owner. Its owners form one step; every other owner is a
-  step of its own.
+- **Steps.** Owners in an import cycle (a strongly connected component of
+  the reads) move in one step; every other owner is a step of its own. Steps
+  are ordered so that each follows the steps it reads, earlier `import_order`
+  first: an owner read from an earlier position moves first, and DFS
+  evaluates it first, as without declared lists.
 - **Import lists.** Each move [declares](#import-order) its target's import
   list. The spec's `imports:` (the export's `module_imports`) is used as
   written: `module:` entries name targets of the same chunk, `chunk:` entries
   the module of a `--chunk` binding (a binding without a placement only names
-  a module for these entries). Otherwise the list is derived: within a run,
+  a module for these entries). Otherwise the list is derived: within a step,
   the owner's predecessor first; then the providers of the chunk's imports
   that its units use, the other moved owners it reads (in `import_order`), and
   the chunk itself for a back edge. Each step also declares the chunk's list:
-  its own imports, then every moved owner in `import_order`, a run as its last
-  owner first. DFS then evaluates the moved modules in `import_order`
-  ([plan](plans/lazy_cycles.md)), and the schedule check decides whether that
-  order preserves the source's behavior.
+  its own imports, then the moved steps in order, each as its last owner
+  first. DFS then evaluates the steps in step order and each step's owners in
+  `import_order` ([plan](plans/lazy_cycles.md)). The schedule check decides
+  whether that order preserves the source's behavior.
 
 The steps form one [batch](#batches); `--sequential` checks each step as its
 own operation instead. The verdict carries the converted `moves` (chunk,
 owner, target, units, `importOrder` and `members`), so a refusal names owners:
 the batch refusal's `implicated` positions, or `operation N` (a step) with
 `--sequential`. With `--keep-going`, a refused batch is reported as
-`batchRefusal` and the steps are then checked one at a time as below; a run
+`batchRefusal` and the steps are then checked one at a time as below; a step
 is accepted or refused whole.
 
 An authored list is never repaired. A list that omits a dependency, names an
