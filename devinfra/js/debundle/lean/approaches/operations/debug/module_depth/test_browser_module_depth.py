@@ -24,7 +24,7 @@ from testing.frontend_visual.context import deterministic_browser_context
 pytest_plugins = ("testing.frontend_visual.fixtures",)
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
-DEPTHS = (500, 1_000, 2_000, 4_000, 8_000, 16_000, 32_000)
+DEPTHS = (500, 1_000, 2_000, 2_500, 3_000, 3_500, 4_000, 8_000)
 
 
 def write_chain(directory: Path, n: int) -> None:
@@ -62,7 +62,9 @@ async def load(playwright_driver: Playwright, directory: Path) -> dict[str, obje
         ) as context,
     ):
         page = await context.new_page()
-        await page.goto(f"{origin}/index.html")
+        assert context.browser is not None
+        browser = context.browser.version
+        await page.goto(f"{origin}/index.html", wait_until="commit")
         try:
             await page.wait_for_function(
                 "globalThis.depthResult !== undefined || globalThis.depthError !== undefined",
@@ -73,8 +75,8 @@ async def load(playwright_driver: Playwright, directory: Path) -> dict[str, obje
             return {"loaded": False, "error": f"no result: {str(timeout).splitlines()[0]}"}
         result = await page.evaluate("globalThis.depthResult ?? null")
         if result is None:
-            return {"loaded": False, "error": await page.evaluate("globalThis.depthError")}
-        return {"loaded": True, "ordered": result["ordered"]}
+            return {"loaded": False, "error": await page.evaluate("globalThis.depthError"), "browser": browser}
+        return {"loaded": True, "ordered": result["ordered"], "browser": browser}
 
 
 async def test_browser_module_depth(playwright_driver: Playwright, tmp_path: Path) -> None:
@@ -85,7 +87,7 @@ async def test_browser_module_depth(playwright_driver: Playwright, tmp_path: Pat
         print(n, outcomes[n], flush=True)
     (undeclared_outputs_dir() / "module_depth.json").write_text(json.dumps(outcomes, indent=2))
     # The smallest depth is far below any limit, so the harness itself must work there.
-    assert outcomes[DEPTHS[0]] == {"loaded": True, "ordered": True}
+    assert outcomes[DEPTHS[0]]["ordered"] is True
 
 
 if __name__ == "__main__":
