@@ -626,3 +626,10 @@ js_test(
     entry_point = "operations_ladder/semver_test.mjs",
     env = _OPERATIONS_LADDER_ENV,
 )
+
+filegroup(
+    name = "native_js_fixtures",
+    testonly = True,
+    srcs = _LIBRARY_SOURCES,
+    visibility = ["//devinfra/js/debundle/lean/x/native_js:__pkg__"],
+)

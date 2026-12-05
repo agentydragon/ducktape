@@ -679,3 +679,11 @@ eslint_test(
     name = "eslint_test",
     srcs = [":lint_sources"],
 )
+
+filegroup(
+    name = "native_js_fixtures",
+    srcs = glob([
+        "fixtures/**/*.js",
+        "fixtures/**/*.mjs",
+    ]),
+)

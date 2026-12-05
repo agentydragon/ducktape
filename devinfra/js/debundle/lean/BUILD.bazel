@@ -142,6 +142,7 @@ lean_proof_test(
 lean_library(
     name = "estree_syntax",
     srcs = ["EsmSplit/ESTree/Syntax.lean"],
+    visibility = ["//devinfra/js/debundle/lean/x/native_js:__pkg__"],
 )
 
 lean_library(
@@ -154,6 +155,7 @@ lean_library(
 lean_library(
     name = "estree_encode",
     srcs = ["EsmSplit/ESTree/Encode.lean"],
+    visibility = ["//devinfra/js/debundle/lean/x/native_js:__pkg__"],
     deps = [":estree_syntax"],
 )
 
@@ -2379,6 +2381,7 @@ lean_library(
     name = "corejs_number",
     srcs = ["EsmSplit/CoreJS/Number.lean"],
     module_system = True,
+    visibility = ["//devinfra/js/debundle/lean/x/native_js:__pkg__"],
 )
 
 lean_library(
