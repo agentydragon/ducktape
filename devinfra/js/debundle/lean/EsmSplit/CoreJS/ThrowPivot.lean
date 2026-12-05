@@ -53,7 +53,7 @@ private theorem prefix_rows {r n : Nat} (hr : r ≠ 0) :
       (isolated_access hr isolated access step) tail
     exact ⟨heap'.trans heap, cells'.trans cells, fun _ => region' (runUnit_region step)⟩
 
-private theorem put_region {s : State W} (h : s.region = 0) (r : Nat) (H : Array Obj)
+theorem put_region {s : State W} (h : s.region = 0) (r : Nat) (H : Array Obj)
     (C : Array Binding) :
     ({ ({ s with region := r } : State W).put r H C with region := 0 } : State W) = s.put r H C := by
   cases s
@@ -416,40 +416,6 @@ theorem runUnits_idle {n : Nat} {pivot : LinkedUnit}
 theorem Local.of_false {r : Nat} {R : Addr → Prop} {α : Type} {m : M W α}
     (h : Local r (fun _ => False) m) : Local r R m :=
   fun s t a s' hst hm => h s t a s' ⟨hst.region, hst.region', hst.heap, hst.cells, fun _ f => f.elim⟩ hm
-
-/-- Units isolated from region `q` carry a replacement of it through every outcome. -/
-theorem runUnits_put_isolated {q n : Nat} (hq : q ≠ 0) :
-    ∀ (us : List LinkedUnit), (∀ u ∈ us, IsolatedUnit q u) → ∀ (s : State W),
-      Access [] (Outside q) s → ∀ H C, runUnits n us (s.put q H C) = (runUnits n us s).put q H C
-  | [], _, s, _, H, C => rfl
-  | u :: us, iso, s, access, H, C => by
-    obtain ⟨same, keep⟩ := unit_restore (n := n) hq (iso u List.mem_cons_self) access H C
-    rw [runUnits_cons_apply, runUnits_cons_apply]
-    unfold unitStep
-    rw [same]
-    cases h : runUnit n u.env u.id u.stmt s with
-    | ok f t =>
-      exact runUnits_put_isolated hq us (fun v hv => iso v (List.mem_cons_of_mem _ hv)) t
-        (keep f t h) H C
-    | throw | unknown | fuel => rfl
-
-theorem throwsAt_put_isolated {q n : Nat} (hq : q ≠ 0) {us : List LinkedUnit}
-    (iso : ∀ u ∈ us, IsolatedUnit q u) {s : State W} (access : Access [] (Outside q) s) (H C)
-    (v : Val) (out : Array String) (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) :
-    ThrowsAt n us (s.put q H C) v out world view ↔ ThrowsAt n us s v out world view := by
-  simp only [ThrowsAt, runUnits_put_isolated hq us iso s access H C]
-  constructor
-  · rintro ⟨t, run, hout, hworld, hview⟩
-    cases h : runUnits n us s with
-    | throw v' t' =>
-      rw [h] at run
-      simp only [Res.put, Res.throw.injEq] at run
-      obtain ⟨rfl, rfl⟩ := run
-      exact ⟨t', rfl, hout, hworld, (view_put_isolated hq iso access h H C).symm.trans hview⟩
-    | ok _ _ | unknown _ _ | fuel => rw [h] at run; simp [Res.put] at run
-  · rintro ⟨t, run, hout, hworld, hview⟩
-    exact ⟨t.put q H C, by rw [run]; rfl, hout, hworld,
-      (view_put_isolated hq iso access run H C).trans hview⟩
 
 /-- Two linked unit lists end normally in the same states at every bound, and
 above some bound with the same uncaught exceptions. -/

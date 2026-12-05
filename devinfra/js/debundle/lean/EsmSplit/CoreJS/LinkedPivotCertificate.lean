@@ -1,5 +1,6 @@
 import EsmSplit.CoreJS.ExactProjectedSwap
 import EsmSplit.CoreJS.HiddenRegion
+import EsmSplit.CoreJS.KeptPivot
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedPivotCheck
 import EsmSplit.CoreJS.LinkedPivotInit
@@ -108,57 +109,19 @@ private theorem inertAgree {intrinsics : List StableIntrinsic} {ready : State Wo
     simp only [List.append_assoc] at e1 e2 ⊢
     simp only [ThrowsAt, e1, e2]
 
-/-- Peel observer rows in order, proving isolation in the current heap before
-recursing. Restore each entire row before the arbitrary suffix runs. -/
-private def checkMaskedMove? (intrinsics : List StableIntrinsic) (ready : State World.probe)
-    (pre crossed : List PreparedUnit) (pivot : PreparedUnit)
-    (localStep : PivotLocalFor intrinsics pivot.unit) :
-    List Nat → Option (PLift (MoveEquivalent intrinsics ready pre crossed pivot))
-  | [] => do
-    let ⟨checks⟩ ← (checkPivot ready pre crossed pivot.unit).toOption
-    let ⟨region0⟩ ← if h : ready.region = 0 then some (PLift.up h) else none
-    let ⟨done⟩ ←
-      if h : completionChecked intrinsics ready [] pivot.unit = true then some (PLift.up h) else none
-    return ⟨fun _ => pivotAgree localStep checks region0 done⟩
-  | q :: rest => do
-    let masked := ready.put q #[] #[]
-    let ⟨hq, access, scope⟩ ← checkIsolated? masked q (pre ++ crossed ++ [pivot])
-    let ⟨inner⟩ ← checkMaskedMove? intrinsics masked pre crossed pivot localStep rest
-    return ⟨by
-        simp only [List.map_append, List.map_cons, List.map_nil] at scope
-        let H := ready.heap[q]?.getD #[]
-        let C := ready.cells[q]?.getD #[]
-        have restore (w : World) (display : Display) : (linkState w display masked).put q H C = linkState w display ready := by
-          change linkState w display ((ready.put q #[] #[]).put q H C) = _
-          rw [State.put_put]
-          simp only [State.put, H, C, set!_same rfl]
-        have reordered :
-          ∀ u ∈ original pre ++ [pivot.unit] ++ original crossed, IsolatedUnit q u := by
-          intro u hu
-          apply scope
-          simpa only [List.mem_append, List.mem_singleton, or_assoc, or_left_comm, or_comm] using hu
-        have ok : ∀ (suffix : List LinkedUnit) w, StableIntrinsic.Worlds intrinsics w →
-            ∀ display n (final : State w),
-              runUnits n (original pre ++ original crossed ++ [pivot.unit] ++ suffix)
-                  (linkState w display ready) = .ok () final ↔
-                runUnits n (original pre ++ [pivot.unit] ++ original crossed ++ suffix)
-                  (linkState w display ready) = .ok () final := by
-          intro suffix w hw display n final
-          rw [← restore w display, runUnits_restore hq n _ suffix scope _ _ (Access.linkState access) H C,
-            runUnits_restore hq n _ suffix reordered _ _ (Access.linkState access) H C]
-          apply exists_congr
-          intro t
-          apply and_congr_left
-          intro _
-          simpa only [List.append_nil] using (inner []).1 w hw display n t
-        intro suffix
-        obtain ⟨bound, thrown⟩ := (inner []).2
-        refine ⟨ok suffix, bound, fun w hw display n hn v out world view => ?_⟩
-        apply throwsAt_append_congr (fun t => by simpa only [List.append_nil] using ok [] w hw display n t)
-        intro v out world view
-        rw [← restore w display, throwsAt_put_isolated hq scope (Access.linkState access) H C,
-          throwsAt_put_isolated hq reordered (Access.linkState access) H C]
-        simpa only [List.append_nil] using thrown w hw display n hn v out world view⟩
+/-- A pivot whose region only unreachable rows observe, completing, agrees on every outcome. -/
+private theorem keptAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
+    {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} {A : HeapNode → Prop}
+    (localStep : PivotLocalFor intrinsics pivot) (checks : KeptPivot ready pre crossed pivot A)
+    (region0 : ready.region = 0) (done : completionChecked intrinsics ready [] pivot = true) :
+    RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
+      (pre ++ [pivot] ++ crossed ++ suffix) := by
+  obtain ⟨bound, completes⟩ := completionChecked_sound done
+  refine ⟨fun w hw display n final =>
+      keptPivot_move n final (localStep w hw n) (checks.forWorld w display),
+    bound, fun w hw display n hn v out world view => ?_⟩
+  exact keptPivot_throw n (localStep w hw n) (checks.forWorld w display) region0
+    (fun t ht => completes w hw display n hn t ht) v out world view
 
 /-- Instantiation has already initialized hoisted functions in both links. For an
 inert body step, even a crossed unit that calls the function commutes with it.
@@ -213,20 +176,20 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
     return ⟨by
         simpa only [List.map_append, List.map_cons, List.map_nil] using
           pivotAgree (suffix := original suffix) localStep checks region0 done⟩
+  | .error (.coded code message) => throw (.coded code message)
   | .error why =>
-    let qs := observerRegions ready (pivot.unit.id + 1)
-    if qs.isEmpty then
-      throw why
-    let masked := checkMaskedMove? intrinsics ready pre crossed pivot localStep
-    let some ⟨move⟩ :=
-      masked qs <|>
-        (do
-          let outer ← observerClosure? ready (pivot.unit.id + 1)
-          guard (outer != qs)
-          masked outer) | throw why
+    -- Rows pointing into the region may lie outside everything the window reaches.
+    let r := pivot.unit.id + 1
+    let (K, N) ← (keptEnvelope ready (pre ++ crossed) r).mapError fun node =>
+      .unclassified
+        s!"the linked state already exposes the region of unit {pivot.unit.id}: the moved window reaches {node.describe}, which points into it"
+    let some ⟨checks⟩ := checkKept? ready pre crossed pivot.unit K N | throw why
+    let some ⟨done⟩ :=
+      (if h : completionChecked intrinsics ready [] pivot.unit = true then some (PLift.up h)
+        else none) | throw notCompleted
     return ⟨by
-        simpa only [original, List.map_append, List.map_cons, List.map_nil] using
-          move (original suffix)⟩
+        simpa only [List.map_append, List.map_cons, List.map_nil] using
+          keptAgree (suffix := original suffix) localStep checks region0 done⟩
 
 /-- Move an ordered run across the same crossed code one declaration at a time.
 Each check sees the prefix produced by the previous one. -/

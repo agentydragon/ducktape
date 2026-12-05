@@ -1175,11 +1175,18 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_kept_pivot",
+    srcs = ["EsmSplit/CoreJS/KeptPivot.lean"],
+    deps = [":corejs_throw_pivot"],
+)
+
+lean_library(
     name = "corejs_linked_pivot_certificate",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCertificate.lean"],
     deps = [
         ":corejs_exact_projected_swap",
         ":corejs_hidden_region",
+        ":corejs_kept_pivot",
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
         ":corejs_linked_pivot_init",
@@ -2676,6 +2683,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.JointStatic",
         "EsmSplit.CoreJS.LinkWorld",
         "EsmSplit.CoreJS.LinkedCells",
+        "EsmSplit.CoreJS.KeptPivot",
         "EsmSplit.CoreJS.LinkedPivot",
         "EsmSplit.CoreJS.LinkedPivotCertificate",
         "EsmSplit.CoreJS.LinkedPivotCheck",
@@ -2718,6 +2726,8 @@ lean_proof_test(
         "CoreJS.split_import_alias",
         "CoreJS.split_import_original_cell",
         "CoreJS.LinkedBehavior.checkedPivot_move",
+        "CoreJS.LinkedBehavior.keptPivot_move",
+        "CoreJS.LinkedBehavior.keptPivot_throw",
         "CoreJS.LinkedBehavior.pivotFrameOk_move",
         "CoreJS.LinkedBehavior.pivotFrameOk_sound",
         "CoreJS.LinkedBehavior.certifyDeployment",
@@ -2997,6 +3007,7 @@ lean_proof_test(
         ":corejs_host_frame",
         ":corejs_invocation_frame",
         ":corejs_joint_static",
+        ":corejs_kept_pivot",
         ":corejs_link_world",
         ":corejs_linked_cells",
         ":corejs_linked_pivot",
