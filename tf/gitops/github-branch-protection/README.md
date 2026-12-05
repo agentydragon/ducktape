@@ -9,7 +9,7 @@ This Terraform module manages branch protection for
 - Enforcement is `active`.
 - Required checks are exact GitHub check-run names:
   - `bazel-ci / Test & Build`
-  - `Pre-commit checks`
+  - `Lint and syntax checks`
   - `Build artifacts + imports check`
 - Deletion, force-push, and non-linear history are blocked.
 - Pull requests are required so required checks can run, but the solo-repo
@@ -23,6 +23,16 @@ Workspace has Crossplane `deletionPolicy: Orphan`. It authenticates with
 `flux-system/github-secrets-sync-pat`. That PAT needs GitHub Administration
 read/write because GitHub exposes rulesets under the repository-administration
 API.
+
+## Required check rename
+
+The lint workflow publishes `Lint and syntax checks` and a temporary legacy
+`Pre-commit checks` result derived from it. After Crossplane reports a
+successful apply, verify the protected branch via
+`gh api repos/agentydragon/ducktape/rules/branches/devel`. Once it requires
+`Lint and syntax checks`, remove the legacy job. Open PRs with CI results from
+before the rename need a new run using the updated workflow before they can
+merge under the new rule.
 
 ## Bypass Actors
 
@@ -65,7 +75,7 @@ access control plus the `ducktape-automation` App for GitOps writes.
 
 ## Remaining Cleanup
 
-- `Pre-commit checks` includes Gazelle generated BUILD-file drift checking.
+- `Lint and syntax checks` includes Gazelle generated BUILD-file drift checking.
   `Build artifacts + imports check`
   (the `Nix wheel check` workflow's job name; see
   <../../../.github/workflows/nix-wheel-check.yml>) catches Nix artifact and

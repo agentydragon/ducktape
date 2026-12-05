@@ -13,9 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pre-commit:
-    # The devel ruleset requires this check name.
-    name: Pre-commit checks
+  lint-and-syntax:
+    name: Lint and syntax checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -76,3 +75,16 @@ jobs:
           git ls-files -z -- ':(glob)ansible/*.yaml' ':(exclude)ansible/inventory.yaml' ':(exclude)ansible/requirements.yaml' > "$RUNNER_TEMP/ansible-playbooks"
           mapfile -d '' -t playbooks < "$RUNNER_TEMP/ansible-playbooks"
           ansible/scripts/run-syntax-check.sh "${playbooks[@]}"
+
+  # Remove after Crossplane has applied the new required check context.
+  legacy-pre-commit-check:
+    name: Pre-commit checks
+    needs: lint-and-syntax
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require successful lint and syntax checks
+        env:
+          RESULT: ${{ needs.lint-and-syntax.result }}
+        run: test "$RESULT" = success
