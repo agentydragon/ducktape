@@ -78,6 +78,7 @@ private theorem inertAgree {intrinsics : List StableIntrinsic} {ready : State Wo
 inert body step, even a crossed unit that calls the function commutes with it.
 An allocating initializer still needs the region and capture checks. -/
 private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.probe)
+    (incoming : Thunk (Option (CheckedIncoming ready)))
     (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) :
     Except StructuralRefusal
       (PLift
@@ -107,7 +108,7 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
         throw (.unclassified
           s!"unit {pivot.unit.id} reads a computed key that may not hold a primitive")
       let some ⟨init⟩ := checkInit? ready pre pivot.unit | throw tdz
-      let ⟨checks⟩ ← checkReads ready pre crossed pivot.unit (foreignReads pivot.unit)
+      let ⟨checks⟩ ← checkReads ready incoming pre crossed pivot.unit (foreignReads pivot.unit)
       let some ⟨done⟩ :=
         (if h : completionChecked intrinsics ready (foreignReads pivot.unit) pivot.unit = true then
           some (PLift.up h) else none) | throw notCompleted
@@ -120,7 +121,7 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
         (.coded .nonLocalAllocation s!"unit {pivot.unit.id} is not a local allocating declaration")
   unless completionChecked intrinsics ready [] pivot.unit do
     throw notCompleted
-  let ⟨checks⟩ ← checkWindow ready pre crossed pivot.unit
+  let ⟨checks⟩ ← checkWindow ready incoming pre crossed pivot.unit
   let some ⟨done⟩ :=
     (if h : completionChecked intrinsics ready [] pivot.unit = true then some (PLift.up h)
       else none) | throw notCompleted
@@ -132,6 +133,7 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
 /-- Move an ordered run across the same crossed code one declaration at a time.
 Each check sees the prefix produced by the previous one. -/
 private def checkRun? (intrinsics : List StableIntrinsic) (ready : State World.probe)
+    (incoming : Thunk (Option (CheckedIncoming ready)))
     (pre crossed suffix : List PreparedUnit) :
     (group : List PreparedUnit) →
       Option
@@ -140,8 +142,8 @@ private def checkRun? (intrinsics : List StableIntrinsic) (ready : State World.p
             (original (pre ++ group ++ crossed ++ suffix))))
   | [] => some ⟨by simpa using RunsAgree.refl intrinsics ready (original (pre ++ crossed ++ suffix))⟩
   | a :: rest => do
-    let ⟨first⟩ ← (checkMove intrinsics ready pre crossed (rest ++ suffix) a).toOption
-    let ⟨tail⟩ ← checkRun? intrinsics ready (pre ++ [a]) crossed suffix rest
+    let ⟨first⟩ ← (checkMove intrinsics ready incoming pre crossed (rest ++ suffix) a).toOption
+    let ⟨tail⟩ ← checkRun? intrinsics ready incoming (pre ++ [a]) crossed suffix rest
     return ⟨by
         simp only [original, List.map_append, List.map_cons, List.map_nil, List.append_assoc,
           List.cons_append, List.nil_append] at first tail ⊢
@@ -308,6 +310,7 @@ private def checkRows? (ready : State World.probe) (before : List PreparedUnit) 
 X G b ≃ X b G ≃ b X G ≃ b G X ≃ G b X. Only the two rotations use
 local commutation; every crossing of X uses the regular linked move check. -/
 private def checkGroup? (intrinsics : List StableIntrinsic) (ready : State World.probe)
+    (incoming : Thunk (Option (CheckedIncoming ready)))
     (pre crossed group suffix : List PreparedUnit) (b : PreparedUnit) :
     Option
       (PLift
@@ -320,8 +323,9 @@ private def checkGroup? (intrinsics : List StableIntrinsic) (ready : State World
     if nodup : ((b :: group).map (·.unit.id)).Nodup then
       if checked : group.all (fun a => (checkedLocal? intrinsics a.unit).isSome) then
         let ⟨rows⟩ ← checkRows? ready (pre ++ crossed) (b :: group)
-        let ⟨moveB⟩ ← (checkMove intrinsics ready pre crossed (group ++ suffix) b).toOption
-        let ⟨moveGroup⟩ ← checkRun? intrinsics ready (pre ++ [b]) crossed suffix group
+        let ⟨moveB⟩ ←
+          (checkMove intrinsics ready incoming pre crossed (group ++ suffix) b).toOption
+        let ⟨moveGroup⟩ ← checkRun? intrinsics ready incoming (pre ++ [b]) crossed suffix group
         have ids : ((b.unit :: original group).map (·.id)).Nodup := by
           simpa only [original, List.map_cons, List.map_map, Function.comp_def] using nodup
         have locals : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n,
@@ -379,6 +383,7 @@ private structure Gathered (intrinsics : List StableIntrinsic) (ready : State Wo
 initializer. A unit not requested next moves before `p` and the members
 gathered so far, by the regular linked move check. -/
 private def gather? (intrinsics : List StableIntrinsic) (ready : State World.probe)
+    (incoming : Thunk (Option (CheckedIncoming ready)))
     (pre : List PreparedUnit) (regions : List Nat) (p : PreparedUnit) :
     (skipped members suffix : List PreparedUnit) → (ids : List Nat) →
       Option (Gathered intrinsics ready pre skipped p members suffix ids)
@@ -391,15 +396,17 @@ private def gather? (intrinsics : List StableIntrinsic) (ready : State World.pro
           simp only [original, List.map_append, List.map_cons, List.append_assoc,
             List.cons_append, List.nil_append]
           exact RunsAgree.refl intrinsics ready _⟩
-      let g ← gather? intrinsics ready pre regions p skipped (members ++ [u]) us ids
+      let g ← gather? intrinsics ready incoming pre regions p skipped (members ++ [u]) us ids
       return ⟨g.skipped', g.members', g.b, g.tail, g.ids', by have := g.shorter; simp; omega, by
         have later := g.equivalent
         simp only [original, List.map_append, List.map_cons, List.append_assoc, List.cons_append,
           List.nil_append] at later ⊢
         exact later⟩
     guard !captured
-    let ⟨move⟩ ← (checkMove intrinsics ready (pre ++ skipped) ([p] ++ members) us u).toOption
-    let g ← gather? intrinsics ready pre regions p (skipped ++ [u]) members us (id :: ids)
+    let ⟨move⟩ ←
+      (checkMove intrinsics ready incoming (pre ++ skipped) ([p] ++ members) us u).toOption
+    let g ←
+      gather? intrinsics ready incoming pre regions p (skipped ++ [u]) members us (id :: ids)
     return ⟨g.skipped', g.members', g.b, g.tail, g.ids', g.shorter, by
       have later := g.equivalent
       simp only [original, List.map_append, List.map_cons, List.append_assoc, List.cons_append,
@@ -409,6 +416,7 @@ private def gather? (intrinsics : List StableIntrinsic) (ready : State World.pro
 /-- Match the requested order from left to right. Each move is checked against
 the prefix already placed, including units moved by previous steps. -/
 private def checkSchedule (intrinsics : List StableIntrinsic) (ready : State World.probe)
+    (incoming : Thunk (Option (CheckedIncoming ready)))
     (prefixRev remaining : List PreparedUnit) :
     List Nat →
       Except StructuralRefusal (CheckedSchedule intrinsics ready (prefixRev.reverse ++ remaining))
@@ -433,16 +441,17 @@ private def checkSchedule (intrinsics : List StableIntrinsic) (ready : State Wor
       -- A capturer already in order needs a gather only when its successor is not requested next.
       let displaced := !crossed.isEmpty || suffix.head?.map (·.unit.id) != rest.head?
       if !regions.isEmpty && displaced then
-        if let some g := gather? intrinsics ready (prefixRev.reverse ++ crossed) regions pivot [] []
-            suffix rest then
+        if let some g :=
+            gather? intrinsics ready incoming (prefixRev.reverse ++ crossed) regions pivot [] []
+              suffix rest then
           let group := pivot :: g.members'
           let crossed' := crossed ++ g.skipped'
           if let some ⟨move⟩ :=
-              checkGroup? intrinsics ready prefixRev.reverse crossed' group g.tail g.b then
+              checkGroup? intrinsics ready incoming prefixRev.reverse crossed' group g.tail g.b then
             have : g.ids'.length < rest.length := g.shorter
             let next ←
-              checkSchedule intrinsics ready (g.b :: group.reverse ++ prefixRev) (crossed' ++ g.tail)
-                g.ids'
+              checkSchedule intrinsics ready incoming (g.b :: group.reverse ++ prefixRev)
+                (crossed' ++ g.tail) g.ids'
             return ⟨next.units, next.moves + g.skipped'.length + group.length + 1, by
                 have gathered := g.equivalent
                 have before := move
@@ -452,14 +461,14 @@ private def checkSchedule (intrinsics : List StableIntrinsic) (ready : State Wor
                   original, List.map_append, List.map_cons, List.map_nil] at gathered before after ⊢
                 exact gathered.trans (before.trans after)⟩
       if hc : crossed = [] then
-        let next ← checkSchedule intrinsics ready (pivot :: prefixRev) suffix rest
+        let next ← checkSchedule intrinsics ready incoming (pivot :: prefixRev) suffix rest
         return ⟨next.units, next.moves, by
             have after := next.equivalent
             simp only [split, hc, List.nil_append, List.reverse_cons, List.append_assoc,
               List.singleton_append] at after ⊢
             exact after⟩
-      let ⟨move⟩ ← checkMove intrinsics ready prefixRev.reverse crossed suffix pivot
-      let next ← checkSchedule intrinsics ready (pivot :: prefixRev) (crossed ++ suffix) rest
+      let ⟨move⟩ ← checkMove intrinsics ready incoming prefixRev.reverse crossed suffix pivot
+      let next ← checkSchedule intrinsics ready incoming (pivot :: prefixRev) (crossed ++ suffix) rest
       return ⟨next.units, next.moves + 1, by
           rw [split]
           have step := move
@@ -477,11 +486,13 @@ inductive StructuralProof where
 /-- The schedule checker also serves proof-local sequences whose executions
 have already been related to the original unit lists. -/
 private def checkRuns (intrinsics : List StableIntrinsic) (ready : State World.probe)
+    (incoming : Thunk (Option (CheckedIncoming ready)))
     (source candidate : List LinkedUnit) :
     Except StructuralRefusal (Nat × PLift (RunsAgree intrinsics ready source candidate)) :=
   do
   let schedule ←
-    checkSchedule intrinsics ready [] (source.map PreparedUnit.ofUnit) (candidate.map LinkedUnit.id)
+    checkSchedule intrinsics ready incoming [] (source.map PreparedUnit.ofUnit)
+      (candidate.map LinkedUnit.id)
   let some ⟨same⟩ :=
     sameUnits? schedule.units
       candidate | throw (.unclassified "the linked schedules differ in unit order, syntax, or scope")
@@ -586,8 +597,10 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
         exact runs w display n
       return ⟨.allOutcomes, .singlePivot,
         ⟨equivalent, sameExports, throwEquivalent_of_runs equivalent⟩⟩
+  -- Built on the first pivot that needs an envelope, then shared by every pivot.
+  let incoming := Thunk.mk fun _ => CheckedIncoming.of? before.ready
   let runs ←
-    match checkRuns intrinsics before.ready sourceUnits candidateUnits with
+    match checkRuns intrinsics before.ready incoming sourceUnits candidateUnits with
     | .ok ok =>
       pure ok
     | .error why =>
@@ -610,7 +623,7 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
           PrefixProjection.prepareExact recordPivots before.ready sourceUnits
         let ⟨afterUnits, ⟨right⟩⟩ :=
           PrefixProjection.prepareExact recordPivots before.ready candidateUnits
-        let (count, ⟨middle⟩) ← checkRuns intrinsics before.ready beforeUnits afterUnits
+        let (count, ⟨middle⟩) ← checkRuns intrinsics before.ready incoming beforeUnits afterUnits
         pure
             (count,
               PLift.up

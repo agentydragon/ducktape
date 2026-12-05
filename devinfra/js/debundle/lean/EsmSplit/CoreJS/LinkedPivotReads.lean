@@ -257,12 +257,13 @@ def checkRegions {w : World} (ready : State w) (pre crossed : List PreparedUnit)
       · exact tail b hb⟩
 
 /-- The frame checks for a pivot that reads bindings in other regions. -/
-def checkReads {w : World} (ready : State w) (pre crossed : List PreparedUnit)
+def checkReads {w : World} (ready : State w) (incoming : Thunk (Option (CheckedIncoming ready)))
+    (pre crossed : List PreparedUnit)
     (pivot : LinkedUnit) (reads : List Addr) :
     Except StructuralRefusal
       (PLift (∃ A, CheckedReads ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot reads A)) :=
   do
-  let ⟨own⟩ ← checkWindow ready pre crossed pivot
+  let ⟨own⟩ ← checkWindow ready incoming pre crossed pivot
   let ⟨regions⟩ ← checkRegions ready pre crossed pivot.id reads
   return ⟨by obtain ⟨A, own⟩ := own; exact ⟨A, own, regions⟩⟩
 
