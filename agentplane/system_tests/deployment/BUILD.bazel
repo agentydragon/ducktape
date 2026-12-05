@@ -101,20 +101,38 @@ pkg_tar(
 # process-lifecycle fixtures, plus curl and git (the `trixie_e2e` package set) for scripted commands;
 # the Nix-built production image supplies the full toolset. As in production, the runner is not in it:
 # the Pod runs it from the volume of the production runner disk image.
-# Both harnesses, for scenarios that run a turn.
+_ENVIRONMENT_TOOLS_TARS = [
+    "//third_party/debian_slim:cacerts",
+    "@trixie_e2e//:flat",
+    ":runner_cli_link",
+]
+
+_CODEX_HARNESS_TARS = [
+    ":runner_codex_harness",
+    ":runner_codex_link",
+]
+
+oci_image(
+    name = "environment_tools_no_harness_image",
+    base = "@debian_trixie_slim_linux_amd64",
+    tars = _ENVIRONMENT_TOOLS_TARS + [":runner_kubectl"],
+    user = "1000:1000",
+)
+
+oci_image(
+    name = "environment_tools_codex_image",
+    base = "@debian_trixie_slim_linux_amd64",
+    tars = _ENVIRONMENT_TOOLS_TARS + _CODEX_HARNESS_TARS + [":runner_kubectl"],
+    user = "1000:1000",
+)
+
 oci_image(
     name = "environment_tools_harnesses_image",
     base = "@debian_trixie_slim_linux_amd64",
-    tars = [
-        "//third_party/debian_slim:cacerts",
-        "@trixie_e2e//:flat",
-        ":runner_cli_link",
+    tars = _ENVIRONMENT_TOOLS_TARS + [
         ":runner_claude_harness",
         ":runner_claude_link",
-        ":runner_codex_harness",
-        ":runner_codex_link",
-        ":runner_kubectl",
-    ],
+    ] + _CODEX_HARNESS_TARS + [":runner_kubectl"],
     user = "1000:1000",
 )
 

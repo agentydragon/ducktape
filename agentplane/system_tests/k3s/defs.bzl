@@ -88,8 +88,9 @@ BACKEND_SERVICE_IMAGES = {
 APP_IMAGES = {
     "//agentplane/app:image": "git.allegedly.works/ducktape-ci/agentplane-app:unset",
 }
+ENVIRONMENT_TOOLS_REFERENCE = "git.allegedly.works/ducktape-ci/environment-tools:unset"
 HARNESSES_IMAGES = {
-    "//agentplane/system_tests/deployment:environment_tools_harnesses_image": "git.allegedly.works/ducktape-ci/environment-tools:unset",
+    "//agentplane/system_tests/deployment:environment_tools_harnesses_image": ENVIRONMENT_TOOLS_REFERENCE,
 }
 CENTRAL_IMAGES = {
     "//agentplane/sampler/cmd:service_image": "git.allegedly.works/ducktape-ci/agentplane-central-sampler:unset",
