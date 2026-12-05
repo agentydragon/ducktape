@@ -1,6 +1,6 @@
 import EsmSplit.Approaches.Operations.Graph
 import EsmSplit.CoreJS.Run
-import EsmSplit.SplitFiles
+import EsmSplit.ModuleFiles
 
 /-! Run the program the operations CLI checks in concrete worlds and report how
 it ends. `probe FILE...` lowers every module (as `--lower-all`);
@@ -19,7 +19,7 @@ whose reason is not an unanswered world request is reached in every world
 that drives the run to that point. -/
 
 open Lean (Json)
-open EsmSplit.SplitFiles
+open EsmSplit.ModuleFiles
 open EsmSplit.Approaches.Operations
 open CoreJS
 
