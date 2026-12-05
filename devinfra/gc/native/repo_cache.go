@@ -468,8 +468,28 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 			}
 			promote(base)
 		}
-		for len(removedBases) > 0 && ctx.Err() == nil {
-			promote(<-removedBases)
+		if len(ready) == 0 || len(waiting) == 0 {
+			continue
+		}
+		// A fresh reference inventory is required for each batch under
+		// Bazel's exclusive lock. Joins need not be buffered to share one
+		// check. Bound the wait from the first promotion so a slow base
+		// does not hold up cache erasure, and skip it for the initial batch.
+		deadline := time.After(50 * time.Millisecond)
+	collect:
+		for len(waiting) > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-deadline:
+				break collect
+			case base, ok := <-removedBases:
+				if !ok {
+					removedBases = nil
+					break collect
+				}
+				promote(base)
+			}
 		}
 	}
 }
