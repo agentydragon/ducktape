@@ -26,7 +26,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 var testEpoch = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -46,16 +45,11 @@ func summaryOf(f fixture, sessionID string, sandbox contract.SandboxRef, first *
 func TestGetSessionReadsTheLaunchedIncarnationsSession(t *testing.T) {
 	f := newFixture(t)
 	launched := f.launch(t, "test-worker")
-	var sandbox sandboxapi.Sandbox
-	if err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: launched.Name}, &sandbox); err != nil {
-		t.Fatal(err)
-	}
+	sandbox := f.sandbox(t, launched.Name)
 	meta.SetStatusCondition(&sandbox.Status.Conditions, metav1.Condition{
 		Type: sandboxapi.ConditionReady, Status: metav1.ConditionFalse, Reason: "TestStarting", Message: "test message",
 	})
-	if err := kube.Status().Update(t.Context(), &sandbox); err != nil {
-		t.Fatal(err)
-	}
+	f.records.WriteStatus(t, sandbox)
 	session := uuid.NewString()
 	at := timestamppb.New(testEpoch)
 	f.dispatcher.hold(&dispatcherpb.Session{

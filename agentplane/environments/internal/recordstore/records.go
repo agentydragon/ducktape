@@ -13,8 +13,9 @@ import (
 // otherwise the custom resources Objects serves. A write fails with the API server's error either way: Conflict when
 // the record changed since the caller read it, AlreadyExists when a create's name is taken.
 //
-// CLEANUP(added 2026-12-05): Drop Authoritative, making Store's rows the only Sandbox records, once the Environments
-// tests and the EnvironmentService serving fixture record their Sandboxes as rows. Every deployment sets it.
+// CLEANUP(added 2026-12-05): Drop Authoritative, making Store's rows the only Sandbox records, once the
+// EnvironmentService serving fixture (testing/serving_fixture) records its Sandboxes as rows. Every deployment and
+// every Go test fixture sets it.
 type Records struct {
 	// Objects reads and writes the API server, uncached.
 	Objects client.Client

@@ -6,7 +6,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
@@ -23,19 +22,21 @@ import (
 // Launcher serves production launch and inventory read handlers over TLS to the exact Actions service SVID, as
 // orchestration_v1's deployment grants them, resolving Identities through policy, the PolicyService of namespace.
 // policy's Sandbox checks read these Environments, as the Policy Controller's do.
-func Launcher(t *testing.T, namespace string, objects client.WithWatch, policy *policyservicetesting.Fixture) environmentpb.EnvironmentServiceClient {
+func Launcher(t *testing.T, namespace string, objects client.WithWatch, policy *policyservicetesting.Fixture, records Records) environmentpb.EnvironmentServiceClient {
 	t.Helper()
 	identities := policy.View()
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: namespace, Objects: objects, Records: recordstore.Records{Objects: objects}, Identities: identities,
+		Namespace: namespace, Objects: objects, Records: records.writes(objects), Identities: identities,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	service, err := environmentservice.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
-		Claims:           sandboxclaims.Disabled(),
-		ServiceReaders:   sets.New(peertls.ActionsURI, peertls.PolicyControllerURI),
-		ServiceLaunchers: sets.New(peertls.ActionsURI),
+		Claims:               sandboxclaims.Disabled(),
+		Records:              records.store,
+		AuthoritativeRecords: true,
+		ServiceReaders:       sets.New(peertls.ActionsURI, peertls.PolicyControllerURI),
+		ServiceLaunchers:     sets.New(peertls.ActionsURI),
 	})
 	if err != nil {
 		t.Fatal(err)

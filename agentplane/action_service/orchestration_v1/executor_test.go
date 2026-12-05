@@ -32,8 +32,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -44,10 +44,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 		"inbox_tags": ["test-tag"], "bootstrap": "true", "wake_on_send": true, "idle_suspend_after_seconds": 600,
 		"launcher_grants": ["submit_input", "send_message", "create_session", "read_turns", "wait_for_turn"]
 	}`))
-	var sandbox sandboxapi.Sandbox
-	if err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: "test-worker"}, &sandbox); err != nil {
-		t.Fatal(err)
-	}
+	sandbox := f.sandbox(t, "test-worker")
 	if launched.Sandbox != (contract.SandboxRef{Name: "test-worker", UID: sandbox.UID}) {
 		t.Errorf("launch answered %v, want the Sandbox %s", launched.Sandbox, sandbox.UID)
 	}
@@ -232,10 +229,7 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 		binding.Labels[policyapi.IdentityUIDLabel] != string(launcher.UID) {
 		t.Fatalf("launcher grant owners = %+v, labels %v", binding.OwnerReferences, binding.Labels)
 	}
-	var sandbox sandboxapi.Sandbox
-	if err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: "test-worker"}, &sandbox); err != nil {
-		t.Fatal(err)
-	}
+	sandbox := f.sandbox(t, "test-worker")
 	var intent struct {
 		Actor struct {
 			Kind            string `json:"kind"`
@@ -287,7 +281,6 @@ func TestRefusedChangedLaunchPreservesItsAdoptedIdentity(t *testing.T) {
 	f := newFixture(t)
 	launch := `{"name":"test-worker","template":"test-template","policy_sets":["test-extra-policy"]%s}`
 	first := resultOf[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, "")))
-	key := client.ObjectKey{Namespace: f.namespace, Name: first.Sandbox.Name}
 	identity := f.getIdentity(t, first.Sandbox.Name)
 	uid := identity.UID
 	changed := fmt.Sprintf(launch, `,"bootstrap":"different launch"`)
@@ -300,9 +293,8 @@ func TestRefusedChangedLaunchPreservesItsAdoptedIdentity(t *testing.T) {
 	if binding := f.identityGrant(t, identity); binding.Labels[policyapi.IdentityUIDLabel] != string(uid) {
 		t.Fatalf("Identity binding labels = %v, want the original Identity", binding.Labels)
 	}
-	var sandbox sandboxapi.Sandbox
-	if err := kube.Get(t.Context(), key, &sandbox); err != nil || sandbox.UID != first.Sandbox.UID || sandbox.Spec.Identity == nil || sandbox.Spec.Identity.Name != identity.Name {
-		t.Fatalf("refused changed launch altered the original Sandbox: %+v, %v", sandbox.Spec, err)
+	if sandbox := f.sandbox(t, first.Sandbox.Name); sandbox.UID != first.Sandbox.UID || sandbox.Spec.Identity == nil || sandbox.Spec.Identity.Name != identity.Name {
+		t.Fatalf("refused changed launch altered the original Sandbox: %+v", sandbox.Spec)
 	}
 }
 
@@ -312,19 +304,15 @@ func TestRefusedNewLaunchRollsBackItsNewIdentity(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "test-worker", Namespace: f.namespace},
 		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "another-identity"}},
 	}
-	if err := kube.Create(t.Context(), sandbox); err != nil {
-		t.Fatal(err)
-	}
+	f.records.Record(t, sandbox)
 	if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template"}`).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
 		t.Fatalf("new launch failed %v, want sandbox_exists", kind)
 	}
-	key := client.ObjectKeyFromObject(sandbox)
 	if identity, found := f.lookupIdentity(t, sandbox.Name); found {
 		t.Fatalf("new Identity after refused launch: %v, want none", identity)
 	}
-	var preserved sandboxapi.Sandbox
-	if err := kube.Get(t.Context(), key, &preserved); err != nil || preserved.UID != sandbox.UID {
-		t.Fatalf("refused new launch altered the existing Sandbox: %v", err)
+	if preserved := f.sandbox(t, sandbox.Name); preserved.UID != sandbox.UID {
+		t.Fatalf("refused new launch replaced the existing Sandbox with %s", preserved.UID)
 	}
 }
 
@@ -347,14 +335,12 @@ func TestRefusedLaunchPreservesItsIdentityAdoptedByACompetingLaunch(t *testing.T
 	if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template"}`).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
 		t.Fatalf("losing launch failed %v, want sandbox_exists", kind)
 	}
-	key := client.ObjectKey{Namespace: f.namespace, Name: "test-worker"}
 	identity, found := f.lookupIdentity(t, "test-worker")
 	if !found {
 		t.Fatal("losing launch deleted the winning launch's Identity")
 	}
-	var sandbox sandboxapi.Sandbox
-	if err := kube.Get(t.Context(), key, &sandbox); err != nil || sandbox.Spec.Identity == nil || sandbox.Spec.Identity.Name != identity.Name || sandbox.Spec.Bootstrap != "competing launch" {
-		t.Fatalf("winning launch = %+v, %v", sandbox.Spec, err)
+	if sandbox := f.sandbox(t, "test-worker"); sandbox.Spec.Identity == nil || sandbox.Spec.Identity.Name != identity.Name || sandbox.Spec.Bootstrap != "competing launch" {
+		t.Fatalf("winning launch = %+v", sandbox.Spec)
 	}
 }
 
@@ -395,9 +381,8 @@ func TestALaunchNamingAPolicySetItCannotBindIsRefused(t *testing.T) {
 			t.Errorf("a launch naming %s failed %v, want %v", test.policySet, kind, test.kind)
 		}
 	}
-	err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: "test-second"}, &sandboxapi.Sandbox{})
-	if !apierrors.IsNotFound(err) {
-		t.Errorf("reading the Sandbox of a refused launch: %v, want it absent", err)
+	if sandbox, found := f.records.Get(t, types.NamespacedName{Namespace: f.namespace, Name: "test-second"}); found {
+		t.Errorf("a refused launch recorded the Sandbox %s", sandbox.UID)
 	}
 }
 

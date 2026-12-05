@@ -5,7 +5,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -13,13 +12,13 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/wake"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
-	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing.T) {
@@ -32,24 +31,14 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 		{name: "broker absent", wantWake: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			api := kubeapiserver.StartForTest(t)
-
 			scheme := runtime.NewScheme()
-			for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, sandboxapi.AddToScheme, policyapi.AddToScheme} {
-				if err := add(scheme); err != nil {
-					t.Fatal(err)
-				}
-			}
-			objects, err := client.NewWithWatch(api.Config, client.Options{Scheme: scheme})
-			if err != nil {
+			if err := corev1.AddToScheme(scheme); err != nil {
 				t.Fatal(err)
 			}
-
+			// The wake reads only the Sandbox's record and Identity; no Pod or ServiceAccount exists here.
+			objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 			ctx := t.Context()
 			namespace := "fake-action-wake-" + uuid.NewString()[:8]
-			if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}); err != nil {
-				t.Fatal(err)
-			}
 			policy := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI)
 			created := policy.CreateIdentityAndWait(t, "fake-action-owner")
 			identity := &identitypb.Identity{Name: created.Name, Uid: created.UID}
@@ -61,26 +50,22 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 					Template: "fake-template", Running: true, WakeOnSend: true, WakeGeneration: generation,
 					Identity: &sandboxapi.IdentityRef{Name: identity.GetName()},
 				},
+				Status: sandboxapi.SandboxStatus{
+					OperatingMode:             sandboxapi.OperatingModeSuspended,
+					StopStage:                 sandboxapi.StopStageStopped,
+					SuspendedBy:               &idle,
+					SuspendedAtWakeGeneration: proto.Int64(generation),
+				},
 			}
-			if err := objects.Create(ctx, sandbox); err != nil {
-				t.Fatal(err)
-			}
-			sandbox.Status = sandboxapi.SandboxStatus{
-				OperatingMode:             sandboxapi.OperatingModeSuspended,
-				StopStage:                 sandboxapi.StopStageStopped,
-				SuspendedBy:               &idle,
-				SuspendedAtWakeGeneration: proto.Int64(generation),
-			}
-			if err := objects.Status().Update(ctx, sandbox); err != nil {
-				t.Fatal(err)
-			}
+			records := servicetest.NewRecords(t)
+			records.Record(t, sandbox)
 
 			queueStore := testStore(t, 3)
 			var wakeServiceCallers []string
 			if tc.broker {
 				wakeServiceCallers = []string{peertls.ActionsURI}
 			}
-			manager, err := wake.NewManager(servicetest.Sessions(t, namespace, objects, policy, wakeServiceCallers), namespace, queueStore)
+			manager, err := wake.NewManager(servicetest.Sessions(t, namespace, objects, policy, records, wakeServiceCallers), namespace, queueStore)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -121,9 +106,9 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			if err != nil {
 				t.Fatal("read wake assessment:", err)
 			}
-			var current sandboxapi.Sandbox
-			if err := objects.Get(ctx, client.ObjectKeyFromObject(sandbox), &current); err != nil {
-				t.Fatal(err)
+			current, found := records.Get(t, types.NamespacedName{Namespace: namespace, Name: sandbox.Name})
+			if !found {
+				t.Fatal("the Sandbox's record is gone")
 			}
 			if tc.wantWake {
 				if stored.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED ||
