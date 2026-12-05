@@ -7512,6 +7512,8 @@ data:
             workspace_provenance: DEPLOYMENT_CONFIG
             workspace_root_enforced: true
             creates_missing_cwd: true
+      template_writers:
+        - spiffe://agentplane/crossplane-provider-agentplane
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
@@ -7665,6 +7667,14 @@ spec:
         - matchLabels:
             app.kubernetes.io/name: agentplane-environment-runtime
             k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8082"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: crossplane-system
+            pkg.crossplane.io/provider: crossplane-provider-agentplane
       toPorts:
         - ports:
             - port: "8082"
@@ -16559,3 +16569,931 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: egress
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: EnvironmentTemplate
+metadata:
+  name: environment-tools
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    pod:
+      metadata:
+        labels:
+          agentplane.io/otel-class: environment-runtime
+          agentplane.io/otel-emitter: "true"
+          app.kubernetes.io/name: agentplane-environment-runtime
+      spec:
+        automountServiceAccountToken: false
+        containers:
+          - args:
+              - --config
+              - /run/agentplane/config/environment-runtime.json
+              - --launch-file
+              - /run/agentplane/sandbox/launch.json
+            command:
+              - /run/agentplane/environment/bin/agentplane-environment-runtime
+            env:
+              - name: OTEL_SERVICE_NAME
+                value: agentplane-environment-runtime
+              - name: OTEL_RESOURCE_ATTRIBUTES
+                value: service.namespace=agentplane,deployment.environment.name=agentplane-staging
+              - name: OTEL_TRACES_EXPORTER
+                value: otlp
+              - name: OTEL_EXPORTER_OTLP_PROTOCOL
+                value: grpc
+              - name: OTEL_EXPORTER_OTLP_ENDPOINT
+                value: http://127.0.0.1:3130
+              - name: OTEL_TRACES_SAMPLER
+                value: parentbased_always_on
+              - name: BBR_BUILDBUDDY_API_KEY_FILE
+                value: /run/buildbuddy/api-key
+              - name: HTTP_PROXY
+                value: http://127.0.0.1:3128
+              - name: HTTPS_PROXY
+                value: http://127.0.0.1:3128
+              - name: http_proxy
+                value: http://127.0.0.1:3128
+              - name: https_proxy
+                value: http://127.0.0.1:3128
+              - name: NO_PROXY
+                value: 127.0.0.1,localhost
+              - name: no_proxy
+                value: 127.0.0.1,localhost
+              - name: SSL_CERT_FILE
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: NODE_EXTRA_CA_CERTS
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: CURL_CA_BUNDLE
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: GIT_SSL_CAINFO
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: REQUESTS_CA_BUNDLE
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: AGENTPLANE_ACTIONS_URL
+                value: http://actions.agentplane-staging.svc.cluster.local:8080
+              - name: AGENTPLANE_SESSIONS_URL
+                value: http://sessions.agentplane-staging.svc.cluster.local:8080
+              - name: AGENTPLANE_ENVIRONMENTS_URL
+                value: http://127.0.0.1:3130
+              - name: AGENTPLANE_HISTORY_URL
+                value: http://127.0.0.1:3130
+              - name: AGENTPLANE_NOTIFICATIONS_GRPC_URL
+                value: http://127.0.0.1:3130
+              - name: AGENTPLANE_EGRESS_GRPC_URL
+                value: http://127.0.0.1:3130
+              - name: ANTHROPIC_AUTH_TOKEN
+                value: unused
+              - name: OPENAI_API_KEY
+                value: unused
+              - name: TZ
+                value: America/Los_Angeles
+            image: git.allegedly.works/ducktape-ci/environment-tools:unset
+            name: environment-runtime
+            ports:
+              - containerPort: 9090
+                name: env-runtime
+            resources:
+              limits:
+                cpu: "2"
+                memory: 4Gi
+              requests:
+                cpu: 500m
+                memory: 1Gi
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+            volumeMounts:
+              - mountPath: /state
+                name: state
+              - mountPath: /state/workspaces
+                name: workspace
+              - mountPath: /run/agentplane/environment
+                name: environment
+                readOnly: true
+              - mountPath: /run/agentplane/trust/ca-certificates.crt
+                name: egress-ca
+                readOnly: true
+                subPath: ca-certificates.crt
+              - mountPath: /etc/ssl/certs/ca-certificates.crt
+                name: egress-ca
+                readOnly: true
+                subPath: ca-certificates.crt
+              - mountPath: /run/agentplane/trust/ca-certificates.p12
+                name: egress-ca
+                readOnly: true
+                subPath: ca-certificates.p12
+              - mountPath: /run/agentplane/config/environment-runtime.json
+                name: environment-runtime-config
+                readOnly: true
+                subPath: environment-runtime.json
+              - mountPath: /home/runner
+                name: home
+              - mountPath: /tmp
+                name: tmp
+              - mountPath: /run/agentplane/executor
+                name: codex-executor
+              - mountPath: /run/buildbuddy
+                name: buildbuddy-api-key
+                readOnly: true
+            workingDir: /state
+          - args:
+              - companion
+              - --socket
+              - /run/agentplane/executor/control.sock
+              - --listen
+              - ws://127.0.0.1:4501
+              - --health-listen
+              - :4502
+              - --binary
+              - /run/agentplane/environment/bin/agentplane-execution-service
+            command:
+              - /run/agentplane/environment/bin/agentplane-execution-service
+            env:
+              - name: HTTP_PROXY
+                value: http://127.0.0.1:3128
+              - name: HTTPS_PROXY
+                value: http://127.0.0.1:3128
+              - name: http_proxy
+                value: http://127.0.0.1:3128
+              - name: https_proxy
+                value: http://127.0.0.1:3128
+              - name: NO_PROXY
+                value: 127.0.0.1,localhost
+              - name: no_proxy
+                value: 127.0.0.1,localhost
+              - name: SSL_CERT_FILE
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: NODE_EXTRA_CA_CERTS
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: CURL_CA_BUNDLE
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: GIT_SSL_CAINFO
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: REQUESTS_CA_BUNDLE
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: BBR_BUILDBUDDY_API_KEY_FILE
+                value: /run/buildbuddy/api-key
+              - name: TZ
+                value: America/Los_Angeles
+            image: git.allegedly.works/ducktape-ci/environment-tools:unset
+            livenessProbe:
+              failureThreshold: 3
+              httpGet:
+                path: /healthz
+                port: 4502
+              initialDelaySeconds: 5
+              periodSeconds: 5
+              timeoutSeconds: 2
+            name: codex-executor
+            readinessProbe:
+              failureThreshold: 1
+              httpGet:
+                path: /healthz
+                port: 4502
+              periodSeconds: 2
+              timeoutSeconds: 2
+            resources:
+              limits:
+                cpu: "2"
+                memory: 4Gi
+              requests:
+                cpu: 250m
+                memory: 1Gi
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+            volumeMounts:
+              - mountPath: /state
+                name: state
+              - mountPath: /state/workspaces
+                name: workspace
+              - mountPath: /run/agentplane/environment
+                name: environment
+                readOnly: true
+              - mountPath: /run/agentplane/trust/ca-certificates.crt
+                name: egress-ca
+                readOnly: true
+                subPath: ca-certificates.crt
+              - mountPath: /etc/ssl/certs/ca-certificates.crt
+                name: egress-ca
+                readOnly: true
+                subPath: ca-certificates.crt
+              - mountPath: /run/agentplane/trust/ca-certificates.p12
+                name: egress-ca
+                readOnly: true
+                subPath: ca-certificates.p12
+              - mountPath: /home/runner
+                name: home
+              - mountPath: /tmp
+                name: tmp
+              - mountPath: /run/agentplane/executor
+                name: codex-executor
+              - mountPath: /run/buildbuddy
+                name: buildbuddy-api-key
+                readOnly: true
+            workingDir: /state
+        imagePullSecrets:
+          - name: forgejo-images-creds
+        initContainers:
+          - env:
+              - name: AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE
+                value: /etc/agentplane-egress-sidecar/settings.yaml
+              - name: OTEL_SERVICE_NAME
+                value: agentplane-egress-sidecar
+              - name: OTEL_RESOURCE_ATTRIBUTES
+                value: service.namespace=agentplane,deployment.environment.name=agentplane-staging
+              - name: OTEL_TRACES_EXPORTER
+                value: otlp
+              - name: OTEL_EXPORTER_OTLP_PROTOCOL
+                value: grpc
+              - name: OTEL_EXPORTER_OTLP_ENDPOINT
+                value: http://alloy.monitoring.svc.cluster.local:4317
+              - name: OTEL_TRACES_SAMPLER
+                value: parentbased_always_on
+            image: git.allegedly.works/ducktape-ci/agentplane-egress-sidecar:unset
+            name: egress-sidecar
+            readinessProbe:
+              failureThreshold: 1
+              httpGet:
+                path: /readyz
+                port: 3129
+              periodSeconds: 2
+              timeoutSeconds: 1
+            resources:
+              limits:
+                cpu: 100m
+                memory: 128Mi
+              requests:
+                cpu: 10m
+                memory: 32Mi
+            restartPolicy: Always
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+              runAsGroup: 1000
+              runAsNonRoot: true
+              runAsUser: 1000
+            volumeMounts:
+              - mountPath: /etc/agentplane-egress-sidecar
+                name: egress-sidecar-settings
+                readOnly: true
+        restartPolicy: Always
+        securityContext:
+          fsGroup: 1000
+          fsGroupChangePolicy: OnRootMismatch
+          runAsGroup: 1000
+          runAsNonRoot: true
+          runAsUser: 1000
+          seccompProfile:
+            type: RuntimeDefault
+        shareProcessNamespace: false
+        terminationGracePeriodSeconds: 60
+        volumes:
+          - configMap:
+              name: agentplane-egress-ca
+            name: egress-ca
+          - configMap:
+              name: sandbox-tool-config
+            name: tool-config
+          - configMap:
+              name: environment-tools-egress-sidecar
+            name: egress-sidecar-settings
+          - image:
+              pullPolicy: IfNotPresent
+              reference: git.allegedly.works/ducktape-ci/agentplane-runner-disk:unset
+            name: environment
+          - configMap:
+              name: environment-tools-config
+            name: environment-runtime-config
+          - emptyDir: {}
+            name: home
+          - emptyDir: {}
+            name: tmp
+          - emptyDir: {}
+            name: codex-executor
+          - name: buildbuddy-api-key
+            secret:
+              defaultMode: 288
+              secretName: buildbuddy-api-key
+    stateVolume:
+      claim:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
+        storageClassName: piraeus-hdd-local
+      layout:
+        type: DirectoryTree
+      name: state
+    workspaceVolume:
+      claim:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
+        storageClassName: piraeus-hdd-local
+        volumeMode: Filesystem
+      layout:
+        type: DirectoryTree
+      name: workspace
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: EnvironmentTemplate
+metadata:
+  name: environment-vm
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    stateVolume:
+      claim:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
+        storageClassName: piraeus-ssd-local
+        volumeMode: Filesystem
+      layout:
+        type: DirectoryTree
+      name: state
+    vm:
+      template:
+        metadata:
+          labels:
+            agentplane.io/otel-class: environment-runtime
+            agentplane.io/otel-emitter: "true"
+            app.kubernetes.io/name: agentplane-environment-runtime
+        spec:
+          domain:
+            cpu:
+              cores: 1
+            devices:
+              autoattachGraphicsDevice: false
+              disks:
+                - bootOrder: 1
+                  disk:
+                    bus: virtio
+                  name: rootdisk
+                - disk:
+                    bus: virtio
+                  name: config
+                  serial: agentplane-config
+                - disk:
+                    bus: virtio
+                  name: trust
+                  serial: agentplane-trust
+                - disk:
+                    bus: virtio
+                  name: runner
+                  serial: agentplane-runner
+                - disk:
+                    bus: virtio
+                  name: workspace
+                  serial: workspace
+              interfaces:
+                - masquerade: {}
+                  name: default
+                  ports:
+                    - port: 22
+                    - port: 9090
+            firmware:
+              bootloader:
+                efi:
+                  secureBoot: false
+            resources:
+              requests:
+                memory: 8192Mi
+          networks:
+            - name: default
+              pod: {}
+          volumes:
+            - containerDisk:
+                image: git.allegedly.works/ducktape-ci/agentplane-environment-vm:unset
+                imagePullPolicy: IfNotPresent
+              name: rootdisk
+            - configMap:
+                name: environment-vm-config
+              name: config
+            - configMap:
+                name: agentplane-egress-ca
+              name: trust
+            - containerDisk:
+                image: git.allegedly.works/ducktape-ci/agentplane-runner-disk:unset
+                imagePullPolicy: IfNotPresent
+              name: runner
+    workspaceVolume:
+      claim:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
+        storageClassName: piraeus-ssd-local
+        volumeMode: Block
+      layout:
+        filesystem: ext4
+        type: BlockFilesystem
+      name: workspace
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: EnvironmentTemplate
+metadata:
+  name: environment-firecracker
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    firecracker:
+      bootImage: git.allegedly.works/ducktape-ci/agentplane-environment-firecracker:unset
+      memoryMiB: 8192
+      pod:
+        metadata:
+          labels:
+            agentplane.io/otel-class: environment-runtime
+            agentplane.io/otel-emitter: "true"
+            app.kubernetes.io/name: agentplane-environment-runtime
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - args:
+                - --config
+                - /run/agentplane/firecracker/config.json
+              env:
+                - name: FIRECRACKER_CONFIG_FILE
+                  value: /run/agentplane/firecracker/config.json
+              image: git.allegedly.works/ducktape-ci/agentplane-firecracker-launcher:unset
+              name: environment-runtime
+              readinessProbe:
+                failureThreshold: 1
+                httpGet:
+                  path: /readyz
+                  port: 9092
+                periodSeconds: 2
+                timeoutSeconds: 1
+              resources:
+                limits:
+                  cpu: 1
+                  devices.kubevirt.io/kvm: 1
+                  memory: 17716740096
+                requests:
+                  cpu: 1
+                  devices.kubevirt.io/kvm: 1
+                  memory: 9126805504
+              securityContext:
+                allowPrivilegeEscalation: true
+                privileged: true
+                runAsGroup: 0
+                runAsNonRoot: false
+                runAsUser: 0
+              volumeMounts:
+                - mountPath: /run/agentplane/firecracker
+                  name: firecracker-settings
+                  readOnly: true
+                - mountPath: /run/agentplane/config
+                  name: guest-config
+                  readOnly: true
+                - mountPath: /run/agentplane/trust
+                  name: guest-trust
+                  readOnly: true
+                - mountPath: /dev/net/tun
+                  name: tun
+          imagePullSecrets:
+            - name: forgejo-images-creds
+          initContainers:
+            - env:
+                - name: AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE
+                  value: /etc/agentplane-egress-sidecar/settings.yaml
+              image: git.allegedly.works/ducktape-ci/agentplane-egress-sidecar:unset
+              name: egress-sidecar
+              readinessProbe:
+                failureThreshold: 1
+                httpGet:
+                  path: /readyz
+                  port: 3129
+                periodSeconds: 2
+                timeoutSeconds: 1
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 128Mi
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+              restartPolicy: Always
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                runAsGroup: 1000
+                runAsNonRoot: true
+                runAsUser: 1000
+              volumeMounts:
+                - mountPath: /etc/agentplane-egress-sidecar
+                  name: egress-sidecar-settings
+                  readOnly: true
+          restartPolicy: Never
+          securityContext:
+            fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
+            runAsGroup: 0
+            runAsUser: 0
+            seccompProfile:
+              type: RuntimeDefault
+          shareProcessNamespace: false
+          terminationGracePeriodSeconds: 60
+          volumes:
+            - configMap:
+                name: agentplane-egress-ca
+              name: egress-ca
+            - configMap:
+                name: sandbox-tool-config
+              name: tool-config
+            - configMap:
+                name: environment-firecracker-relay
+              name: egress-sidecar-settings
+            - configMap:
+                name: environment-firecracker-launcher
+              name: firecracker-settings
+            - configMap:
+                name: environment-firecracker-config
+              name: guest-config
+            - configMap:
+                name: agentplane-egress-ca
+              name: guest-trust
+            - hostPath:
+                path: /dev/net/tun
+                type: CharDevice
+              name: tun
+      runnerImage: git.allegedly.works/ducktape-ci/agentplane-runner-disk:unset
+      vcpuCount: 1
+    stateVolume:
+      claim:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 100Gi
+        storageClassName: piraeus-ssd-local
+        volumeMode: Filesystem
+      layout:
+        filesystem: ext4
+        type: RawDiskImage
+      name: state
+    workspaceVolume:
+      claim:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
+        storageClassName: piraeus-ssd-local
+        volumeMode: Filesystem
+      layout:
+        filesystem: ext4
+        type: RawDiskImage
+      name: workspace
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: EnvironmentTemplate
+metadata:
+  name: environment-tools-ssd
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    pod:
+      metadata:
+        labels:
+          agentplane.io/otel-class: environment-runtime
+          agentplane.io/otel-emitter: "true"
+          app.kubernetes.io/name: agentplane-environment-runtime
+      spec:
+        automountServiceAccountToken: false
+        containers:
+          - args:
+              - --config
+              - /run/agentplane/config/environment-runtime.json
+              - --launch-file
+              - /run/agentplane/sandbox/launch.json
+            command:
+              - /run/agentplane/environment/bin/agentplane-environment-runtime
+            env:
+              - name: OTEL_SERVICE_NAME
+                value: agentplane-environment-runtime
+              - name: OTEL_RESOURCE_ATTRIBUTES
+                value: service.namespace=agentplane,deployment.environment.name=agentplane-staging
+              - name: OTEL_TRACES_EXPORTER
+                value: otlp
+              - name: OTEL_EXPORTER_OTLP_PROTOCOL
+                value: grpc
+              - name: OTEL_EXPORTER_OTLP_ENDPOINT
+                value: http://127.0.0.1:3130
+              - name: OTEL_TRACES_SAMPLER
+                value: parentbased_always_on
+              - name: BBR_BUILDBUDDY_API_KEY_FILE
+                value: /run/buildbuddy/api-key
+              - name: HTTP_PROXY
+                value: http://127.0.0.1:3128
+              - name: HTTPS_PROXY
+                value: http://127.0.0.1:3128
+              - name: http_proxy
+                value: http://127.0.0.1:3128
+              - name: https_proxy
+                value: http://127.0.0.1:3128
+              - name: NO_PROXY
+                value: 127.0.0.1,localhost
+              - name: no_proxy
+                value: 127.0.0.1,localhost
+              - name: SSL_CERT_FILE
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: NODE_EXTRA_CA_CERTS
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: CURL_CA_BUNDLE
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: GIT_SSL_CAINFO
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: REQUESTS_CA_BUNDLE
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: AGENTPLANE_ACTIONS_URL
+                value: http://actions.agentplane-staging.svc.cluster.local:8080
+              - name: AGENTPLANE_SESSIONS_URL
+                value: http://sessions.agentplane-staging.svc.cluster.local:8080
+              - name: AGENTPLANE_ENVIRONMENTS_URL
+                value: http://127.0.0.1:3130
+              - name: AGENTPLANE_HISTORY_URL
+                value: http://127.0.0.1:3130
+              - name: AGENTPLANE_NOTIFICATIONS_GRPC_URL
+                value: http://127.0.0.1:3130
+              - name: AGENTPLANE_EGRESS_GRPC_URL
+                value: http://127.0.0.1:3130
+              - name: ANTHROPIC_AUTH_TOKEN
+                value: unused
+              - name: OPENAI_API_KEY
+                value: unused
+              - name: TZ
+                value: America/Los_Angeles
+            image: git.allegedly.works/ducktape-ci/environment-tools:unset
+            name: environment-runtime
+            ports:
+              - containerPort: 9090
+                name: env-runtime
+            resources:
+              limits:
+                cpu: "2"
+                memory: 4Gi
+              requests:
+                cpu: 500m
+                memory: 1Gi
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+            volumeMounts:
+              - mountPath: /state
+                name: state
+              - mountPath: /state/workspaces
+                name: workspace
+              - mountPath: /run/agentplane/environment
+                name: environment
+                readOnly: true
+              - mountPath: /run/agentplane/trust/ca-certificates.crt
+                name: egress-ca
+                readOnly: true
+                subPath: ca-certificates.crt
+              - mountPath: /etc/ssl/certs/ca-certificates.crt
+                name: egress-ca
+                readOnly: true
+                subPath: ca-certificates.crt
+              - mountPath: /run/agentplane/trust/ca-certificates.p12
+                name: egress-ca
+                readOnly: true
+                subPath: ca-certificates.p12
+              - mountPath: /run/agentplane/config/environment-runtime.json
+                name: environment-runtime-config
+                readOnly: true
+                subPath: environment-runtime.json
+              - mountPath: /home/runner
+                name: home
+              - mountPath: /tmp
+                name: tmp
+              - mountPath: /run/agentplane/executor
+                name: codex-executor
+              - mountPath: /run/buildbuddy
+                name: buildbuddy-api-key
+                readOnly: true
+            workingDir: /state
+          - args:
+              - companion
+              - --socket
+              - /run/agentplane/executor/control.sock
+              - --listen
+              - ws://127.0.0.1:4501
+              - --health-listen
+              - :4502
+              - --binary
+              - /run/agentplane/environment/bin/agentplane-execution-service
+            command:
+              - /run/agentplane/environment/bin/agentplane-execution-service
+            env:
+              - name: HTTP_PROXY
+                value: http://127.0.0.1:3128
+              - name: HTTPS_PROXY
+                value: http://127.0.0.1:3128
+              - name: http_proxy
+                value: http://127.0.0.1:3128
+              - name: https_proxy
+                value: http://127.0.0.1:3128
+              - name: NO_PROXY
+                value: 127.0.0.1,localhost
+              - name: no_proxy
+                value: 127.0.0.1,localhost
+              - name: SSL_CERT_FILE
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: NODE_EXTRA_CA_CERTS
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: CURL_CA_BUNDLE
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: GIT_SSL_CAINFO
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: REQUESTS_CA_BUNDLE
+                value: /run/agentplane/trust/ca-certificates.crt
+              - name: BBR_BUILDBUDDY_API_KEY_FILE
+                value: /run/buildbuddy/api-key
+              - name: TZ
+                value: America/Los_Angeles
+            image: git.allegedly.works/ducktape-ci/environment-tools:unset
+            livenessProbe:
+              failureThreshold: 3
+              httpGet:
+                path: /healthz
+                port: 4502
+              initialDelaySeconds: 5
+              periodSeconds: 5
+              timeoutSeconds: 2
+            name: codex-executor
+            readinessProbe:
+              failureThreshold: 1
+              httpGet:
+                path: /healthz
+                port: 4502
+              periodSeconds: 2
+              timeoutSeconds: 2
+            resources:
+              limits:
+                cpu: "2"
+                memory: 4Gi
+              requests:
+                cpu: 250m
+                memory: 1Gi
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+            volumeMounts:
+              - mountPath: /state
+                name: state
+              - mountPath: /state/workspaces
+                name: workspace
+              - mountPath: /run/agentplane/environment
+                name: environment
+                readOnly: true
+              - mountPath: /run/agentplane/trust/ca-certificates.crt
+                name: egress-ca
+                readOnly: true
+                subPath: ca-certificates.crt
+              - mountPath: /etc/ssl/certs/ca-certificates.crt
+                name: egress-ca
+                readOnly: true
+                subPath: ca-certificates.crt
+              - mountPath: /run/agentplane/trust/ca-certificates.p12
+                name: egress-ca
+                readOnly: true
+                subPath: ca-certificates.p12
+              - mountPath: /home/runner
+                name: home
+              - mountPath: /tmp
+                name: tmp
+              - mountPath: /run/agentplane/executor
+                name: codex-executor
+              - mountPath: /run/buildbuddy
+                name: buildbuddy-api-key
+                readOnly: true
+            workingDir: /state
+        imagePullSecrets:
+          - name: forgejo-images-creds
+        initContainers:
+          - env:
+              - name: AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE
+                value: /etc/agentplane-egress-sidecar/settings.yaml
+              - name: OTEL_SERVICE_NAME
+                value: agentplane-egress-sidecar
+              - name: OTEL_RESOURCE_ATTRIBUTES
+                value: service.namespace=agentplane,deployment.environment.name=agentplane-staging
+              - name: OTEL_TRACES_EXPORTER
+                value: otlp
+              - name: OTEL_EXPORTER_OTLP_PROTOCOL
+                value: grpc
+              - name: OTEL_EXPORTER_OTLP_ENDPOINT
+                value: http://alloy.monitoring.svc.cluster.local:4317
+              - name: OTEL_TRACES_SAMPLER
+                value: parentbased_always_on
+            image: git.allegedly.works/ducktape-ci/agentplane-egress-sidecar:unset
+            name: egress-sidecar
+            readinessProbe:
+              failureThreshold: 1
+              httpGet:
+                path: /readyz
+                port: 3129
+              periodSeconds: 2
+              timeoutSeconds: 1
+            resources:
+              limits:
+                cpu: 100m
+                memory: 128Mi
+              requests:
+                cpu: 10m
+                memory: 32Mi
+            restartPolicy: Always
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+              runAsGroup: 1000
+              runAsNonRoot: true
+              runAsUser: 1000
+            volumeMounts:
+              - mountPath: /etc/agentplane-egress-sidecar
+                name: egress-sidecar-settings
+                readOnly: true
+        restartPolicy: Always
+        securityContext:
+          fsGroup: 1000
+          fsGroupChangePolicy: OnRootMismatch
+          runAsGroup: 1000
+          runAsNonRoot: true
+          runAsUser: 1000
+          seccompProfile:
+            type: RuntimeDefault
+        shareProcessNamespace: false
+        terminationGracePeriodSeconds: 60
+        volumes:
+          - configMap:
+              name: agentplane-egress-ca
+            name: egress-ca
+          - configMap:
+              name: sandbox-tool-config
+            name: tool-config
+          - configMap:
+              name: environment-tools-ssd-egress-sidecar
+            name: egress-sidecar-settings
+          - image:
+              pullPolicy: IfNotPresent
+              reference: git.allegedly.works/ducktape-ci/agentplane-runner-disk:unset
+            name: environment
+          - configMap:
+              name: environment-tools-ssd-config
+            name: environment-runtime-config
+          - emptyDir: {}
+            name: home
+          - emptyDir: {}
+            name: tmp
+          - emptyDir: {}
+            name: codex-executor
+          - name: buildbuddy-api-key
+            secret:
+              defaultMode: 288
+              secretName: buildbuddy-api-key
+    stateVolume:
+      claim:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
+        storageClassName: piraeus-ssd-local
+      layout:
+        type: DirectoryTree
+      name: state
+    workspaceVolume:
+      claim:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
+        storageClassName: piraeus-ssd-local
+        volumeMode: Filesystem
+      layout:
+        type: DirectoryTree
+      name: workspace
