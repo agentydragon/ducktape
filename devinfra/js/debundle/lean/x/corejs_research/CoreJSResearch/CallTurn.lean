@@ -28,7 +28,7 @@ private theorem dispatchCall_lift (localBody : Func → Env → Val → List Val
   cases obj.code with
   | none => rfl
   | some code =>
-    cases code <;> simp only [TurnM.lift_bind, hostInvoke_lift]
+    cases code <;> simp only [TurnM.lift_bind]
     split
     · rfl
     · split <;> simp only [TurnM.lift_bind]
