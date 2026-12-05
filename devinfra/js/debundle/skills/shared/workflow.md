@@ -408,7 +408,7 @@ semantic prerequisites for a narrow failed or near-complete-owner cohort. Includ
 fully unselected and partially selected owners: owner- or function-level filters
 can hide eligible binding-level progress. Keep physical implicit placement
 separate from explicit canonical claims; unrestricted `bindings` can still leave
-explicit `anonymous_statements` excluded, so it is not full owner extraction.
+explicit `claim_statement` entries excluded, so it is not full owner extraction.
 Treat template initializer shape as a lead only. Source and provenance, native
 guards and author premises determine eligibility; retain the combined ordinary
 gate and retention checks on the actual candidate.

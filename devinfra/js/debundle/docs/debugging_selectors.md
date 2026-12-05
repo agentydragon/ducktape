@@ -49,7 +49,7 @@ debundle spec match-selector --source-file chunk.js \
 ```
 
 The address is a file path followed by `#` and a JSON Pointer to a
-`source_matches` or `anonymous_statements` entry. File paths are relative to
+`source_matches` entry. File paths are relative to
 the current directory. Entry indices are zero-based. The command reads the
 selected entry's mode and target bindings; a source-match group produces one
 local explanation per claimed binding. Use `--target-binding` to select one

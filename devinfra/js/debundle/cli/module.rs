@@ -16,7 +16,7 @@
 //!
 //! The splice deserializes the target and each source into the typed
 //! [`spec::LogicalModule`] schema, concatenates their `members`,
-//! `source_matches`, `annotations`, and `anonymous_statements`, composes the `comment` /
+//! `source_matches`, `annotations`, and anonymous statements, composes the `comment` /
 //! `note` blocks, and reserializes. `deny_unknown_fields` makes that
 //! round-trip lossless, so the operation never navigates a raw
 //! `serde_yaml::Value` tree.
@@ -637,8 +637,8 @@ fn plan_merge(modules_root: &Path, target: &Path, sources: &[&Path]) -> Result<M
         {
             merged_notes.push(format!("--- from {label}:\n{}", note.trim_end()));
         }
-        // `members:`, `source_matches:`, and `anonymous_statements:` are all
-        // claims; dropping any of them with the deleted source would silently
+        // `members:` and `source_matches:` (binding claims and
+        // `claim_statement` entries) are all claims; dropping any of them with the deleted source would silently
         // unclaim their source_units on the next `debundle-run`. `annotations:` are
         // keyed by readable binding name, so conflicting duplicate metadata
         // must be rejected rather than overwritten.

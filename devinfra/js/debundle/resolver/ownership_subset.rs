@@ -18,8 +18,8 @@ pub struct RetainedModule {
     /// Final readable member names. Omission keeps every member claim.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bindings: Option<Vec<String>>,
-    /// Zero-based indices into the module's authored `anonymous_statements`
-    /// selector list. Omission keeps every anonymous claim.
+    /// Zero-based indices among the module's `claim_statement` entries.
+    /// Omission keeps every anonymous claim.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anonymous_statements: Option<Vec<usize>>,
 }

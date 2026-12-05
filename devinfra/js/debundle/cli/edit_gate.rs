@@ -499,7 +499,7 @@ pub struct PostEditModule {
 
 /// Simulated post-edit spec state — one entry per surviving module,
 /// each listing the source unit claims declared by its `members:` and
-/// `anonymous_statements:` arrays.
+/// `claim_statement` entries.
 /// `modules` is keyed by absolute YAML path so the gate's
 /// module-id assignment is deterministic across runs.
 #[derive(Debug, Clone)]
@@ -917,7 +917,7 @@ pub fn post_delete_spec(modules_root: &Path, deleted_abs: &[PathBuf]) -> Result<
 /// will write. Each typed doc uses the same `ModuleFile` →
 /// `module_claims` path `debundle-run`'s spec loading uses, so plain
 /// binding members, canonical `source_matches:` claims, and
-/// `anonymous_statements:` all contribute the same claims to the gate
+/// `claim_statement` entries all contribute the same claims to the gate
 /// that they would contribute to a run over the written spec.
 ///
 /// `deleted_module_paths` lists the module paths (keys of `docs`) the
