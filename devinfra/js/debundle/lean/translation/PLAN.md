@@ -49,3 +49,7 @@ Teach the fuzzer's splitter to emit an aliased export before testing alias place
 Save a wrong footprint as a runnable [finding](debug/generator_findings/README.md)
 and add a case to [`effects/cases_general.mjs`](../effects/cases_general.mjs) when
 the analysis refuses the unsafe permutation.
+
+## Generator coverage (from the root TODO)
+
+- **Broaden generator coverage.** Extend the terminating, observable programs fed to the [footprint oracle](../translation/README.md#the-footprint-oracle). [§ 7](#7-a-generator-that-can-reach-any-program-and-a-footprint-oracle) tracks remaining syntax and protocol gaps, including aliased exports. Add more shapes that rename a top-level binding to a global. Record units that inspect function names, function source or stacks so the renaming premise can be reviewed. Rerun `fuzz_mutate.py` after effect-analysis changes.
