@@ -96,6 +96,11 @@ class Settings(BaseModel):
     policy_service: PolicyServicePeer = Field(
         description="PolicyService, the one source of every Identity this service reads outside orchestration_v1."
     )
+    policy_service_workload_writer: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Manage Action-box registrations through PolicyService using the Actions SVID.",
+    )
     caller_service_account_namespaces: Set[str] = Field(
         default_factory=frozenset,
         exclude_if=lambda value: not value,
