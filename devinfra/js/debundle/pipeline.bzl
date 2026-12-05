@@ -99,6 +99,9 @@ def _resolve_placement_action(ctx, chunks, batch = False):
     gaps = ctx.outputs.spec_gaps_out
     if gaps:
         extra_args += ["--spec-gaps-out", shell.quote(gaps.short_path)]
+    outcomes = ctx.outputs.outcomes_out
+    if outcomes:
+        extra_args += ["--outcomes-out", shell.quote(outcomes.short_path)]
 
     args = (["batch"] if batch else []) + plan.spec_args
     for chunk in chunks:
@@ -111,7 +114,7 @@ def _resolve_placement_action(ctx, chunks, batch = False):
     _run_debundler(
         ctx,
         inputs = depset(ctx.files.ownership_subset + fragment_files, transitive = [plan.inputs]),
-        outputs = [out] + [f for f in [canonical, gaps] if f],
+        outputs = [out] + [f for f in [canonical, gaps, outcomes] if f],
         tool = ctx.executable.resolver,
         args = args + extra_args,
         mnemonic = "DebundleResolvePlacements" if batch else "DebundleResolvePlacement",
@@ -414,6 +417,7 @@ _COMMON_ATTRS = dict(_SPEC_ATTRS, **{
 
 _PLACEMENT_ATTRS = dict(_SPEC_ATTRS, **{
     "canonical_out": attr.output(doc = "Optional unfiltered JSON from the same solve as ownership_subset."),
+    "outcomes_out": attr.output(doc = "Optional JSON of every selector's outcome, `resolved_by` included (`--outcomes-out`)."),
     "spec_gaps_out": attr.output(doc = "Optional spec-gap report for the selected view (`--spec-gaps-out`): owners reading bindings that stay in the chunk or belong to a later owner."),
     "proposal_fragments": attr.label_keyed_string_dict(
         allow_files = [".yaml"],

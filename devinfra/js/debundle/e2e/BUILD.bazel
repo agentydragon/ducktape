@@ -1450,7 +1450,10 @@ exports_files(
 debundle_e2e_test(
     name = "no_elimination_test",
     size = "small",
-    deps = ["@crates//:serde_json"],
+    deps = [
+        "@crates//:serde_json",
+        "@crates//:tempfile",
+    ],
 )
 
 debundle_e2e_test(

@@ -36,11 +36,14 @@ pub struct CanonicalOwnership {
 }
 
 /// Solve before selecting any owners: other modules and chunks are anchors.
+/// Every chunk's selector outcomes go to `outcomes` before any claim is
+/// projected, so a failing claim still leaves them there.
 pub fn resolve_ownership(
     artifact: &ChunkBundle,
     spec: &PlacementSpec,
     elimination: selector_resolve::Elimination,
     warnings: &mut Vec<SelectorOutcome>,
+    outcomes: &mut Vec<SelectorOutcome>,
 ) -> Result<BTreeMap<String, CanonicalOwnership>> {
     let chunks = &spec.chunks;
     let inputs = chunks
@@ -51,15 +54,23 @@ pub fn resolve_ownership(
             file: spec.file.as_deref(),
         })
         .collect();
-    let mut result = BTreeMap::new();
-    for (chunk, resolved) in solve_selectors(
+    let solved = solve_selectors(
         inputs,
         &spec.logical_modules,
         &spec.unassigned_mode,
         &BTreeSet::new(),
         true,
         elimination,
-    )? {
+    )?;
+    outcomes.extend(solved.iter().flat_map(|(_, resolved)| {
+        resolved
+            .resolution
+            .outcomes
+            .iter()
+            .map(|entity| entity.outcome.clone())
+    }));
+    let mut result = BTreeMap::new();
+    for (chunk, resolved) in solved {
         let claims = chunk.claims(
             &resolved.resolution,
             &resolved.resolved_members,

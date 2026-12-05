@@ -166,6 +166,10 @@ struct PlacementOutputs {
     /// in `import_order`, and unclaimed units between units of one owner.
     #[arg(long)]
     spec_gaps_out: Option<PathBuf>,
+    /// Also write every selector's outcome (`resolved_by` included), in
+    /// selector-identity order, even when a claim then fails the command.
+    #[arg(long)]
+    outcomes_out: Option<PathBuf>,
 }
 
 impl PlacementOutputs {
@@ -194,19 +198,40 @@ impl PlacementOutputs {
                 .is_none_or(|path| { path != self.out.as_path() && Some(path) != canonical_out }),
             "the spec-gap report must have its own output path"
         );
-        let Resolution {
-            selected,
-            canonical,
-            gaps,
-        } = resolve_placements_inner(
+        ensure!(
+            self.outcomes_out.as_deref().is_none_or(|path| {
+                path != self.out.as_path()
+                    && Some(path) != canonical_out
+                    && Some(path) != self.spec_gaps_out.as_deref()
+            }),
+            "the outcomes report must have its own output path"
+        );
+        let mut outcomes = Vec::new();
+        let resolution = resolve_placements_inner(
             source,
             chunks,
             subset,
             fragments,
             canonical_out.is_some(),
             elimination,
-            warnings,
-        )?;
+            SelectorReports {
+                warnings,
+                outcomes: &mut outcomes,
+            },
+        );
+        if let Some(path) = &self.outcomes_out {
+            outcomes.sort_by(|left, right| left.identity().cmp(&right.identity()));
+            let reports = outcomes
+                .iter()
+                .map(SelectorOutcome::to_report)
+                .collect::<Vec<_>>();
+            write_json(path, &reports, fresh_output(canonical_out, fragments))?;
+        }
+        let Resolution {
+            selected,
+            canonical,
+            gaps,
+        } = resolution?;
         if let Some(path) = &self.spec_gaps_out {
             write_json(
                 path,
@@ -241,6 +266,13 @@ struct Resolution {
     gaps: Vec<spec_gaps::ChunkSpecGaps>,
 }
 
+/// Where one resolve reports: warnings for stderr, and every outcome for
+/// `--outcomes-out`.
+struct SelectorReports<'a> {
+    warnings: &'a mut Vec<SelectorOutcome>,
+    outcomes: &'a mut Vec<SelectorOutcome>,
+}
+
 fn resolve_placements_inner(
     source: &SpecSourceArgs,
     chunks: &[String],
@@ -248,7 +280,7 @@ fn resolve_placements_inner(
     fragments: &[(&str, &ProposalFragment)],
     include_canonical: bool,
     elimination: Elimination,
-    warnings: &mut Vec<SelectorOutcome>,
+    reports: SelectorReports<'_>,
 ) -> Result<Resolution> {
     ensure!(!chunks.is_empty(), "at least one --chunk is required");
     let mut unique_chunks = BTreeSet::new();
@@ -301,7 +333,13 @@ fn resolve_placements_inner(
         source_hashes.insert(chunk.clone(), hash);
     }
     let source = prepare_js_chunks(&chunk_ids, &BTreeSet::new(), &BTreeMap::new(), loaded)?;
-    let mut resolved = resolve_ownership(source.artifact(), &spec, elimination, warnings)?;
+    let mut resolved = resolve_ownership(
+        source.artifact(),
+        &spec,
+        elimination,
+        reports.warnings,
+        reports.outcomes,
+    )?;
 
     let subset = subset.map(OwnershipSubset::read).transpose()?;
     if let Some(view) = &subset {
