@@ -9,17 +9,18 @@ RBE = "registry/image@sha256:" + "a" * 64
 
 
 def release(pkg: str = "bbr", targets: str = "//pkg:wheel", filenames: str = "wheel.whl", flags: str = "") -> Release:
-    return Release(pkg, tuple(zip(targets.split(), filenames.split(), strict=True)), tests="//pkg:test", bazel_flags=flags)
+    return Release(
+        pkg, tuple(zip(targets.split(), filenames.split(), strict=True)), tests="//pkg:test", bazel_flags=flags
+    )
 
 
 def output(target: str = "//pkg:wheel", filename: str = "wheel.whl", digest: str = "a" * 64) -> Output:
-    return Output(target, f"bazel-out/bin/pkg/{filename}", "bytestream://cache/blob", digest, 1, "default")
+    return Output(target, f"bazel-out/bin/pkg/{filename}", "bytestream://cache/blob", digest, "default")
 
 
 def normal(outputs: list[Output] | None = None) -> Invocation:
     return Invocation(
         outputs=outputs if outputs is not None else [output()],
-        test_status={"//unrelated:test": "FAILED"},
         finished=True,
         successful=True,
         command="build",

@@ -153,8 +153,11 @@ sync never rebases an old decision and recomputes next cycle.
 
 Automatic convergence is conditional on retained, readable CI evidence; no
 hosted BuildBuddy retention duration is assumed. A service outage retries on
-the next sync. Permanent evidence loss requires an operator to rerun the
-selected **push CI run** (or let a newer ordinary devel push finish CI).
+the next sync. If pruning removes an older, unpinned release after the planner
+has skipped republishing it, pin sync keeps the current pin. A later CI run
+can republish the missing release if the source still produces that content.
+Permanent evidence loss or a pruned release requires rerunning the selected
+**push CI run** or letting a newer ordinary devel push finish CI.
 Standalone `workflow_dispatch` does not replace that recovery path because the
 main CI release job requires a push event. Sync does not launch builds on an
 unclassified read failure.

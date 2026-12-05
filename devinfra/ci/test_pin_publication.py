@@ -117,7 +117,7 @@ def test_selected_source_supplies_registry_and_image_snapshot_consistently() -> 
         return SimpleNamespace(decoded_content=json.dumps(documents[path]).encode())
 
     config = source_configuration(SimpleNamespace(get_contents=get_contents), SOURCE)
-    assert config.releases[0].targets == "//old:target"
+    assert config.releases[0].assets == (("//old:target", "old.whl"),)
     assert config.artifacts[0].pkg == "old-name"
     assert config.rbe_image == "old/image@sha256:old"
     assert set(requests) == {(path, SOURCE) for path in documents}
@@ -270,7 +270,7 @@ def test_multi_asset_identity_requires_every_member_from_one_stream() -> None:
     row = release("pair", "//pkg:wheel //pkg:zip", "wheel.whl extension.zip")
     assert select([row], {BUILD: normal()}) == {}
     both = [output(), output("//pkg:zip", "extension.zip", "b" * 64)]
-    assert select([row], {BUILD: normal(both)})["pair"].startswith("pair-")
+    assert select([row], {BUILD: normal(both)}) == {"pair": "release/pair/sha256-9250a7748daa"}
 
 
 if __name__ == "__main__":

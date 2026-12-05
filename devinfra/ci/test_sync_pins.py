@@ -103,13 +103,13 @@ def test_pin_sync_never_publishes_incompatible_wheel_set(
     source.write_text(
         Sources(
             pins={
-                "ducktape-util": Pin(url=url(old_util, "ducktape-util"), sha256="old"),
+                "ducktape-util": Pin(url=url(old_util, "ducktape-util"), sha256=HASH),
                 **(
-                    {"ducktape-git-hooks": Pin(url=url(old_hooks, "ducktape-git-hooks"), sha256="old")}
+                    {"ducktape-git-hooks": Pin(url=url(old_hooks, "ducktape-git-hooks"), sha256=HASH)}
                     if hooks_available
                     else {}
                 ),
-                "unrelated": Pin(url=url(old_unrelated, "unrelated"), sha256="old"),
+                "unrelated": Pin(url=url(old_unrelated, "unrelated"), sha256=HASH),
             }
         ).model_dump_json()
     )
@@ -169,7 +169,9 @@ def _configure(monkeypatch, tmp_path, filenames, selected):
 def test_rollback_selects_existing_a_instead_of_newer_b_without_release_job(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, overall_success: bool, run_attempt: int
 ) -> None:
-    a = SimpleNamespace(tag_name="release/bbr/sha256-" + "a" * 12, target_commitish="feature-origin", draft=False, prerelease=False)
+    a = SimpleNamespace(
+        tag_name="release/bbr/sha256-" + "a" * 12, target_commitish="feature-origin", draft=False, prerelease=False
+    )
     repo, current = _configure(monkeypatch, tmp_path, {"bbr": "wheel.whl"}, {"bbr": a})
     # No Release bbr job: planner skipped existing A, despite unrelated failure.
     current.conclusion = "failure"
@@ -178,11 +180,16 @@ def test_rollback_selects_existing_a_instead_of_newer_b_without_release_job(
     monkeypatch.setattr(sync_pins, "read_build", {BUILD: dataclasses.replace(normal(), successful=overall_success)}.get)
     source = tmp_path / "pins.json"
     source.write_text(
-        Sources(pins={"bbr": Pin(url=release_asset_url(content_tag("bbr", "b" * 64), "wheel.whl"), sha256=HASH)}).model_dump_json()
+        Sources(
+            pins={"bbr": Pin(url=release_asset_url(content_tag("bbr", "b" * 64), "wheel.whl"), sha256=HASH)}
+        ).model_dump_json()
     )
     sync_pins.main(["--source-commit", SOURCE])
     result = Sources.model_validate_json(source.read_text())
-    assert result.pins["bbr"].url == "https://github.com/agentydragon/ducktape/releases/download/release%2Fbbr%2Fsha256-aaaaaaaaaaaa/wheel.whl"
+    assert (
+        result.pins["bbr"].url
+        == "https://github.com/agentydragon/ducktape/releases/download/release%2Fbbr%2Fsha256-aaaaaaaaaaaa/wheel.whl"
+    )
     # The sync commit has a new SHA and its own CI run, but still builds A.
     pin_commit = "3" * 40
     pin_run = run(
@@ -213,7 +220,9 @@ def test_rollback_selects_existing_a_instead_of_newer_b_without_release_job(
 def test_unavailable_or_unverified_candidate_never_changes_pin(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
 ) -> None:
-    a = SimpleNamespace(tag_name="release/bbr/sha256-" + "a" * 12, target_commitish="feature-origin", draft=False, prerelease=False)
+    a = SimpleNamespace(
+        tag_name="release/bbr/sha256-" + "a" * 12, target_commitish="feature-origin", draft=False, prerelease=False
+    )
     repo, current = _configure(monkeypatch, tmp_path, {"bbr": "wheel.whl"}, {"bbr": a})
     source = tmp_path / "pins.json"
     original = Sources(pins={"bbr": Pin(url="old", sha256=HASH)}).model_dump_json()

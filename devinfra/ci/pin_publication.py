@@ -229,7 +229,8 @@ def desired_tags(
         outputs = invocation.by_label()
         try:
             assets = [
-                (filename, resolve_asset_output(outputs, target, filename).digest) for target, filename in release.assets
+                (filename, resolve_asset_output(outputs, target, filename).digest)
+                for target, filename in release.assets
             ]
             if not all(_DIGEST.fullmatch(digest) for _, digest in assets):
                 return None
