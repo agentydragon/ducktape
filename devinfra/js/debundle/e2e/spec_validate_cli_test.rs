@@ -503,16 +503,16 @@ sideEffect("shared");
         &[
             (
                 "effects/ambiguous.yaml",
-                r#"anonymous_statements:
-  - source_match:
-      match: 'sideEffect("shared");'
+                r#"source_matches:
+  - match: 'sideEffect("shared");'
+    claim_statement: true
 "#,
             ),
             (
                 "effects/missing.yaml",
-                r#"anonymous_statements:
-  - source_match:
-      match: 'sideEffect("missing");'
+                r#"source_matches:
+  - match: 'sideEffect("missing");'
+    claim_statement: true
 "#,
             ),
         ],
@@ -564,10 +564,12 @@ start();
 "#,
         &[(
             "effects/startup.yaml",
-            r#"anonymous_statements:
+            r#"source_matches:
   - match: |
       setup();
       start();
+    claim_statement: true
+    exact: true
 "#,
         )],
     );

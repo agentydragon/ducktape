@@ -137,7 +137,7 @@ fn fresh_anonymous_placement_moves_the_complete_statement() {
     let view = selected_view(serde_json::json!({
         "modules": [{"chunk":"static/app", "module":"kept"}],
         "placements": {"static/app": {"placed": {
-            "anonymous_statements": [{"source_match": {"match": "console.log(value);"}}]
+            "source_matches": [{"match": "console.log(value);", "claim_statement": true}]
         }}}
     }));
     let fixture = run_fixture_with_args(

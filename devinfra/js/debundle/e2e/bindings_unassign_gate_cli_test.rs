@@ -27,7 +27,7 @@ fn non_inline_unclaim_requires_canonical_materialization_even_without_residual_m
         "const alpha = 1;\nconsole.log(alpha);\n",
         &[(
             "a.yaml",
-            "members: [{selector: {binding: {name: alpha}}}]\nanonymous_statements: [{match: 'console.log(alpha);'}]\n",
+            "members: [{selector: {binding: {name: alpha}}}]\nsource_matches: [{claim_statement: true, exact: true, match: 'console.log(alpha);'}]\n",
         )],
     );
     fixture.assert_rejected_unchanged(

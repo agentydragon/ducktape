@@ -3,13 +3,13 @@ logical_modules:
     init:
       members:
         - { name: marker, selector: { binding: { name: marker } } }
-      anonymous_statements:
-        - source_match:
-            match: |-
-              if (true) {
-                STMT_SETUP;
-                console.log("done");
-              }
+      source_matches:
+        - match: |-
+            if (true) {
+              STMT_SETUP;
+              console.log("done");
+            }
+          claim_statement: true
 import_order:
   static/app: [init]
 unassigned_mode:

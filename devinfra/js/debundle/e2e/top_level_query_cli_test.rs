@@ -415,7 +415,7 @@ fn coverage_counts_anonymous_statement_claims() {
         "let value = 0;\nvalue = 1;\n",
         &[(
             "features/state.yaml",
-            "members: [{name: Readable, selector: {binding: {name: value}}}]\nanonymous_statements: [{match: 'value = 1;'}]\n",
+            "members: [{name: Readable, selector: {binding: {name: value}}}]\nsource_matches: [{claim_statement: true, exact: true, match: 'value = 1;'}]\n",
         )],
     );
     let report = fixture.json(&["coverage"]);
@@ -469,7 +469,7 @@ fn anonymous_only_module_path_dispatches_as_a_module_id() {
         "console.log(\"task\");\n",
         &[(
             "auto_partition/auto_partition_0187.yaml",
-            "anonymous_statements: [{match: 'console.log(\"task\");'}]\n",
+            "source_matches: [{claim_statement: true, exact: true, match: 'console.log(\"task\");'}]\n",
         )],
     );
     for id in ["auto_partition/auto_partition_0187", "auto_partition_0187"] {

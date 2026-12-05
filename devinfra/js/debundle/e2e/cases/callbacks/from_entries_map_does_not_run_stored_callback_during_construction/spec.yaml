@@ -4,9 +4,13 @@ logical_modules:
       members:
         - { name: later, selector: { binding: { name: later } } }
         - { name: result, selector: { binding: { name: result } } }
-      anonymous_statements:
-        - { match: "later = 42;" }
-        - { match: "console.log(duringConstruction, invocations, result);" }
+      source_matches:
+        - match: later = 42;
+          claim_statement: true
+          exact: true
+        - match: console.log(duringConstruction, invocations, result);
+          claim_statement: true
+          exact: true
     values/registry:
       members:
         - { name: entries, selector: { binding: { name: entries } } }
@@ -16,8 +20,10 @@ logical_modules:
         - name: invocations
           selector: { binding: { name: invocations } }
         - { name: read, selector: { binding: { name: read } } }
-      anonymous_statements:
-        - { match: "globalThis.saved = read;" }
+      source_matches:
+        - match: globalThis.saved = read;
+          claim_statement: true
+          exact: true
 import_order:
   static/app: [values/later, values/registry]
 unassigned_mode:

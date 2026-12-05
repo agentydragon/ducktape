@@ -52,8 +52,9 @@ logical_modules:
         - match: const value = 1;
           bindings: [value, {local: value, name: ''}]
           note: selector audit
-      anonymous_statements:
         - match: register(value);
+          claim_statement: true
+          exact: true
           no_reentry_call: {callback_arguments: [0, 2]}
           comment: emitted statement
           note: statement audit

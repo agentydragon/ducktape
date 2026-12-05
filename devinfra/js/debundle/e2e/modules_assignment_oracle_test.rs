@@ -116,9 +116,11 @@ fn all_small_raw_assignments_agree_with_materialization_and_node() {
                         }
                     }
                     if !statements.is_empty() {
-                        text.push_str("anonymous_statements:\n");
+                        text.push_str("source_matches:\n");
                         for statement in statements {
-                            text.push_str(&format!("  - match: '{statement}'\n"));
+                            text.push_str(&format!(
+                                "  - {{match: '{statement}', claim_statement: true, exact: true}}\n"
+                            ));
                         }
                     }
                     fs::write(fixture.modules.join(format!("{module}.yaml")), text).unwrap();

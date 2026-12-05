@@ -381,8 +381,10 @@ console.log("same");"#],
 // x_module:
 //   members:
 //     - selector: { binding: { name: X } }
-//   anonymous_statements:
+//   source_matches:
 //     - match: 'console.log("a");'
+//       claim_statement: true
+//       exact: true
 // ```
 //
 // `match` carries the JS source of the target statement verbatim;

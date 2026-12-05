@@ -233,11 +233,13 @@ mod tests {
             &path,
             r#"members:
   - selector: { binding: { name: Co } }
-anonymous_statements:
+source_matches:
   - match: 'decorate(Co);'
+    claim_statement: true
+    exact: true
     note: "decorator on Co"
-  - source_match:
-      match: 'register(Co);'
+  - match: 'register(Co);'
+    claim_statement: true
     comment: |
       Registers Co before registry consumers run.
 "#,
@@ -261,15 +263,16 @@ anonymous_statements:
 
     #[test]
     fn read_module_file_rejects_unknown_field_with_the_file_path_in_its_context() {
-        // `ModuleFile` and the nested `AnonymousStatement` both carry
+        // The module and each `source_matches[]` entry carry
         // `#[serde(deny_unknown_fields)]`, so a typo on an entry is an error.
         // The outermost context is `read_module_file`'s own `parsing <path>`.
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("bad.yaml");
         fs::write(
             &path,
-            r#"anonymous_statements:
+            r#"source_matches:
   - match: "foo();"
+    claim_statement: true
     bogus_field: oops
 "#,
         )
