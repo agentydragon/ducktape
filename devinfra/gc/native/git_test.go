@@ -744,22 +744,42 @@ func TestTerminalProgressFitsAndAligns(t *testing.T) {
 func TestProgressBarColorsMatchCleanupFates(t *testing.T) {
 	row := progressRow{total: 12, kept: 4, eligible: 4, needsReview: 2, removed: 2}
 	style := lipgloss.NewStyle()
-	want := style.Foreground(lipgloss.BrightBlack).Render("━━━━") +
-		style.Foreground(lipgloss.Green).Render("━━") +
-		style.Foreground(lipgloss.Cyan).Render("━━") +
-		style.Foreground(lipgloss.Yellow).Render("━━") +
-		style.Faint(true).Render("──")
+	want := strings.Repeat(style.Foreground(lipgloss.BrightBlack).Render("━"), 4) +
+		strings.Repeat(style.Foreground(lipgloss.Green).Render("━"), 2) +
+		strings.Repeat(style.Foreground(lipgloss.Cyan).Render("━"), 2) +
+		strings.Repeat(style.Foreground(lipgloss.Yellow).Render("━"), 2) +
+		style.Foreground(lipgloss.BrightBlack).Render("──")
 	if got := row.renderBar(12, true); got != want || lipgloss.Width(got) != 12 {
 		t.Fatalf("bar = %q, want %q", got, want)
 	}
 
 	row.removed = 0
-	want = style.Foreground(lipgloss.BrightBlack).Render("━━━━") +
-		style.Foreground(lipgloss.Cyan).Render("━━━━") +
-		style.Foreground(lipgloss.Yellow).Render("━━") +
-		style.Faint(true).Render("──")
+	want = strings.Repeat(style.Foreground(lipgloss.BrightBlack).Render("━"), 4) +
+		strings.Repeat(style.Foreground(lipgloss.Cyan).Render("━"), 4) +
+		strings.Repeat(style.Foreground(lipgloss.Yellow).Render("━"), 2) +
+		style.Foreground(lipgloss.BrightBlack).Render("──")
 	if got := row.renderBar(12, true); got != want {
 		t.Fatalf("preview bar = %q, want %q", got, want)
+	}
+}
+
+func TestProgressBarWithoutColorsHasNoAnsi(t *testing.T) {
+	row := progressRow{total: 12, kept: 4, eligible: 4, needsReview: 2, removed: 2}
+	got := row.renderBar(12, false)
+	if got != "━━━━━━━━━━──" || strings.ContainsRune(got, '\x1b') {
+		t.Fatalf("monochrome bar = %q", got)
+	}
+}
+
+func TestProgressBarColorsPreserveCumulativeRounding(t *testing.T) {
+	row := progressRow{total: 12, kept: 2, eligible: 5, needsReview: 2, removed: 1}
+	style := lipgloss.NewStyle()
+	want := style.Foreground(lipgloss.BrightBlack).Render("━") +
+		strings.Repeat(style.Foreground(lipgloss.Cyan).Render("━"), 3) +
+		style.Foreground(lipgloss.Yellow).Render("━") +
+		style.Foreground(lipgloss.BrightBlack).Render("──")
+	if got := row.renderBar(7, true); got != want || lipgloss.Width(got) != 7 {
+		t.Fatalf("fractional fate bar = %q, want %q", got, want)
 	}
 }
 

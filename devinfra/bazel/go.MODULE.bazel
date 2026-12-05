@@ -621,6 +621,7 @@ use_repo(
     "io_opentelemetry_go_otel_sdk_metric",
     "io_opentelemetry_go_otel_trace",
     "io_opentelemetry_go_proto_otlp",
+    "land_charm_bubbles_v2",
     "land_charm_bubbletea_v2",
     "land_charm_lipgloss_v2",
     "org_golang_x_arch",

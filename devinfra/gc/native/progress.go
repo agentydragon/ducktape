@@ -3,9 +3,11 @@ package main
 import (
 	"fmt"
 	"image/color"
+	"math"
 	"os"
 	"strings"
 
+	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"golang.org/x/term"
@@ -21,41 +23,43 @@ func (r progressRow) scanned() int {
 }
 
 func (r progressRow) renderBar(width int, colors bool) string {
-	style := lipgloss.NewStyle()
-	track := style
-	if colors {
-		track = track.Faint(true)
+	if width <= 0 || r.total <= 0 {
+		return ""
 	}
 	removedCount := min(r.removed, r.eligible)
-	segments := [...]struct {
-		count      int
-		foreground color.Color
-	}{
-		{r.kept, lipgloss.BrightBlack},
-		{removedCount, lipgloss.Green},
-		{r.eligible - removedCount, lipgloss.Cyan},
-		{r.needsReview, lipgloss.Yellow},
-	}
-	var bar strings.Builder
-	count, filled := 0, 0
-	for _, segment := range segments {
-		// Round cumulative boundaries so the fill still measures inspection
-		// progress, even when a category falls below one cell at this width.
-		count += segment.count
-		end := min(width, count*width/r.total)
-		if end > filled {
-			fill := strings.Repeat("━", end-filled)
-			if colors {
-				fill = style.Foreground(segment.foreground).Render(fill)
+	keptEnd := r.kept * width / r.total
+	removedEnd := (r.kept + removedCount) * width / r.total
+	eligibleEnd := (r.kept + r.eligible) * width / r.total
+	bar := progress.New(
+		progress.WithFillCharacters('━', '─'),
+		progress.WithoutPercentage(),
+		progress.WithColorFunc(func(_ float64, current float64) color.Color {
+			if !colors {
+				return nil
 			}
-			bar.WriteString(fill)
-		}
-		filled = end
+			cell := int(math.Round(current * float64(width)))
+			switch {
+			case cell < keptEnd:
+				return lipgloss.BrightBlack
+			case cell < removedEnd:
+				return lipgloss.Green
+			case cell < eligibleEnd:
+				return lipgloss.Cyan
+			default:
+				return lipgloss.Yellow
+			}
+		}),
+	)
+	bar.SetWidth(width)
+	bar.EmptyColor = nil
+	if colors {
+		bar.EmptyColor = lipgloss.BrightBlack
 	}
-	if filled < width {
-		bar.WriteString(track.Render(strings.Repeat("─", width-filled)))
-	}
-	return bar.String()
+
+	// Preserve the existing cumulative floor rounding: Bubbles rounds the
+	// filled width, so pass it the already-rounded number of visible cells.
+	filled := min(width, r.scanned()*width/r.total)
+	return bar.ViewAs(float64(filled) / float64(width))
 }
 
 type progressFrame struct {
