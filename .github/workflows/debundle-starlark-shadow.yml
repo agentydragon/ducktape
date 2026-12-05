@@ -23,8 +23,7 @@ jobs:
           sparse-checkout: |
             .github/actions
             devinfra/buildbuddy/ci
-            devinfra/image_pins.json
-            nix/artifact-pins.json
+            nix
 
       - name: Validate candidate commit
         env:
