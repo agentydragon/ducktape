@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 type itemKind string
@@ -117,10 +118,24 @@ func (t gitTarget) remove(ctx context.Context, repo gitRepository) error {
 }
 
 func findLandedGitItem(ctx context.Context, repo gitRepository, target gitTarget, prs []pullRequest) gitFinding {
+	return classifyGitItem(ctx, repo, target, prs, nil)
+}
+
+func classifyGitItem(ctx context.Context, repo gitRepository, target gitTarget, prs []pullRequest, ancestry map[string]bool) gitFinding {
 	if number := openPR(prs); number != 0 {
 		return target.finding(keep, fmt.Sprintf("PR #%d is open", number))
 	}
-	if reason := repo.landed(ctx, target.revision().tip, prs); reason != "" {
+	tip := target.revision().tip
+	var reason string
+	switch landed, known := ancestry[tip]; {
+	case landed:
+		reason = "commit is in the default branch"
+	case known:
+		reason = repo.landedAfterAncestry(ctx, tip, prs)
+	default:
+		reason = repo.landed(ctx, tip, prs)
+	}
+	if reason != "" {
 		if target.worktree != nil {
 			flagged, err := hasWorktreeIndexFlags(ctx, target.worktree.path)
 			if err != nil {
@@ -168,7 +183,6 @@ func runGitCleanup(ctx context.Context, plan gitPlan, events chan<- any) {
 	}
 	var (
 		branches []gitBranch
-		refs     []string
 		use      worktreeUse
 	)
 	if plan.worktrees {
@@ -181,11 +195,6 @@ func runGitCleanup(ctx context.Context, plan gitPlan, events chan<- any) {
 			inventory.filesystems = measureFilesystems(paths)
 		}
 		events <- inventory
-		for _, tree := range trees {
-			if tree.ref != "" {
-				refs = append(refs, tree.ref)
-			}
-		}
 		use, err = worktreeUsage(ctx, trees)
 		if err != nil {
 			events <- gitProblem{err, true}
@@ -198,13 +207,14 @@ func runGitCleanup(ctx context.Context, plan gitPlan, events chan<- any) {
 			events <- gitProblem{err, true}
 		}
 		events <- gitInventory{kind: gitBranches, total: len(branches)}
-		for _, branch := range branches {
-			refs = append(refs, branch.ref)
-		}
 	}
 
 	var batches <-chan pullRequestBatch
-	if plan.lookup != nil && len(refs) != 0 && ctx.Err() == nil {
+	var refs []string
+	if plan.lookup != nil && ctx.Err() == nil {
+		refs = gitLookupRefs(repo, trees, branches, plan.worktrees, use)
+	}
+	if len(refs) != 0 {
 		results := make(chan pullRequestBatch)
 		batches = results
 		events <- gitCheckingPRs{true}
@@ -217,7 +227,70 @@ func runGitCleanup(ctx context.Context, plan gitPlan, events chan<- any) {
 	if plan.worktrees {
 		inspections = inspectGitWorktrees(ctx, trees, use)
 	}
-	runGitPipeline(ctx, repo, plan.prune, trees, branches, inspections, batches, events)
+	ancestry := batchGitAncestry(ctx, repo, trees, branches, plan.worktrees)
+	runGitPipeline(ctx, repo, plan.prune, trees, branches, ancestry, inspections, batches, events)
+}
+
+// Worktree refs come first because proving a checkout can free disk space.
+func gitLookupRefs(repo gitRepository, trees []gitWorktree, branches []gitBranch, scanWorktrees bool, use worktreeUse) []string {
+	protected := map[string]bool{"refs/heads/" + repo.name(): true}
+	for i, tree := range trees {
+		if !scanWorktrees || i == 0 || tree.bare || use.blocks(tree) != "" {
+			protected[tree.ref] = true
+		}
+	}
+	var refs []string
+	seen := map[string]bool{"": true}
+	add := func(ref string) {
+		if !seen[ref] {
+			seen[ref] = true
+			refs = append(refs, ref)
+		}
+	}
+	if scanWorktrees {
+		for _, tree := range trees[1:] {
+			if !tree.bare && use.blocks(tree) == "" {
+				add(tree.ref)
+			}
+		}
+	}
+	for _, branch := range branches {
+		if !protected[branch.ref] {
+			add(branch.ref)
+		}
+	}
+	return refs
+}
+
+// One Git walk proves which candidate commit IDs the default branch reaches.
+func batchGitAncestry(ctx context.Context, repo gitRepository, trees []gitWorktree, branches []gitBranch, scanWorktrees bool) map[string]bool {
+	ancestry := make(map[string]bool)
+	for _, branch := range branches {
+		if branch.tip != "" {
+			ancestry[branch.tip] = false
+		}
+	}
+	if scanWorktrees {
+		for _, tree := range trees[1:] {
+			if tree.tip != "" {
+				ancestry[tree.tip] = false
+			}
+		}
+	}
+	if len(ancestry) < 2 {
+		return nil
+	}
+	out, err := repo.read(ctx, "rev-list", repo.mainTip)
+	if err != nil {
+		// A disappearing commit should not invalidate the other proofs.
+		return nil
+	}
+	for oid := range strings.SplitSeq(strings.TrimSuffix(out, "\n"), "\n") {
+		if _, wanted := ancestry[oid]; wanted {
+			ancestry[oid] = true
+		}
+	}
+	return ancestry
 }
 
 type gitInspection struct {
@@ -227,20 +300,28 @@ type gitInspection struct {
 
 func inspectGitWorktrees(ctx context.Context, trees []gitWorktree, use worktreeUse) <-chan gitInspection {
 	results := make(chan gitInspection)
+	var workers sync.WaitGroup
+	var next atomic.Int64
+	for range min(2, len(trees)) {
+		workers.Go(func() {
+			for ctx.Err() == nil {
+				i := int(next.Add(1)) - 1
+				if i >= len(trees) {
+					return
+				}
+				tree := &trees[i]
+				finding := inspectWorktree(ctx, *tree, i == 0, use)
+				select {
+				case results <- gitInspection{gitTarget{worktree: tree}, finding}:
+				case <-ctx.Done():
+					return
+				}
+			}
+		})
+	}
 	go func() {
-		defer close(results)
-		for i := range trees {
-			if ctx.Err() != nil {
-				return
-			}
-			tree := &trees[i]
-			finding := inspectWorktree(ctx, *tree, i == 0, use)
-			select {
-			case results <- gitInspection{gitTarget{worktree: tree}, finding}:
-			case <-ctx.Done():
-				return
-			}
-		}
+		workers.Wait()
+		close(results)
 	}()
 	return results
 }
@@ -257,18 +338,20 @@ type gitRemovalResult struct {
 
 func runGitPipeline(
 	ctx context.Context, repo gitRepository, prune bool, trees []gitWorktree, branches []gitBranch,
-	inspections <-chan gitInspection, batches <-chan pullRequestBatch, events chan<- any,
+	ancestry map[string]bool, inspections <-chan gitInspection, batches <-chan pullRequestBatch, events chan<- any,
 ) {
 	// The coordinator owns queue state and ref dependencies. The workers
 	// return exactly one result for each dispatched job, even on cancellation.
 	var workers sync.WaitGroup
 	defer workers.Wait()
-	proofs, proved := make(chan gitProofJob), make(chan gitInspection)
-	defer close(proofs)
-	for range 2 {
+	worktreeJobs, branchJobs := make(chan gitProofJob), make(chan gitProofJob)
+	proved := make(chan gitInspection)
+	defer close(worktreeJobs)
+	defer close(branchJobs)
+	for _, jobs := range []chan gitProofJob{worktreeJobs, branchJobs, branchJobs} {
 		workers.Go(func() {
-			for job := range proofs {
-				proved <- gitInspection{job.target, findLandedGitItem(ctx, repo, job.target, job.prs)}
+			for job := range jobs {
+				proved <- gitInspection{job.target, classifyGitItem(ctx, repo, job.target, job.prs, ancestry)}
 			}
 		})
 	}
@@ -354,24 +437,10 @@ func runGitPipeline(
 	var lookupErr error
 	for inspections != nil || batches != nil ||
 		len(worktreeProofs)+len(branchProofs)+len(worktreeQueue)+len(branchQueue)+inFlight > 0 {
-		// Prioritize freeing checkout space when branch evidence also awaits.
-		proofQueue := &worktreeProofs
-		if len(worktreeProofs) == 0 {
-			proofQueue = &branchProofs
-		}
-		var nextProof gitProofJob
-		var nextWorktree, nextBranch gitTarget
-		var proofReady chan<- gitProofJob
-		var worktreeReady, branchReady chan<- gitTarget
-		if len(*proofQueue) != 0 {
-			nextProof, proofReady = (*proofQueue)[0], proofs
-		}
-		if len(worktreeQueue) != 0 {
-			nextWorktree, worktreeReady = worktreeQueue[0], worktreeDeletes
-		}
-		if len(branchQueue) != 0 {
-			nextBranch, branchReady = branchQueue[0], branchDeletes
-		}
+		nextWorktreeProof, worktreeProofReady := nextGitJob(worktreeProofs, worktreeJobs)
+		nextBranchProof, branchProofReady := nextGitJob(branchProofs, branchJobs)
+		nextWorktree, worktreeReady := nextGitJob(worktreeQueue, worktreeDeletes)
+		nextBranch, branchReady := nextGitJob(branchQueue, branchDeletes)
 		select {
 		case <-done:
 			done = nil
@@ -415,8 +484,11 @@ func runGitPipeline(
 					delete(waitingForPR, ref)
 				}
 			}
-		case proofReady <- nextProof:
-			*proofQueue = (*proofQueue)[1:]
+		case worktreeProofReady <- nextWorktreeProof:
+			worktreeProofs = worktreeProofs[1:]
+			inFlight++
+		case branchProofReady <- nextBranchProof:
+			branchProofs = branchProofs[1:]
 			inFlight++
 		case scan := <-proved:
 			inFlight--
@@ -437,6 +509,15 @@ func runGitPipeline(
 			}
 		}
 	}
+}
+
+// A nil channel disables the select case until its queue has work.
+func nextGitJob[T any](queue []T, jobs chan<- T) (T, chan<- T) {
+	if len(queue) != 0 {
+		return queue[0], jobs
+	}
+	var empty T
+	return empty, nil
 }
 
 type gitSkip string
