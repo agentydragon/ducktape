@@ -12,7 +12,7 @@ import asyncio
 import subprocess
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
-from contextlib import AsyncExitStack, ExitStack, aclosing, asynccontextmanager, contextmanager
+from contextlib import AbstractAsyncContextManager, aclosing, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -40,7 +40,7 @@ from agentplane.net.peertls.config import (
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
-from agentplane.testing.go_process import GoProcess, GrpcHealth, go_process
+from agentplane.testing.go_process import GoProcess, GrpcHealth, RestartGoProcess, go_process, restartable_go_process
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -118,7 +118,7 @@ def migrated_history_template(admin_url: str, template_name: str) -> Iterator[Po
         yield template
 
 
-@dataclass(frozen=True)
+@dataclass
 class GoHistoryService:
     database_url: str
     read_target: str
@@ -132,9 +132,14 @@ class GoHistoryService:
     svid_ca: CertificateAuthority
     directory: Path
     policy_controller: PolicyController
+    _restart: RestartGoProcess
     _writer_credentials: dict[tuple[ServiceAccountRef, str | None, str | None], grpc.ChannelCredentials] = field(
         default_factory=dict, init=False
     )
+
+    async def restart(self) -> None:
+        """Replace History while keeping its listener address, TLS credentials and database."""
+        self.process = await self._restart(None)
 
     async def writer_channel_credentials(
         self, writer: ServiceAccountRef, *, identity_name: str | None = None, identity_uid: str | None = None
@@ -379,9 +384,7 @@ async def go_history_service(
 
     It resolves Identities through `policy_controller`, whose namespace holds the writers' Identities.
     """
-    async with AsyncExitStack() as services:
-        listeners = services.enter_context(ExitStack())
-        reader_listener = listeners.enter_context(listen_tcp())
+    with listen_tcp() as reader_listener:
         svid_ca = svid_ca or make_ca("history test services")
         policy_service = policy_controller.peer(HISTORY_SERVICE_URI)
         config = directory / "history-service.yaml"
@@ -435,15 +438,19 @@ async def go_history_service(
             watch_lease_s=watch_lease_s,
         )
         config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False))
-        async with go_process(
-            _SERVICE,
-            env={_DATABASE_URL_ENV: _go_database_url(database_url), _CONFIG_FILE_ENV: str(config)},
-            stderr=undeclared_outputs_dir() / f"history-service-{uuid4().hex}.log",
-            readiness=GrpcHealth(port=reader_listener.port, credentials=reader_channel_credentials),
-            grace_s=_GRACE_SECONDS,
-            pass_fds=(reader_fd,),
-        ) as process:
-            listeners.close()
+        log_id = uuid4().hex
+
+        def process_context(generation: int) -> AbstractAsyncContextManager[GoProcess]:
+            return go_process(
+                _SERVICE,
+                env={_DATABASE_URL_ENV: _go_database_url(database_url), _CONFIG_FILE_ENV: str(config)},
+                stderr=undeclared_outputs_dir() / f"history-service-{log_id}-{generation}.log",
+                readiness=GrpcHealth(port=reader_listener.port, credentials=reader_channel_credentials),
+                grace_s=_GRACE_SECONDS,
+                pass_fds=(reader_fd,),
+            )
+
+        async with restartable_go_process(process_context) as (process, restart):
             read_target = f"localhost:{reader_listener.port}"
             service = GoHistoryService(
                 database_url=database_url,
@@ -465,6 +472,7 @@ async def go_history_service(
                 svid_ca=svid_ca,
                 directory=directory,
                 policy_controller=policy_controller,
+                _restart=restart,
             )
             async with service.reader:
                 yield service

@@ -34,6 +34,7 @@ py_test(
     deps = [
         ":conftest",
         "//:conftest",
+        "//agentplane/env:config",
         "//agentplane/env/e2e/testing:claude_transcript",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:events",
@@ -42,6 +43,7 @@ py_test(
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/history_service:client",
         "//agentplane/history_service/testing:go_service",
+        "//agentplane/net/peertls:config",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
