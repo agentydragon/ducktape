@@ -42,7 +42,7 @@ func openPolicyFixture(t *testing.T, kube client.WithWatch) policyFixture {
 		peertls.SandboxControllerURI,
 	}
 	writers := []string{peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI, peertls.EgressProxyURI}
-	service, err := New(policyNS, nil, kube, KubernetesEnvironments(kube), readers, writers, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store)
+	service, err := New(policyNS, nil, KubernetesEnvironments(kube), readers, writers, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,7 +18,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -30,13 +29,11 @@ const (
 type Service struct {
 	policypb.UnimplementedPolicyServiceServer
 	namespace string
-	// workloadNamespaces are where the workload-identity issuer serves WorkloadCredentials; none
+	// workloadNamespaces are where the workload-identity issuer serves registrations; none
 	// when it is off, since no record is issued then.
 	workloadNamespaces       []string
-	objects                  client.WithWatch
 	workloadResolver         *resolver.Resolver
 	workloadReaderNamespaces map[string][]string
-	selectWorkloadAuthority  bool
 	workloadWriters          WorkloadWriterNamespaces
 	// identities serves the Policy Controller database.
 	identities            identityBackend
@@ -83,12 +80,10 @@ func ValidateClaimOwners(claimOwners map[string]ClaimOwnerKind) error {
 	return nil
 }
 
-// New serves PolicyService from the database. A nil Kubernetes client disables workload credential inventory, and nil
-// environments disable the Sandbox checks.
+// New serves PolicyService from the database. Nil environments disable the Sandbox checks.
 func New(
 	namespace string,
 	workloadNamespaces []string,
-	objects client.WithWatch,
 	environments EnvironmentReader,
 	readerServices, writerServices, policyManagerServices []string,
 	claimOwners map[string]ClaimOwnerKind,
@@ -96,9 +91,6 @@ func New(
 ) (*Service, error) {
 	if namespace == "" {
 		return nil, errors.New("policy namespace is required")
-	}
-	if objects == nil && len(workloadNamespaces) != 0 {
-		return nil, errors.New("workload credential namespaces require a Kubernetes client")
 	}
 	if err := auth.ValidateServiceCallers(readerServices); err != nil {
 		return nil, errors.New("invalid PolicyService reader service allowlist")
@@ -116,7 +108,7 @@ func New(
 		return nil, errors.New("database policy and Identity storage are required")
 	}
 	return &Service{
-		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)), objects: objects,
+		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)),
 		identities: &databaseIdentities{store: records, namespace: namespace}, environments: environments, policies: records,
 		readerServiceIDs: slices.Clone(readerServices), readerServices: sets.New(readerServices...), writerServices: slices.Clone(writerServices),
 		claimOwners: maps.Clone(claimOwners), policyManagerServices: slices.Clone(policyManagerServices),

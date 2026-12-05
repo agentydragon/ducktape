@@ -162,11 +162,10 @@ func serveConfigured(
 	if objects != nil {
 		environments = policyrpc.KubernetesEnvironments(objects)
 	}
-	service, err := policyrpc.New(namespace, lookup.namespaces, objects, environments, readers, writers, managers, claimOwners, records)
+	service, err := policyrpc.New(namespace, lookup.namespaces, environments, readers, writers, managers, claimOwners, records)
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.EnableWorkloadAuthoritySelection()
 	if lookup.reader != "" {
 		if err := service.ConfigureWorkloadResolution(map[string][]string{lookup.reader: lookup.namespaces}); err != nil {
 			t.Fatal(err)

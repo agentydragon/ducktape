@@ -21,7 +21,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // GetIdentity reads the store itself, not a watch view, so it sees an Identity as soon as CreateIdentity returns.
@@ -56,9 +55,6 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 	if err := s.identities.protected(identity); err != nil {
 		return nil, err
 	}
-	if err := s.checkNativeWorkloadIdentityReferences(ctx, identity); err != nil {
-		return nil, err
-	}
 	revision, err := s.identities.remove(ctx, identity, request.GetValidateOnly())
 	if err != nil {
 		var references *identitystore.PolicyReferencesError
@@ -75,52 +71,6 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 		return &policypb.DeleteIdentityResponse{}, nil
 	}
 	return &policypb.DeleteIdentityResponse{Revision: revision}, nil
-}
-
-// In native mode Kubernetes owns the reference check. After import the database checks its
-// live registrations atomically in the same transaction as Identity deletion, even when paused.
-func (s *Service) checkNativeWorkloadIdentityReferences(ctx context.Context, identity identityRecord) error {
-	check := func() error {
-		var names []string
-		for _, namespace := range s.workloadNamespaces {
-			var list workloadapi.WorkloadCredentialList
-			if err := s.objects.List(ctx, &list, client.InNamespace(namespace)); err != nil {
-				slog.ErrorContext(ctx, "PolicyService WorkloadCredential read failed", "namespace", namespace, "error", err)
-				return status.Error(codes.Unavailable, "WorkloadCredential inventory is unavailable")
-			}
-			for _, credential := range list.Items {
-				// Match verification: name-only references follow the live Identity.
-				if subject := credential.Spec.Subject.Identity; subject != nil && subject.Name == identity.Name &&
-					(subject.UID == "" || string(subject.UID) == identity.UID) {
-					names = append(names, credential.Namespace+"/"+credential.Name)
-				}
-			}
-		}
-		if len(names) != 0 {
-			slices.Sort(names)
-			return workloadReferencesError(names)
-		}
-		return nil
-	}
-	if !s.selectWorkloadAuthority {
-		return check()
-	}
-	authority, err := s.policies.RegistrationAuthority(ctx)
-	if err != nil {
-		return unavailable(ctx, err)
-	}
-	switch authority.Phase {
-	case "postgres", "frozen":
-		return nil
-	case "kubernetes":
-		err := s.policies.WithNativeWorkloadAuthority(ctx, authority.Epoch, check)
-		if errors.Is(err, identitystore.ErrRegistrationFenced) {
-			return status.Error(codes.Unavailable, "workload registration authority changed; retry Identity deletion")
-		}
-		return err
-	default:
-		return status.Error(codes.Unavailable, "workload registration authority is unavailable")
-	}
 }
 
 func workloadReferencesError(names []string) error {
