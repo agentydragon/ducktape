@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.ClassOrigin
+import EsmSplit.CoreJS.LiteralValue
 
 /-! # Own data descriptors established by a fresh record literal
 
@@ -53,13 +54,14 @@ private theorem fields_origin (fuel : Nat) (env : Env) (fs : List (String × Exp
     (fresh : (fs.map Prod.fst).Nodup) (sep : ∀ f ∈ fs, f.1 ∉ xs.map Prod.fst)
     (localValues : ∀ f ∈ fs, f.2.allocOnly = true)
     (run : evalProps fuel env a (fs.map property) s = .ok () t) :
-    ∃ ys, ys.map Prod.fst = fs.map Prod.fst ∧ t.objAt a = some (record (xs ++ ys)) := by
+    ∃ ys, ys.map Prod.fst = fs.map Prod.fst ∧ t.objAt a = some (record (xs ++ ys)) ∧
+      ∀ k e x, (k, e) ∈ fs → e.literalValue? = some x → (k, x) ∈ ys := by
   induction fuel generalizing fs xs s t with
   | zero => cases run
   | succ n ih =>
     cases fs with
     | nil =>
-      cases run; exact ⟨[], rfl, by simpa using ho⟩
+      cases run; exact ⟨[], rfl, by simpa using ho, by simp⟩
     | cons f rest =>
       rcases f with ⟨k, e⟩
       simp only [List.map_cons, List.nodup_cons] at fresh
@@ -79,7 +81,7 @@ private theorem fields_origin (fuel : Nat) (env : Env) (fs : List (String × Exp
         change (evalExpr (m + 1) env e s).Keeps s at keep
         rw [he] at keep
         have hoo := add_fresh (keep.objs _ _ ho) (sep _ List.mem_cons_self) hdata
-        obtain ⟨ys, hkeys, hobj⟩ :=
+        obtain ⟨ys, hkeys, hobj, literals⟩ :=
           ih rest (xs ++ [(k, v)]) hoo fresh.2
             (by
               intro g hg
@@ -88,7 +90,15 @@ private theorem fields_origin (fuel : Nat) (env : Env) (fs : List (String × Exp
               exact
                 ⟨sep _ (List.mem_cons_of_mem _ hg), fun h => fresh.1 (List.mem_map.mpr ⟨g, hg, h⟩)⟩)
             (fun g hg => localValues _ (List.mem_cons_of_mem _ hg)) hrest
-        exact ⟨(k, v) :: ys, by simp [hkeys], by simpa [List.append_assoc] using hobj⟩
+        refine ⟨(k, v) :: ys, by simp [hkeys], by simpa [List.append_assoc] using hobj, ?_⟩
+        intro key e' x mem literal
+        rcases List.mem_cons.mp mem with head | tail
+        · cases head
+          rw [evalExpr_literalValue literal] at he
+          have same : (Res.ok x s : Res W Val) = .ok v s1 := he
+          cases same
+          exact List.mem_cons_self
+        · exact List.mem_cons_of_mem _ (literals key e' x tail literal)
 
 private theorem lookup_record (ys : List (String × Val)) (k : String) (hk : k ∈ ys.map Prod.fst) :
     ∃ v, (record ys).props.lookup (PropertyKey.str k) = some (.data v true true true) := by
@@ -133,7 +143,7 @@ theorem literalVar_origin {n id : Nat} {env : Env} {x : Name} {fs : List (String
       obtain ⟨a, t2, ha, h⟩ := bind_ok hobj
       obtain ⟨_, t3, hp, hv⟩ := bind_ok h
       cases hv
-      obtain ⟨ys, hkeys, hob⟩ :=
+      obtain ⟨ys, hkeys, hob, _⟩ :=
         fields_origin n env fs [] (alloc_objAt ha) fresh (by simp) localValues hp
       obtain ⟨cell, hl, hb, hh⟩ := writeVar_origin hwrite
       refine ⟨cell, a, record ys, hl, hb, alloc_region ha, ?_, ?_⟩
@@ -141,74 +151,33 @@ theorem literalVar_origin {n id : Nat} {env : Env} {x : Name} {fs : List (String
       · intro k hk
         exact lookup_record ys k (hkeys.symm ▸ hk)
 
-/-- Literal keys must be distinct own data entries. This specialization
-retains the actual Number, rather than just the existence of a descriptor. -/
-def numericField (field : String × Float) : PropDef :=
-  .init (.str field.1) (.num field.2)
+private theorem lookup_member {ys : List (String × Val)} (distinct : (ys.map Prod.fst).Nodup)
+    (mem : (k, x) ∈ ys) :
+    (record ys).props.lookup (PropertyKey.str k) = some (.data x true true true) := by
+  induction ys with
+  | nil => cases mem
+  | cons f tail ih =>
+    rcases f with ⟨key, value⟩
+    simp only [List.map_cons, List.nodup_cons] at distinct
+    rcases List.mem_cons.mp mem with head | later
+    · cases head; simp [record, dataProps]
+    · have heq : k ≠ key := fun eq =>
+        distinct.1 (eq ▸ List.mem_map.mpr ⟨(k, x), later, rfl⟩)
+      simpa only [record, dataProps, List.map_cons, List.lookup_cons, PropertyKey.str_beq,
+        beq_eq_false_iff_ne.mpr heq] using ih distinct.2 later
 
-def numberValues (fields : List (String × Float)) :=
-  fields.map fun (k, x) => (k, Val.num x)
-
-private theorem numericFields_origin (n : Nat) (env : Env) (fields : List (String × Float))
-    (previous : List (String × Val)) {s t : State W} (ho : s.objAt a = some (record previous))
-    (fresh : (fields.map Prod.fst).Nodup) (sep : ∀ f ∈ fields, f.1 ∉ previous.map Prod.fst)
-    (run : evalProps n env a (fields.map numericField) s = .ok () t) :
-    t.objAt a = some (record (previous ++ numberValues fields)) := by
-  induction n generalizing fields previous s t with
-  | zero => cases run
-  | succ n ih =>
-    cases fields with
-    | nil =>
-      cases run; simpa [numberValues] using ho
-    | cons f fs =>
-      obtain ⟨k, x⟩ := f
-      cases n with
-      | zero => cases run
-      | succ
-        n =>
-        change
-          (createData a (.str k) (.num x) >>= fun _ =>
-                evalProps (n + 1) env a (fs.map numericField))
-              s =
-            .ok () t at run
-        obtain ⟨_, u, write, rest⟩ := bind_ok run
-        simp only [List.map_cons, List.nodup_cons] at fresh
-        have next := add_fresh ho (sep _ List.mem_cons_self) write
-        have result :=
-          ih fs (previous ++ [(k, .num x)]) next fresh.2
-            (by
-              intro f hf
-              simp only [List.map_append, List.map_cons, List.map_nil, List.mem_append,
-                List.mem_singleton, not_or]
-              exact
-                ⟨sep f (List.mem_cons_of_mem _ hf), fun eq =>
-                  fresh.1 (List.mem_map.mpr ⟨f, hf, eq⟩)⟩)
-            rest
-        simpa [numberValues, List.append_assoc] using result
-
-private theorem lookupNumber (fs : List (String × Float)) (k : String) :
-    (record (numberValues fs)).props.lookup (PropertyKey.str k) =
-      (fs.lookup k).map (fun x => Property.data (.num x) true true true) := by
-  induction fs with
-  | nil => rfl
-  | cons f fs ih =>
-    obtain ⟨key, x⟩ := f
-    by_cases h : k = key
-    · subst key; simp [record, dataProps, numberValues]
-    · simpa only [record, dataProps, numberValues, List.map_cons, List.lookup_cons,
-        PropertyKey.str_beq, beq_eq_false_iff_ne.mpr h] using ih
-
-/-- Successful evaluation of the ordinary object expression establishes the
-witness about the actual allocated address. No assumption about the incoming
-heap or host is required. -/
-theorem numericRecord_origin (fs : List (String × Float)) (fresh : (fs.map Prod.fst).Nodup)
-    {s t : State W} (run : evalExpr n env (.obj (fs.map numericField)) s = .ok v t) :
+/-- Successful evaluation of a record literal with distinct static keys and
+allocation-only values establishes the exact own data descriptor of every
+primitive-literal field, on the actual allocated address. Other fields may
+hold anything. No assumption about the incoming heap or host is required. -/
+theorem literalRecord_origin (fs : List (String × Expr)) (fresh : (fs.map Prod.fst).Nodup)
+    (allocs : ∀ f ∈ fs, f.2.allocOnly = true) {s t : State W}
+    (run : evalExpr n env (.obj (fs.map property)) s = .ok v t) :
     ∃ a o,
       v = .obj a ∧
         t.objAt a = some o ∧
-        ∀ k x,
-          fs.lookup k = some x →
-            o.props.lookup (.str k) = some (.data (.num x) true true true) := by
+        ∀ k e x, (k, e) ∈ fs → e.literalValue? = some x →
+          o.props.lookup (.str k) = some (.data x true true true) := by
   cases n with
   | zero => cases run
   | succ n =>
@@ -216,10 +185,11 @@ theorem numericRecord_origin (fs : List (String × Float)) (fresh : (fs.map Prod
     obtain ⟨a, s1, allocates, run⟩ := bind_ok run
     obtain ⟨_, s2, fields, result⟩ := bind_ok run
     cases result
-    have complete := numericFields_origin n env fs [] (alloc_objAt allocates) fresh (by simp) fields
-    refine ⟨a, record (numberValues fs), rfl, complete, ?_⟩
-    intro k x found
-    rw [lookupNumber, found]; rfl
+    obtain ⟨ys, keys, complete, literals⟩ :=
+      fields_origin n env fs [] (alloc_objAt allocates) fresh (by simp) allocs fields
+    refine ⟨a, record ys, rfl, by simpa using complete, ?_⟩
+    intro k e x mem literal
+    exact lookup_member (by rw [keys]; exact fresh) (literals k e x mem literal)
 
 end RecordOrigin
 

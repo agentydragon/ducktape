@@ -41,6 +41,20 @@ private def checkClosed : (expr : Expr) → Option (Closed expr)
           · rw [exhausted]; exact .inl rfl
           rw [value, M.pure_bind, opResult]; exact .inr rfl⟩
     | _ => none
+  -- A projected own read `.seq .undef literal`.
+  | .seq x y => do
+    let a ← checkClosed x
+    let b ← checkClosed y
+    return ⟨b.value, by
+      intro w fuel env
+      cases fuel with
+      | zero => exact .inl rfl
+      | succ fuel =>
+        rw [evalExpr]
+        rcases a.result w fuel env with exhausted | value
+        · rw [exhausted]; exact .inl rfl
+        rw [value, M.pure_bind]
+        exact b.result w fuel env⟩
   | _ => none
 
 private theorem runDecl {w : World} {expr : Expr} (closed : Closed expr)
