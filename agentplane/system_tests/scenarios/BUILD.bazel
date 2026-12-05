@@ -357,7 +357,6 @@ py_library(
         "//agentplane/system_tests/driver:tracing",
         "//agentplane/testing:scripted_model",
         "@pypi//grpcio",
-        "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//tenacity",

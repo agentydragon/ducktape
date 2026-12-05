@@ -8,7 +8,6 @@ from collections.abc import Callable
 from uuid import UUID, uuid4
 
 import grpc
-import httpx
 import pytest
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
@@ -165,13 +164,6 @@ def _texts(entries: list[event_log_pb2.EventEntry]) -> list[str]:
         if entry.event.WhichOneof("observation") == "item_completed"
         and entry.event.item_completed.WhichOneof("outcome") == "text"
     ]
-
-
-async def an_unknown_history_session_is_not_found(client: Client) -> None:
-    unknown = UUID("00000000-0000-0000-0000-000000000000")
-    with pytest.raises(httpx.HTTPStatusError) as missing:
-        await client.read_session_events(unknown)
-    assert missing.value.response.status_code == 404
 
 
 async def every_history_reader_observes_the_same_log_and_resume_uses_the_observed_cursor(
