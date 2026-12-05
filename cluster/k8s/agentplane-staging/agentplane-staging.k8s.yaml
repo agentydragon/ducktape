@@ -7506,6 +7506,7 @@ data:
     record_store:
       database_max_connections: 4
       sweep_interval_s: 300
+      serve_reads: true
 immutable: false
 ---
 apiVersion: cilium.io/v2

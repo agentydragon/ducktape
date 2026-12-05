@@ -297,7 +297,9 @@ class SandboxController(Construct):
             health_probe_bind_address=f":{_HEALTH_PORT}",
             runner_gateway_target=environments.authority,
             record_store=RecordStore(
-                database_max_connections=_DATABASE_CONNECTIONS, sweep_interval_s=_RECORD_SWEEP_INTERVAL_SECONDS
+                database_max_connections=_DATABASE_CONNECTIONS,
+                sweep_interval_s=_RECORD_SWEEP_INTERVAL_SECONDS,
+                serve_reads=True,
             ),
         )
         SettingsFile(
