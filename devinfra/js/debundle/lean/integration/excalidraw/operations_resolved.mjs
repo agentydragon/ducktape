@@ -6,7 +6,7 @@
 // CLI: `--sequential` (skip the batch) and `--exclude CHUNK::OWNER` (leave an
 // owner in its chunk) after `--placements`, anything else as leading flags,
 // for example `--host-profile standard-globals`. The targets pass
-// `--host-premise import-meta-absent-env@1`. Writes `report.json` to the
+// `--host-premise import-meta-absent-env`. Writes `report.json` to the
 // undeclared outputs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
