@@ -578,7 +578,7 @@ def environment(*, identity_catalog: bool) -> Environment:
                     provider_model=route.id,
                     response_header_timeout_seconds=360 if route.upstream.provider == Provider.TABBYAPI else None,
                     api="chat_completions",
-                    chat_continuation_group="tabby-qwen3.8-flash-next"
+                    context_compatibility_group="tabby-qwen3.8-flash-next"
                     if route in TABBY_FLASH_NEXT_CHAT_ROUTES
                     else None,
                     exec_encoding="json",

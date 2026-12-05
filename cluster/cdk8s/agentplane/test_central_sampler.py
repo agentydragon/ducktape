@@ -93,7 +93,9 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert chat_models
     assert all("chat_compaction" in model for model in chat_models)
     assert {
-        name: m["chat_continuation_group"] for name, m in config["models"].items() if "chat_continuation_group" in m
+        name: m["context_compatibility_group"]
+        for name, m in config["models"].items()
+        if "context_compatibility_group" in m
     } == {
         chat_completions_id(route, STAGING_APP_MODELS.central_sampler): "tabby-qwen3.8-flash-next"
         for route in TABBY_FLASH_NEXT_CHAT_ROUTES
