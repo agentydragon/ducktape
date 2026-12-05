@@ -24,16 +24,6 @@ Workspace has Crossplane `deletionPolicy: Orphan`. It authenticates with
 read/write because GitHub exposes rulesets under the repository-administration
 API.
 
-## Required check rename
-
-The lint workflow publishes `Lint and syntax checks` and a temporary legacy
-`Pre-commit checks` result derived from it. After Crossplane reports a
-successful apply, verify the protected branch via
-`gh api repos/agentydragon/ducktape/rules/branches/devel`. Once it requires
-`Lint and syntax checks`, remove the legacy job. Open PRs with CI results from
-before the rename need a new run using the updated workflow before they can
-merge under the new rule.
-
 ## Bypass Actors
 
 - `RepositoryRole=admin` (`actor_id = 5`): owner pushes and in-cluster
