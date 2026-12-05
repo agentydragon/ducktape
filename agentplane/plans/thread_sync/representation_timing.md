@@ -68,6 +68,49 @@ The current fold holds each entity's latest row, not a retained log of all its r
 revision-based reconnect can converge a reader to current state without replaying every intermediate
 edit, provided that the watermark and commit-order guarantees make that delta complete.
 
+## Load heavy content on demand
+
+Pages and watches should carry enough lightweight row information to draw the conversation and
+identify a tool call without transferring its full arguments or output. A body reference should
+also report its size or another bounded cost estimate so the client can make a prefetch decision.
+The reader's policy can eagerly load ordinary visible text and small bodies, and request a large
+tool call or output when its disclosure opens. A compact summary must not require downloading the
+full body; whether existing summaries have enough information needs a UI and data audit. Individual
+tool calls, results, and fields should be selectable independently, including in an older page.
+
+This builds on an existing distinction, but is not the current download behavior: the frontend
+[`TODO`](../../app/frontend/TODO.md#bound-reading-thread-bodies-ahead-by-size) records that a fresh
+window reads bodies ahead even when a large output is never opened. Restored windows limit that
+read-ahead to mounted readers. The fold manifest already records `content_bytes`, but today's
+`ThreadPayloadReference` exposes chunk count rather than byte size. Adding a size to a future
+reference, or to the current one as a separate improvement, is a design option, not a shipped fix.
+
+The protocol and client must preserve these properties:
+
+- **Explicit demand and bounded work.** A collapsed heavy body causes no full-body fetch or live
+  subscription merely because its row is in a loaded page. Batch nearby requests and use byte and
+  concurrency budgets for optional prefetch; prioritize a body the reader has opened. An individual
+  huge body needs bounded chunk/range reads as well, not just a limit on the number of bodies.
+- **Consistent versions.** A request names an authorized thread, body, field and immutable revision,
+  with any held chunks. Fetch only missing chunks up to the extent that reference names; do not
+  combine chunks from another generation or show later bytes under an older row's reference. A row
+  watch still updates references while a body is collapsed. On expansion, resolve the current
+  reference; if it changes during a fetch, reconcile or restart against the new reference.
+- **Live only where wanted.** An expanded, still-growing body receives incremental changes without
+  retransferring its prefix. Closing it may release body interest while the row remains watched;
+  reopening catches up from held chunks or fetches the new revision. Switching threads, closing the
+  disclosure, errors, authorization revocation, and unavailable or expired references need explicit
+  cancellation or recovery behavior. Body access is authorized independently of the page response.
+- **Useful under load.** Show a loading or retry state inside the opened item without blocking other
+  rows, page loading, or live updates. Retain scroll anchoring as content appears. Cache complete
+  revisions subject to a budget and eviction policy; body eviction must not discard rows or drafts.
+  Search, export, and copy-all need explicit full-content behavior rather than silently treating
+  unloaded content as absent.
+
+These are reader-visible goals for either representation; they do not require a particular protobuf
+wire encoding, fold identity, or a blanket rule that every tool call is lazy. A standard query cache
+can manage requests and cancellation, but cannot supply revision matching or authorization by itself.
+
 ## Two migration points
 
 |                         | Build over the fold now                                                                                                                                                                                                                        | Wait for the journal decision                                                                                                                                                                                                              |
@@ -107,6 +150,8 @@ prerequisite to the prototype.
    selected/pending command state, ordering, and scroll anchoring. Keep command admission at its
    existing service boundary. A native journal may need different rendering and body identity;
    do not promise it can reuse the fold's `ThreadEntity` or `revision_cursor` semantics unchanged.
+   Exercise a collapsed large tool result, opening and closing it, streaming while expanded,
+   revision changes during a fetch, chunk reuse, cancellation and body-cache eviction.
 5. **Authorization and rollout.** The app remains a client of History, not a backend dependency;
    backend authorization, revocation and cancellation still apply to every read/watch. Run the
    implementations side by side at the existing `ThreadSync` seam, exercise the same browser
@@ -118,3 +163,5 @@ page, a tail append during paging, a disconnected resume, and an expired-token r
 bytes transferred, time to first usable tail, server memory and connection cost, and client code
 that remains specific to synchronization. Include a cached-window hole and a slow reader; a
 snapshot checksum or count is useful only if it covers the exact scope and watermark claimed.
+Measure bytes and requests for the initial tail with a large collapsed tool output, and the latency
+and incremental bytes when it is opened and when it grows.
