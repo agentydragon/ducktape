@@ -586,6 +586,18 @@ js_test(
 )
 
 js_test(
+    name = "import_meta_env_test",
+    data = [
+        "fixtures/import_meta_env/consumer.mjs",
+        "fixtures/import_meta_env/entry.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "import_meta_env_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "var_binding_test",
     data = [
         "fixtures/var_binding/consumer.mjs",

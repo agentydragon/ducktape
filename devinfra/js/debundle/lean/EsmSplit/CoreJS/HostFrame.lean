@@ -113,6 +113,7 @@ theorem reachFrame_readHostRef (r R cells A) (ref : HostRef) :
     match ref with
     | .binding name => name
     | .property receiver key => s!"{receiver}.{key}"
+    | .importMeta key => s!"import.meta.{key}"
   apply
     reachFrame_hostObservation r R cells A (W.hostRef ref) (fun value => pure value.val)
       (fun value =>

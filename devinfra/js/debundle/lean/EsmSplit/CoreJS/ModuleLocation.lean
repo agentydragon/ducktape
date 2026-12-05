@@ -44,39 +44,81 @@ private def importMeta : ESTree.Expr → Bool
   | .metaProperty { name := "import", .. } { name := "meta", .. } => true
   | _ => false
 
+/-- Whether an assignment target writes a member of `import.meta`, at any depth of a destructuring pattern. -/
+private partial def targetsImportMeta : ESTree.Pattern → Bool
+  | .member m => importMeta m.object
+  | .object properties => properties.any fun
+    | .property _ value _ => targetsImportMeta value
+    | .rest argument => targetsImportMeta argument
+  | .array elements => elements.any (·.any targetsImportMeta)
+  | .rest argument | .assign argument _ => targetsImportMeta argument
+  | _ => false
+
+/-- Every `import.meta` in `n` is the object of a non-optional `import.meta.<key>` read, with `key` among
+`url`, `resolve` and `keys`: never an assignment, update or `delete` target. No code can then reach the
+metadata object itself to add one of `keys`: the only host function it is passed to is `import.meta.resolve`.
+A write target is a pattern, which `children` turns into a member expression, so writes are refused where the
+pattern stands. -/
+partial def importMetaSealed (keys : List String) (n : ESTree.Node) : Bool :=
+  let rest := n.children.all (importMetaSealed keys)
+  match n with
+  | .expr (.member m) =>
+    if importMeta m.object then
+      !m.optional && match m.property with
+        | .identifier p => p.name == "url" || p.name == "resolve" || keys.contains p.name
+        | _ => false
+    else rest
+  | .expr (.assign _ left _) => !targetsImportMeta left && rest
+  | .expr (.update _ _ (.member m)) | .expr (.unary .delete (.member m)) => !importMeta m.object && rest
+  | .expr e => !importMeta e && rest
+  | .pattern p => !targetsImportMeta p && rest
+  | .stmt (.forIn (.pattern p) ..) | .stmt (.forOf _ (.pattern p) ..) => !targetsImportMeta p && rest
+  | _ => rest
+
+/-- The keys among `keys` that no module code can add to the metadata object of the module made of `nodes`
+(`importMetaSealed`). -/
+def absentImportMetaKeys (keys : List String) (nodes : Array ESTree.TopLevel) : List String :=
+  if nodes.all (importMetaSealed keys ∘ ESTree.Node.ofModuleItem ∘ (·.item)) then keys else []
+
+/-- The same value from every module of the deployment: `ModuleInput.baseIndependentUrl`, or a read
+`import.meta.<key>` for a key a host premise makes absent there (`absent`). -/
+def locationFree (absent : List String) (e : ESTree.Expr) : Bool :=
+  ModuleInput.baseIndependentUrl e || absent.any (ModuleInput.isImportMetaKey · e)
+
 /-- Whether a parsed node contains `import()` or `import.meta`, including in nested function bodies. A
 `new URL("<origin-relative URL>", import.meta.url)` does not count: it is the same from every module of the
-deployment (`ModuleInput.baseIndependentUrl`). -/
-partial def dependent (n : ESTree.Node) : Bool :=
+deployment (`ModuleInput.baseIndependentUrl`), and neither does a read `import.meta.<key>` for a key in `absent`
+(`FromESTree`'s `Lowering.absent`). -/
+partial def dependent (absent : List String) (n : ESTree.Node) : Bool :=
   match n with
   | .expr (.importCall ..) => true
   | .expr e =>
-    !ModuleInput.baseIndependentUrl e && (importMeta e || n.children.any dependent)
-  | _ => n.children.any dependent
+    !locationFree absent e && (importMeta e || n.children.any (dependent absent))
+  | _ => n.children.any (dependent absent)
 
 /-- Whether a unit that stays at `importer` uses `import()` or `import.meta` in a way concrete lowering does not
 resolve there. It resolves each `import("<relative path>")` without options to the module path it requests, and
 each non-optional `import.meta.url` read to `importer`'s URL (`FromESTree`'s `location`). -/
-partial def unresolved (importer : String) (n : ESTree.Node) : Bool :=
+partial def unresolved (absent : List String) (importer : String) (n : ESTree.Node) : Bool :=
   match n with
   | .expr e =>
     if (ModuleInput.literalImportTarget importer e).isSome || ModuleInput.isImportMetaUrl e ||
-        ModuleInput.baseIndependentUrl e then false
-    else e matches .importCall .. || importMeta e || n.children.any (unresolved importer)
-  | _ => n.children.any (unresolved importer)
+        locationFree absent e then false
+    else e matches .importCall .. || importMeta e || n.children.any (unresolved absent importer)
+  | _ => n.children.any (unresolved absent importer)
 
-/-- Whether a parsed node contains `import.meta` other than in a `ModuleInput.baseIndependentUrl`, including in
+/-- Whether a parsed node contains `import.meta` other than in a `locationFree` expression, including in
 nested function bodies. -/
-partial def readsImportMeta (n : ESTree.Node) : Bool :=
+partial def readsImportMeta (absent : List String) (n : ESTree.Node) : Bool :=
   match n with
-  | .expr e => !ModuleInput.baseIndependentUrl e && (importMeta e || n.children.any readsImportMeta)
-  | _ => n.children.any readsImportMeta
+  | .expr e => !locationFree absent e && (importMeta e || n.children.any (readsImportMeta absent))
+  | _ => n.children.any (readsImportMeta absent)
 
 /-- A unit at `importer` that uses `import()`, each with a relative string literal and no options, and never
 `import.meta`. It can move to another module path: its requests lower to the module paths they resolve to, and
 the emitter rewrites each specifier so it resolves to the same path from the new module. -/
-def relocatable (importer : String) (n : ESTree.Node) : Bool :=
-  dependent n && !readsImportMeta n && !unresolved importer n
+def relocatable (absent : List String) (importer : String) (n : ESTree.Node) : Bool :=
+  dependent absent n && !readsImportMeta absent n && !unresolved absent importer n
 
 /-- URL dependencies present in a parsed node, including nested function bodies. -/
 partial def uses (entry : String) (n : ESTree.Node) (options : BrowserOptions := {}) :
