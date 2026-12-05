@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -117,6 +119,88 @@ func TestForeignCloneCleanupCLI(t *testing.T) {
 		assertClonePath(t, path, true)
 	}
 	assertCacheEntry(t, cacheEntry, false)
+}
+
+func TestForeignCloneDeletionWaitsOnlyForItsOwnPRs(t *testing.T) {
+	source := createGitRepository(t)
+	remote := "https://github.example/acme/widgets"
+	fixtureGit(t, source, "remote", "add", "origin", remote)
+	parent := canonicalTemp(t)
+	slow := filepath.Join(parent, "slow")
+	ready := filepath.Join(parent, "ready")
+	fixtureCloneAt(t, source, remote, slow)
+	fixtureCloneAt(t, source, remote, ready)
+	fixtureGit(t, slow, "branch", "slow")
+	fixtureGit(t, ready, "branch", "ready")
+
+	bazel := newCacheFixture(t)
+	bases := make(chan baseFinding, 2)
+	for _, clone := range []string{slow, ready} {
+		base := createBase(t, bazel.outputRoot, clone)
+		bases <- inspectBase(base, hostState{})
+	}
+	close(bases)
+
+	const defaultRef = "refs/heads/devel"
+	var defaultQueries atomic.Int64
+	slowStarted, releaseSlow := make(chan struct{}), make(chan struct{})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	events := startGitCleanup(ctx, gitPlan{
+		path: source, cloneBases: bases, deleteForeignClones: true,
+		lookup: func(ctx context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
+			if slices.Contains(refs, defaultRef) {
+				defaultQueries.Add(1)
+				batches <- pullRequestBatch{refs: []string{defaultRef}}
+			}
+			if slices.Contains(refs, "refs/heads/slow") {
+				close(slowStarted)
+				select {
+				case <-releaseSlow:
+				case <-ctx.Done():
+					return
+				}
+				batches <- pullRequestBatch{refs: []string{"refs/heads/slow"}, prs: map[string][]pullRequest{
+					"refs/heads/slow": {{Number: 17, State: "OPEN"}},
+				}}
+			}
+			if slices.Contains(refs, "refs/heads/ready") {
+				select {
+				case <-slowStarted:
+				case <-ctx.Done():
+					return
+				}
+				batches <- pullRequestBatch{refs: []string{"refs/heads/ready"}}
+			}
+		},
+	})
+	defer func() {
+		cancel()
+		close(releaseSlow)
+		for range events {
+		}
+	}()
+
+	for {
+		select {
+		case <-ctx.Done():
+			t.Fatal("clone deletion stalled behind an unrelated PR")
+		case event, ok := <-events:
+			if !ok {
+				t.Fatal("cleanup finished without deleting the ready clone")
+			}
+			if result, ok := event.(gitOutcome); ok && result.item == ready {
+				if result.status != removed {
+					t.Fatalf("expected ready clone to be removed, got %+v", result)
+				}
+				assertClonePath(t, slow, true)
+				assertClonePath(t, ready, false)
+				if queries := defaultQueries.Load(); queries != 1 {
+					t.Fatalf("expected both clones to share one PR lookup for %s, got %d", defaultRef, queries)
+				}
+				return
+			}
+		}
+	}
 }
 
 func TestForeignCloneRevalidatesBeforeRemovingIt(t *testing.T) {
