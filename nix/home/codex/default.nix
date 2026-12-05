@@ -241,6 +241,7 @@ let
   mkSkills = import ../skills.nix sharedSkillsArgs;
   # Codex currently skips symlinked SKILL.md files, so deploy each skill as a directory symlink.
   skillFiles = mkSkills {
+    agent = "codex";
     prefix = codexHomeRelative;
     mode = "directory-symlink";
   };
