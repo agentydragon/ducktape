@@ -14,7 +14,7 @@ from agentplane.net.peertls.config import (
     ClientTLS,
     ServerTLSListener,
 )
-from agentplane.policy_controller.settings import EnvironmentServicePeer, Settings, WorkloadRegistrationStore
+from agentplane.policy_controller.settings import EnvironmentServicePeer, Settings
 
 
 def environment_service(
@@ -70,19 +70,6 @@ def test_writer_scope_must_be_served_by_the_issuer(writer: str) -> None:
     settings["workload_writer_namespaces"] = {"sandbox_controller": ["agents"], writer: ["outside"]}
     with pytest.raises(ValidationError, match="workload writer scopes require issuer namespaces"):
         Settings(**settings)
-
-
-def test_database_registrations_require_the_issuer() -> None:
-    with pytest.raises(ValidationError, match="database workload_registrations requires workload_issuer"):
-        Settings(**values(workload_registrations=WorkloadRegistrationStore.DATABASE))
-    dumped = Settings(
-        **values(
-            workload_issuer="test-issuer",
-            workload_namespaces={"agents"},
-            workload_registrations=WorkloadRegistrationStore.DATABASE,
-        )
-    ).model_dump(mode="json")
-    assert dumped["workload_registrations"] == "database"
 
 
 def test_api_only_settings_render_without_kubernetes_namespaces() -> None:

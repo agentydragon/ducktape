@@ -211,24 +211,17 @@ async def _wait_for_service_account_get(
     )(allowed)
 
 
-async def _assert_direct_registration_read_absent(cluster: Cluster, role: str) -> None:
-    rules = json.loads(await cluster.kubectl("get", role, "-o", "json"))["rules"]
-    registration_rule = {"apiGroups": [GROUP], "resources": ["workloadcredentials"], "verbs": ["get"]}
-    assert registration_rule not in rules
-
-
 @asynccontextmanager
 async def _without_notifications_direct_reads(cluster: Cluster) -> AsyncIterator[None]:
     binding_json = await cluster.kubectl("get", "rolebinding/notifications", "--ignore-not-found", "-o", "json")
     namespace = cluster.namespace
 
     async def check_access(expected: bool) -> None:
-        for group, resource in ((GROUP, "workloadcredentials"), ("", "serviceaccounts")):
-            await _wait_for_service_account_get(cluster, "notifications", group, resource, expected=expected)
+        await _wait_for_service_account_get(cluster, "notifications", "", "serviceaccounts", expected=expected)
 
     if not binding_json:
-        # Current manifests have retired both reader resources. Keep proving the service account
-        # lacks the registration grant before and after the authenticated subscription call.
+        # Current manifests have retired the reader Role. Keep proving the service account lacks
+        # ServiceAccount reads before and after the authenticated subscription call.
         assert not await cluster.kubectl("get", "role/notifications", "--ignore-not-found", "-o", "name")
         await check_access(False)
         yield
@@ -353,9 +346,7 @@ async def live_session_continues_after_the_reader_roll(
     cluster: Cluster, platform: NativePlatformClients, create: Sandboxes, scripted: ScriptedUpstream
 ) -> None:
     # Check the direct grant before creating the Sandbox used by the continuity checks below.
-    await _wait_for_service_account_get(cluster, "egress", GROUP, "workloadcredentials", expected=False)
     await _wait_for_service_account_get(cluster, "egress", "", "serviceaccounts", expected=True)
-    await _wait_for_service_account_get(cluster, "history-service", GROUP, "workloadcredentials", expected=False)
     async with (
         live_workload_session(
             cluster,
@@ -378,7 +369,6 @@ async def live_session_continues_after_the_reader_roll(
 
         original_credential_id = await credential_id()
         assert original_credential_id
-        await _wait_for_service_account_get(cluster, "sessions", GROUP, "workloadcredentials", expected=False)
         check_subscription = await _subscription_probe(cluster, running)
         await check_subscription()
         # Roll PolicyService with the Session already running. Keep the baseline grants for the
@@ -423,9 +413,6 @@ async def live_session_continues_after_the_reader_roll(
             # Replace and restore the Environments Pod template with selector-free settings.
             async with _roll_settings(cluster, "environments", "environments-settings", "config.yaml", {}):
                 assert await credential_id() == original_credential_id
-                await _wait_for_service_account_get(
-                    cluster, "environments", GROUP, "workloadcredentials", expected=True
-                )
                 await check_next_turn(
                     "after-environment-settings-roll", "Read the marker after the Environments rollout."
                 )
@@ -434,10 +421,8 @@ async def live_session_continues_after_the_reader_roll(
                 "after-environment-settings-restore", "Read the marker after restoring the Environments Pod template."
             )
 
-            # Roll Actions with its normal settings and verify fresh admissions through PolicyService
-            # while its former direct registration grant is absent.
+            # Roll Actions with its normal settings and verify fresh admissions through PolicyService.
             async with _roll_settings(cluster, "actions", "actions-settings", "settings.yaml", {}):
-                await _assert_direct_registration_read_absent(cluster, "role/actions")
                 assert await credential_id() == original_credential_id
                 rules = json.loads(
                     await cluster.exec(
@@ -469,13 +454,9 @@ async def live_session_continues_after_the_reader_roll(
             await check_next_turn(
                 "after-egress-settings-restore", "Read the marker after restoring the Egress Pod template."
             )
-            await _wait_for_service_account_get(cluster, "egress", GROUP, "workloadcredentials", expected=False)
             await _wait_for_service_account_get(cluster, "llm-ingress", GROUP, "sandboxes", expected=False)
             # The running Session keeps its credential across ingress Pod replacement and restoration.
             async with _roll_settings(cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", {}):
-                await _wait_for_service_account_get(
-                    cluster, "llm-ingress", GROUP, "workloadcredentials", expected=False
-                )
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-inference-settings-roll", "Read the marker after the ingress rollout.")
             assert await credential_id() == original_credential_id

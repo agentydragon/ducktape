@@ -241,7 +241,7 @@ def test_public_coder_namespace_is_not_an_action_service_caller(
 ) -> None:
     assert public_coder_egress.NAMESPACE not in staging_settings["caller_service_account_namespaces"]
     assert not any(
-        doc["kind"] == "WorkloadCredential" and doc["metadata"]["namespace"] == public_coder_egress.NAMESPACE
+        doc["kind"] == "StandingWorkloadRegistration" and doc["metadata"]["namespace"] == public_coder_egress.NAMESPACE
         for doc in staging_manifests
     )
     assert not any(

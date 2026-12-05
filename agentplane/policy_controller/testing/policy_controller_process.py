@@ -45,7 +45,6 @@ from agentplane.policy_controller.settings import (
     ClaimOwnerKind,
     EnvironmentServicePeer,
     Settings,
-    WorkloadRegistrationStore,
     WorkloadWriterNamespaces,
 )
 from agentplane.policy_controller.testing.policy_client import PolicyClient
@@ -293,9 +292,6 @@ async def policy_controller(
             workload_issuer=workload_issuer,
             workload_namespaces=workload_namespaces,
             workload_reader_namespaces=scoped_readers,
-            workload_registrations=WorkloadRegistrationStore.DATABASE
-            if workload_issuer is not None
-            else WorkloadRegistrationStore.KUBERNETES,
             workload_writer_namespaces=WorkloadWriterNamespaces(
                 sandbox_controller=workload_namespaces, standing=workload_namespaces
             )

@@ -1,6 +1,6 @@
 """Go-derived Agentplane CRDs, written by `bb run //agentplane/crds:generate_bin`.
 
-Sandbox and credential CRDs are generated from Go API types by
+The Sandbox CRDs are generated from Go API types by
 controller-gen. Flux packages the CRDs directly from
 `agentplane/crds/manifests` (`cluster/cdk8s/agentplane_crds.py`).
 """
@@ -18,12 +18,8 @@ from devinfra.bazel.workspace import get_build_workspace_directory
 
 CRDS_DIR = Path("agentplane/crds/manifests")
 SANDBOX_GENERATED_CRDS = "ducktape/agentplane/sandboxes/api/generated_crds"
-WORKLOAD_IDENTITY_GENERATED_CRDS = "ducktape/agentplane/identity/credentials/api/v1alpha1/generated_crds"
 # Each CRD file in `CRDS_DIR` -> runfiles directory holding the controller-gen output it is rendered from.
-GENERATED_CRDS = {
-    "crd-sandboxes.yaml": SANDBOX_GENERATED_CRDS,
-    "crd-workloadcredentials.yaml": WORKLOAD_IDENTITY_GENERATED_CRDS,
-}
+GENERATED_CRDS = {"crd-sandboxes.yaml": SANDBOX_GENERATED_CRDS}
 CRD_FILES = tuple(GENERATED_CRDS)
 
 

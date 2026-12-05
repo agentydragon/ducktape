@@ -94,7 +94,7 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
     TLS,
 )
-from agentplane.policy_controller.settings import WorkloadRegistrationStore, WorkloadWriterNamespaces
+from agentplane.policy_controller.settings import WorkloadWriterNamespaces
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
@@ -1075,7 +1075,6 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         env,
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
-        workload_registrations=WorkloadRegistrationStore.DATABASE,
         # The standing scope is the policy-manager test client's, standing in for the Crossplane provider.
         workload_writer_namespaces=WorkloadWriterNamespaces(
             sandbox_controller={NAMESPACE}, actions={NAMESPACE}, standing={NAMESPACE}

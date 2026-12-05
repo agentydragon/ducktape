@@ -38,10 +38,7 @@ py_library(
 
 filegroup(
     name = "controller_gen_outputs",
-    srcs = [
-        "//agentplane/identity/credentials/api/v1alpha1:generated_crds",
-        "//agentplane/sandboxes/api:generated_crds",
-    ],
+    srcs = ["//agentplane/sandboxes/api:generated_crds"],
 )
 
 py_binary(
@@ -78,15 +75,5 @@ py_test(
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",
         "@rules_python//python/runfiles",
-    ],
-)
-
-py_test(
-    name = "test_workloadcredential_admission",
-    srcs = ["test_workloadcredential_admission.py"],
-    deps = [
-        "//:conftest",
-        "//agentplane/testing:crd_admission",
-        "@pypi//pytest_bazel",
     ],
 )

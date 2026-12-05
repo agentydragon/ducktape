@@ -30,7 +30,6 @@ from agentplane.policy_controller.settings import (
     ClaimOwnerKind,
     EnvironmentServicePeer,
     Settings,
-    WorkloadRegistrationStore,
     WorkloadWriterNamespaces,
 )
 from cluster.cdk8s import cilium, node_scheduling
@@ -95,7 +94,6 @@ class PolicyController(Construct):
         policy_manager_services: Set[ServiceSPIFFEID],
         crossplane_provider_agentplane: Pods | None,
         workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]],
-        workload_registrations: WorkloadRegistrationStore,
         workload_writer_namespaces: WorkloadWriterNamespaces | None = None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
@@ -125,7 +123,6 @@ class PolicyController(Construct):
             workload_namespaces=workload_namespaces,
             workload_reader_namespaces=workload_reader_namespaces,
             workload_writer_namespaces=workload_writer_namespaces,
-            workload_registrations=workload_registrations,
             # The Session Dispatcher reads as the gateway Sessions SVID, its only client certificate.
             reader_services=frozenset(
                 {

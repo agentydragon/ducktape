@@ -94,7 +94,6 @@ def test_tls_hop_and_rules_add_only_bound_sandbox_readers_and_tls_ports(
     role = find_resource(staging_manifests, "Role", "egress")
     # The proxy resolves workload SVIDs through PolicyService; it retains only the Kubernetes reads
     # needed for ServiceAccount-backed credentials.
-    assert not any("workloadcredentials" in rule["resources"] for rule in role["rules"])
     assert {"apiGroups": [""], "resources": ["serviceaccounts"], "verbs": ["get"]} in role["rules"]
     all_resources = [resource for rule in role["rules"] for resource in rule["resources"]]
     assert "pods" not in all_resources
