@@ -55,16 +55,18 @@ func terminal(state int32) bool {
 }
 
 // PrepareDueMailboxNotices prepares a notice, as an ordinary SubmitInput command from caller, for every
-// mailbox whose unannounced entries have outlived debounce, and no notice is still being delivered. It
-// returns when the earliest remaining mailbox becomes due, zero if none waits on the clock. A mailbox it
-// could not prepare is reported in err together with the others' outcomes and is retried by the next call.
+// mailbox of an open Session with a live environment whose unannounced entries have outlived debounce,
+// and no notice is still being delivered. It returns when the earliest remaining mailbox becomes due, zero
+// if none waits on the clock. A mailbox it could not prepare is reported in err together with the others'
+// outcomes and is retried by the next call.
 func (s *Store) PrepareDueMailboxNotices(ctx context.Context, now time.Time, debounce NoticeDebounce, caller Caller) (time.Time, error) {
 	if err := debounce.validate(); err != nil {
 		return time.Time{}, err
 	}
+	// The deletion fence refuses a notice to a deleted environment, so its entries stay unannounced.
 	rows, err := s.DB.QueryContext(ctx, `SELECT m.session_id, min(e.created_at), max(e.created_at)
 		FROM session_mailbox m JOIN mailbox_entry e ON e.session_id = m.session_id AND e.cursor > greatest(m.covered, m.acknowledged)
-		JOIN session s ON s.session_id = m.session_id AND s.closed_at IS NULL
+		JOIN session s ON s.session_id = m.session_id AND s.closed_at IS NULL AND s.environment_deleted_at IS NULL
 		GROUP BY m.session_id ORDER BY min(e.created_at) LIMIT 1000`)
 	if err != nil {
 		return time.Time{}, err
