@@ -140,7 +140,7 @@ branch; interpret it literally:
 
 - `PRUNE`: its work is provably in the default branch and it is not held by a kept worktree —
   established by git (an ancestor, an empty branch, a squash/rebase-merge no-op, or every
-  commit having a patch-equivalent already on the default branch) **or** by
+  branch-only commit in a linear series having a patch-equivalent on the default branch) **or** by
   a merged PR whose merged head the branch has not advanced beyond. A branch checked out in a
   _prunable_ worktree is eligible too; `all --prune` removes that worktree first, then the
   branch. Deletion uses `git branch -D` (git's safe `-d` rejects squash-merges); it removes
@@ -150,6 +150,9 @@ branch; interpret it literally:
 - `REVIEW`: commits not in the default branch and no merged PR, or a merged PR the branch has
   advanced beyond (unmerged local commits past the merge point). Judge these yourself —
   removal must not make any commit unreachable.
+
+Patch IDs preserve whitespace and ignore line numbers. This recognizes ordinary rebases and
+cherry-picks when lines shift. Identical edits in repeated sections can match.
 
 Branch deletion requires an explicit `--prune` and is never implied by the dry scan. The PR
 cross-check uses `GITHUB_TOKEN` or `gh auth token`; `--no-prs` classifies on git signals
