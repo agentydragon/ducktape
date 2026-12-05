@@ -40,7 +40,14 @@ from agentplane.net.peertls.config import (
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
-from agentplane.testing.go_process import GoProcess, GrpcHealth, RestartGoProcess, go_process, restartable_go_process
+from agentplane.testing.go_process import (
+    GoProcess,
+    GrpcHealth,
+    RestartGoProcess,
+    WhileStopped,
+    go_process,
+    restartable_go_process,
+)
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -137,9 +144,9 @@ class GoHistoryService:
         default_factory=dict, init=False
     )
 
-    async def restart(self) -> None:
-        """Replace History while keeping its listener address, TLS credentials and database."""
-        self.process = await self._restart(None)
+    async def restart(self, *, while_stopped: WhileStopped | None = None) -> None:
+        """Replace History while retaining its address, credentials and database."""
+        self.process = await self._restart(while_stopped)
 
     async def writer_channel_credentials(
         self, writer: ServiceAccountRef, *, identity_name: str | None = None, identity_uid: str | None = None
@@ -461,6 +468,7 @@ async def go_history_service(
                 ),
                 api=api,
                 process=process,
+                _restart=restart,
                 history_tls=history_tls,
                 reader_tls=ClientTLS(
                     ca_file=ca_file,
@@ -472,7 +480,6 @@ async def go_history_service(
                 svid_ca=svid_ca,
                 directory=directory,
                 policy_controller=policy_controller,
-                _restart=restart,
             )
             async with service.reader:
                 yield service
