@@ -54,6 +54,8 @@ type gitProblem struct {
 
 type gitCheckingPRs struct{ active bool }
 
+type gitComparingPatches struct{ active bool }
+
 type gitRemovedCloneWorkspace string
 
 func inspectWorktree(ctx context.Context, tree gitWorktree, primary bool, use worktreeUse) gitFinding {
@@ -111,6 +113,8 @@ func (t gitTarget) remove(ctx context.Context, repo gitRepository) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	finished := repo.startRemoval()
+	defer finished()
 	if t.worktree != nil {
 		return repo.removeWorktree(ctx, *t.worktree)
 	}
@@ -153,6 +157,14 @@ func classifyGitItem(ctx context.Context, repo gitRepository, target gitTarget, 
 	return target.finding(review, "branch tip is not proven to have landed")
 }
 
+func (r gitRepository) startRemoval() func() {
+	if r.events == nil {
+		return func() {}
+	}
+	r.events <- cleanupRemoval{started: true}
+	return func() { r.events <- cleanupRemoval{} }
+}
+
 func startGitCleanup(ctx context.Context, plan gitPlan) <-chan any {
 	events := make(chan any)
 	go func() {
@@ -168,6 +180,7 @@ func runGitCleanup(ctx context.Context, plan gitPlan, events chan<- any) {
 		events <- gitProblem{err, true}
 		return
 	}
+	repo.events = events
 	trees, err := repo.worktrees(ctx)
 	if err != nil {
 		events <- gitProblem{err, true}

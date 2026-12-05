@@ -260,6 +260,7 @@ func (c foreignClone) snapshot(ctx context.Context, known []gitWorktree) (cloneS
 }
 
 func inspectForeignClone(ctx context.Context, source gitRepository, clone cloneSnapshot, prs map[string][]pullRequest, bases []baseFinding) (verdict, string) {
+	clone.repo.events = source.events
 	for _, base := range bases {
 		if base.verdict != candidate && !base.waitsForWorkspace {
 			return keep, fmt.Sprintf("associated output base %q is in use or needs review", base.location.path)
@@ -542,6 +543,11 @@ func (c foreignClone) revalidate(ctx context.Context, source gitRepository, orig
 }
 
 func (c foreignClone) remove(ctx context.Context, source gitRepository, original cloneSnapshot, prs map[string][]pullRequest) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	finished := source.startRemoval()
+	defer finished()
 	parent, err := openDirectory(filepath.Dir(c.root))
 	if err != nil {
 		return err

@@ -32,6 +32,7 @@ type gitSnapshot struct {
 type gitRepository struct {
 	gitSnapshot
 	proofs *gitProofCache
+	events chan<- any
 }
 
 func (r gitRepository) name() string {
@@ -201,6 +202,10 @@ func (r gitRepository) patchesLanded(ctx context.Context, tip string) bool {
 			return false
 		}
 		commits = append(commits, fields[0])
+	}
+	if r.events != nil {
+		r.events <- gitComparingPatches{active: true}
+		defer func() { r.events <- gitComparingPatches{} }()
 	}
 	branchIDs, err := r.patchIDs(ctx, commits)
 	if err != nil || len(branchIDs) != len(commits) {
