@@ -1049,6 +1049,14 @@ stops at its first stand-in that evaluates. It is the cheapest honest world: it
 never invents a result, so a later stop is not an artifact of a made-up answer.
 Running stand-ins as JavaScript would need a world that executes their source.
 
+Coverage follows the stand-in premise's reading (i) ([SPEC § Acceptance](../../SPEC.md#acceptance)):
+a faithful world runs a stand-in as its JavaScript and calls back the lowered
+functions it is handed, so it stops no later than the first stop on that path.
+The reference world declines the stand-in itself, so it stops at or before the
+faithful world's first stop. The reported prefix is therefore a lower bound on
+the prefix a faithful world covers: `before-stop` is covered in every faithful
+world, while `after-stop` may be covered in one that runs further.
+
 Each `guarantees` entry gets a `coverage`: `covered` when the run does not stop,
 `before-stop` when every moved unit completes before it, `after-stop` when none
 does, else `straddles-stop`. A move `after-stop` has no modeled behavior in this
