@@ -6091,8 +6091,8 @@ spec:
       message: A launcher must be created by KubeVirt's controller.
     - expression: request.operation != 'CREATE' || (variables.vmiOwner.uid == variables.vmi.metadata.uid && variables.vmOwner.uid == variables.vm.metadata.uid && !variables.vmiVolumes.exists(v, has(v.serviceAccount)))
       message: A launcher must be owned by a live VMI of a live VirtualMachine, and the guest gets no Kubernetes token.
-    - expression: request.operation != 'CREATE' || (variables.sandbox.metadata.uid == variables.sandboxOwner.uid && variables.sandbox.metadata.name == variables.sandboxOwner.name && variables.credentialOwner.uid == variables.sandboxOwner.uid && variables.credential.spec.binding.vmiUID == variables.vmi.metadata.uid && variables.credential.status.acceptedBinding.vmiUID == variables.vmi.metadata.uid && variables.credential.status.credentialID == variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential'] && variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential-vmi-uid'] == variables.vmi.metadata.uid && variables.vmi.metadata.labels['agentplane.allegedly.works/environment-runtime-credential'] == variables.credential.status.credentialID)
-      message: The launcher's VirtualMachine must be controlled by a live Sandbox whose WorkloadCredential accepted its VMI.
+    - expression: request.operation != 'CREATE' || (variables.sandbox.metadata.uid == variables.sandboxOwner.uid && variables.sandbox.metadata.name == variables.sandboxOwner.name && variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential-vmi-uid'] == variables.vmi.metadata.uid && variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential'] != '' && variables.vmi.metadata.labels['agentplane.allegedly.works/environment-runtime-credential'] == variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential'])
+      message: The launcher's VirtualMachine must be controlled by a live Sandbox that accepted its VMI's credential.
     - expression: request.operation != 'CREATE' || variables.eligibleVirtiofs.all(n, object.spec.containers.filter(c, c.name == 'virtiofs-' + n).size() == 0 && variables.initContainers.filter(c, c.name == 'virtiofs-' + n).size() == 1 && variables.initContainers.filter(c, c.name == 'virtiofs-' + n).filter(c, has(c.restartPolicy) && c.restartPolicy == 'Always').size() == 1 && variables.initContainers.filter(c, c.name == 'virtiofs-' + n).exists(c, has(c.command) && c.command.size() > 0 && c.command[0] == '/usr/libexec/virtiofsd'))
       message: Every PVC-, Secret-, or ConfigMap-backed VMI virtiofs daemon must be one native sidecar.
     - expression: request.operation != 'CREATE' || (object.spec.serviceAccountName == 'default' && has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false && object.spec.containers.filter(c, c.name == 'egress-sidecar').size() == 0 && variables.initContainers.filter(c, c.name == 'egress-sidecar').size() == 1 && variables.initContainers.filter(c, c.name == 'egress-sidecar' && has(c.restartPolicy) && c.restartPolicy == 'Always').size() == 1)
@@ -6110,12 +6110,10 @@ spec:
       name: sandboxOwner
     - expression: resource.Get('agentplane.allegedly.works/v1alpha1', 'sandboxes', request.namespace, variables.sandboxOwner.name)
       name: sandbox
-    - expression: resource.Get('agentplane.allegedly.works/v1alpha1', 'workloadcredentials', request.namespace, variables.sandboxOwner.name)
-      name: credential
-    - expression: variables.credential.metadata.ownerReferences.filter(r, r.kind == 'Sandbox' && r.apiVersion == 'agentplane.allegedly.works/v1alpha1' && has(r.controller) && r.controller == true)[0]
-      name: credentialOwner
     - expression: "(has(variables.vmi.spec.volumes) ? variables.vmi.spec.volumes : [])"
       name: vmiVolumes
+    - expression: variables.vmiVolumes.filter(v, v.name == 'agentplane-environment-runtime-tls' && has(v.secret))[0].secret.secretName
+      name: runnerSecret
     - expression: "(has(object.spec.initContainers) ? object.spec.initContainers : [])"
       name: initContainers
     - expression: "object.spec.containers.filter(c, c.name != 'egress-sidecar') + variables.initContainers.filter(c, c.name != 'egress-sidecar') + (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers : [])"
@@ -6162,7 +6160,7 @@ spec:
         expression: "(has(object.spec.volumes) && object.spec.volumes.exists(x, x.name == 'egress-sidecar-settings')) ? [] : (has(object.spec.volumes) ? [JSONPatch{op: 'add', path: '/spec/volumes/-', value: json.unmarshal('{\"name\":\"egress-sidecar-settings\",\"configMap\":{\"name\":\"launcher-relay-egress-sidecar\"}}')}] : [JSONPatch{op: 'add', path: '/spec/volumes', value: [json.unmarshal('{\"name\":\"egress-sidecar-settings\",\"configMap\":{\"name\":\"launcher-relay-egress-sidecar\"}}')]}]) + ([])"
       patchType: JSONPatch
     - jsonPatch:
-        expression: "(has(object.spec.volumes) && object.spec.volumes.exists(x, x.name == 'agentplane-runner-relay-tls')) ? [] : (has(object.spec.volumes) ? [JSONPatch{op: 'add', path: '/spec/volumes/-', value: json.unmarshal('{\"name\":\"agentplane-runner-relay-tls\",\"projected\":{\"defaultMode\":292,\"sources\":[{\"secret\":{\"name\":\"set below\",\"items\":[{\"key\":\"tls.crt\",\"path\":\"tls.crt\"},{\"key\":\"tls.key\",\"path\":\"tls.key\"}]}},{\"configMap\":{\"name\":\"agentplane-workload-ca-bundle\",\"items\":[{\"key\":\"ca-certificates.crt\",\"path\":\"workload-ca.crt\"}]}}]}}')}] : [JSONPatch{op: 'add', path: '/spec/volumes', value: [json.unmarshal('{\"name\":\"agentplane-runner-relay-tls\",\"projected\":{\"defaultMode\":292,\"sources\":[{\"secret\":{\"name\":\"set below\",\"items\":[{\"key\":\"tls.crt\",\"path\":\"tls.crt\"},{\"key\":\"tls.key\",\"path\":\"tls.key\"}]}},{\"configMap\":{\"name\":\"agentplane-workload-ca-bundle\",\"items\":[{\"key\":\"ca-certificates.crt\",\"path\":\"workload-ca.crt\"}]}}]}}')]}]) + ([JSONPatch{op: 'replace', path: '/spec/volumes/' + string((has(object.spec.volumes) ? size(object.spec.volumes) : 0)) + '/projected/sources/0/secret/name', value: variables.credential.status.secretName}])"
+        expression: "(has(object.spec.volumes) && object.spec.volumes.exists(x, x.name == 'agentplane-runner-relay-tls')) ? [] : (has(object.spec.volumes) ? [JSONPatch{op: 'add', path: '/spec/volumes/-', value: json.unmarshal('{\"name\":\"agentplane-runner-relay-tls\",\"projected\":{\"defaultMode\":292,\"sources\":[{\"secret\":{\"name\":\"set below\",\"items\":[{\"key\":\"tls.crt\",\"path\":\"tls.crt\"},{\"key\":\"tls.key\",\"path\":\"tls.key\"}]}},{\"configMap\":{\"name\":\"agentplane-workload-ca-bundle\",\"items\":[{\"key\":\"ca-certificates.crt\",\"path\":\"workload-ca.crt\"}]}}]}}')}] : [JSONPatch{op: 'add', path: '/spec/volumes', value: [json.unmarshal('{\"name\":\"agentplane-runner-relay-tls\",\"projected\":{\"defaultMode\":292,\"sources\":[{\"secret\":{\"name\":\"set below\",\"items\":[{\"key\":\"tls.crt\",\"path\":\"tls.crt\"},{\"key\":\"tls.key\",\"path\":\"tls.key\"}]}},{\"configMap\":{\"name\":\"agentplane-workload-ca-bundle\",\"items\":[{\"key\":\"ca-certificates.crt\",\"path\":\"workload-ca.crt\"}]}}]}}')]}]) + ([JSONPatch{op: 'replace', path: '/spec/volumes/' + string((has(object.spec.volumes) ? size(object.spec.volumes) : 0)) + '/projected/sources/0/secret/name', value: variables.runnerSecret}])"
       patchType: JSONPatch
     - jsonPatch:
         expression: "(has(object.spec.initContainers) && object.spec.initContainers.exists(c, c.name == 'egress-sidecar')) ? [] : (has(object.spec.initContainers) ? [] : [JSONPatch{op: 'add', path: '/spec/initContainers', value: []}]) + [JSONPatch{op: 'add', path: '/spec/initContainers/-', value: variables.templateRelay}, JSONPatch{op: 'add', path: '/spec/initContainers/' + string((has(object.spec.initContainers) ? size(object.spec.initContainers) : 0)) + '/securityContext/runAsUser', value: 1000}, JSONPatch{op: 'add', path: '/spec/initContainers/' + string((has(object.spec.initContainers) ? size(object.spec.initContainers) : 0)) + '/securityContext/runAsGroup', value: 1000}, JSONPatch{op: 'add', path: '/spec/initContainers/' + string((has(object.spec.initContainers) ? size(object.spec.initContainers) : 0)) + '/securityContext/runAsNonRoot', value: true}, JSONPatch{op: 'add', path: '/spec/initContainers/' + string((has(object.spec.initContainers) ? size(object.spec.initContainers) : 0)) + '/volumeMounts/-', value: json.unmarshal('{\"name\":\"agentplane-runner-relay-tls\",\"mountPath\":\"/run/agentplane/environment-runtime-tls\",\"readOnly\":true}')}]"
@@ -6184,12 +6182,10 @@ spec:
       name: sandboxOwner
     - expression: resource.Get('agentplane.allegedly.works/v1alpha1', 'sandboxes', request.namespace, variables.sandboxOwner.name)
       name: sandbox
-    - expression: resource.Get('agentplane.allegedly.works/v1alpha1', 'workloadcredentials', request.namespace, variables.sandboxOwner.name)
-      name: credential
-    - expression: variables.credential.metadata.ownerReferences.filter(r, r.kind == 'Sandbox' && r.apiVersion == 'agentplane.allegedly.works/v1alpha1' && has(r.controller) && r.controller == true)[0]
-      name: credentialOwner
     - expression: "(has(variables.vmi.spec.volumes) ? variables.vmi.spec.volumes : [])"
       name: vmiVolumes
+    - expression: variables.vmiVolumes.filter(v, v.name == 'agentplane-environment-runtime-tls' && has(v.secret))[0].secret.secretName
+      name: runnerSecret
     - expression: "(has(object.spec.initContainers) ? object.spec.initContainers : [])"
       name: initContainers
     - expression: "object.spec.containers.filter(c, c.name != 'egress-sidecar') + variables.initContainers.filter(c, c.name != 'egress-sidecar') + (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers : [])"
@@ -6219,12 +6215,6 @@ rules:
       - agentplane.allegedly.works
     resources:
       - sandboxtemplates
-    verbs:
-      - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - workloadcredentials
     verbs:
       - get
 ---
