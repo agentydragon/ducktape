@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -83,17 +84,52 @@ func (r gitRepository) patchIDs(ctx context.Context, commits []string) (map[stri
 	return ids, nil
 }
 
-func (r gitRepository) patchPaths(ctx context.Context, commit string) (string, error) {
-	if paths, ok := r.proofs.paths.Load(commit); ok {
-		return paths.(string), nil
+func (r gitRepository) patchPaths(ctx context.Context, commits []string) (map[string]string, error) {
+	paths := make(map[string]string, len(commits))
+	var missing []string
+	for _, commit := range commits {
+		if _, seen := paths[commit]; seen {
+			continue
+		}
+		if cached, ok := r.proofs.paths.Load(commit); ok {
+			paths[commit] = cached.(string)
+		} else {
+			paths[commit] = ""
+			missing = append(missing, commit)
+		}
 	}
+	if len(missing) == 0 {
+		return paths, nil
+	}
+
 	// Patch IDs can omit a path header between consecutive binary diffs.
-	paths, err := r.read(ctx, "-c", "core.quotePath=true", "diff-tree", "--root", "--no-commit-id",
-		"--name-only", "--no-renames", "--ignore-submodules=none", "-r", commit)
-	if err == nil {
-		r.proofs.paths.Store(commit, paths)
+	// Git prefixes each commit header with a NUL, which cannot occur in a
+	// path. Together with the previous path terminator this frames the records.
+	cmd := gitCommand(ctx, r.path, "diff-tree", "--root", "--name-only", "--no-renames", "--ignore-submodules=none",
+		"-r", "-z", "--pretty=tformat:%x00%H", "--stdin")
+	cmd.Stdin = strings.NewReader(strings.Join(missing, "\n") + "\n")
+	output, err := gitOutput(cmd)
+	if err != nil {
+		return nil, err
 	}
-	return paths, err
+	framed, ok := strings.CutPrefix(output, "\x00")
+	if !ok {
+		return nil, errors.New("missing Git diff-tree commit header")
+	}
+	for record := range strings.SplitSeq(framed, "\x00\x00") {
+		commit, names, ok := strings.Cut(record, "\x00\n")
+		if previous, wanted := paths[commit]; !ok || !wanted || previous != "" || names == "" {
+			return nil, errors.New("unexpected Git diff-tree path record")
+		}
+		paths[commit] = strings.TrimSuffix(names, "\x00")
+	}
+	for _, commit := range missing {
+		if paths[commit] == "" {
+			return nil, fmt.Errorf("Git diff-tree omitted paths for %s", commit)
+		}
+		r.proofs.paths.Store(commit, paths[commit])
+	}
+	return paths, nil
 }
 
 func (r gitRepository) computePatchIDs(ctx context.Context, commits []string) (map[string]string, error) {
