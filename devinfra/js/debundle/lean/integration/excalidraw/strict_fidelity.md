@@ -18,11 +18,8 @@ refuses the combined deployment manifest.
 The editor has 1,787 total ordinals, including five static import rows and
 one standalone export row. Main has 1,628, including eight static import
 rows. These metadata rows are excluded from the executable denominator.
-The full authoring moves 403 editor rows to 37 nonentry owners, and all 1,628
-main rows to 43 nonentry owners, including 19 generated residual groups.
-Rust's full orders give 316,859 and 136,940 inversions respectively; those
-are all Rust schedule inversions, whereas the table counts Lean footprint
-conflicts only. For the historical subset the lowering columns count just
+The full authoring moves 452 editor rows to 47 nonentry owners and 71 main
+rows to 24 nonentry owners; unclaimed rows stay in the entry. For the historical subset the lowering columns count just
 the selected rows, but the order check still runs on the entire chunk with
 all unselected rows kept. The subset resolves to 365+1 distinct executable
 ordinals and the same number of selected bindings on this pinned source.
