@@ -10,7 +10,7 @@ report snapshots. The [report index](index.html) links each review and its obser
 
 - **CI test cost:** [test and fixture audit](ci-test-cost/index.html), with fresh Action and Thread browser costs, devel push controls, and a current dependency graph probe. [Evidence](ci-test-cost/evidence.json) · [Manifest](ci-test-cost/manifest.json)
 
-- **Latency (22 November – 30 November 01:36 UTC):** [CI feedback latency](latency/index.html). Required green took 245 s at the median and 667 s at p90 in 22–28 November, and 233 / 723 s since. [Eight ranked changes](latency/index.html#opportunities) start with flaky Agentplane reruns, test_firecracker input fetch and fixed test waits. [What was applied](latency/index.html#applied) still awaits measurement. [Evidence](latency/evidence.json) · [Manifest](latency/manifest.json)
+- **Latency (28 November – 5 December UTC):** [CI feedback and the two-minute goal](latency/index.html). Required green took 246 / 885 s in the recent webhook cohort. [Executor startup](latency/index.html#startup), [ranked changes](latency/index.html#opportunities), and [two-minute designs](latency/index.html#two-minutes). [Evidence](latency/evidence.json) · [Manifest](latency/manifest.json)
 
 - **Reliability (22–30 November UTC):** [report](reliability/index.html). 65 of 504 failed PR heads passed on a rerun of the same inputs. 23 fixes and diagnostics landed, including a CI-wide test retry; executor starvation remains the shared cause. [Evidence](reliability/evidence.json) · [Manifest](reliability/manifest.json)
 
