@@ -1,6 +1,5 @@
 exports_files(
     [
-        "average.yaml",
         "rtl_strings.yaml",
         "utils_prefix.yaml",
     ],

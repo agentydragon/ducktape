@@ -169,7 +169,6 @@ debundle_resolve_placements(
         "//devinfra/js/debundle/lean/integration/excalidraw/proposals/size_resize:size_helpers.yaml": "editor::packages/excalidraw/element/sizehelpers",
         "//devinfra/js/debundle/lean/integration/excalidraw/proposals/size_resize:resize_test.yaml": "editor::packages/excalidraw/element/resizetest",
         "//devinfra/js/debundle/lean/integration/excalidraw/proposals/heading:packages/excalidraw/element/heading.yaml": "editor::packages/excalidraw/element/heading",
-        "//devinfra/js/debundle/lean/integration/excalidraw/proposals/library_helpers:average.yaml": "editor::packages/math/utils",
         "//devinfra/js/debundle/lean/integration/excalidraw/proposals/library_helpers:rtl_strings.yaml": "editor::packages/excalidraw/utils",
         "//devinfra/js/debundle/lean/integration/excalidraw/proposals/library_helpers:utils_prefix.yaml": "editor::packages/excalidraw/utils",
         "//devinfra/js/debundle/lean/integration/excalidraw/proposals/new_element:packages/excalidraw/colors.yaml": "editor::packages/excalidraw/colors",
