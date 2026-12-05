@@ -102,42 +102,41 @@ The issuer reads the owner reference as data and never reads the owner. Its cont
 - **Subjects** change only together with a new binding, and `spec.pod` only with a new binding
   (CRD transition rules), so a running incarnation is never re-pointed.
 - **Who writes:** the Sandbox Controller and the Action Service may create, update and delete records
-  in their namespace, and Flux applies standing ones; only the Policy Controller may write
-  `workloadcredentials/status`. Each writer has its own upstream gate: who may set
-  `Sandbox.spec.identity`, the Identity caller the Action Service authenticates for a box, and git
-  for a standing record. Flux's kustomize-controller already holds `*`, so a narrower grant to it
-  would record intent without enforcing it; Haku cannot author a record, since the `haku-state`
-  Kustomization impersonates `haku-state-reconciler`, which holds no right on them. A narrower
-  requester could later be admitted by a `ValidatingAdmissionPolicy` calling the CEL `authorizer`
-  for a custom `use` verb on the named Identity.
+  in their namespace; only the Policy Controller may write `workloadcredentials/status`. Each writer
+  has its own upstream gate: who may set `Sandbox.spec.identity`, and the Identity caller the Action
+  Service authenticates for a box.
 
 ### Standing workloads
 
-A record with no owner and no binding is standing: a workload with replicas, not a controller-owned
-incarnation. cdk8s renders Haku UI's (`haku-ui`, a StatefulSet), Anki's (`haku-anki`, a
-Deployment) and Jupyter's (`haku-jupyter`, a Deployment) into `haku-sandbox`
-(`cluster/cdk8s/haku/ui_egress.py`), all acting as the Flux-owned `haku-ui` `Identity` of the
-policy namespace; Haku's deployer Role cannot write a record. The issuer keeps its one credential ID
-and names its Secret `svid-<name>`, which `haku-state`'s `k8s/` mounts into that workload's egress
+A registration with no owner and no binding is standing: a workload with replicas, not a
+controller-owned incarnation. Git declares each as a Crossplane `StandingWorkloadRegistration`
+(`agentplane.m.allegedly.works`) in the workload's namespace, and `crossplane-provider-agentplane`
+ensures it through PolicyService, which takes standing writes from the provider only in its
+`workload_writer_namespaces.standing`. cdk8s renders Haku UI's (`haku-ui`, a StatefulSet), Anki's
+(`haku-anki`, a Deployment) and Jupyter's (`haku-jupyter`, a Deployment) into `haku-sandbox`
+(`cluster/cdk8s/haku/ui_egress.py`), all acting as the Flux-owned `haku-ui` `Identity` of the policy
+namespace; Haku cannot author one, since the `haku-state` Kustomization impersonates
+`haku-state-reconciler`, which holds no right on them. The issuer keeps its one credential ID and
+names its Secret `svid-<name>`, which `haku-state`'s `k8s/` mounts into that workload's egress
 sidecar alone. Any Pod Haku creates in `haku-sandbox` could mount it. haku-ci's egress relay
 (`haku-ci-egress`, a Deployment in `haku-ci`; `cluster/cdk8s/haku_ci/egress_gateway.py`) is one
 too, acting as the `haku-ci-egress` `Identity`; only the relay mounts `svid-haku-ci-egress`, so
 builds in the privileged runner Pods never hold it. The Pods keep running as their ServiceAccounts,
-which the proxy's network policies select; those accounts are no policy subject. A standing record
-names its Identity by name alone, since git cannot know the UID Kubernetes will give it; it acts as
-whatever Identity of that name the same Kustomization applies, so a same-name replacement of the
-Identity keeps the credential valid (the standing credential is already the weaker one:
-`plans/task_freezer.md` § `STANDING_WORKLOAD_INCARNATIONS`). Changing a standing record's subject
-replaces the record (the CRD never re-points one), which Flux does for the records'
-`kustomize.toolkit.fluxcd.io/force` annotation; the new record has a new credential ID.
+which the proxy's network policies select; those accounts are no policy subject. A standing
+registration names its Identity by name alone, since git cannot know its UID; it acts as whatever
+Identity of that name is live, so a same-name replacement of the Identity keeps the credential valid
+(the standing credential is already the weaker one: `plans/task_freezer.md` §
+`STANDING_WORKLOAD_INCARNATIONS`). The CRD refuses a changed subject, so changing one replaces the
+declaration, which Flux does for the declarations' `kustomize.toolkit.fluxcd.io/force` annotation;
+deleting a declaration revokes its registration, and the new one has a new credential ID.
 
 Every replica presents the same SVID and proves no Pod: the proxy drops any Pod token such a caller
 forwards, and decisions record no source Pod ([egress SPEC](../egress/SPEC.md)). This is weaker
-than a per-incarnation credential. Revocation is deleting the record, which Flux recreates with a
-fresh ID, or a Flux prune.
+than a per-incarnation credential. Revocation is deleting the declaration, which Flux recreates with
+a fresh ID, or a Flux prune.
 
 **Gotcha:** a running sidecar refuses a reloaded SVID whose URI differs from the first it loaded
-(`peertls` pins it), so after a record is recreated the workload regains
+(`peertls` pins it), so after a registration is recreated the workload regains
 egress only on a rollout restart. Routine renewals keep the URI.
 
 ### How a verifier resolves a peer

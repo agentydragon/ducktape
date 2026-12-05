@@ -82,6 +82,7 @@ def chart(app: App) -> Chart:
         uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     )
     settings = Settings(
+        standing_workload_registrations=True,
         policy_service=PolicyServicePeer(
             target=policy_controller.tls_service(STAGING_NAMESPACE).authority,
             tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI),

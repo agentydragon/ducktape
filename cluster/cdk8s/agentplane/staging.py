@@ -844,7 +844,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         egress=[_CONNECTION_SERVICE.egress()],
     )
     haku_ui_egress.add_gateway_resources(chart, namespace=STAGING_NAMESPACE)
-    haku_ui = haku_ui_egress.add_workload_credentials(chart, policy_namespace=env.namespace)
+    haku_ui = haku_ui_egress.add_standing_registrations(chart, policy_namespace=env.namespace)
     haku_ci = egress_gateway.add_gateway(chart, env, clients=runner.RUNNER_PODS)
     # Reuse the canonical key via ESO; do not grant the sandbox ServiceAccount get-secrets RBAC. The
     # environment-tools template projects `_BUILDBUDDY_KEY` into its workload containers only.

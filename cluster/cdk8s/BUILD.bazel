@@ -13,7 +13,7 @@
 # gazelle:resolve py agentplane_m_kubernetesroleset_crds //cluster/cdk8s/providers/crossplane:kubernetes_role_set
 # gazelle:resolve py agentplane_m_egresscredential_crds //cluster/cdk8s/providers/crossplane:egress_credential
 # gazelle:resolve py agentplane_m_serviceaccountgrant_crds //cluster/cdk8s/providers/crossplane:service_account_grant
-# gazelle:resolve py agentplane_workloadcredential_crds //agentplane/crds:workloadcredential
+# gazelle:resolve py agentplane_m_standingworkloadregistration_crds //cluster/cdk8s/providers/crossplane:standing_workload_registration
 # gazelle:resolve py cilium_crds //cluster/cdk8s/providers/cilium:ciliumnetworkpolicy
 # gazelle:resolve py crossplane_pkg_provider_crds //cluster/cdk8s/providers/crossplane:provider
 # gazelle:resolve py crossplane_deploymentruntimeconfig_crds //cluster/cdk8s/providers/crossplane:deploymentruntimeconfig
@@ -2438,7 +2438,6 @@ py_test(
     deps = [
         ":agent_rbac_test_support",
         ":conftest",
-        "//agentplane:crd_group",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s/agentplane:actions_staging_policies",
         "//cluster/cdk8s/agentplane:staging",

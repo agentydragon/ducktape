@@ -11,15 +11,15 @@ from constructs import Construct
 from cluster.cdk8s.agentplane import egress
 from cluster.cdk8s.haku.namespace import NAMESPACE
 from cluster.cdk8s.providers.agentplane.identity import Identity
-from cluster.cdk8s.providers.agentplane.workload_credential import WorkloadCredential
+from cluster.cdk8s.providers.agentplane.standing_workload_registration import StandingWorkloadRegistration
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 
 SERVICE_ACCOUNT = "haku-ui"
-# The Identity every standing record below names, in the policy namespace; its PolicyBinding
+# The Identity every standing registration below names, in the policy namespace; its PolicyBinding
 # (agentplane/actions_staging_policies.py) is what Haku's workloads may reach.
 IDENTITY = "haku-ui"
 # Haku's own workloads in haku-state's `k8s/`, each named after its StatefulSet or Deployment. Anki
-# and Jupyter share haku-ui's account and Identity, but each has a record of its own.
+# and Jupyter share haku-ui's account and Identity, but each has a registration of its own.
 STANDING_WORKLOADS = ("haku-ui", "haku-anki", "haku-jupyter")
 
 
@@ -40,10 +40,11 @@ def add_gateway_resources(scope: Construct, *, namespace: str) -> None:
     )
 
 
-def add_workload_credentials(scope: Construct, *, policy_namespace: str) -> Identity:
-    """The Identity Haku's workloads act as, and one standing record per workload naming it, rendered
-    here because Haku's deployer Role cannot write one (cluster/cdk8s/haku/workloads.md). haku-state's
-    `k8s/` mounts each record's Secret, `svid-<name>`, into that workload's egress sidecar alone."""
+def add_standing_registrations(scope: Construct, *, policy_namespace: str) -> Identity:
+    """The Identity Haku's workloads act as, and one standing registration per workload naming it,
+    declared here because Haku's deployer Role cannot write one (cluster/cdk8s/haku/workloads.md).
+    haku-state's `k8s/` mounts each registration's Secret, `svid-<name>`, into that workload's egress
+    sidecar alone."""
     identity = Identity(
         scope,
         "haku-ui-identity",
@@ -51,9 +52,9 @@ def add_workload_credentials(scope: Construct, *, policy_namespace: str) -> Iden
         description="Haku's operator UI, haku-anki and haku-jupyter, in haku-sandbox.",
     )
     for name in STANDING_WORKLOADS:
-        WorkloadCredential(
+        StandingWorkloadRegistration(
             scope,
-            f"workload-credential-{name}",
+            f"standing-workload-registration-{name}",
             metadata=ApiObjectMetadata(
                 name=name,
                 namespace=NAMESPACE,
