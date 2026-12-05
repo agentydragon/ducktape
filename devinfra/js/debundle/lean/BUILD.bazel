@@ -87,7 +87,10 @@ lean_library(
 lean_library(
     name = "fast",
     srcs = ["EsmSplit/Fast.lean"],
-    visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/mutants:__subpackages__",
+        "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
+    ],
     deps = [":plan"],
 )
 
@@ -104,7 +107,10 @@ lean_library(
 lean_library(
     name = "split",
     srcs = ["EsmSplit/Split.lean"],
-    visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/mutants:__subpackages__",
+        "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
+    ],
     deps = [":fast"],
 )
 
@@ -241,7 +247,10 @@ lean_library(
 lean_library(
     name = "lower_module",
     srcs = ["EsmSplit/Lower.lean"],
-    visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/mutants:__subpackages__",
+        "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
+    ],
     deps = [":estree_node"],
 )
 
@@ -693,7 +702,10 @@ lean_library(
 lean_library(
     name = "corejs_linked_input",
     srcs = ["EsmSplit/CoreJS/LinkedInput.lean"],
-    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/model:__pkg__",
+        "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
+    ],
     deps = [
         ":corejs_deployment_placement",
         ":corejs_entry_exports",
@@ -1949,7 +1961,10 @@ lean_library(
     name = "corejs_number",
     srcs = ["EsmSplit/CoreJS/Number.lean"],
     module_system = True,
-    visibility = ["//devinfra/js/debundle/lean/native_js:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/native_js:__pkg__",
+        "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
+    ],
 )
 
 lean_library(
@@ -2036,7 +2051,10 @@ lean_library(
     name = "corejs_eval",
     srcs = ["EsmSplit/CoreJS/Eval.lean"],
     module_system = True,
-    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/model:__pkg__",
+        "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
+    ],
     deps = [
         ":corejs_async_prefix",
         ":corejs_iterator",
@@ -3242,7 +3260,10 @@ lean_library(
     name = "corejs_async_prefix",
     srcs = ["EsmSplit/CoreJS/AsyncPrefix.lean"],
     module_system = True,
-    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/model:__pkg__",
+        "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
+    ],
     deps = [":corejs_value"],
 )
 
