@@ -8,11 +8,13 @@ Status: open. Sample: 34 Bazel CI PR jobs of debundle/Lean PRs (#21494–#22063)
 | --- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------- |
 | 1   | A: bazel-diff 81 bisects `bazel mod` calls                          | ~30 s per selection warm (measured); ~100–180 s on the slow 22:05+ runners (inferred) | every non-graph-wide PR Bazel CI job; ≤430 PR `remote run`s per 26 h | [#22125](https://github.com/agentydragon/ducktape/pull/22125) |
 | 2   | Nix wheel check compiled codex from source                          | ~44 min per hit job; 35 jobs, ~1,530 runner-min lost                                  | every Nix check job while a Nixpkgs bump lacks a cache hit           | fixed by #22031; guards = proposals P1, P2                    |
-| 3   | C: manual generated files still selected                            | up to the manual chain's critical path (172 s in #21962)                              | linked_certificate `.out` selected in 7 of 33 heads                  | [#22122](https://github.com/agentydragon/ducktape/pull/22122) |
-| 4   | B, E                                                                | see `ci-build`                                                                        | see `ci-build`                                                       | `ci-build` agent                                              |
-| 5   | D, F                                                                | TODO(lead)                                                                            |                                                                      | open                                                          |
-| 6   | `bb remote` runner wait                                             | p90 87 s, p99 810 s before the inner command                                          | 13 % of agent `bbr` calls wait > 30 s                                | proposal P3                                                   |
-| 7   | nix-attic-push fails on every devel push since 2026-12-04 20:49 UTC | reliability, no latency yet                                                           | every devel push                                                     | undiagnosed                                                   |
+| 3   | F: any `.bzl` edit forces a full sweep                              | ~270 s (full sweep p50 477 s vs Lean 208 s)                                           | 4 of 33 heads                                                        | proposal P4; layout move alone does not help                  |
+| 4   | B: Rust crates compile in target and exec configuration             | up to ~60 s per crate chain (`cli` 24.6 s + 60 s in #22017)                           | Rust class, 9 of 33 heads (p50/p90 323/699 s)                        | `ci-build`, measuring                                         |
+| 5   | C: manual generated files still selected                            | up to the manual chain's critical path (172 s in #21962)                              | linked_certificate `.out` selected in 7 of 33 heads                  | [#22122](https://github.com/agentydragon/ducktape/pull/22122) |
+| 6   | E: hung BuildBuddy Execute stream                                   | ~6 min                                                                                | 1 of 30 profiled invocations                                         | proposal P5 (BuildBuddy support)                              |
+| 7   | D: base churn rebuilt Rust                                          | 130 s                                                                                 | 1 of 33 heads (#21986)                                               | uninvestigated                                                |
+| 8   | `bb remote` runner wait                                             | p90 87 s, p99 810 s before the inner command                                          | 13 % of agent `bbr` calls wait > 30 s                                | proposal P3                                                   |
+| 9   | nix-attic-push fails on every devel push since 2026-12-04 20:49 UTC | reliability, no latency yet                                                           | every devel push                                                     | undiagnosed                                                   |
 
 ## Bazel CI job time
 
@@ -24,6 +26,8 @@ Per job (GitHub job start → end): p50 267 s, p90 557 s. By class, p50/p90:
 | Rust                    | 323 s | 699 s |
 | Full sweep (graph-wide) | 477 s | 697 s |
 | Docs                    | 176 s | 273 s |
+
+Down from p50 9.4 min on 2026-11-30. Docs PRs select 0 targets but still cost 104–299 s. 28/33 runners were warm; a fresh VM added ~7 s. Bazel CI was the last required gate in 25/33 heads.
 
 Phases per job: `phases.tsv` (`scripts/parse.py`); critical paths `cp_<PR>.txt`; child invocations `children.tsv`.
 
@@ -62,13 +66,33 @@ bazel-diff reports generated files; the driver's `attr("tags", "manual", …)` f
 
 Fix #22122: drop a generated file when its generating rule (`deps(file, 1)`) is `manual`. Recomputed on #21962 (base `ef32d2f7`, merge `7abf2342`; [log](https://app.buildbuddy.io/invocation/415531f8-97fd-4e82-8e49-e89004317c92)): 737 → 634 targets; removed = 103 `*_0__deps.out`, nothing added; `tests()` scope 217 → 217. At that merge no non-manual rule depends on `linked_certificate_examples` ([log](https://app.buildbuddy.io/invocation/dedc6cdc-7161-46ee-b8b2-6c5815221f72)), so the 172 s chain leaves the run.
 
-## B, E (with `ci-build`)
+## B. Rust crates built twice
 
-TODO(lead): one line each + PR links.
+Rust crates compile in both target and exec configuration. #22017 head `d088c299`: `//devinfra/js/debundle/cli:cli` 24.6 s and 60 s; chain = 13–53 metadata actions (6–30 s each) → `cli` (21–66 s) → bin (45–88 s). Fix in progress by `ci-build`; no PR yet.
 
-## D, F
+## D. Base churn
 
-TODO(lead).
+#21986 head `9c0ef3a2` touched no Rust but rebuilt 130 s of Rust crates. Uninvestigated; likely a changed base or an invalidated cache key. Next: compare action keys of one rebuilt crate against the previous head's invocation.
+
+## E. Hung Execute stream (BuildBuddy)
+
+#21971 head [6b802717](https://app.buildbuddy.io/invocation/6b802717-41ea-542a-b951-57053ba507fa): `commuting_statements_test` held the critical path 373 s; its test ran 6.9 s. The follow-up test.xml spawn sent `Execute` at +329.7 s, got nothing until a second `Execute` at +693.8 s; BuildBuddy has no execution for the first request. `imported_primitive_test` (off the critical path) finished on the worker ~12:48:24 UTC and reached Bazel 311 s later. Both started in the 12:48 burst of ~350 test dispatches.
+
+- Rate: 1 of 30 profiled PR test invocations (no profile: 21954, 22035, 22038, 22063). The 21494 hits were real long system tests.
+- No client fix: Bazel 9's `GrpcRemoteExecutor` has no per-stream deadline; `--remote_timeout` does not bound Execute/WaitExecution; `--grpc_keepalive_time` defaults to 60 s, so the connection stayed up while the stream hung. Not the [action-merge hedge hang](../../buildbuddy/debug/ci_remote_cancellation/action_merge_hedge_hang.md): all 1,007 executions `COMPLETED`, link type `NEW`.
+- Proposal P5 (owner): report to BuildBuddy support with the invocation and both actions (`//devinfra/js/debundle/e2e:commuting_statements_test`, action `b42ecff5158f…/494`, first Execute ~12:48:31 UTC absent from their records; `:imported_primitive_test`, worker done ~12:48:24, delivered ~12:53:35).
+
+Evidence: `/tmp/claude-agentydragon/agents/2026_12_05/ci-build/data/{exec_6b80.json,prof/}`.
+
+## F. `.bzl` edits force a full sweep
+
+#21939 373 s and #22013 581 s, both edits to `devinfra/js/debundle/pipeline.bzl`; full-sweep class p50/p90 477/697 s (n=4).
+
+The trigger is `graph_wide_change_reason` in `devinfra/ci/bazel_ci.py`: any changed path matching `*.bzl` anywhere is graph-wide (plus manifests, `MODULE.bazel`, `.bazelrc`, the driver). Moving the pipeline into `rust_pipeline/` (#22076, #22118) keeps it a `.bzl` file, so the move does not change F.
+
+The fallback exists for bazel-diff gaps recorded in [bazel_diff_starlark.md](../../ci/debug/bazel_diff_starlark.md): `.bzl` constants reaching rules through `package(features=…)` change outputs without changing hashes. Macro, helper and constant edits that change rule attributes are selected correctly with the synthetic attribute hash.
+
+Proposal P4: narrow the fallback to `.bzl` files that can reach those gaps (loaded by a `package()` call, or defining rules/aspects/transitions) and let other `.bzl` edits go through bazel-diff. Needs a probe set like the 4 November one, rerun on bazel-diff 81, before landing.
 
 ## Nix wheel check
 
