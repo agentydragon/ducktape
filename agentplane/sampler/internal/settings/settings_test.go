@@ -623,7 +623,7 @@ func TestAutomaticCompactionThresholdBelongsToTheModel(t *testing.T) {
 			t.Fatalf("model %s compaction threshold = %v, want %d", name, got, want)
 		}
 	}
-	if !model.Compatible(s.Models["alias"]) {
+	if !model.Compatible(s.Models["alias"], false) {
 		t.Fatal("compaction threshold should not affect provider continuation compatibility")
 	}
 	model.Responses.Dialect = responses.DialectStandard
@@ -738,22 +738,22 @@ func copyAnthropicMessages(config *anthropic.Config) *anthropic.Config {
 
 func TestModelConfigCompatibilityTracksContinuationSemantics(t *testing.T) {
 	responsesModel := fixtureSettings().Models["test-model"]
-	if !responsesModel.Compatible(responsesModel) {
+	if !responsesModel.Compatible(responsesModel, false) {
 		t.Fatal("identical Responses routes should be compatible")
 	}
 	incompatibleResponses := responsesModel
 	incompatibleResponses.Responses.Dialect = responses.DialectStandard
-	if responsesModel.Compatible(incompatibleResponses) {
+	if responsesModel.Compatible(incompatibleResponses, false) {
 		t.Fatal("different Responses dialects should not be compatible")
 	}
 	incompatibleResponses = responsesModel
 	incompatibleResponses.Connection = "other-provider"
-	if responsesModel.Compatible(incompatibleResponses) {
+	if responsesModel.Compatible(incompatibleResponses, false) {
 		t.Fatal("different provider connections should not be compatible")
 	}
 	changedProviderModel := responsesModel
 	changedProviderModel.ProviderModel = "other-model"
-	if responsesModel.Compatible(changedProviderModel) {
+	if responsesModel.Compatible(changedProviderModel, false) {
 		t.Fatal("matching Responses wire semantics do not establish cross-model continuation compatibility")
 	}
 
@@ -761,23 +761,23 @@ func TestModelConfigCompatibilityTracksContinuationSemantics(t *testing.T) {
 		Connection: "anthropic", ProviderModel: "claude-test", API: protocol.APIStyleAnthropicMessages, ExecEncoding: protocol.ExecEncodingJSON,
 		AnthropicMessages: &anthropic.Config{MaxTokens: 4096, Thinking: &anthropic.ThinkingConfig{Type: "adaptive"}},
 	}
-	if !anthropic.Compatible(anthropic) {
+	if !anthropic.Compatible(anthropic, false) {
 		t.Fatal("identical Anthropic configurations should be compatible")
 	}
 	incompatibleAnthropic := anthropic
 	incompatibleAnthropic.AnthropicMessages = copyAnthropicMessages(anthropic.AnthropicMessages)
 	incompatibleAnthropic.AnthropicMessages.Thinking.Type = "disabled"
-	if anthropic.Compatible(incompatibleAnthropic) {
+	if anthropic.Compatible(incompatibleAnthropic, false) {
 		t.Fatal("different Anthropic thinking modes should not be compatible")
 	}
 	incompatibleAnthropic = anthropic
 	incompatibleAnthropic.ProviderModel = "claude-other"
-	if anthropic.Compatible(incompatibleAnthropic) {
+	if anthropic.Compatible(incompatibleAnthropic, false) {
 		t.Fatal("Anthropic routes bound to different provider models should not be compatible")
 	}
 	incompatibleAnthropic = anthropic
 	incompatibleAnthropic.Connection = "other-anthropic"
-	if anthropic.Compatible(incompatibleAnthropic) {
+	if anthropic.Compatible(incompatibleAnthropic, false) {
 		t.Fatal("Anthropic routes on different connections should not be compatible")
 	}
 }
@@ -785,14 +785,14 @@ func TestModelConfigCompatibilityTracksContinuationSemantics(t *testing.T) {
 func TestContextCompatibilityGroupRequiresOneAPIShape(t *testing.T) {
 	s := fixtureSettings()
 	source := s.Models["test-model"]
-	source.ContextCompatibilityGroup = "fixture"
+	s.ContextCompatibilityGroups = map[string][]string{"fixture": {"test-model", "target"}}
 	target := source
 	target.ProviderModel = "other"
 	s.Models["test-model"], s.Models["target"] = source, target
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if source.Compatible(target) {
+	if source.Compatible(target, s.ShareContextCompatibilityGroup("test-model", "target")) {
 		t.Fatal("group membership alone cannot authorize a Responses switch")
 	}
 	for _, api := range []protocol.APIStyle{protocol.APIStyleResponses, protocol.APIStyleChatCompletions} {
@@ -809,28 +809,43 @@ func TestContextCompatibilityGroupRequiresOneAPIShape(t *testing.T) {
 	}
 }
 
+func TestContextGroupMembership(t *testing.T) {
+	s := fixtureSettings()
+	s.ContextCompatibilityGroups = map[string][]string{"a": {"left", "right"}, "b": {"other"}}
+	if !s.ShareContextCompatibilityGroup("right", "left") || s.ShareContextCompatibilityGroup("left", "other") || s.ShareContextCompatibilityGroup("left", "absent") {
+		t.Fatal("expected only routes listed together to share a group")
+	}
+	for _, groups := range []map[string][]string{
+		{"a": {"unknown"}},
+		{"a": {"test-model", "test-model"}},
+		{"a": {"test-model"}, "b": {"test-model"}},
+	} {
+		s.ContextCompatibilityGroups = groups
+		if err := s.Validate(); err == nil {
+			t.Errorf("accepted invalid membership %v", groups)
+		}
+	}
+}
+
 func TestContextCompatibilityGroup(t *testing.T) {
-	old := ModelConfig{API: protocol.APIStyleChatCompletions, Connection: "tabby", ProviderModel: "old", ContextCompatibilityGroup: "qwen", ExecEncoding: protocol.ExecEncodingJSON}
+	old := ModelConfig{API: protocol.APIStyleChatCompletions, Connection: "tabby", ProviderModel: "old", ExecEncoding: protocol.ExecEncodingJSON}
 	next := old
 	next.ProviderModel = "new"
-	if !old.Compatible(next) || !next.Compatible(old) {
+	if !old.Compatible(next, true) || !next.Compatible(old, true) {
 		t.Fatal("group members should be compatible in both directions")
 	}
 	for name, change := range map[string]func(*ModelConfig){
-		"outside group":        func(c *ModelConfig) { c.ContextCompatibilityGroup = "" },
-		"different group":      func(c *ModelConfig) { c.ContextCompatibilityGroup = "other" },
 		"different connection": func(c *ModelConfig) { c.Connection = "other" },
 		"different encoding":   func(c *ModelConfig) { c.ExecEncoding = protocol.ExecEncodingFreeform },
 		"different API":        func(c *ModelConfig) { c.API = protocol.APIStyleResponses },
 	} {
 		target := next
 		change(&target)
-		if old.Compatible(target) {
+		if old.Compatible(target, true) {
 			t.Errorf("allowed switch: %s", name)
 		}
 	}
-	old.ContextCompatibilityGroup, next.ContextCompatibilityGroup = "", ""
-	if old.Compatible(next) {
+	if old.Compatible(next, false) {
 		t.Error("ungrouped routes must still require the same provider model")
 	}
 }

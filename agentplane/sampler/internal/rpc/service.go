@@ -212,14 +212,11 @@ func (s *Sampler) commandUsing(
 	}
 	validate := func(state sessionstore.AdmissionState) error {
 		session := state.Session
-		currentConfig, currentConfigured := s.Settings.Models[session.Model]
 		if model := command.GetChangeModel(); model != nil {
-			targetConfig, targetConfigured := s.Settings.Models[model.GetModel()]
-			if !targetConfigured || !slices.Contains(targetConfig.ReasoningEfforts, session.Effort) {
-				return errTargetModelUnavailable
-			}
-			return s.validateModelChange(state, currentConfig, currentConfigured, targetConfig)
-		} else if !currentConfigured {
+			return s.validateModelChange(state, model.GetModel())
+		}
+		currentConfig, currentConfigured := s.Settings.Models[session.Model]
+		if !currentConfigured {
 			return errModelUnavailable
 		}
 		if effort := command.GetChangeReasoningEffort(); effort != nil {
@@ -243,12 +240,18 @@ func (s *Sampler) commandUsing(
 	return entry, nil
 }
 
-func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, current samplersettings.ModelConfig, currentConfigured bool, target samplersettings.ModelConfig) error {
+func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetID string) error {
+	target, ok := s.Settings.Models[targetID]
+	if !ok || !slices.Contains(target.ReasoningEfforts, state.Session.Effort) {
+		return errTargetModelUnavailable
+	}
+	currentID := state.Session.Model
+	current, currentConfigured := s.Settings.Models[currentID]
 	conversation := state.Conversation
 	if target.API != conversation.API {
 		return errModelIncompatible
 	}
-	if currentConfigured && current.Compatible(target) {
+	if currentConfigured && current.Compatible(target, s.Settings.ShareContextCompatibilityGroup(currentID, targetID)) {
 		if current.ProviderModel != target.ProviderModel {
 			if state.HasQueuedCommands {
 				return errModelChangeUnsettled

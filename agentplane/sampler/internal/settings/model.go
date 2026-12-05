@@ -40,7 +40,6 @@ type ModelConfig struct {
 	API                          protocol.APIStyle                 `json:"api"`
 	Responses                    responses.Config                  `json:"responses,omitzero"`
 	AnthropicMessages            *anthropic.Config                 `json:"anthropic_messages,omitempty"`
-	ContextCompatibilityGroup    string                            `json:"context_compatibility_group,omitempty"`
 	ChatCompaction               *chatcompletions.CompactionConfig `json:"chat_compaction,omitempty"`
 	ExecEncoding                 protocol.ExecEncoding             `json:"exec_encoding"`
 	ReasoningEfforts             []string                          `json:"reasoning_efforts"`
@@ -61,9 +60,6 @@ func (c ModelConfig) Validate() error {
 	}
 	if c.ExecEncoding != protocol.ExecEncodingFreeform && c.ExecEncoding != protocol.ExecEncodingJSON {
 		return invalidSetting("exec_encoding", "exec_encoding must be freeform or json")
-	}
-	if strings.TrimSpace(c.ContextCompatibilityGroup) != c.ContextCompatibilityGroup {
-		return invalidSetting("context_compatibility_group", "group name must have no surrounding whitespace")
 	}
 	if c.ChatCompaction != nil {
 		if c.API != protocol.APIStyleChatCompletions {
@@ -128,7 +124,16 @@ func (c ModelConfig) SupportsCompaction() bool {
 	}
 }
 
-func (c ModelConfig) Compatible(other ModelConfig) bool {
+func (s Settings) ShareContextCompatibilityGroup(first, second string) bool {
+	for _, routes := range s.ContextCompatibilityGroups {
+		if slices.Contains(routes, first) && slices.Contains(routes, second) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c ModelConfig) Compatible(other ModelConfig, sameContextGroup bool) bool {
 	// Check the route contract. Cross-model Chat Completions switches also require a settled session at admission.
 	if c.Connection != other.Connection || c.API != other.API || c.ExecEncoding != other.ExecEncoding {
 		return false
@@ -139,8 +144,7 @@ func (c ModelConfig) Compatible(other ModelConfig) bool {
 	case protocol.APIStyleAnthropicMessages:
 		return c.ProviderModel == other.ProviderModel && c.Responses == other.Responses && c.AnthropicMessages.Compatible(other.AnthropicMessages)
 	case protocol.APIStyleChatCompletions:
-		sameGroup := c.ContextCompatibilityGroup != "" && c.ContextCompatibilityGroup == other.ContextCompatibilityGroup
-		return (c.ProviderModel == other.ProviderModel || sameGroup) && c.ChatCompaction.Compatible(other.ChatCompaction)
+		return (c.ProviderModel == other.ProviderModel || sameContextGroup) && c.ChatCompaction.Compatible(other.ChatCompaction)
 	default:
 		return false
 	}

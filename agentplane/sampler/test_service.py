@@ -982,7 +982,6 @@ async def test_chat_completions_tool_round_trip(
     config.models["test-model"] = ModelConfig(
         connection="provider",
         provider_model="chat-test-model",
-        context_compatibility_group="fixture-chat",
         reasoning_efforts={"", "medium", "low"},
         api="chat_completions",
         exec_encoding="json",
@@ -999,6 +998,7 @@ async def test_chat_completions_tool_round_trip(
         else None,
     )
     config.models["replacement"] = config.models["test-model"].model_copy(update={"provider_model": "replacement-chat"})
+    config.context_compatibility_groups = {"fixture-chat": ["test-model", "replacement"]}
     request = create_request(tmp_path)
     request.spec.reasoning_effort = "medium"
     user_text = "Use the tool. " * 100 if compact else "Use the tool."

@@ -25,6 +25,7 @@ type Settings struct {
 	ListenTLS                              *peertls.ServerTLSListener  `json:"listen_tls,omitempty"`
 	HealthListen                           *string                     `json:"health_listen,omitempty"`
 	Models                                 map[string]ModelConfig      `json:"models"`
+	ContextCompatibilityGroups             map[string][]string         `json:"context_compatibility_groups,omitempty"`
 	Connections                            map[string]ConnectionConfig `json:"connections"`
 	DatabaseURL                            string                      `json:"database_url"`
 	PlatformInstructions                   *string                     `json:"platform_instructions,omitempty"`

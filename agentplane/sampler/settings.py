@@ -207,7 +207,6 @@ class ModelConfig(BaseModel):
     api: Literal["responses", "anthropic_messages", "chat_completions"]
     responses: ResponsesConfig | None = None
     anthropic_messages: AnthropicMessagesConfig | None = None
-    context_compatibility_group: str | None = None
     chat_compaction: ChatCompactionConfig | None = None
     exec_encoding: Literal["freeform", "json"]
     reasoning_efforts: set[str] = Field(min_length=1)
@@ -222,11 +221,6 @@ class ModelConfig(BaseModel):
             raise ValueError("model connection must not be empty")
         if self.provider_model == "":
             raise ValueError("model provider_model must not be empty")
-        if self.context_compatibility_group is not None and (
-            not self.context_compatibility_group
-            or self.context_compatibility_group.strip() != self.context_compatibility_group
-        ):
-            raise ValueError("context_compatibility_group requires a nonblank, trimmed name")
         if self.chat_compaction is not None and self.api != "chat_completions":
             raise ValueError("chat_compaction requires the chat_completions API")
         if self.api == "responses":
@@ -281,6 +275,7 @@ class Settings(BaseModel):
     connections: dict[str, ConnectionConfig] = Field(min_length=1)
     # TODO: Rename models to routes. The same weights can be served through different providers or API shapes.
     models: dict[str, ModelConfig] = Field(min_length=1)
+    context_compatibility_groups: dict[str, list[str]] = Field(default_factory=dict, exclude_if=lambda value: not value)
 
     platform_instructions: str | None = Field(default=None, min_length=1)
     service_callers: list[ServiceSPIFFEID] = Field(
@@ -435,18 +430,32 @@ class Settings(BaseModel):
         return value.strip()
 
     @model_validator(mode="after")
+    def validate_context_compatibility_groups(self) -> Self:
+        membership: dict[str, str] = {}
+        for group, routes in self.context_compatibility_groups.items():
+            if not group or group.strip() != group:
+                raise ValueError("context compatibility group requires a nonblank, trimmed name")
+            shape = None
+            for route in routes:
+                if route not in self.models:
+                    raise ValueError(f"group {group!r} references unknown route {route!r}")
+                if route in membership:
+                    raise ValueError(f"route {route!r} listed twice across groups {membership[route]!r} and {group!r}")
+                membership[route] = group
+                model = self.models[route]
+                api = f"{model.api}/{model.responses.dialect}" if model.responses else model.api
+                if shape is not None and api != shape:
+                    raise ValueError(f"group {group!r} mixes API shapes {shape} and {api}")
+                shape = api
+        return self
+
+    @model_validator(mode="after")
     def validate_model_connections(self) -> Self:
         if self.shutdown_budget_seconds - self.shutdown_drain_seconds < 15:
             raise ValueError("shutdown budget must leave at least 15 seconds after the drain deadline")
         if any(not name for name in self.connections):
             raise ValueError("connection name must not be empty")
-        group_shapes: dict[str, str] = {}
         for model, config in self.models.items():
-            if group := config.context_compatibility_group:
-                shape = f"{config.api}/{config.responses.dialect}" if config.responses else config.api
-                previous = group_shapes.setdefault(group, shape)
-                if previous != shape:
-                    raise ValueError(f"context_compatibility_group {group!r} mixes API shapes {previous} and {shape}")
             header = config.response_header_timeout_seconds
             if (
                 header is not None
