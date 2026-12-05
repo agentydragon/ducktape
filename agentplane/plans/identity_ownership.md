@@ -21,7 +21,7 @@ and [architecture overview D4](architecture_overview.md#four-directions); this p
 case.
 
 Out of scope: deleting a Sandbox whose Runtime cannot recover
-([`UNSEALABLE_SANDBOX_DELETION`](task_dag.md#unsealable_sandbox_deletion--delete-a-sandbox-whose-runtime-cannot-return-to-seal)).
+([`SANDBOX_QUIESCENCE_DESIGN`](task_dag.md#sandbox_quiescence_design--redesign-sandbox-stopping-and-session-settlement)).
 
 ## Current Identity store
 
