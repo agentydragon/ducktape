@@ -116,8 +116,6 @@ theorem inert_pure {α : Type} (a : α) : Inert (pure a : M W α) := fun _ => rf
 
 theorem inert_getState : Inert (getState : M W (State W)) := fun _ => rfl
 
-theorem inert_throwVal {α : Type} (v : Val) : Inert (throwVal v : M W α) := fun _ => rfl
-
 theorem inert_throwErr {α : Type} (k : ErrorKind) (msg : String) : Inert (throwErr k msg : M W α) :=
   fun _ => rfl
 

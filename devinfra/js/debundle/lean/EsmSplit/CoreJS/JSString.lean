@@ -212,10 +212,6 @@ theorem ofUnits_units (s : JSString) : ofUnits s.units = s := by
       simp only [JSString.units, h, reduceCtorEq] at h'
     · rfl
 
-/-- Equal code units are equal strings. -/
-theorem units_inj {a b : JSString} (h : a.units = b.units) : a = b := by
-  rw [← ofUnits_units a, ← ofUnits_units b, h]
-
 instance : DecidableEq JSString := fun a b =>
   match a, b with
   | text a, text b =>
@@ -238,14 +234,6 @@ instance : Append JSString :=
   ⟨fun
     | text a, text b => text (a ++ b)
     | a, b => ofUnits (a.units ++ b.units)⟩
-
-theorem units_append (a b : JSString) : (a ++ b).units = a.units ++ b.units := by
-  match a, b with
-  | text a, text b =>
-    show encode (a ++ b) = encode a ++ encode b
-    simp only [encode, String.toList_append, List.flatMap_append]
-  | text _, illFormed .. | illFormed .., text _ | illFormed .., illFormed .. =>
-    exact units_ofUnits _
 
 def length (s : JSString) : Nat :=
   s.units.length

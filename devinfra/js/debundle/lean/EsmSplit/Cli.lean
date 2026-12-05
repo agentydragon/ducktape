@@ -177,9 +177,6 @@ def parseAuthoredSpec (text : String) : Except String Spec := do
 def loadAuthoredSpec (path : System.FilePath) : IO Spec := do
   IO.ofExcept (parseAuthoredSpec (← IO.FS.readFile path))
 
-def loadSpec (path : System.FilePath) : IO Spec := do
-  IO.ofExcept (Json.parse (← IO.FS.readFile path) >>= parseSpec)
-
 /-- Why two statements conflict, as the bits of `Bundle.conflictT`: 1 both touch the world, 2 `j` binds a name `i` reads,
 4 `i` binds a name `j` reads, 8 both bind a name. A pair conflicts if and only if some bit is set. -/
 def conflictReasons (arr : Array Stmt) (tab : Array EsmSplit.NameSet) (i j : Nat) : Nat :=

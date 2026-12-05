@@ -69,10 +69,6 @@ theorem set!_comm {α : Type} (xs : Array α) {r q : Nat} (h : r ≠ q) (a b : �
   · exact absurd (hr.trans hq.symm) h
   all_goals simp [hr, hq]
 
-theorem State.put_comm (s : State W) {r q : Nat} (h : r ≠ q) (H H' : Array Obj)
-    (C C' : Array Binding) : (s.put r H C).put q H' C' = (s.put q H' C').put r H C := by
-  simp only [State.put, set!_comm _ h]
-
 theorem State.cellAt_put (s : State W) (r : Nat) (H : Array Obj) (C : Array Binding) (c : Addr) :
     (s.put r H C).cellAt c =
       if c.region = r then (if r < s.cells.size then C[c.index]? else none) else s.cellAt c := by
@@ -162,9 +158,6 @@ theorem Local.of_view {α : Type} {m : M W α}
 theorem local_pure {α : Type} (a : α) : Local r R (pure a : M W α) :=
   Local.of_view fun _ _ _ _ _ h => by
     cases h; exact ⟨rfl, rfl⟩
-
-theorem local_throwVal {α : Type} (v : Val) : Local r R (throwVal v : M W α) := fun _ _ _ _ _ h =>
-  by cases h
 
 theorem local_throwErr {α : Type} (k : ErrorKind) (msg : String) :
     Local r R (throwErr k msg : M W α) := fun _ _ _ _ _ h => by cases h
