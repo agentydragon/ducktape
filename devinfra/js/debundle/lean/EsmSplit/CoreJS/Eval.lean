@@ -1608,8 +1608,24 @@ module after module, and the statements of a module in order. -/
 def unitsOf (linked : List (Module × Env)) : List LinkedUnit :=
   linked.flatMap fun (m, env) => m.body.map fun (id, s) => (id, s, env)
 
+/-- Index the first cell for each name, including repeated declarations. -/
+def bindingMap (vars : List (Name × Addr)) : Std.HashMap Name Addr :=
+  vars.foldr (fun b m => m.insert b.1 b.2) {}
+
+theorem bindingMap_lookup (vars : List (Name × Addr)) (x : Name) :
+    (bindingMap vars)[x]? = vars.lookup x := by
+  induction vars with
+  | nil => simp [bindingMap]
+  | cons b rest ih =>
+    simp only [bindingMap, List.foldr_cons] at ih ⊢
+    rw [Std.HashMap.getElem?_insert, ih]
+    by_cases h : x = b.1
+    · subst h; simp [List.lookup]
+    · have : (x == b.fst) = false := beq_false_of_ne h
+      simp [List.lookup, this, Ne.symm h]
+
 /-- The functions an opaque statement declares get their values: function `k` is part `k` of its code. -/
-def initOpaque (code : Nat) (cells : List (Option Addr)) (env : Env) :
+def initOpaqueWith (code : Nat) (cells : List (Option Addr)) (setBinding : Name → Val → M W Unit) :
     List OpaqueHoist → Nat → M W Unit
   | [], _ => pure ()
   | (x, length, kind) :: rest, part => do
@@ -1621,8 +1637,12 @@ def initOpaque (code : Nat) (cells : List (Option Addr)) (env : Env) :
         makeOpaque code part cells (.fixed x) length false asyncFunctionProto
       | .generator async =>
         makeOpaqueGenerator code part cells (.fixed x) length async
-    initVar env x v
-    initOpaque code cells env rest (part + 1)
+    setBinding x v
+    initOpaqueWith code cells setBinding rest (part + 1)
+
+def initOpaque (code : Nat) (cells : List (Option Addr)) (env : Env) :
+    List OpaqueHoist → Nat → M W Unit :=
+  initOpaqueWith code cells (initVar env)
 
 /-- A declared function gets its value, in the region of its declaration and the scope of its module. -/
 def initFunction : LinkedUnit → M W Unit
@@ -1634,6 +1654,33 @@ def initFunction : LinkedUnit → M W Unit
   | (id, .opaque code decls funs free _, env) =>
     inRegion id (initOpaque code (opaqueCells env decls funs free) env funs 1)
   | _ => pure ()
+
+/-- Share one name index between capture lookup and function initialization for an opaque provider. -/
+def initFunctionIndexed : LinkedUnit → M W Unit
+  | (id, .funDecl f, env) =>
+    inRegion id (do initVar env f.name (← makeFunc env f))
+  | (_, .opaque _ _ [] _ _, _) => pure ()
+  | (id, .opaque code decls funs free _, env) =>
+    let index := bindingMap env.vars
+    let cells := (opaqueNames decls funs free).map fun x => index[x]?
+    let setBinding (x : Name) (v : Val) :=
+      match index[x]? with
+      | some a => setCell a v
+      | none => unknown "model: a declaration outside its scope"
+    inRegion id (initOpaqueWith code cells setBinding funs 1)
+  | _ => pure ()
+
+@[csimp]
+theorem initFunction_eq_indexed : @initFunction = @initFunctionIndexed := by
+  funext W u
+  obtain ⟨id, stmt, env⟩ := u
+  cases stmt <;> try rfl
+  rename_i code decls funs free _
+  cases funs with
+  | nil => rfl
+  | cons f rest =>
+    simp only [initFunction, initFunctionIndexed, initOpaque, opaqueCells, bindingMap_lookup]
+    rfl
 
 def initFunctions : List LinkedUnit → M W Unit
   | [] => pure ()

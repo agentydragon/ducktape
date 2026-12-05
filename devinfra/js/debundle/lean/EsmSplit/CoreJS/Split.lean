@@ -69,7 +69,7 @@ theorem initOpaque_agree (code : Nat) (cells : List (Option Addr)) {env env' : E
         (initOpaque code cells env funs part : M W Unit) = initOpaque code cells env' funs part
   | [], _, _ => rfl
   | (x, length, kind) :: rest, part, h => by
-    cases kind <;> unfold initOpaque <;>
+    cases kind <;> unfold initOpaque initOpaqueWith <;>
       exact
         M.bind_congr rfl fun v =>
           M.bind_congr (initVar_agree (h x (by simp)) v) fun _ =>

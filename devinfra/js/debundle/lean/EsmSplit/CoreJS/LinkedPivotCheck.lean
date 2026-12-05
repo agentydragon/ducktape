@@ -188,21 +188,6 @@ private theorem isModuleReceiver_eq {v : Val} (h : isModuleReceiver v = true) : 
     | rfl
     | contradiction
 
-private def bindingMap (vars : List (Name × Addr)) : Std.HashMap Name Addr :=
-  vars.foldr (fun b m => m.insert b.1 b.2) {}
-
-private theorem bindingMap_lookup (vars : List (Name × Addr)) (x : Name) :
-    (bindingMap vars)[x]? = vars.lookup x := by
-  induction vars with
-  | nil => simp [bindingMap]
-  | cons b rest ih =>
-    simp only [bindingMap, List.foldr_cons] at ih ⊢
-    rw [Std.HashMap.getElem?_insert, ih]
-    by_cases h : x = b.1
-    · subst h; simp [List.lookup]
-    · have : (x == b.fst) = false := beq_false_of_ne h
-      simp [List.lookup, this, Ne.symm h]
-
 /-- `List.lookup` on a scope's bindings through a hash map. A linked schedule
 gives every unit of a module the same scope with tens of thousands of bindings. -/
 private structure ScopeIndex where
