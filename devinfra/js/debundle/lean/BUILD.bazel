@@ -926,6 +926,21 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_host_premise",
+    srcs = ["EsmSplit/CoreJS/HostPremise.lean"],
+    deps = [
+        ":corejs_stable_intrinsic",
+        ":corejs_throw_equivalent",
+    ],
+)
+
+executable_test(
+    name = "corejs_host_premise_test",
+    src = "EsmSplit/CoreJS/HostPremiseTest.lean",
+    deps = [":corejs_host_premise"],
+)
+
+lean_library(
     name = "corejs_record_origin",
     srcs = ["EsmSplit/CoreJS/RecordOrigin.lean"],
     deps = [":corejs_class_origin"],
@@ -1711,6 +1726,7 @@ lean_library(
     srcs = ["EsmSplit/Approaches/Operations/Hoisted.lean"],
     deps = [
         ":corejs_exact_projected_swap",
+        ":corejs_host_premise",
         ":corejs_link_world",
         ":corejs_linked_pivot_certificate",
         ":corejs_linked_pivot_check",
@@ -1745,8 +1761,11 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.Graph",
         "EsmSplit.Approaches.Operations.Hoisted",
         "EsmSplit.Approaches.Operations.Move",
+        "EsmSplit.CoreJS.HostPremise",
     ],
     required_theorems = [
+        "CoreJS.HostPremise.intrinsics_worlds",
+        "CoreJS.LinkedBehavior.Preserves.mono",
         "EsmSplit.Approaches.Operations.GraphState.apply",
         "EsmSplit.Approaches.Operations.GraphState.preservesBaseline",
         "EsmSplit.Approaches.Operations.acceptedTransitionPreserves",

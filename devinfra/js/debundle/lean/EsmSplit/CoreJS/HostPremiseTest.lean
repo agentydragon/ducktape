@@ -1,0 +1,26 @@
+import EsmSplit.CoreJS.HostPremise
+
+open CoreJS
+
+private def require (ok : Bool) (why : String) : IO Unit :=
+  unless ok do
+    throw (IO.userError why)
+
+private def refuses (r : Except String HostAssumptions) (needle : String) (why : String) : IO Unit :=
+  match r with
+  | .ok _ => throw (IO.userError s!"{why}: accepted")
+  | .error msg => require ((msg.splitOn needle).length > 1) s!"{why}: {msg}"
+
+def main : IO Unit := do
+  let profile := HostPremiseProfile.standardGlobals
+  let some base := (({} : HostAssumptions).withProfile profile).toOption | throw (IO.userError "profile refused")
+  require (base.premises.map (·.2) == ["profile:standard-globals"]) "profile premises carry their source"
+  refuses (base.withProfile profile) "--host-profile is given twice" "second profile"
+  refuses (base.add (.intrinsic .standardMathPI) "flag") "is given twice" "duplicate premise"
+  -- `Math.PI@1` reads the binding `Math` as `window.Math`; `Math.PI@2` as the unreplaced `Math`.
+  refuses (base.add (.intrinsic .mathPI) "flag") "contradicts `Math.PI@2`" "contradicting premises"
+  let some explicit := (({} : HostAssumptions).add (.intrinsic .standardMathPI) "flag").toOption
+    | throw (IO.userError "explicit premise refused")
+  require (explicit.profile.isNone && explicit.list.map (·.id) == ["Math.PI@2"]) "explicit premise without profile"
+  require ((HostPremise.ofId "Math.E@1").toOption.isNone) "unknown premise"
+  require ((HostPremiseProfile.ofName "node").toOption.isNone) "unknown profile"
