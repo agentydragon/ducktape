@@ -67,6 +67,9 @@ form (`Resolved.explain`). Neither affects whether the operation is refused. -/
 structure Refusal where
   reason : String
   implicated : Option (List Nat) := none
+  /-- A batch move (`implicated`) could not be planned: refused before any layout was
+  checked, from the state before the batch and that move's predecessors. -/
+  planned : Bool := false
   backEdges : List BackEdge := []
   missingDependencies : Option (List Lean.Json) := none
 
@@ -562,7 +565,7 @@ private def GraphState.batch (state : GraphState) (existing : List String) (move
       backEdges := refused.backEdges }
   let attempt (retainRequests : Bool) : Except Refusal (Array GraphPart × List (List Nat)) := do
     let (parts, selected) ← (state.planAll declared existing moves retainRequests).mapError
-      fun (k, why) => ({ reason := s!"move {k}: {why}", implicated := some [k] } : Refusal)
+      fun (k, why) => ({ reason := s!"move {k}: {why}", implicated := some [k], planned := true } : Refusal)
     return (← (state.settle parts).mapError (implicate selected), selected)
   let (plain, selected) ← attempt false
   let refusal ← match state.check plain with

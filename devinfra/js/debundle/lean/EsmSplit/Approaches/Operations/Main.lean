@@ -386,21 +386,24 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
     return ← publishGraph state.checked out work maxImportDepth
   -- The state also holds each refused owner and its refusal, for later explanations.
-  let step (step : Resolved.Step) :
+  let step (step : Resolved.Step) (known : Option Refusal) :
       StateT (GraphState × Array Resolved.Move × KeepGoingReport × Array ((String × String) × String))
-        (Except String) Bool := do
+        (Except String) (Option Refusal) := do
     let (state, accepted, report, owners) ← get
     let number := report.accepted.length + report.refused.length + 1
-    match state.apply step.operation existing with
+    let result : Except Refusal GraphState := match known with
+      | some refusal => .error refusal
+      | none => state.apply step.operation existing
+    match result with
     | .ok next =>
       set (next, accepted ++ step.moves.toArray, { report with accepted := report.accepted ++ [number] }, owners)
-      return true
-    | .error why =>
-      let why := step.hint (← explain owners.toList why)
+      return none
+    | .error raw =>
+      let why := step.hint (← explain owners.toList raw)
       let pairs := step.moves.map fun move => (move.chunk, move.owner)
       if pairs.length > 1 then
         set (state, accepted, { report with cycleSteps := report.cycleSteps ++ [(pairs, why.reason)] }, owners)
-        return false
+        return some raw
       -- The owner's import-cycle step was refused first: a note on its final refusal.
       let note := (report.cycleSteps.find? fun (members, _) => pairs.all members.contains).map fun (_, reason) =>
         ("cycleStepRefusal", Json.str reason)
@@ -408,7 +411,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
         why.fields ++ note.toList)
       set (state, accepted, { report with refused := report.refused ++ [refused] },
         owners ++ (pairs.map (·, why.reason)).toArray)
-      return false
+      return some raw
   let sequential : IO (GraphState × Array Resolved.Move × KeepGoingReport) := do
     let ((), (state, accepted, checked, _)) ←
       IO.ofExcept ((Resolved.convert files chunks chunkModules excluded step).run (init, #[], {}, #[]))

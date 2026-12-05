@@ -150,7 +150,9 @@ private def importPath (chunk file : String) (chunkModules : List (String × Str
   | _, _ => throw s!"chunk {chunk}: imports: expected one `module` or `chunk` key, got {entry.compress}"
 
 /-- Convert each `(chunk ID, graph module path, export)` in order and pass
-each step to `accept`, which says whether it was applied. `excluded` lists
+each step to `accept`, which returns its refusal, or `none` once applied. The
+second argument, when given, is the step's refusal already known: `accept`
+records it without checking. `excluded` lists
 `(chunk ID, owner)` pairs whose units stay in their chunk. A step that `accept`
 does not apply leaves its owners' units in the chunk too, so the rest of the
 chunk converts exactly as with those owners in `excluded`. Targets are
@@ -166,7 +168,8 @@ Each target declares an import list (README § Import order): the spec's
   its last owner first, so each step's owners evaluate in `import_order`. -/
 def convert {σ : Type} (input : GraphInput) (chunks : List (String × String × Json))
     (chunkModules : List (String × String)) (excluded : List (String × String))
-    (accept : Step → StateT σ (Except String) Bool) : StateT σ (Except String) Unit := do
+    (accept : Step → Option Refusal → StateT σ (Except String) (Option Refusal)) :
+    StateT σ (Except String) Unit := do
   for (chunk, owner) in excluded do
     unless chunks.any fun (id, _, placement) =>
         id == chunk && ((placement.getObjValAs? (List String) "import_order").toOption.getD []).contains owner do
@@ -222,6 +225,10 @@ def convert {σ : Type} (input : GraphInput) (chunks : List (String × String ×
       -- A refused step of several owners is retried one owner at a time, in `import_order`:
       -- an owner may still read a later one through a name the chunk already exports.
       let mut whole := false
+      -- The group's first move refused while planning: its owner, planned alone from the
+      -- same state, is refused the same way. Owners that read it still need a check: the
+      -- chunk may export what they read.
+      let mut known : Option Refusal := none
       for (attempt, i) in (group :: if group.length > 1 then group.map ([·]) else []).zipIdx do
         if whole then break
         let present (k : Nat) := attempt.contains k || moved.any (·.contains k)
@@ -256,8 +263,11 @@ def convert {σ : Type} (input : GraphInput) (chunks : List (String × String ×
           | some last => (last :: step.dropLast).map target
           | none => []
         let imports := redeclared.map (fun (k, list) => (target k, list)) ++ [(file, chunkList)]
-        let accepted ← accept { moves := moves.toList, imports }
-        if i == 0 then whole := accepted
+        let refusal ← accept { moves := moves.toList, imports } (if i == 1 then known else none)
+        let accepted := refusal.isNone
+        if i == 0 then
+          whole := accepted
+          known := refusal.filter fun r => r.planned && r.implicated == some [1]
         if accepted then
           moved := steps
           for (k, chain, derived) in declared do
@@ -369,9 +379,9 @@ def Step.hint (step : Step) (refusal : Refusal) : Refusal :=
 /-- Every converted step, each as if all earlier ones were applied. -/
 def steps (input : GraphInput) (chunks : List (String × String × Json)) (chunkModules : List (String × String))
     (excluded : List (String × String)) : Except String (List Step) := do
-  let ((), result) ← (convert input chunks chunkModules excluded fun step => do
+  let ((), result) ← (convert input chunks chunkModules excluded fun step _ => do
     modify (·.push step)
-    return true).run #[]
+    return none).run #[]
   return result.toList
 
 /-- All steps as one batch: every move, each declaring its target's list after the last step,
