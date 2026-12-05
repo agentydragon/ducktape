@@ -22,7 +22,7 @@ type commandOptions struct {
 }
 
 type cleanupScope struct {
-	bases, worktrees, branches, repoCache bool
+	bases, worktrees, branches, repoCache, foreignClones bool
 }
 
 func newCommand() *cobra.Command {
@@ -40,10 +40,10 @@ func newCommand() *cobra.Command {
 	flags.BoolVar(&opts.sizes, "sizes", false, "Measure allocated size of eligible Bazel bases and repo-cache entries in preview")
 	flags.IntVar(&opts.workers, "workers", min(runtime.GOMAXPROCS(0), 8), "Concurrent Bazel inspections")
 
-	all := cleanupScope{bases: true, worktrees: true, branches: true, repoCache: true}
+	all := cleanupScope{bases: true, worktrees: true, branches: true, repoCache: true, foreignClones: true}
 	opts.bind(root, all, "prune")
 	root.AddCommand(
-		opts.bind(&cobra.Command{Use: "all", Short: "Inspect Git worktrees, local branches, Bazel bases, and repository contents"}, all, "prune"),
+		opts.bind(&cobra.Command{Use: "all", Short: "Inspect Git worktrees, local branches, independent clones, and Bazel caches"}, all, "prune"),
 		opts.bind(&cobra.Command{Use: "worktrees", Short: "Inspect Git worktrees"}, cleanupScope{worktrees: true}, "prune"),
 		opts.bind(&cobra.Command{Use: "branches", Short: "Inspect local Git branches"}, cleanupScope{branches: true}, "prune"),
 		opts.bind(&cobra.Command{Use: "bazel-bases", Short: "Inspect unused Bazel output bases"}, cleanupScope{bases: true}, "delete"),
@@ -53,10 +53,15 @@ func newCommand() *cobra.Command {
 }
 
 func (opts *commandOptions) bind(command *cobra.Command, scope cleanupScope, flag string) *cobra.Command {
-	var prune bool
+	var prune, deleteForeignClones bool
+	if scope.foreignClones {
+		command.Flags().BoolVar(&deleteForeignClones, "delete-foreign-clones", false, "With --prune, also remove eligible independent clones of this repo")
+	}
 	command.Flags().BoolVar(&prune, flag, false, "Remove eligible items in this command's scope")
 	command.Args = cobra.NoArgs
-	command.RunE = func(command *cobra.Command, _ []string) error { return opts.run(command, scope, prune) }
+	command.RunE = func(command *cobra.Command, _ []string) error {
+		return opts.run(command, scope, prune, prune && deleteForeignClones)
+	}
 	return command
 }
 
@@ -72,7 +77,7 @@ func defaultBazelOutputRoot() (string, error) {
 	return filepath.Join(cache, "bazel", "_bazel_"+account.Username), nil
 }
 
-func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune bool) error {
+func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune, deleteForeignClones bool) error {
 	ctx := command.Context()
 	if opts.workers < 1 {
 		return errors.New("--workers must be at least 1")
@@ -99,6 +104,7 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 	}
 	report := newReport(command.OutOrStdout(), command.ErrOrStderr(), prune, opts.showAll, opts.sizes, locations)
 	report.showBases = scope.bases
+	report.deleteForeignClones = deleteForeignClones
 	if log, err := report.openLog(home); err == nil {
 		defer log.Close()
 	} else {
@@ -114,15 +120,23 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 			locations = nil
 		}
 	}
+	var cloneBases chan baseFinding
+	if scope.foreignClones {
+		// The scan publishes one finding per base. Discovery must not back up Bazel cleanup.
+		cloneBases = make(chan baseFinding, len(locations))
+	}
 	var events <-chan any
 	if scope.worktrees || scope.branches {
-		plan := gitPlan{path: opts.repo, worktrees: scope.worktrees, branches: scope.branches, prune: prune}
+		plan := gitPlan{
+			path: opts.repo, worktrees: scope.worktrees, branches: scope.branches, prune: prune,
+			cloneBases: cloneBases, deleteForeignClones: deleteForeignClones,
+		}
 		if !opts.noPRs {
 			plan.lookup = lookupPullRequests
 		}
 		events = startGitCleanup(ctx, plan)
 	}
-	err = runCleanup(ctx, locations, opts.workers, prune, operations, report, events, cache)
+	err = runCleanup(ctx, locations, opts.workers, prune, operations, report, events, cache, cloneBases)
 	report.finish(ctx.Err() != nil)
 	if ctx.Err() != nil {
 		return ctx.Err()
