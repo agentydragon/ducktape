@@ -9,13 +9,14 @@ mod member_claims;
 mod resolved_ownership;
 pub mod source_ast;
 
-use anyhow::Result;
-use artifact::{ChunkBundle, JsFile, chunk_runtime_entry};
 use js_ast::ParsedJsModule;
+use js_chunk::JsFile;
 use source_identity::{ChunkId, StatementId};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub use chunk_preparation::{PreparedChunk, eligible_member_indices, solve_selectors};
+pub use chunk_preparation::{
+    PreparedChunk, chunk_unassigned_mode, eligible_member_indices, solve_selectors,
+};
 pub use member_claims::{MemberClaimInput, project_member_claims};
 pub use resolved_ownership::{
     CanonicalOwnership, ClaimSelector, OwnershipClaim, UnitReferences, resolve_ownership,
@@ -27,24 +28,6 @@ pub struct FrontendChunkInput<'a> {
     pub chunk_id_interned: ChunkId,
     pub runtime_file: &'a JsFile,
     pub runtime_ast: &'a ParsedJsModule,
-}
-
-impl<'a> FrontendChunkInput<'a> {
-    /// `chunk_id`'s runtime entry in a prepared bundle; `file` overrides the entry.
-    pub fn from_bundle(
-        artifact: &'a ChunkBundle,
-        chunk_id: &'a str,
-        file: Option<&str>,
-    ) -> Result<Self> {
-        let (chunk_id_interned, runtime_file, runtime_ast) =
-            chunk_runtime_entry(artifact, chunk_id, file)?;
-        Ok(Self {
-            chunk_id,
-            chunk_id_interned,
-            runtime_file,
-            runtime_ast,
-        })
-    }
 }
 
 /// Canonical binding ownership after the joint selector solve. Lowering applies

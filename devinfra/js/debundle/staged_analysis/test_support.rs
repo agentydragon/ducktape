@@ -5,10 +5,8 @@ use std::collections::BTreeMap;
 use analysis::diagnostics::Diagnostics;
 use analysis_projection::{AnalysisProjection, AnalysisSourceSites};
 use artifact::reports::{ChunkAnalysisReport, ChunkFileRecord};
-use artifact::{
-    ArtifactIndexes, ChunkArtifact, ChunkBundle, ChunkMetadata, FileMetadata, FileRole, JsChunk,
-    JsFile, JsFileBody,
-};
+use artifact::{ArtifactIndexes, ChunkArtifact, ChunkBundle};
+use js_chunk::{ChunkMetadata, FileMetadata, FileRole, JsChunk, JsFile, JsFileBody};
 use program_analysis::analyze_program_shallow;
 use source_identity::ChunkTable;
 use spec::ChunkExportPurity;

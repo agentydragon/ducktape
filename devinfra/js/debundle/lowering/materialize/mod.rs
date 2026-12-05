@@ -32,7 +32,7 @@ use analysis_projection::AnalysisProjection;
 use anyhow::{Context, Result, ensure};
 pub(super) use apply::{EmissionChunkOutputs, collect_materialized_logical_chunks};
 use artifact::reports::{ChunkValidationSummary, DirectoryDependencyFact, SelectedModuleLowering};
-use artifact::{ArtifactIndexes, ChunkBundle, JsFile, chunk_unassigned_mode};
+use artifact::{ArtifactIndexes, ChunkBundle};
 use assignment::{
     FinalizedLogicalAssignment, GraphConstructionContext, SelectedAssignmentBuildInput,
     finalize_selected_assignment,
@@ -50,12 +50,14 @@ use graph::placement_projection::{PlacementProjectionInput, SourceUnitLayout};
 use graph::report::source_unit_key;
 use js_ast::top_level_id;
 use js_ast::{ParsedJsModule, format_comment_block_lines};
+use js_chunk::JsFile;
 use output_layout::{COMMUTING_STATEMENTS_DIAGNOSTICS_REPORT, GATE_REJECTED_MARKER};
 use ownership_subset::OwnershipSubset;
 use plan_builder::{ChunkPlanBuilder, ExplicitRequestContext};
 use progress::{Phase, State};
 use selector_ownership::MemberClaimProjection;
 use selector_ownership::chunk_ast::ChunkAstAnalysis;
+use selector_ownership::chunk_unassigned_mode;
 use source_identity::ChunkId;
 use spec::{ChunkRenames, UnassignedMode};
 use spec_resolution::LogicalRequest;

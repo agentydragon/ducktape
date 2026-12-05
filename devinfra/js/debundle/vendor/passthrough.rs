@@ -29,14 +29,12 @@ use std::collections::BTreeMap;
 use swc_ecma_ast::*;
 use swc_ecma_visit::{VisitMut, VisitMutWith};
 
-use artifact::paths::{
-    is_path_specifier, join_module_path, module_path_dirname, relative_module_specifier,
-};
 use artifact::{ArtifactIndexes, ImportReferenceKind};
 use binding_targets::{imported_export_name, module_export_name, public_export_name};
 use js_ast::{
     is_dotted_import_meta_property, new_url_expr, set_str_value, str_value, worker_literal_source,
 };
+use paths::{is_path_specifier, join_module_path, module_path_dirname, relative_module_specifier};
 use spec::PartialSwapKind;
 
 use crate::plan::VendorResolutionPlan;

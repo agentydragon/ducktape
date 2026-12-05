@@ -8,16 +8,16 @@ use std::{cell::RefCell, rc::Rc};
 
 use anyhow::{Context, Result, bail};
 use artifact::ChunkBundle;
-use artifact::paths::{
-    chunk_id_for_js_path, is_path_specifier, module_path_from_path, normalize_module_path,
-    path_from_module_path,
-};
 use artifact::runtime_resources::{
     RuntimeResourceDestination, RuntimeResourceKind, RuntimeResourceResolution,
     UnresolvedResourceReason, local_resource_path,
 };
 use lol_html::{RewriteStrSettings, element, end, end_tag, html_content::ContentType, rewrite_str};
 use output_layout::DebundleOutputLayout;
+use paths::{
+    chunk_id_for_js_path, is_path_specifier, module_path_from_path, normalize_module_path,
+    path_from_module_path,
+};
 use serde::Deserialize;
 use spec::EmitBrowserHarnessConfig;
 use url::Url;
@@ -157,7 +157,7 @@ fn runtime_js_href(artifact: &ChunkBundle, js_path: &str, app_root: &Path) -> Re
     let entry_path = app_root
         .join(path_from_module_path(chunk_name))
         .join(path_from_module_path(entry_file));
-    Ok(artifact::paths::relative_module_specifier(
+    Ok(paths::relative_module_specifier(
         &module_path_from_path(app_root),
         &module_path_from_path(&entry_path),
     ))
@@ -440,10 +440,7 @@ fn resolve_runtime_resources(
             }
         } else if let Some(entry) = chunk.entry_path() {
             RuntimeResourceDestination::Emitted {
-                path: artifact::paths::join_module_path(&[
-                    artifact.chunk_table.name(chunk.chunk_id),
-                    entry,
-                ]),
+                path: paths::join_module_path(&[artifact.chunk_table.name(chunk.chunk_id), entry]),
             }
         } else {
             RuntimeResourceDestination::Unresolved {

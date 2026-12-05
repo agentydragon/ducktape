@@ -5,7 +5,7 @@ use super::{
     APP_DIR, CommandResult, Fixture, PreparedFixture, current_test_prefix,
     spawn_transform_with_args,
 };
-use artifact::paths::path_from_module_path;
+use paths::path_from_module_path;
 use runfiles::{Runfiles, rlocation};
 use serde_json::Value;
 use std::collections::BTreeSet;

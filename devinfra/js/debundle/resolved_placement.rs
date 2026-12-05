@@ -1,10 +1,10 @@
 //! Export authored source-unit claims for consumers that provide their own checker.
 use anyhow::{Context, Result, ensure};
-use artifact::paths::normalize_module_path;
-use artifact::{JsChunk, load_js_chunks};
 use clap::Args as ClapArgs;
+use js_chunk::{JsChunk, load_js_chunks};
 use ownership_subset::OwnershipSubset;
 use parse_chunks::{ParsedChunks, parse_js_chunks};
+use paths::normalize_module_path;
 use selector_outcome::SelectorOutcome;
 use selector_ownership::{
     CanonicalOwnership, ClaimSelector, FrontendChunkInput, resolve_ownership,

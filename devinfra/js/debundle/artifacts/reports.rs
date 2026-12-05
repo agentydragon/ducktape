@@ -9,8 +9,8 @@ use js_ast::ParsedGlobalUses;
 use serde::{Deserialize, Serialize};
 use swc_common::Span;
 
-use crate::FileRole;
 use crate::metrics::{DecompositionMetrics, OutputMetrics};
+use js_chunk::FileRole;
 
 /// Emission-set chunk records, serialized as `{ "chunks": [...] }` to the
 /// chunks report. Shared by `write_tree` and `emit_harness`.
