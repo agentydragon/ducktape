@@ -282,8 +282,16 @@ func TestRepoCacheResumesInterruptedErasure(t *testing.T) {
 	}
 	writeFixture(t, filepath.Join(badPath, "payload"), []byte("replacement"))
 	bazelPath := pendingPaths[removedByBazel]
+	bazelDir, err := openChildDirectory(trash, filepath.Base(bazelPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bazelDir.Close()
 	if err := os.RemoveAll(bazelPath); err != nil {
 		t.Fatal(err)
+	}
+	if err := eraseDirectoryContents(t.Context(), bazelDir); err != nil {
+		t.Fatalf("Bazel erased directory while its descriptor was open: %v", err)
 	}
 	if err := reapCacheEntry(t.Context(), trash, filepath.Base(bazelPath)); err != nil {
 		t.Fatalf("erasure already performed by Bazel: %v", err)

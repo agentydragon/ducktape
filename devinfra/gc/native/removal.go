@@ -439,7 +439,9 @@ func eraseDirectoryContents(ctx context.Context, dir *os.File) error {
 				return err
 			}
 		}
-		if errors.Is(err, io.EOF) {
+		if errors.Is(err, io.EOF) || errors.Is(err, unix.ENOENT) {
+			// Another garbage collector may remove this directory while its
+			// descriptor is open. The caller still checks the parent name.
 			break
 		}
 		if err != nil {
