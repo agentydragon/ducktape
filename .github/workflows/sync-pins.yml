@@ -39,23 +39,14 @@ jobs:
         with:
           installables: ".#bbapi"
 
-      - name: Sync pins with verified devel build identities
-        id: sync
+      - name: Sync and push pins, retrying devel advances
         run: |
           pip install uv
-          uv run devinfra/ci/sync_pins.py --source-commit "$(git rev-parse HEAD)"
+          devinfra/ci/sync_and_push_pins.sh
         env:
           GH_TOKEN: ${{ github.token }}
           BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
-
-      - name: Push pin changes as the automation App
-        uses: ./.github/actions/commit-and-push-as-app
-        with:
-          token: ${{ steps.app.outputs.token }}
-          app_slug: ${{ steps.app.outputs.app_slug }}
-          user_id: ${{ steps.app.outputs.user_id }}
-          paths: nix/artifact-pins.json
-          message: "chore: sync artifact pins (${{ steps.sync.outputs.updated }})"
-          branch: devel
-          # Reject a concurrent devel advance; the next sync recomputes from that source.
-          rebase: "false"
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app_slug }}
+          APP_USER_ID: ${{ steps.app.outputs.user_id }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
