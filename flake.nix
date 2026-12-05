@@ -175,8 +175,8 @@
           }
       ) artifactSpecs;
 
-      # Assemble Nix-enabled skills with a `skill-<name>` artifact pin. The
-      # per-skill `.skill` zips (each already rooted under `<name>/`) form one flat
+      # Each skill ships as its own `skill-<name>` release artifact. Assemble the
+      # per-skill `.skill` zips (each already rooted under `<name>/`) into one flat
       # directory of `<name>/` subdirs. Registry: skills/skills_registry.json.
       skillsUnpacked =
         let
