@@ -10,8 +10,11 @@ evidence retains pins; release creation time never determines desired content.
 
 import argparse
 import base64
+import dataclasses
 import io
 import os
+import re
+import subprocess
 import sys
 import zipfile
 from collections import defaultdict
@@ -56,23 +59,25 @@ def download_wheel(url: str) -> bytes:
     return response.content
 
 
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--source-commit", required=True, help="checked-out devel SHA (dry runs may inspect historical devel CI)"
-    )
-    parser.add_argument(
-        "--dry-run", action="store_true", help="verify candidates and print changes without writing pins"
-    )
-    args = parser.parse_args(argv)
+@dataclasses.dataclass(frozen=True)
+class PinUpdate:
+    sources: Sources
+    packages: list[str]
+
+    def write(self, path: Path) -> None:
+        path.write_text(self.sources.model_dump_json(indent=2) + "\n")
+        print(f"Updated: {' '.join(self.packages)}")
+
+
+def plan_sync(checkout_sha: str, *, dry_run: bool = False) -> PinUpdate | None:
     gh_token = os.environ["GH_TOKEN"]
     repo = Github(auth=Auth.Token(gh_token)).get_repo(REPO)
     devel_sha = repo.get_branch("devel").commit.sha
-    if args.source_commit != devel_sha:
-        if not args.dry_run:
+    if checkout_sha != devel_sha:
+        if not dry_run:
             print("Devel advanced since checkout; retaining pins until the next sync")
-            return
-        devel_sha = args.source_commit
+            return None
+        devel_sha = checkout_sha
         print("Historical dry run; no pin changes will be written")
     try:
         selected = publication_source(repo, devel_sha)
@@ -80,10 +85,10 @@ def main(argv: list[str] | None = None) -> None:
         checkout_config = source_configuration(repo, devel_sha) if selected and selected[0] != devel_sha else config
     except _SOURCE_ERRORS:
         print("CI source or configuration unavailable; retaining pins")
-        return
+        return None
     if selected is None or config is None or config.rbe_image is None or checkout_config is None:
         print("CI-eligible devel source is pending, unavailable or outside the scan limit; retaining pins")
-        return
+        return None
     source_commit, run = selected
     print(f"Selecting published content from CI-eligible devel source {source_commit}")
     artifacts_by_release: dict[str, dict[str, Artifact]] = defaultdict(dict)
@@ -172,19 +177,112 @@ def main(argv: list[str] | None = None) -> None:
     updated = [pkg for pkg, pin in candidates.items() if pin != sources.pins.get(pkg)]
     if not updated:
         print("No pin changes")
-        return
-    if args.dry_run:
+        return None
+    if dry_run:
         for pkg in updated:
             print(f"Would update {pkg}: {candidates[pkg].url}")
-        return
+        return None
     sources.pins.update(candidates)
-    sources_path().write_text(sources.model_dump_json(indent=2) + "\n")
-    print(f"Updated: {' '.join(updated)}")
+    return PinUpdate(sources, updated)
 
-    # Write updated package names for use in commit message
-    updated_file = Path(os.environ.get("GITHUB_OUTPUT", "/dev/null"))
-    with updated_file.open("a") as f:
-        f.write(f"updated={', '.join(updated)}\n")
+
+_DEVEL_REF = "refs/heads/devel"
+_SYNC_ATTEMPTS = 4
+
+
+def _stale_push(output: str) -> bool:
+    return re.search(
+        r"^!\s+.*\[rejected\]\s+\((?:fetch first|non-fast-forward)\)", output, re.MULTILINE
+    ) is not None or (
+        re.search(r"^!\s+.*\[remote rejected\]\s+\(failed to update ref\)", output, re.MULTILINE) is not None
+        and re.search(r"cannot lock ref 'refs/heads/devel': is at [0-9a-f]+ but expected [0-9a-f]+", output) is not None
+    )
+
+
+def _sync_and_push() -> None:
+    pin_file = sources_path().absolute()
+    checkout = pin_file.parent.parent
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=checkout, text=True).strip()
+
+    def remote_sha() -> str:
+        return git("ls-remote", "--exit-code", "origin", _DEVEL_REF).split()[0]
+
+    if git("status", "--porcelain", "--", str(pin_file)):
+        raise SystemExit(f"Refusing to overwrite local changes in {pin_file}")
+
+    app_slug = os.environ["APP_SLUG"]
+    author = f"{app_slug}[bot]"
+    email = f"{os.environ['APP_USER_ID']}+{author}@users.noreply.github.com"
+    push_url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}.git"
+    token = os.environ["APP_TOKEN"]
+    encoded = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    # The workflow disables checkout's persisted credentials. Supply the App
+    # credential only for the push and keep it out of Git's arguments.
+    push_env = os.environ | {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": f"http.{push_url}.extraheader",
+        "GIT_CONFIG_VALUE_0": f"Authorization: Basic {encoded}",
+        "LC_ALL": "C",
+    }
+
+    for _ in range(_SYNC_ATTEMPTS):
+        git("fetch", "--no-tags", "origin", "devel")
+        git("switch", "--detach", "FETCH_HEAD")
+        checkout_sha = git("rev-parse", "HEAD")
+        update = plan_sync(checkout_sha)
+        current = remote_sha()
+        if current != checkout_sha:
+            print(f"devel advanced during pin sync from {checkout_sha} to {current}")
+            continue
+        if update is None:
+            print(f"No pin changes from {checkout_sha}")
+            return
+
+        update.write(pin_file)
+        message = f"chore: sync artifact pins ({', '.join(update.packages)})"
+        git("-c", f"user.name={author}", "-c", f"user.email={email}", "commit", "-m", message, "--", str(pin_file))
+        result = subprocess.run(
+            ["git", "push", "--porcelain", push_url, f"HEAD:{_DEVEL_REF}"],
+            cwd=checkout,
+            env=push_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+        output = result.stdout.replace(encoded, "[REDACTED]").replace(token, "[REDACTED]")
+        if result.returncode == 0:
+            print(output, end="")
+            return
+
+        print(output, end="", file=sys.stderr)
+        if _stale_push(result.stdout) and (current := remote_sha()) != checkout_sha:
+            print(f"devel advanced during pin push from {checkout_sha} to {current}")
+            continue
+        raise SystemExit("Pin push failed without a confirmed devel advance")
+    raise SystemExit(f"devel kept advancing during {_SYNC_ATTEMPTS} pin-sync attempts")
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--source-commit", help="checked-out devel SHA (dry runs may inspect historical devel CI)")
+    mode.add_argument("--push", action="store_true", help="sync and push with the workflow's automation App")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="verify candidates and print changes without writing pins"
+    )
+    args = parser.parse_args(argv)
+    if args.push:
+        if args.dry_run:
+            parser.error("--dry-run requires --source-commit")
+        _sync_and_push()
+    elif update := plan_sync(args.source_commit, dry_run=args.dry_run):
+        update.write(sources_path())
+        if output := os.environ.get("GITHUB_OUTPUT"):
+            with Path(output).open("a") as f:
+                f.write(f"updated={', '.join(update.packages)}\n")
 
 
 if __name__ == "__main__":
