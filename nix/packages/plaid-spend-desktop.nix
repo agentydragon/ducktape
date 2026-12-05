@@ -57,6 +57,7 @@ python314Packages.buildPythonApplication {
     extensionDir="$out/share/gnome-shell/extensions/${extensionUuid}"
     mkdir -p "$extensionDir"
     unzip -o ${extensionZip} -d "$extensionDir"
+    ${import ./gnome-extension-compat.nix { inherit lib pkgs; }}
     if [ -d "$extensionDir/schemas" ]; then
       glib-compile-schemas "$extensionDir/schemas"
     fi
