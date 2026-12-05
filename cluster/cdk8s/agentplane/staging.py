@@ -933,9 +933,13 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             metadata=ApiObjectMetadata(name=staging_config.send_to(group), namespace=env.namespace),
             spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.send_message(inbox_tags=[group])])),
         )
-    # The issuer serves Sandboxes' own namespace and every namespace holding standing records.
+    # The issuer serves Sandboxes' own namespace and every namespace holding standing registrations.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
-    workload_writers = WorkloadWriterNamespaces(sandbox_controller={env.namespace}, actions={env.namespace})
+    workload_writers = WorkloadWriterNamespaces(
+        sandbox_controller={env.namespace},
+        actions={env.namespace},
+        standing=set(env.egress.standing_workload_namespaces),
+    )
     controller = policy_controller.PolicyController(
         chart,
         "policy-controller",
@@ -945,7 +949,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
-        workload_registrations=WorkloadRegistrationStore.KUBERNETES,
+        workload_registrations=WorkloadRegistrationStore.DATABASE,
         workload_writer_namespaces=workload_writers,
         # Match each receiver's existing WorkloadCredential read access before enabling its client.
         workload_reader_namespaces={
