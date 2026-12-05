@@ -106,7 +106,7 @@ The sections below hold details, not competing priority queues.
   re-export aliases. Namespace calls and unresolved host/global callees remain open. The broad fence
   tried during merged [PR #16539](https://github.com/agentydragon/ducktape/pull/16539)
   rejected the frozen Excalidraw spec (868-unit atomic group).
-  <debug/2026_11_14_cyclic_export_cells.md> records the reproduction,
+  <rust_pipeline/debug/2026_11_14_cyclic_export_cells.md> records the reproduction,
   exact checks, policy blockers and witness. The remaining global-call case
   is accepted by the ordinary gate on `devel` at `fc6336654b` without author
   premises; see <docs/design.md#soundness-boundary-and-regressions>. Next lane:
@@ -194,7 +194,7 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   and current-prefix primitive-return checks without replay
   (<docs/inference.md>). Remaining families include writers, source calls,
   foreign callbacks, captured environments and heap operations.
-  `invoke_callback_pool_once` in <facts/sync_effects/interpreter/callback_promotion.rs> supplies
+  `invoke_callback_pool_once` in <rust_pipeline/facts/sync_effects/interpreter/callback_promotion.rs> supplies
   other callbacks as possible arguments, evaluates against evolving state, and
   falls back at depth, expansion and pool limits. Reduce repeated cross-product
   exploration with proved callee/reach summaries and shared effect composition;
@@ -203,7 +203,7 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   (`e2e/callbacks/iteration_receiver.rs`): the receiver-preservation proof, its
   consumers and acceptance criteria are in
   <plans/analysis_consolidation.md#next-bounded-callback-slice> and
-  <debug/2026_11_17_receiver_confinement.md>. Capability and effect-authority
+  <rust_pipeline/debug/2026_11_17_receiver_confinement.md>. Capability and effect-authority
   work also follows <plans/abstract_interpreter.md> and
   <plans/synchronous_execution_fallback.md>. Close with that slice's positive
   CLI case and adversarial negatives (receiver escape or writes, changed
@@ -217,7 +217,7 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   reconsideration.
 
 - **AR3 — Compose callable capabilities and initialization availability.**
-  `CallableSummary` in <analysis_vocabulary/inputs.rs> and <cross_module_purity/> still
+  `CallableSummary` in <rust_pipeline/analysis_vocabulary/inputs.rs> and <rust_pipeline/cross_module_purity> still
   distribute return, callback, capture and availability proofs across
   specialized paths. Source initialization sites and summary eligibility share
   the flow census (<docs/inference.md>); reached-prefix readiness remains
@@ -234,14 +234,14 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   preconditions rather than declaration-form shortcuts.
 
 - **AR4 — Give execution data, runtime state and orchestration separate owners.**
-  The interpreter no longer nests under <facts/sync_effects/execution_index/mod.rs>
+  The interpreter no longer nests under <rust_pipeline/facts/sync_effects/execution_index/mod.rs>
   (#15073), and the kernel, `world/` and both `adapters/` are peers, but
   interpreter-read `ExecutionIndex` fields are `pub(super)` rather than an
-  interface. <lowering/mod.rs> also prepares whole-program summaries and loads
+  interface. <rust_pipeline/lowering/mod.rs> also prepares whole-program summaries and loads
   analysis. Extract immutable execution program/index interfaces. Put phase
   orchestration above those services; finish moving
   semantic records still owned by `analysis_vocabulary/report_schema.rs` to domain owners, retaining
-  <analysis_vocabulary/execution_evidence.rs> and report projections. Close when real callers use
+  <rust_pipeline/analysis_vocabulary/execution_evidence.rs> and report projections. Close when real callers use
   those interfaces without reverse ownership, with unchanged semantic facts,
   report/saved fields, proof provenance, gate results and staged replay. File
   moves alone do not establish that boundary. PS1/PS2 in
@@ -249,7 +249,7 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   pass-contract and sealed-input handoffs.
 
 - **AR5 — Reuse one prepared source/index across analysis phases.**
-  <frontend_elaboration/source_sites.rs> and <staged_analysis/chunk_facts.rs>
+  <frontend_elaboration/source_sites.rs> and <rust_pipeline/staged_analysis/chunk_facts.rs>
   recollect structural facts. Prepared syntax now survives through the selected
   static provider closure; consolidate the remaining censuses. Extend
   `SourceProgram`/manifest ownership so selectors, provider analysis and local
@@ -262,7 +262,7 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   shared completed inputs and retirement explicit at each migrated boundary.
 
 - **AR6 — Make the limits of source-order ESM lowering explicit.**
-  <graph/edge.rs> encodes co-location for shared declarations and rejects writes
+  <rust_pipeline/graph/edge.rs> encodes co-location for shared declarations and rejects writes
   across destinations because imported bindings are read-only. Distinguish a
   precision gap, a poor partition and a restriction of the supported lowering
   in gate explanations and neutral shared-cell examples. Close the design item
@@ -275,12 +275,12 @@ shared import order, explicit saved DTOs, and validated writer boundary.
 - **AR7 — Finish the conditional soundness contract audit.**
   <docs/design.md#soundness-boundary-and-regressions> now separates false author
   premises from independent engine defects. The former can change behavior;
-  <e2e/commuting_statements_gate_test.rs> demonstrates an intentionally false
+  <rust_pipeline/e2e/commuting_statements_gate_test.rs> demonstrates an intentionally false
   commutation promise and a modeled contradiction the gate rejects. The latter
   occurred for foreign mutable-state reads without a premise; see
-  <debug/2026_11_09_l4c_discrepancy_audit.md#unsafe-legacy-acceptance>, its
-  repaired-gate fixture <e2e/foreign_cell_read_order_test.rs>, and the
-  accepted-output sweep <e2e/foreign_state_node_differential_sweep_test.rs>.
+  <rust_pipeline/debug/2026_11_09_l4c_discrepancy_audit.md#unsafe-legacy-acceptance>, its
+  repaired-gate fixture <rust_pipeline/e2e/foreign_cell_read_order_test.rs>, and the
+  accepted-output sweep <rust_pipeline/e2e/foreign_state_node_differential_sweep_test.rs>.
   The current cyclic export-cell defect is separately tracked under
   [Cyclic export-cell observation soundness](#cyclic-export-cell-observation-soundness).
   Check remaining host and dynamic-scope assumptions against neutral CLI cases
@@ -293,7 +293,7 @@ shared import order, explicit saved DTOs, and validated writer boundary.
 - **AR8 — Separate qualified module identity from author spelling and output paths.**
   `ModulePath::parse` in <spec/spec.rs> folds case and accepts chunk-qualified
   spellings; `logical_module_path` in <selectors/resolution/selector_resolve/>
-  and <lowering/materialize/plan_builder.rs> independently split qualified
+  and <rust_pipeline/lowering/materialize/plan_builder.rs> independently split qualified
   strings. Use a typed chunk-qualified logical reference between services and
   convert to author/wire spelling or physical output paths only at boundaries.
   Decide and document whether case folding is an authoring rule before changing
@@ -363,15 +363,15 @@ to one exact source/spec pair and held to the interactive budget in
    Assert fixed original/emitted callback values and constructor-effect traces,
    intended module ownership and provider context. Removing the retention
    contract should reject a split that depends on it. Start from
-   <e2e/source_export_policy_test.rs> and
-   <e2e/retained_constructor_callback_test.rs>; the two features have independent
+   <rust_pipeline/e2e/source_export_policy_test.rs> and
+   <rust_pipeline/e2e/retained_constructor_callback_test.rs>; the two features have independent
    coverage already.
 4. **H3 — Scope additional intrinsic-family probes.** Optional investigation,
    not a confirmed coverage gap. Before adding tests, identify a concrete
    `program_premises.intrinsics_never_written` premise used by a passing private
    spec, a distinct supported operation, and an observable result or rejection
    that existing tests do not establish. Start from
-   <e2e/intrinsics_never_written_test.rs>.
+   <rust_pipeline/e2e/intrinsics_never_written_test.rs>.
 
 ### Encountered tooling friction
 
@@ -423,7 +423,7 @@ closure`, conflating unresolved host requests, missing captured chunks,
   hypothesis until a neutral failing fixture establishes it.
 - **F6 — Expose a read-only bulk resolved-claim inventory.** `coverage`
   resolves every non-empty module claim set in one joint call, but emits only
-  module-level binding/atomic-group summaries (<peel/patch_plan.rs>).
+  module-level binding/atomic-group summaries (<rust_pipeline/peel/patch_plan.rs>).
   `modules.json` describes materialized selected claims. Add a source-only,
   provenance-checked query such as
   `debundle claims inventory` that reports every authored claim in the scoped
@@ -485,7 +485,7 @@ Their priority stays in the dispatch order above.
 
 Placement-gate, `debundle-run` (report opt-out, chunk-level incremental
 rebuilds, codegen cache), and materialize-stage performance work lives in
-<perf/pipeline.md>.
+<rust_pipeline/perf/pipeline.md>.
 
 1. `JsChunk::{get_file,remove_file}` (`artifacts/js_chunk.rs`) are linear
    scans over `files`, so passes that touch every file go O(n²) per chunk.
@@ -628,7 +628,7 @@ paths and source-unit IDs belong in the consuming repo.
   Use ordinary reports for assignment and acceptance probes; request complete
   graph sidecars when the operation needs them. Check the combined canonical
   result and relevant runtime behavior after reuse. Coordinate the implementation
-  with the existing incremental/codegen work in <perf/pipeline.md>.
+  with the existing incremental/codegen work in <rust_pipeline/perf/pipeline.md>.
 - **W5 — Reduce cached-emission and graph-export memory.** Analysis reuse still
   leaves large action peaks in these later stages. Identify duplicate retained
   representations and unnecessary lifetimes, then remove a demonstrated source

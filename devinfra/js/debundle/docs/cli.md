@@ -891,7 +891,7 @@ parsed source, preparation indexes, and read-only vendor resolution; each probe
 gets its own mutable AST and recomputes contract-dependent analysis, assignment,
 lowering, and final reconstruction checks. The captured inputs are reverified
 before and after probes; input changes abort the audit. See the
-[measurements and profiling recipe](../perf/contract_audit.md). Results beyond
+[measurements and profiling recipe](../rust_pipeline/perf/contract_audit.md). Results beyond
 `--max-probes` are explicitly `budget_skipped`. `removable_under_remaining_assumptions` is
 conditional on every other authored contract and runtime premise, for this
 source and assignment only; it neither proves independent purity nor permits

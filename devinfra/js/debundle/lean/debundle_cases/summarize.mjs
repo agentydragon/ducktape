@@ -26,7 +26,7 @@ const out = [];
 
 out.push("# debundle e2e cases against the Lean checker", "");
 out.push(
-  `${rows.length} spec entries from \`devinfra/js/debundle/e2e/cases\`. Definitions: [README](../README.md).`,
+  `${rows.length} spec entries from \`devinfra/js/debundle/rust_pipeline/e2e/cases\`. Definitions: [README](../README.md).`,
   ""
 );
 

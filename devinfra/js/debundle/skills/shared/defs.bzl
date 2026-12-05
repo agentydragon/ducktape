@@ -99,8 +99,8 @@ _DEBUNDLE_REFERENCES = [
         prefix = "references/docs",
     ),
     skill_mapping(
-        srcs = ["//devinfra/js/debundle/perf:contract_audit.md"],
-        prefix = "references/perf",
+        srcs = ["//devinfra/js/debundle/rust_pipeline/perf:contract_audit.md"],
+        prefix = "references/rust_pipeline/perf",
     ),
 ]
 

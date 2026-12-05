@@ -179,7 +179,7 @@ comparisons, full-RHS destination joins, and binding/return transfers. The Tana
 profile identifies property-update/subset paths but does not quantify how much
 time belongs to each replay family.
 
-The [combined slice measurements](../perf/analysis_serial_phases.md#class-provenance-property-reuse-and-dependency-storage-2026-11-17)
+The [combined slice measurements](../rust_pipeline/perf/analysis_serial_phases.md#class-provenance-property-reuse-and-dependency-storage-2026-11-17)
 establish no aggregate runtime gain and observe higher RSS on both corpora.
 Isolate the responsible slice and its retained state before claiming a memory
 improvement; Tana's capped runs may have reached different propagation progress.
@@ -226,7 +226,7 @@ key/payload capacity or the rest of the process's peak memory.
 
 Use the closed source [property-producer census](../docs/inference.md#source-property-producer-census)
 when measuring the remaining dependency relation. The bounded corpus
-[checkpoint](../perf/analysis_serial_phases.md#property-producer-census-checkpoint-2026-11-17)
+[checkpoint](../rust_pipeline/perf/analysis_serial_phases.md#property-producer-census-checkpoint-2026-11-17)
 ends at different partial states; quantify completed memory/runtime and remaining
 potential-writer subscriptions before attributing a full-consumer improvement.
 
@@ -389,7 +389,7 @@ test framework, stage mocks, or the same execution algorithm for every family.
 
 ## Measurement and secondary opportunities
 
-The [integrated Tana checkpoint](../perf/analysis_serial_phases.md#integrated-devel-checkpoint-2026-11-17)
+The [integrated Tana checkpoint](../rust_pipeline/perf/analysis_serial_phases.md#integrated-devel-checkpoint-2026-11-17)
 spends about 54% of analysis CPU in fact-table/dependency operations and 19% in
 subset checks, reaching 16.3 GiB RSS before cutoff. PF7/PF8 own the corresponding
 algorithm and representation work. PF6 and PF9–PF12 are source-audit findings;
@@ -420,11 +420,11 @@ adding an owner-local pool memo, a counted fallback ledger or a parallel replay
 loop. Source-level sharing must reach effect consumers; a faster heap walk
 alone does not eliminate repeated source promotion.
 
-Existing phase measurements are in <../perf/analysis_serial_phases.md>; the
+Existing phase measurements are in <../rust_pipeline/perf/analysis_serial_phases.md>; the
 production Excalidraw investigation is in
-<../debug/excalidraw_pipeline_performance/README.md>. The prototype's
+<../rust_pipeline/debug/excalidraw_pipeline_performance/README.md>. The prototype's
 measurements and limitations are in
-<../debug/summary_effects/README.md>. They establish mechanisms for
+<../rust_pipeline/debug/summary_effects/README.md>. They establish mechanisms for
 their exact inputs, not a current canonical completion time. Compare candidates
 to frozen devel; an unmerged implementation is an optional third comparison.
 Do not use historical percentage ceilings to rank a changed implementation.

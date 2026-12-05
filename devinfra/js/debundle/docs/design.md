@@ -2300,13 +2300,13 @@ DFS runs `entry → mod_b → mod_a → mod_b` (cycle,
 no-op), `mod_a` evaluates first, and `mod_b` sees `A` initialized. The
 schedule verifier accepts it; the e2e test
 `initialization/dependent_first_cycle`
-(<../e2e/cases/initialization/dependent_first_cycle/expect.yaml>) runs the emitted bundle
+(<../rust_pipeline/e2e/cases/initialization/dependent_first_cycle/expect.yaml>) runs the emitted bundle
 of the same shape under Node.
 
 Pass 2 rejects the same cycle shape when the target of the constraining edge
 is the entry destination: it is the DFS root, so it evaluates last and a
-constraining read into it TDZs (<../e2e/realizability/tdz_cut_diagnosis.rs>,
-<../e2e/cases/initialization/imported_class_tdz/spec.yaml>). The realizable fix is then
+constraining read into it TDZs (<../rust_pipeline/e2e/realizability/tdz_cut_diagnosis.rs>,
+<../rust_pipeline/e2e/cases/initialization/imported_class_tdz/spec.yaml>). The realizable fix is then
 to colocate the read's binding with its reader. This is the canonical
 **spec-induced atom** in the sense of §"Two classes of atom" below: the
 source-unit-level read graph is a DAG, but the spec's choice to split the two
@@ -2316,7 +2316,7 @@ names the exact binding pair (with the binding-pair-blame
 directly at "{A, B} must co-locate."
 
 The namespace-aggregator form of a rejected split is in
-<../e2e/namespace_aggregator_split_tdz_test.rs>.
+<../rust_pipeline/e2e/namespace_aggregator_split_tdz_test.rs>.
 
 ### Why a static gate, not a runtime check
 
@@ -2816,8 +2816,8 @@ The detailed output is machine-readable, typed, and debundler-owned:
 per chunk, the source-unit vertices and dependency edges, quotient projections for the
 current assignment, and the `atomic_graph`. The field-level shape is
 the serde schema (`DependencyGraphReport` and siblings in
-<../graph/report.rs>), with synchronous-execution evidence owned by
-<../analysis_vocabulary/execution_evidence.rs>; this doc does not mirror it. New fields can
+<../rust_pipeline/graph/report.rs>), with synchronous-execution evidence owned by
+<../rust_pipeline/analysis_vocabulary/execution_evidence.rs>; this doc does not mirror it. New fields can
 be added without changing the underlying graph transform. Do not add
 top-level `kind` or `schema_version` fields just to mimic an external
 compatibility scheme.
@@ -3209,7 +3209,7 @@ declarator with the original kind (`const`/`let`/`var`) and any
 entry destination as a (possibly single-declarator) comma-list.
 Source-order side effects across declarators are preserved by the
 ESM linker, which evaluates the destination modules in source
-order. See <../e2e/comma_list_owner_split_test.rs> for the full
+order. See <../rust_pipeline/e2e/comma_list_owner_split_test.rs> for the full
 shape matrix.
 
 **Destructuring declarators are atomic.** `const { x, y } = obj`
@@ -3280,14 +3280,14 @@ optional tree/harness outputs.
 
 Frontend source structure (<../selectors/ownership/chunk_ast.rs>) and chunk
 analysis (statement facts and dependency graph construction —
-<../facts/mod.rs>, <../graph/>) feed the materialization stages that carry
+<../facts/mod.rs>, <../rust_pipeline/graph>) feed the materialization stages that carry
 design invariants:
 
 1. **Binding assignment** → a per-binding `ModuleId`
    (`BindingKind::Owned`) from the spec's explicit member list. Bindings
    with no spec entry default to the entry destination; nothing pulls
    implicitly. (See [Spec explicitness](#spec-explicitness-and-diagnostics).)
-2. **Quotient + validation** (<../graph/>, <../realizability/mod.rs>,
+2. **Quotient + validation** (<../rust_pipeline/graph>, <../realizability/mod.rs>,
    <../validation.rs>) — collapses source units by destination, aggregates edge
    reasons, and runs the realizability gate over the result; a rejection
    aborts the pipeline with the cycle evidence.
@@ -3563,7 +3563,7 @@ excluded chunk are **intentionally left unchanged** in the plain
 package mapping. The emitted tree is therefore not directly runnable
 under bare Node when a full swap is configured. Pinned by
 `full_swap_with_caller_preserves_import_for_removed_chunk` in
-<../e2e/vendor_swap/full_swap.rs>.
+<../rust_pipeline/e2e/vendor_swap/full_swap.rs>.
 
 ### Partial swap: consumer rewrites and the consumer gates
 
@@ -3581,7 +3581,7 @@ the **plan-time consumer gate**
 written.
 
 A second, post-strip scan (`validate_partial_swap_consumers` in
-<../vendor/mod.rs>) re-checks every retained file of the
+<../rust_pipeline/vendor/mod.rs>) re-checks every retained file of the
 post-materialize artifact and bails on any surviving reference to the
 stripped export surface. It is load-bearing, not a redundant
 tripwire: lowering can synthesize consumer directives inside
@@ -3641,7 +3641,7 @@ deliberately weaken that bail:
 
 - **Multi-package items**: the split-brain bail fires only when the
   item is reachable from exactly **one** swapped package
-  (`packages.len() == 1` in <../vendor/strip.rs>). An item shared by
+  (`packages.len() == 1` in <../rust_pipeline/vendor/strip.rs>). An item shared by
   two or more swapped packages has no single upstream home, so it is
   retained in the residual chunk and effectively duplicated relative
   to the upstream packages.
@@ -3667,7 +3667,7 @@ function value; treat new classifier shapes with suspicion.
 
 The full-swap wrapper shapes (`named_from_default`,
 `named_from_module_default`, `named_from_json_default` in
-<../vendor/wrappers.rs>) emit `export const <name> = <default>.<name>;`
+<../rust_pipeline/vendor/wrappers.rs>) emit `export const <name> = <default>.<name>;`
 / `export const <name> = <default>;` statements. These evaluate
 **once at wrapper-module init**. Real ESM named exports are live
 bindings; the wrapper's are snapshots. This is a documented
@@ -3695,7 +3695,7 @@ runtime identity/version).
 
 A `logical_modules` member whose binding selector names no top-level
 declaration in the chunk is recorded as an `UnmatchedSpecClaim`
-(<../lowering/materialize/plan_builder.rs>); lowering continues as if the
+(<../rust_pipeline/lowering/materialize/plan_builder.rs>); lowering continues as if the
 member were absent, so the claim neither moves the binding nor adds an export.
 Final validation rejects the full list across chunks before writing the accepted
 JS tree, browser harness, vendor assets, or their manifest (<../reconstruction.rs>). Diagnostic
@@ -3764,7 +3764,7 @@ With `{A, D}` in `mod_x` and `{B, C}` in `mod_y`, `B = wrap(A)` reads `A` at
 init (`mod_y → mod_x`) and `D = wrap(C)` reads `C` at init
 (`mod_x → mod_y`). Both edges constrain init order, so Pass 1 finds the SCC
 `{mod_x, mod_y}`; no import order satisfies both reads
-(<../e2e/cases/realizability/cyclic_spec_is_rejected>).
+(<../rust_pipeline/e2e/cases/realizability/cyclic_spec_is_rejected>).
 
 Resolution: colocate `A` with `B` or `C` with `D`, so one of the cross edges
 disappears.
@@ -3903,7 +3903,7 @@ materializer/emitter path for no behavior change, so the layers stay.
 A string that identifies a thing of a known kind gets a newtype; untyped
 `String` is reserved for free-form text (error messages, log lines, the
 actual JavaScript identifier _as text_). The identifier types live in
-<../ids.rs> and <../graph/>: `ChunkId` (an index interned by `ChunkTable`),
+<../ids.rs> and <../rust_pipeline/graph>: `ChunkId` (an index interned by `ChunkTable`),
 `ModuleId` (the in-process dense module handle), `SourceUnitOrdinal`,
 `SourceUnitId` and `DependencyEdgeId`. A
 module's public identity is `spec::ModulePath`, never a `ModuleId`
@@ -3920,7 +3920,7 @@ behavior being true for this input and runtime. `commuting_statements`, purity
 annotations, native identity inputs and host behavior are premises, not facts
 the validator can derive in every case. A false premise can authorize a
 behavior-changing reorder: the neutral CLI fixture in
-<../e2e/commuting_statements_gate_test.rs> refuses an opaque pair without the
+<../rust_pipeline/e2e/commuting_statements_gate_test.rs> refuses an opaque pair without the
 promise, then emits a changed trace when the author falsely asserts that the
 pair commutes. The validator still rejects a promise contradicted by modeled
 source facts, such as a known global-property write/read pair in the same
@@ -3931,21 +3931,21 @@ infer. `reads_at_init` covers lexical reads, while global-property, heap and
 cross-chunk effect analyses cover other ordering hazards. Direct `eval` in a
 transformed chunk is refused; indirect `eval` and `Function` in a lazy body
 run in global scope as opaque calls (A1 and
-<../e2e/chunk_admission_test.rs>). A known global-property conflict rejects
-an asserted commutation (<../e2e/commuting_statements_gate_test.rs>).
+<../rust_pipeline/e2e/chunk_admission_test.rs>). A known global-property conflict rejects
+an asserted commutation (<../rust_pipeline/e2e/commuting_statements_gate_test.rs>).
 
 For inferred dependencies, distinguish three kinds of evidence:
 
 - **Fixed ordinary-gate defect:** a reader of another chunk's mutable state
-  could move before its writer. The [L4c audit](../debug/2026_11_09_l4c_discrepancy_audit.md#unsafe-legacy-acceptance)
-  explains the fix. The [order regression](../e2e/foreign_cell_read_order_test.rs)
+  could move before its writer. The [L4c audit](../rust_pipeline/debug/2026_11_09_l4c_discrepancy_audit.md#unsafe-legacy-acceptance)
+  explains the fix. The [order regression](../rust_pipeline/e2e/foreign_cell_read_order_test.rs)
   checks refusal and shows the divergent output with `--emit-on-rejection`;
-  the [Node differential sweep](../e2e/foreign_state_node_differential_sweep_test.rs)
+  the [Node differential sweep](../rust_pipeline/e2e/foreign_state_node_differential_sweep_test.rs)
   compares accepted splits of imported bindings, objects and collections.
-- **Report-only prototype:** the [statement-class audit](../debug/summary_effects/2026_11_10_statement_class_independent_audit.md)
+- **Report-only prototype:** the [statement-class audit](../rust_pipeline/debug/summary_effects/2026_11_10_statement_class_independent_audit.md)
   records counterexamples to the prototype's classifications.
 - **Open ordinary-gate defect:** an opaque call can observe a cyclic peer's
-  exported `var` before initialization. The [cyclic export-cell investigation](../debug/2026_11_14_cyclic_export_cells.md#partial-source-derived-repair)
+  exported `var` before initialization. The [cyclic export-cell investigation](../rust_pipeline/debug/2026_11_14_cyclic_export_cells.md#partial-source-derived-repair)
   records the direct-call repair and the remaining normal-mode reproduction;
   the [repair tracker](../TODO.md#cyclic-export-cell-observation-soundness) tracks the missing proof.
 
@@ -3970,7 +3970,7 @@ exploration before crossing the relevant phase.
    added.
 2. **Lazy-position completeness.** `reads_at_init` is implemented
    as a visitor that descends into eager positions and stops at
-   lazy positions (<../analysis_domain/lazy_boundary.rs>). Function, arrow, method,
+   lazy positions (<../rust_pipeline/analysis_domain/lazy_boundary.rs>). Function, arrow, method,
    getter/setter and constructor bodies and instance class-field initializers
    are lazy; `extends` clauses, decorator expressions, computed member keys,
    static fields and static blocks are eager. Open: an exhaustive table of unit
@@ -4009,7 +4009,7 @@ contract is in <../SPEC.md>
 
 ## File references
 
-- [`cli/mod.rs`](../cli/mod.rs) dispatches commands. [`transform_command.rs`](../transform_command.rs)
+- [`cli/mod.rs`](../rust_pipeline/cli/mod.rs) dispatches commands. [`transform_command.rs`](../transform_command.rs)
   and [`analyze_command.rs`](../analyze_command.rs) turn CLI inputs into typed
   requests.
 - [`pipeline.rs`](../pipeline.rs) composes the transform stages.
@@ -4019,20 +4019,20 @@ contract is in <../SPEC.md>
   [`spec_resolution.rs`](../resolver/spec_resolution.rs) projects claims into the shared
   [selector resolver](../selectors/resolution/).
 - [`facts/analyze.rs`](../facts/analyze.rs) analyzes `StatementFacts`.
-  [`facts/sync_effects/execution_index/`](../facts/sync_effects/execution_index/)
+  [`facts/sync_effects/execution_index/`](../rust_pipeline/facts/sync_effects/execution_index)
   (a crate) collects synchronous execution facts for the interpreter above it.
-  The value model ([`value_model/`](../facts/sync_effects/value_model/)) and the
-  world with its transfers ([`world/`](../facts/sync_effects/world/)) are
-  crates below both. [`analysis_domain/builtins.rs`](../analysis_domain/builtins.rs)
+  The value model ([`value_model/`](../rust_pipeline/facts/sync_effects/value_model)) and the
+  world with its transfers ([`world/`](../rust_pipeline/facts/sync_effects/world)) are
+  crates below both. [`analysis_domain/builtins.rs`](../rust_pipeline/analysis_domain/builtins.rs)
   models native operations.
-- [`graph/`](../graph/) (its own crate above `analysis`) builds dependency
+- [`graph/`](../rust_pipeline/graph) (its own crate above `analysis`) builds dependency
   graphs, module quotients and their wire reports.
-  [`graph/atomic_groups.rs`](../graph/atomic_groups.rs) computes source-unit
-  colocation groups. [`peel/`](../peel/) searches residual placements.
-- [`graph/assignment_assembly.rs`](../graph/assignment_assembly.rs) assembles claims.
+  [`graph/atomic_groups.rs`](../rust_pipeline/graph/atomic_groups.rs) computes source-unit
+  colocation groups. [`peel/`](../rust_pipeline/peel) searches residual placements.
+- [`graph/assignment_assembly.rs`](../rust_pipeline/graph/assignment_assembly.rs) assembles claims.
   [`realizability/mod.rs`](../realizability/mod.rs) checks realizability and
   [`validation.rs`](../validation.rs) reports assignment verdicts.
-- [`lowering/`](../lowering/) splits accepted assignments. [`vendor/`](../vendor/)
+- [`lowering/`](../rust_pipeline/lowering) splits accepted assignments. [`vendor/`](../rust_pipeline/vendor)
   prepares substitutions. Finalized [`EmissionFiles`](../artifacts/emission_files.rs)
   own the output files and indexes.
 - [`reconstruction.rs`](../reconstruction.rs) validates finalized files,

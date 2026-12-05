@@ -755,7 +755,7 @@ certifies namespace privacy or publication on its own.
 
 Small cycle and class-surface semantic controls run in `analysis_test`. Generated
 depth sweeps are ignored there and run explicitly with
-`bbr test //devinfra/js/debundle/e2e/bench:analysis_work_bounds_test` (without
+`bbr test //devinfra/js/debundle/rust_pipeline/e2e/bench:analysis_work_bounds_test` (without
 `--config=ci`, which filters manual targets). They count actual expression visits
 and inference edge evaluations; they do not measure elapsed time or allocation.
 
@@ -1630,7 +1630,7 @@ alongside set-comparison operands, receiver scans/visits, proposals/submitted
 origins, and retained cache slots/origins/read keys. These counters do not
 claim constant-cost joins or linear whole-solver work. Run the ignored generated
 work-bound sweeps explicitly with
-`bbr test //devinfra/js/debundle/e2e/bench:analysis_work_bounds_test` (without
+`bbr test //devinfra/js/debundle/rust_pipeline/e2e/bench:analysis_work_bounds_test` (without
 `--config=ci`); semantic unknown/feedback and CLI tests stay in routine CI.
 Property-read subtree incrementality remains separate work; the activation memo
 does not make joins between distinct input allocations constant-time.

@@ -121,7 +121,7 @@ run_binary(
     visibility = [
         "//devinfra/js/debundle:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
-        "//devinfra/js/debundle/perf:__pkg__",
+        "//devinfra/js/debundle/rust_pipeline/perf:__pkg__",
     ],
 )
 
@@ -133,18 +133,18 @@ filegroup(
         "js-files.txt",
         ":inputs",
     ],
-    visibility = ["//devinfra/js/debundle/perf:__pkg__"],
+    visibility = ["//devinfra/js/debundle/rust_pipeline/perf:__pkg__"],
 )
 
 filegroup(
     name = "spec",
     srcs = glob(["spec/**"]),
-    visibility = ["//devinfra/js/debundle/perf:__pkg__"],
+    visibility = ["//devinfra/js/debundle/rust_pipeline/perf:__pkg__"],
 )
 
 exports_files(
     ["spec/vendor_marks.yaml"],
-    visibility = ["//devinfra/js/debundle/perf:__pkg__"],
+    visibility = ["//devinfra/js/debundle/rust_pipeline/perf:__pkg__"],
 )
 
 # Both stages use the same authored spec and generated sources.
@@ -293,7 +293,7 @@ rust_test(
     edition = "2024",
     env = {"DEBUNDLE_OUT": "$(rlocationpath :debundle)"},
     deps = [
-        "//devinfra/js/debundle/e2e:support",
+        "//devinfra/js/debundle/rust_pipeline/e2e:support",
         "@crates//:serde_json",
         "@crates//:tempfile",
         "@rules_rust//tools/runfiles",

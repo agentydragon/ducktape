@@ -25,9 +25,9 @@ when § 5 is empty.
 
 ## 1. Inventory
 
-Tests are `//devinfra/js/debundle/e2e:<target>`, `<suite>::<module>` (a module of
+Tests are `//devinfra/js/debundle/rust_pipeline/e2e:<target>`, `<suite>::<module>` (a module of
 that Rust suite target; for `corpus_test`, the case directory `e2e/cases/<module>`)
-or `bench:<target>` (`//devinfra/js/debundle/e2e/bench:<target>`, `manual`: run by
+or `bench:<target>` (`//devinfra/js/debundle/rust_pipeline/e2e/bench:<target>`, `manual`: run by
 explicit label), unless marked `unit` (crate unit test, by source path).
 "Proves" is the fact a consumer reads; "Premises" are what the rule checks
 itself (A1–A11 and the shared native census are implicit everywhere).
@@ -516,7 +516,7 @@ owns that reorder and measures its cost.
 ## 6. Scale and performance
 
 The historical sizing evidence is in
-<../perf/abstract_interpreter_step0_baseline.md>. It is not a current gate or
+<../rust_pipeline/perf/abstract_interpreter_step0_baseline.md>. It is not a current gate or
 performance result. Use the same source/spec/engine identities when comparing
 runs; canonical fixtures live in gaffer-private.
 
