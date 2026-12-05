@@ -40,7 +40,11 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 @pytest.fixture
 async def seeded(namespace: SandboxNamespace, policy_controllers: PolicyControllers) -> None:
-    runner, _ = await namespace.runner("runner-1")
+    policy = await policy_controllers.serving(namespace.name)
+    # PolicyService registers a Sandbox's runner only for the Identity the Sandbox names.
+    for identity in ("test-live-runner-identity", "test-live-shelved-identity"):
+        await policy.create_identity(identity, "Test runner Identity")
+    runner, _ = await namespace.runner("runner-1", identity="test-live-runner-identity")
     await namespace.core_v1.create_namespaced_service_account(
         namespace.name,
         k8s_client.V1ServiceAccount(
@@ -58,8 +62,7 @@ async def seeded(namespace: SandboxNamespace, policy_controllers: PolicyControll
             )
         ),
     )
-    await namespace.sandbox("shelved", running=False)
-    policy = await policy_controllers.serving(namespace.name)
+    await namespace.sandbox("shelved", identity="test-live-shelved-identity", running=False)
     async with policy.client(POLICY_MANAGER_URI) as manager:
         await manager.create_policy_set(
             "github", {"rules": [{"type": "egress", "hosts": ["api.github.com"], "methods": ["GET"]}]}

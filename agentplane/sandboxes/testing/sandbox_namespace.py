@@ -90,16 +90,16 @@ class SandboxNamespace:
         )
 
     async def sandbox(
-        self, name: str, *, running: bool = True, conditions: list[dict[str, Any]] | None = None
+        self, name: str, *, identity: str, running: bool = True, conditions: list[dict[str, Any]] | None = None
     ) -> dict[str, Any]:
-        """A Sandbox of `TEMPLATE` with the mode and conditions its controller reported. Running, its
-        incarnation is the Pod of its name -- so a test creates that Pod first -- or, with no such Pod,
-        one that is gone."""
+        """A Sandbox of `TEMPLATE` naming `identity`, with the mode and conditions its controller reported. Running,
+        its incarnation is the Pod of its name -- so a test creates that Pod first -- or, with no such Pod, one that
+        is gone."""
         await self._create(
             sandbox_resource.SANDBOXES_PLURAL,
             sandbox_resource.SANDBOX_KIND,
             name,
-            {"template": TEMPLATE, "running": running},
+            {"template": TEMPLATE, "running": running, "identity": {"name": identity}},
         )
         status: dict[str, Any] = {
             "operatingMode": (OperatingMode.RUNNING if running else OperatingMode.SUSPENDED).value
@@ -119,14 +119,14 @@ class SandboxNamespace:
             return str(uuid4())
         return str(pod.metadata.uid)
 
-    async def runner(self, name: str) -> tuple[dict[str, Any], k8s_client.V1Pod]:
-        """A Ready Sandbox and the running, ready Pod labelled as its, as its controller leaves them. The Pod runs
-        as the Sandbox's ServiceAccount."""
+    async def runner(self, name: str, *, identity: str) -> tuple[dict[str, Any], k8s_client.V1Pod]:
+        """A Ready Sandbox naming `identity` and the running, ready Pod labelled as its, as its controller leaves
+        them. The Pod runs as the Sandbox's ServiceAccount."""
         owner = await self._create(
             sandbox_resource.SANDBOXES_PLURAL,
             sandbox_resource.SANDBOX_KIND,
             name,
-            {"template": TEMPLATE, "running": True},
+            {"template": TEMPLATE, "running": True, "identity": {"name": identity}},
         )
         await self.core_v1.create_namespaced_pod(
             self.name,
