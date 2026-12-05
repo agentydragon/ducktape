@@ -547,6 +547,18 @@ def loopIterator (call : Call W) (iteration : Val → M W Flow) : Nat → Iterat
     | .error e =>
       iteratorClose call next (.error e)
 
+/-- The opaque code whose parts are the functions the world makes while it runs a host call (`Told.host`). The world
+tells them apart from the program's opaque code of the same number by the parts it chooses, or by the callee. -/
+def hostCode : Nat := 0
+
+/-- A call of a host value: the world's step for a call `hostCall` answers, else a conversation in which the world is
+handed the receiver and the arguments. -/
+abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
+    (opaqueBody : Nat → List (Option Addr) → Told → m Val) (name : String) (this : Val) (args : List Val) : m Val :=
+  if hostAnswers name this args then sync (hostCall name this args)
+  else do
+    opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
+
 /-- The dispatch table for a resolved call. Capability checks, object lookup
 and host conversions are the same in each observation of the evaluator.
 The callbacks supply execution at the caller's already decremented fuel. -/
@@ -575,13 +587,13 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
         | none =>
           localBody f closed this args
     | some (.host name) =>
-      sync (hostCall name this args)
+      hostInvoke sync opaqueBody name this args
     | some (.opaque code part cells _) =>
       opaqueBody code cells
           (.run code part (← sync (toW callee)) (← sync (toW this)) (← sync (args.mapM toW)) false)
     | none =>
       sync (throwErr .type "not a function")
-  | .host name => sync (hostCall name this args)
+  | .host name => hostInvoke sync opaqueBody name this args
   | _ => sync (throwErr .type "not a function")
 
 /-- The ordinary evaluator keeps the existing refusal for deferred closures. -/
