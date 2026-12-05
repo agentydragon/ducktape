@@ -4,7 +4,7 @@ import EsmSplit.CoreJS.HoistedFunctionLink
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedPivotCertificate
 import EsmSplit.CoreJS.LinkedPivotCheck
-import EsmSplit.CoreJS.QuietAhead
+import EsmSplit.CoreJS.RunAhead
 import EsmSplit.CoreJS.StateMatch
 
 /-! Compare linked schedules modulo inert declaration rows and an optional
@@ -82,27 +82,12 @@ private def describeUnits (source candidate : Program) (before after : List Link
   let order (p : Program) := ", ".intercalate (p.evalOrder.map moduleName)
   s!"{"; ".intercalate (ids.eraseDups.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
 
-/-- The shape `PrefixProjection.numeric?` can project: Number literals and
-bindings combined by Number arithmetic. Anything else (`Math.PI / 2`) is left
-to `pureInitializer?`. -/
-private def numericShape : Expr → Bool
-  | .num _ | .var _ => true
-  | .binary op left right => op.numberArithmetic && numericShape left && numericShape right
-  | _ => false
-
 /-- The first executable unit that runs ahead of a unit it followed in the
-source and is neither an allocation-only declaration or statement, a
-declaration whose initializer `intrinsics` prove pure (`pureInitializer?`), nor
-a declaration whose initializer is a member read `o.k`, Number arithmetic, or
-a literal holding such reads among allocation-only values
-(`PrefixProjection.nestedReads`), which `PrefixProjection` may replace by a pure
-stand-in.
-The pivot proof relates normal completions only, so a unit run ahead must not
-throw: that would suppress output the source produces before an uncaught
-exception. This is only a fast pre-filter. Every unit run ahead is proven not to throw there by the linked
-pivot check (`quietAhead_noThrow`, `pureDecl_noThrow`, `checkedVar_noThrow`,
-`checkedInit_noThrow`, `completionChecked_sound`), which refuses the move
-otherwise. -/
+source and that the linked pivot check has no arm for (`runsAhead`). The pivot
+proof relates normal completions only, so a unit run ahead must not throw: that
+would suppress output the source produces before an uncaught exception. This is
+only a fast pre-filter over the check's own predicates; the check proves each
+unit run ahead does not throw, or refuses the move. -/
 private def throwingAdvance? (intrinsics : List StableIntrinsic) (source candidate : List LinkedUnit) :
     Option Nat := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
@@ -111,16 +96,7 @@ private def throwingAdvance? (intrinsics : List StableIntrinsic) (source candida
   let mut done := 0
   for u in candidate do
     let i := position.getD u.id 0
-    let pure := match u.stmt with
-      -- `PrefixProjection` replaces a read of a record literal's own data
-      -- property, and arithmetic over known Number bindings, by pure
-      -- stand-ins; the linked check refuses any other such initializer.
-      | .decl _ _ (.get (.var _) (.str (.text _))) => true
-      | .decl _ _ e =>
-        (e matches .binary ..) && numericShape e || PrefixProjection.nestedReads e ||
-          (pureInitializer? intrinsics e).isSome
-      | _ => false
-    if done < i && !u.stmt.quietAhead && u.stmt.allocs.isNone && !pure then
+    if done < i && !runsAhead intrinsics u then
       return some u.id
     seen := seen.insert i
     while seen.contains done do
