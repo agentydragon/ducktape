@@ -5,6 +5,7 @@ import json
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Literal
 from uuid import uuid4
 
 import grpc
@@ -690,7 +691,9 @@ async def gateway_roll_keeps_live_central_read_and_turn(
         )
 
 
-async def _ready_service_endpoint_addresses(cluster: Cluster, service: str) -> set[str]:
+async def _service_endpoint_addresses(
+    cluster: Cluster, service: str, *, condition: Literal["ready", "serving"]
+) -> set[str]:
     slices = json.loads(
         await cluster.kubectl("get", "endpointslices", "-l", f"kubernetes.io/service-name={service}", "-o", "json")
     )["items"]
@@ -698,15 +701,19 @@ async def _ready_service_endpoint_addresses(cluster: Cluster, service: str) -> s
         address
         for item in slices
         for endpoint in item.get("endpoints") or []
-        if (endpoint.get("conditions") or {}).get("ready") is True
+        if (endpoint.get("conditions") or {}).get(condition) is True
         for address in endpoint.get("addresses") or []
     }
 
 
 async def _wait_for_service_ready_endpoints(cluster: Cluster, service: str, *, available: bool) -> set[str]:
+    # With no ready endpoint, kube-proxy still routes to terminating ones that serve, so a Service is
+    # down only once none serves.
     async with asyncio.timeout(120):
         while True:
-            addresses = await _ready_service_endpoint_addresses(cluster, service)
+            addresses = await _service_endpoint_addresses(
+                cluster, service, condition="ready" if available else "serving"
+            )
             if bool(addresses) == available:
                 return addresses
             await asyncio.sleep(0.2)
@@ -734,7 +741,7 @@ async def _assert_central_components_unchanged(
 ) -> None:
     for component, expected in pod_uids.items():
         assert await _ready_pod_uids(cluster, component) == expected, f"{component} changed during History outage"
-    ready = await _ready_service_endpoint_addresses(cluster, "sessions")
+    ready = await _service_endpoint_addresses(cluster, "sessions", condition="ready")
     assert ready, "Sessions Service lost all ready endpoints during the History outage"
     await deployed.runner.list_sessions(expected_incarnation_uid=deployed.incarnation_uid)
 

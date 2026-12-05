@@ -32,7 +32,7 @@ const (
 	testNamespace = "test-sandbox-namespace"
 	// callDeadline only bounds a call that stopped making progress, so a hang fails the test.
 	callDeadline = 30 * time.Second
-	// admissionTimeout is History's default request_timeout_s. Every idle acknowledgement re-reads the
+	// admissionTimeout is History's default request_timeout_s. Every heartbeat's acknowledgement re-reads the
 	// caller's WorkloadCredential from the API server uncached; a tighter budget than production's turned
 	// a slow envtest read into a DeadlineExceeded refusal.
 	admissionTimeout = 15 * time.Second
@@ -66,8 +66,8 @@ func useAPIServer(server *kubeapiserver.Server) error {
 	return nil
 }
 
-// testTiming is short enough to wait out, long enough that a loaded journal writer does not end a live call.
-var testTiming = Timing{IdleAck: 100 * time.Millisecond, SilenceLimit: time.Second}
+// testSilenceLimit is short enough to wait out, long enough that a loaded journal writer does not end a live call.
+const testSilenceLimit = time.Second
 
 type testIngress struct {
 	history *storage.Store
@@ -75,11 +75,11 @@ type testIngress struct {
 }
 
 // newIngress serves a fresh ingress over the shared database, as a restarted process would.
-func newIngress(t *testing.T) testIngress { return newIngressPacedBy(t, testTiming) }
+func newIngress(t *testing.T) testIngress { return newIngressSilencedAfter(t, testSilenceLimit) }
 
-func newIngressPacedBy(t *testing.T, timing Timing) testIngress {
+func newIngressSilencedAfter(t *testing.T, silenceLimit time.Duration) testIngress {
 	t.Helper()
-	service, _ := newService(t, timing)
+	service, _ := newService(t, silenceLimit)
 	return serveIngress(t, service)
 }
 
@@ -88,10 +88,10 @@ func serveIngress(t *testing.T, service *Service) testIngress {
 	return serveSVIDIngress(t, service, testNamespace, defaultPolicyOf(t))(defaultRunnerOf(t).URI)
 }
 
-func newService(t *testing.T, timing Timing) (*Service, *sql.DB) {
+func newService(t *testing.T, silenceLimit time.Duration) (*Service, *sql.DB) {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.URL)
-	return &Service{History: storage.NewStore(db, storage.Options{SettleDeltas: true}), Timing: timing}, db
+	return &Service{History: storage.NewStore(db, storage.Options{SettleDeltas: true}), SilenceLimit: silenceLimit}, db
 }
 
 // call is a journal writer's Push call: frames go out as the test sends them, and acknowledgements are read back.
@@ -381,7 +381,8 @@ func TestResumeAnnounceAtStoppedCursorAcceptsTheNextJournalEntry(t *testing.T) {
 	c.cancel()
 	c = ingress.push(t, resumed)
 	c.acknowledged(1, false)
-	// The idle repeat follows the commit that records a snapshot history already covers.
+	// A heartbeat's acknowledgement follows the commit that records a snapshot history already covers.
+	c.send(heartbeat())
 	c.acknowledged(1, false)
 	page, err := ingress.history.ReadPage(t.Context(), sessionID, 1, 10)
 	if err != nil {
@@ -432,7 +433,7 @@ func TestOutOfOrderAndConflictingPushesAreRefused(t *testing.T) {
 }
 
 func TestASessionTakesPushesOnlyFromItsFirstWriter(t *testing.T) {
-	service, _ := newService(t, testTiming)
+	service, _ := newService(t, testSilenceLimit)
 	policy := defaultPolicyOf(t)
 	firstWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "first-writer-"+uuid.NewString()[:8])
 	otherWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "other-writer-"+uuid.NewString()[:8])
@@ -493,38 +494,25 @@ func TestACallThatDoesNotOpenWithAnAnnouncementIsRefused(t *testing.T) {
 	})
 }
 
-func TestAnIdleCallRepeatsItsAcknowledgementAndASilentOneEnds(t *testing.T) {
-	ingress, sessionID := newIngress(t), uuid.New()
+// A Runtime heartbeats an idle call about every 10 s and counts it lost after 30 s without an
+// acknowledgement, so each heartbeat needs its own answer however soon it follows the last frame.
+func TestEveryHeartbeatIsAcknowledged(t *testing.T) {
+	ingress, sessionID := newIngressSilencedAfter(t, time.Hour), uuid.New()
 	c := ingress.push(t, append([]*session_ingresspb.PushFrame{announce(sessionID, 0, "")}, entries(1)...)...)
 	c.acknowledged(1, false)
-	// Heartbeats keep the call open past the silence limit, which is ten idle intervals; each idle interval
-	// repeats the acknowledgement.
-	for range 12 {
-		c.acknowledged(1, false)
+	for range 3 {
 		c.send(heartbeat())
-	}
-	if got := c.refused(); got != codes.Unavailable {
-		t.Fatalf("refused with %v, want Unavailable", got)
+		c.acknowledged(1, false)
 	}
 }
 
-func TestACallSilentForTheLimitEndsAfterRepeatingItsAcknowledgementForEachIdleInterval(t *testing.T) {
+func TestACallSilentForTheLimitEndsWithoutAcknowledging(t *testing.T) {
 	ingress, sessionID := newIngress(t), uuid.New()
 	c := ingress.push(t, append([]*session_ingresspb.PushFrame{announce(sessionID, 0, "")}, entries(1)...)...)
 	c.acknowledged(1, false)
-	idleIntervals := int(testTiming.SilenceLimit / testTiming.IdleAck)
-	if repeats, code := c.acknowledgementsUntilRefused(); code != codes.Unavailable || repeats != idleIntervals-1 {
-		t.Fatalf("%d repeated acknowledgements and then %v, want %d and Unavailable", repeats, code, idleIntervals-1)
+	if repeats, code := c.acknowledgementsUntilRefused(); code != codes.Unavailable || repeats != 0 {
+		t.Fatalf("%d more acknowledgements and then %v, want none and Unavailable", repeats, code)
 	}
-}
-
-func TestEntriesAreAcknowledgedWithoutWaitingForAnIdleInterval(t *testing.T) {
-	ingress, sessionID := newIngressPacedBy(t, Timing{IdleAck: time.Hour, SilenceLimit: 3 * time.Hour}), uuid.New()
-	c := ingress.push(t, append([]*session_ingresspb.PushFrame{announce(sessionID, 0, "")}, entries(1)...)...)
-	c.acknowledged(1, false)
-	c.send(heartbeat())
-	c.send(entries(2)...)
-	c.acknowledged(2, false)
 }
 
 func TestTheJournalWriterClosingItsSideKeepsWhatArrived(t *testing.T) {

@@ -48,9 +48,7 @@ import (
 const (
 	// shutdownGrace bounds how long open calls may finish once the process is told to stop.
 	shutdownGrace = 5 * time.Second
-	// Journal writers heartbeat on an idle call at the rate agentplane/docs/runner_control.md § Event ingress names, so the
-	// ingress serves with the protocol's pacing.
-	ingressIdleAck      = 10 * time.Second
+	// Journal writers heartbeat on an idle call every 10 s (session_ingress.proto).
 	ingressSilenceLimit = 30 * time.Second
 )
 
@@ -214,7 +212,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	session_ingresspb.RegisterSessionJournalIngressServer(server, &ingress.Service{
 		History:             storage.NewStore(ingressDB, ingressOptions),
 		SamplerServiceActor: c.Ingress.SamplerServiceActor,
-		Timing:              ingress.Timing{IdleAck: ingressIdleAck, SilenceLimit: ingressSilenceLimit},
+		SilenceLimit:        ingressSilenceLimit,
 	})
 	changes, unsubscribe, err := hub.Subscribe(storage.ChannelHistory)
 	if err != nil {

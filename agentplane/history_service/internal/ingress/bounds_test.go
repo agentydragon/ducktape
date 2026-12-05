@@ -37,7 +37,7 @@ func TestABurstIsCommittedInBoundedBatches(t *testing.T) {
 		"large-entries": {count: 40, text: strings.Repeat("x", 100*1024), transactions: 4},
 	} {
 		t.Run(name, func(t *testing.T) {
-			service, db := newService(t, testTiming)
+			service, db := newService(t, testSilenceLimit)
 			sessionID := uuid.New()
 			identity := storage.Identity{Name: "test-runner", UID: uuid.NewString()}
 			sandbox := storage.Sandbox{Namespace: testNamespace, Name: "test-runner", UID: uuid.NewString()}
@@ -51,7 +51,7 @@ func TestABurstIsCommittedInBoundedBatches(t *testing.T) {
 			frames.queue <- received{err: io.EOF}
 			defer frames.stop()
 			c := &pushCall{
-				history: service.History, timing: testTiming, stream: acknowledgementSink{}, frames: frames,
+				history: service.History, silenceLimit: testSilenceLimit, stream: acknowledgementSink{}, frames: frames,
 				log: slog.Default(), service: service, revalidate: func(context.Context) error { return nil },
 			}
 			err := c.failure(c.run(context.Background(), identityPusher{

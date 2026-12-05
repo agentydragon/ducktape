@@ -194,7 +194,7 @@ func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerE
 		CertFile: clientCredentials.CertFile, KeyFile: clientCredentials.KeyFile, ClientURI: transport.CentralSamplerURI,
 	}
 	service := &Service{
-		History: history, Timing: Timing{IdleAck: 10 * time.Second, SilenceLimit: 30 * time.Second},
+		History: history, SilenceLimit: 30 * time.Second,
 		SamplerServiceActor: transport.CentralSamplerURI,
 	}
 	// Push as deployed: runners use live workload SVIDs and the central sampler is an exact service
