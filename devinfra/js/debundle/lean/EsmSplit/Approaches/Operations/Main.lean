@@ -147,7 +147,7 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
       else some <$> startSummarizeModules root work summarized
     let cancel := do
       if let some read := reading then read.cancel
-      if let some read := summarizing then read.run.cancel
+      if let some read := summarizing then read.cancel
     try
       for file in layer do
         result ← IO.ofExcept (result.push file)
@@ -162,8 +162,9 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
       try
         let summaries ← read.finishSummaries
         for name in summarized do
-          let some summary := summaries.get? name |
+          let some summary := summaries[name]? |
             throw (IO.userError s!"missing summarized module {name}")
+          let summary ← IO.ofExcept (summary.mapError fun why => s!"{name}: {why}")
           let (next, dependencies) ← IO.ofExcept (result.pushStandIn name summary)
           result := next
           pending := dependencies ++ pending

@@ -5,6 +5,7 @@ import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
 import EsmSplit.CoreJS.StandIn
+import EsmSplit.ESTree.StandInSummary
 import EsmSplit.ESTreeUnits
 
 /-! Each original module owns a disjoint interval of source IDs. Its output
@@ -266,25 +267,23 @@ def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String Gr
     fun why => s!"{file.name}: {why}"
   return { input with files := input.files.push (file, original, sites), size := input.size + file.nodes.size }
 
-/-- Add module `name` as one opaque unit built from its frontend summary
-(`module_io.mjs --summarize-modules`). It occupies one graph-wide identity,
-held by a placeholder node that no check reads. -/
-def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : Lean.Json) :
+/-- Add an opaque unit built from the frontend summary. Its graph-wide identity
+is held by a placeholder node. -/
+def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTree.StandInSummary.Summary) :
     Except String (GraphInput × List String) := (do
-  let source ← summary.getObjValAs? String "sourceText"
-  let original ← StandIn.decode name summary input.size
+  let source := summary.sourceText
+  let original ← StandIn.ofSummary name summary input.size
   let mut deps := #[]
   for req in original.imports do
     validateModulePaths [req.source]
     unless req.source.endsWith ".mjs" || req.source.endsWith ".js" do
       throw s!"expected a local .mjs or .js dependency: {req.source}"
     deps := deps.push req.source
-  let targets ← (← summary.getObjValAs? (List String) "dynamicImports").mapM fun request =>
+  let targets ← summary.dynamicImports.mapM fun request =>
     (ModuleInput.resolve name request).mapError fun why => s!"dynamic import {request}: {why}"
   let uses := input.standInUses
-  let dependent ← summary.getObjValAs? Bool "dependent"
   let uses : LocationUses :=
-    { dependent := uses.dependent || dependent
+    { dependent := uses.dependent || summary.dependent
       targets := uses.targets ++ targets }
   let file : GraphModule :=
     { name, source, nodes := #[default]
