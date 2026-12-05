@@ -158,7 +158,8 @@ jobs:
           nix build --no-link --print-out-paths \
             .#checks.x86_64-linux.claude-code-permissions \
             .#checks.x86_64-linux.codex-execpolicy-evaluation \
-            .#checks.x86_64-linux.gemini-cli-integration
+            .#checks.x86_64-linux.gemini-cli-integration \
+            .#checks.x86_64-linux.gnome-extension-compat
 
       - name: Wait for the artifact build
         wait: artifact_build
