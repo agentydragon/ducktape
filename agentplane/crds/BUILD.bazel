@@ -74,6 +74,7 @@ py_test(
     deps = [
         "//:conftest",
         "//agentplane/testing:crd_admission",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",
         "@rules_python//python/runfiles",

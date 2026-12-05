@@ -118,8 +118,8 @@ spec:
                 default: false
                 type: boolean
               template:
-                description: Template names a SandboxTemplate in the Sandbox's namespace,
-                  read again at every start.
+                description: Template names an Environments template, read again at
+                  every start.
                 minLength: 1
                 type: string
               wakeGeneration:
