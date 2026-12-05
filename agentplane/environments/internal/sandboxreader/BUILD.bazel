@@ -3,8 +3,8 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "sandboxreader",
     srcs = ["reader.go"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader",
-    visibility = ["//agentplane:__subpackages__"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader",
+    visibility = ["//agentplane/environments:__subpackages__"],
     deps = [
         "//agentplane/identity/auth",
         "//agentplane/proto:identity_go_proto",
@@ -25,6 +25,8 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         ":sandboxreader",
+        "//agentplane/environments/internal/recordstore",
+        "//agentplane/environments/internal/recordstore/testing",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/policy/api/v1alpha1",

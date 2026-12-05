@@ -1,14 +1,14 @@
 # Sandboxes
 
-Shared Kubernetes types and exact-identity readers for Sandbox controllers and backend services.
-Kubernetes holds all Sandbox state. [`environments/lifecycle`](../environments/lifecycle/README.md)
+Shared Sandbox types for Sandbox controllers and backend services. Environments holds the Sandbox records as rows
+in its database ([Environments README](../environments/README.md)). [`environments/lifecycle`](../environments/lifecycle/README.md)
 authorizes explicit resume (served by Environments) and automatic wake (executed by the Dispatcher),
 applying guarded `spec.running`/`wakeGeneration` updates; operator, Identity and broker authority are
 checked at request time. The Dispatcher DeliveryWorker requests automatic wake through its wake
 manager, preserving the effective caller and applying `wakeOnSend` and the configured
-`wake_service_callers` grant. The Sandbox Controller reconciles desired state and owns Sandbox status. The shared
-`sandboxreader` reads exact Sandbox identities and execution accounts, while Environments'
-EnvironmentService owns the canonical `EnvironmentDescriptor` projection and its get/list/watch API.
+`wake_service_callers` grant. The Sandbox Controller reconciles desired state and owns Sandbox status. Environments'
+[`sandboxreader`](../environments/internal/sandboxreader/reader.go) reads exact Sandbox identities and execution
+accounts, and its EnvironmentService owns the canonical `EnvironmentDescriptor` projection and its get/list/watch API.
 The EnvironmentService's private management package owns template listing, idempotent creation and
 UID/resourceVersion-fenced suspension, deletion and policy updates. Explicit resume and send-wake
 requests share the guarded write loop, rereading current state on resourceVersion conflicts;
