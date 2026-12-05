@@ -30,13 +30,39 @@ test("an unchanged dependency the model cannot lower takes part as an opaque sta
   const refused = split(input, path.join(tmp, "stand-in-lowered"), "entry.mjs", ["--lower-all"]);
   assert.equal(refused.status, 1);
   assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: statement 0: unsupported literal/);
-  const out = path.join(tmp, "stand-in-emitted");
-  const result = split(input, out, "entry.mjs");
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(readFileSync(path.join(out, "dependency.mjs")), readFileSync(path.join(input, "dependency.mjs")));
+  const outputs = [];
   const execute = (tree) => execFileSync(process.execPath, [path.join(tree, "entry.mjs")], { encoding: "utf8" });
-  assert.equal(execute(input), "total 18\n");
-  assert.equal(execute(out), execute(input));
+  const original = execute(input);
+  assert.equal(original, "total 18\n");
+  for (const frontend of ["acorn", "native"]) {
+    const out = path.join(tmp, `stand-in-emitted-${frontend}`);
+    const env = { ...process.env, SPLIT_PROOF_STAND_IN_FRONTEND: frontend };
+    const result = split(input, out, "entry.mjs", [], env);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const verdict = JSON.parse(result.stdout);
+    assert.deepEqual(readFileSync(path.join(out, "dependency.mjs")), readFileSync(path.join(input, "dependency.mjs")));
+    assert.equal(execute(out), original);
+    outputs.push({ verdict, files: verdict.modules.map((name) => readFileSync(path.join(out, name))) });
+  }
+  assert.deepEqual(outputs[0], outputs[1]);
+});
+
+test("the native stand-in frontend refuses direct eval before publication", () => {
+  const input = copyInput("stand-in-direct-eval", "stand_in");
+  writeFileSync(
+    path.join(input, "dependency.mjs"),
+    'export const total = 6; export function describe(value) { return eval("value"); }'
+  );
+  const env = { ...process.env };
+  delete env.SPLIT_PROOF_STAND_IN_FRONTEND;
+  const accepted = split(input, path.join(tmp, "stand-in-eval-default"), "entry.mjs", [], env);
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+
+  const out = path.join(tmp, "stand-in-eval-native");
+  const refused = split(input, out, "entry.mjs", [], { ...env, SPLIT_PROOF_STAND_IN_FRONTEND: "native" });
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: scope resolution does not support direct `eval`/);
+  assert.equal(existsSync(out), false);
 });
 
 test("split a provider, an importer and its worker while the original consumer observes the live export", async () => {

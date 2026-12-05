@@ -172,6 +172,15 @@ lean_library(
 )
 
 lean_library(
+    name = "estree_stand_in_summary",
+    srcs = ["EsmSplit/ESTree/StandInSummary.lean"],
+    deps = [
+        ":estree_decode",
+        ":estree_node",
+    ],
+)
+
+lean_library(
     name = "estree_output_check",
     srcs = ["EsmSplit/ESTree/OutputCheck.lean"],
     deps = [
@@ -408,7 +417,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/StandIn.lean"],
     deps = [
         ":corejs_module_input",
-        ":estree_decode",
+        ":estree_stand_in_summary",
     ],
 )
 
@@ -1256,6 +1265,7 @@ lean_library(
         ":estree_decode",
         ":estree_encode",
         ":estree_output_check",
+        ":estree_stand_in_summary",
         ":estree_units",
         ":module_path",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -1821,6 +1831,7 @@ lean_library(
         ":corejs_module_input",
         ":corejs_module_location",
         ":corejs_stand_in",
+        ":estree_stand_in_summary",
         ":estree_units",
         ":operations_move",
         ":operations_rename",
@@ -1864,7 +1875,10 @@ lean_binary(
 executable_test(
     name = "stand_in_test",
     src = "StandInTest.lean",
-    deps = [":corejs_stand_in"],
+    deps = [
+        ":corejs_stand_in",
+        ":estree_stand_in_summary",
+    ],
 )
 
 executable_test(

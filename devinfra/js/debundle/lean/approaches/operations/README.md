@@ -560,7 +560,9 @@ its functions. The move, frame and export checks run unchanged on the program
 that contains it, so the stand-in only needs to stand for the module, not to
 be checked line by line. Publication copies it byte for byte, and the output
 check compares those bytes with the input instead of reparsing it.
-`--lower-all` lowers every module instead, as before.
+Set `SPLIT_PROOF_STAND_IN_FRONTEND=native` to collect typed summaries with the Lean parser and resolver.
+The default, `acorn`, uses the Node helper. The native resolver refuses direct `eval` in stand-in modules.
+`--lower-all` lowers every module instead.
 
 **Premise (stand-ins).** The JavaScript evaluation of an untouched module,
 including later calls of its functions, is one of the behaviors a world can
