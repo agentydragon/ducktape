@@ -30,11 +30,10 @@ func Sessions(t *testing.T, namespace string, objects client.WithWatch, policy *
 		t.Fatal(err)
 	}
 	service, err := environmentservice.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
-		Claims:               sandboxclaims.Disabled(),
-		Records:              records.store,
-		AuthoritativeRecords: true,
-		ServiceReaders:       sets.New(peertls.SessionsURI),
-		WakeExecutors:        sets.New(peertls.SessionsURI),
+		Claims:         sandboxclaims.Disabled(),
+		Records:        records.store,
+		ServiceReaders: sets.New(peertls.SessionsURI),
+		WakeExecutors:  sets.New(peertls.SessionsURI),
 	})
 	if err != nil {
 		t.Fatal(err)

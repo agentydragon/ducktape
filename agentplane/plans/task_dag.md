@@ -3863,9 +3863,8 @@ If registration shares a database with Identity, a reference could replace the S
 
 **Remaining: retire the CR** per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
 
-1. Drop `recordstore.Records.Authoritative` and the controller's CR mode, and move the `sandboxes/sandboxreader`
-   tests off Sandbox CRs. The EnvironmentService serving fixture and the tests that start it already record
-   Sandboxes as rows.
+1. Move the `sandboxes/sandboxreader` tests off Sandbox CRs. Everything else in Environments already reads and
+   writes only rows.
 2. Delete the Sandbox CRD from `agentplane/crds`, then from the cluster by hand: its Kustomization does not
    prune. Move or delete the manual `x/vm_kvm` cleanup probe, which still creates a Sandbox CR.
 

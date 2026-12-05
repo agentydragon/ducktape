@@ -73,8 +73,8 @@ type runtimeObserver struct {
 
 // RunRuntimeObservers keeps one observer per reachable Environment Runtime, reconciling each Sandbox that
 // RuntimeDiscoveryHandler or FollowSandboxRows enqueues against the Server's reader (in production the informer
-// cache, with Sandboxes from their rows when those serve reads), so no Kubernetes read repeats on a timer. Every replica observes independently; connection
-// availability never chooses command queue ownership.
+// cache, with Sandboxes from their rows), so no Kubernetes read repeats on a timer. Every replica observes
+// independently; connection availability never chooses command queue ownership.
 func (g *Server) RunRuntimeObservers(ctx context.Context) error {
 	active := make(map[string]runtimeObserver)
 	var workers sync.WaitGroup
@@ -170,8 +170,8 @@ func (g *Server) reconcileObserver(ctx context.Context, name string, active map[
 	return nil
 }
 
-// RuntimeDiscoveryHandler enqueues the Sandbox an event concerns for RunRuntimeObservers: the Sandbox
-// itself, or the Sandbox an Environment Runtime Pod is labelled with.
+// RuntimeDiscoveryHandler enqueues for RunRuntimeObservers the Sandbox an Environment Runtime Pod event's Pod is
+// labelled with.
 func (g *Server) RuntimeDiscoveryHandler() toolscache.ResourceEventHandler {
 	enqueue := func(obj any) {
 		if name, ok := observedSandbox(obj); ok {
@@ -185,10 +185,10 @@ func (g *Server) RuntimeDiscoveryHandler() toolscache.ResourceEventHandler {
 	}
 }
 
-// FollowSandboxRows enqueues Sandboxes for RunRuntimeObservers from their rows, in place of a Sandbox informer: every
-// recorded Sandbox at the start, the Sandbox each change notice names, and every recorded Sandbox again after each
-// LISTEN connection change, because notices sent meanwhile are lost. A Sandbox whose row went during such a gap needs
-// none: its Environment Runtime Pod goes with it, and the Pod's informer event enqueues it.
+// FollowSandboxRows enqueues Sandboxes for RunRuntimeObservers from their rows: every recorded Sandbox at the start,
+// the Sandbox each change notice names, and every recorded Sandbox again after each LISTEN connection change, because
+// notices sent meanwhile are lost. A Sandbox whose row went during such a gap needs none: its Environment Runtime Pod
+// goes with it, and the Pod's informer event enqueues it.
 func (g *Server) FollowSandboxRows(ctx context.Context, rows *recordstore.Store) error {
 	reconnected, stop, err := rows.SubscribeNames(func(name types.NamespacedName) {
 		if name.Namespace == g.config.Namespace {
@@ -225,20 +225,18 @@ func (g *Server) FollowSandboxRows(ctx context.Context, rows *recordstore.Store)
 	}
 }
 
-// observedSandbox names the Sandbox whose Environment Runtime workload can change; a Pod without the Sandbox label
-// concerns none.
+// observedSandbox names the Sandbox an Environment Runtime Pod is labelled with; a Pod without the label concerns
+// none.
 func observedSandbox(obj any) (string, bool) {
 	if tombstone, ok := obj.(toolscache.DeletedFinalStateUnknown); ok {
 		obj = tombstone.Obj
 	}
-	switch object := obj.(type) {
-	case *sandboxapi.Sandbox:
-		return object.Name, true
-	case *corev1.Pod:
-		name := object.Labels[sandboxapi.SandboxLabel]
-		return name, name != ""
+	pod, ok := obj.(*corev1.Pod)
+	if !ok {
+		return "", false
 	}
-	return "", false
+	name := pod.Labels[sandboxapi.SandboxLabel]
+	return name, name != ""
 }
 
 func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestination) error {

@@ -1,5 +1,4 @@
-// Package recordstore is the Environments database. With Records.Authoritative, its rows are the Sandbox records of
-// the controller's namespace.
+// Package recordstore is the Environments database. Its rows are the Sandbox records of the controller's namespace.
 package recordstore
 
 import (

@@ -95,7 +95,7 @@ func (r faultyRecords) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbo
 
 // records are the rows as resume reads and writes them, with every other kind from objects.
 func (o lifecycleObjects) records() lifecycle.Records {
-	return faultyRecords{Records: recordstore.Records{Objects: o.objects, Store: o.rows, Authoritative: true}, faults: o.faults}
+	return faultyRecords{Records: recordstore.Records{Objects: o.objects, Store: o.rows}, faults: o.faults}
 }
 
 // withFaults is o with before and after, either of which may be nil, around each Sandbox spec write.
@@ -194,7 +194,7 @@ func serveEnvironmentService(
 		}
 	}
 	apiService, err := environmentservice.New(testNamespace, objects.objects, identities, runtimeconfig.Catalog{}, lifecycleManager, environmentservice.Options{
-		Claims: sandboxclaims.Disabled(), Records: objects.rows, AuthoritativeRecords: true,
+		Claims: sandboxclaims.Disabled(), Records: objects.rows,
 	})
 	if err != nil {
 		t.Fatal(err)

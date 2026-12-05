@@ -33,8 +33,7 @@ const collectionChunk = 64
 type collectionSource uint8
 
 const (
-	sandboxSource collectionSource = iota + 1
-	accountSource
+	accountSource collectionSource = iota + 1
 	podSource
 )
 
@@ -49,35 +48,22 @@ func (s *Service) WatchEnvironments(_ *emptypb.Empty, stream grpc.ServerStreamin
 	if identity.identity == nil && !broad {
 		return status.Error(codes.NotFound, "environment not found")
 	}
+	// changedRows names changed Sandboxes and rowsReconnected wakes after any change or listener reconnect; a
+	// reconnect (a new generation) lost the names of changes made meanwhile.
+	changedRows := newNameQueue()
+	rowsReconnected, stop, err := s.records.SubscribeNames(func(name types.NamespacedName) {
+		if name.Namespace == s.namespace {
+			changedRows.add(name.Name)
+		}
+	})
+	if err != nil {
+		return watchFailure(ctx, err)
+	}
+	defer stop()
+	generation := s.records.Generation()
 	initialSandboxes := &sandboxapi.SandboxList{}
-	var sandboxEvents <-chan watch.Event
-	// With rows serving reads, changedRows names changed Sandboxes and rowsReconnected wakes after any change or
-	// listener reconnect; a reconnect (a new generation) lost the names of changes made meanwhile.
-	var changedRows *nameQueue
-	var rowsReconnected <-chan struct{}
-	var generation uint64
-	if s.rows != nil {
-		changedRows = newNameQueue()
-		reconnected, stop, err := s.rows.SubscribeNames(func(name types.NamespacedName) {
-			if name.Namespace == s.namespace {
-				changedRows.add(name.Name)
-			}
-		})
-		if err != nil {
-			return watchFailure(ctx, err)
-		}
-		defer stop()
-		rowsReconnected, generation = reconnected, s.rows.Generation()
-		if err := s.sandboxObjects.List(ctx, initialSandboxes, client.InNamespace(s.namespace)); err != nil {
-			return watchFailure(ctx, err)
-		}
-	} else {
-		sandboxes, err := s.watchCollection(ctx, initialSandboxes, s.namespace, "")
-		if err != nil {
-			return err
-		}
-		defer sandboxes.Stop()
-		sandboxEvents = sandboxes.ResultChan()
+	if err := s.sandboxObjects.List(ctx, initialSandboxes, client.InNamespace(s.namespace)); err != nil {
+		return watchFailure(ctx, err)
 	}
 	var accountEvents <-chan watch.Event
 	if broad {
@@ -190,7 +176,7 @@ func (s *Service) WatchEnvironments(_ *emptypb.Empty, stream grpc.ServerStreamin
 			}
 			continue
 		case <-rowsReconnected:
-			if current := s.rows.Generation(); current != generation {
+			if current := s.records.Generation(); current != generation {
 				generation = current
 				names, err := s.recordedNames(ctx, previous)
 				if err != nil {
@@ -203,8 +189,6 @@ func (s *Service) WatchEnvironments(_ *emptypb.Empty, stream grpc.ServerStreamin
 				}
 			}
 			continue
-		case event, ok = <-sandboxEvents:
-			source = sandboxSource
 		case event, ok = <-accountEvents:
 			source = accountSource
 		case event, ok = <-pods.ResultChan():
@@ -221,7 +205,7 @@ func (s *Service) WatchEnvironments(_ *emptypb.Empty, stream grpc.ServerStreamin
 			return watchFailure(ctx, errors.New("Kubernetes environment watch returned a non-object"))
 		}
 		switch source {
-		case sandboxSource, accountSource:
+		case accountSource:
 			if err := refresh(object.GetName()); err != nil {
 				return err
 			}
@@ -277,9 +261,6 @@ func (q *nameQueue) add(name string) {
 }
 
 func (q *nameQueue) pending() <-chan struct{} {
-	if q == nil {
-		return nil
-	}
 	return q.signal
 }
 

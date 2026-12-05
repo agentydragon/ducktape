@@ -210,7 +210,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 		observed.afterLookup = func(name string) { setup.afterLookup(name, policy, identities) }
 	}
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: namespace, Objects: objects, Records: recordstore.Records{Objects: objects, Store: rows, Authoritative: true},
+		Namespace: namespace, Objects: objects, Records: recordstore.Records{Objects: objects, Store: rows},
 		Identities: identities,
 	})
 	if err != nil {
@@ -218,7 +218,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	}
 	service, err := New(namespace, objects, observed, runtimeconfig.Catalog{}, manager, Options{
 		Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.CentralSamplerURI),
-		Records: rows, AuthoritativeRecords: true,
+		Records: rows,
 	})
 	if err != nil {
 		t.Fatal(err)
