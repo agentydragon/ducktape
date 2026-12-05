@@ -371,6 +371,49 @@ def newCell (b : Binding) : M W Addr := fun s =>
   | some bs => .ok ⟨s.region, bs.size⟩ { s with cells := s.cells.set! s.region (bs.push b) }
   | none => .unknown "model: no such region" s
 
+private theorem modify_push {α : Type} (rows : Array (Array α)) (r : Nat) (h : r < rows.size)
+    (x : α) : rows.modify r (·.push x) = rows.set! r (rows[r].push x) := by
+  refine Array.ext_getElem? fun j => ?_
+  rw [Array.getElem?_modify, Array.set!_eq_setIfInBounds, Array.getElem?_setIfInBounds]
+  by_cases hrj : r = j
+  · subst hrj; simp [h]
+  · simp [hrj]
+
+/-- `alloc`, pushing onto the region's row in place. Reading the row out of the
+heap first shares it, so each allocation would copy the whole row. -/
+def allocInPlace (o : Obj) : M W Addr := fun s =>
+  if h : s.region < s.heap.size then
+    let index := s.heap[s.region].size
+    .ok ⟨s.region, index⟩ { s with heap := s.heap.modify s.region (·.push o) }
+  else
+    .unknown "model: no such region" s
+
+@[csimp] theorem alloc_eq_inPlace : @alloc = @allocInPlace := by
+  funext W o s
+  unfold alloc allocInPlace
+  by_cases h : s.region < s.heap.size
+  · simp only [h, ↓reduceDIte]
+    rw [Array.getElem?_eq_getElem h, modify_push _ _ h]
+  · simp only [h, ↓reduceDIte]
+    rw [Array.getElem?_eq_none (by omega)]
+
+/-- `newCell`, pushing onto the region's row in place (`allocInPlace`). -/
+def newCellInPlace (b : Binding) : M W Addr := fun s =>
+  if h : s.region < s.cells.size then
+    let index := s.cells[s.region].size
+    .ok ⟨s.region, index⟩ { s with cells := s.cells.modify s.region (·.push b) }
+  else
+    .unknown "model: no such region" s
+
+@[csimp] theorem newCell_eq_inPlace : @newCell = @newCellInPlace := by
+  funext W b s
+  unfold newCell newCellInPlace
+  by_cases h : s.region < s.cells.size
+  · simp only [h, ↓reduceDIte]
+    rw [Array.getElem?_eq_getElem h, modify_push _ _ h]
+  · simp only [h, ↓reduceDIte]
+    rw [Array.getElem?_eq_none (by omega)]
+
 def setCell (a : Addr) (v : Val) : M W Unit := fun s =>
   .ok ()
     { s with
