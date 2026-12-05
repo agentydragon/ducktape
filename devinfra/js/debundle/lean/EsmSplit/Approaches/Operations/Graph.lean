@@ -168,6 +168,22 @@ private def checkGraph (program : Program) : Except String Unit := do
     for req in m.imports do
       unless names.contains req.source do throw s!"{m.name}: missing static provider {req.source}"
 
+/-- The planner's row for each node of `file`, inside the original lexical
+scope of `original`, whose unit IDs start at `base`. -/
+private def summarizeNodes (file : GraphModule) (base : Nat) (original : CoreJS.Module) :
+    Except String (Array EsmSplit.Stmt) := do
+  let rows := Std.HashMap.ofList (original.body.map fun (id, stmt) => (id - base, stmt))
+  let mut summaries : Array EsmSplit.Stmt := #[]
+  for (node, i) in file.nodes.zipIdx do
+    let summary ← match rows[i]? with
+      | some stmt => pure (summarizeUnit [] node stmt)
+      | none => do
+        unless node.item matches .import_ _ | .exportNamed { declaration := none, .. } do
+          throw s!"unsupported omitted source node {i}"
+        pure default
+    summaries := summaries.push summary
+  return summaries
+
 /-- Original syntax, its offset in the authenticated node array, and the current
 owners of its executable rows. Each worker has exactly one source file. -/
 structure GraphPart where
@@ -175,6 +191,9 @@ structure GraphPart where
   base : Nat
   original : CoreJS.Module
   modules : List CoreJS.Module
+  /-- `summarizeNodes`, shared by every move out of this part. -/
+  summaries : Thunk (Except String (Array EsmSplit.Stmt)) :=
+    Thunk.mk fun _ => summarizeNodes file base original
   /-- The module is an opaque stand-in (`CoreJS.StandIn`): it cannot be a
   move's source, and its output is its input bytes. -/
   standIn : Bool := false
@@ -197,17 +216,8 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainR
 
   -- Plan inside the original lexical scope. The extra planner row keeps the
   -- public interface in the original module, even for moved inline exports.
-  let localBody := localRows part.original
-  let rows := Std.HashMap.ofList localBody
-  let mut summaries : Array EsmSplit.Stmt := #[]
-  for (node, i) in part.file.nodes.zipIdx do
-    let summary ← match rows[i]? with
-      | some stmt => pure (summarizeUnit [] node stmt)
-      | none => do
-        unless node.item matches .import_ _ | .exportNamed { declaration := none, .. } do
-          throw s!"unsupported omitted source node {i}"
-        pure default
-    summaries := summaries.push summary
+  let rows := Std.HashMap.ofList (localRows part.original)
+  let summaries ← part.summaries.get
   let interface := summaries.size
   let publicRow : EsmSplit.Stmt := {
     src := ""
@@ -218,8 +228,11 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainR
   let spec := { spec with modules := spec.modules.map fun (owner, units) =>
     (owner, if owner == spec.entry then units ++ [.stmt interface] else units) }
   let plan := EsmSplit.mkPlan bundle spec
+  let rowsOf := bundle.toArray
   let modules ← plan.mods.mapM fun planned => do
-    let m := moduleOfIndexed localBody bundle plan planned
+    -- `moduleOfIndexed (localRows part.original)`, looking rows up by ID.
+    let m := { moduleOfIndexed [] bundle plan planned with
+      body := planned.stmts.filterMap fun id => rows[id]?.map (id, ·) }
     -- A worker borrows only the original import bindings its body uses,
     -- directly from their providers (including default and aliased imports).
     let used := m.body.flatMap fun (_, stmt) => stmt.free
@@ -244,7 +257,7 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainR
       request.checkImportOrder { m with imports }
     let imported := imports.flatMap fun req => req.names.map Prod.snd
     for (id, _) in m.body do
-      if let some name := (bundle.stmt id).assigns.find? imported.contains then
+      if let some name := (rowsOf.getD id default).assigns.find? imported.contains then
         throw s!"unit {id} would introduce an assignment to imported binding {name}"
     return { m with imports, body := m.body.map fun (i, stmt) => (part.base + i, stmt) }
   -- Keep every other unit that uses `import()` or `import.meta` at its original module path.
