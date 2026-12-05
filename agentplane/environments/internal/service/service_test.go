@@ -391,9 +391,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 				Spec:       workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)}}},
 				Status:     workloadapi.WorkloadCredentialStatus{CredentialID: credentialID, URI: uri},
 			}
-			if err := objects.Create(t.Context(), record); err != nil {
-				t.Fatal(err)
-			}
+			policyFixture.RegisterWorkload(t, record)
 			for i := range count {
 				sandbox := sandboxObject(types.UID(fmt.Sprintf("sandbox-%d", i)))
 				sandbox.Name = fmt.Sprintf("workspace-%d", i)
@@ -407,10 +405,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			svids, err := auth.NewSVIDResolver(objects, []string{discoveryNamespace}, identities)
-			if err != nil {
-				t.Fatal(err)
-			}
+			svids := policyFixture.SVIDResolver(t, []string{discoveryNamespace}, identities)
 			connection := grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, Methods(svids), func(server *grpc.Server) {
 				environmentpb.RegisterEnvironmentServiceServer(server, service)
 			}, uri)
@@ -424,7 +419,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 					t.Fatalf("direct Identity GetEnvironment: %v", err)
 				}
 			}
-			// A WorkloadCredential acts as the Identity, so PolicyService would refuse to delete it.
+			// A workload registration acts as the Identity, so PolicyService would refuse to delete it.
 			policyFixture.DeleteOutOfBandAndWait(t, identity)
 			_, admission := rpc.ListEnvironments(t.Context(), &environmentpb.ListEnvironmentsRequest{Limit: 10})
 			if status.Code(admission) != codes.Unauthenticated {

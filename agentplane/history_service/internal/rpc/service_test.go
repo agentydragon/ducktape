@@ -79,11 +79,7 @@ func newTestPolicy(t *testing.T) *policyservice.Fixture {
 // newSVIDResolver admits the workload callers of the test API server, with Identities resolved through policy.
 func newSVIDResolver(t *testing.T, policy *policyservice.Fixture) *auth.SVIDResolver {
 	t.Helper()
-	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{testNamespace}, policy.View())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return svids
+	return policy.SVIDResolver(t, []string{testNamespace}, policy.View())
 }
 
 // newServerTimingOut serves the API to the app as a direct service reader.

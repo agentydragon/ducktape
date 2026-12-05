@@ -1915,10 +1915,7 @@ func TestInterruptRechecksSessionAfterLiveAuthorization(t *testing.T) {
 	const policyNamespace = "interrupt-recheck-policies"
 	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
 	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "interrupt-recheck")
-	svids, err := auth.NewSVIDResolver(workload.Objects, []string{caller.Namespace}, policy.View())
-	if err != nil {
-		t.Fatal(err)
-	}
+	svids := workload.SVIDResolver(t, []string{caller.Namespace}, policy.View())
 	ctx := captureAdmission(t, auth.AnySubject(svids), workload.URI)
 	queueStore := testStore(t, 3)
 	identity := &identitypb.Identity{Name: workload.Identity.Name, Uid: string(workload.Identity.UID)}

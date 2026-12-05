@@ -47,10 +47,8 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 
 	ca := peertesting.NewCA(t)
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{policyapi.AddToScheme, workloadapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
+	if err := policyapi.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
 	}
 	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
 	policy, _ := policyservice.NewWithWorkloadReader(
@@ -71,9 +69,7 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 		}},
 		Status: workloadapi.WorkloadCredentialStatus{CredentialID: workloadID.CredentialID, URI: workloadURI},
 	}
-	if err := objects.Create(t.Context(), record); err != nil {
-		t.Fatal(err)
-	}
+	policy.RegisterWorkload(t, record)
 	serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
 	caller := ca.Issue(t, workloadURI)
 	callerCredentials, err := caller.ClientCredentials(peertls.NotificationsURI)

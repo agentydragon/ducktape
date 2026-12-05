@@ -16,9 +16,7 @@ import (
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -82,19 +80,6 @@ func New(objects client.Reader, namespaces []string, identities IdentityUIDReade
 		return nil, errors.New("an Identity reader is required to resolve Identity subjects")
 	}
 	return &Resolver{objects: objects, namespaces: slices.Clone(namespaces), identities: identities}, nil
-}
-
-// NewKubernetes returns a Resolver reading WorkloadCredentials through an uncached client.
-func NewKubernetes(config *rest.Config, namespaces []string, identities IdentityUIDReader) (*Resolver, error) {
-	scheme := runtime.NewScheme()
-	if err := workloadapi.AddToScheme(scheme); err != nil {
-		return nil, err
-	}
-	objects, err := client.New(config, client.Options{Scheme: scheme})
-	if err != nil {
-		return nil, err
-	}
-	return New(objects, namespaces, identities)
 }
 
 // Resolve takes a leaf whose chain the TLS listener verified against the workload CA, and rechecks
