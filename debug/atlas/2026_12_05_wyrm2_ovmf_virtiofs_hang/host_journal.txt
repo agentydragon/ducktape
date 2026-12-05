@@ -1,0 +1,14 @@
+Dec 05 00:04:52 atlas QEMU[93441]: kvm: Failed to read msg header. Read 0 instead of 12. Original request 0.
+Dec 05 00:04:52 atlas QEMU[93441]: kvm: Failed to set msg fds.
+Dec 05 00:04:52 atlas QEMU[93441]: kvm: vhost VQ 1 ring restore failed: -22: Invalid argument (22)
+Dec 05 00:04:52 atlas QEMU[93441]: kvm: Failed to set msg fds.
+Dec 05 00:04:52 atlas QEMU[93441]: kvm: vhost_set_vring_call failed 22
+Dec 05 00:04:52 atlas QEMU[93441]: kvm: Failed to set msg fds.
+Dec 05 00:04:52 atlas QEMU[93441]: kvm: vhost_set_vring_call failed 22
+Dec 05 00:04:52 atlas virtiofsd[93434]: atlas virtiofsd[93430]: Waiting for daemon failed: WaitDaemon(Any { .. })
+Dec 05 00:04:52 atlas virtiofsd[93434]: atlas virtiofsd[93430]: Error in vring worker: Any { .. }
+Dec 05 00:04:52 atlas virtiofsd[93437]: atlas virtiofsd[93432]: Client disconnected, shutting down
+Dec 05 00:04:55 atlas virtiofsd[1251932]: atlas virtiofsd[1251928]: Waiting for vhost-user socket connection...
+Dec 05 00:04:55 atlas virtiofsd[1251936]: atlas virtiofsd[1251931]: Waiting for vhost-user socket connection...
+Dec 05 00:04:55 atlas virtiofsd[1251932]: atlas virtiofsd[1251928]: Client connected, servicing requests
+Dec 05 00:04:55 atlas virtiofsd[1251936]: atlas virtiofsd[1251931]: Client connected, servicing requests
