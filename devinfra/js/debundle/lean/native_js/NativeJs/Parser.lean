@@ -26,6 +26,7 @@ private structure ParseState where
   cached : Option (Bool × Token × Cursor) := none
   last : Nat := 0
   goal : Goal := {}
+  identifierSpans : Bool := false
 
 private abbrev P := StateT ParseState (Except String)
 
@@ -105,10 +106,13 @@ private def reserved (word : String) : Bool :=
    "return", "static", "super", "switch", "this", "throw", "true", "try",
    "typeof", "var", "void", "while", "with", "yield"].contains word
 
+private def identifierAt (t : Token) (name : String) : P Identifier := do
+  return { name, span := if (← get).identifierSpans then some t.span else none }
+
 private def identifierName : P Identifier := do
   let t ← take
   match t.kind with
-  | .word name => return { name }
+  | .word name => identifierAt t name
   | _ => failAt t "expected identifier name"
 
 private def identifier (binding := false) : P Identifier := do
@@ -117,7 +121,7 @@ private def identifier (binding := false) : P Identifier := do
   | .word name =>
     if reserved name || (binding && (name == "eval" || name == "arguments")) then
       failAt t "reserved identifier in a strict module"
-    return { name }
+    identifierAt t name
   | _ => failAt t "expected identifier"
 
 private def stringLiteral : P Literal := do
@@ -508,7 +512,7 @@ private partial def propertyKey (allowPrivate := false) : P PropertyKey := do
   | .literal l =>
     discard take
     return .literal l
-  | .word name => discard take; return .identifier { name }
+  | .word name => discard take; return .identifier (← identifierAt t name)
   | _ => failAt t "expected property key"
 
 private partial def methodHead (allowPrivate : Bool) : P (PropertyKey × PropertyKind × Bool × Bool) := do
@@ -1158,8 +1162,8 @@ private def parseModule : P (Array TopLevel) := do
   return body
 
 /-- Parse a source module. Use `resolve` before consuming the binding information. -/
-def parse (source : String) : Except String Program := do
-  let (body, _) ← parseModule.run { cursor := Cursor.start source }
+def parse (source : String) (identifierSpans := false) : Except String Program := do
+  let (body, _) ← parseModule.run { cursor := Cursor.start source, identifierSpans }
   let hashbang :=
     if source.startsWith "#!" then
       some (source.takeWhile fun c => !['\n', '\r', '\u2028', '\u2029'].contains c).toString

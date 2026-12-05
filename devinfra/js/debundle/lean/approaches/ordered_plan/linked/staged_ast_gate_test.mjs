@@ -23,6 +23,7 @@ const env = {
   LEAN_PATH: path.join(root, "untrusted-imports"),
   LEAN_SRC_PATH: path.join(root, "untrusted-sources"),
   LEAN_SYSROOT: path.join(root, "untrusted-sdk"),
+  SPLIT_PROOF_OUTPUT_AUDIT: "1",
 };
 
 function writeCertificate(name, contents) {
@@ -40,6 +41,7 @@ function invoke(args) {
   const result = spawnSync(process.env.LOWERSPLIT, args, { encoding: "utf8", env });
   assert.ifError(result.error);
   const verdict = JSON.parse(result.stdout);
+  assert.doesNotMatch(verdict.reason ?? "", /output verifier disagrees/);
   assert.equal(result.status, verdict.status === "certified" ? 0 : 1, result.stdout + result.stderr);
   return { ...result, verdict };
 }
@@ -263,4 +265,5 @@ assert.equal(invoke([...accepted, "--check-output"]).verdict.status, "rejected")
 assert(existsSync(extra));
 unlinkSync(extra);
 assert.equal(invoke([...accepted, "--check-output"]).verdict.status, "certified");
+
 assert(!existsSync(leanMarker), "certificate verification invoked lean from PATH");

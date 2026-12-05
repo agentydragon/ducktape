@@ -1,5 +1,6 @@
 import EsmSplit.ESTree.Decode
 import EsmSplit.ESTree.Encode
+import EsmSplit.ESTree.OutputCheck
 import EsmSplit.ESTreeUnits
 import EsmSplit.ModulePath
 import NativeJs.Input
@@ -262,6 +263,61 @@ private def compareDirectory (parts : List (OutputPart × Option System.FilePath
     let program ← (unitProgram program).mapError fun why => s!"{name}: {why}"
     return { files := acc.files.insert name program, writtenImports := acc.writtenImports.insert name written }
 
+private partial def modulePaths (dir : System.FilePath) (parentPath : String) : IO (List String) := do
+  let mut names := []
+  for entry in ← dir.readDir do
+    let name := parentPath ++ entry.fileName
+    match (← entry.path.symlinkMetadata).type with
+    | .dir => names := (← modulePaths entry.path (name ++ "/")) ++ names
+    | .file => names := name :: names
+    | _ => throw (IO.userError s!"expected a regular module file at {entry.path}")
+  return names
+
+private def compareNativeDirectory (parts : List OutputPart) (dir : System.FilePath) : IO Readback := do
+  unless (← dir.symlinkMetadata).type == .dir do
+    throw (IO.userError s!"expected a module directory at {dir}")
+  let wanted := parts.flatMap (·.programs.keys)
+  let actual ← modulePaths dir ""
+  unless wanted.mergeSort (· ≤ ·) == actual.mergeSort (· ≤ ·) do
+    throw (IO.userError "output module set differs")
+  let mut readback : Readback := { files := {}, writtenImports := {} }
+  for part in parts do
+    let original ← if part.verbatim then pure none
+      else some <$> IO.ofExcept (ESTree.OutputCheck.original part.source part.renames)
+    for (name, planned) in part.programs.toList do
+      let path := dir / name
+      if part.verbatim then
+        unless (← IO.FS.readBinFile path) == part.source.toUTF8 do
+          throw (IO.userError s!"unchanged module {name} differs from its input")
+      let parsed : NativeJs.ResolvedProgram ←
+        match part.verbatim, part.standIn, part.writtenImports with
+        | true, true, _ => pure { program := planned, writtenImports := #[] }
+        | true, false, some written => pure { program := planned, writtenImports := written.toArray }
+        | true, false, none => IO.ofExcept (NativeJs.resolveSource part.source)
+        | false, _, _ => NativeJs.readModule path
+      if let some original := original then
+        IO.ofExcept <| (ESTree.OutputCheck.compare original planned parsed.program).mapError fun why =>
+          s!"{name} differs from its generated ESTree: {why}"
+      let program ← IO.ofExcept (unitProgram parsed.program)
+      readback := { files := readback.files.insert name program
+                    writtenImports := readback.writtenImports.insert name parsed.writtenImports.toList }
+  return readback
+
+/-- The audit compares final verdicts before publication, including certificate and import-write checks. -/
+private def auditOutput {α : Type} (reference candidate : IO (Except CertificationRefusal α)) :
+    IO (Except CertificationRefusal α) := do
+  let actual ← candidate.toBaseIO
+  let expected ← reference.toBaseIO
+  let refusal : Except IO.Error (Except CertificationRefusal α) → Option String
+    | .error error => some (toString error)
+    | .ok (.error error) => some error.reason
+    | .ok (.ok _) => none
+  let expectedRefusal := refusal expected
+  let actualRefusal := refusal actual
+  unless expectedRefusal.isSome == actualRefusal.isSome do
+    throw (IO.userError s!"output verifier disagrees: Acorn {expectedRefusal.getD "accepted"}; Lean {actualRefusal.getD "accepted"}")
+  IO.ofExcept expected
+
 /-- Verify every staged module before publishing the directory by rename. -/
 def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FilePath)
     (checkOnly timings : Bool) (check : Readback → IO (Except CertificationRefusal α)) :
@@ -283,11 +339,15 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
     let file := part.work / s!"output-programs-{i}.json"
     IO.FS.writeFile file (ESTree.Encode.files part.programs).compress
     return (part, some file)
-  let verify dir := do
+  let reference dir := do
     let observed ←
       timePhase timings "output_comparison" fun _ =>
           compareDirectory manifests dir work
     check observed
+  let audit := (← IO.getEnv "SPLIT_PROOF_OUTPUT_AUDIT") == some "1"
+  let verify dir :=
+    if audit then auditOutput (reference dir) (compareNativeDirectory parts dir >>= check)
+    else reference dir
   let some outputName := out.fileName | throw (IO.userError "expected an output directory name")
   let parent := out.parent.getD "."
   unless checkOnly do
