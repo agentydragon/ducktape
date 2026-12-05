@@ -346,16 +346,18 @@ var gitOperationMarkers = []struct {
 }
 
 func gitOperationInProgress(ctx context.Context, path string) (string, error) {
+	output, err := gitOutput(gitCommand(ctx, path, "rev-parse", "--absolute-git-dir"))
+	if err != nil {
+		return "", fmt.Errorf("cannot locate the worktree's Git directory: %w", err)
+	}
+	gitDir := strings.TrimSuffix(output, "\n")
+	if !filepath.IsAbs(gitDir) {
+		return "", errors.New("Git returned a non-absolute worktree Git directory")
+	}
+	// Git keeps these operation markers in each worktree's private admin
+	// directory, which --absolute-git-dir resolves for the selected checkout.
 	for _, marker := range gitOperationMarkers {
-		output, err := gitOutput(gitCommand(ctx, path, "rev-parse", "--path-format=absolute", "--git-path", marker.path))
-		if err != nil {
-			return "", fmt.Errorf("cannot inspect Git operation state %q: %w", marker.path, err)
-		}
-		statePath := strings.TrimSuffix(output, "\n")
-		if !filepath.IsAbs(statePath) {
-			return "", fmt.Errorf("Git returned a non-absolute path for operation state %q", marker.path)
-		}
-		if _, err := os.Lstat(statePath); err == nil {
+		if _, err := os.Lstat(filepath.Join(gitDir, marker.path)); err == nil {
 			return marker.reason, nil
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return "", fmt.Errorf("cannot inspect Git operation state %q: %w", marker.path, err)

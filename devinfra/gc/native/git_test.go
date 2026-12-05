@@ -306,17 +306,38 @@ func TestPausedRebaseAtLandedTipPreventsWorktreeRemoval(t *testing.T) {
 	}
 	worktree := filepath.Join(canonicalTemp(t), "worktree")
 	fixtureGit(t, root, "worktree", "add", "--detach", worktree, repo.mainTip)
+	unrelated := fixtureWorktree(t, root, "unrelated")
+	gitDir := fixtureGit(t, worktree, "rev-parse", "--absolute-git-dir")
+	for _, marker := range gitOperationMarkers {
+		path := fixtureGit(t, worktree, "rev-parse", "--path-format=absolute", "--git-path", marker.path)
+		if want := filepath.Join(gitDir, marker.path); path != want {
+			t.Fatalf("Git operation marker %q is not in the worktree's private admin directory: got %q, want %q", marker.path, path, want)
+		}
+	}
 	fixtureGit(t, worktree, "commit", "--allow-empty", "-m", "unlanded work")
 	state := pauseBeforeFirstRebaseReplay(t, worktree, repo.mainTip)
-	trees, err := repo.worktrees(t.Context())
-	if err != nil || len(trees) != 2 || trees[1].path != worktree {
-		t.Fatalf("list paused worktree: %v, %v", trees, err)
+	operation, err := gitOperationInProgress(t.Context(), unrelated)
+	if err != nil || operation != "" {
+		t.Fatalf("paused rebase leaked into an unrelated worktree: %q, %v", operation, err)
 	}
-	if finding := inspectWorktree(t.Context(), trees[1], false, worktreeUse{}); finding.verdict != keep || !strings.Contains(finding.reason, "rebase in progress") {
+	trees, err := repo.worktrees(t.Context())
+	if err != nil {
+		t.Fatalf("list paused worktrees: %v", err)
+	}
+	var paused gitWorktree
+	for _, tree := range trees {
+		if tree.path == worktree {
+			paused = tree
+		}
+	}
+	if paused.path == "" {
+		t.Fatalf("paused worktree is absent from registrations: %v", trees)
+	}
+	if finding := inspectWorktree(t.Context(), paused, false, worktreeUse{}); finding.verdict != keep || !strings.Contains(finding.reason, "rebase in progress") {
 		t.Fatalf("paused rebase was not protected during inspection: %+v", finding)
 	}
 	var skip gitSkip
-	if err := repo.removeWorktree(t.Context(), trees[1]); !errors.As(err, &skip) || !strings.Contains(skip.Error(), "rebase in progress") {
+	if err := repo.removeWorktree(t.Context(), paused); !errors.As(err, &skip) || !strings.Contains(skip.Error(), "rebase in progress") {
 		t.Fatalf("paused rebase was not protected immediately before removal: %v", err)
 	}
 	if _, err := os.Stat(state); err != nil {
