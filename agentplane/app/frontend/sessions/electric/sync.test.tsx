@@ -10,6 +10,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { create, fromJson, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 
 import { createThreadSync, threadSync } from "./sync";
+import { Shape } from "./shape";
+import { VIEW_STATE } from "./subsets";
 import { ELECTRIC_SCHEMAS, electricEntityVariant } from "../testing/electric_entity";
 import { Operation } from "../../../../proto/command_pb";
 import { ItemKind } from "../../../../proto/event_pb";
@@ -932,6 +934,64 @@ it("reloads as many rows as it held when Electric retires the shape's log, dropp
   await vi.waitFor(() => expect(itemsShown(container)).not.toContain("item-50@50"));
   expect(itemsShown(container)).toHaveLength(120);
   expect(itemsShown(container)).toContain("item-10@10");
+});
+
+it("invalidates a restored position when its first subset encounters a retired handle", async () => {
+  const sync = stubSync();
+  thread(sync, 1);
+  sync.retire("entities-1", "entities-2");
+  const controls: string[] = [];
+  const shape = new Shape(
+    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
+    (messages) => {
+      for (const message of messages) if (message.headers.control === "must-refetch") controls.push("must-refetch");
+    },
+    () => {},
+    () => {},
+    { handle: "entities-1", offset: "100_0" }
+  );
+  try {
+    await Promise.all([shape.subset(VIEW_STATE), shape.subset(VIEW_STATE), shape.subset(VIEW_STATE)]);
+    await vi.waitFor(() => expect(controls).toContain("must-refetch"));
+    expect(
+      sync.requests.some((request) => request.method === "POST" && request.query.get("handle") === "entities-1")
+    ).toBe(true);
+    expect(
+      sync.requests.some((request) => request.method === "GET" && request.query.get("handle") === "entities-1")
+    ).toBe(true);
+    expect(
+      sync.requests.some((request) => request.method === "POST" && request.query.get("handle") === "entities-2")
+    ).toBe(true);
+  } finally {
+    shape.close();
+  }
+});
+
+it("cancels a subset waiting for its retired stream when the shape closes", async () => {
+  const sync = stubSync();
+  sync.retire("entities-1", "entities-2");
+  let reconnecting = false;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    if ((init?.method ?? "GET") === "GET") {
+      if (sync.posted("entities").length > 0) reconnecting = true;
+      return new Promise<Response>((_, reject) => {
+        if (init?.signal?.aborted) reject(new DOMException("aborted", "AbortError"));
+        else init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      });
+    }
+    return sync.fetch(input, init);
+  });
+  const shape = new Shape(
+    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
+    () => {},
+    () => {},
+    () => {},
+    { handle: "entities-1", offset: "100_0" }
+  );
+  const pending = shape.subset(VIEW_STATE);
+  await vi.waitFor(() => expect(reconnecting).toBe(true));
+  shape.close();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
 });
 
 it("loads the bodies in view in one read, as far as each reference spans, and follows appends", async () => {
