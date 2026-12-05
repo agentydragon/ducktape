@@ -231,15 +231,8 @@ func (g *Gate) StreamInterceptor(server any, stream grpc.ServerStream, info *grp
 	if err != nil {
 		return err
 	}
-	return failure(admittedContext, handler(server, admittedStream{ServerStream: stream, ctx: admittedContext}))
+	return failure(admittedContext, handler(server, auth.AdmittedStream(stream, admittedContext)))
 }
-
-type admittedStream struct {
-	grpc.ServerStream
-	ctx context.Context
-}
-
-func (s admittedStream) Context() context.Context { return s.ctx }
 
 // failure preserves the established status for drain, handler and context failures.
 func failure(ctx context.Context, err error) error {

@@ -175,7 +175,7 @@ func (m Methods) StreamInterceptor(admissionTimeout time.Duration) grpc.StreamSe
 		if err != nil {
 			return err
 		}
-		return handler(server, admittedStream{ServerStream: stream, ctx: admitted})
+		return handler(server, AdmittedStream(stream, admitted))
 	}
 }
 
@@ -264,6 +264,13 @@ func (r Rule) AdmitContext(ctx context.Context, admissionTimeout time.Duration) 
 
 func (r Rule) AdmitRequest(request *http.Request, admissionTimeout time.Duration) (context.Context, error) {
 	return Methods{httpMethodName: r}.admit(requestContext(request), httpMethodName, admissionTimeout)
+}
+
+// AdmittedStream returns stream reporting ctx as its Context, so a handler downstream of admission
+// sees the admitted principal instead of the raw transport context. A receiver that composes
+// admission with its own gate answers its streams through this wrapper too.
+func AdmittedStream(stream grpc.ServerStream, ctx context.Context) grpc.ServerStream {
+	return admittedStream{ServerStream: stream, ctx: ctx}
 }
 
 // admittedStream is a stream whose context carries the admitted principal.
