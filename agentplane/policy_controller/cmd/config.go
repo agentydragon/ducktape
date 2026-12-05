@@ -51,8 +51,8 @@ type config struct {
 	WorkloadIssuer           string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces       []string                            `yaml:"workload_namespaces"`
 	WorkloadRegistrations    workloadRegistrationStore           `yaml:"workload_registrations"`
-	// EnvironmentService answers the Sandbox checks. CLEANUP(added 2026-12-05): required once the Python test
-	// launches set it (see policyrpc.KubernetesEnvironments); without it the checks read Sandbox custom resources.
+	// EnvironmentService answers the Sandbox checks, and the owner checks of Kubernetes mode, which requires it.
+	// Without it the Sandbox checks fail Unavailable.
 	EnvironmentService *environmentService `yaml:"environment_service"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
 	DatabaseMaxConnections int `yaml:"database_max_connections"`
@@ -134,6 +134,9 @@ func (c config) validate() error {
 	}
 	namespaces := []namespaceSetting{{"policy_namespace", []string{c.PolicyNamespace}}}
 	if c.KubernetesEnabled {
+		if c.EnvironmentService == nil {
+			return errors.New("kubernetes_enabled requires environment_service")
+		}
 		namespaces = append(
 			namespaces,
 			namespaceSetting{"subject_namespaces", c.SubjectNamespaces},

@@ -122,15 +122,17 @@ async def run_environment_service(
     caller_uri: str,
     endpoint: EnvironmentServiceEndpoint | None = None,
     environment_runtime_ca: CertificateAuthority | None = None,
+    sandbox_namespace: str | None = None,
     runtime_proxy: bool = True,
     runtime_proxy_controller_callers: Sequence[str] = (),
     runtime_proxy_executor_callers: Sequence[str] = (),
 ) -> AsyncIterator[EnvironmentServiceProcess]:
     """Serve production methods and auth over a supplied Kubernetes API server.
 
-    Identities are read through `policy_controller`, whose namespace is the Sandbox namespace. Sandboxes and templates
-    are the records of the controller's Environments database, which every EnvironmentService of the test shares and
-    the process migrates. It listens on `endpoint`, or on one of its own with `environment_runtime_ca` or a fresh CA.
+    Identities are read through `policy_controller`. It serves the Sandboxes of `sandbox_namespace`, by default the
+    controller's namespace. Sandboxes and templates are the records of the controller's Environments database, which
+    every EnvironmentService of the test shares and the process migrates. It listens on `endpoint`, or on one of its
+    own with `environment_runtime_ca` or a fresh CA.
 
     With `runtime_proxy`, the Runtime proxy uses its dedicated service SVID to connect to each Sandbox Runtime.
     Its method grants are configurable so tests can opt into Controller or Executor operations.
@@ -183,7 +185,7 @@ async def run_environment_service(
         environment = {
             **os.environ,
             "KUBECONFIG": str(kubeconfig),
-            "ENVIRONMENTS_TEST_NAMESPACE": policy_controller.namespace,
+            "ENVIRONMENTS_TEST_NAMESPACE": sandbox_namespace or policy_controller.namespace,
             "ENVIRONMENTS_TEST_DATABASE_URL": render_postgresql_url(
                 database_url, "postgresql", query={"sslmode": "disable"}
             ),

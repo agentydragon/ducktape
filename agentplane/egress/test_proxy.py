@@ -16,7 +16,7 @@ from contextlib import ExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from ipaddress import ip_network
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -32,7 +32,6 @@ from more_itertools import one
 from sqlalchemy import create_engine, text
 from tenacity import AsyncRetrying, stop_after_attempt, stop_after_delay, wait_fixed
 
-from agentplane.crd_group import GROUP, VERSION
 from agentplane.egress.api.rules import egress_rules_pb2, egress_rules_pb2_grpc
 from agentplane.egress.platform_routes import (
     PLATFORM_ROUTES_LISTEN_ADDRESS,
@@ -58,7 +57,6 @@ from agentplane.policy_controller.testing.workload_registrations import (
 )
 from agentplane.proto.identity_pb2 import Identity
 from agentplane.subjects import ServiceAccountRef
-from agentplane.testing.kubernetes import CustomObjectsClient
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver
 from agentplane.testing.tls import (
     CertificateAuthority,
@@ -227,7 +225,6 @@ def replica_settings(
 _CONTRACT_CREDENTIAL = "transport-contract"
 _CONTRACT_PATH = "/google.devtools.build.v1.PublishBuildEvent/PublishBuildToolEventStream"
 BINDING = f"{SANDBOX_A}-{_CONTRACT_CREDENTIAL}"
-_API_VERSION = f"{GROUP}/{VERSION}"
 
 
 async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededSandbox:
@@ -259,7 +256,6 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededS
             metadata=k8s_client.V1ObjectMeta(name=_CONTRACT_CREDENTIAL), string_data={"key": "contract-secret"}
         ),
     )
-    custom = cast(CustomObjectsClient, k8s_client.CustomObjectsApi(server.api))
     identities = {
         name: await policy.create_identity(name=name, description=f"Sandbox {name} test Identity")
         for name in (SUBJECT_A, SUBJECT_B)
@@ -297,44 +293,12 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededS
         await manager.create_policy_binding(
             BINDING_B, {"subject": {"identity": {"name": SUBJECT_B}}, "policySets": ["sandbox-b-private-policy"]}
         )
-    await custom.create_namespaced_custom_object(
-        GROUP,
-        VERSION,
-        SANDBOX_NAMESPACE,
-        "sandboxes",
-        {
-            "apiVersion": _API_VERSION,
-            "kind": "Sandbox",
-            "metadata": {"name": SANDBOX_A, "finalizers": ["agentplane-egress-test/hold"]},
-            "spec": {"template": "test", "running": True, "identity": {"name": SUBJECT_A}},
-        },
+    assert policy.sandbox_records is not None
+    sandbox = await policy.sandbox_records.create(
+        SANDBOX_NAMESPACE, SANDBOX_A, {"template": "test", "running": True, "identity": {"name": SUBJECT_A}}
     )
-    sandbox = await custom.get_namespaced_custom_object(GROUP, VERSION, SANDBOX_NAMESPACE, "sandboxes", SANDBOX_A)
-    await core.patch_namespaced_service_account(
-        SANDBOX_A,
-        SANDBOX_NAMESPACE,
-        k8s_client.V1ServiceAccount(
-            metadata=k8s_client.V1ObjectMeta(
-                owner_references=[
-                    k8s_client.V1OwnerReference(
-                        api_version=_API_VERSION,
-                        kind="Sandbox",
-                        name=SANDBOX_A,
-                        uid=sandbox["metadata"]["uid"],
-                        controller=True,
-                    )
-                ]
-            )
-        ),
-    )
-    await custom.patch_namespaced_custom_object_status(
-        GROUP,
-        VERSION,
-        SANDBOX_NAMESPACE,
-        "sandboxes",
-        SANDBOX_A,
-        {"status": {"incarnation": {"name": SANDBOX_A, "uid": pod.metadata.uid}}},
-        _content_type="application/merge-patch+json",
+    await policy.sandbox_records.patch_status(
+        SANDBOX_NAMESPACE, SANDBOX_A, {"incarnation": {"name": SANDBOX_A, "uid": pod.metadata.uid}}
     )
     identity_uid = identities[SUBJECT_A].identity.uid
     runner = await register_runner(
@@ -649,44 +613,25 @@ async def test_svid_listener_keeps_a_deleting_sandboxs_credential_until_its_reco
     """Runtime seals history while its Sandbox finalizes: the registration outlives the Sandbox's deletion,
     and only its revocation, by the Sandbox Controller here played by the test, revokes. A Sandbox that
     reuses the name gets a new registration and a fresh credential ID, which the old certificate does not carry."""
-    custom = cast(CustomObjectsClient, k8s_client.CustomObjectsApi(egress.api.api))
+    records = egress.policy.sandbox_records
+    assert records is not None
     certificate = issue_runner_svid(egress, egress.tmp_path / "svid-client")
     proxy_tls = proxy_svid_client_context(egress, certificate)
-    await custom.delete_namespaced_custom_object(
-        GROUP, VERSION, SANDBOX_NAMESPACE, "sandboxes", SANDBOX_A, body=k8s_client.V1DeleteOptions()
-    )
-    deleting = await custom.get_namespaced_custom_object(GROUP, VERSION, SANDBOX_NAMESPACE, "sandboxes", SANDBOX_A)
-    assert deleting["metadata"].get("deletionTimestamp")
+    deleting = await records.request_deletion(SANDBOX_NAMESPACE, SANDBOX_A)
+    assert deleting["metadata"]["deletionTimestamp"]
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, proxy_tls, "/public/deleting")
     assert status == 200, headers
 
-    await custom.patch_namespaced_custom_object(
-        GROUP,
-        VERSION,
-        SANDBOX_NAMESPACE,
-        "sandboxes",
-        SANDBOX_A,
-        {"metadata": {"finalizers": []}},
-        _content_type="application/merge-patch+json",
-    )
+    await records.remove(SANDBOX_NAMESPACE, SANDBOX_A, egress.sandbox_uid)
     await revoke_registration(egress.policy, egress.runner_owner)
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, proxy_tls, "/public/removed")
     assert status == 403, headers
     assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
 
-    replacement = await custom.create_namespaced_custom_object(
-        GROUP,
-        VERSION,
-        SANDBOX_NAMESPACE,
-        "sandboxes",
-        {
-            "apiVersion": _API_VERSION,
-            "kind": "Sandbox",
-            "metadata": {"name": SANDBOX_A},
-            "spec": {"template": "test", "running": True, "identity": {"name": SUBJECT_A}},
-        },
+    replacement = await records.create(
+        SANDBOX_NAMESPACE, SANDBOX_A, {"template": "test", "running": True, "identity": {"name": SUBJECT_A}}
     )
     assert replacement["metadata"]["uid"] != egress.sandbox_uid
     await register_runner(
@@ -763,19 +708,9 @@ async def test_a_bound_registration_still_needs_its_pod(egress: Egress) -> None:
     """A bound incarnation authenticates only once its owner has named the Pod it runs in: a VM's registration
     accepted for its VMI before its launcher Pod is named proves no Pod."""
     name = "sb-vm"
-    sandbox = await cast(
-        CustomObjectsClient, k8s_client.CustomObjectsApi(egress.api.api)
-    ).create_namespaced_custom_object(
-        GROUP,
-        VERSION,
-        SANDBOX_NAMESPACE,
-        "sandboxes",
-        {
-            "apiVersion": _API_VERSION,
-            "kind": "Sandbox",
-            "metadata": {"name": name},
-            "spec": {"template": "test", "running": True, "identity": {"name": SUBJECT_A}},
-        },
+    assert egress.policy.sandbox_records is not None
+    sandbox = await egress.policy.sandbox_records.create(
+        SANDBOX_NAMESPACE, name, {"template": "test", "running": True, "identity": {"name": SUBJECT_A}}
     )
     owner = policy_service_pb2.WorkloadRegistrationOwner(
         namespace=SANDBOX_NAMESPACE,
