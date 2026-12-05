@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"gopkg.in/yaml.v3"
 )
@@ -48,6 +49,37 @@ func TestSettingsComeFromTheFile(t *testing.T) {
 	if !c.KubernetesEnabled || c.PolicyNamespace != "policies" || !slices.Equal(c.SubjectNamespaces, []string{"agents", "tools"}) || c.AccountsNamespace != "accounts" ||
 		c.MetricsBindAddress != ":9090" || c.HealthProbeBindAddress != ":9091" || c.GRPCTLS == nil || c.GRPCTLS.Listen != ":9092" {
 		t.Fatalf("settings were not read: %+v", c)
+	}
+}
+
+func TestEnvironmentServiceIsEnvironmentsReachedWithThePolicyControllerSVID(t *testing.T) {
+	peer := func(serverURI, clientURI string, timeoutSeconds float64) map[string]any {
+		return map[string]any{"target": "environments.test.invalid:8082", "request_timeout_s": timeoutSeconds, "tls": map[string]any{
+			"ca_file": "/run/test-ca/ca.crt", "server_uri": serverURI, "cert_file": "/run/test-svid/tls.crt",
+			"key_file": "/run/test-svid/tls.key", "client_uri": clientURI,
+		}}
+	}
+	for name, test := range map[string]struct {
+		peer map[string]any
+		ok   bool
+	}{
+		"Environments":        {peer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 5), true},
+		"another server":      {peer(peertls.AppURI, peertls.PolicyControllerURI, 5), false},
+		"another client SVID": {peer(peertls.SandboxControllerURI, peertls.AppURI, 5), false},
+		"no request timeout":  {peer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 0), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := requiredSettings()
+			settings["environment_service"] = test.peer
+			writeSettings(t, settings)
+			c, err := loadConfig()
+			if (err == nil) != test.ok {
+				t.Fatalf("loadConfig() error = %v, want accepted %t", err, test.ok)
+			}
+			if test.ok && (c.EnvironmentService == nil || c.EnvironmentService.Target != "environments.test.invalid:8082") {
+				t.Fatalf("environment_service = %+v", c.EnvironmentService)
+			}
+		})
 	}
 }
 

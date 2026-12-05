@@ -7294,6 +7294,7 @@ data:
       service_readers:
         - spiffe://agentplane/actions
         - spiffe://agentplane/app
+        - spiffe://agentplane/policy-controller
         - spiffe://agentplane/sessions
       service_managers:
         - spiffe://agentplane/app
@@ -7630,6 +7631,14 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
+            app.kubernetes.io/name: policy-controller
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8082"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
             app.kubernetes.io/name: central-sampler
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
@@ -7736,6 +7745,25 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: notifications
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: environments-client-policy-controller
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: environments
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8082"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: policy-controller
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

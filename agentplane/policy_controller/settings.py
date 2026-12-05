@@ -8,7 +8,13 @@ from typing import ClassVar, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
-from agentplane.net.peertls.config import ServerTLSListener, ServiceSPIFFEID
+from agentplane.net.peertls.config import (
+    POLICY_CONTROLLER_URI,
+    SANDBOX_CONTROLLER_URI,
+    ClientTLS,
+    ServerTLSListener,
+    ServiceSPIFFEID,
+)
 
 
 class ClaimOwnerKind(StrEnum):
@@ -32,6 +38,23 @@ class WorkloadWriterNamespaces(BaseModel):
     @field_serializer("sandbox_controller", "actions")
     def sorted_names(self, names: Set[str]) -> list[str]:
         return sorted(names)
+
+
+class EnvironmentServicePeer(BaseModel):
+    """EnvironmentService over mutual TLS with the Policy Controller's SVID; mirrors the Go `environmentService`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    target: str = Field(min_length=1, description="Environments gRPC host:port for EnvironmentService.")
+    request_timeout_s: float = Field(gt=0, allow_inf_nan=False)
+    tls: ClientTLS = Field(description="Verify the Environments SVID and present the Policy Controller SVID.")
+
+    @model_validator(mode="after")
+    def validate_caller(self) -> Self:
+        if self.tls.server_uri != SANDBOX_CONTROLLER_URI:
+            raise ValueError(f"environment_service.tls.server_uri must be {SANDBOX_CONTROLLER_URI!r}")
+        self.tls.validate_caller(None, POLICY_CONTROLLER_URI)
+        return self
 
 
 class Settings(BaseModel):
@@ -106,6 +129,14 @@ class Settings(BaseModel):
     workload_namespaces: Set[str] = Field(
         default_factory=frozenset,
         description="Namespaces whose WorkloadCredentials this controller issues; empty issues none.",
+    )
+
+    # CLEANUP(added 2026-12-05): required once staging sets it; without it the Sandbox checks read Sandbox custom
+    #   resources.
+    environment_service: EnvironmentServicePeer | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="EnvironmentService, which answers the Sandbox checks of launcher grants, Sandbox grants and registrations.",
     )
 
     database_max_connections: int = Field(

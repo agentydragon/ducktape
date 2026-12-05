@@ -5,8 +5,16 @@ import pytest
 import pytest_bazel
 from pydantic import ValidationError
 
-from agentplane.net.peertls.config import EGRESS_PROXY_URI, LLM_INGRESS_URI, ServerTLSListener
-from agentplane.policy_controller.settings import Settings
+from agentplane.net.peertls.config import (
+    ACTIONS_URI,
+    EGRESS_PROXY_URI,
+    LLM_INGRESS_URI,
+    POLICY_CONTROLLER_URI,
+    SANDBOX_CONTROLLER_URI,
+    ClientTLS,
+    ServerTLSListener,
+)
+from agentplane.policy_controller.settings import EnvironmentServicePeer, Settings
 
 
 def values(**overrides: Any) -> dict[str, Any]:
@@ -77,6 +85,35 @@ def test_unknown_key_and_retired_identity_store_are_rejected() -> None:
         Settings(**values(identity_store="database"))
     with pytest.raises(ValidationError):
         Settings(**values(workload_reader_services={EGRESS_PROXY_URI}))
+
+
+@pytest.mark.parametrize(
+    ("server_uri", "client_uri", "accepted"),
+    [
+        (SANDBOX_CONTROLLER_URI, POLICY_CONTROLLER_URI, True),
+        (ACTIONS_URI, POLICY_CONTROLLER_URI, False),
+        (SANDBOX_CONTROLLER_URI, ACTIONS_URI, False),
+    ],
+)
+def test_environment_service_is_environments_reached_with_the_policy_controller_svid(
+    server_uri: str, client_uri: str, accepted: bool
+) -> None:
+    tls = ClientTLS(
+        ca_file=Path("/test/ca.crt"),
+        server_uri=server_uri,
+        cert_file=Path("/test/tls.crt"),
+        key_file=Path("/test/tls.key"),
+        client_uri=client_uri,
+    )
+
+    def peer() -> EnvironmentServicePeer:
+        return EnvironmentServicePeer(target="environments.test.invalid:8082", request_timeout_s=5, tls=tls)
+
+    if accepted:
+        assert Settings(**values(environment_service=peer())).environment_service is not None
+    else:
+        with pytest.raises(ValidationError):
+            peer()
 
 
 @pytest.mark.parametrize("connections", [0, 101])

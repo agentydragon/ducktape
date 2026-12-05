@@ -15,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -42,7 +41,6 @@ type Service struct {
 	// identities serves the Policy Controller database.
 	identities            identityBackend
 	policies              *identitystore.Store
-	sandboxes             *sandboxreader.Reader
 	readerServiceIDs      []string
 	readerServices        sets.Set[string]
 	writerServices        []string
@@ -50,6 +48,8 @@ type Service struct {
 	// claimOwners are the owner services' SPIFFE IDs: only the claim methods. A claim's owner kind comes from
 	// the caller's entry here, never from a request field.
 	claimOwners map[string]ClaimOwnerKind
+	// environments answers the Sandbox checks; nil when this Policy Controller reads no Environments.
+	environments EnvironmentReader
 }
 
 // ClaimOwnerKind is the kind of object that claims an Identity; claims of different kinds never collide.
@@ -83,11 +83,13 @@ func ValidateClaimOwners(claimOwners map[string]ClaimOwnerKind) error {
 	return nil
 }
 
-// New serves PolicyService from the database. A nil Kubernetes client disables live Sandbox checks and workload credential inventory.
+// New serves PolicyService from the database. A nil Kubernetes client disables workload credential inventory, and nil
+// environments disable the Sandbox checks.
 func New(
 	namespace string,
 	workloadNamespaces []string,
 	objects client.WithWatch,
+	environments EnvironmentReader,
 	readerServices, writerServices, policyManagerServices []string,
 	claimOwners map[string]ClaimOwnerKind,
 	records *identitystore.Store,
@@ -113,18 +115,9 @@ func New(
 	if records == nil {
 		return nil, errors.New("database policy and Identity storage are required")
 	}
-	identities := &databaseIdentities{store: records, namespace: namespace}
-	var sandboxes *sandboxreader.Reader
-	if objects != nil {
-		var err error
-		sandboxes, err = sandboxreader.New(namespace, objects, identities)
-		if err != nil {
-			return nil, err
-		}
-	}
 	return &Service{
 		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)), objects: objects,
-		identities: identities, sandboxes: sandboxes, policies: records,
+		identities: &databaseIdentities{store: records, namespace: namespace}, environments: environments, policies: records,
 		readerServiceIDs: slices.Clone(readerServices), readerServices: sets.New(readerServices...), writerServices: slices.Clone(writerServices),
 		claimOwners: maps.Clone(claimOwners), policyManagerServices: slices.Clone(policyManagerServices),
 	}, nil

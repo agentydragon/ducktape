@@ -131,7 +131,7 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 		}
 	}
 	kube := &serviceTestClient{WithWatch: fake.NewClientBuilder().WithScheme(scheme).WithObjects(liveObjects...).Build(), policies: store}
-	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, readers, writers, nil, claimOwners, store)
+	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, KubernetesEnvironments(kube), readers, writers, nil, claimOwners, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1024,7 +1024,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 		Namespace: sandbox.Namespace, Name: sandbox.Name, SandboxUid: oldUID, Subject: identity,
 	}}
 	_, err = provisioner.EnsureWorkloadRegistration(ctx, spec)
-	wantCode(t, "replaced Sandbox cannot register", err, codes.FailedPrecondition)
+	wantCode(t, "replaced Sandbox cannot register", err, codes.NotFound)
 	spec.Owner.SandboxUid = sandboxUID
 	_, err = boxes.EnsureWorkloadRegistration(ctx, spec)
 	wantCode(t, "Actions cannot write Sandbox namespace", err, codes.PermissionDenied)
@@ -1135,7 +1135,7 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 
 	for _, mode := range []string{"explicit-scopes"} {
 		t.Run(mode, func(t *testing.T) {
-			server, err := New("policies", namespaces, client, nil, nil, nil, nil, kube.policies)
+			server, err := New("policies", namespaces, client, nil, nil, nil, nil, nil, kube.policies)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -13,11 +13,9 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb.PutSandboxLauncherGrantRequest) (*policypb.PutSandboxLauncherGrantResponse, error) {
@@ -31,8 +29,10 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	if err != nil || ownerUID == uuid.Nil {
 		return nil, status.Error(codes.InvalidArgument, "sandbox_uid is required")
 	}
-	if err := s.checkLauncherSandbox(ctx, request.GetSandboxName(), ownerUID); err != nil {
+	if sandbox, err := s.sandbox(ctx, s.namespace, request.GetSandboxName(), ownerUID.String()); err != nil {
 		return nil, err
+	} else if sandbox.deleting {
+		return nil, errSandboxNotFound
 	}
 	spec, err := launcherPolicySpec(request.GetSandboxName(), ownerUID, request.GetGrants())
 	if err != nil {
@@ -78,23 +78,6 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 		return nil, err
 	}
 	return &policypb.PutSandboxLauncherGrantResponse{}, nil
-}
-
-func (s *Service) checkLauncherSandbox(ctx context.Context, name string, uid uuid.UUID) error {
-	if s.objects == nil {
-		return errSandboxEvidenceUnavailable
-	}
-	var sandbox sandboxapi.Sandbox
-	if err := s.objects.Get(ctx, client.ObjectKey{Namespace: s.namespace, Name: name}, &sandbox); err != nil {
-		if apierrors.IsNotFound(err) {
-			return status.Error(codes.NotFound, "Sandbox not found")
-		}
-		return unavailable(ctx, err)
-	}
-	if sandbox.UID != types.UID(uid.String()) || sandbox.DeletionTimestamp != nil {
-		return status.Error(codes.NotFound, "Sandbox not found")
-	}
-	return nil
 }
 
 // launcherPolicySpec retains the former Kubernetes launcher admission boundary. The Actions

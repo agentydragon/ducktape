@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -29,6 +30,8 @@ import (
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
@@ -112,7 +115,18 @@ func run(c config) error {
 			return err
 		}
 	}
-	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.ClaimOwners, store)
+	var environments policyrpc.EnvironmentReader
+	if peer := c.EnvironmentService; peer != nil {
+		connection, err := bearer.Dial(peer.Target, "", time.Duration(peer.RequestTimeoutSeconds*float64(time.Second)), &peer.TLS)
+		if err != nil {
+			return fmt.Errorf("dial EnvironmentService: %w", err)
+		}
+		defer connection.Close()
+		environments = environmentpb.NewEnvironmentServiceClient(connection)
+	} else if objects != nil {
+		environments = policyrpc.KubernetesEnvironments(objects)
+	}
+	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, environments, c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.ClaimOwners, store)
 	if err != nil {
 		return err
 	}

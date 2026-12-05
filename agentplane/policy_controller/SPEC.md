@@ -17,7 +17,8 @@ Kubernetes runs by default. With `kubernetes_enabled: false`, the binary serves 
 catalog over TLS without a Kubernetes client or reconciliation manager; the policy namespace is
 only a catalog scope. Database expiry still runs, but native effects and owner collection require
 Kubernetes reconciliation. Sandbox grants, Sandbox revocations and launcher grants require live
-Sandbox evidence and return `UNAVAILABLE` when Kubernetes is disabled.
+Sandbox evidence: EnvironmentService's answer when `environment_service` is set, else the Sandbox custom
+resource in Kubernetes mode. With neither they return `UNAVAILABLE`.
 
 ## Expiry
 
@@ -164,7 +165,7 @@ That refusal is `FAILED_PRECONDITION` with a `PreconditionFailure` violation per
 `namespace/name`). The check is advisory; a reference created between the read and the delete is
 not fenced.
 
-The Sandbox read is a Kubernetes operation separate from the database write. Grant rereads the
+The Sandbox read is a call separate from the database write. Grant rereads the
 Sandbox after the write and attempts UID-guarded cleanup if the Sandbox was replaced, rebound or
 its Identity changed. This detects a race after the write; it is not an atomic fence. The Sandbox
 owner reference governs cleanup; the binding names the Identity and keeps the UID verified at insert.

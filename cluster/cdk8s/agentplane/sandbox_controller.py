@@ -112,8 +112,9 @@ def environment_service_authority(
         else frozenset()
     )
     return EnvironmentServiceAuthority(
-        # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here.
-        service_readers=frozenset({APP_URI, GATEWAY_SESSIONS_URI}) | orchestration,
+        # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here; the Policy Controller reads
+        # the Environments its launcher grants, Sandbox grants and registrations name.
+        service_readers=frozenset({APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}) | orchestration,
         service_managers=frozenset({APP_URI}),
         service_launchers=orchestration,
         service_operators=operator_service_callers,
@@ -319,6 +320,7 @@ class SandboxController(Construct):
             environments.pods,
             runner_gateway.sessions_service(namespace).pods,
             notifications.service(namespace).pods,
+            policy_controller.tls_service(namespace).pods,
         ]
         if self.env.central_sampler is not None:
             environment_callers.append(central_sampler.pods(namespace))

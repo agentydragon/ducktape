@@ -6,6 +6,7 @@ _SRCS = [
     "conditions.go",
     "egress_credentials.go",
     "egress_diagnostics.go",
+    "environments.go",
     "identities.go",
     "identity_backend.go",
     "identity_database.go",
@@ -26,6 +27,7 @@ _SRCS = [
 _DEPS = [
     "//agentplane/egress/api/v1alpha1",
     "//agentplane/egress/resources",
+    "//agentplane/environments/v1:environment_service_go_proto",
     "//agentplane/grpc/streaming",
     "//agentplane/identity/auth",
     "//agentplane/identity/credentials/api/v1alpha1",
@@ -41,7 +43,6 @@ _DEPS = [
     "//agentplane/proto:identity_go_proto",
     "//agentplane/proto:kubernetes_go_proto",
     "//agentplane/sandboxes/api",
-    "//agentplane/sandboxes/sandboxreader",
     "@com_github_google_uuid//:uuid",
     "@io_k8s_apimachinery//pkg/api/equality",
     "@io_k8s_apimachinery//pkg/api/errors",

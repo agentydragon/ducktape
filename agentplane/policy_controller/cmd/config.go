@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
@@ -42,12 +43,35 @@ type config struct {
 	WorkloadWriterNamespaces policyrpc.WorkloadWriterNamespaces  `yaml:"workload_writer_namespaces"`
 	WorkloadIssuer           string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces       []string                            `yaml:"workload_namespaces"`
+	// EnvironmentService answers the Sandbox checks. CLEANUP(added 2026-12-05): required once staging sets it;
+	// without it the checks read Sandbox custom resources.
+	EnvironmentService *environmentService `yaml:"environment_service"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
 	DatabaseMaxConnections int `yaml:"database_max_connections"`
 	// BindingSweepIntervalSeconds bounds the retry interval for expiry and (in Kubernetes mode) owner checks. Required.
 	BindingSweepIntervalSeconds int `yaml:"binding_sweep_interval_seconds"`
 	// DatabaseURL is the runtime Secret input; it is never in the settings file.
 	DatabaseURL string `yaml:"-"`
+}
+
+// environmentService is EnvironmentService over mutual TLS with the Policy Controller's SVID.
+type environmentService struct {
+	Target                string            `yaml:"target"`
+	RequestTimeoutSeconds float64           `yaml:"request_timeout_s"`
+	TLS                   peertls.ClientTLS `yaml:"tls"`
+}
+
+func (e environmentService) validate() error {
+	if strings.TrimSpace(e.Target) == "" || !(e.RequestTimeoutSeconds > 0) || math.IsInf(e.RequestTimeoutSeconds, 1) {
+		return errors.New("environment_service requires target and a finite positive request_timeout_s")
+	}
+	if e.TLS.ServerURI != peertls.SandboxControllerURI {
+		return fmt.Errorf("environment_service.tls.server_uri must be %q", peertls.SandboxControllerURI)
+	}
+	if err := e.TLS.ValidateCaller("", peertls.PolicyControllerURI); err != nil {
+		return fmt.Errorf("environment_service.tls: %w", err)
+	}
+	return nil
 }
 
 func defaultConfig() config {
@@ -133,6 +157,11 @@ func (c config) validate() error {
 	}
 	if err := policyrpc.ValidateClaimOwners(c.ClaimOwners); err != nil {
 		return err
+	}
+	if c.EnvironmentService != nil {
+		if err := c.EnvironmentService.validate(); err != nil {
+			return err
+		}
 	}
 	if err := policyrpc.ValidateWorkloadReaders(c.WorkloadReaderNamespaces, c.WorkloadNamespaces); err != nil {
 		return err
