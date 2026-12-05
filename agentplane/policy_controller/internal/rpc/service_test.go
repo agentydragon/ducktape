@@ -986,8 +986,10 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 		Status: workloadapi.WorkloadCredentialStatus{CredentialID: "box-credential"},
 	}
 	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: "agent", UID: sandboxUID},
-		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent"}},
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "policies", Name: "agent", UID: sandboxUID, Finalizers: []string{"agentplane.allegedly.works/state-volume"},
+		},
+		Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent"}},
 	}
 	standing := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: "standing", UID: oldUID},
@@ -1032,6 +1034,14 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	wantCode(t, "proxy is not a workload writer", err, codes.PermissionDenied)
 	if response, err := provisioner.EnsureWorkloadRegistration(ctx, spec); err != nil || response.GetPending() == nil {
 		t.Fatalf("register existing Sandbox = %v, %v", response, err)
+	}
+	// A deleting Sandbox's Environment Runtime runs once more to seal its Sessions, so its
+	// controller still registers until teardown.
+	if err := kube.Delete(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if response, err := provisioner.EnsureWorkloadRegistration(ctx, spec); err != nil || response.GetPending() == nil {
+		t.Fatalf("register deleting Sandbox = %v, %v", response, err)
 	}
 
 	legacyRevoke := &policypb.RevokeWorkloadRegistrationRequest{Owner: &policypb.WorkloadRegistrationOwner{

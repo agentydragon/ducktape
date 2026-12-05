@@ -166,8 +166,10 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 		if err != nil {
 			return nil, err
 		}
-		if sandbox.deleting || sandbox.identity != subject.GetName() {
-			return nil, status.Error(codes.FailedPrecondition, "Sandbox is being deleted or does not name that Identity")
+		// A deleting Sandbox is still served: its Environment Runtime runs once more to seal its
+		// Sessions, with the credential registered here. Its controller revokes after teardown.
+		if sandbox.identity != subject.GetName() {
+			return nil, status.Error(codes.FailedPrecondition, "Sandbox does not name that Identity")
 		}
 	}
 	live, found, err := s.identities.GetIdentityUID(ctx, subject.GetName())
