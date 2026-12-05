@@ -86,7 +86,7 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(nil), config.ServiceReaders, nil, nil, nil)
+	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(nil), config.ServiceReaders, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

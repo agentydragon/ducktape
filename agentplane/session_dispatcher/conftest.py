@@ -13,6 +13,7 @@ from agentplane.app.testing.runtime_fixtures import runner
 from agentplane.env.e2e.testing.failure_journal import pytest_runtest_makereport
 from agentplane.env.e2e.testing.fixtures import config, endpoint, harness, model, runner_gateway, spec, workspace
 from agentplane.history_service.testing.fixtures import (
+    history_certificate_crd,
     history_service,
     service_database_template,
     service_history_db_url,

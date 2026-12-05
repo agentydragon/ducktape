@@ -16,7 +16,7 @@ use binding_targets::{
 
 use super::guarded_member_reads::{GuardedSnapshotUse, guarded_snapshot_uses};
 use super::scalar_sequence::{ScalarSequenceUses, scalar_sequence_uses};
-use analysis_domain::item_views::TopLevelItemView;
+use js_ast::TopLevelItemView;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct MemberReadCertificates {
@@ -702,7 +702,7 @@ impl FunctionCensus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use analysis_domain::item_views::top_level_item_views;
+    use js_ast::top_level_item_views;
 
     #[derive(Default)]
     struct MemberWriteValues(Vec<(String, Ident)>);

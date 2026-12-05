@@ -505,8 +505,18 @@ func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 	if getPVC(t, c) == nil {
 		t.Fatal("the state PVC went while the VMI's guest could still be writing to it")
 	}
-	if err := c.Delete(context.Background(), vmi); err != nil {
-		t.Fatal(err)
+	if getOrNil[corev1.Pod](t, c, client.ObjectKeyFromObject(launcher)) == nil {
+		t.Fatal("teardown deleted the virt-launcher Pod instead of leaving it to its VMI")
+	}
+	// KubeVirt deletes the virt-launcher Pod, then the VMI.
+	for _, object := range []client.Object{launcher, vmi} {
+		if err := c.Delete(context.Background(), object); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reconcileOnce(t, r)
+	if getPVC(t, c) != nil {
+		t.Fatal("the state PVC outlived the VMI")
 	}
 	reconcileOnce(t, r)
 	var sandbox sandboxapi.Sandbox

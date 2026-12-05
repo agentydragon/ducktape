@@ -12,11 +12,11 @@ use source_identity::SourceUnitOrdinal;
 use super::ExportLinkage;
 use super::evaluation_effects::{GlobalAccessKind, GlobalMayAccess};
 use super::statement_facts::{DataflowOpacityCause, EffectCell, StatementFacts};
-use analysis_domain::item_views::StatementKind;
 use analysis_vocabulary::execution_evidence::{
     AssumedEffectReason, ExecutionPrecisionLoss, SourceLocation,
 };
 use analysis_vocabulary::inputs::ProofDependencies;
+use js_ast::StatementKind;
 
 /// Terminal evidence that the synchronous interpreter sealed this source
 /// owner's initialization. Never composed through a child ledger, generic

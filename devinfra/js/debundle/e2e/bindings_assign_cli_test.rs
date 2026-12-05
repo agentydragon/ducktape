@@ -52,37 +52,28 @@ fn module_readers_agree_on_invalid_yaml() {
 fn malformed_member_selector_remains_listable_and_renamable() {
     let fixture = GraphFixture::rejected(
         "const value = 1; console.log(value);",
-        &[(
-            "value.yaml",
-            "members: [{name: OldName, selector: {binding: {name: value}, cross_ref: {references: Anchor}}}]",
-        )],
+        &[("value.yaml", "members: [{name: OldName, selector: {}}]")],
     );
 
     let listed = fixture.json(&["bindings", "list"]);
     assert_eq!(
-        listed["bindings"][0]["identity"]["kind"],
-        "direct_binding_identifier"
+        listed["bindings"][0]["identity"],
+        json!({"kind": "structural_member", "selector": "unparsed_member"})
     );
-    assert_eq!(listed["bindings"][0]["identity"]["name"], "value");
     assert_eq!(listed["bindings"][0]["readable_name"], "OldName");
 
-    let renamed = fixture.json(&["bindings", "rename", "value", "NewName", "--no-verify"]);
-    assert_eq!(renamed["identity"]["name"], "value");
+    let renamed = fixture.json(&["bindings", "rename", "OldName", "NewName", "--no-verify"]);
+    assert_eq!(renamed["identity"]["kind"], "structural_member");
     let doc = module(&fixture, "value.yaml");
     assert_eq!(doc["members"][0]["name"], "NewName");
-    assert_eq!(doc["members"][0]["selector"]["binding"]["name"], "value");
-    assert_eq!(
-        doc["members"][0]["selector"]["cross_ref"]["references"],
-        "Anchor"
-    );
 
     let validation = fixture.command(&["spec", "selector-debt"]);
     let stderr = String::from_utf8_lossy(&validation.stderr);
     assert!(
         !validation.status.success(),
-        "accepted conflicting selector"
+        "accepted a selector without `binding`"
     );
-    assert!(stderr.contains("exactly one of"), "{stderr}");
+    assert!(stderr.contains("must include `binding`"), "{stderr}");
 }
 
 #[test]
@@ -183,7 +174,7 @@ fn source_template_identifiers_have_a_spec_inventory_on_lookup_miss() {
 #[test]
 fn list_reports_source_capture_direct_and_structural_identities_separately() {
     let fixture = GraphFixture::new(
-        "const rawValue = 7; class Anchor { value() { return 8; } } const helper = Anchor; console.log(rawValue, new helper().value()); export { Anchor, helper };",
+        "const rawValue = 7; class Anchor { value() { return 8; } } console.log(rawValue, new Anchor().value()); export { Anchor };",
         &[
             (
                 "values.yaml",
@@ -193,10 +184,6 @@ fn list_reports_source_capture_direct_and_structural_identities_separately() {
                 "anchor.yaml",
                 "members: [{name: AnchorClass, selector: {binding: {name: Anchor}}}]",
             ),
-            (
-                "helper.yaml",
-                "members: [{name: Helper, selector: {cross_ref: {references: AnchorClass, kind: variable_declarator}}}]",
-            ),
         ],
     );
 
@@ -205,10 +192,6 @@ fn list_reports_source_capture_direct_and_structural_identities_separately() {
     let direct = entries
         .iter()
         .find(|entry| entry["module"] == "anchor")
-        .unwrap();
-    let structural = entries
-        .iter()
-        .find(|entry| entry["module"] == "helper")
         .unwrap();
     let capture = entries
         .iter()
@@ -221,15 +204,6 @@ fn list_reports_source_capture_direct_and_structural_identities_separately() {
             "identity": {"kind": "direct_binding_identifier", "name": "Anchor"},
             "readable_name": "AnchorClass",
             "module": "anchor",
-            "orphan": true,
-        })
-    );
-    assert_eq!(
-        structural,
-        &json!({
-            "identity": {"kind": "structural_member", "selector": "cross_ref"},
-            "readable_name": "Helper",
-            "module": "helper",
             "orphan": true,
         })
     );
@@ -248,14 +222,9 @@ fn list_reports_source_capture_direct_and_structural_identities_separately() {
     let text = fixture.command(&["bindings", "list", "--format", "text"]);
     process::assert_success(&text);
     let text = String::from_utf8(text.stdout).unwrap();
-    for module in ["anchor", "helper", "values"] {
+    for module in ["anchor", "values"] {
         assert!(text.contains(module), "{text}");
     }
-
-    let rename = fixture.json(&["bindings", "rename", "Helper", "RenamedHelper"]);
-    assert_eq!(rename["identity"]["kind"], "structural_member");
-    assert_eq!(rename["identity"]["selector"], "cross_ref");
-    assert!(rename.get("binding").is_none());
 }
 
 #[test]

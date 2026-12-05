@@ -4,10 +4,10 @@ use std::collections::{BTreeSet, HashMap};
 use swc_ecma_ast::Id;
 
 use analysis::facts::statement_facts::CallbackFactoryBarrierFact;
-use analysis_domain::item_views::StatementKind;
 use analysis_vocabulary::execution_evidence::SourceLocation;
 use analysis_vocabulary::inputs::CommutingStatementsRef;
 use analysis_vocabulary::purity::Purity;
+use js_ast::StatementKind;
 
 use super::edge::{DependencyEdge, DependencyEdgeId, EdgeReason, EdgeRole};
 

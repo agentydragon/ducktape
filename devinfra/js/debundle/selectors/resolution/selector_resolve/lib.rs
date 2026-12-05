@@ -10,6 +10,7 @@
 
 mod collect;
 mod diagnostics;
+mod elimination;
 mod fact_store;
 mod interaction;
 mod placement;
@@ -18,17 +19,16 @@ mod record;
 mod references;
 mod selector_conflict;
 
+pub use elimination::Elimination;
 pub use placement::{FrozenImportAnchor, PlacementAnchors};
 pub use projection::Projection;
 
 use source_identity::SourceUnitOrdinal;
-use std::borrow::Cow;
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use analysis::facts::statement_facts::StructuralChunkSourceFacts;
-use analysis_domain::item_views::StatementKind;
 use anyhow::{Context, Result};
+use js_ast::StatementKind;
 use js_ast::statement_for_source_unit_ordinal;
 use rayon::prelude::*;
 use selector_backend_solver::solve_with_backend;
@@ -40,6 +40,7 @@ use selector_outcome::{
 use source_identity::SourceUnitId;
 use source_match::ParsedSourceMatchSelector;
 use source_match::chunk_resolver::ChunkResolver;
+use source_unit_census::{SourceUnit, source_unit_census};
 use spec::BindingSourceKind;
 use spec::annotations::AnonymousStatementSelector;
 use spec::member_selectors::{BindingSelector, MemberSelectorSpec};
@@ -54,7 +55,7 @@ use projection::Resolve;
 pub struct Chunk<'m> {
     name: String,
     module: &'m Module,
-    structural: Cow<'m, StructuralChunkSourceFacts<'m>>,
+    census: Vec<SourceUnit>,
     matcher: OnceCell<ChunkResolver<'m>>,
     places: OnceCell<Places>,
     near_miss_indices: OnceCell<source_match_diagnostics::ItemMatchIndices>,
@@ -69,7 +70,7 @@ struct Places {
     /// Repeated `var` declarations intentionally retain every site here.
     declarations: BTreeMap<String, Vec<(SourceUnitId, SourceUnitOrdinal, StatementKind)>>,
     /// Chunk import bindings, indexed once with the declaration sites.
-    imports: HashMap<String, ImportBinding>,
+    imports: HashSet<String>,
     /// Every top-level declared and imported name: what a template's free
     /// identifier can refer to in this chunk.
     shadowing: BTreeSet<String>,
@@ -84,11 +85,6 @@ pub enum DirectBindingSourceEvidence {
     },
     Import,
     Missing,
-}
-
-#[derive(Debug, Clone)]
-struct ImportBinding {
-    source: String,
 }
 
 /// One logical module's entities.
@@ -150,7 +146,6 @@ impl MemberSelector {
             Self::SourceMatch(parsed) => {
                 source_match::source_match_preview(&parsed.selector().match_source)
             }
-            Self::Authored(relational) => format!("{relational:?}"),
         }
     }
 }
@@ -250,30 +245,25 @@ pub fn member_outcome(
 }
 
 impl<'m> Chunk<'m> {
-    /// The source facts must come from `module`. `name` labels the selector program and outcomes.
-    pub fn new(
-        name: impl Into<String>,
-        module: &'m Module,
-        structural: Cow<'m, StructuralChunkSourceFacts<'m>>,
-    ) -> Self {
+    /// `name` labels the selector program and outcomes.
+    pub fn new(name: impl Into<String>, module: &'m Module) -> Self {
         Self {
             name: name.into(),
             module,
-            structural,
+            census: source_unit_census(&module.body),
             matcher: OnceCell::new(),
             places: OnceCell::new(),
             near_miss_indices: OnceCell::new(),
         }
     }
 
-    /// Collect a census when there are no prepared facts for this module.
-    pub fn analyze(name: impl Into<String>, module: &'m Module) -> Self {
-        let structural = analysis::facts::analyze::collect_chunk_source_facts(module, None);
-        Self::new(name, module, Cow::Owned(structural))
+    /// Every source unit of the chunk, in source order.
+    pub fn census(&self) -> &[SourceUnit] {
+        &self.census
     }
 
-    pub fn into_structural(self) -> StructuralChunkSourceFacts<'m> {
-        self.structural.into_owned()
+    pub fn into_census(self) -> Vec<SourceUnit> {
+        self.census
     }
 
     /// The shape matcher, for callers that rank candidate selectors by how
@@ -289,10 +279,10 @@ impl<'m> Chunk<'m> {
                 source_unit_by_body: BTreeMap::new(),
                 source_unit_by_body_and_binding: BTreeMap::new(),
                 declarations: BTreeMap::new(),
-                imports: import_bindings(self.module),
+                imports: import_specifier_names(self.module),
                 shadowing: BTreeSet::new(),
             };
-            for statement in &self.structural.per_statement {
+            for statement in &self.census {
                 for binding in &statement.declared {
                     places
                         .declarations
@@ -318,11 +308,10 @@ impl<'m> Chunk<'m> {
                 }
             }
             places.shadowing = self
-                .structural
-                .per_statement
+                .census
                 .iter()
                 .flat_map(|statement| statement.declared.iter().map(|id| id.0.to_string()))
-                .chain(places.imports.keys().cloned())
+                .chain(places.imports.iter().cloned())
                 .collect();
             places
         })
@@ -338,12 +327,11 @@ impl<'m> Chunk<'m> {
     ) -> DirectBindingSourceEvidence {
         let places = self.places();
         if binding.kind == Some(BindingSourceKind::ImportSpecifier) {
-            return places
-                .imports
-                .get(&binding.name)
-                .map_or(DirectBindingSourceEvidence::Missing, |_| {
-                    DirectBindingSourceEvidence::Import
-                });
+            return if places.imports.contains(&binding.name) {
+                DirectBindingSourceEvidence::Import
+            } else {
+                DirectBindingSourceEvidence::Missing
+            };
         }
 
         if let Some(declarations) = places.declarations.get(&binding.name) {
@@ -354,17 +342,16 @@ impl<'m> Chunk<'m> {
             declaration_sites.sort_by_key(|(statement_ordinal, _)| *statement_ordinal);
             return DirectBindingSourceEvidence::Local { declaration_sites };
         }
-        places
-            .imports
-            .get(&binding.name)
-            .map_or(DirectBindingSourceEvidence::Missing, |_| {
-                DirectBindingSourceEvidence::Import
-            })
+        if places.imports.contains(&binding.name) {
+            DirectBindingSourceEvidence::Import
+        } else {
+            DirectBindingSourceEvidence::Missing
+        }
     }
 
-    /// [`resolve`] of this chunk alone.
+    /// [`resolve`] of this chunk alone, with [`Elimination::Allowed`].
     pub fn resolve(&self, modules: &[SpecModule]) -> Result<Resolution> {
-        let [resolution] = <[_; 1]>::try_from(resolve(&[(self, modules)])?)
+        let [resolution] = <[_; 1]>::try_from(resolve(&[(self, modules)], Elimination::Allowed)?)
             .unwrap_or_else(|_| unreachable!("one chunk resolves to one resolution"));
         Ok(resolution)
     }
@@ -383,12 +370,16 @@ impl<'m> Chunk<'m> {
 /// no two entities of one chunk claim the same place, whichever modules they
 /// belong to. A name pin on an import specifier gets no outcome; every other
 /// entity gets exactly one.
-pub fn resolve(chunks: &[(&Chunk<'_>, &[SpecModule])]) -> Result<Vec<Resolution>> {
+pub fn resolve(
+    chunks: &[(&Chunk<'_>, &[SpecModule])],
+    elimination: Elimination,
+) -> Result<Vec<Resolution>> {
     solve(
         chunks
             .iter()
             .map(|(chunk, modules)| Ok((*chunk, *modules, chunk.project(modules)?)))
             .collect::<Result<Vec<_>>>()?,
+        elimination,
     )
 }
 
@@ -398,13 +389,31 @@ pub fn resolve(chunks: &[(&Chunk<'_>, &[SpecModule])]) -> Result<Vec<Resolution>
 /// `all_different`. A group that is one `source_match` or anonymous
 /// statement is decided from its own candidates, a lone name pin with one
 /// place is a constant, and every other group is one CP-SAT request.
-pub fn solve(chunks: Vec<(&Chunk<'_>, &[SpecModule], Projection)>) -> Result<Vec<Resolution>> {
+///
+/// With [`Elimination::Forbidden`] the program is solved without
+/// `all_different`, which only checks the resolved claims afterwards.
+pub fn solve(
+    chunks: Vec<(&Chunk<'_>, &[SpecModule], Projection)>,
+    elimination: Elimination,
+) -> Result<Vec<Resolution>> {
+    let chunks = chunks
+        .into_iter()
+        .map(|(chunk, modules, mut projection)| {
+            let exclusive = match elimination {
+                Elimination::Allowed => None,
+                Elimination::Forbidden => {
+                    Some(std::mem::take(&mut projection.program.all_different))
+                }
+            };
+            (chunk, modules, projection, exclusive)
+        })
+        .collect::<Vec<_>>();
     let mut decided = chunks
         .iter()
         .map(|_| SolverResult::default())
         .collect::<Vec<_>>();
     let mut requests = Vec::new();
-    for (index, (_, _, projection)) in chunks.iter().enumerate() {
+    for (index, (_, _, projection, _)) in chunks.iter().enumerate() {
         for group in projection.interacting_groups() {
             match projection.decide_alone(&group) {
                 Some(claims) => decided[index].claims.extend(claims),
@@ -415,16 +424,16 @@ pub fn solve(chunks: Vec<(&Chunk<'_>, &[SpecModule], Projection)>) -> Result<Vec
     let facts = chunks
         .iter()
         .enumerate()
-        .map(|(index, (chunk, _, projection))| {
+        .map(|(index, (chunk, _, _, _))| {
             requests
                 .iter()
                 .any(|(request, _)| *request == index)
-                .then(|| selector_fact_store(&projection.program, chunk))
+                .then(|| selector_fact_store(chunk))
         })
         .collect::<Vec<_>>();
     let programs = chunks
         .iter()
-        .map(|(_, _, projection)| &projection.program)
+        .map(|(_, _, projection, _)| &projection.program)
         .collect::<Vec<_>>();
     let backend = OrToolsCpSatBackend::new(CpSatSettings::from_env()?);
     let solved = requests
@@ -450,8 +459,9 @@ pub fn solve(chunks: Vec<(&Chunk<'_>, &[SpecModule], Projection)>) -> Result<Vec
     chunks
         .into_iter()
         .zip(decided)
-        .map(|((chunk, modules, projection), result)| {
-            let mut resolution = projection.record(chunk, modules, &result)?;
+        .map(|((chunk, modules, projection, exclusive), result)| {
+            let mut resolution =
+                projection.record(chunk, modules, &result, exclusive.as_deref())?;
             add_nearest_unclaimed(chunk, modules, &mut resolution)?;
             add_differentiators(chunk, &mut resolution);
             Ok(resolution)
@@ -486,8 +496,10 @@ pub fn statement_kind_for_spec(kind: BindingSourceKind) -> StatementKind {
     }
 }
 
-/// Local import binding → source and import form, for every import in the chunk.
-fn import_bindings(module: &Module) -> HashMap<String, ImportBinding> {
+/// Import local names without constructing structural chunk
+/// analysis. The direct-claim edit gate uses this when import pins are the
+/// only selectors that need source evidence.
+pub fn import_specifier_names(module: &Module) -> HashSet<String> {
     module
         .body
         .iter()
@@ -495,23 +507,7 @@ fn import_bindings(module: &Module) -> HashMap<String, ImportBinding> {
             ModuleItem::ModuleDecl(ModuleDecl::Import(import)) => Some(import),
             _ => None,
         })
-        .flat_map(|import| {
-            let source = js_ast::str_value(&import.src);
-            import.specifiers.iter().map(move |specifier| {
-                (
-                    specifier.local().sym.to_string(),
-                    ImportBinding {
-                        source: source.clone(),
-                    },
-                )
-            })
-        })
+        .flat_map(|import| import.specifiers.iter())
+        .map(|specifier| specifier.local().sym.to_string())
         .collect()
-}
-
-/// Import local names without constructing structural chunk
-/// analysis. The direct-claim edit gate uses this when import pins are the
-/// only selectors that need source evidence.
-pub fn import_specifier_names(module: &Module) -> HashSet<String> {
-    import_bindings(module).into_keys().collect()
 }

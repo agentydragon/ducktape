@@ -173,14 +173,9 @@ fn resolve_claim_sets(
         return Ok(resolved);
     }
     let direct_binding_claims = !has_anonymous
-        && claim_sets.iter().all(|claims| {
-            claims.module.source_matches.is_empty()
-                && claims
-                    .module
-                    .member_selectors
-                    .iter()
-                    .all(|(_, selector)| matches!(selector, MemberSelectorSpec::Binding(_)))
-        });
+        && claim_sets
+            .iter()
+            .all(|claims| claims.module.source_matches.is_empty());
     js_ast::with_swc_globals(|| -> Result<()> {
         let modules = (!direct_binding_claims)
             .then(|| {
@@ -194,7 +189,7 @@ fn resolve_claim_sets(
             "spec contains anonymous_statements, but dependency_graph.json.gz has no source_location \
              data; cannot resolve anonymous selectors"
         } else {
-            "spec contains typed direct, source-backed, or relational binding claims, but \
+            "spec contains typed direct or source-backed binding claims, but \
              dependency_graph.json.gz has no source_location data; cannot resolve selectors"
         };
         let parsed_by_source = read_source_modules(context, no_sources)?;
@@ -231,9 +226,7 @@ fn resolve_claim_sets(
         // Every source is a chunk every module is scoped to.
         let chunks = parsed_by_source
             .iter()
-            .map(|(source_path, parsed)| {
-                selector_resolve::Chunk::analyze(source_path, &parsed.module)
-            })
+            .map(|(source_path, parsed)| selector_resolve::Chunk::new(source_path, &parsed.module))
             .collect::<Vec<_>>();
         record_direct_binding_checks(claim_sets, &mut resolved, |binding| {
             parsed_by_source
@@ -267,6 +260,7 @@ fn resolve_claim_sets(
                 .iter()
                 .map(|chunk| (chunk, modules.as_slice()))
                 .collect::<Vec<_>>(),
+            selector_resolve::Elimination::Allowed,
         )?;
         // Per entity, its outcome in every source.
         let mut per_source = BTreeMap::<(usize, EntityIndex), Vec<SourceOutcome>>::new();
@@ -367,9 +361,7 @@ fn record_direct_binding_checks(
             .member_selectors
             .iter()
             .map(|(_, selector)| {
-                let MemberSelectorSpec::Binding(binding) = selector else {
-                    return None;
-                };
+                let MemberSelectorSpec::Binding(binding) = selector;
                 let expected_kind = binding.kind?;
                 Some(resolve_direct_binding_source(
                     expected_kind,

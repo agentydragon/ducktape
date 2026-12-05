@@ -5,7 +5,8 @@ use anyhow::{Result, bail};
 use artifact::reports::{
     ChunkAnalysisReport, ChunkDecompositionOutput, ChunkFileRecord, ChunkLogicalModulesSummary,
 };
-use artifact::{ChunkArtifact, ChunkBundle, ChunkMetadata, JsChunk};
+use artifact::{ChunkArtifact, ChunkBundle};
+use js_chunk::{ChunkMetadata, JsChunk};
 
 use super::MaterializedLogicalChunk;
 #[cfg(test)]

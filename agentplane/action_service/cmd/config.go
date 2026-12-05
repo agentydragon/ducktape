@@ -45,9 +45,6 @@ type config struct {
 	PolicyNamespace string `mapstructure:"policy_namespace"`
 	// PolicyService is the one source of every Identity this service reads, and orchestration_v1 writes.
 	PolicyService identitycache.Peer `mapstructure:"policy_service"`
-	// ResolveWorkloadsViaPolicyService remains decoded while deployed settings contain the legacy selector.
-	// Actions always resolves workload SVIDs through PolicyService.
-	ResolveWorkloadsViaPolicyService bool `mapstructure:"resolve_workloads_via_policy_service"`
 	// WebPush is on when any of its settings is set; off, no push is sent and no subscription is accepted.
 	WebPush push.Settings `mapstructure:"web_push"`
 	// ActionGroups is read from the file alone; see settingsFile.

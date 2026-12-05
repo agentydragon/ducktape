@@ -378,9 +378,7 @@ impl SupportSearch<'_> {
 
 #[cfg(test)]
 mod tests {
-    use selector_test_fixtures::{
-        broad_specific_targets, call_argument_use, declared_binding, source_unit_fact,
-    };
+    use selector_test_fixtures::{broad_specific_targets, declared_binding, source_unit_fact};
     use source_identity::SourceUnitOrdinal;
     use std::collections::BTreeSet;
     use std::sync::Mutex;
@@ -1001,96 +999,5 @@ mod tests {
             }
             other => panic!("expected truncated ambiguous many target, got {other:?}"),
         }
-    }
-
-    #[test]
-    fn cpsat_solves_passed_to_call_of_source_unit_allowed_tuple() {
-        let mut program = SelectorProgram::default();
-        let registry_source_unit =
-            program.add_variable(VariableDomain::SourceUnit, Some("registry".to_string()));
-        let widget_source_unit =
-            program.add_variable(VariableDomain::SourceUnit, Some("widget".to_string()));
-        let registry_target = program.add_target(
-            registry_source_unit,
-            "module",
-            ClaimKind::Binding {
-                export_name: Some("Registry".to_string()),
-            },
-        );
-        let widget_target = program.add_target(
-            widget_source_unit,
-            "module",
-            ClaimKind::Binding {
-                export_name: Some("RegisteredWidget".to_string()),
-            },
-        );
-        program.add_atom(SelectorAtom::SourceUnitDeclaresBinding {
-            source_unit: SourceUnitTerm::Var {
-                id: registry_source_unit,
-            },
-            binding: StringTerm::Const {
-                value: "registry".to_string(),
-            },
-        });
-        program.add_atom(SelectorAtom::PassedToCallOfSourceUnit {
-            source_unit: SourceUnitTerm::Var {
-                id: widget_source_unit,
-            },
-            callee_object: SourceUnitTerm::Var {
-                id: registry_source_unit,
-            },
-            callee_member: StringTerm::Const {
-                value: "register".to_string(),
-            },
-            arg_index: Some(1),
-        });
-        program.require_all_different(vec![registry_target, widget_target]);
-
-        let mut facts = SelectorFactStore::default();
-        facts.push(source_unit_fact(10, 0, "var_decl"));
-        facts.push(declared_binding(10, "registry"));
-        facts.push(source_unit_fact(20, 1, "class"));
-        facts.push(declared_binding(20, "Widget"));
-        facts.push(call_argument_use("Widget", Some("registry"), "register", 1));
-        facts.push(source_unit_fact(30, 2, "class"));
-        facts.push(declared_binding(30, "WrongIndex"));
-        facts.push(call_argument_use(
-            "WrongIndex",
-            Some("registry"),
-            "register",
-            0,
-        ));
-        facts.push(source_unit_fact(40, 3, "class"));
-        facts.push(declared_binding(40, "WrongObject"));
-        facts.push(call_argument_use(
-            "WrongObject",
-            Some("otherRegistry"),
-            "register",
-            1,
-        ));
-
-        let backend = OrToolsCpSatBackend::default();
-        let result = solve_with_backend(&program, &facts, &backend).unwrap();
-
-        assert_eq!(
-            result.outcome_for(registry_target),
-            Some(&ClaimOutcome::Unique {
-                claim: ResolvedClaim {
-                    source_unit: SourceUnitId(10),
-                    statement_ordinal: SourceUnitOrdinal(0),
-                    binding: Some("registry".to_string()),
-                }
-            })
-        );
-        assert_eq!(
-            result.outcome_for(widget_target),
-            Some(&ClaimOutcome::Unique {
-                claim: ResolvedClaim {
-                    source_unit: SourceUnitId(20),
-                    statement_ordinal: SourceUnitOrdinal(1),
-                    binding: Some("Widget".to_string()),
-                }
-            })
-        );
     }
 }

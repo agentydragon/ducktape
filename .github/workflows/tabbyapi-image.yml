@@ -1,0 +1,29 @@
+name: TabbyAPI Image
+
+on:
+  push:
+    branches: [devel]
+    paths: [".github/workflows/tabbyapi-image.yml", "cluster/cdk8s/ollama/tabbyapi-image/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: tabbyapi-image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-push:
+    if: github.ref_name == 'devel'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/oci-build-push
+        with:
+          image: git.allegedly.works/ducktape-ci/tabbyapi
+          registry: git.allegedly.works
+          login_username: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
+          login_password: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
+          context: cluster/cdk8s/ollama/tabbyapi-image

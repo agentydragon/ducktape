@@ -28,11 +28,6 @@ class Settings(BaseModel):
         return sorted(value)
 
     policy_service: PolicyServicePeer = Field(description="PolicyService supplying Identities through WatchIdentities.")
-    resolve_workloads_via_policy_service: bool = Field(
-        default=False,
-        exclude_if=lambda enabled: not enabled,
-        description="Use the live PolicyService WorkloadCredential lookup for this listener.",
-    )
 
     @field_validator("policy_service")
     @classmethod
@@ -78,7 +73,6 @@ class Settings(BaseModel):
     litellm_url: HttpEndpointUrl = Field(description="Internal LiteLLM base URL.")
     log_levels: LogLevels
     rpc: Listener
-    kubeconfig: Path | None = Field(default=None, description="Kubeconfig to use; omit for in-cluster.")
 
     @model_validator(mode="after")
     def validate_identity_attribution(self) -> Settings:

@@ -1,0 +1,140 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    goldilocks.fairwinds.com/enabled: "false"
+  name: tabbyapi-checkpoints
+spec: {}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: wyrm2-checkpoint-staging
+spec:
+  accessModes:
+    - ReadWriteOnce
+  capacity:
+    storage: 100Gi
+  claimRef:
+    name: checkpoint-staging
+    namespace: tabbyapi-checkpoints
+  local:
+    path: /games/llm-models
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - wyrm2
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: checkpoint-staging
+  namespace: tabbyapi-checkpoints
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Gi
+  storageClassName: ""
+  volumeName: wyrm2-checkpoint-staging
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: stage-318-2bfc9dad
+  namespace: tabbyapi-checkpoints
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - command:
+            - bash
+            - -c
+            - |
+              #!/usr/bin/env bash
+              set -euo pipefail
+
+              root=${1:-/games/llm-models}
+              model=${2:-qwen38-exl3-250-abliterated}
+              repo=${3:-ghost-actual/Qwen3.8-Flash-Next-Abliterated-EXL3-2.50bpw}
+              revision=${4:-135402464a8d351ca6ecb6969f2a6f4061681a24}
+              target="$root/$model"
+              staging="$root/.$model.partial"
+
+              # hf locks individual files. Serialize the shared staging directory through the final rename.
+              exec 9>"$root/.$model.lock"
+              flock 9
+              if [[ -L "$target" || -L "$staging" ]]; then
+                echo "Checkpoint directories must be local directories." >&2
+                exit 1
+              fi
+
+              verify() {
+                hf cache verify "$repo" --revision "$revision" --local-dir "$1" --fail-on-missing-files
+              }
+
+              if [[ -e "$target" ]]; then
+                verify "$target"
+              else
+                env -u HF_XET_HIGH_PERFORMANCE HF_XET_NUM_CONCURRENT_RANGE_GETS=2 \
+                  hf download "$repo" --revision "$revision" --local-dir "$staging" --max-workers 2
+                verify "$staging"
+                mv -nT --no-copy -- "$staging" "$target"
+                test ! -e "$staging"
+              fi
+
+              if [[ -n ${TABBY_MODEL_CONFIG:-} ]]; then
+                printf '%s' "$TABBY_MODEL_CONFIG" >"$root/.$model.config.tmp"
+                mv -T -- "$root/.$model.config.tmp" "$target/tabby_config.yml"
+              fi
+            - stage
+            - /staging
+            - qwen38-exl3-318
+            - turboderp/Qwen3.8-Flash-Next-exl3
+            - 2bfc9dade6be0b5b42e2b381d7a6cc160c1d409c
+          env:
+            - name: HF_HOME
+              value: /tmp/huggingface
+            - name: TABBY_MODEL_CONFIG
+              value: |
+                model:
+                  gpu_split: [26, 30]
+          image: ghcr.io/theroyallab/tabbyapi@sha256:d6f076aca377b98869909b7f8ac809c672713476bdf4fa93be0a04bd11ed98ee
+          name: download
+          resources:
+            limits:
+              memory: 4Gi
+            requests:
+              cpu: 100m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            runAsUser: 0
+          volumeMounts:
+            - mountPath: /staging
+              name: staging
+              subPath: tabbyapi-checkpoints
+      nodeSelector:
+        kubernetes.io/hostname: wyrm2
+      restartPolicy: OnFailure
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: staging
+          persistentVolumeClaim:
+            claimName: checkpoint-staging

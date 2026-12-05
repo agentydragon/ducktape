@@ -46,6 +46,10 @@ pub enum ProjectionError {
         "source_match candidate at body index {body_index} binding `{binding}` does not map to a dependency graph node"
     )]
     BindingSourceUnitMissing { body_index: usize, binding: String },
+    #[error(
+        "AST_CONTAINS_BINDING anchors {anchors:?} have no binding known before the solve; pin each anchor by a selector that resolves on its own"
+    )]
+    UnsettledAnchor { anchors: Vec<String> },
 }
 
 #[derive(
@@ -53,13 +57,6 @@ pub enum ProjectionError {
 )]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ClaimValidationError {
-    #[error(
-        "logical_module {logical_module}: {selector_kind:?} requires `name:` because the public export name cannot default to a binding name until the selector is resolved"
-    )]
-    MissingExportName {
-        logical_module: String,
-        selector_kind: super::SelectorKind,
-    },
     #[error(
         "logical_module {logical_module}: annotations key `{export_name}` does not match any member name or source_matches[].bindings name"
     )]

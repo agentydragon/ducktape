@@ -64,27 +64,6 @@ pub fn encode_raw_member_selector(
 ) -> pb::RawMemberSelector {
     pb::RawMemberSelector {
         binding: value.binding.as_ref().map(encode_binding_selector),
-        cross_ref: value.cross_ref.as_ref().map(encode_cross_ref_selector),
-        reads_member: value
-            .reads_member
-            .as_ref()
-            .map(encode_reads_member_selector),
-        member_of_module: value
-            .member_of_module
-            .as_ref()
-            .map(encode_member_of_module_selector),
-        passed_to_call: value
-            .passed_to_call
-            .as_ref()
-            .map(encode_passed_to_call_selector),
-        makes_decorate_call: value
-            .makes_decorate_call
-            .as_ref()
-            .map(encode_makes_decorate_call_selector),
-        intrinsic_alias: value
-            .intrinsic_alias
-            .as_ref()
-            .map(encode_intrinsic_alias_selector),
     }
 }
 
@@ -93,27 +72,6 @@ pub fn decode_raw_member_selector(
 ) -> Result<spec::member_selectors::RawMemberSelector> {
     Ok(spec::member_selectors::RawMemberSelector {
         binding: v.binding.map(decode_binding_selector).transpose()?,
-        cross_ref: v.cross_ref.map(decode_cross_ref_selector).transpose()?,
-        reads_member: v
-            .reads_member
-            .map(decode_reads_member_selector)
-            .transpose()?,
-        member_of_module: v
-            .member_of_module
-            .map(decode_member_of_module_selector)
-            .transpose()?,
-        passed_to_call: v
-            .passed_to_call
-            .map(decode_passed_to_call_selector)
-            .transpose()?,
-        makes_decorate_call: v
-            .makes_decorate_call
-            .map(decode_makes_decorate_call_selector)
-            .transpose()?,
-        intrinsic_alias: v
-            .intrinsic_alias
-            .map(decode_intrinsic_alias_selector)
-            .transpose()?,
     })
 }
 
@@ -132,124 +90,6 @@ pub fn decode_binding_selector(
     Ok(spec::member_selectors::BindingSelector {
         name: required(v.name)?,
         kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
-    })
-}
-
-pub fn encode_cross_ref_selector(
-    value: &spec::member_selectors::CrossRefSelector,
-) -> pb::CrossRefSelector {
-    pb::CrossRefSelector {
-        references: Some(value.references.clone()),
-        kind: value.kind.map(|kind| kind as i32),
-    }
-}
-
-pub fn decode_cross_ref_selector(
-    v: pb::CrossRefSelector,
-) -> Result<spec::member_selectors::CrossRefSelector> {
-    Ok(spec::member_selectors::CrossRefSelector {
-        references: required(v.references)?,
-        kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
-    })
-}
-
-pub fn encode_reads_member_selector(
-    value: &spec::member_selectors::ReadsMemberSelector,
-) -> pb::ReadsMemberSelector {
-    pb::ReadsMemberSelector {
-        member: Some(value.member.clone()),
-        object: value.object.clone(),
-        kind: value.kind.map(|kind| kind as i32),
-    }
-}
-
-pub fn decode_reads_member_selector(
-    v: pb::ReadsMemberSelector,
-) -> Result<spec::member_selectors::ReadsMemberSelector> {
-    Ok(spec::member_selectors::ReadsMemberSelector {
-        member: required(v.member)?,
-        object: v.object,
-        kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
-    })
-}
-
-pub fn encode_member_of_module_selector(
-    value: &spec::member_selectors::MemberOfModuleSelector,
-) -> pb::MemberOfModuleSelector {
-    pb::MemberOfModuleSelector {
-        module: Some(value.module.clone()),
-        member: Some(value.member.clone()),
-        kind: value.kind.map(|kind| kind as i32),
-    }
-}
-
-pub fn decode_member_of_module_selector(
-    v: pb::MemberOfModuleSelector,
-) -> Result<spec::member_selectors::MemberOfModuleSelector> {
-    Ok(spec::member_selectors::MemberOfModuleSelector {
-        module: required(v.module)?,
-        member: required(v.member)?,
-        kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
-    })
-}
-
-pub fn encode_passed_to_call_selector(
-    value: &spec::member_selectors::PassedToCallSelector,
-) -> pb::PassedToCallSelector {
-    pb::PassedToCallSelector {
-        callee_member: Some(value.callee_member.clone()),
-        object: value.object.clone(),
-        arg_index: value.arg_index.map(|index| index as u64),
-        kind: value.kind.map(|kind| kind as i32),
-    }
-}
-
-pub fn decode_passed_to_call_selector(
-    v: pb::PassedToCallSelector,
-) -> Result<spec::member_selectors::PassedToCallSelector> {
-    Ok(spec::member_selectors::PassedToCallSelector {
-        callee_member: required(v.callee_member)?,
-        object: v.object,
-        arg_index: v.arg_index.map(usize::try_from).transpose()?,
-        kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
-    })
-}
-
-pub fn encode_makes_decorate_call_selector(
-    value: &spec::member_selectors::MakesDecorateCallSelector,
-) -> pb::MakesDecorateCallSelector {
-    pb::MakesDecorateCallSelector {
-        class: Some(value.class.clone()),
-        member: value.member.clone(),
-        kind: value.kind.map(|kind| kind as i32),
-    }
-}
-
-pub fn decode_makes_decorate_call_selector(
-    v: pb::MakesDecorateCallSelector,
-) -> Result<spec::member_selectors::MakesDecorateCallSelector> {
-    Ok(spec::member_selectors::MakesDecorateCallSelector {
-        class: required(v.class)?,
-        member: v.member,
-        kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
-    })
-}
-
-pub fn encode_intrinsic_alias_selector(
-    value: &spec::member_selectors::IntrinsicAliasSelector,
-) -> pb::IntrinsicAliasSelector {
-    pb::IntrinsicAliasSelector {
-        property: Some(value.property.clone()),
-        referenced_by: Some(value.referenced_by.clone()),
-    }
-}
-
-pub fn decode_intrinsic_alias_selector(
-    v: pb::IntrinsicAliasSelector,
-) -> Result<spec::member_selectors::IntrinsicAliasSelector> {
-    Ok(spec::member_selectors::IntrinsicAliasSelector {
-        property: required(v.property)?,
-        referenced_by: required(v.referenced_by)?,
     })
 }
 

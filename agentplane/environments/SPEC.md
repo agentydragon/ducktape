@@ -17,14 +17,18 @@ Deployment when the cdk8s-authored settings ConfigMap changes.
 `environment_service` optionally enables EnvironmentService on every replica, independently of
 leadership. Reconcilers and the Controller's observe-only Runtime facts remain leader-only. RPCs use an uncached
 Kubernetes client, including watch streams and guarded desired-state mutations; they never use the
-leader's Runtime facts as inventory. Explicit resume has no database or wake-budget dependency.
-Automatic wake execution and its budget remain with Sessions.
+leader's Runtime facts as inventory. With `record_store.serve_reads`, Get, List and Watch read Sandboxes from
+their rows instead, and a watch re-reads on its rows' change notices and on every LISTEN connection change;
+mutations keep reading the API server. Explicit resume and `WakeEnvironment` have no database or
+wake-budget dependency: a configured wake executor reserves its own automatic-wake budget before it
+calls `WakeEnvironment`. Sessions still executes automatic wake in-process through the shared
+lifecycle package.
 
 The listener uses `spiffe://agentplane/sandbox-controller`; configured per-method service roles,
 workload Identity resolution, typed delegation and handler authorization retain their existing
 semantics. Enabling it never grants additional Runtime control authority. Readiness and gRPC health
-require the bound local listener and healthy, synchronized policy watches, without waiting for
-leadership, reconciler progress or Runtime readiness. Liveness stays independent of those watches.
+require the bound local listener, healthy, synchronized policy watches and, when serving rows, a round trip on
+the LISTEN connection, without waiting for leadership, reconciler progress or Runtime readiness. Liveness stays independent of those watches.
 Listener failure stops the process. Shutdown withdraws readiness, cancels policy watches and drains
 RPCs for up to five seconds before force-closing them. Leadership loss shuts down the manager and
 its RPC listener; clients reconnect and reconcile uncertain mutation outcomes without automatic replay.
@@ -69,7 +73,9 @@ diagnostics. Session activity and archival safety come from the Dispatcher.
 `environment_service.runtime_proxy` enables [Runtime forwarding](runtimeproxy/SPEC.md) on the
 same every-replica listener. It is omitted in deployment configuration until
 its accepting image is pinned. Each replica owns an independent Sandbox/Pod inventory and Runtime
-watch, including standbys; it never consumes the leader's lifecycle facts. Readiness additionally
+watch, including standbys; it never consumes the leader's lifecycle facts. With
+`record_store.serve_reads`, the inventory's Sandboxes are their rows, followed through change notices
+and re-read on every LISTEN connection change. Readiness additionally
 requires a synchronized, healthy routing inventory, but no connected Runtime. Inventory or observer
 supervisor failure stops the process. Losing a Runtime watch removes only that replica's callable
 connection; calls retain Sandbox UID, Pod UID and boot-ID fencing and no automatic mutation replay.
@@ -92,8 +98,8 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   stopping never removes it, and foreground propagation or namespace deletion cannot remove it
   before the seal completes. A Sandbox never uses a PVC another Sandbox controls, and reports
   `StateVolumeConflict` instead.
-- Deleting the Sandbox removes its PVC by garbage collection once its Sessions are sealed, its Pod or
-  VM is gone and the finalizer clears (below). Stopping never does.
+- Deleting the Sandbox deletes its PVCs once its Sessions are sealed and its Pod or VM is gone, and
+  the finalizer clears only once they are gone (below). Stopping never does.
 
 ## Incarnations
 
@@ -255,7 +261,7 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   reformatting occurs. [Storage contract](../docs/sandbox_storage.md).
 - A kind change cannot discard a retained VM's DataVolume disks. Custom VM templates without a
   managed workspace declaration continue to use their own DataVolumes across stop/start.
-- The VM, its VMI and its virt-launcher Pod carry the Sandbox label. The controller does not set
+- The VM, its VMI and its virt-launcher Pod carry the Sandbox name and UID labels. The controller does not set
   the launcher's ServiceAccount: KubeVirt sets one only from a volume the guest could read, so the
   namespace's launcher admission sets the default account with token automount disabled.
 
@@ -356,9 +362,11 @@ proxy's per-replica Runtime observation and callable connection.
   is reissued, so the Runtime proxy can continue reporting quiesce progress. A replacement must have its
   own binding accepted before publication. A restart needed for sealing waits for issuance and
   rotates the credential as an ordinary start does; deletion never reuses the previous workload's key.
-- Then the Pod or VM is deleted, and once it and any VMI are gone the finalizer clears and the PVC
-  goes with the Sandbox. The WorkloadCredential, its Certificates and their Secrets go with the
-  Sandbox too.
+- Then the Pod or VM is deleted. Once it, any VMI and every Pod or VM carrying the Sandbox's UID label
+  are gone, the PVCs and the launch ConfigMap carrying that label are deleted, and once they are gone
+  the finalizer clears. An object another controller owns, such as a virt-launcher Pod, is waited for,
+  not deleted. The WorkloadCredential, its Certificates and their Secrets go with the Sandbox by
+  garbage collection.
 - A Sandbox without a state PVC of its own never had a runner, so nothing is sealed.
 - Nothing forces a seal: a Sandbox whose seal cannot complete is cleared by removing its finalizer by hand.
 - The Pod or VM is owned by the Sandbox with `blockOwnerDeletion`, so foreground propagation and

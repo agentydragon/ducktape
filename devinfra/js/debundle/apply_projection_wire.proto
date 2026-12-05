@@ -1,7 +1,7 @@
 syntax = "proto3";
 package debundle.apply;
 
-import "devinfra/js/debundle/spec_wire.proto";
+import "devinfra/js/debundle/spec/spec_wire.proto";
 
 message ApplyProjection {
   uint32 format_version = 1;

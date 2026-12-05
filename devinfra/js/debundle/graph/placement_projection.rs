@@ -14,26 +14,7 @@ use analysis::{BindingKind, LocalBindings, ModuleId};
 
 use crate::module_assignment::ModuleAssignment;
 use crate::{DependencyGraph, SourceUnitClass};
-
-/// One post-split source unit's location in the retained raw module body.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub struct SourceUnitSyntaxLocation {
-    pub ordinal: SourceUnitOrdinal,
-    pub statement: StatementId,
-    /// Present for each top-level variable declarator, including singleton
-    /// declarations. Non-variable statements have no declarator offset.
-    pub declarator_offset: Option<usize>,
-}
-
-/// Exact identity of one destructuring declarator retained by the existing
-/// source-AST pass. Names are deliberately absent: SWC `Id` carries hygiene.
-#[derive(Debug, Clone, Eq, PartialEq, Serialize)]
-pub struct DestructuringDeclaratorGroup {
-    pub ordinal: SourceUnitOrdinal,
-    pub statement: StatementId,
-    pub declarator_offset: usize,
-    pub bindings: Vec<Id>,
-}
+use source_layout::{DestructuringDeclaratorGroup, NestedVarStatement, SourceUnitSyntaxLocation};
 
 /// Result of classifying the observed owners of one retained destructuring
 /// declarator. Request planning supplies explicit claims only; finalized
@@ -83,13 +64,6 @@ pub fn classify_destructuring_group_owners(
         owners,
         classification,
     }
-}
-
-/// A top-level control-flow body that owns one or more hoisted `var` bindings.
-#[derive(Debug, Clone, Eq, PartialEq, Serialize)]
-pub struct NestedVarStatement {
-    pub statement: StatementId,
-    pub bindings: Vec<Id>,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]

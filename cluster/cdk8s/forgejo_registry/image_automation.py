@@ -92,6 +92,7 @@ IMAGES = (
     "ssh-mcp",
     "stalwart",
     "study-casino",
+    "tabbyapi",
     "tana-firebase-resigner",
     "tana-litellm-proxy",
     "tana-mcp",

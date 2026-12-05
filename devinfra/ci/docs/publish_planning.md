@@ -59,13 +59,13 @@ invocations with no exit-code evidence keep their test gates enabled.
 
 ## Identity
 
-A release's tag is `<pkg>-<first 12 of its content hash>`. For a single-asset
-release that hash **is** the artifact's sha256, which the stream already
-reports — so no bytes are fetched at all. Multi-asset releases compose the same
+A release's tag is `release/<pkg>/sha256-<first 12 of its content hash>`. For a single-asset
+release the full hash is the unstamped artifact's SHA-256, which the stream
+already reports — so no bytes are fetched at all. Multi-asset releases compose the same
 hash from the same digests via
 `release_content_hash_from_digests`, byte-identically to hashing the files. It
-has to stay byte-identical: a different hash republishes every package once,
-under a new tag, and Flux chases each one.
+has to stay byte-identical between the planner and release job. A change to the
+content identity republishes every package once under a new tag.
 
 An image is different. Its identity is the _contents_ of its
 `<name>.json.sha256` file, not that file's own digest, so those ~70 bytes are

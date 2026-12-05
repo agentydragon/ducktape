@@ -9,8 +9,8 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 REPOSITORY = "agentydragon/ducktape"
-CONTEXTS = ("bazel-ci / Test & Build", "Pre-commit checks", "Build artifacts + imports check")
-WORKFLOWS = ("CI", "Pre-commit checks", "Nix wheel check")
+CONTEXTS = ("bazel-ci / Test & Build", "Lint and syntax checks", "Build artifacts + imports check")
+WORKFLOWS = ("CI", "Lint and syntax checks", "Nix wheel check")
 
 
 def _write(

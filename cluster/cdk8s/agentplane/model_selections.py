@@ -11,6 +11,7 @@ from model_catalog.catalog import (
     ANTIGRAVITY_OPUS,
     ANTIGRAVITY_SONNET,
     GPT6_RESPONSES_ROUTES,
+    TABBYAPI_QWEN_318,
     TABBYAPI_QWEN_ABLITERATED,
     TABBYAPI_QWEN_STOCK,
     Route,
@@ -50,10 +51,19 @@ def chat_completions_id(route: Route, responses_routes: tuple[Route, ...]) -> st
     return f"{route.id}-chat-completions" if route in responses_routes else route.id
 
 
+TABBY_FLASH_NEXT_CHAT_ROUTES = (TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED)
+
+
 STAGING_APP_MODELS = HarnessRoutes(
-    central_sampler_chat=(TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_ABLITERATED),
+    central_sampler_chat=TABBY_FLASH_NEXT_CHAT_ROUTES,
     claude=_AGENTPLANE_ANTIGRAVITY_ROUTES,
-    codex=(*GPT6_RESPONSES_ROUTES, *_AGENTPLANE_ANTIGRAVITY_ROUTES, TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_ABLITERATED),
+    codex=(
+        *GPT6_RESPONSES_ROUTES,
+        *_AGENTPLANE_ANTIGRAVITY_ROUTES,
+        TABBYAPI_QWEN_STOCK,
+        TABBYAPI_QWEN_318,
+        TABBYAPI_QWEN_ABLITERATED,
+    ),
     central_sampler=(
         *GPT6_RESPONSES_ROUTES,
         *_AGENTPLANE_ANTIGRAVITY_ROUTES,
@@ -64,7 +74,11 @@ STAGING_APP_MODELS = HarnessRoutes(
 
 # Client context budgets, not inferred from Ollama num_ctx or provider limits. The ingress serves
 # Claude's as `ModelConfig`; `codex_models.py` turns Codex's into catalog entries.
-RUNNER_CONTEXT_OVERRIDES = {TABBYAPI_QWEN_ABLITERATED: 256 * 1024, TABBYAPI_QWEN_STOCK: 256 * 1024}
+RUNNER_CONTEXT_OVERRIDES = {
+    TABBYAPI_QWEN_318: 256 * 1024,
+    TABBYAPI_QWEN_ABLITERATED: 256 * 1024,
+    TABBYAPI_QWEN_STOCK: 256 * 1024,
+}
 
 
 def model_configs(models: HarnessRoutes) -> list[ModelConfig]:

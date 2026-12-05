@@ -224,7 +224,6 @@ class Actions(Construct):
                         tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=ACTIONS_URI),
                     ),
                     caller_service_account_namespaces=props.caller_service_account_namespaces,
-                    resolve_workloads_via_policy_service=props.resolve_workloads_via_policy_service,
                     session_delegation_service=CENTRAL_SAMPLER_URI if props.central_sampler_session_delegation else "",
                     operator_oidc=props.operator_oidc,
                     direct_wait_seconds=30,
@@ -319,14 +318,6 @@ class Actions(Construct):
             rules_by_namespace.setdefault(caller_namespace, []).append(
                 RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get", "list", "watch"])
             )
-            rules_by_namespace[caller_namespace].append(
-                RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list"])
-            )
-            if not self.env.actions.resolve_workloads_via_policy_service:
-                # The direct SVID resolver reads the caller's registration in its own namespace.
-                rules_by_namespace[caller_namespace].append(
-                    RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"])
-                )
 
         # The sandbox ActionGroup creates its boxes as plain Pods from its PodTemplates, running as
         # their callers and owned by their WorkloadCredentials, and runs commands in them. This is namespace-wide and cannot

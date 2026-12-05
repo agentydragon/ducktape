@@ -25,7 +25,7 @@ from agentplane.environments.testing.environment_service_process import (
 )
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
-from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, GATEWAY_RUNTIME_PROXY_URI
+from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, GATEWAY_RUNTIME_PROXY_URI, HISTORY_SERVICE_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
@@ -54,12 +54,17 @@ async def history_service(
     sandbox: SandboxCluster,
     runner_gateway: Gateway,
     policy_controllers: PolicyControllers,
+    history_certificate_crd: None,
     tmp_path: Path,
 ) -> AsyncIterator[GoHistoryService]:
     async with go_history_service(
         service_history_db_url,
         api=api_server,
-        policy_controller=await policy_controllers.serving(sandbox.namespace),
+        policy_controller=await policy_controllers.serving(
+            sandbox.namespace,
+            workload_readers=frozenset({HISTORY_SERVICE_URI}),
+            workload_reader_namespaces={HISTORY_SERVICE_URI: {sandbox.namespace, WRITER.namespace}},
+        ),
         directory=tmp_path,
         writer_namespaces=(sandbox.namespace, WRITER.namespace),
         svid_ca=runner_gateway.ca,

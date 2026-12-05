@@ -35,7 +35,10 @@ in
   # KubeVirt's guest-console-log sidecar captures the serial port; without these only the
   # firmware's output reaches Loki.
   boot.kernelParams = [ "console=ttyS0,115200" ];
-  services.journald.console = "/dev/ttyS0";
+  services.journald.settings.Journal = {
+    ForwardToConsole = true;
+    TTYPath = "/dev/ttyS0";
+  };
 
   # Expose only root filesystem capacity/usage, without default collectors,
   # other mountpoints, or exporter self-metrics.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"sync"
 	"time"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -21,6 +22,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -47,11 +50,35 @@ func (s *Service) WatchEnvironments(_ *emptypb.Empty, stream grpc.ServerStreamin
 		return status.Error(codes.NotFound, "environment not found")
 	}
 	initialSandboxes := &sandboxapi.SandboxList{}
-	sandboxes, err := s.watchCollection(ctx, initialSandboxes, s.namespace, "")
-	if err != nil {
-		return err
+	var sandboxEvents <-chan watch.Event
+	// With rows serving reads, changedRows names changed Sandboxes and rowsReconnected wakes after any change or
+	// listener reconnect; a reconnect (a new generation) lost the names of changes made meanwhile.
+	var changedRows *nameQueue
+	var rowsReconnected <-chan struct{}
+	var generation uint64
+	if s.rows != nil {
+		changedRows = newNameQueue()
+		reconnected, stop, err := s.rows.SubscribeNames(func(name types.NamespacedName) {
+			if name.Namespace == s.namespace {
+				changedRows.add(name.Name)
+			}
+		})
+		if err != nil {
+			return watchFailure(ctx, err)
+		}
+		defer stop()
+		rowsReconnected, generation = reconnected, s.rows.Generation()
+		if err := s.sandboxObjects.List(ctx, initialSandboxes, client.InNamespace(s.namespace)); err != nil {
+			return watchFailure(ctx, err)
+		}
+	} else {
+		sandboxes, err := s.watchCollection(ctx, initialSandboxes, s.namespace, "")
+		if err != nil {
+			return err
+		}
+		defer sandboxes.Stop()
+		sandboxEvents = sandboxes.ResultChan()
 	}
-	defer sandboxes.Stop()
 	var accountEvents <-chan watch.Event
 	if broad {
 		accounts, err := s.watchCollection(ctx, &corev1.ServiceAccountList{}, s.namespace, "")
@@ -155,7 +182,28 @@ func (s *Service) WatchEnvironments(_ *emptypb.Empty, stream grpc.ServerStreamin
 				}
 			}
 			continue
-		case event, ok = <-sandboxes.ResultChan():
+		case <-changedRows.pending():
+			for _, name := range changedRows.take() {
+				if err := refresh(name); err != nil {
+					return err
+				}
+			}
+			continue
+		case <-rowsReconnected:
+			if current := s.rows.Generation(); current != generation {
+				generation = current
+				names, err := s.recordedNames(ctx, previous)
+				if err != nil {
+					return watchFailure(ctx, err)
+				}
+				for _, name := range names {
+					if err := refresh(name); err != nil {
+						return err
+					}
+				}
+			}
+			continue
+		case event, ok = <-sandboxEvents:
 			source = sandboxSource
 		case event, ok = <-accountEvents:
 			source = accountSource
@@ -190,6 +238,58 @@ func (s *Service) WatchEnvironments(_ *emptypb.Empty, stream grpc.ServerStreamin
 			}
 		}
 	}
+}
+
+// recordedNames is every name a collection watch must refresh after it lost change notices: those it shows and those
+// with rows now.
+func (s *Service) recordedNames(ctx context.Context, shown map[string]*environmentpb.EnvironmentDescriptor) ([]string, error) {
+	var list sandboxapi.SandboxList
+	if err := s.sandboxObjects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
+		return nil, err
+	}
+	names := sets.KeySet(shown)
+	for _, item := range list.Items {
+		names.Insert(item.Name)
+	}
+	return sets.List(names), nil
+}
+
+// nameQueue holds the names of changed rows until the watch loop takes them. Adding never blocks or drops a name.
+// A nil queue never has names pending.
+type nameQueue struct {
+	mu     sync.Mutex
+	names  sets.Set[string]
+	signal chan struct{}
+}
+
+func newNameQueue() *nameQueue {
+	return &nameQueue{names: sets.New[string](), signal: make(chan struct{}, 1)}
+}
+
+func (q *nameQueue) add(name string) {
+	q.mu.Lock()
+	q.names.Insert(name)
+	q.mu.Unlock()
+	select {
+	case q.signal <- struct{}{}:
+	default:
+	}
+}
+
+func (q *nameQueue) pending() <-chan struct{} {
+	if q == nil {
+		return nil
+	}
+	return q.signal
+}
+
+// take returns the pending names in order and clears them.
+func (q *nameQueue) take() []string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	names := sets.List(q.names)
+	q.names = sets.New[string]()
+	return names
 }
 
 func environmentDescriptorsEqual(left, right *environmentpb.EnvironmentDescriptor) bool {
@@ -227,7 +327,7 @@ func (s *Service) watchCollection(ctx context.Context, objects client.ObjectList
 
 func (s *Service) collectionSnapshot(ctx context.Context, caller environmentCaller, broad bool) ([]*environmentpb.EnvironmentDescriptor, error) {
 	var list sandboxapi.SandboxList
-	if err := s.objects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
+	if err := s.sandboxObjects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
 		return nil, watchFailure(ctx, err)
 	}
 	resources := list.Items

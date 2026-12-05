@@ -11,28 +11,28 @@ use crate::plans::ModulePlan;
 use crate::target_paths::target_file_for_request;
 use analysis::{
     BindingCatalogue, BindingKind, EntryDestination, ImportedSourceTarget, ModuleId, ModuleRole,
-    top_level_id,
 };
 use anyhow::{Context, Result, bail, ensure};
-use frontend_elaboration::MemberClaimProjection;
-use frontend_elaboration::chunk_ast::{TopLevelDecl, binding_declaration};
-use frontend_elaboration::source_ast::RuntimeImportFacts;
 use graph::SourceUnitClass;
 use graph::assignment_assembly::assemble_assignment_with_source_unit_claims;
 use graph::atomic_groups::DependencyGraphAndAtomicGroups;
 use graph::placement_projection::{
-    DestructuringDeclaratorGroup, DestructuringGroupOwnerClassification,
-    NestedVarDestinationClassification, NestedVarStatement, SourceUnitLayout,
+    DestructuringGroupOwnerClassification, NestedVarDestinationClassification, SourceUnitLayout,
     classify_destructuring_group_owners, classify_nested_var_placement,
 };
+use js_ast::top_level_id;
 use ownership_subset::SelectedModule;
 use selector_outcome::{
     Declaration, Entity, EntityRef, Outcome, ResolvedBy, SelectorOutcome, SelectorOutcomeReport,
 };
+use selector_ownership::MemberClaimProjection;
+use selector_ownership::chunk_ast::{TopLevelDecl, binding_declaration};
+use selector_ownership::source_ast::RuntimeImportFacts;
 use selector_resolve::{EntityIndex, EntityOutcome, MemberSelector, Resolution};
 use source_identity::ChunkId;
 use source_identity::StatementId;
 use source_identity::{SourceUnitId, SourceUnitOrdinal};
+use source_layout::{DestructuringDeclaratorGroup, NestedVarStatement};
 use spec::member_selectors::MemberSelectorSpec;
 use spec_resolution::{LogicalRequest, MemberRequest, reject_duplicate_member_bindings};
 use std::collections::{BTreeMap, BTreeSet, HashMap};

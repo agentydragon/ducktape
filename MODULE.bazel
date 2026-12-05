@@ -10,7 +10,7 @@ archive_override(
     integrity = "sha256-ROo3RoOjPsxZibjYGWNqAnWEQGilPNzEU91F7CLvslA=",
     patch_strip = 1,
     # TODO: Drop these hunks as upstream supports our compiler flags and named axiom checks.
-    # Removal criteria: devinfra/js/debundle/x/split_proof/TODO.md#lean-build-and-runtime-wiring
+    # Removal criteria: devinfra/js/debundle/lean/TODO.md#lean-build-and-runtime-wiring
     patches = [
         "//patches:martianoff_rules_lean_proof_gates.patch",
         "//patches:martianoff_rules_lean_module_system.patch",
@@ -22,7 +22,7 @@ archive_override(
 
 lean = use_extension("@rules_lean//lean:extensions.bzl", "lean")
 
-# TODO: Read split_proof/lean-toolchain here when the upstream extension accepts a version file.
+# TODO: Read devinfra/js/debundle/lean/lean-toolchain here when the upstream extension accepts a version file.
 lean.toolchain(version = "4.36.0")
 use_repo(lean, "lean_toolchains")
 
@@ -63,6 +63,21 @@ single_version_override(
 )
 
 bazel_dep(name = "protobuf", version = "36.2")
+
+# crate_universe rejects protobuf 36.2's non-root `crate.from_specs()` call because
+# it has no lockfile. Dropping the call lets bazel-diff prefetch repo mappings
+# (devinfra/ci/debug/bazel_diff_selection_latency.md).
+# CLEANUP(added 2026-12-04): Remove this override and patch after upgrading to a
+#   stable BCR release with the crate lockfiles (protobuf commit e5deac314).
+#   If it still declares `crates`, rename our universe, preserve the `@crates`
+#   alias, and repin Cargo.Bazel.lock. Verify `bazel mod graph` succeeds.
+single_version_override(
+    module_name = "protobuf",
+    patch_strip = 1,
+    patches = ["//third_party/patches:protobuf_no_crate_universe.patch"],
+    version = "36.2",
+)
+
 bazel_dep(name = "rules_proto", version = "7.1.0")
 
 # Only for `//bazel:python_rules.bzl`'s py_grpc_library (//devinfra/python:grpc.bzl); the
@@ -88,6 +103,9 @@ single_version_override(
     version = "0.0.0-20261103-57aa4dbc",
 )
 
+# gRPC still selects an envoy_api release that imports the removed
+# com_google_googleapis_imports repo. Drop this pin once gRPC selects a fixed release.
+bazel_dep(name = "envoy_api", version = "0.0.0-20260130-84e8436")
 bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "aspect_rules_lint", version = "2.9.1")
 bazel_dep(name = "rules_multirun", version = "0.14.0")  # Required by format_multirun
@@ -325,7 +343,7 @@ use_repo(npm, "npm_ducktape")
 split_proof_npm = use_extension("@aspect_rules_js//npm:extensions.bzl", "npm", isolate = True)
 split_proof_npm.npm_translate_lock(
     name = "npm_split_proof",
-    pnpm_lock = "//devinfra/js/debundle/x/split_proof:pnpm-lock.yaml",
+    pnpm_lock = "//devinfra/js/debundle/lean:pnpm-lock.yaml",
 )
 use_repo(split_proof_npm, "npm_split_proof")
 

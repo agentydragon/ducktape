@@ -4,36 +4,33 @@
 //! exact joint selector result that both analysis projection and materializing
 //! callers consume.
 
-use crate::chunk_ast::ChunkAstAnalysis;
 use analysis::facts::statement_facts::StructuralChunkSourceFacts;
 use analysis_projection::{self, AnalysisProjection, AnalysisSpec, ChunkGraphInputs};
+use analysis_vocabulary::execution_evidence::SourceLocator;
 use analysis_vocabulary::inputs::{AnalysisAssumptions, SourceDeclaration};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use artifact::{
-    ChunkBundle, JsFile, ensure_commuting_statements_materialize, export_policies,
+    ChunkBundle, chunk_runtime_entry, ensure_commuting_statements_materialize, export_policies,
     normalized_chunk_ids, prune_artifact_to_chunk_ids,
 };
-use chunk_preparation::{finish_frontend_chunk, solve_selectors};
+use binding_contracts::collect_binding_contracts;
 use graph_provenance::GraphProvenance;
-use source_identity::{ChunkId, StatementId};
+use js_chunk::JsFile;
+use selector_ownership::chunk_ast::ChunkAstAnalysis;
+use selector_ownership::{
+    FrontendChunkInput, MemberClaimProjection, PreparedChunk, solve_selectors,
+};
+use source_identity::ChunkId;
 use source_sites::resolve_analysis_source_sites;
 use spec::{
     ChunkExportPurity, ChunkRenames, DependencyGraphOptions, HostBehavior, IntrinsicsNeverWritten,
     LogicalModule, UnassignedMode,
 };
-use spec_resolution::LogicalRequest;
+use spec_resolution::{LogicalRequest, ResolvedChunk};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod binding_contracts;
-pub(crate) mod chunk_preparation;
-pub(crate) mod member_claims;
 pub(crate) mod source_sites;
-
-pub struct FrontendChunkInput<'a> {
-    pub artifact: &'a ChunkBundle,
-    pub chunk_id: &'a str,
-    pub file: Option<&'a str>,
-}
 
 pub struct FrontendChunk<'a> {
     pub chunk_id: String,
@@ -61,16 +58,6 @@ pub struct ResolvedMemberSite {
     pub declaration: Option<SourceDeclaration>,
 }
 
-/// Canonical binding ownership after the joint selector solve. Lowering applies
-/// these same decisions when it mutates output plans; analysis projection uses
-/// them to resolve layout-relative member premises.
-#[derive(Debug, Default)]
-pub struct MemberClaimProjection {
-    pub owned_bindings: BTreeSet<String>,
-    pub claimed_members: BTreeMap<(usize, usize), String>,
-    pub claimed_anonymous_statements: BTreeMap<(usize, usize), StatementId>,
-}
-
 impl FrontendChunk<'_> {
     pub fn resolved_member_sites(&self) -> Vec<ResolvedMemberSite> {
         let mut sites = Vec::new();
@@ -82,7 +69,7 @@ impl FrontendChunk<'_> {
                     .get(&(request_index, member_index))
                     .cloned();
                 let declaration = binding.and_then(|binding| {
-                    let id = analysis::top_level_id(&binding, self.runtime_ast.top_level_mark);
+                    let id = js_ast::top_level_id(&binding, self.runtime_ast.top_level_mark);
                     if !self.member_claims.owned_bindings.contains(&binding) {
                         return None;
                     }
@@ -126,6 +113,7 @@ pub struct FrontendSpecInputs<'a> {
     pub host_behavior: &'a HostBehavior,
     pub intrinsics_never_written: Option<&'a IntrinsicsNeverWritten>,
     pub fail_fast: bool,
+    pub elimination: selector_resolve::Elimination,
     pub diagnostics: &'a analysis::diagnostics::Diagnostics<'a>,
 }
 
@@ -140,7 +128,7 @@ pub fn project_analysis(
     diagnostics: &analysis::diagnostics::Diagnostics,
 ) -> Result<AnalysisSpec> {
     if !spec.materialize_logical_modules.target_dir.is_empty() {
-        artifact::paths::normalize_module_path(&spec.materialize_logical_modules.target_dir)?;
+        paths::normalize_module_path(&spec.materialize_logical_modules.target_dir)?;
     }
     let chunk_ids = normalized_chunk_ids(spec.materialize_chunk_ids())?;
     ensure!(
@@ -154,16 +142,10 @@ pub fn project_analysis(
     if spec.materialize_logical_modules.prune_other_chunks {
         prune_artifact_to_chunk_ids(&mut artifact, &chunk_ids);
     }
-    let inputs = chunk_ids
-        .iter()
-        .map(|chunk_id| FrontendChunkInput {
-            artifact: &artifact,
-            chunk_id,
-            file: spec.materialize_logical_modules.file.as_deref(),
-        })
-        .collect();
     let frontend = elaborate(
-        inputs,
+        &artifact,
+        &chunk_ids,
+        spec.materialize_logical_modules.file.as_deref(),
         FrontendSpecInputs {
             logical_modules: &spec.logical_modules,
             placement_chunks: BTreeSet::new(),
@@ -175,32 +157,51 @@ pub fn project_analysis(
             host_behavior: &spec.host_behavior,
             intrinsics_never_written: spec.program_premises.intrinsics_never_written.as_ref(),
             fail_fast: true,
+            elimination: selector_resolve::Elimination::Allowed,
             diagnostics,
         },
     )?;
     complete_analysis_spec(base, &frontend.projection)
 }
 
+/// `chunk_id`'s runtime entry in a prepared bundle; `file` overrides the entry.
+fn frontend_input<'a>(
+    artifact: &'a ChunkBundle,
+    chunk_id: &'a str,
+    file: Option<&str>,
+) -> Result<FrontendChunkInput<'a>> {
+    let (chunk_id_interned, runtime_file, runtime_ast) =
+        chunk_runtime_entry(artifact, chunk_id, file)?;
+    Ok(FrontendChunkInput {
+        chunk_id,
+        chunk_id_interned,
+        runtime_file,
+        runtime_ast,
+    })
+}
+
+/// `file` overrides each chunk's runtime entry in `prepared_artifact`.
 pub fn elaborate<'a>(
-    inputs: Vec<FrontendChunkInput<'a>>,
+    prepared_artifact: &'a ChunkBundle,
+    chunk_ids: &'a [String],
+    file: Option<&str>,
     spec: FrontendSpecInputs<'a>,
 ) -> Result<FrontendElaboration<'a>> {
-    let prepared_artifact = inputs
-        .first()
-        .map(|input| input.artifact)
-        .context("frontend elaboration requires at least one chunk")?;
     ensure!(
-        inputs
-            .iter()
-            .all(|input| std::ptr::eq(input.artifact, prepared_artifact)),
-        "frontend elaboration inputs must share one prepared artifact"
+        !chunk_ids.is_empty(),
+        "frontend elaboration requires at least one chunk"
     );
+    let inputs = chunk_ids
+        .iter()
+        .map(|chunk_id| frontend_input(prepared_artifact, chunk_id, file))
+        .collect::<Result<Vec<_>>>()?;
     let solved = solve_selectors(
         inputs,
         spec.logical_modules,
         spec.unassigned_mode,
         &spec.placement_chunks,
         spec.fail_fast,
+        spec.elimination,
     )?;
     let chunks = solved
         .into_iter()
@@ -268,5 +269,56 @@ pub fn complete_analysis_spec(
     )
 }
 
-#[path = "resolved_ownership.rs"]
-pub(crate) mod resolved_ownership;
+fn finish_frontend_chunk<'a>(
+    prepared: PreparedChunk<'a>,
+    resolved: ResolvedChunk,
+    chunk_renames: &BTreeMap<String, ChunkRenames>,
+    fail_fast: bool,
+    diagnostics: &analysis::diagnostics::Diagnostics,
+) -> Result<FrontendChunk<'a>> {
+    let ResolvedChunk {
+        resolution,
+        resolved_members,
+        census: _,
+        placement_anchors,
+    } = resolved;
+    let line_index = prepared.runtime_ast.line_index();
+    let structural_analysis = analysis::facts::analyze::collect_chunk_source_facts(
+        &prepared.runtime_ast.module,
+        Some(SourceLocator {
+            source_path: &prepared.runtime_file.metadata.source_path,
+            lines: &line_index,
+        }),
+    );
+    let mut warnings = Vec::new();
+    let member_claims = prepared.claims(&resolution, &resolved_members, fail_fast, &mut warnings);
+    diagnostics.record_selector_warnings(warnings);
+    let member_claims = member_claims?;
+    diagnostics.metrics().frontend_chunk();
+    let (declared_assumptions, source_only_initializer_bindings, external_initializer_contracts) =
+        collect_binding_contracts(
+            &prepared.explicit_requests,
+            &member_claims,
+            chunk_renames.get(&prepared.chunk_id),
+            &prepared.runtime_ast.module,
+            fail_fast,
+            diagnostics.metrics(),
+        )?;
+    Ok(FrontendChunk {
+        chunk_id: prepared.chunk_id,
+        chunk_id_interned: prepared.chunk_id_interned,
+        runtime_file: prepared.runtime_file,
+        runtime_ast: prepared.runtime_ast,
+        ast_analysis: prepared.ast_analysis,
+        requests: prepared.requests,
+        explicit_requests: prepared.explicit_requests,
+        structural_analysis,
+        resolution,
+        placement_anchors,
+        resolved_members,
+        member_claims,
+        declared_assumptions,
+        source_only_initializer_bindings,
+        external_initializer_contracts,
+    })
+}

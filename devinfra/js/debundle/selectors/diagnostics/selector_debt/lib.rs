@@ -418,35 +418,19 @@ impl<'a> DebtTally<'a> {
         )
     }
 
-    /// Tally name-only member selectors; relational selectors are not debt.
+    /// Tally name-only member selectors.
     fn record_members(&mut self, module_path: &str, module: &ModuleFile) -> Result<()> {
         for member in &module.members {
-            match member
+            let MemberSelectorSpec::Binding(binding) = member
                 .selector
                 .validate()
-                .with_context(|| format!("module {module_path}: member selector"))?
-            {
-                MemberSelectorSpec::Binding(binding) => {
-                    self.name_only.push(NameOnlySelector {
-                        module: module_path.to_owned(),
-                        minified_score: minified_score(&binding.name),
-                        binding_name: binding.name,
-                        export_name: member.name.clone(),
-                    });
-                }
-                MemberSelectorSpec::CrossRef(_)
-                | MemberSelectorSpec::ReadsMember(_)
-                | MemberSelectorSpec::MemberOfModule(_)
-                | MemberSelectorSpec::PassedToCall(_)
-                | MemberSelectorSpec::MakesDecorateCall(_)
-                | MemberSelectorSpec::IntrinsicAlias(_) => {
-                    // Relational selectors are re-minify-proof by construction —
-                    // each rides an invariant identity (property name, import
-                    // source, callee identity, decorated class, intrinsic method)
-                    // rather than the minified binding. They are the debt solution,
-                    // not name-pin debt, so they contribute nothing to the tallies.
-                }
-            }
+                .with_context(|| format!("module {module_path}: member selector"))?;
+            self.name_only.push(NameOnlySelector {
+                module: module_path.to_owned(),
+                minified_score: minified_score(&binding.name),
+                binding_name: binding.name,
+                export_name: member.name.clone(),
+            });
         }
         Ok(())
     }

@@ -96,6 +96,12 @@ def _resolve_placement_action(ctx, chunks, batch = False):
         extra_args += ["--proposal-fragment", shell.quote(owner + "=") + _shell_execroot_path(files[0].path)]
     if canonical:
         extra_args += ["--canonical-out", shell.quote(canonical.short_path)]
+    gaps = ctx.outputs.spec_gaps_out
+    if gaps:
+        extra_args += ["--spec-gaps-out", shell.quote(gaps.short_path)]
+    outcomes = ctx.outputs.outcomes_out
+    if outcomes:
+        extra_args += ["--outcomes-out", shell.quote(outcomes.short_path)]
 
     args = (["batch"] if batch else []) + plan.spec_args
     for chunk in chunks:
@@ -103,10 +109,12 @@ def _resolve_placement_action(ctx, chunks, batch = False):
     args += ["--out", shell.quote(out.short_path)]
     if subset:
         args += ["--ownership-subset", _shell_execroot_path(subset.path)]
+    if ctx.attr.no_elimination:
+        args.append("--no-elimination")
     _run_debundler(
         ctx,
         inputs = depset(ctx.files.ownership_subset + fragment_files, transitive = [plan.inputs]),
-        outputs = [out] + ([canonical] if canonical else []),
+        outputs = [out] + [f for f in [canonical, gaps, outcomes] if f],
         tool = ctx.executable.resolver,
         args = args + extra_args,
         mnemonic = "DebundleResolvePlacements" if batch else "DebundleResolvePlacement",
@@ -409,6 +417,8 @@ _COMMON_ATTRS = dict(_SPEC_ATTRS, **{
 
 _PLACEMENT_ATTRS = dict(_SPEC_ATTRS, **{
     "canonical_out": attr.output(doc = "Optional unfiltered JSON from the same solve as ownership_subset."),
+    "outcomes_out": attr.output(doc = "Optional JSON of every selector's outcome, `resolved_by` included (`--outcomes-out`)."),
+    "spec_gaps_out": attr.output(doc = "Optional spec-gap report for the selected view (`--spec-gaps-out`): owners reading bindings that stay in the chunk or belong to a later owner."),
     "proposal_fragments": attr.label_keyed_string_dict(
         allow_files = [".yaml"],
         doc = "Selector-only YAML files mapped to OWNER for one chunk or CHUNK::OWNER for a batch. New owners follow the shared priority within their chunk.",
@@ -416,8 +426,9 @@ _PLACEMENT_ATTRS = dict(_SPEC_ATTRS, **{
     "resolver": attr.label(
         executable = True,
         cfg = "exec",
-        default = Label("//devinfra/js/debundle:debundle_resolve_placement"),
+        default = Label("//devinfra/js/debundle/resolver:debundle_resolve_placement"),
     ),
+    "no_elimination": attr.bool(doc = "Refuse a selector that is unique only because other selectors took its other candidates (`--no-elimination`; docs/selector_resolution.md § Strict resolution)."),
     "ownership_subset": attr.label(allow_single_file = [".json"]),
 })
 

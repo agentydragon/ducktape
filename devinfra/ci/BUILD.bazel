@@ -36,6 +36,7 @@ py_test(
         ":artifacts",  # keep: the test constructs pin metadata
         ":sync_pins",
         "//:conftest",
+        "@pypi//pygithub",
         "@pypi//pytest",  # keep: the test uses parametrization and monkeypatch
         "@pypi//pytest_bazel",
     ],
@@ -225,6 +226,19 @@ py_test(
     deps = [
         ":artifacts",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_artifact_pins",
+    srcs = ["test_artifact_pins.py"],
+    data = ["//:nix/artifact-pins.json"],
+    deps = [
+        ":artifacts",
+        ":release_content_hash",
+        "//:conftest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )
 

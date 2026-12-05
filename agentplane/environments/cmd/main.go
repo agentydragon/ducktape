@@ -22,6 +22,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/environments/internal/controller"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecontrol"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
@@ -132,7 +133,7 @@ func run(c config) error {
 		return err
 	}
 	reconciler := &sandboxcontroller.Reconciler{
-		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: kubeVirt,
+		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Namespace: c.Namespace, KubeVirt: kubeVirt,
 		Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 		Suspender:         runtimecontrol.GatewaySuspender{Target: c.RunnerGatewayTarget, TokenFile: c.RunnerGatewayTokenFile, TLS: c.RunnerGatewayTLS},
@@ -140,12 +141,36 @@ func run(c config) error {
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err
 	}
+	var records *recordstore.Store
+	if c.RecordStore != nil {
+		// Migrations finish before the manager starts.
+		records, err = recordstore.Open(ctx, c.DatabaseURL, c.RecordStore.DatabaseMaxConnections)
+		if err != nil {
+			return err
+		}
+		defer records.Close()
+		if c.RecordStore.ServeReads {
+			if err := records.Listen(ctx); err != nil {
+				return err
+			}
+		}
+		mirror := &recordstore.Mirror{
+			Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Store: records, Namespace: c.Namespace,
+			SweepInterval: time.Duration(c.RecordStore.SweepIntervalSeconds) * time.Second,
+		}
+		if err := mirror.SetupWithManager(mgr); err != nil {
+			return err
+		}
+	}
 	if err := mgr.AddHealthzCheck("ping", healthz.Ping); err != nil {
 		return err
 	}
 	ready := healthz.Ping
 	if c.EnvironmentService != nil {
-		server, err := serving.New(*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, inspector)
+		server, err := serving.New(
+			*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, inspector, records,
+			c.RecordStore != nil && c.RecordStore.ServeReads,
+		)
 		if err != nil {
 			return err
 		}

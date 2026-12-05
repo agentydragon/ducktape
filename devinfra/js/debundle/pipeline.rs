@@ -22,7 +22,7 @@ use provenance::{canonical_generation_command, provenance_roots};
 pub use selected_ownership::{SelectedOwnershipProgram, SelectedOwnershipProgramKey};
 use transform_inputs::{TransformRequest, TransformSpecSource, load_transform_spec_with_roots};
 
-use artifact::load_js_chunks;
+use js_chunk::load_js_chunks;
 use source_identity::ChunkId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -128,6 +128,9 @@ pub struct TransformRunOptions {
     /// chunk's selector report, and write the report even when every
     /// selector resolved. For `debundle spec validate`.
     pub list_template_identifiers: bool,
+    /// Whether a selector may resolve because others took its other
+    /// candidates (`spec validate --no-elimination`).
+    pub elimination: selector_resolve::Elimination,
     /// Stream complete effect-conflict JSONL beside each emitted summary.
     pub effect_conflicts_jsonl: bool,
     /// Emission-only JSONL selection; empty exports all materialized chunks.
@@ -151,6 +154,7 @@ impl TransformRunOptions {
             keep_going: false,
             report_dir_override: None,
             list_template_identifiers: false,
+            elimination: selector_resolve::Elimination::Allowed,
             effect_conflicts_jsonl: false,
             effect_conflicts_chunks: BTreeSet::new(),
             full_reports: BTreeSet::new(),
@@ -485,7 +489,7 @@ fn validate_report_chunk_selection(
     }
     let materialized: BTreeSet<_> = materialized
         .iter()
-        .map(|chunk| artifact::paths::normalize_module_path(chunk))
+        .map(|chunk| paths::normalize_module_path(chunk))
         .collect::<Result<_>>()?;
     for chunk in selected {
         if !materialized.contains(chunk) {
@@ -716,6 +720,7 @@ fn run_prepared_transform(
                 chunk_ids: materialise_chunk_ids,
                 keep_going: options.keep_going,
                 list_template_identifiers: options.list_template_identifiers,
+                elimination: options.elimination,
                 effect_conflicts_jsonl: options.effect_conflicts_jsonl,
                 effect_conflicts_chunks: options.effect_conflicts_chunks.clone(),
                 full_reports: options.full_reports.clone(),

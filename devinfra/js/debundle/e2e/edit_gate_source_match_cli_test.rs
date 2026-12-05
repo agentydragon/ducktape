@@ -45,9 +45,9 @@ fn missing_sources_are_a_hard_error_without_writes() {
 }
 
 #[test]
-fn relational_member_still_counts_when_editing_an_anchor_module() {
+fn anchored_template_still_counts_when_editing_an_anchor_module() {
     let fixture = GraphFixture::new(
-        "class Anchor { value() { return 1; } }\nconst helper = Anchor;\nconsole.log(new helper().value());\nexport { Anchor, helper };\n",
+        "class Anchor { value() { return 1; } }\nconst helper = Anchor.prototype;\nconsole.log(helper.value());\nexport { Anchor, helper };\n",
         &[
             (
                 "anchor.yaml",
@@ -55,13 +55,13 @@ fn relational_member_still_counts_when_editing_an_anchor_module() {
             ),
             (
                 "helper.yaml",
-                "members: [{name: Helper, selector: {cross_ref: {references: AnchorClass, kind: variable_declarator}}}]\n",
+                "source_matches: [{match: 'const helper = AST_CONTAINS_BINDING(AnchorClass);', bindings: [{local: helper, name: Helper}]}]\n",
             ),
         ],
     );
     fixture.assert_rejected_unchanged(
         &["modules", "delete", "anchor.yaml", "--force"],
-        &["selector anchor `@AnchorClass` does not name a lowered member"],
+        &["AST_CONTAINS_BINDING", "AnchorClass"],
     );
 }
 

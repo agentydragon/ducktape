@@ -371,8 +371,9 @@ broader archive policy could use.
 
 ## Message storage, delivery and agent tools
 
-Agent correspondence uses the Notification Service's durable Session inboxes; its
-[API](../notification_service/docs/api.md) is the contract. Renaming and splitting the service is
+Agent correspondence uses Dispatcher-owned [Session mailboxes](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
+Notification Service owns [provider subscriptions](../notification_service/docs/api.md). The open
+service split and naming decision is
 [`NOTIFICATION_SERVICE_SPLIT`](task_dag.md#notification_service_split--split-move-or-rename-the-notification-services-responsibilities).
 Still open:
 
@@ -384,8 +385,8 @@ Still open:
   users and agents. V1 keeps per-Sandbox `spec.wakeOnSend`, Dispatcher's wake allowlist and operator
   lifecycle controls; messaging and history grants imply no lifecycle edits
   ([lifecycle authorization](../environments/lifecycle/SPEC.md#authority)).
-  Per-source wake switches and moving notice timing into Dispatcher are
-  [deferred](task_freezer.md#notification_dispatcher_ownership--review-notification-and-dispatcher-ownership).
+  [Per-source wake switches](task_freezer.md#sandbox_event_wake_policy--event-specific-automatic-wake)
+  and [changes to source ownership](task_freezer.md#notification_dispatcher_ownership--review-notification-and-dispatcher-ownership) are deferred.
 - A2A, MCP and other facades can expose the same contract later without changing the SA and
   operation/target policy. Protocol roles or room membership never grant history reads, controls or
   reverse sends, and no facade adds a command queue beside Dispatcher's.

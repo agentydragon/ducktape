@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use analysis::{EntryDestination, ModuleId};
 
-use analysis_domain::item_views::StatementKind;
 use anyhow::{Context, Result, ensure};
 use esm_schedule::EsmImportSchedule;
 use gate::AssignmentValidation;
@@ -13,6 +12,7 @@ use graph::assignment_assembly::detect_atomic_group_conflict;
 use graph::atomic_groups::{AtomicGroup, compute_atomic_groups};
 use graph::module_assignment::ModuleAssignment;
 use graph::report::ModuleDestinationKind;
+use js_ast::StatementKind;
 use serde::{Deserialize, Serialize};
 use spec::{ModulePath, is_residual_namespace_path};
 

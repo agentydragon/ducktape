@@ -18,6 +18,7 @@ from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import (
     NativePlatformClients,
     native_dispatcher_client,
+    native_environment_client,
     native_history_client,
 )
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
@@ -30,6 +31,7 @@ from agentplane.system_tests.driver.session_spec import environment_session_spec
 
 _RUNTIME_CREDENTIAL_LABEL = "agentplane.allegedly.works/environment-runtime-credential"
 _READ_RECONNECT_TIMEOUT = 10
+_ENVIRONMENT_READ_RECONNECT_TIMEOUT = 60
 _LOG = logging.getLogger(__name__)
 
 
@@ -51,6 +53,7 @@ async def live_workload_session(
     sandbox_prefix: str,
     reconnect_egress: bool = False,
     reconnect_history: bool = False,
+    reconnect_environment: bool = False,
     reconnect_dispatcher: bool = False,
     probe_environment: bool = False,
 ) -> AsyncIterator[LiveWorkloadSession]:
@@ -83,9 +86,9 @@ async def live_workload_session(
     async def cli(*args: str) -> object:
         return json.loads(await cluster.exec(pod.name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER))
 
-    async def read_after_roll(*args: str) -> object:
+    async def read_after_roll(*args: str, timeout_s: int = _READ_RECONNECT_TIMEOUT) -> object:
         # Only retry reads while the existing sidecar reconnects; a submitted turn is not replayed.
-        async with asyncio.timeout(_READ_RECONNECT_TIMEOUT):
+        async with asyncio.timeout(timeout_s):
             return await AsyncRetrying(
                 retry=retry_if_exception(
                     lambda error: isinstance(error, RuntimeError) and '"code":"UNAVAILABLE"' in str(error)
@@ -99,19 +102,29 @@ async def live_workload_session(
         read_rules = read_after_roll if after_roll and reconnect_egress else cli
         rules = await read_rules("egress", "rules")
         assert isinstance(rules, dict)
-        assert rules["identity"] == {"name": subject.name, "uid": subject.uid}
-        await cluster.exec(pod.name, CLI, "actions", "list", container=ENVIRONMENT_RUNTIME_CONTAINER)
+        expected_identity = {"name": subject.name, "uid": subject.uid}
+        assert rules["identity"] == expected_identity
+        # Actions resolves the caller through PolicyService, which rolls during both handoff scenarios.
+        read_actions = read_after_roll if after_roll else cli
+        policy = await read_actions("actions", "policy")
+        assert isinstance(policy, dict)
+        assert policy["identity"] == expected_identity
         read_sessions = read_after_roll if after_roll and reconnect_dispatcher else cli
         sessions = await read_sessions("session-dispatcher", "list")
         assert isinstance(sessions, dict)
         (current,) = [row for row in sessions["sessions"] if row["sessionId"] == str(session.session_id)]
-        assert current["identity"] == {"name": subject.name, "uid": subject.uid}
+        assert current["identity"] == expected_identity
 
     async def check_incarnation(*, after_roll: bool = False) -> None:
         if probe_environment:
             # A new CLI channel exercises the workload SVID after the serving Pod is replaced.
             # The fixture's service-authenticated port-forward remains pinned to the original Pod.
-            read_environment = read_after_roll if after_roll else cli
+            async def read_environment(*args: str) -> object:
+                if after_roll:
+                    # PolicyService can need a leader election before the Environments watches recover.
+                    return await read_after_roll(*args, timeout_s=_ENVIRONMENT_READ_RECONNECT_TIMEOUT)
+                return await cli(*args)
+
             target = {"namespace": view.target.namespace, "name": view.target.name, "uid": view.target.uid}
             page = await read_environment("environments", "list")
             assert isinstance(page, dict)
@@ -122,7 +135,12 @@ async def live_workload_session(
             assert current["identity_name"] == subject.name
             assert current["kubernetes_diagnostics"]["pod"]["uid"] == pod.uid
         else:
-            descriptor = await platform.environment.get_environment(view.target)
+            async with (
+                native_environment_client(cluster)
+                if after_roll and reconnect_environment
+                else nullcontext(platform.environment)
+            ) as environment:
+                descriptor = await environment.get_environment(view.target)
             assert descriptor.kubernetes_diagnostics.pod.uid == pod.uid
         assert await credential_id() == id_before
 
@@ -141,6 +159,14 @@ async def live_workload_session(
     )
     assert baseline.input_confirmed
     prefix = await platform.history.read_session_events(str(session.session_id), limit=1000)
+    if reconnect_history:
+        app_resources = await cluster.kubectl(
+            "get", "deployment/app", "service/app", "--ignore-not-found", "-o", "name"
+        )
+        assert not app_resources, app_resources
+        summary = await cli("history", "get-session-summary", str(session.session_id))
+        assert isinstance(summary, dict)
+        assert summary["sessionId"] == str(session.session_id)
 
     async def check_next_turn(command_id: str, prompt: str) -> None:
         nonlocal session

@@ -5,14 +5,14 @@
 use crate::body_facts::NaturalizedBodyFacts;
 use analysis::{BindingId, BindingKind, ImportedSourceTarget, ModuleId};
 use anyhow::{Context, Result};
-use artifact::paths::is_path_specifier;
 use artifact::runtime_resources::{
     RuntimeResourceDestination, RuntimeResourceDestinations, RuntimeResourceKind,
     UnresolvedResourceReason, local_resource_path,
 };
 use artifact::{ArtifactIndexes, ArtifactSourceImportResolver, ChunkBundle};
-use frontend_elaboration::source_ast::{RuntimeImportFacts, RuntimeImportInfo};
 use gate::AssignmentAnalysis;
+use paths::is_path_specifier;
+use selector_ownership::source_ast::{RuntimeImportFacts, RuntimeImportInfo};
 use source_identity::ChunkId;
 use source_identity::StatementId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -119,7 +119,7 @@ impl<'a> ArtifactSourceImportResolutionCache<'a> {
                     // Preserve the existing bare-Worker transform. Its browser
                     // document base is outside this module-URL proof.
                     match local_resource_path(
-                        &artifact::paths::join_module_path(&[caller_chunk, caller_file]),
+                        &paths::join_module_path(&[caller_chunk, caller_file]),
                         &source,
                         kind,
                     ) {

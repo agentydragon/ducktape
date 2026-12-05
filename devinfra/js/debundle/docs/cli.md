@@ -343,9 +343,8 @@ rows label each identity kind; `unrenamed` means no explicit readable name:
 
 - `direct_binding_identifier` has `name` from `selector.binding.name`.
 - `source_match_capture` has `local` from `source_matches[].bindings[].local`.
-- `structural_member` has `selector` from the typed member selector, such as
-  `cross_ref`; it has no direct binding identifier. An invalid
-  selector is reported as `members.selector`.
+- `structural_member` is a member whose selector has no `binding`; its
+  `selector` is `unparsed_member` and it has no direct binding identifier.
 
 Neither a direct identifier's spelling nor a capture's local spelling alone
 implies volatility. A source-match capture can use `Widget` in its template
@@ -555,8 +554,12 @@ The command writes only the requested placement output files.
 `--proposal-fragment OWNER=FILE.yaml` arguments. Each file contains a nonempty
 `source_matches` list using the ordinary module-file syntax. Use a canonical,
 chunk-local owner path. Claims append to an existing module or create a new
-one; new owners without an explicit priority follow the shared tree's import
-priority in argument order. The priority is an input for a consumer to consider.
+one. A new owner the tree's import priority does not name goes after every
+owner it reads from and before every owner that reads from it, among the
+owners each output file retains, otherwise as late as possible (ties in
+argument order); the authored priority keeps its relative order. An owner cycle no order satisfies is broken at its added owner
+and listed under the spec-gap report's `order_cycles`. The priority is an input
+for a consumer to consider.
 
 For several chunks, use `spec resolve-placements --chunk CHUNK` once per
 requested chunk. It prepares the source artifact and resolves the full spec
@@ -577,8 +580,14 @@ both views, use fresh output paths. In Bazel, pass the fragment labels and
 owners in `debundle_resolve_placement(proposal_fragments = {...})` for one
 chunk, or `debundle_resolve_placements(chunks = [...], proposal_fragments =
 {...})` for a batch; fragment values are `OWNER` and `CHUNK::OWNER`,
-respectively. The unfiltered output filename is set with `canonical_out`. The
-normal Rust emitter uses its own authored tree and gate.
+respectively. The unfiltered output filename is set with `canonical_out`. `--no-elimination`
+(rule attribute `no_elimination = True`) fails the command for a selector that
+is unique only by elimination (<selector_resolution.md> § Strict resolution).
+`--outcomes-out FILE` (rule attribute `outcomes_out`) also writes every
+selector's outcome record (<../SPEC.md> § Outcomes, `resolved_by` included) as
+one JSON array in selector-identity order, even when a claim then fails the
+command. Diff it before and after a spec rewrite that must not move anything.
+The normal Rust emitter uses its own authored tree and gate.
 
 ### Residual placement
 
@@ -840,6 +849,9 @@ declare is `no_match` in this mode but an unmatched claim in `run`.
 error severity. Warnings do not fail validation. Pass `--report-only` to keep
 the report but exit zero for selector errors, for example when collecting
 diagnostics across several chunks.
+Pass `--no-elimination` to require every selector to be unique on its own
+candidates; one unique only by elimination is then `ambiguous`
+(<selector_resolution.md> § Strict resolution).
 
 To list annotations the engine may already infer, run `debundle spec lint`
 with the same inputs as `spec validate`. It costs one validate pass, whatever
@@ -1125,8 +1137,7 @@ Aliases resolve anew on every invocation: after a chain or swap, replaying the
 same readable names can select different bindings or become ambiguous. There is
 no replay-idempotence promise. Names-only validation does not prove selector or
 free-reference identities. Run the separate source-only validation and compare
-its outcomes and templates; use fresh graph-backed validation for relational
-selectors. See [Naming](naming.md).
+its outcomes and templates. See [Naming](naming.md).
 
 ## Batch atomicity (`bindings assign`)
 
@@ -1274,9 +1285,8 @@ their owner, and this mode keeps empty authored owners so its module order agree
 with the checked assignment. For either a saved plan or a raw batch, use
 `--readable-names FILE` to map new runtime bindings to reviewed readable names.
 Omitted entries retain their source spelling. Use `--selector-overrides FILE`
-to map source-unit IDs to binding names and reviewed selectors. Entries may use
-the `source_matches` claim shape or a relational `members[].selector`. An
-override must claim exactly the selected binding. Binding-name pins are rejected.
+to map source-unit IDs to binding names and reviewed selectors. Entries use the
+`source_matches` claim shape and must claim exactly the selected binding.
 Omitted overrides use selector synthesis. Review with the same options on the
 dry run and the write.
 

@@ -93,7 +93,6 @@ fn long_witness_paths_report_total_length_and_truncate_steps() {
             name: Some(name.clone()),
             selector: RawMemberSelector {
                 binding: Some(BindingSelector { name, kind: None }),
-                ..Default::default()
             },
         });
     }

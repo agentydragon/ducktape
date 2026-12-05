@@ -69,6 +69,8 @@ pins:
 Every published pin corresponds 1:1 to a same-named entry in `nix/artifact-pins.json`. A new
 release can be listed here before its first publish; PR-time source overrides build and check the
 new package, then `sync-pins.yml` adds its pin after the release is reachable from `devel`.
+`//devinfra/ci:test_artifact_pins` requires existing Ducktape pins to use canonical asset URLs for
+the registered release group and filename in the `release/<group>/sha256-<hash>` namespace.
 
 ```text
 releases:
@@ -83,8 +85,8 @@ releases:
 
 Every pin assigned to a release has equal standing. `release-artifact` hashes
 the complete, filename-addressed asset set to build the release tag suffix and
-uploads every asset. For backward compatibility, a one-asset release retains
-the SHA-256 of that asset as its release identity.
+uploads every asset. The identity uses the unstamped build; for a one-asset
+release it is that build's SHA-256. Uploaded stamped assets may hash differently.
 
 `release_assets.py` resolves each asset path from the build event stream by target
 label and checks its basename against `filename`. The planner uses the same
@@ -112,6 +114,21 @@ extension zip come out of one `bazel build //aiquota:aiquota_wheel
 //aiquota/gnome:aiquota_zip` invocation, and `nix/packages/gnome-shell-aiquota.nix`
 consumes both via `artifacts.aiquota` and `artifacts.aiquota-extension`.
 Changing either asset changes the release identity and publishes both assets.
+
+## Release refs
+
+Release tags use `release/<component>/sha256-<hash>`. If a component needs a
+maintenance branch, name it `release/<component>/<release-line>`, for example
+`release/agentplane/1.4`. A tag and a branch are separate Git refs.
+
+## Release retention
+
+[Pruning](../../.github/workflows/prune-releases.yml) runs daily. It deletes
+non-draft, non-prerelease releases whose GitHub `published_at` is over 30 days old,
+except pinned releases and the release with the newest source commit date per
+component. Deletion removes the Git tag as well as the GitHub release. Only
+`release/<component>/sha256-<hash>` tags are managed; historical flat tags are
+left in place.
 
 ## Bootstrap dependencies
 

@@ -1,10 +1,10 @@
 //! Certified, borrowed and spread `Set` inputs keep the frontier and callback composition they need.
 
 use super::selected_native_input;
-use analysis_domain::item_views::StatementKind;
 use analysis_model::DepKind;
 use debundle_e2e_graph_support::{FixtureGraphExt, json_node_declaring, source_unit_for_binding};
 use debundle_e2e_support::*;
+use js_ast::StatementKind;
 
 #[test]
 fn certified_fresh_sets_split_after_unrelated_constructor_heap_barrier() {

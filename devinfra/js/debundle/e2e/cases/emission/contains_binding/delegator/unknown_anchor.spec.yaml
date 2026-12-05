@@ -1,0 +1,13 @@
+logical_modules:
+  static/app:
+    delegators:
+      source_matches:
+        - match: |
+            function isMeetingTranscriptionProvider(ANYTHING) {
+              AST_CONTAINS_BINDING(noSuchAnchor);
+            }
+          bindings: [isMeetingTranscriptionProvider]
+import_order:
+  static/app: [delegators]
+unassigned_mode:
+  static/app: { kind: catchall_file }

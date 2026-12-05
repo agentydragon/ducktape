@@ -7,6 +7,10 @@ that night, 03:34–03:59 UTC, as considered material for `NOTIFICATION_SERVICE_
 decided. The `inboxes` rename was tied to the split and is not released either. The direction it
 answers, given on 2026-11-14, is quoted in the DAG node.
 
+The sketch predates the [Dispatcher mailbox cutover](../notification_service/docs/architecture.md#dispatcher-mailbox-cutover).
+The Dispatcher now owns inboxes, messages and notices. Rebase any future proposal on the remaining
+subscription and provider responsibilities.
+
 ## Components
 
 - **Inbox service** (today's `notifications`):
@@ -83,9 +87,8 @@ revoked, the service stops appending and reports the subscription as access deni
 6. X calls `ReadInbox` and `AcknowledgeInbox`.
 
 The settled [Session ownership contract](../notification_service/docs/api.md#agent-api) uses
-Dispatcher's recorded Identity. In the current single service, the
-[source transaction](../notification_service/docs/transactions.md) appends entries and advances
-the source cursor together.
+Dispatcher's recorded Identity. In the current deployment, [providers append to Dispatcher before advancing
+their source cursor](../notification_service/docs/transactions.md#mailbox-append-then-checkpoint).
 
 ## Alternatives considered
 

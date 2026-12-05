@@ -275,6 +275,14 @@ func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 	}
 }
 
+func TestEnvironmentServiceRejectsRetiredWorkloadReaderKey(t *testing.T) {
+	settings := validSettings + environmentServiceSettings + "  resolve_workloads_via_policy_service: true\n"
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, settings))
+	if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "resolve_workloads_via_policy_service") {
+		t.Fatalf("expected a decode error for the retired EnvironmentService workload reader key, got %v", err)
+	}
+}
+
 func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+environmentServiceSettings))
 	c, err := loadConfig()
@@ -369,5 +377,44 @@ func TestDisabledIdentityClaimsNeverDialPolicyService(t *testing.T) {
 	}
 	if owner.Enabled() {
 		t.Fatal("disabled identity_claims built an enabled owner")
+	}
+}
+
+func TestRecordStoreTakesItsDatabaseURLAndBothLimits(t *testing.T) {
+	const url = "postgres://test-user:never-print-this@test-postgres/environments"
+	block := "record_store:\n  database_max_connections: 4\n  sweep_interval_s: 300\n"
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+block))
+	t.Setenv(databaseURLEnv, url)
+	c, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (recordStoreConfig{DatabaseMaxConnections: 4, SweepIntervalSeconds: 300}); c.RecordStore == nil || *c.RecordStore != want || c.DatabaseURL != url {
+		t.Fatalf("record store = %+v with URL %q, want %+v", c.RecordStore, c.DatabaseURL, want)
+	}
+	serving := block + "  serve_reads: true\n"
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+environmentServiceSettings+serving))
+	if c, err := loadConfig(); err != nil || !c.RecordStore.ServeReads {
+		t.Fatalf("serving reads: %+v, %v", c.RecordStore, err)
+	}
+
+	for name, settings := range map[string]struct {
+		content, url string
+	}{
+		"URL without the block":    {validSettings, url},
+		"block without the URL":    {validSettings + block, ""},
+		"no connections":           {validSettings + strings.Replace(block, ": 4\n", ": 0\n", 1), url},
+		"too many connections":     {validSettings + strings.Replace(block, ": 4\n", ": 101\n", 1), url},
+		"missing sweep interval":   {validSettings + strings.Replace(block, "  sweep_interval_s: 300\n", "", 1), url},
+		"unknown record_store key": {validSettings + block + "  unknown_setting: 1\n", url},
+		"reads without a service":  {validSettings + serving, url},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(configFileEnv, configtest.WriteSettings(t, settings.content))
+			t.Setenv(databaseURLEnv, settings.url)
+			if _, err := loadConfig(); err == nil {
+				t.Fatal("started with an inconsistent record_store")
+			}
+		})
 	}
 }

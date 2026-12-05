@@ -26,9 +26,8 @@ rust_library(
     crate_root = "chunk_facts/mod.rs",
     edition = "2024",
     deps = [
-        "//devinfra/js/debundle:binding_targets",
-        "//devinfra/js/debundle:js_ast",
-        "//devinfra/js/debundle:source_identity",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_identity",
         "@crates//:strum",
         "@crates//:swc_ecma_ast",
     ],
@@ -50,9 +49,9 @@ rust_test(
     edition = "2024",
     deps = [
         ":chunk_facts",
-        "//devinfra/js/debundle:js_ast",
         "//devinfra/js/debundle/selectors/matching/selector_match",
         "//devinfra/js/debundle/selectors/matching/source_match",
+        "//devinfra/js/debundle/source:js_ast",
     ],
 )
 
@@ -66,6 +65,6 @@ rust_binary(
     edition = "2024",
     deps = [
         ":chunk_facts",
-        "//devinfra/js/debundle:js_ast",
+        "//devinfra/js/debundle/source:js_ast",
     ],
 )

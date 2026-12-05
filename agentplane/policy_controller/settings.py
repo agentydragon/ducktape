@@ -17,6 +17,23 @@ class ClaimOwnerKind(StrEnum):
     CONNECTION = "connection"
 
 
+class WorkloadWriterNamespaces(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sandbox_controller: Set[str] = Field(
+        min_length=1, description="Namespaces the Sandbox Controller may manage workload registrations in."
+    )
+    actions: Set[str] = Field(
+        default_factory=frozenset,
+        exclude_if=lambda value: not value,
+        description="Namespaces in which Actions may manage Action-box registrations.",
+    )
+
+    @field_serializer("sandbox_controller", "actions")
+    def sorted_names(self, names: Set[str]) -> list[str]:
+        return sorted(names)
+
+
 class Settings(BaseModel):
     """Complete non-secret settings authored in the required YAML file."""
 
@@ -78,6 +95,9 @@ class Settings(BaseModel):
         default_factory=dict,
         description="Issuer namespaces in which each exact service SPIFFE ID may resolve workload credentials.",
     )
+    workload_writer_namespaces: WorkloadWriterNamespaces | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     workload_issuer: str | None = Field(
         default=None,
         min_length=1,
@@ -113,6 +133,7 @@ class Settings(BaseModel):
             or self.policy_manager_services
             or self.claim_owners
             or self.workload_reader_namespaces
+            or self.workload_writer_namespaces
         ) and self.grpc_tls.client_ca_file is None:
             raise ValueError("PolicyService service allowlists require grpc_tls.client_ca_file")
         return self
@@ -129,4 +150,7 @@ class Settings(BaseModel):
         for namespaces in self.workload_reader_namespaces.values():
             if not namespaces or not namespaces <= self.workload_namespaces:
                 raise ValueError("each workload reader scope requires at least one issuer namespace")
+        writers = self.workload_writer_namespaces
+        if writers and not (writers.sandbox_controller | writers.actions) <= self.workload_namespaces:
+            raise ValueError("workload writer scopes require issuer namespaces")
         return self

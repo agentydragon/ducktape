@@ -237,6 +237,8 @@ pub struct MaterializeLogicalModulesOptions {
     pub keep_going: bool,
     /// See `pipeline::TransformRunOptions::list_template_identifiers`.
     pub list_template_identifiers: bool,
+    /// See `pipeline::TransformRunOptions::elimination`.
+    pub elimination: selector_resolve::Elimination,
     pub report_emission: ReportEmission,
     pub graph_reports: GraphReportSelection,
     pub effect_conflicts_jsonl: bool,
@@ -541,16 +543,9 @@ pub fn with_selected_ownership_preflight<R>(
         .filter(|chunk| selected_chunk_id_set.contains(chunk))
         .collect::<BTreeSet<_>>();
     let frontend = frontend_elaboration::elaborate(
-        selected_chunk_ids
-            .iter()
-            .map(
-                |selected_chunk_id| frontend_elaboration::FrontendChunkInput {
-                    artifact,
-                    chunk_id: selected_chunk_id,
-                    file: materialize_config.file.as_deref(),
-                },
-            )
-            .collect(),
+        artifact,
+        &selected_chunk_ids,
+        materialize_config.file.as_deref(),
         frontend_elaboration::FrontendSpecInputs {
             logical_modules,
             placement_chunks: placement_chunks.clone(),
@@ -562,6 +557,7 @@ pub fn with_selected_ownership_preflight<R>(
             host_behavior,
             intrinsics_never_written: program_premises.intrinsics_never_written.as_ref(),
             fail_fast: true,
+            elimination: selector_resolve::Elimination::Allowed,
             diagnostics,
         },
     )?;
@@ -717,14 +713,9 @@ pub fn materialize_logical_modules(
     // premises belong to the independent frontend service. The result is
     // shared with project-analysis; only this caller constructs output plans.
     let frontend = frontend_elaboration::elaborate(
-        selected_chunk_ids
-            .iter()
-            .map(|chunk_id| frontend_elaboration::FrontendChunkInput {
-                artifact: artifact_ref,
-                chunk_id,
-                file: options.config.file.as_deref(),
-            })
-            .collect(),
+        artifact_ref,
+        &selected_chunk_ids,
+        options.config.file.as_deref(),
         frontend_elaboration::FrontendSpecInputs {
             logical_modules,
             placement_chunks: options
@@ -746,6 +737,7 @@ pub fn materialize_logical_modules(
             host_behavior,
             intrinsics_never_written: program_premises.intrinsics_never_written.as_ref(),
             fail_fast: !options.keep_going,
+            elimination: options.elimination,
             diagnostics,
         },
     )?;

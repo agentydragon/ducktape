@@ -10,11 +10,10 @@ use crate::{
 };
 use analysis::facts::statement_facts::ChunkFactAnalysis;
 use analysis::reports::spec_lint::{ChunkSpecLint, LintFinding, LoaderKeyUses, PurityHintOwner};
-use analysis::{BindingId, ModuleId, ModuleRole, top_level_id};
+use analysis::{BindingId, ModuleId, ModuleRole};
 use analysis_model::DepKind;
 use analysis_projection::AnalysisProjection;
 use anyhow::{Result, bail, ensure};
-use artifact::paths::join_module_path;
 use artifact::reports::DirectoryDependencyFact;
 use frontend_elaboration::ResolvedMemberSite;
 use gate::{
@@ -23,12 +22,14 @@ use gate::{
 };
 use graph::assignment_assembly::AtomicGroupConflict;
 use graph::report::source_unit_key;
+use js_ast::top_level_id;
 use output_layout::{
     ATOMIC_GROUP_CONFLICTS_REPORT, CANDIDATE_RELOCATION_ASSESSMENT_REPORT, CYCLES_REPORT,
     DEPENDENCY_GRAPH_REPORT, EFFECT_TRANSLATION_VALIDATION_REPORT, EXPORT_REENTRY_REPORT,
     SELECTOR_DIAGNOSTICS_REPORT, SPEC_LINT_REPORT, TRANSLATION_VALIDATION_REPORT,
 };
 use ownership_subset::SelectedModule;
+use paths::join_module_path;
 use report_io::JsonlReport;
 use source_identity::ChunkId;
 use std::collections::{BTreeMap, BTreeSet};

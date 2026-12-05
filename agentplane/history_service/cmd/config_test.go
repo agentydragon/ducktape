@@ -189,6 +189,8 @@ func TestMigrationTimeoutIsReadFromTheSettingsFile(t *testing.T) {
 func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	for name, file := range map[string]string{
 		"unknown key":                      requiredFile + "bogus: 1\n",
+		"retired kubeconfig":               requiredFile + "kubeconfig: /run/legacy/kubeconfig\n",
+		"retired reader selector":          requiredFile + "resolve_workloads_via_policy_service: false\n",
 		"runtime secret in file":           requiredFile + "database_url: postgres://file.invalid/history\n",
 		"no writer namespaces":             strings.Replace(requiredFile, "  writer_namespaces: [test-agentplane]\n", "", 1),
 		"request timeout too long":         requiredFile + "request_timeout_s: 61\n",

@@ -1,9 +1,9 @@
-use super::MemberClaimProjection;
-use analysis_vocabulary::inputs::AnalysisAssumptions;
+use analysis_vocabulary::inputs::{AnalysisAssumptions, KnownEffect};
 use anyhow::{Result, bail};
 use binding_targets::binding_names;
+use selector_ownership::MemberClaimProjection;
 use source_identity::StatementId;
-use spec::ChunkRenames;
+use spec::{ChunkRenames, MemberEffect};
 use spec_resolution::LogicalRequest;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use swc_ecma_ast::{Module, ModuleItem};
@@ -224,12 +224,28 @@ fn collect_binding_annotation_contracts(
             .or_default()
             .extend(annotation.no_sync_callback_members.iter().cloned());
     }
-    if let Some(effect) = spec_resolution::known_effect_from_member_effect(annotation.effect) {
+    if let Some(effect) = known_effect_from_member_effect(annotation.effect) {
         assumptions
             .known_effects
             .insert(binding.to_string(), effect);
     }
     Ok(())
+}
+
+fn known_effect_from_member_effect(effect: MemberEffect) -> Option<KnownEffect> {
+    match effect {
+        MemberEffect::Default => None,
+        MemberEffect::TypescriptDecorateHelper => Some(KnownEffect::TypescriptDecorateHelper),
+        MemberEffect::TypescriptMetadataDecorateHelper => {
+            Some(KnownEffect::TypescriptMetadataDecorateHelper)
+        }
+        MemberEffect::TypescriptMetadataDecorateHelperWithMemberDecorators => {
+            Some(KnownEffect::TypescriptMetadataDecorateHelperWithMemberDecorators)
+        }
+        MemberEffect::TypescriptMetadataDecorateHelperThreeArgs => {
+            Some(KnownEffect::TypescriptMetadataDecorateHelperThreeArgs)
+        }
+    }
 }
 
 struct InitializerTargets<'a> {

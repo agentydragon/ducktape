@@ -19,7 +19,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use selector_outcome::SelectorKind;
 
 use spec::TransformSpec;
 use spec::annotations::{AnonymousStatementSelector, SourceMatchClaim};
@@ -83,13 +82,9 @@ pub struct ModuleClaims {
 
 impl ModuleClaims {
     pub fn binding_pins(&self) -> impl Iterator<Item = &str> {
-        self.member_selectors.iter().filter_map(|(_, selector)| {
-            if let MemberSelectorSpec::Binding(binding) = selector {
-                Some(binding.name.as_str())
-            } else {
-                None
-            }
-        })
+        self.member_selectors
+            .iter()
+            .map(|(_, MemberSelectorSpec::Binding(binding))| binding.name.as_str())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -156,14 +151,8 @@ pub fn module_claims(module: ModuleFile) -> Result<ModuleClaims> {
     let mut claims = ModuleClaims::default();
     for member in module.members {
         let selector = member.selector.validate()?;
-        let name = match (&member.name, &selector) {
-            (Some(name), _) => name.clone(),
-            (None, MemberSelectorSpec::Binding(binding)) => binding.name.clone(),
-            (None, _) => anyhow::bail!(
-                "{} requires name",
-                SelectorKind::from(&selector).origin(None)
-            ),
-        };
+        let MemberSelectorSpec::Binding(binding) = &selector;
+        let name = member.name.clone().unwrap_or_else(|| binding.name.clone());
         claims.member_selectors.push((name, selector));
     }
     claims.source_matches = module.source_matches;

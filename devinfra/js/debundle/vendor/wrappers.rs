@@ -7,13 +7,13 @@ use serde_json::Value;
 use swc_common::{DUMMY_SP, SyntaxContext};
 use swc_ecma_ast::*;
 
-use artifact::paths::{module_path_from_path, path_from_module_path};
 use binding_targets::public_export_name;
 use js_ast::{
     ParsedJsModule, emit_js_module, import_decl_module_item, is_binding_identifier,
     member_property, module_export_name_node, named_export_module_item, named_export_specifier,
     named_import_specifier, parse_js_module, synthesized_module, synthesized_string_argument,
 };
+use paths::{module_path_from_path, path_from_module_path};
 use spec::vendor_marks::BundledPartialSwapPackage;
 
 pub(super) fn generate_named_from_default_wrapper(

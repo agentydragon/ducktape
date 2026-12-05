@@ -39,18 +39,18 @@ class EnvironmentService(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     rpc: Listener
-    resolve_workloads_via_policy_service: bool = Field(
-        default=False,
-        exclude_if=lambda enabled: not enabled,
-        description="Use the live PolicyService WorkloadCredential lookup for this listener.",
-    )
     policy_namespace: str = Field(min_length=1)
     service_readers: tuple[ServiceSPIFFEID, ...] = ()
     service_managers: tuple[ServiceSPIFFEID, ...] = ()
     service_launchers: tuple[ServiceSPIFFEID, ...] = ()
     service_operators: tuple[ServiceSPIFFEID, ...] = ()
-    # Read-only automatic-wake eligibility must match the Sessions broker grants.
+    # Service requesters automatic wake accepts, in WakeEnvironment and in read-only eligibility.
     wake_service_callers: tuple[ServiceSPIFFEID, ...] = ()
+    wake_executors: tuple[ServiceSPIFFEID, ...] = Field(
+        default=(),
+        exclude_if=lambda value: not value,
+        description="Exact service SVIDs that may call WakeEnvironment after reserving their own wake budget.",
+    )
     service_delegation: ServiceDelegation | None = None
     runtime_proxy: RuntimeProxy | None = Field(default=None, exclude_if=lambda value: value is None)
     runtime_catalog: Catalog | None = None
@@ -88,10 +88,26 @@ class IdentityClaimsEnabled(BaseModel):
     sync_interval_s: int = Field(gt=0, description="Period of the claim sync that repairs drift.")
 
 
+class RecordStore(BaseModel):
+    """The Environments database: a copy of every Sandbox record while the custom resources stay the authority."""
+
+    model_config = ConfigDict(extra="forbid")
+    database_max_connections: int = Field(ge=1, le=100, description="Bounds the database pool.")
+    sweep_interval_s: int = Field(
+        gt=0, description="Period of the sweep that drops rows of Sandboxes deleted while no replica led."
+    )
+    serve_reads: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Answer EnvironmentService Get, List and Watch from the rows instead of the API server.",
+    )
+
+
 class Settings(BaseModel):
     """Static deployment configuration read from the Controller's required YAML file."""
 
     config_file_env: ClassVar[str] = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
+    database_url_env: ClassVar[str] = "AGENTPLANE_ENVIRONMENTS_DATABASE_URL"
     model_config = ConfigDict(extra="forbid")
 
     runner_gateway_tls: ClientTLS | None = None
@@ -99,6 +115,12 @@ class Settings(BaseModel):
     environment_service: EnvironmentService | None = Field(default=None, exclude_if=lambda value: value is None)
     policy_service: PolicyServicePeer = Field(
         description="Where the reconciler and EnvironmentService follow Identities through PolicyService."
+    )
+
+    policy_service_workload_writer: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Manage Sandbox registrations through PolicyService using the Sandbox Controller SVID.",
     )
 
     identity_claims: IdentityClaimsDisabled | IdentityClaimsEnabled = Field(
@@ -121,6 +143,11 @@ class Settings(BaseModel):
     runner_gateway_token_file: Path | None = Field(
         default=None, description="Projected token path; absent when the controller presents its service SVID."
     )
+    record_store: RecordStore | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Enabled only after the accepting image is pinned; the Deployment then supplies the database URL.",
+    )
 
     @model_validator(mode="after")
     def caller_authentication(self) -> Self:
@@ -129,4 +156,6 @@ class Settings(BaseModel):
         elif self.runner_gateway_token_file is None:
             raise ValueError("a bearer token file or service SVID is required")
         self.policy_service.tls.validate_caller(None, SANDBOX_CONTROLLER_URI)
+        if self.record_store is not None and self.record_store.serve_reads and self.environment_service is None:
+            raise ValueError("record_store.serve_reads needs environment_service")
         return self

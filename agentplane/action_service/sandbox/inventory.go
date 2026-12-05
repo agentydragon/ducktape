@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox/contract"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -39,7 +40,8 @@ const (
 	nameLabel        = labelPrefix + "name"
 	// credentialLabel is the credential ID a box was started with, which its record must still issue for the box to
 	// be bound to it.
-	credentialLabel = labelPrefix + "credential"
+	credentialLabel           = labelPrefix + "credential"
+	registrationUIDAnnotation = labelPrefix + "workload-credential-uid"
 )
 
 // defaultContainerAnnotation names the container `kubectl exec` runs in when none is named.
@@ -118,8 +120,9 @@ type Condition struct {
 // Inventory is every box one sandbox group owns, keyed by the Identity that asked for it. A box is a plain Pod
 // stamped from a PodTemplate the group offers, running on the namespace's default ServiceAccount. Each box has a
 // WorkloadCredential of its own name, subject its Identity, bound to the box's Pod: its egress sidecar presents that
-// SVID. The record is the box Pod's owner. The Identity's record has no owner: the box lives until it is disposed of,
-// and deleting the Identity only revokes its credential.
+// SVID. In native mode the record owns the box Pod; PolicyService-backed boxes are disposed explicitly because their
+// records have no native object for Kubernetes garbage collection to follow. The Identity's record has no owner: the
+// box lives until it is disposed of, and deleting the Identity only revokes its credential.
 type Inventory struct {
 	binding     catalog.PodBinding
 	client      kubernetes.Interface
@@ -361,17 +364,32 @@ func (i *Inventory) stamp(ctx context.Context, caller Identity, name, templateNa
 	}
 	maps.Copy(podLabels, boxLabels(caller, name, templateName))
 	podLabels[credentialLabel] = issued.ID
+	var ownerReferences []metav1.OwnerReference
+	podAnnotations := maps.Clone(template.Annotations)
+	if i.records != nil {
+		delete(podAnnotations, registrationUIDAnnotation)
+		// Native registrations own their Pods through Kubernetes garbage collection. A PolicyService-backed
+		// registration has no native object, so a reference to its UID would make the API server collect the Pod.
+		ownerReferences = []metav1.OwnerReference{{
+			APIVersion: workloadapi.SchemeGroupVersion.String(), Kind: workloadapi.Kind,
+			Name: request.Owner.Name, UID: record.UID, Controller: new(true),
+		}}
+	} else {
+		// The PolicyService record has no Kubernetes owner object. Carry its exact UID without making it a GC owner,
+		// so later bind and revoke requests stay fenced to the registration that stamped this Pod.
+		if podAnnotations == nil {
+			podAnnotations = make(map[string]string)
+		}
+		podAnnotations[registrationUIDAnnotation] = string(record.UID)
+	}
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        objectName(caller, name),
 			Labels:      podLabels,
-			Annotations: template.Annotations,
-			// Collected with its record, so disposing or collecting the record stops the box too. The record has no
-			// owner reference to the Pod: the Pod must name the record's Secret when it is created.
-			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: workloadapi.SchemeGroupVersion.String(), Kind: workloadapi.Kind,
-				Name: request.Owner.Name, UID: record.UID, Controller: new(true),
-			}},
+			Annotations: podAnnotations,
+			// A native registration collects its Pod with the record. A PolicyService registration is not a
+			// Kubernetes object and is disposed explicitly through its exact lifecycle RPCs instead.
+			OwnerReferences: ownerReferences,
 		},
 		// TODO(sandbox-lifetime): a forgotten box keeps its share of the namespace's quota until someone disposes of
 		// it. Expire boxes nobody has exec'd into for a while. An Identity box's record left behind by a Pod
@@ -426,7 +444,7 @@ func withCredential(spec *corev1.PodSpec, secretName string) {
 // is bound; binding one that has since rotated would accept an ID the Pod does not hold.
 func (i *Inventory) bind(ctx context.Context, caller Identity, pod *corev1.Pod) error {
 	request := credentialOwner(i.binding.Namespace, caller, pod.Labels[nameLabel])
-	pin := boxRecordUID(pod)
+	pin := i.boxRecordUID(pod)
 	if pin == "" {
 		return nil
 	}
@@ -509,7 +527,7 @@ func (i *Inventory) Dispose(ctx context.Context, caller Identity, name string) (
 // revoke deletes the record pod runs under, if it still does: a record of the name that does not own pod is another
 // box's.
 func (i *Inventory) revoke(ctx context.Context, caller Identity, pod *corev1.Pod) error {
-	pin := boxRecordUID(pod)
+	pin := i.boxRecordUID(pod)
 	if pin == "" {
 		return nil
 	}
@@ -575,14 +593,23 @@ func boxRecordMatches(record *requester.Snapshot, owner requester.Owner, caller 
 		(record.RequestedPodUID == "" || record.RequestedPodUID == owner.ExpectedPodUID)
 }
 
-// The native Pod controller reference pins its registration. Do not replace this with an
-// unverified Pod label when the Kubernetes owner reference is eventually retired.
-func boxRecordUID(pod *corev1.Pod) types.UID {
+// The native Pod controller reference or the PolicyService UID annotation pins the registration. Keeping the
+// annotation readable in native mode lets a rollback revoke a Kubernetes-backed PolicyService registration by its
+// original UID instead of leaving it live after deleting the Pod.
+func (i *Inventory) boxRecordUID(pod *corev1.Pod) types.UID {
 	owner := metav1.GetControllerOfNoCopy(pod)
-	if owner == nil || owner.APIVersion != workloadapi.SchemeGroupVersion.String() || owner.Kind != workloadapi.Kind || owner.Name != pod.Name {
+	if owner != nil {
+		if owner.APIVersion == workloadapi.SchemeGroupVersion.String() && owner.Kind == workloadapi.Kind && owner.Name == pod.Name && owner.UID != "" {
+			return owner.UID
+		}
 		return ""
 	}
-	return owner.UID
+	value := pod.Annotations[registrationUIDAnnotation]
+	parsed, err := uuid.Parse(value)
+	if err != nil || parsed == uuid.Nil || parsed.String() != value {
+		return ""
+	}
+	return types.UID(value)
 }
 
 // Run runs script in the caller's box, which must be ready. The caps are this group's at most: submission already

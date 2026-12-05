@@ -275,7 +275,7 @@ fn parsed_property_write_fanout_reuses_shared_bitmap_join_pairs() {
         ));
     }
     let parsed = raw_js_test_support::parse(&source);
-    let views = analysis_domain::item_views::top_level_item_views(&parsed.body);
+    let views = js_ast::top_level_item_views(&parsed.body);
     let (flow, work) = ChunkValueFlow::analyze_with_stats(&views);
     assert_eq!(work.bitmap_join_memo_hits, 12);
     assert_eq!(work.bitmap_join_memo_misses, 12);

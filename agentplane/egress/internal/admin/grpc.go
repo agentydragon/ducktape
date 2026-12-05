@@ -127,7 +127,7 @@ func (s *Service) GetHealth(ctx context.Context, _ *egressadminpb.GetHealthReque
 	}
 	slices.SortFunc(failing, func(a, b *egressadminpb.KindFailure) int { return cmp.Compare(a.GetKind(), b.GetKind()) })
 	return &egressadminpb.GetHealthResponse{
-		Ready: index.Available && writeAvailable(counters.Available), Synced: index.Synced, Draining: index.Draining,
+		Ready: readyOf(index, counters.Available), Synced: index.Synced, Draining: index.Draining,
 		DecisionHistory: &egressadminpb.DecisionHistoryHealth{
 			Accepted: int64(counters.Accepted), Acknowledged: int64(counters.Acknowledged),
 			DroppedOverflow: int64(counters.DroppedOverflow), DroppedUnavailable: int64(counters.DroppedUnavailable),

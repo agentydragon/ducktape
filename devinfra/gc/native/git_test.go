@@ -1,0 +1,495 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+)
+
+func fixtureGit(t *testing.T, path string, args ...string) string {
+	t.Helper()
+	out, err := gitOutput(gitCommand(t.Context(), path, args...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSuffix(out, "\n")
+}
+
+func createGitRepository(t *testing.T) string {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_COUNT", "0")
+	root := canonicalTemp(t)
+	fixtureGit(t, root, "init", "-b", "devel")
+	fixtureGit(t, root, "config", "user.email", "workspace-gc-test@example.invalid")
+	fixtureGit(t, root, "config", "user.name", "workspace-gc Test")
+	fixtureGit(t, root, "commit", "--allow-empty", "-m", "initial")
+	setFixtureDefault(t, root)
+	return root
+}
+
+func setFixtureDefault(t *testing.T, path string) {
+	t.Helper()
+	fixtureGit(t, path, "update-ref", "refs/remotes/origin/devel", "HEAD")
+	fixtureGit(t, path, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/devel")
+}
+
+func fixtureWorktree(t *testing.T, repository, branch string) string {
+	t.Helper()
+	path := filepath.Join(canonicalTemp(t), "worktree")
+	fixtureGit(t, repository, "worktree", "add", "-b", branch, "--", path)
+	return path
+}
+
+func TestGitDoesNotDeleteBranchThatMovedAfterInspection(t *testing.T) {
+	path := createGitRepository(t)
+	fixtureGit(t, path, "branch", "changes")
+	repo, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := gitBranch{"refs/heads/changes", repo.mainTip}
+	finding := findLandedGitItem(t.Context(), repo, gitTarget{branch: branch}, nil)
+	if finding.verdict != candidate {
+		t.Fatalf("unexpected finding: %+v", finding)
+	}
+	newTip := fixtureGit(t, path, "commit-tree", "-m", "new work", "-p", branch.tip, branch.tip+"^{tree}")
+	fixtureGit(t, path, "update-ref", branch.ref, newTip)
+	removed := gitRemoval(finding, repo.removeBranch(t.Context(), branch))
+	if removed.status != skipped {
+		t.Fatalf("expected skip after branch advanced, got %+v", removed)
+	}
+	if actual := fixtureGit(t, path, "rev-parse", branch.ref); actual != newTip {
+		t.Fatalf("new tip lost: got %s want %s", actual, newTip)
+	}
+}
+
+func TestGitProofOfLandedWork(t *testing.T) {
+	path := createGitRepository(t)
+	wt := fixtureWorktree(t, path, "squashed")
+	writeFixture(t, filepath.Join(wt, "feature"), []byte("feature"))
+	fixtureGit(t, wt, "add", "feature")
+	fixtureGit(t, wt, "commit", "-m", "feature one")
+	writeFixture(t, filepath.Join(wt, "feature"), []byte("feature improved"))
+	fixtureGit(t, wt, "commit", "-am", "feature two")
+	tip := fixtureGit(t, wt, "rev-parse", "HEAD")
+
+	repo, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := gitBranch{"refs/heads/squashed", tip}
+	closed := []pullRequest{{Number: 1, State: "CLOSED", Head: tip, Base: "devel"}}
+	if finding := findLandedGitItem(t.Context(), repo, gitTarget{branch: branch}, closed); finding.verdict != review {
+		t.Fatalf("closed PR with unique work should require review: %+v", finding)
+	}
+
+	fixtureGit(t, path, "merge", "--squash", branch.ref)
+	fixtureGit(t, path, "commit", "-m", "features from squash")
+	setFixtureDefault(t, path)
+	repo, err = openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reason := repo.landed(t.Context(), tip, nil); !strings.Contains(reason, "tree unchanged") {
+		t.Fatalf("squash merge was not recognized using local proof: %q", reason)
+	}
+}
+
+func TestGitLandedPatchesPreserveWhitespace(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		want verdict
+	}{
+		{name: "whitespace changes the patch", want: review},
+		{name: "a cherry-pick moved down the file", want: candidate},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := createGitRepository(t)
+			const contextLines = "# first\n# second\n# third\n# fourth\n"
+			writeFixture(t, filepath.Join(path, "code.py"), []byte(contextLines+"value = 'old'\n"))
+			fixtureGit(t, path, "add", "code.py")
+			fixtureGit(t, path, "commit", "-m", "base")
+			wt := fixtureWorktree(t, path, "feature")
+			writeFixture(t, filepath.Join(wt, "code.py"), []byte(contextLines+"value = 'a b'\n"))
+			fixtureGit(t, wt, "commit", "-am", "change value")
+			valueTip := fixtureGit(t, wt, "rev-parse", "HEAD")
+			writeFixture(t, filepath.Join(wt, "feature.txt"), []byte("another change\n"))
+			fixtureGit(t, wt, "add", "feature.txt")
+			fixtureGit(t, wt, "commit", "-m", "add a file")
+			tip := fixtureGit(t, wt, "rev-parse", "HEAD")
+
+			if tt.want == candidate {
+				writeFixture(t, filepath.Join(path, "code.py"), []byte("# upstream header\n"+contextLines+"value = 'old'\n"))
+				fixtureGit(t, path, "commit", "-am", "shift lines")
+				fixtureGit(t, path, "cherry-pick", valueTip, tip)
+			} else {
+				writeFixture(t, filepath.Join(path, "code.py"), []byte(contextLines+"value = 'ab'\n"))
+				fixtureGit(t, path, "commit", "-am", "change value differently")
+				fixtureGit(t, path, "cherry-pick", tip)
+			}
+			writeFixture(t, filepath.Join(path, "code.py"), []byte(contextLines+"value = 'later'\n"))
+			fixtureGit(t, path, "commit", "-am", "edit value again")
+			setFixtureDefault(t, path)
+			repo, err := openGitRepository(t.Context(), path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if repo.sameTreeAfterMerge(t.Context(), tip) {
+				t.Fatal("the fixture must exercise the patch-equivalence fallback")
+			}
+			branch := gitBranch{"refs/heads/feature", tip}
+			if found := findLandedGitItem(t.Context(), repo, gitTarget{branch: branch}, nil); found.verdict != tt.want {
+				t.Fatalf("got %+v, want %s", found, tt.want)
+			}
+		})
+	}
+}
+
+func TestGitLandedPatchesCompareBinaryPaths(t *testing.T) {
+	path := createGitRepository(t)
+	for _, file := range []string{"a.bin", "b.bin", "c.bin"} {
+		writeFixture(t, filepath.Join(path, file), []byte("\x00before"))
+	}
+	fixtureGit(t, path, "add", ".")
+	fixtureGit(t, path, "commit", "-m", "binary files")
+	wt := fixtureWorktree(t, path, "feature")
+	for _, file := range []string{"a.bin", "b.bin"} {
+		writeFixture(t, filepath.Join(wt, file), []byte("\x00after"))
+	}
+	fixtureGit(t, wt, "commit", "-am", "change a and b")
+	tip := fixtureGit(t, wt, "rev-parse", "HEAD")
+	for _, file := range []string{"a.bin", "c.bin"} {
+		writeFixture(t, filepath.Join(path, file), []byte("\x00after"))
+	}
+	fixtureGit(t, path, "commit", "-am", "change a and c")
+	setFixtureDefault(t, path)
+	repo, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reason := repo.landed(t.Context(), tip, nil); reason != "" {
+		t.Fatalf("changes to different binary paths must not match: %s", reason)
+	}
+}
+
+func TestWorktreeRemovalRejectsNewChanges(t *testing.T) {
+	path := createGitRepository(t)
+	wt := fixtureWorktree(t, path, "changes")
+	repo, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trees, err := repo.worktrees(t.Context())
+	if err != nil || len(trees) != 2 {
+		t.Fatalf("list worktrees: %v, %v", trees, err)
+	}
+	tree := trees[1]
+	if finding := inspectWorktree(t.Context(), tree, false, worktreeUse{}); finding.verdict != "" {
+		t.Fatalf("expected clean worktree to reach landed-work check: %+v", finding)
+	}
+	if finding := findLandedGitItem(t.Context(), repo, gitTarget{worktree: &tree}, nil); finding.verdict != candidate {
+		t.Fatalf("expected landed worktree to be eligible: %+v", finding)
+	}
+	writeFixture(t, filepath.Join(wt, "unsaved"), []byte("keep this"))
+	if err := repo.removeWorktree(t.Context(), tree); err == nil {
+		t.Fatal("new untracked file did not prevent removal")
+	}
+	if _, err := os.Stat(filepath.Join(wt, "unsaved")); err != nil {
+		t.Fatalf("untracked file was not preserved: %v", err)
+	}
+}
+
+func TestWorktreeIndexFlagsPreventPrune(t *testing.T) {
+	for _, flag := range []string{"assume-unchanged", "skip-worktree"} {
+		t.Run(flag, func(t *testing.T) {
+			root := createGitRepository(t)
+			name := "tracked\nfile"
+			writeFixture(t, filepath.Join(root, name), []byte("saved"))
+			fixtureGit(t, root, "add", "--", name)
+			fixtureGit(t, root, "commit", "-m", "track file")
+			setFixtureDefault(t, root)
+			wt := fixtureWorktree(t, root, "landed")
+			repo, err := openGitRepository(t.Context(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			trees, err := repo.worktrees(t.Context())
+			if err != nil || len(trees) != 2 {
+				t.Fatalf("list worktrees: %v, %v", trees, err)
+			}
+			tree := trees[1]
+			target := gitTarget{worktree: &tree}
+			finding := findLandedGitItem(t.Context(), repo, target, nil)
+			if finding.verdict != candidate {
+				t.Fatalf("expected clean worktree to be eligible: %+v", finding)
+			}
+
+			fixtureGit(t, wt, "update-index", "--"+flag, "--", name)
+			path := filepath.Join(wt, name)
+			writeFixture(t, path, []byte("uncommitted edit"))
+			if status := fixtureGit(t, wt, "status", "--porcelain=v1"); status != "" {
+				t.Fatalf("fixture edit is visible to Git status: %q", status)
+			}
+			preview := findLandedGitItem(t.Context(), repo, target, nil)
+			if preview.verdict != keep || preview.reason != worktreeIndexFlagsReason {
+				t.Fatalf("preview did not protect the flagged worktree: %+v", preview)
+			}
+			outcome := gitRemoval(finding, repo.removeWorktree(t.Context(), tree))
+			if outcome.status != skipped || outcome.reason != worktreeIndexFlagsReason {
+				t.Fatalf("removal did not recheck the index flags: %+v", outcome)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != "uncommitted edit" {
+				t.Fatalf("hidden edit was not preserved: %q, %v", data, err)
+			}
+		})
+	}
+}
+
+func TestGitHubWaitDoesNotHoldBazelAndWorktreeUnblocksItsBase(t *testing.T) {
+	root := createGitRepository(t)
+	wt := fixtureWorktree(t, root, "already-landed")
+	fixtureGit(t, root, "config", "branch.already-landed.remote", "origin")
+	output := canonicalTemp(t)
+	ready := createBase(t, output, filepath.Join(output, "missing"))
+	dependent := createBase(t, output, wt)
+	locations := []baseLocation{ready, dependent}
+	report := newReport(io.Discard, io.Discard, true, false, false, locations)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	lookupStarted := make(chan struct{})
+	readyRemoved := make(chan struct{})
+	dependentInspected := make(chan struct{})
+	events := startGitCleanup(ctx, gitPlan{path: root, worktrees: true, branches: true, prune: true, lookup: func(ctx context.Context, _ gitRepository, _ []string, _ chan<- pullRequestBatch) {
+		close(lookupStarted)
+		select {
+		case <-readyRemoved:
+		case <-ctx.Done():
+			return
+		}
+		select {
+		case <-dependentInspected:
+		case <-ctx.Done():
+			return
+		}
+	}})
+
+	err := runCleanup(ctx, locations, 2, true, baseOperations{
+		inspect: func(location baseLocation) baseFinding {
+			finding := inspectBase(location, hostState{})
+			if location == dependent {
+				// Test scratch directories may be eligible for removal
+				// even while their workspace exists. Exercise the same
+				// dependency used for a durable worktree.
+				finding.verdict, finding.reason = keep, "workspace still exists"
+				finding.waitsForWorkspace = true
+				close(dependentInspected)
+			}
+			return finding
+		},
+		remove: func(ctx context.Context, finding baseFinding) removalResult {
+			if finding.location == ready {
+				select {
+				case <-lookupStarted:
+				case <-ctx.Done():
+				}
+			}
+			if finding.location == dependent {
+				if _, err := os.Stat(wt); !errors.Is(err, os.ErrNotExist) {
+					return removalResult{path: finding.location.path, status: failed, reason: fmt.Sprintf("worktree still exists: %v", err)}
+				}
+			}
+			result := removeBase(ctx, finding, absentHost)
+			if finding.location == ready && result.status == removed {
+				close(readyRemoved)
+			}
+			return result
+		},
+	}, report, events, nil, nil)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("cleanup failed or stalled: %v, %v", err, ctx.Err())
+	}
+	if report.removals[removed] != 2 || report.rows[gitWorktrees].removals[removed] != 1 ||
+		report.rows[gitBranches].removals[removed] != 1 {
+		t.Fatalf("expected two bases, one branch and one worktree removed: %+v %+v", report.removals, report.rows)
+	}
+	if branches := fixtureGit(t, root, "branch", "--format=%(refname:short)"); branches != "devel" {
+		t.Fatalf("unexpected remaining branches: %q", branches)
+	}
+	if _, err := gitOutput(gitCommand(t.Context(), root, "config", "--get", "branch.already-landed.remote")); err == nil {
+		t.Fatal("deleted branch retained its tracking configuration")
+	}
+}
+
+func TestGitCleanupInterleavesInspectionDeletionAndPRBatches(t *testing.T) {
+	root := createGitRepository(t)
+	first := fixtureWorktree(t, root, "a-landed")
+	later := fixtureWorktree(t, root, "b-dirty")
+	open := fixtureWorktree(t, root, "c-open")
+	writeFixture(t, filepath.Join(later, "unsaved"), []byte("keep this"))
+
+	// Pause one real removal. Make the next checkout's status wait until
+	// that removal has started so observing its finding proves overlap.
+	bin := canonicalTemp(t)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, release := filepath.Join(bin, "started"), filepath.Join(bin, "release")
+	wrapper := filepath.Join(bin, "git")
+	writeFixture(t, wrapper, []byte(`#!/bin/sh
+if [ "$3" = worktree ] && [ "$4" = remove ] && [ "$6" = "$GC_FIRST_WORKTREE" ]; then
+    touch "$GC_REMOVE_STARTED"
+    while [ ! -f "$GC_REMOVE_RELEASE" ]; do sleep 0.02; done
+elif [ "$3" = status ] && [ "$2" = "$GC_NEXT_WORKTREE" ]; then
+    while [ ! -f "$GC_REMOVE_STARTED" ]; do sleep 0.02; done
+fi
+exec "$GC_REAL_GIT" "$@"
+`))
+	if err := os.Chmod(wrapper, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GC_REAL_GIT", git)
+	t.Setenv("GC_FIRST_WORKTREE", first)
+	t.Setenv("GC_NEXT_WORKTREE", later)
+	t.Setenv("GC_REMOVE_STARTED", started)
+	t.Setenv("GC_REMOVE_RELEASE", release)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	firstBatch, lastBatch := make(chan struct{}), make(chan struct{})
+	events := startGitCleanup(ctx, gitPlan{
+		path: root, worktrees: true, branches: true, prune: true,
+		lookup: func(ctx context.Context, _ gitRepository, _ []string, batches chan<- pullRequestBatch) {
+			select {
+			case <-firstBatch:
+				batches <- pullRequestBatch{refs: []string{"refs/heads/a-landed"}}
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case <-lastBatch:
+				batches <- pullRequestBatch{
+					refs: []string{"refs/heads/c-open"},
+					prs:  map[string][]pullRequest{"refs/heads/c-open": {{Number: 42, State: "OPEN"}}},
+				}
+			case <-ctx.Done():
+			}
+		},
+	})
+	defer func() {
+		cancel()
+		// Release the Git mutation even if the scheduling assertion failed.
+		if err := os.WriteFile(release, nil, 0o600); err != nil {
+			t.Error(err)
+		}
+		for range events {
+		}
+	}()
+
+	var inspectedDuringDeletion, removedWorktree, removedBranch, keptOpen bool
+	for {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("cleanup stalled (overlap=%t, worktree removed=%t, branch removed=%t)", inspectedDuringDeletion, removedWorktree, removedBranch)
+		case event, ok := <-events:
+			if !ok {
+				if !inspectedDuringDeletion || !removedWorktree || !removedBranch || !keptOpen {
+					t.Fatalf("missing cleanup outcomes (overlap=%t, worktree removed=%t, branch removed=%t, open PR kept=%t)",
+						inspectedDuringDeletion, removedWorktree, removedBranch, keptOpen)
+				}
+				return
+			}
+			switch item := event.(type) {
+			case gitFinding:
+				switch {
+				case item.item == root:
+					// Local classification must work before any PR batch completes.
+					close(firstBatch)
+				case item.item == later && item.verdict == keep:
+					if _, err := os.Stat(first); err != nil {
+						t.Fatalf("paused worktree should still exist: %v", err)
+					}
+					inspectedDuringDeletion = true
+					writeFixture(t, release, nil)
+				case item.item == open && item.verdict == keep && item.reason == "PR #42 is open":
+					keptOpen = true
+				}
+			case gitOutcome:
+				switch item.item {
+				case first:
+					removedWorktree = item.status == removed
+				case "a-landed":
+					if !removedWorktree || item.status != removed {
+						t.Fatalf("branch removal must follow successful worktree removal: %+v", item)
+					}
+					removedBranch = true
+					// A slow unrelated PR batch must not gate either deletion.
+					close(lastBatch)
+				}
+			}
+		}
+	}
+}
+
+func TestTerminalProgressFitsAndAligns(t *testing.T) {
+	var out bytes.Buffer
+	report := newReport(&out, &out, true, false, false, nil)
+	report.addGitInventory(gitInventory{kind: gitWorktrees, total: 2})
+	report.addGitInventory(gitInventory{kind: gitBranches, total: 6})
+	report.gitInspected(gitFinding{kind: gitWorktrees, item: "a", verdict: candidate})
+	report.gitFinished(gitOutcome{kind: gitWorktrees, item: "a", status: removed})
+	for _, prune := range []bool{false, true} {
+		report.prune = prune
+		for _, width := range []int{30, 70, 79, 90} {
+			frame := report.progressFrame("Workspace cleanup").render(width)
+			if !strings.Contains(frame, "Worktrees") || !strings.Contains(frame, "Branches") || lipgloss.Width(frame) > width {
+				t.Fatalf("bad progress layout at width %d in prune=%v:\n%s", width, prune, frame)
+			}
+			if width >= 70 && (!strings.Contains(frame, "━") || !strings.Contains(frame, "─")) {
+				t.Fatalf("missing the live progress bar at width %d in prune=%v:\n%s", width, prune, frame)
+			}
+		}
+	}
+	if out.Len() != 0 {
+		t.Fatalf("unexpected per-item output: %q", out.String())
+	}
+}
+
+func TestInlineProgressViewResizesAndClearsWithBubbleTea(t *testing.T) {
+	report := newReport(io.Discard, io.Discard, false, false, false, nil)
+	report.addGitInventory(gitInventory{kind: gitWorktrees, total: 2})
+	report.gitInspected(gitFinding{kind: gitWorktrees, verdict: keep})
+	model := progressModel{frame: report.progressFrame("Workspace cleanup"), width: 80}
+	report.gitInspected(gitFinding{kind: gitWorktrees, verdict: candidate})
+
+	wide := model.View()
+	if wide.AltScreen || !strings.Contains(wide.Content, "━") || !strings.Contains(wide.Content, "1/2") {
+		t.Fatalf("unexpected wide view: %q", wide.Content)
+	}
+	next, _ := model.Update(tea.WindowSizeMsg{Width: 30, Height: 24})
+	narrow := next.View()
+	if narrow.AltScreen || !strings.Contains(narrow.Content, "Worktrees 1/2") || lipgloss.Width(narrow.Content) >= 30 {
+		t.Fatalf("unexpected narrow view: %q", narrow.Content)
+	}
+	finished, quit := next.Update(stopProgressMsg{})
+	if view := finished.View(); view.AltScreen || view.Content != "" {
+		t.Fatalf("the live view should clear before the summary: %+v", view)
+	}
+	if _, ok := quit().(tea.QuitMsg); !ok {
+		t.Fatal("expected the renderer to quit")
+	}
+}

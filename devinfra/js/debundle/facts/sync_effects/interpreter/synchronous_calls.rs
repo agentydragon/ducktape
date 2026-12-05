@@ -11,7 +11,6 @@ use analysis::facts::statement_facts::{
     CallbackFactoryBarrierFact, CallbackFactoryBarrierRejection, HeapContentCells, StatementFacts,
 };
 use analysis_domain::integrity::IntrinsicSlot;
-use analysis_domain::item_views::TopLevelItemView;
 use analysis_vocabulary::inputs::{
     AnalysisInputs, NativeInputKind, NativeIntrinsic, ProofDependencies,
 };
@@ -21,6 +20,7 @@ use execution_index::intrinsic_roots::native_own_data_read_slots;
 use execution_index::{Call, CallKind, ExecutionIndex, native_call_identity_key};
 use imbl::OrdMap;
 use inference::{FactContext, IterativeInference, IterativeRules};
+use js_ast::TopLevelItemView;
 use purity::ChunkCodeGraph;
 use purity::callable_inference::CallableInferenceInputs;
 use purity::semantic_inference::SemanticFacts;

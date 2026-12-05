@@ -2,12 +2,14 @@
 
 Environments serves EnvironmentService on every replica at `environments:8082`, using the
 existing Sandbox Controller service SVID; reconcilers and lifecycle-fact observation stay leader-only.
-See [the serving contract](SPEC.md#environmentservice-listener). App and Actions use this receiver with
-service SVIDs. Actions preserves effective-Identity delegation for list/get/resume and the separate
+See [the serving contract](SPEC.md#environmentservice-listener). App, Actions and Sessions use this
+receiver with service SVIDs; Sessions reads its Sandbox inventory here as a service reader. Actions preserves effective-Identity delegation for list/get/resume and the separate
 launcher grant for reviewed orchestration. Managed Sandbox CLIs use the dedicated local EnvironmentService route.
-Explicit resume is implemented in `internal/resume` without a wake-budget dependency. Dispatcher
-owns automatic wake execution and budgeting; the two owners share `environments/lifecycle` policy
-and guarded writes, with independent policy views and no Environments-to-Sessions call.
+Explicit resume and `WakeEnvironment` are implemented in `internal/resume` without a wake-budget
+dependency, over `environments/lifecycle` policy and guarded writes. Sessions owns automatic wake
+budgeting and requests each automatic wake through `WakeEnvironment`; there is no
+Environments-to-Sessions call. `wake_executors` grants `WakeEnvironment` to exact service SVIDs, and
+`wake_service_callers` names the service requesters whose automatic wake it accepts.
 Enabling `environment_service` requires the accepting Controller image to be pinned first; remove
 that configuration before rolling back to an image that cannot decode it.
 
@@ -62,7 +64,12 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   Bazel inputs, so no generated Go file is committed.
 - [`controller.go`](internal/controller/controller.go): one reconcile per `Sandbox`. Its VM (`Owns`), its ConfigMap,
   WorkloadCredential, its Pods, VMI and state PVC (by the Sandbox label), and the
-  templates and Identity it names (by a field index) map back to it.
+  templates and Identity it names (by a field index) map back to it. Every object the controller makes for a
+  Sandbox also carries the Sandbox's UID label (`agentplane.allegedly.works/sandbox-uid`), which names its
+  Sandbox without an owner reference or the name; [`labels.go`](internal/controller/labels.go) adds it to
+  children made before it existed.
+- [`teardown.go`](internal/controller/teardown.go): a deleted Sandbox's Pod and VM, then its PVCs and launch
+  ConfigMap, found by the UID label, deleted before the finalizer clears.
 - [`vm.go`](internal/controller/vm.go): a VM Sandbox's VirtualMachine (types from `kubevirt.io/api`), its run strategy,
   and the VMI and virt-launcher Pod its status comes from.
 - [`internal/runtimecredentials`](internal/runtimecredentials): credential decisions, Identity subject fences
@@ -107,14 +114,34 @@ VirtualMachines and VMIs. Without that API, VM Sandboxes report `Running=False` 
 in-cluster config or `KUBECONFIG`, serves metrics on `:8080` and `/healthz`/`/readyz`
 on `:8081`, and replicas elect a leader by a Lease in the namespace.
 
+With the optional `record_store` block, every replica migrates the Environments PostgreSQL database
+(URL in `AGENTPLANE_ENVIRONMENTS_DATABASE_URL`) before the manager starts. The leader then copies each
+Sandbox in the namespace into `sandbox_record`, one row per name holding the whole object and, in its
+own column, its resource version; it removes the row once the API server no longer has the name. A
+row takes only a newer resource version (they compare as integers, KEP-5504), so a late copy never
+replaces a newer one. EnvironmentService and resume also write each Sandbox they create or change
+through to its row before answering; a failed write-through is logged and left to the leader. A sweep
+at startup and every `sweep_interval_s` drops rows of Sandboxes deleted while no replica led. Every
+row change NOTIFYs `sandbox_record_changes` with the row's `namespace/name` in its transaction. The
+custom resources stay the authority.
+
+With `serve_reads` (it needs `environment_service`), EnvironmentService answers Get, List and Watch
+from the rows: a watch re-reads a Sandbox when its row's notice arrives, and every row it shows or
+the table holds when the LISTEN connection drops or returns. The Runtime proxy reads Sandboxes from
+the rows too, with no Sandbox informer: it reconciles a Sandbox's Runtime observer when its row's
+notice arrives, and every recorded Sandbox when the LISTEN connection drops or returns. Its Pods and
+KubeVirt objects stay informer reads. A replica is not ready while that connection is down. Mutations
+still read the API server, whose `resourceVersion` their optimistic writes need.
+
 ## Design notes
 
-- **A finalizer on every Sandbox**, unlike the Policy Controller: the seal and the Pod or VM
-  must be done before the Sandbox, and with it the owned state PVC, can go.
+- **A finalizer on every Sandbox**, unlike the Policy Controller: the seal, the Pod or VM and the
+  PVCs must be gone before the Sandbox can go.
 - **The PVC's owner reference does not block deletion.** Under foreground propagation or namespace
   deletion a blocking reference would remove the state while a sealing runner still writes to it.
-- **The Pod is deleted before the finalizer clears**, in separate reconciles, so the PVC, which
-  garbage collection removes afterwards, never goes while a container can still write to it.
+- **The controller deletes the PVCs, not garbage collection**, and only once no Pod, VM or VMI of
+  the Sandbox is left, so a PVC never goes while a container can still write to it. It finds them
+  by the UID label, so teardown does not depend on the Sandbox CR's owner references.
 - **The runner seals, the controller asks.** The seal is a unary `EnvironmentRuntime.Quiesce` through the Environments
   proxy. The controller records the last request time for that runner incarnation before calling,
   and makes at most three attempts on transient `Unavailable` replies within one 30-second handshake, opening a new connection through the stable
@@ -152,8 +179,7 @@ on `:8081`, and replicas elect a leader by a Lease in the namespace.
   Controller-bound Runtime UID and may call using the current Sandbox UID,
   workload UID and Runtime boot ID.
 - **Gotcha:** a deleted Sandbox whose runner cannot seal stays in `Quiescing`. To give up on the seal,
-  remove the finalizer by hand: the PVC is owned, so it goes with the Sandbox, and the Pod or VM
-  with it.
+  remove the finalizer by hand: the PVCs and the Pod or VM are owned, so they go with the Sandbox.
 - **No Pod waits on its Identity's bindings' readers.** Every reader fails closed, so a grant applied
   after the Pod starts only refuses its first requests, as for a running Pod whose
   Identity's grants change; a gate would make every Sandbox depend on every reader, optional ones included.

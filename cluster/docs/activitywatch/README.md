@@ -68,12 +68,6 @@ HTTP 503 responses trigger a server restart once the database filesystem has fre
 blocks and inodes. The health service logs deferred and attempted recovery in
 `journalctl --user -u activitywatch-server-health.service`.
 
-TODO: Consider reserved local storage for each device's ActivityWatch database,
-such as a dedicated partition or filesystem, so other workloads filling the root
-filesystem cannot interrupt capture. Preserve capture while offline and without
-a running or reachable Kubernetes cluster; also account for the reserved storage
-itself filling up.
-
 ## Query Auth
 
 Humans browse through the Authentik-protected `activitywatch.allegedly.works` route.

@@ -6,9 +6,9 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 
 use artifact::metrics::OutputMetrics;
-use artifact::paths::module_path_from_path;
 use artifact::reports::{ArtifactChunkRecord, ChunkDecompositionOutput};
 use output_layout::DebundleOutputLayout;
+use paths::module_path_from_path;
 use reconstruction::{EmittablePlan, ValidatedPlan};
 use report_io::write_json;
 use source_identity::ChunkId;

@@ -133,6 +133,60 @@ func TestABoxPresentsACredentialOfItsOwnFromItsSidecarAlone(t *testing.T) {
 	}
 }
 
+func TestPolicyServiceBoxPinsItsRegistrationWithoutAnOwnerReference(t *testing.T) {
+	const registrationUID = "5407a509-c30d-41de-ae5c-92e20ee34253"
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+		Name: "test-box",
+		Annotations: map[string]string{
+			registrationUIDAnnotation: registrationUID,
+		},
+	}}
+
+	if got := (&Inventory{}).boxRecordUID(pod); got != types.UID(registrationUID) {
+		t.Errorf("PolicyService box registration UID = %q, want %q", got, registrationUID)
+	}
+	if got := (&Inventory{records: objects}).boxRecordUID(pod); got != types.UID(registrationUID) {
+		t.Errorf("native rollback lost the PolicyService registration UID %q", got)
+	}
+	for _, invalid := range []string{"", "not-a-uuid", "00000000-0000-0000-0000-000000000000"} {
+		pod.Annotations[registrationUIDAnnotation] = invalid
+		for mode, inventory := range map[string]*Inventory{"PolicyService writer": {}, "native rollback": {records: objects}} {
+			if got := inventory.boxRecordUID(pod); got != "" {
+				t.Errorf("%s trusted invalid registration UID %q", mode, got)
+			}
+		}
+	}
+}
+
+func TestNativeWriterRevokesPolicyServiceBoxAfterRollback(t *testing.T) {
+	f := newFixture(t, nil)
+	inventory := f.inventory()
+	if _, err := f.create(t, inventory, f.caller, "box", testTemplate); err != nil {
+		t.Fatal(err)
+	}
+	f.issuance.Settle(t)
+	pod := f.pod(t, f.caller, "box")
+	record := f.record(t, f.caller, "box")
+
+	// PolicyService-backed boxes cannot use the Kubernetes owner reference for garbage collection. This models the
+	// exact metadata the API Service writes while the native requester still has to revoke the Kubernetes record.
+	pod.OwnerReferences = nil
+	if pod.Annotations == nil {
+		pod.Annotations = make(map[string]string)
+	}
+	pod.Annotations[registrationUIDAnnotation] = string(record.UID)
+	if _, err := server.Clientset.CoreV1().Pods(f.binding.Namespace).Update(t.Context(), pod, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if existed, err := inventory.Dispose(t.Context(), f.caller, "box"); err != nil || !existed {
+		t.Fatalf("Dispose() = %t, %v; want the PolicyService-pinned box to be disposed after rollback", existed, err)
+	}
+	if err := objects.Get(t.Context(), types.NamespacedName{Namespace: f.binding.Namespace, Name: record.Name}, &workloadapi.WorkloadCredential{}); !apierrors.IsNotFound(err) {
+		t.Errorf("the rolled-back native writer left PolicyService registration %s live: %v", record.UID, err)
+	}
+}
+
 // A box made from a template with no egress sidecar has nothing that could present a credential, and mounts none.
 func TestAnOfflineBoxMountsNoCredential(t *testing.T) {
 	f := newFixture(t, func(spec *corev1.PodSpec) { spec.Containers = spec.Containers[:1] })

@@ -20,9 +20,9 @@
 //! - `collector` — the single-pass [`StatementFactsCollector`] and the
 //!   inline-effect collector it delegates to.
 //!
-//! Top-level item views, lazy/eager position tracking and the other
-//! syntactic domain helpers live in the `analysis_domain` crate; the
-//! prelude below globs its `item_views` and `lazy_boundary` modules.
+//! Top-level item views live in `js_ast`, the other syntactic domain helpers
+//! in `analysis_domain::item_views`, lazy/eager position tracking in
+//! `lazy_boundary`; the prelude below imports all three.
 
 pub(crate) use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,15 +36,17 @@ pub(crate) use swc_ecma_ast::*;
 pub(crate) use swc_ecma_visit::{Visit, VisitWith};
 
 pub(crate) use analysis_domain::item_views::*;
-pub(crate) use analysis_domain::lazy_boundary::*;
-pub(crate) use analysis_domain::{
-    impl_lazy_callable_visits, impl_lazy_class_visits, impl_lazy_optional_path_visits,
-};
 pub(crate) use analysis_vocabulary::execution_evidence::{SourceLocation, SourceLocator};
 pub(crate) use analysis_vocabulary::inputs::{
     AnalysisInputs, KnownEffect, LocalEffectPolicy, ValidatedNativeOperationFacts,
 };
 pub(crate) use analysis_vocabulary::purity::Purity;
+pub(crate) use js_ast::{StatementKind, classify_item};
+pub(crate) use js_ast::{TopLevelItemView, collect_declared_names, top_level_item_views};
+pub(crate) use lazy_boundary::*;
+pub(crate) use lazy_boundary::{
+    impl_lazy_callable_visits, impl_lazy_class_visits, impl_lazy_optional_path_visits,
+};
 pub(crate) use purity::{
     ChunkCodeGraph, LocalClassConstructionShapes, LocalClassHeapProof, PurityScope,
     RedundantPureMemberHint, RedundantPurityHint, SetIterableProof, SetIterableShapes,

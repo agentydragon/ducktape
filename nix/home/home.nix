@@ -19,7 +19,7 @@ let
     inherit lib pkgs pkgsUnstable;
     artifacts = ducktape-artifacts;
   };
-  # The nixos-26.05 channel still packages the October 2025 Pop Shell snapshot,
+  # The nixos-26.05 channel packaged the October 2025 Pop Shell snapshot,
   # which only declares support through GNOME 49. The already-pinned unstable
   # package carries upstream's GNOME 50 support; keep release packages on older
   # GNOME hosts so this compatibility override is no broader than necessary.
@@ -80,7 +80,7 @@ in
     # TODO(gemini-cli): Gemini CLI integration disabled (unused). home-manager
     # 26.05 renamed `programs.gemini-cli` → `programs.antigravity-cli` (Google
     # rebrand) via mkRenamedOptionModule, and `antigravity-cli` is only in
-    # nixpkgs-unstable, not the nixos-26.05 release wyrm2 pins — so setting
+    # nixpkgs-unstable rather than the former nixos-26.05 release — so setting
     # programs.gemini-cli forces `pkgs.antigravity-cli` and fails eval. Never used
     # it. Later: either migrate the custom module + personal integration to
     # programs.antigravity-cli (once the package is in a release) or delete them.
@@ -331,7 +331,7 @@ in
     enable = true;
     defaultCacheTtl = 28800;
     maxCacheTtl = 86400;
-    pinentry.package = pkgs.pinentry-gtk2;
+    pinentry.package = pkgs.pinentry-gnome3;
   };
 
   services.ssh-agent.enable = true;

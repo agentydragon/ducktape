@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
-# Fast syntax check for Ansible files in pre-commit
-# Only runs ansible-playbook --syntax-check on playbooks (much faster than ansible-lint)
-# Full ansible-lint validation happens in CI
-#
-# Pre-commit's files/exclude patterns ensure only root-level playbook YAML
-# files are passed here. Non-playbooks and subdirectory files are filtered out
-# before this script runs.
+# Check the playbooks selected by the required CI workflow.
+# The separate Ansible-lint workflow runs broader lint checks.
 
 set -euo pipefail
 
@@ -14,7 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR/.."
 
 # Syntax check each playbook passed by pre-commit.
-# Pre-commit passes paths like "ansible/atlas.yaml" — strip prefix.
+# The workflow passes repository-relative paths such as ansible/atlas.yaml.
 exit_code=0
 for arg in "$@"; do
   playbook="${arg#ansible/}"

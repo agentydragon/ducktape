@@ -21,6 +21,7 @@ from agentplane.mcp_edge.oauth_settings import OAuthSettings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
+    EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
@@ -86,6 +87,9 @@ def test_fixture_exposes_environments(mcp_fixture: rendered_fixture.RenderedFixt
     certificate = _resource(docs, "Certificate", "environments-client-workload")["spec"]
     assert certificate["dnsNames"] == [f"environments.{NAMESPACE}.svc.cluster.local"]
     assert certificate["uris"] == [SANDBOX_CONTROLLER_URI]
+    environments = yaml.safe_load(_resource(docs, "ConfigMap", "environments-settings")["data"]["config.yaml"])
+    assert "resolve_workloads_via_policy_service" not in environments["environment_service"]
+    assert environments["policy_service"]["tls"]["client_uri"] == SANDBOX_CONTROLLER_URI
 
 
 def _host_port(address: str) -> tuple[str, int]:
@@ -196,6 +200,30 @@ def test_pod_profile_omits_mcp_edge_database_and_keeps_app_and_action_flows(runf
     assert AnyHttpUrl(app_config["connection_service_url"]) == AnyHttpUrl(
         f"https://{fixture_chart.MCP_EDGE_SERVICE.authority}"
     )
+
+
+def test_pod_platform_fixture_keeps_native_trust_and_cli_routes(runfiles: Runfiles) -> None:
+    fixture = _read_fixture(runfiles, "K3S_POD_PLATFORM_FIXTURE_RLOCATION")
+    full = _read_fixture(runfiles, "K3S_POD_NATIVE_FIXTURE_RLOCATION")
+    receivers = {"history-service", "notifications"}
+    for kind in ("Deployment", "Service"):
+        platform_names = {doc["metadata"]["name"] for doc in fixture.objects if doc["kind"] == kind}
+        full_names = {doc["metadata"]["name"] for doc in full.objects if doc["kind"] == kind}
+        assert platform_names == full_names - receivers
+
+    # The CLI and the trust probes still use the ordinary workload's Pod, certificate and control route.
+    for kind, name in (
+        ("SandboxTemplate", fixture_chart.POD_TEMPLATE),
+        ("Certificate", "sessions-client-workload"),
+        ("Certificate", "environments-client-workload"),
+    ):
+        assert _resource(fixture.objects, kind, name) == _resource(full.objects, kind, name)
+    egress_settings = _resource(fixture.objects, "ConfigMap", "egress-go-settings")["data"]["settings.yaml"]
+    passthrough = {
+        target.rsplit(":", 1)[0].split(".", 1)[0]
+        for target in yaml.safe_load(egress_settings)["tls_passthrough_targets"]
+    }
+    assert passthrough == {"egress-admin", "actions", "sessions", "environments", "llm-ingress"}
 
 
 @pytest.mark.parametrize("location", ["K3S_DEFAULT_FIXTURE_RLOCATION", "K3S_FIXTURE_RLOCATION"])
@@ -373,6 +401,8 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     egress_config = yaml.safe_load(_resource(docs, "ConfigMap", "egress-go-settings")["data"]["settings.yaml"])
     assert egress_config["forward"]["listen_address"] == "0.0.0.0:8888"
     assert egress_config["rules_namespace"] == NAMESPACE
+    assert "resolve_workloads_via_policy_service" not in egress_config
+    assert egress_config["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
     proxy_env = {entry["name"]: entry for entry in proxy["env"]}
     assert {name for name in proxy_env if name.startswith("AGENTPLANE_EGRESS_")} == {
         EgressSettings.config_file_env,
@@ -428,7 +458,8 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert sessions_config["rpc"]["auth"] == [{"mode": "spiffe", "ca_file": workload_tls.TRUST_BUNDLE_FILE}]
     assert "runner_security" not in sessions_config
     app_certificate = _resource(docs, "Certificate", "app-workload")["spec"]
-    assert set(app_certificate["uris"]) <= set(sessions_config["wake_service_callers"])
+    environments = yaml.safe_load(_resource(docs, "ConfigMap", "environments-settings")["data"]["config.yaml"])
+    assert set(app_certificate["uris"]) <= set(environments["environment_service"]["wake_service_callers"])
 
     sessions_pod_labels = sessions["spec"]["template"]["metadata"]["labels"]
     sessions_listener_ports = {port["name"]: port["containerPort"] for port in container["ports"]}
@@ -458,19 +489,16 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     }
     notifications = yaml.safe_load(_resource(docs, "ConfigMap", "notifications-settings")["data"]["settings.yaml"])
     assert "resolve_workloads_via_policy_service" not in notifications
-    notifications_role = _resource(docs, "Role", "notifications")
-    assert {
-        (resource, tuple(rule["verbs"])) for rule in notifications_role["rules"] for resource in rule["resources"]
-    } == {("serviceaccounts", ("get",)), ("workloadcredentials", ("get",))}
-    assert _resource(docs, "RoleBinding", "notifications")["roleRef"]["name"] == "notifications"
+    assert not any(
+        obj["kind"] in {"Role", "RoleBinding"} and obj["metadata"]["name"] == "notifications" for obj in docs
+    )
     assert notifications["session_dispatcher"]["target"] == endpoint
     assert notifications["session_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     actions_config = yaml.safe_load(_resource(docs, "ConfigMap", "actions-settings")["data"]["settings.yaml"])
-    assert actions_config.get("resolve_workloads_via_policy_service", False) is False
     actions_role = _resource(docs, "Role", "actions")
     assert {
         frozenset(rule["verbs"]) for rule in actions_role["rules"] if rule["resources"] == ["workloadcredentials"]
-    } == {frozenset({"get"}), frozenset({"get", "create", "update", "delete"})}
+    } == {frozenset({"get", "create", "update", "delete"})}
     assert actions_config["session_dispatcher"]["target"] == endpoint
     assert actions_config["session_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     environments_service = _resource(docs, "Service", environment_service.environments_service(NAMESPACE).name)
@@ -479,12 +507,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
         f"{environments_service['metadata']['name']}.{NAMESPACE}.svc.cluster.local:{environments_port}"
     )
     assert actions_config["environment_service"]["tls"]["server_uri"] == SANDBOX_CONTROLLER_URI
-    role = _resource(docs, "Role", "sessions")
-    assert {resource: set(rule["verbs"]) for rule in role["rules"] for resource in rule["resources"]} == {
-        "sandboxes": {"get", "list", "watch", "patch"},
-        "serviceaccounts": {"get", "list", "watch"},
-    }
-    assert sessions_config["resolve_workloads_via_policy_service"] is True
+    assert "resolve_workloads_via_policy_service" not in sessions_config
     policy_config = yaml.safe_load(_resource(docs, "ConfigMap", "policy-controller-settings")["data"]["config.yaml"])
     assert policy_config["workload_reader_namespaces"][GATEWAY_SESSIONS_URI] == [NAMESPACE]
     # The fixture's one Pod execution environment, on its local-path storage.
@@ -610,8 +633,12 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert controller["database_max_connections"] == 8
     assert controller["workload_reader_namespaces"] == {
         ACTIONS_URI: [NAMESPACE],
+        EGRESS_PROXY_URI: [NAMESPACE],
         GATEWAY_SESSIONS_URI: [NAMESPACE],
+        HISTORY_SERVICE_URI: [NAMESPACE],
+        LLM_INGRESS_URI: [NAMESPACE],
         NOTIFICATIONS_URI: [NAMESPACE],
+        SANDBOX_CONTROLLER_URI: [NAMESPACE],
     }
     policy = _resource(docs, "PolicySet", "mcp-edge-test-caller-session-delegation")
     assert policy["spec"]["forProvider"]["rules"] == [
@@ -865,6 +892,8 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert AnyHttpUrl(llm_config["litellm_url"]) == AnyHttpUrl(_TEST_LOCAL_MODEL.url)
     assert llm_config["log_levels"] == {}
     assert "litellm_key" not in llm_config
+    assert "kubeconfig" not in llm_config
+    assert "resolve_workloads_via_policy_service" not in llm_config
     gateway_config = yaml.safe_load(_resource(docs, "ConfigMap", "sessions-settings")["data"]["settings.yaml"])
     sampler_target = gateway_config["central_sampler"]
     assert sampler_target["target"] == central_sampler.service(NAMESPACE).authority
@@ -966,10 +995,9 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert set(notifications_certificate["uris"]).isdisjoint(proxy_readers)
     history = yaml.safe_load(_resource(docs, "ConfigMap", "history-service-config")["data"]["config.yaml"])
     assert set(certificate["uris"]) <= set(history["reader_service_callers"])
-    assert history.get("resolve_workloads_via_policy_service", False) is False
-    history_role = _resource(docs, "Role", "history-service-service-accounts")
-    [registration_rule] = [rule for rule in history_role["rules"] if rule["resources"] == ["workloadcredentials"]]
-    assert registration_rule["verbs"] == ["get"]
+    assert "resolve_workloads_via_policy_service" not in history
+    history_pod = _resource(docs, "Deployment", "history-service")["spec"]["template"]["spec"]
+    assert history_pod["automountServiceAccountToken"] is False
     bootstrap = _resource(docs, "ConfigMap", "postgres-bootstrap")["data"]["bootstrap.sql"]
     assert "CREATE ROLE app " not in bootstrap
 

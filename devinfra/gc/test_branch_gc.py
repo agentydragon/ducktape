@@ -173,15 +173,38 @@ def test_cherry_picked_branch_past_the_tree_check_is_prunable(repo: GitRepo) -> 
     `content_in_main` reports it unlanded. Patch equivalence still recognises it, with no PR
     to appeal to.
     """
+    context = "first\nsecond\nthird\nfourth\n"
+    repo.commit("f", context + "old\n", "base")
     wt = repo.worktree("wt", "feature")
-    wt.commit("f", "A\n", "feature change")
+    wt.commit("f", context + "a b\n", "feature change")
+    repo.commit("f", "new header\n" + context + "old\n", "shift the lines")
     repo.run("cherry-pick", repo.rev("feature"))
-    repo.commit("f", "B\n", "main advances past the cherry-pick")
-    repo.commit("f", "C\n", "and again")
+    repo.commit("f", "new header\n" + context + "later\n", "main advances past the cherry-pick")
 
     result = _classify(repo, "feature", pr=None)
     assert isinstance(result, bg.PrunableBranch)
     assert (result.reason, result.main) == (bg.PrunableBranchReason.PATCHES_IN_MAIN, "main")
+
+
+def test_branch_with_a_whitespace_distinct_patch_stays_review(repo: GitRepo) -> None:
+    repo.commit("code.py", 'value = "old"\n', "base")
+    wt = repo.worktree("wt", "feature")
+    wt.commit("code.py", 'value = "a b"\n', "feature change")
+    repo.commit("code.py", 'value = "ab"\n', "upstream change")
+
+    assert _classify(repo, "feature", pr=None).reason is bg.ReviewBranchReason.UNMERGED
+
+
+def test_branch_that_updates_different_binary_paths_stays_review(repo: GitRepo) -> None:
+    for name in ("a.bin", "b.bin", "c.bin"):
+        repo.commit(name, "\x00before", "base")
+    wt = repo.worktree("wt", "feature")
+    for target, second in ((wt, "b.bin"), (repo, "c.bin")):
+        for name in ("a.bin", second):
+            (target.path / name).write_bytes(b"\x00after")
+        target.run("-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-am", "binary updates")
+
+    assert _classify(repo, "feature", pr=None).reason is bg.ReviewBranchReason.UNMERGED
 
 
 def test_branch_with_an_unlanded_commit_stays_review(repo: GitRepo) -> None:

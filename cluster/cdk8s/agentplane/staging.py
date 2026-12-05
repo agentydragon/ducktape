@@ -44,6 +44,7 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     TLS,
 )
+from agentplane.policy_controller.settings import WorkloadWriterNamespaces
 from agentplane.sampler.settings import (
     ActionsConfig,
     AnthropicBlockBindingConfig,
@@ -86,7 +87,6 @@ from cluster.cdk8s.agentplane import (
     policy_controller,
     policy_controller_rbac,
     runner_gateway_workload,
-    sandbox_controller,
     staging_config,
     workload_certificate_admission,
     workload_tls,
@@ -131,7 +131,12 @@ from cluster.cdk8s.agentplane.generation import ManifestLayout
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
 from cluster.cdk8s.agentplane.kubernetes_grants import KubernetesGrant
-from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS, chat_completions_id, model_configs
+from cluster.cdk8s.agentplane.model_selections import (
+    STAGING_APP_MODELS,
+    TABBY_FLASH_NEXT_CHAT_ROUTES,
+    chat_completions_id,
+    model_configs,
+)
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
 from cluster.cdk8s.agentplane.sandbox_pod import (
     SECRET_NAME as SANDBOX_SECRET_NAME,
@@ -158,7 +163,16 @@ from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSec
 from cluster.cdk8s.public_coder import egress as public_coder_egress
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.ssh_mcp import config as ssh_mcp
-from model_catalog.catalog import TABBYAPI_QWEN_ABLITERATED, TABBYAPI_QWEN_STOCK, Provider, Route, TokenLimits
+from model_catalog.catalog import (
+    ANTHROPIC_API_ROUTES,
+    ANTIGRAVITY_GEMINI_FLASH,
+    ANTIGRAVITY_GEMINI_FLASH_LITE,
+    GPT6_RESPONSES_ROUTES,
+    TABBYAPI_QWEN_STOCK,
+    Provider,
+    Route,
+    TokenLimits,
+)
 
 _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
@@ -176,12 +190,6 @@ _KUBERNETES_MCP_SERVICE_URL = f"{kubectl_passthrough_mcp.SERVICE.url}/mcp"
 _GROCY_SF_MCP_URL = "https://grocy-mcp-sf.allegedly.works/mcp"
 _GOOGLE_MCP_ORIGIN = f"http://{google_mcp.SERVICE.authority}"
 _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.json"
-# Action-attributed Dispatcher sends use the Actions service's independent broker grant. The
-# Environments service keeps its own wake allowlist from sandbox_controller.WAKE_SERVICE_CALLERS. The
-# Dispatcher's own SVID attributes its mailbox notices.
-DISPATCHER_WAKE_SERVICE_CALLERS = sandbox_controller.WAKE_SERVICE_CALLERS | frozenset(
-    {ACTIONS_URI, GATEWAY_SESSIONS_URI}
-)
 
 
 # Official OpenAI routes use Responses Lite and freeform Code mode.
@@ -570,9 +578,7 @@ def environment(*, identity_catalog: bool) -> Environment:
                 chat_completions_id(route, STAGING_APP_MODELS.central_sampler): ModelConfig(
                     connection="llm-ingress",
                     provider_model=route.id,
-                    response_header_timeout_seconds=360
-                    if route in (TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_ABLITERATED)
-                    else None,
+                    response_header_timeout_seconds=360 if route.upstream.provider == Provider.TABBYAPI else None,
                     api="chat_completions",
                     exec_encoding="json",
                     reasoning_efforts={"", *route.reasoning_efforts},
@@ -599,6 +605,20 @@ def environment(*, identity_catalog: bool) -> Environment:
                 )
                 for route in STAGING_APP_MODELS.central_sampler_chat
             },
+            context_compatibility_groups={
+                # Anthropic documents cross-model replay of signed thinking and compaction blocks.
+                # The direct account lacked credits for a live check (agentplane/sampler/x/context_compatibility).
+                "anthropic-api-claude5": [route.id for route in ANTHROPIC_API_ROUTES],
+                # Flash and Flash Lite recalled the assistant's call sign in both directions on the Responses bridge.
+                "antigravity-gemini-flash": [ANTIGRAVITY_GEMINI_FLASH.id, ANTIGRAVITY_GEMINI_FLASH_LITE.id],
+                # Sol recalled a marker from Terra's opaque Responses Lite compaction item on the subscription endpoint.
+                "chatgpt-sub-gpt6": [route.id for route in GPT6_RESPONSES_ROUTES],
+                # The three Flash Next variants share the Qwen chat template and the sampler's text-summary format.
+                "tabby-qwen3.8-flash-next": [
+                    chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
+                    for route in TABBY_FLASH_NEXT_CHAT_ROUTES
+                ],
+            },
             connections={
                 "llm-ingress": ConnectionConfig(
                     base_url=f"https://{llm_ingress.service(STAGING_NAMESPACE).authority}",
@@ -624,16 +644,13 @@ def environment(*, identity_catalog: bool) -> Environment:
         ),
         settle_deltas=True,
         history_event_block_writes=True,
-        history_resolve_workloads_via_policy_service=True,
-        environment_service_resolve_workloads_via_policy_service=True,
+        sandbox_policy_service_workload_writer=True,
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
-        notifications_resolve_workloads_via_policy_service=True,
         kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),
         llm_ingress=LlmIngressProps(
             litellm_key_secret_name=_LITELLM_KEY_SECRET,
             models=model_configs(STAGING_APP_MODELS),
             codex_routes=STAGING_APP_MODELS.codex,
-            resolve_workloads_via_policy_service=True,
             attribution=AttributionConfig(
                 json_headers=[
                     AttributionJsonHeader(
@@ -662,7 +679,6 @@ def environment(*, identity_catalog: bool) -> Environment:
             zones=node_scheduling.HOME_AND_OVH_ZONES,
             external_workload_namespaces=(public_coder_egress.NAMESPACE, haku_namespace.NAMESPACE, runner.NAMESPACE),
             standing_workload_namespaces=(haku_namespace.NAMESPACE, runner.NAMESPACE),
-            resolve_workloads_via_policy_service=True,
         ),
         app=AppProps(
             config=config,
@@ -672,7 +688,6 @@ def environment(*, identity_catalog: bool) -> Environment:
             oidc_session_secret_name=_OIDC_SESSION_SECRET,
         ),
         actions=ActionsProps(
-            resolve_workloads_via_policy_service=True,
             central_sampler_session_delegation=True,
             hostname=_ACTIONS_HOSTNAME,
             operator_oidc=_FEDERATION_TARGET,
@@ -919,6 +934,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         )
     # The issuer serves Sandboxes' own namespace and every namespace holding standing records.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
+    workload_writers = WorkloadWriterNamespaces(sandbox_controller={env.namespace}, actions={env.namespace})
     controller = policy_controller.PolicyController(
         chart,
         "policy-controller",
@@ -928,6 +944,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
+        workload_writer_namespaces=workload_writers,
         # Match each receiver's existing WorkloadCredential read access before enabling its client.
         workload_reader_namespaces={
             ACTIONS_URI: env.actions.caller_service_account_namespaces,
@@ -950,6 +967,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         assignable_grants=ASSIGNABLE_GRANTS,
         accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
+        sandbox_workload_writer=env.namespace in workload_writers.sandbox_controller,
     )
     reader = ServiceAccount(
         chart,
@@ -1134,7 +1152,7 @@ def _add_standing_identity_access(
 
 
 def delivery_chart(app: App, env: Environment = ENV) -> Chart:
-    return runner_gateway_workload.serving_chart(app, env=env, wake_service_callers=DISPATCHER_WAKE_SERVICE_CALLERS)
+    return runner_gateway_workload.serving_chart(app, env=env)
 
 
 def _add_session_secret(scope: Chart) -> None:

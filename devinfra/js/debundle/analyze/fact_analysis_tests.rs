@@ -3,13 +3,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::analyze_chunk;
 use analysis::facts::statement_facts::EffectCell;
 use analysis::facts::statement_facts::StatementFacts;
-use analysis_domain::item_views::StatementKind;
 use analysis_test_support::{
     analyze_facts, analyze_facts_with_hints, hints_with_decorate_helper, test_id,
 };
 use analysis_vocabulary::inputs::{
     AnalysisAssumptions, AnalysisInputs, KnownEffect, LocalEffectPolicy,
 };
+use js_ast::StatementKind;
 use raw_js_test_support::{parse, parse_with_source_map};
 use swc_ecma_ast::{ArrayLit, Module};
 use swc_ecma_visit::{Visit, VisitWith};

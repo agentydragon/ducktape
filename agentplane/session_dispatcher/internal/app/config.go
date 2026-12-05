@@ -3,10 +3,8 @@ package app
 import (
 	"errors"
 	"fmt"
-	"math"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/configfile"
@@ -32,25 +30,25 @@ type config struct {
 	// PolicyNamespace is the namespace of the PolicyService records this Dispatcher enforces.
 	PolicyNamespace string `mapstructure:"policy_namespace"`
 	// PolicyService serves Identity reads and workload authentication.
-	PolicyService                    *identitycache.Peer           `mapstructure:"policy_service"`
-	ResolveWorkloadsViaPolicyService bool                          `mapstructure:"resolve_workloads_via_policy_service"` // Accepted for deployed settings compatibility.
-	DispatcherDatabaseURL            string                        `mapstructure:"-"`
-	RunnerTokenFile                  string                        `mapstructure:"runner_token_file"`
-	Kubeconfig                       string                        `mapstructure:"kubeconfig"`
-	KubernetesClientQPS              float32                       `mapstructure:"kubernetes_client_qps"`
-	RPC                              listener.Config               `mapstructure:"rpc"`
-	GatewayTLS                       *peertls.ClientTLS            `mapstructure:"gateway_tls"`
-	RunnerControlTargetTemplate      string                        `mapstructure:"runner_control_target_template"`
-	WakeServiceCallers               []string                      `mapstructure:"wake_service_callers"`
-	DispatcherServiceCallers         []string                      `mapstructure:"dispatcher_service_callers"`
-	DispatcherServiceDelegation      *auth.ServiceDelegationConfig `mapstructure:"dispatcher_service_delegation"`
-	QueueCap                         int                           `mapstructure:"max_queued_per_session"`
-	WatchLeaseSeconds                int                           `mapstructure:"dispatcher_watch_lease_seconds"`
-	MailboxMessageBodyBytes          int                           `mapstructure:"mailbox_message_body_limit_bytes"`
-	MailboxMessagesPerSender         int                           `mapstructure:"unacknowledged_mailbox_messages_per_sender"`
-	MailboxNoticeQuietSeconds        float64                       `mapstructure:"mailbox_notice_quiet_seconds"`
-	MailboxNoticeMaxWaitSeconds      float64                       `mapstructure:"mailbox_notice_max_wait_seconds"`
-	RunnerTimeoutSeconds             int                           `mapstructure:"runner_request_timeout_seconds"`
+	PolicyService               *identitycache.Peer `mapstructure:"policy_service"`
+	DispatcherDatabaseURL       string              `mapstructure:"-"`
+	RunnerTokenFile             string              `mapstructure:"runner_token_file"`
+	RPC                         listener.Config     `mapstructure:"rpc"`
+	GatewayTLS                  *peertls.ClientTLS  `mapstructure:"gateway_tls"`
+	RunnerControlTargetTemplate string              `mapstructure:"runner_control_target_template"`
+	// EnvironmentServiceTarget is the EnvironmentService target, or a template naming {namespace}, dialed with
+	// gateway_tls. It supplies the Sandbox inventory, the uncached reads behind authorization and cleanup, and
+	// automatic wake.
+	EnvironmentServiceTarget    string                        `mapstructure:"environment_service_target"`
+	DispatcherServiceCallers    []string                      `mapstructure:"dispatcher_service_callers"`
+	DispatcherServiceDelegation *auth.ServiceDelegationConfig `mapstructure:"dispatcher_service_delegation"`
+	QueueCap                    int                           `mapstructure:"max_queued_per_session"`
+	WatchLeaseSeconds           int                           `mapstructure:"dispatcher_watch_lease_seconds"`
+	MailboxMessageBodyBytes     int                           `mapstructure:"mailbox_message_body_limit_bytes"`
+	MailboxMessagesPerSender    int                           `mapstructure:"unacknowledged_mailbox_messages_per_sender"`
+	MailboxNoticeQuietSeconds   float64                       `mapstructure:"mailbox_notice_quiet_seconds"`
+	MailboxNoticeMaxWaitSeconds float64                       `mapstructure:"mailbox_notice_max_wait_seconds"`
+	RunnerTimeoutSeconds        int                           `mapstructure:"runner_request_timeout_seconds"`
 	// IdentityClaims is "enabled" or "disabled". Required. Enabled, the Dispatcher claims the Identity of every open
 	// Session at PolicyService; disabled, it makes no claim call.
 	IdentityClaims string `mapstructure:"identity_claims"`
@@ -65,7 +63,9 @@ type config struct {
 func defaultConfig() config {
 	return config{
 		RunnerControlTargetTemplate: sandboxapi.RuntimeProxyTargetTemplate(),
-		QueueCap:                    1000, WatchLeaseSeconds: 300, RunnerTimeoutSeconds: 10,
+		// Omitted, the Environments Service in the Sandbox namespace, which also serves the Runtime proxy.
+		EnvironmentServiceTarget: sandboxapi.RuntimeProxyTargetTemplate(),
+		QueueCap:                 1000, WatchLeaseSeconds: 300, RunnerTimeoutSeconds: 10,
 		MailboxMessageBodyBytes: 32 * 1024, MailboxMessagesPerSender: 128,
 		MailboxNoticeQuietSeconds: 2, MailboxNoticeMaxWaitSeconds: 10,
 	}
@@ -88,14 +88,8 @@ func loadConfig() (config, error) {
 }
 
 func (c *config) validate() error {
-	serviceCallers := map[string][]string{
-		"dispatcher_service_callers": c.DispatcherServiceCallers,
-		"wake_service_callers":       c.WakeServiceCallers,
-	}
-	for name, callers := range serviceCallers {
-		if err := auth.ValidateServiceCallers(callers); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
+	if err := auth.ValidateServiceCallers(c.DispatcherServiceCallers); err != nil {
+		return fmt.Errorf("dispatcher_service_callers: %w", err)
 	}
 	if d := c.DispatcherServiceDelegation; d != nil {
 		if err := d.Validate(); err != nil {
@@ -119,10 +113,14 @@ func (c *config) validate() error {
 		{"policy_namespace", c.PolicyNamespace},
 		{"dispatcher_database_url", c.DispatcherDatabaseURL},
 		{"runner_control_target_template", c.RunnerControlTargetTemplate},
+		{"environment_service_target", c.EnvironmentServiceTarget},
 	} {
 		if required.value == "" {
 			return fmt.Errorf("%s is required", required.name)
 		}
+	}
+	if strings.Contains(c.EnvironmentServiceTarget, "{sandbox}") {
+		return errors.New("environment_service_target names one service for every Sandbox and cannot name {sandbox}")
 	}
 	databaseURL, err := url.Parse(c.DispatcherDatabaseURL)
 	if err != nil || (databaseURL.Scheme != "postgres" && databaseURL.Scheme != "postgresql") {
@@ -152,12 +150,6 @@ func (c *config) validate() error {
 	if err := c.PolicyService.Validate(peertls.SessionsURI); err != nil {
 		return err
 	}
-	if math.IsNaN(float64(c.KubernetesClientQPS)) || math.IsInf(float64(c.KubernetesClientQPS), 0) {
-		return errors.New("kubernetes_client_qps must be finite")
-	}
-	if c.KubernetesClientQPS < 0 && c.KubernetesClientQPS != -1 {
-		return errors.New("kubernetes_client_qps must be -1 or nonnegative")
-	}
 	for _, positive := range []struct {
 		name  string
 		value int
@@ -177,12 +169,6 @@ func (c *config) validate() error {
 	}
 	if c.MailboxNoticeMaxWaitSeconds <= 0 || c.MailboxNoticeMaxWaitSeconds > 3600 {
 		return errors.New("mailbox_notice_max_wait_seconds must be above 0 and at most 3600")
-	}
-	for _, service := range c.WakeServiceCallers {
-		// The Dispatcher's own identity attributes its mailbox notices in-process; it is never an RPC caller.
-		if service != peertls.SessionsURI && !slices.Contains(c.DispatcherServiceCallers, service) {
-			return fmt.Errorf("wake service caller %s is not a Dispatcher service caller", service)
-		}
 	}
 	if target := c.CentralSampler; target != nil {
 		if target.Target == "" {
@@ -231,4 +217,8 @@ func (c *config) validateIdentityClaims() error {
 		return errors.New("identity_claims must be enabled or disabled")
 	}
 	return nil
+}
+
+func (c *config) environmentServiceTarget() string {
+	return strings.ReplaceAll(c.EnvironmentServiceTarget, "{namespace}", c.Namespace)
 }

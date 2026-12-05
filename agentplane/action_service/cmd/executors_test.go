@@ -65,12 +65,6 @@ func TestKubernetesBackedExecutorsRequireKubernetes(t *testing.T) {
 	if _, err := sandboxExecutors(t.Context(), sandboxGroups(t, "test-agentplane", `null`), nil, time.Second, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
 		t.Fatalf("sandboxExecutors without Kubernetes = %v; want fail closed", err)
 	}
-
-	groups := newCatalog(t, `{"test-orchestration": {"title": "t", "description": "d",
-		"executor": {"kind": "orchestration_v1", "description": "e", "namespace": "test-agentplane"}}}`)
-	if _, err := orchestrationExecutors(groups, nil, nil, nil, nil, nil, 30*time.Second, time.Second); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
-		t.Fatalf("orchestrationExecutors without Kubernetes = %v; want fail closed", err)
-	}
 }
 
 func TestASandboxGroupOffersTheSandboxActionsAndRunsThem(t *testing.T) {
@@ -130,12 +124,12 @@ func TestAnOrchestrationGroupOffersItsActionsAndRunsThem(t *testing.T) {
 		"test-unknown-tool": {"title": "t", "description": "d", "direct_tools": ["test-unoffered"],
 			"executor": {"kind": "orchestration_v1", "description": "e", "namespace": "test-agentplane"}}
 	}`)
-	if _, err := orchestrationExecutors(groups, kube.Config, nil, nil, nil, nil, 30*time.Second, time.Second); err == nil {
+	if _, err := orchestrationExecutors(groups, nil, nil, nil, nil, 30*time.Second, time.Second); err == nil {
 		t.Error("a group whose direct tools name an Action it does not offer was accepted")
 	}
 	groups = newCatalog(t, `{"test-orchestration": {"title": "t", "description": "d", "direct_tools": ["launch_sandbox"],
 		"executor": {"kind": "orchestration_v1", "description": "e", "namespace": "test-agentplane"}}}`)
-	byGroup, err := orchestrationExecutors(groups, kube.Config, nil, nil, nil, nil, 30*time.Second, time.Second)
+	byGroup, err := orchestrationExecutors(groups, nil, nil, nil, nil, 30*time.Second, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

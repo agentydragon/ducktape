@@ -12,7 +12,9 @@ use crate::holes::{
 use crate::index::Index;
 use crate::list_align::match_list_with_holes;
 use crate::predicates::{
+    ContainsBinding, contains_binding_predicate, contains_binding_statement,
     descendant_string_pattern, regex_predicate_pattern, subtree_contains_string,
+    subtree_references,
 };
 use crate::{Mode, TraceCategory, Unsupported};
 
@@ -143,6 +145,15 @@ pub(crate) fn homo(
     if is_single_node_hole(needle, nid) {
         return Ok(true);
     }
+    if let Some(predicate) = contains_binding_predicate(needle, nid) {
+        return Ok(match_contains_binding(
+            &predicate,
+            nid,
+            subject,
+            &[sid],
+            bindings,
+        ));
+    }
     if let Some(matched) = match_predicate(needle, nid, subject, sid, bindings) {
         return Ok(matched);
     }
@@ -162,6 +173,26 @@ pub(crate) fn homo(
         return Ok(false);
     }
     match_children_in_scope(needle, nid, nkind, subject, sid, mode, bindings)
+}
+
+/// A necessary condition for [`homo`] at (`nid`, `sid`) that reads no alpha
+/// state: false only where `homo` rejects on node kind or an invariant literal
+/// before consulting bindings. Lets backtracking callers skip a candidate
+/// before snapshotting [`Bindings`].
+pub(crate) fn root_may_match(needle: &Index, nid: NodeId, subject: &Index, sid: NodeId) -> bool {
+    is_single_node_hole(needle, nid)
+        || contains_binding_predicate(needle, nid).is_some()
+        || regex_predicate_pattern(needle, nid).is_some()
+        || descendant_string_pattern(needle, nid).is_some()
+        || (shorthand_property_view(needle, nid).is_some()
+            && shorthand_property_view(subject, sid).is_some())
+        || (needle.kind_of(nid) == subject.kind_of(sid)
+            && needle.str_lit_of(nid) == subject.str_lit_of(sid)
+            && needle.num_lit_of(nid) == subject.num_lit_of(sid)
+            && needle.bool_lit_of(nid) == subject.bool_lit_of(sid)
+            && needle.prop_name_of(nid) == subject.prop_name_of(sid)
+            && needle.operator_of(nid) == subject.operator_of(sid)
+            && needle.regex_of(nid) == subject.regex_of(sid))
 }
 
 /// The `homo` verdict for a needle predicate call, or `None` when `nid` is not
@@ -201,6 +232,47 @@ fn match_predicate(
         return Some(matched);
     }
     None
+}
+
+/// `AST_CONTAINS_BINDING(Anchor, "binding")`: one of `subjects` references
+/// `binding`, and `Anchor` binds to it as a free reference would. The anchor
+/// couples to the resolver-settled binding regardless of identifier mode, so
+/// it binds alpha. [`unsupported_needle_construct`] rejects the unresolved
+/// one-argument form before matching.
+///
+/// [`unsupported_needle_construct`]: crate::validate::unsupported_needle_construct
+fn match_contains_binding(
+    predicate: &ContainsBinding,
+    nid: NodeId,
+    subject: &Index,
+    subjects: &[NodeId],
+    bindings: &mut Bindings,
+) -> bool {
+    let binding = predicate
+        .binding
+        .expect("needle construct already probed as supported");
+    let Some(&first) = subjects.first() else {
+        return false;
+    };
+    if !subjects
+        .iter()
+        .any(|&sid| subtree_references(subject, sid, binding))
+    {
+        bindings.fail(nid, first, TraceCategory::Binding, || {
+            format!("no reference to {:?} (`{}`)", binding, predicate.anchor)
+        });
+        return false;
+    }
+    if !bindings.match_ref(predicate.anchor, binding, Mode::AlphaAll) {
+        bindings.fail(nid, first, TraceCategory::Binding, || {
+            format!(
+                "identifier {:?} cannot bind to {binding:?}",
+                predicate.anchor
+            )
+        });
+        return false;
+    }
+    true
 }
 
 /// Shorthand ⟷ explicit property equivalence (object literals and
@@ -525,6 +597,16 @@ fn match_children(
         .iter()
         .any(|&c| is_run_hole_carrier(needle, nkind, c) || is_floating_declarator(needle, nkind, c))
     {
+        // An `AST_CONTAINS_BINDING(...);` statement-list carrier absorbs a run
+        // like `STMT_LIST;` and requires the whole list to reference the anchor.
+        for &carrier in nlist {
+            if is_run_hole_carrier(needle, nkind, carrier)
+                && let Some(predicate) = contains_binding_statement(needle, carrier)
+                && !match_contains_binding(&predicate, carrier, subject, slist, bindings)
+            {
+                return Ok(false);
+            }
+        }
         return match_list_with_holes(needle, nlist, subject, slist, nkind, mode, bindings);
     }
     if nlist.len() != slist.len() {

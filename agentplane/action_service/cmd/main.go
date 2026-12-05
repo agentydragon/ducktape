@@ -51,7 +51,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
@@ -59,9 +58,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
-	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -112,7 +109,7 @@ func (c config) needsKubernetes() bool {
 	}
 	for _, group := range c.ActionGroups.Groups() {
 		switch group.Executor.(type) {
-		case catalog.PodBinding, catalog.OrchestrationBinding:
+		case catalog.PodBinding:
 			return true
 		}
 	}
@@ -165,23 +162,6 @@ func (e executors) Route(action store.ActionIdentity) (worker.Executor, bool) {
 		return nil, false
 	}
 	return executor, true
-}
-
-// readiness is the health service of probes, whose readiness also needs the policy index available: a replica whose
-// watches are failing would auto-decide from a copy it cannot vouch for, so it leaves the Service instead.
-type readiness struct {
-	*probes.Probes
-	policy *watchhealth.Health
-}
-
-func (r readiness) Check(ctx context.Context, request *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
-	if request.GetService() == "" {
-		if status := r.policy.Status(); !status.Available {
-			slog.WarnContext(ctx, "policy index unavailable", "synced", status.Synced, "draining", status.Draining, "failing", status.Failing)
-			return &healthpb.HealthCheckResponse{Status: healthpb.HealthCheckResponse_NOT_SERVING}, nil
-		}
-	}
-	return r.Probes.Check(ctx, request)
 }
 
 // sandboxExecutors builds the Executor of each sandbox group, and gives the group the Actions it offers: they are
@@ -258,46 +238,20 @@ func offer(key string, group *catalog.Group, actions map[string]catalog.ActionDe
 }
 
 // orchestrationExecutors builds the Executor of each orchestration_v1 group, and gives the group the Actions it
-// offers. They reach the API server through kube, Identities through policy, and call the Session Dispatcher and the
-// History Service.
+// offers. They reach Environments through environment, Identities through policy, and call the Session Dispatcher and
+// the History Service.
 func orchestrationExecutors(
-	groups *catalog.Catalog, kube *rest.Config, policy policypb.PolicyServiceClient,
+	groups *catalog.Catalog, policy policypb.PolicyServiceClient,
 	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
 	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration,
 ) (map[string]worker.Executor, error) {
 	byGroup := map[string]worker.Executor{}
-	var configuredGroup string
-	for key, group := range groups.Groups() {
-		if _, isOrchestration := group.Executor.(catalog.OrchestrationBinding); isOrchestration {
-			configuredGroup = key
-			break
-		}
-	}
-	if configuredGroup == "" {
-		return byGroup, nil
-	}
-	if kube == nil {
-		return nil, fmt.Errorf("ActionGroup %s requires Kubernetes", configuredGroup)
-	}
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			return nil, err
-		}
-	}
-	kubeClient, err := client.New(kube, client.Options{Scheme: scheme})
-	if err != nil {
-		return nil, err
-	}
 	for key, group := range groups.Groups() {
 		binding, isOrchestration := group.Executor.(catalog.OrchestrationBinding)
 		if !isOrchestration {
 			continue
 		}
-		if kube == nil {
-			return nil, fmt.Errorf("ActionGroup %s requires Kubernetes", key)
-		}
-		executor, err := orchestrationv1.NewExecutor(key, binding, kubeClient, policy, environment, dispatcher, history, directWait, patternBudget)
+		executor, err := orchestrationv1.NewExecutor(key, binding, policy, environment, dispatcher, history, directWait, patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
@@ -534,7 +488,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			}
 			defer environmentConnection.Close()
 		}
-		orchestrators, err := orchestrationExecutors(c.ActionGroups, d.Kube, policyClient,
+		orchestrators, err := orchestrationExecutors(c.ActionGroups, policyClient,
 			environmentpb.NewEnvironmentServiceClient(environmentConnection), dispatcherpb.NewSessionDispatcherClient(dispatcher), historypb.NewHistoryServiceClient(history), time.Duration(c.DirectWaitSeconds*float64(time.Second)),
 			c.argumentPatternBudget())
 		if err != nil {
@@ -637,7 +591,16 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		<-watching
 	}()
 
-	health := probes.New(db, hub)
+	// A replica whose watches are failing would auto-decide from a copy it cannot vouch for, so it leaves
+	// the Service instead.
+	health := probes.New(db, hub, probes.Dependency{
+		Name:  "policy index",
+		Ready: policy.Health.Available,
+		Facts: func() []any {
+			facts := policy.Health.Status()
+			return []any{"synced", facts.Synced, "draining", facts.Draining, "failing", facts.Failing}
+		},
+	})
 	grpcOptions := []grpc.ServerOption{
 		observability.GRPCServerOption(),
 		grpc.ChainUnaryInterceptor(admission.UnaryInterceptor), grpc.ChainStreamInterceptor(admission.StreamInterceptor),
@@ -650,7 +613,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		grpcOptions = append(grpcOptions, grpc.Creds(transport))
 	}
 	grpcServer := grpc.NewServer(grpcOptions...)
-	healthpb.RegisterHealthServer(grpcServer, readiness{Probes: health, policy: policy.Health})
+	healthpb.RegisterHealthServer(grpcServer, health)
 	actionAPI := rpc.NewService(requests, hub, c.ActionGroups, admission, policy, rpc.Submissions{
 		Executors: actions, Provider: policies.NewProvider(visibility),
 	})

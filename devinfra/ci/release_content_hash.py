@@ -8,20 +8,17 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
-# Current releases use 12 hex digits. Older releases used seven.
 TAG_HASH_LENGTH = 12
 
 
 def content_tag(pkg: str, content_hash: str) -> str:
-    return f"{pkg}-{content_hash[:TAG_HASH_LENGTH]}"
+    return f"release/{pkg}/sha256-{content_hash[:TAG_HASH_LENGTH]}"
 
 
 def tag_package(tag: str) -> str | None:
-    """Read a current or historical release tag, including hyphenated package names."""
-    pkg, _, suffix = tag.rpartition("-")
-    if pkg and len(suffix) in (7, TAG_HASH_LENGTH) and re.fullmatch("[0-9a-f]+", suffix):
-        return pkg
-    return None
+    """Read the package from a content-addressed release tag."""
+    match = re.fullmatch(rf"release/([^/]+)/sha256-[0-9a-f]{{{TAG_HASH_LENGTH}}}", tag)
+    return match[1] if match else None
 
 
 def release_content_hash(artifacts: Sequence[Path]) -> str:
@@ -48,7 +45,7 @@ def _assets_hash(assets: Sequence[tuple[str, bytes]]) -> str:
         raise ValueError("at least one artifact is required")
 
     if len(assets) == 1:
-        # Preserve existing tags for the common single-artifact release case.
+        # A single artifact uses its own digest as the release's content hash.
         return assets[0][1].hex()
 
     ordered = sorted(assets)

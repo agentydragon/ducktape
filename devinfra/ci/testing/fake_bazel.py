@@ -20,7 +20,7 @@ def main() -> None:
         labels = list(dict.fromkeys(re.findall(r'"(//[^"]+)"', query)))
         if query_arg.endswith("affected-query.txt"):
             (log_dir / "query.log").write_text(query)
-            if 'except attr("tags", "manual", set(' not in query:
+            if 'except attr("tags", "manual", $raw)' not in query:
                 raise SystemExit("manual exclusion missing")
             labels = [
                 label for label in labels if not label.endswith(":manual_test") and not label.endswith(":source.py")

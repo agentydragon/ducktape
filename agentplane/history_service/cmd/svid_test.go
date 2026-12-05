@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/x509"
 	"net"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -25,26 +24,14 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"k8s.io/client-go/tools/clientcmd"
-	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
-// svidConfig configures History with a verified workload listener and the envtest API.
+// svidConfig configures History with a verified workload listener and its PolicyService peer.
 func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 	t.Helper()
 	serving := ca.IssueWithUsage(t, peertls.HistoryIngressURI, x509.ExtKeyUsageServerAuth)
-	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
-	err := clientcmd.WriteToFile(clientcmdapi.Config{
-		Clusters:  map[string]*clientcmdapi.Cluster{"test": {Server: kube.Config.Host, CertificateAuthorityData: kube.Config.CAData}},
-		AuthInfos: map[string]*clientcmdapi.AuthInfo{"test": {ClientCertificateData: kube.Config.CertData, ClientKeyData: kube.Config.KeyData}},
-		Contexts:  map[string]*clientcmdapi.Context{"test": {Cluster: "test", AuthInfo: "test"}}, CurrentContext: "test",
-	}, kubeconfig)
-	if err != nil {
-		t.Fatal(err)
-	}
 	c := defaultConfig()
 	c.DatabaseURL = integrationDatabase.URL
-	c.Kubeconfig = kubeconfig
 	c.RPC.TLS = &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}
 	c.RPC.Auth = []*listener.SPIFFEAuth{
 		{CAFile: serving.CAFile},
@@ -58,7 +45,7 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 // startWithSVIDs serves History with workload certificates from ca enabled on its listener.
 func startWithSVIDs(t *testing.T, ca *peertlstesting.CA, policy *policyservicetesting.Fixture, tune func(*config)) running {
 	t.Helper()
-	return startWithIdentities(t, ca, newRunner(t, policy), policy.View(), tune)
+	return startWithIdentities(t, ca, policy, newRunner(t, policy), policy.View(), tune)
 }
 
 // newRunner creates, through policy, the Identity workload that pushes to History.
@@ -68,21 +55,19 @@ func newRunner(t *testing.T, policy *policyservicetesting.Fixture) workloadautht
 }
 
 // startWithIdentities is startWithSVIDs resolving Identities through identities.
-func startWithIdentities(t *testing.T, ca *peertlstesting.CA, workload workloadauthtesting.IdentityWorkload, identities identityView, tune func(*config)) running {
+func startWithIdentities(t *testing.T, ca *peertlstesting.CA, policy *policyservicetesting.Fixture, workload workloadauthtesting.IdentityWorkload, identities identityView, tune func(*config)) running {
 	t.Helper()
 	c := svidConfig(t, ca)
+	c.PolicyService = policy.Peer()
 	if tune != nil {
 		tune(&c)
 	}
-	var policyClient policypb.PolicyServiceClient
-	if c.ResolveWorkloadsViaPolicyService {
-		connection, err := c.PolicyService.Dial()
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = connection.Close() })
-		policyClient = policypb.NewPolicyServiceClient(connection)
+	connection, err := c.PolicyService.Dial()
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = connection.Close() })
+	policyClient := policypb.NewPolicyServiceClient(connection)
 	rpcListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -149,12 +134,11 @@ func svidConnection(t *testing.T, ca *peertlstesting.CA, service running, uri st
 }
 
 func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
-	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(t, kube, testPolicyNamespace, peertls.HistoryIngressURI, peertls.HistoryIngressURI, []string{"test-sandbox-namespace"})
+	policy := newPolicyFixture(t)
 	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "svid-"+uuid.NewString()).Workload
 	ca := peertlstesting.NewCA(t)
 	service := startWithSVIDs(t, ca, policy, func(c *config) {
 		c.PolicyService = policy.Peer()
-		c.ResolveWorkloadsViaPolicyService = true
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
@@ -224,10 +208,13 @@ func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
 
 const testPolicyNamespace = "test-policies"
 
-// newPolicyFixture serves PolicyService over the test API server's Identities in testPolicyNamespace.
+// newPolicyFixture admits History's workload lookup over credentials in test-sandbox-namespace.
 func newPolicyFixture(t *testing.T) *policyservicetesting.Fixture {
 	t.Helper()
-	return policyservicetesting.NewFromConfig(t, kube.Config, testPolicyNamespace, peertls.HistoryIngressURI)
+	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(
+		t, kube, testPolicyNamespace, peertls.HistoryIngressURI, peertls.HistoryIngressURI, []string{"test-sandbox-namespace"},
+	)
+	return policy
 }
 
 // testIdentities is the current PolicyService view of Identities in testPolicyNamespace.
@@ -257,7 +244,7 @@ func TestTheServiceIsNotServingUntilItsIdentityViewIsCurrent(t *testing.T) {
 	current := make(chan struct{})
 	policy := newPolicyFixture(t)
 	runner := newRunner(t, policy)
-	service := startWithIdentities(t, peertlstesting.NewCA(t), runner, gatedIdentities{policy.View(), current}, nil)
+	service := startWithIdentities(t, peertlstesting.NewCA(t), policy, runner, gatedIdentities{policy.View(), current}, nil)
 	ctx, cancel := context.WithCancel(callContext(t))
 	defer cancel()
 	watch := watchHealth(ctx, t, service, "")
@@ -276,7 +263,7 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 	first := workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "test-first-"+uuid.NewString()[:8])
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "test-other-"+uuid.NewString()[:8])
 	runner := newRunner(t, policy)
-	service := startWithIdentities(t, ca, runner, policy.View(), nil)
+	service := startWithIdentities(t, ca, policy, runner, policy.View(), nil)
 	firstConnection := svidConnection(t, ca, service, first.URI)
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()

@@ -37,8 +37,8 @@ use std::collections::HashSet;
 use std::ops::ControlFlow;
 
 use artifact::ChunkBundle;
-use artifact::paths::{emitted_file_abs_path, resolve_specifier};
 use binding_targets::{ExportReferences, ReferenceCollector};
+use paths::{emitted_file_abs_path, resolve_specifier};
 use swc_atoms::Atom;
 use swc_ecma_ast::*;
 use swc_ecma_visit::VisitWith;

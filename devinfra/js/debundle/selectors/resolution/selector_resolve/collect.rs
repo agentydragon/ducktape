@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use analysis_domain::item_views::StatementKind;
 use anyhow::Result;
+use js_ast::StatementKind;
 use selector_outcome::{
     Entity, EntityRef, InvalidSelectorError, MAX_CANDIDATES_PER_SELECTOR, Outcome, ProjectionError,
 };
@@ -20,6 +20,11 @@ pub(crate) struct Collected {
     pub(crate) shape: CollectedShape,
     /// The template's free identifiers.
     pub(crate) free: BTreeSet<String>,
+    /// The entities its `AST_CONTAINS_BINDING` calls name.
+    pub(crate) anchors: BTreeSet<String>,
+    /// Not matched yet: an anchor's binding was unknown when it was collected.
+    /// Its `rows` are empty until [`Resolve::collect_deferred`] matches it.
+    pub(crate) deferred: bool,
     pub(crate) rows: Vec<CollectedRow>,
 }
 
@@ -87,18 +92,77 @@ pub(crate) struct Group {
     pub(crate) members_by_target: BTreeMap<String, usize>,
 }
 
+/// `template` with its `AST_CONTAINS_BINDING` anchors bound, or `None` while
+/// `anchor_bindings` lacks one of them.
+fn bound_template(
+    template: &ParsedSourceMatchSelector,
+    anchors: &BTreeSet<String>,
+    anchor_bindings: &BTreeMap<String, String>,
+) -> Option<ParsedSourceMatchSelector> {
+    anchors
+        .iter()
+        .all(|anchor| anchor_bindings.contains_key(anchor))
+        .then(|| template.with_anchor_bindings(anchor_bindings))
+}
+
+/// An entity to match once its anchors settle.
+fn deferred(
+    module_index: usize,
+    template: &ParsedSourceMatchSelector,
+    anchors: BTreeSet<String>,
+    shape: CollectedShape,
+) -> Collected {
+    Collected {
+        module_index,
+        free: template_free_identifiers(template),
+        anchors,
+        deferred: true,
+        shape,
+        rows: Vec::new(),
+    }
+}
+
 impl Resolve<'_, '_> {
+    /// Matches a deferred entity with its anchors bound to `anchor_bindings`.
+    pub(crate) fn collect_deferred(
+        &self,
+        entity: &Collected,
+        anchor_bindings: &BTreeMap<String, String>,
+    ) -> Result<Collected, Rejection> {
+        match &entity.shape {
+            CollectedShape::Member(member_index) => {
+                self.collect_member(entity.module_index, *member_index, anchor_bindings)
+            }
+            CollectedShape::Group(group) => {
+                self.collect_group(entity.module_index, group.clone(), anchor_bindings)
+            }
+            CollectedShape::Anonymous(position) => {
+                self.collect_anonymous(entity.module_index, *position, anchor_bindings)
+            }
+        }
+    }
+
     pub(crate) fn collect_anonymous(
         &self,
         module_index: usize,
         position: usize,
+        anchor_bindings: &BTreeMap<String, String>,
     ) -> Result<Collected, Rejection> {
         let statement = &self.modules[module_index].anonymous_statements[position];
+        let anchors = statement.selector.contains_binding_anchors();
+        let Some(template) = bound_template(&statement.selector, &anchors, anchor_bindings) else {
+            return Ok(deferred(
+                module_index,
+                &statement.selector,
+                anchors,
+                CollectedShape::Anonymous(position),
+            ));
+        };
         let places = self.chunk.places();
         let rows = self
             .chunk
             .matcher()
-            .anonymous_group_candidates(&self.modules[module_index].path, &statement.selector)
+            .anonymous_group_candidates(&self.modules[module_index].path, &template)
             .map_err(Rejection::matcher)?
             .into_iter()
             .map(|group| {
@@ -134,6 +198,8 @@ impl Resolve<'_, '_> {
         Ok(Collected {
             module_index,
             free: template_free_identifiers(&statement.selector),
+            anchors,
+            deferred: false,
             shape: CollectedShape::Anonymous(position),
             rows: self.without_occupied_source_units(rows),
         })
@@ -143,12 +209,24 @@ impl Resolve<'_, '_> {
         &self,
         module_index: usize,
         group: Group,
+        anchor_bindings: &BTreeMap<String, String>,
     ) -> Result<Collected, Rejection> {
-        let (rows, free) =
-            self.collect_rows(module_index, &group.parsed, &group.exports_by_target)?;
+        let anchors = group.parsed.contains_binding_anchors();
+        let Some(template) = bound_template(&group.parsed, &anchors, anchor_bindings) else {
+            let parsed = group.parsed.clone();
+            return Ok(deferred(
+                module_index,
+                &parsed,
+                anchors,
+                CollectedShape::Group(group),
+            ));
+        };
+        let (rows, free) = self.collect_rows(module_index, &template, &group.exports_by_target)?;
         Ok(Collected {
             module_index,
             free,
+            anchors,
+            deferred: false,
             shape: CollectedShape::Group(group),
             rows,
         })
@@ -263,11 +341,22 @@ impl Resolve<'_, '_> {
         &self,
         module_index: usize,
         member_index: usize,
+        anchor_bindings: &BTreeMap<String, String>,
     ) -> Result<Collected, Rejection> {
         let member = &self.modules[module_index].members[member_index];
-        let MemberSelector::SourceMatch(parsed) = &member.selector else {
+        let MemberSelector::SourceMatch(authored) = &member.selector else {
             unreachable!("only source_match members are collected");
         };
+        let anchors = authored.contains_binding_anchors();
+        let Some(bound) = bound_template(authored, &anchors, anchor_bindings) else {
+            return Ok(deferred(
+                module_index,
+                authored,
+                anchors,
+                CollectedShape::Member(member_index),
+            ));
+        };
+        let parsed = &bound;
         if let Some(local) = &parsed.selector().target_binding {
             let template = parsed.with_target_binding(None);
             if !template.declared_binding_names().contains(local) {
@@ -279,6 +368,8 @@ impl Resolve<'_, '_> {
                 return Ok(Collected {
                     module_index,
                     free,
+                    anchors,
+                    deferred: false,
                     shape: CollectedShape::Member(member_index),
                     rows,
                 });
@@ -302,6 +393,8 @@ impl Resolve<'_, '_> {
         Ok(Collected {
             module_index,
             free: template_free_identifiers(parsed),
+            anchors,
+            deferred: false,
             shape: CollectedShape::Member(member_index),
             rows: self.without_occupied_source_units(rows),
         })

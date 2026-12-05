@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/view"
@@ -42,16 +43,21 @@ const maxLimit = 100
 type Service struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
 
-	namespace              string
-	objects                client.WithWatch
-	identities             auth.IdentityUIDReader
-	claims                 *sandboxclaims.Owner
+	namespace  string
+	objects    client.WithWatch
+	identities auth.IdentityUIDReader
+	claims     *sandboxclaims.Owner
+	records    *recordstore.Store
+	// sandboxObjects serves the Sandbox reads behind Get, List and Watch: rows when rows is set, else the API server.
+	sandboxObjects         client.Reader
+	rows                   *recordstore.Store
 	sandboxes              *sandboxreader.Reader
 	runtime                runtimeconfig.Catalog
 	lifecycle              *resume.Manager
 	serviceReaders         sets.Set[string]
 	serviceManagers        sets.Set[string]
 	serviceLaunchers       sets.Set[string]
+	wakeExecutors          sets.Set[string]
 	collectionAuthInterval time.Duration
 	runtimeDiagnostics     RuntimeDiagnostics
 	workloadInspector      requester.Inspector
@@ -69,18 +75,28 @@ func New(
 	if namespace == "" || objects == nil || identities == nil || lifecycleManager == nil || options.Claims == nil {
 		return nil, errors.New("Sandbox namespace, uncached Kubernetes watch client, Identity reader, lifecycle manager and Identity claims are required")
 	}
-	sandboxes, err := sandboxreader.New(namespace, objects, identities)
+	if options.ServeRecords && options.Records == nil {
+		return nil, errors.New("serving Sandbox records needs the record store")
+	}
+	var sandboxObjects client.Reader = objects
+	var rows *recordstore.Store
+	if options.ServeRecords {
+		sandboxObjects, rows = recordstore.Reader{Store: options.Records, Objects: objects}, options.Records
+	}
+	sandboxes, err := sandboxreader.New(namespace, sandboxObjects, identities)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
-		namespace: namespace, objects: objects, identities: identities, claims: options.Claims, sandboxes: sandboxes, runtime: runtime,
+		namespace: namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
+		sandboxObjects: sandboxObjects, rows: rows, sandboxes: sandboxes, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
 		workloadInspector:      options.WorkloadInspector,
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
 		serviceLaunchers:       options.ServiceLaunchers,
+		wakeExecutors:          options.WakeExecutors,
 		collectionAuthInterval: auth.DefaultRevalidationInterval,
 	}, nil
 }
@@ -88,12 +104,19 @@ func New(
 // Options supplies independent component roles and the optional replica-local Runtime transport.
 type Options struct {
 	// Claims holds the Identity claims of the Sandboxes the service binds; required.
-	Claims             *sandboxclaims.Owner
+	Claims *sandboxclaims.Owner
+	// Records receives each Sandbox the service writes; nil while the record store is off.
+	Records *recordstore.Store
+	// ServeRecords answers Get, List and Watch from Records, which must be listening. Mutations keep reading the API
+	// server: their optimistic writes need its current resource version.
+	ServeRecords       bool
 	RuntimeDiagnostics RuntimeDiagnostics
 	WorkloadInspector  requester.Inspector
 	ServiceReaders     sets.Set[string]
 	ServiceManagers    sets.Set[string]
 	ServiceLaunchers   sets.Set[string]
+	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
+	WakeExecutors sets.Set[string]
 }
 
 // Methods admits workload SVID Identities to inventory and resume; direct service roles are
@@ -121,6 +144,7 @@ func Methods(resolver *auth.SVIDResolver) auth.Methods {
 		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName: rule,
 		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName:             identityRead,
 		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:            identityRead,
+		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName:              rule,
 		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:           rule,
 		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:            rule,
 		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:     rule,
@@ -134,7 +158,7 @@ func Methods(resolver *auth.SVIDResolver) auth.Methods {
 // role before returning inventory or making a mutation.
 func WithServiceCallers(
 	methods auth.Methods,
-	readers, managers, launchers, operators []string,
+	readers, managers, launchers, operators, wakeExecutors []string,
 ) (auth.Methods, error) {
 	var err error
 	templateCallers := append(slices.Clone(managers), launchers...)
@@ -166,6 +190,12 @@ func WithServiceCallers(
 	if err != nil {
 		return nil, err
 	}
+	methods, err = methods.WithServiceCallers([]string{
+		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName,
+	}, wakeExecutors)
+	if err != nil {
+		return nil, err
+	}
 	return methods.WithServiceCallers([]string{
 		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName,
 	}, operators)
@@ -175,6 +205,20 @@ func WithServiceCallers(
 // Acceptance does not imply readiness and never starts a Session or replays execution.
 func (s *Service) ResumeEnvironment(ctx context.Context, request *environmentpb.ResumeEnvironmentRequest) (*environmentpb.ResumeEnvironmentResponse, error) {
 	return s.lifecycle.ResumeEnvironment(ctx, request)
+}
+
+// WakeEnvironment admits only a direct configured wake executor. The request's requester, never
+// the executor's own grant, is whose automatic-wake policy applies.
+func (s *Service) WakeEnvironment(ctx context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentpb.WakeEnvironmentResponse, error) {
+	admission, err := auth.Admitted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	executor, direct := admission.(auth.ServiceAdmission)
+	if !direct || !s.wakeExecutors.Has(executor.Caller.SPIFFEID) {
+		return nil, status.Error(codes.PermissionDenied, "caller is not a wake executor")
+	}
+	return s.lifecycle.WakeEnvironment(ctx, request)
 }
 
 // environmentCaller is the effective subject for the read-only environment inventory methods.
@@ -276,7 +320,7 @@ func (s *Service) listIdentityEnvironments(
 	caller environmentCaller,
 ) (*environmentpb.ListEnvironmentsResponse, error) {
 	var list api.SandboxList
-	if err := s.objects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
+	if err := s.sandboxObjects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
 		return nil, status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
 	}
 	slices.SortFunc(list.Items, func(left, right api.Sandbox) int {
@@ -324,7 +368,7 @@ func (s *Service) listAll(ctx context.Context, request *environmentpb.ListEnviro
 	if request.GetPageToken() != "" {
 		opts = append(opts, client.Continue(request.GetPageToken()))
 	}
-	if err := s.objects.List(ctx, &list, opts...); err != nil {
+	if err := s.sandboxObjects.List(ctx, &list, opts...); err != nil {
 		return nil, status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
 	}
 	response := &environmentpb.ListEnvironmentsResponse{NextPageToken: list.Continue}

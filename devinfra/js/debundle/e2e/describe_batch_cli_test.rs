@@ -222,7 +222,7 @@ fn describe_resolves_joint_relations_and_anonymous_claims_across_roots() {
             chunks: &[
                 (
                     "main",
-                    "const anchor = 1;\nfunction consumer() { return anchor; }\nconsole.log(\"tail\");\n",
+                    "const anchor = 1;\nfunction consumer() { return anchor.x; }\nconsole.log(\"tail\");\n",
                 ),
                 ("other", "const unrelated = 2;\n"),
             ],
@@ -234,7 +234,7 @@ fn describe_resolves_joint_relations_and_anonymous_claims_across_roots() {
                 ),
                 (
                     "right/consumer.yaml",
-                    "members: [{name: Consumer, selector: {cross_ref: {references: Anchor, kind: function_declaration}}}]\n",
+                    "source_matches: [{match: 'function consumer() { AST_CONTAINS_BINDING(Anchor); }', bindings: [{local: consumer, name: Consumer}]}]\n",
                 ),
                 (
                     "right/log.yaml",

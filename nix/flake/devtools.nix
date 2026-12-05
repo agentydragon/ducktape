@@ -1,4 +1,5 @@
 {
+  checkov,
   pkgs,
   pkgsUnstable,
   ducktapePkgs,
@@ -45,9 +46,8 @@ let
     ducktapePkgs.prettier
     pkgs.kubeconform
     pkgs.tflint
-    pkgs.checkov
+    checkov
     rustToolchain.rustfmt
-    pkgs.ansible
   ];
 
   # Shared developer tool core used by `.#devtools` and Claude Code web's
@@ -97,6 +97,7 @@ let
     # include a guaranteed Python runtime with pyyaml for that path.
     (pkgs.python314.withPackages (ps: [ ps.pyyaml ]))
     # Infrastructure tools
+    pkgs.ansible
     pkgs.gh
     pkgs.kubectl
     pkgsUnstable.kubectl-cnpg

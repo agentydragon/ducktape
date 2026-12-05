@@ -189,7 +189,7 @@ empty at the end.
 - <analysis_performance.md>: stage 2 cost and the CI budgets.
 - <native_receiver_identity.md> and <../TODO.md#purity-classifier>: stage 2
   analysis precision.
-- <relational_selectors.md>, <automated_spec_workflows.md>,
+- <selector_language.md>, <automated_spec_workflows.md>,
   <explicit_import_order.md>: the spec surface and stage 6.
 
 ## Known open problems

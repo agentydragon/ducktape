@@ -14,10 +14,10 @@ use super::{
     sole_return_expression,
 };
 use crate::namespace_wrapper;
-use analysis_domain::lazy_boundary::visit_eager_member_parts;
 use analysis_model::PrimKinds;
 use analysis_vocabulary::report_schema::NativeMutationOperation;
 use analysis_vocabulary::value::Kind;
+use lazy_boundary::visit_eager_member_parts;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use swc_common::Spanned;

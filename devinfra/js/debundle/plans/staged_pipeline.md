@@ -15,7 +15,7 @@ The [saved codec](../staged_analysis/analysis_artifact.rs) remaps context ordina
 onto freshly parsed ASTs. A persistent cache must bind both source identity and
 context order before reusing ordinals. Keep raw SWC ASTs, process-local marks,
 `Id`s and spans out of persistent cache keys and values. In-process
-[`SourceWithAst`](../artifacts/artifact.rs) invalidates its source pairing on
+[`SourceWithAst`](../artifacts/js_chunk.rs) invalidates its source pairing on
 mutable AST access.
 
 ## Next architecture

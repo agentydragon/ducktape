@@ -59,7 +59,6 @@ use analysis::facts::statement_facts::{
 };
 use analysis_domain::builtins::{self, IntrinsicOp, Invocation, Row};
 use analysis_domain::integrity::{IntegrityFlags, IntrinsicIntact, IntrinsicSlot, PrototypeWrites};
-use analysis_domain::item_views::TopLevelItemView;
 use analysis_vocabulary::inputs::{
     AnalysisInputs, BundleGlobalNames, HostBehaviorKey, InferredSetConstruction,
     InferredSetOperation, NamespaceWrapperSummary, NativeInputKind, NativeIntegrity,
@@ -79,6 +78,7 @@ use fresh_values::{FreshValueStep, RecordFactoryArgument, fresh_value_step};
 use global_receiver::{DestructuringMemberWrite, GlobalMembershipProbe, NamespacePrivacy};
 use inference::{FactContext, IterativeInference, IterativeRules};
 use intrinsic_roots::IntrinsicRoots;
+use js_ast::TopLevelItemView;
 use kernel::closure::CaptureCensus;
 use kernel::context::IndexReads;
 use local_constructors::LocalConstructor;

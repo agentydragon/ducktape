@@ -1,0 +1,25 @@
+logical_modules:
+  static/app:
+    anchors:
+      source_matches:
+        - match: "function $a($b) { return $b + 1; }"
+          bindings:
+            - { local: "$a", name: isTranscriptionProvider }
+    delegators:
+      source_matches:
+        - match: |
+            function isMeetingTranscriptionProvider(ANYTHING) {
+              AST_CONTAINS_BINDING(isTranscriptionProvider);
+            }
+          bindings: [isMeetingTranscriptionProvider]
+        # Depth 2 from a source_match root: matched once the delegator above
+        # settles, which waits on the root's own rows settling.
+        - match: |
+            function transcriptionScore(ANYTHING) {
+              return AST_CONTAINS_BINDING(isMeetingTranscriptionProvider);
+            }
+          bindings: [transcriptionScore]
+import_order:
+  static/app: [anchors, delegators]
+unassigned_mode:
+  static/app: { kind: catchall_file }

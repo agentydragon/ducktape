@@ -14,17 +14,17 @@ import (
 
 // Config is opt-in until the accepting Controller image is pinned before deployment settings.
 type Config struct {
-	RPC                              listener.Config               `mapstructure:"rpc"`
-	PolicyNamespace                  string                        `mapstructure:"policy_namespace"`
-	ResolveWorkloadsViaPolicyService bool                          `mapstructure:"resolve_workloads_via_policy_service"`
-	ServiceReaders                   []string                      `mapstructure:"service_readers"`
-	ServiceManagers                  []string                      `mapstructure:"service_managers"`
-	ServiceLaunchers                 []string                      `mapstructure:"service_launchers"`
-	ServiceOperators                 []string                      `mapstructure:"service_operators"`
-	WakeServiceCallers               []string                      `mapstructure:"wake_service_callers"`
-	ServiceDelegation                *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
-	RuntimeProxy                     *RuntimeProxyConfig           `mapstructure:"runtime_proxy"`
-	RuntimeCatalog                   runtimeconfig.Catalog         `mapstructure:"runtime_catalog"`
+	RPC                listener.Config               `mapstructure:"rpc"`
+	PolicyNamespace    string                        `mapstructure:"policy_namespace"`
+	ServiceReaders     []string                      `mapstructure:"service_readers"`
+	ServiceManagers    []string                      `mapstructure:"service_managers"`
+	ServiceLaunchers   []string                      `mapstructure:"service_launchers"`
+	ServiceOperators   []string                      `mapstructure:"service_operators"`
+	WakeServiceCallers []string                      `mapstructure:"wake_service_callers"`
+	WakeExecutors      []string                      `mapstructure:"wake_executors"`
+	ServiceDelegation  *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
+	RuntimeProxy       *RuntimeProxyConfig           `mapstructure:"runtime_proxy"`
+	RuntimeCatalog     runtimeconfig.Catalog         `mapstructure:"runtime_catalog"`
 }
 
 func (c Config) Validate() error {
@@ -39,7 +39,7 @@ func (c Config) Validate() error {
 	if err := c.RPC.Validate(); err != nil {
 		return fmt.Errorf("rpc: %w", err)
 	}
-	for _, callers := range [][]string{c.ServiceReaders, c.ServiceManagers, c.ServiceLaunchers, c.ServiceOperators, c.WakeServiceCallers} {
+	for _, callers := range [][]string{c.ServiceReaders, c.ServiceManagers, c.ServiceLaunchers, c.ServiceOperators, c.WakeServiceCallers, c.WakeExecutors} {
 		if err := auth.ValidateServiceCallers(callers); err != nil {
 			return err
 		}

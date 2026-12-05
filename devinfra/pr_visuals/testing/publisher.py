@@ -5,7 +5,9 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, NoReturn, cast
+from unittest.mock import Mock
 
 import pytest
 from botocore.exceptions import ClientError
@@ -84,12 +86,22 @@ class FakePublisherGithub:
         pass
 
 
+def bazel_job(attempt: int, *, executed_in: int, conclusion: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        name="bazel-ci / Test & Build",
+        run_attempt=attempt,
+        started_at=f"2026-01-01T{executed_in:02d}:00:00Z",
+        completed_at=f"2026-01-01T{executed_in:02d}:05:00Z",
+        conclusion=conclusion,
+    )
+
+
 @dataclass
 class PublisherRun:
     config: PublicationConfig
     checks: list[dict[str, object]] = field(default_factory=list)
     comments: list[dict[str, object]] = field(default_factory=list)
-    github: FakePublisherGithub = field(default_factory=FakePublisherGithub)
+    github: Mock = field(default_factory=Mock)
     superseded_by: int | None = None
 
     def publish(self, client: object, *, run: Runner | None = None) -> None:
@@ -121,6 +133,9 @@ def publisher_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> PublisherR
         publisher_argv(tmp_path / "work", "--pull-request-head", PR_HEAD_REF, "--check-external-id", PR_CHECK_ID)[1:]
     )
     run = PublisherRun(config)
+    run.github.get_repo.return_value.get_workflow_run.return_value.jobs.return_value = [
+        bazel_job(1, executed_in=1, conclusion="success")
+    ]
     monkeypatch.setattr("devinfra.pr_visuals.publisher.upsert_check_run", lambda **kwargs: run.checks.append(kwargs))
     monkeypatch.setattr("devinfra.pr_visuals.publisher.superseding_attempt", lambda *_a, **_k: run.superseded_by)
     monkeypatch.setattr(

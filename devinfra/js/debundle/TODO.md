@@ -7,7 +7,7 @@ plans and evidence live here:
 
 - <docs/selector_resolution.md> — how selectors resolve, and the measured reason
   the architecture is shaped that way.
-- <plans/relational_selectors.md> — the remaining selector-language work.
+- <plans/selector_language.md> — the remaining selector-language work.
 - <plans/automated_spec_workflows.md> — single-input selector authoring and
   diagnostic workflows.
 - <plans/explicit_import_order.md> — explicit-order delivery contract, residual
@@ -35,6 +35,20 @@ plans and evidence live here:
 Planning hygiene: keep active dispatch order here. When a plan's core work is
 complete, summarize only its remaining tail here instead of leaving the plan as
 a second priority queue.
+
+### Selector reference census
+
+Owner-requested (option C). No selector reads references any more.
+`selectors/resolution/source_unit_census.rs` still computes each unit's
+`referenced` top-level bindings, and only the static spec-gap report
+(`spec_gaps.rs`, through `selector_ownership::UnitReferences`) reads them.
+`//devinfra/js/debundle:source_unit_census_equivalence_test` holds them equal
+to the analysis collector's buckets while both exist.
+
+- **Next:** feed the spec-gap report from the analysis collector or the
+  dependency graph, then drop `referenced` and its visitor.
+- **Done when** the census has no reference walk and the equivalence test is
+  gone.
 
 ### Remaining dispatch order
 
@@ -104,13 +118,13 @@ The sections below hold details, not competing priority queues.
 
 **Give the Rust gate a separate binary.** Both workflows consume Rust's
 selector resolver, which already stands on its own: `debundle spec
-resolve-placement` and `//devinfra/js/debundle:debundle_resolve_placement`
+resolve-placement` and `//devinfra/js/debundle/resolver:debundle_resolve_placement`
 produce the requested plan (source digest, resolved unit identities,
 destination modules and authored import priority) and report missing or
 ambiguous selectors without a gate run
 (<docs/selector_resolution.md> § Exporting resolved ownership).
 
-The gate binary and the [Lean splitter](x/split_proof/PLAN.md) must consume the
+The gate binary and the [Lean splitter](lean/PLAN.md) must consume the
 same versioned placement interface. Write one resolved plan
 to disk and pass that very file to each binary with the pinned source and its
 checker-specific assumptions. Keep selectors and checker verdicts out of this
@@ -324,9 +338,9 @@ to one exact source/spec pair and held to the interactive budget in
    that selector. Declarations present only in its `match:` context are not part
    of that ownership. Design a form for listed captures from one matched context
    to land in different modules, without repeating the selector body.
-4. **Explain remaining relational contradictions.** Infeasible groups now
+4. **Explain remaining reference contradictions.** Infeasible groups now
    report ownership witnesses from original candidate domains when available.
-   For groups that need relational propagation to explain the failure, retain
+   For groups that need reference propagation to explain the failure, retain
    premises with domain reductions before attributing a smaller conflict.
    Assumption-core localization remains rejected for its measured cost
    (<docs/selector_resolution.md> § Unsatisfiable programs).
@@ -473,7 +487,7 @@ Placement-gate, `debundle-run` (report opt-out, chunk-level incremental
 rebuilds, codegen cache), and materialize-stage performance work lives in
 <perf/pipeline.md>.
 
-1. `JsChunk::{get_file,remove_file}` (`artifacts/artifact.rs`) are linear
+1. `JsChunk::{get_file,remove_file}` (`artifacts/js_chunk.rs`) are linear
    scans over `files`, so passes that touch every file go O(n²) per chunk.
    Replace them with a path-keyed index if fresh profiles show chunk file
    lookup hot.
@@ -678,6 +692,17 @@ reuse before removing raw YAML from graph export inputs.
 
 ## Deferred architecture decisions
 
+- **Strict selector resolution: only mode or revert.** `--no-elimination`
+  (<docs/selector_resolution.md> § Strict resolution) is opt-in. Decide whether
+  it becomes the resolver's only mode (dropping `resolved_by: elimination` and
+  `referenced_by`) or the flag is reverted. Decided by the count of
+  entities that fail under the flag in the Excalidraw and Tana web specs after
+  rewriting them with their own context or use-site anchors: zero, or a few with
+  a documented reason, makes strict the only mode. Baseline (2026-12-04, PR
+  adding the flag): Excalidraw 2 of 474 (`isBindingElementType` by
+  elimination, `vectorMagnitudeSq` by `referenced_by`); Tana web 78d928dca7
+  main chunk 1 of 9,701 (`isAudioCaptureErrorKind`, then a `cross_ref` selector
+  the default mode reported as `own_selector`).
 - **Serialization for generated spec types.** Check whether protobuf-aware
   serialization can replace `spec_wire_serde_enums` in `BUILD.bazel` while keeping
   authored YAML and JSON field presence, unknown-field rejection and snake_case

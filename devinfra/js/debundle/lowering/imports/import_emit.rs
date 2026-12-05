@@ -1,6 +1,6 @@
 use crate::imports::EntryExport;
-use artifact::paths::{module_path_dirname, relative_module_specifier};
 use js_ast::import_decl_module_item;
+use paths::{module_path_dirname, relative_module_specifier};
 use rename_ledger::{RenameLedger, RenameScope};
 use std::collections::BTreeMap;
 use swc_atoms::Atom;

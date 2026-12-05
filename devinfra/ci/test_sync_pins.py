@@ -3,9 +3,11 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 import pytest_bazel
+from github.GithubException import GithubException
 
 from devinfra.ci import sync_pins
 from devinfra.ci.artifacts import Artifact, Pin, Sources
@@ -21,22 +23,65 @@ class FakeRepo:
     def __init__(self, statuses: dict[str, str]) -> None:
         self.statuses = statuses
         self.compared: list[tuple[str, str]] = []
+        self.refs: dict[str, SimpleNamespace] = {}
+        self.annotated_tags: dict[str, SimpleNamespace] = {}
 
     def compare(self, base: str, head: str) -> FakeComparison:
         self.compared.append((base, head))
         return FakeComparison(self.statuses[base])
 
+    def get_git_ref(self, ref: str) -> SimpleNamespace:
+        return SimpleNamespace(object=self.refs[ref])
 
-def test_rejects_feature_release_and_caches_provenance() -> None:
+    def get_git_tag(self, sha: str) -> SimpleNamespace:
+        return SimpleNamespace(object=self.annotated_tags[sha])
+
+
+def test_git_tag_controls_ancestry_and_caches_comparison_by_commit() -> None:
     repo = FakeRepo({"feature": "diverged", "old-devel": "ahead"})
     reachable: dict[str, bool] = {}
-    feature = SimpleNamespace(target_commitish="feature", tag_name="artifact-feature")
-    old_devel = SimpleNamespace(target_commitish="old-devel", tag_name="artifact-old")
-
+    feature = "release/example/sha256-aaaaaaaaaaaa"
+    old_devel = "release/example/sha256-bbbbbbbbbbbb"
+    other_artifact = "release/other-example/sha256-cccccccccccc"
+    blob = "release/example/sha256-dddddddddddd"
+    repo.refs = {
+        f"tags/{feature}": SimpleNamespace(type="commit", sha="feature"),
+        f"tags/{old_devel}": SimpleNamespace(type="tag", sha="outer-tag"),
+        f"tags/{other_artifact}": SimpleNamespace(type="commit", sha="old-devel"),
+        f"tags/{blob}": SimpleNamespace(type="blob", sha="blob"),
+    }
+    repo.annotated_tags = {
+        "outer-tag": SimpleNamespace(type="tag", sha="inner-tag"),
+        "inner-tag": SimpleNamespace(type="commit", sha="old-devel"),
+    }
     assert not release_is_on_devel(repo, feature, "current-devel", reachable)
     assert release_is_on_devel(repo, old_devel, "current-devel", reachable)
-    assert not release_is_on_devel(repo, feature, "current-devel", reachable)
+    assert release_is_on_devel(repo, other_artifact, "current-devel", reachable)
+    assert not release_is_on_devel(repo, blob, "current-devel", reachable)
     assert repo.compared == [("feature", "current-devel"), ("old-devel", "current-devel")]
+
+
+def test_indeterminate_ancestry_aborts_pin_sync(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    tag = "release/example/sha256-aaaaaaaaaaaa"
+    release = SimpleNamespace(tag_name=tag, created_at=1, draft=False, prerelease=False, target_commitish="devel")
+    repo = SimpleNamespace(
+        get_releases=lambda: [release],
+        get_branch=lambda _: SimpleNamespace(commit=SimpleNamespace(sha="devel")),
+        get_git_ref=lambda _: SimpleNamespace(object=SimpleNamespace(type="commit", sha="release-commit")),
+        compare=Mock(side_effect=GithubException(503, {"message": "Service unavailable"}, {})),
+    )
+    source = tmp_path / "pins.json"
+    original_pins = Sources(pins={}).model_dump_json()
+    source.write_text(original_pins)
+    monkeypatch.setattr(sync_pins, "Github", lambda **_: SimpleNamespace(get_repo=lambda _: repo))
+    monkeypatch.setattr(sync_pins, "ARTIFACTS", [Artifact(pkg="example", filename="example.whl")])
+    monkeypatch.setattr(sync_pins, "sources_path", lambda: source)
+    monkeypatch.setenv("GH_TOKEN", "test-token")
+
+    with pytest.raises(GithubException, match="503"):
+        sync_pins.main()
+
+    assert source.read_text() == original_pins
 
 
 def _wheel(files: dict[str, str]) -> bytes:
@@ -88,12 +133,14 @@ def test_pin_sync_never_publishes_incompatible_wheel_set(
     filenames = {name: f"{name}.whl" for name in ("ducktape-git-hooks", "ducktape-util", "unrelated")}
 
     def release(name: str, revision: str) -> SimpleNamespace:
+        digest = revision * 12
         return SimpleNamespace(
-            tag_name=f"{name}-{revision * 7}",
+            tag_name=f"release/{name}/sha256-{digest}",
+            url_tag=f"release%2F{name}%2Fsha256-{digest}",
             created_at=int(revision),
             draft=False,
             prerelease=False,
-            target_commitish=revision,
+            target_commitish="some-branch",
         )
 
     old_util = release("ducktape-util", "1")
@@ -109,6 +156,7 @@ def test_pin_sync_never_publishes_incompatible_wheel_set(
     repo = SimpleNamespace(
         get_releases=lambda: releases,
         get_branch=lambda _: SimpleNamespace(commit=SimpleNamespace(sha="devel")),
+        get_git_ref=lambda ref: SimpleNamespace(object=SimpleNamespace(type="commit", sha=ref[-1])),
         compare=lambda _base, _head: SimpleNamespace(status="ahead"),
     )
     monkeypatch.setattr(sync_pins, "Github", lambda **_: SimpleNamespace(get_repo=lambda _: repo))
@@ -120,7 +168,7 @@ def test_pin_sync_never_publishes_incompatible_wheel_set(
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "github-output"))
 
     def url(release: SimpleNamespace, name: str) -> str:
-        return f"{sync_pins.BASE}/{release.tag_name}/{filenames[name]}"
+        return f"https://github.com/agentydragon/ducktape/releases/download/{release.url_tag}/{filenames[name]}"
 
     source = tmp_path / "pins.json"
     source.write_text(

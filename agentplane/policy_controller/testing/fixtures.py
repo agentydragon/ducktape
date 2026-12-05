@@ -3,7 +3,7 @@
 Register per module (`pytest_plugins`) next to the fixtures that start launchers taking a `PolicyController`.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping, Set
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
@@ -36,6 +36,7 @@ async def run_policy_controllers(
     database_names: DatabaseNames,
     *,
     workload_readers: frozenset[ServiceSPIFFEID] = frozenset(),
+    workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
 ) -> AsyncIterator[PolicyControllers]:
     """Start namespace-local fixtures. Workload readers require the Certificate CRD on the fixture API server."""
     async with AsyncExitStack() as stack:
@@ -46,4 +47,5 @@ async def run_policy_controllers(
             stack,
             database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
             workload_readers=workload_readers,
+            workload_reader_namespaces=workload_reader_namespaces,
         )

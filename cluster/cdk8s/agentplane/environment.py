@@ -47,7 +47,6 @@ class LlmIngressProps:
     codex_routes: Sequence[Route]
     attribution: AttributionConfig = field(default_factory=default_attribution)
     log_llm_requests: bool = False
-    resolve_workloads_via_policy_service: bool = False
 
 
 @dataclass(frozen=True)
@@ -59,6 +58,7 @@ class CentralSamplerProps:
     max_live_sessions: int
     rpc_timeout_seconds: int
     lease_seconds: int
+    context_compatibility_groups: Mapping[str, list[str]] = field(default_factory=dict)
     admin_service_callers: tuple[str, ...] = ()
     # The settings carry each credential file path; this map names only the Secret key
     # projected there, keyed by connection name.
@@ -90,7 +90,6 @@ class EgressProps:
     external_workload_namespaces: tuple[str, ...] = ()
     # Those of them holding standing WorkloadCredentials, which the proxy reads to resolve their SVIDs.
     standing_workload_namespaces: tuple[str, ...] = ()
-    resolve_workloads_via_policy_service: bool = False
 
     def __post_init__(self) -> None:
         if outside := set(self.standing_workload_namespaces) - set(self.external_workload_namespaces):
@@ -172,7 +171,6 @@ class ActionsProps:
     caller_service_account_namespaces: frozenset[str]
     mcp_servers: Mapping[Key, McpOAuthServer]
     action_groups: Mapping[Key, ActionGroup]
-    resolve_workloads_via_policy_service: bool = False
     # Enable only after releasing the matching Action Service receiver image.
     central_sampler_session_delegation: bool = False
     # Public origin for upstream client metadata; None omits public exposure.
@@ -227,8 +225,7 @@ class Environment:
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool
     history_event_block_writes: bool = False
-    history_resolve_workloads_via_policy_service: bool = False
-    environment_service_resolve_workloads_via_policy_service: bool = False
+    sandbox_policy_service_workload_writer: bool = False
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: Catalog | None = None
     # Static services that should retain replicas across hosts.
@@ -253,7 +250,6 @@ class Environment:
     # subresource. Only meaningful with `vm_sandboxes`.
     vm_console_autologin: bool = False
     notifications_github: GitHubAppProps | None = None
-    notifications_resolve_workloads_via_policy_service: bool = False
     # Binding scopes delegated (binding_delegation.py) after their catalog entries are removed, so
     # the bindings existing Sandboxes still hold can be cleaned up.
     kubernetes_binding_cleanup_namespaces: frozenset[str] = frozenset()

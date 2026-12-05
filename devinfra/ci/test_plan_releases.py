@@ -33,7 +33,7 @@ def output(path: str, digest: str, label: str = "//:a", output_group: str = "def
 
 
 def test_a_single_asset_release_is_identified_by_its_digest() -> None:
-    """The published tag is the artifact's sha256, which BES already reports —
+    """The tag uses the unstamped artifact's sha256, which BES already reports —
     so the identity costs no download at all."""
     # A real digest, as BES reports it: 64 lowercase hex characters.
     digest = "2fe232c3911f0548e3b4eb3970cfb19fc9c91928592d200f8712345678901234"
@@ -112,7 +112,7 @@ def test_the_tag_looked_up_is_the_content_tag() -> None:
         return False
 
     is_published(SINGLE_ASSET, by_label_a("0123456789abcdef" * 4), record)
-    assert seen == ["pkg-0123456789ab"]
+    assert seen == ["release/pkg/sha256-0123456789ab"]
 
 
 def test_an_unreported_output_keeps_the_release() -> None:

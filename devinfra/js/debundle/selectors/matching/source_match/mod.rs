@@ -17,6 +17,7 @@
 //! - `free_identifiers` — a template's free (referenced, undeclared) names.
 //! - `anonymous_statement` — anonymous source-match statement validation.
 //! - `holes` — local hole-keyword dispatch over AST nodes.
+//! - `contains_binding` — `AST_CONTAINS_BINDING` validation and anchor resolution.
 
 pub(crate) use std::collections::{BTreeMap, BTreeSet};
 
@@ -63,6 +64,7 @@ pub(crate) type MatchResult<T> = std::result::Result<T, SourceMatchError>;
 mod anonymous_statement;
 mod binding_resolution;
 pub mod chunk_resolver;
+mod contains_binding;
 pub mod declared_bindings;
 mod free_identifiers;
 pub mod holes;

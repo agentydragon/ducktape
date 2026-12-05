@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 import pytest_bazel
@@ -79,7 +80,8 @@ def test_controller_uses_its_mounted_service_certificate(
     env = {entry["name"]: entry for entry in container["env"]}
 
     assert {key for key in env if key.startswith(("AGENTPLANE_SANDBOX_CONTROLLER_", "AGENTPLANE_ENVIRONMENTS_"))} == {
-        config_env
+        config_env,
+        Settings.database_url_env,
     }
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-client-workload")
     client = controller_settings.runner_gateway_tls
@@ -102,6 +104,29 @@ def test_controller_uses_its_mounted_service_certificate(
     assert listener.key_file == str(client.key_file)
     assert listener.ca_file == str(client.ca_file) == workload_tls.TRUST_BUNDLE_FILE
     assert listener.client_ca_file is None
+
+
+def test_controller_mirrors_records_into_its_own_retained_database(
+    staging_manifests: list[dict[str, Any]], controller_settings: Settings
+) -> None:
+    deployment = find_resource(staging_manifests, "Deployment", sandbox_controller.NAME)
+    namespace = deployment["metadata"]["namespace"]
+    container = one(deployment["spec"]["template"]["spec"]["containers"])
+    url = one(entry for entry in container["env"] if entry["name"] == Settings.database_url_env)
+    ref = url["valueFrom"]["secretKeyRef"]
+    credentials = find_resource(staging_manifests, "ExternalSecret", ref["name"], namespace=namespace)
+    database = find_resource(staging_manifests, "Database", "environments", namespace=namespace)["spec"]
+    uri = urlsplit(credentials["spec"]["target"]["template"]["data"][ref["key"]])
+    assert (uri.path, uri.username) == (f"/{database['name']}", database["owner"])
+    assert database["databaseReclaimPolicy"] == "retain"
+    assert controller_settings.record_store is not None
+
+    policy = find_resource(staging_manifests, "CiliumNetworkPolicy", sandbox_controller.NAME)["spec"]
+    assert any(
+        endpoint["matchLabels"].get("k8s:cnpg.io/cluster") == database["cluster"]["name"]
+        for rule in policy["egress"]
+        for endpoint in rule.get("toEndpoints", [])
+    )
 
 
 def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_manifests: list[dict[str, Any]]) -> None:
@@ -147,7 +172,7 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
 ) -> None:
     receiver = controller_settings.environment_service
     assert receiver is not None
-    assert set(receiver.service_readers) == {APP_URI}
+    assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, GATEWAY_SESSIONS_URI}
     assert set(receiver.service_managers) == {APP_URI}
     assert set(receiver.service_launchers) == {ACTIONS_URI}
     assert set(receiver.service_operators) == {APP_URI}
@@ -204,7 +229,7 @@ def test_actions_environment_peer_matches_receiver_and_separates_dispatcher(
         (ServiceAccountRef(namespace="receiver-test", name="other-launcher"), False),
     ],
 )
-def test_actions_service_launcher_requires_its_existing_namespaced_launcher_grant(
+def test_actions_service_launcher_and_reader_require_its_existing_namespaced_launcher_grant(
     launcher: ServiceAccountRef | None, allowed: bool
 ) -> None:
     authority = sandbox_controller.environment_service_authority(
@@ -216,6 +241,7 @@ def test_actions_service_launcher_requires_its_existing_namespaced_launcher_gran
     )
     assert authority.service_delegation is None
     assert authority.service_launchers == (frozenset({ACTIONS_URI}) if allowed else frozenset())
+    assert (ACTIONS_URI in authority.service_readers) == allowed
     assert ACTIONS_URI not in authority.service_managers
     assert ACTIONS_URI not in authority.service_operators
 
@@ -267,6 +293,14 @@ def test_environment_receiver_can_watch_policy_and_mutate_only_desired_state(
     for resource in ("policysets", "policybindings", "policybindings/status"):
         assert not verbs("agentplane.allegedly.works", resource)
     assert verbs("", "serviceaccounts") == {"get", "list", "watch"}
+    assert verbs("agentplane.allegedly.works", "workloadcredentials") == {
+        "get",
+        "list",
+        "watch",
+        "create",
+        "update",
+        "delete",
+    }
 
 
 def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_identity(

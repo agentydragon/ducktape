@@ -24,6 +24,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -304,6 +305,12 @@ func TestAWatchRenewsAtTheConfiguredLease(t *testing.T) {
 
 func TestAListenerThatFailsEndsTheServiceWithItsError(t *testing.T) {
 	c := svidConfig(t, peertlstesting.NewCA(t))
+	policy := newPolicyFixture(t)
+	connection, err := policy.Peer().Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = connection.Close() })
 	closed, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -311,7 +318,7 @@ func TestAListenerThatFailsEndsTheServiceWithItsError(t *testing.T) {
 	closed.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
-	if err := serve(ctx, c, closed, nil, testIdentities(t)); !errors.Is(err, net.ErrClosed) {
+	if err := serve(ctx, c, closed, policypb.NewPolicyServiceClient(connection), policy.View()); !errors.Is(err, net.ErrClosed) {
 		t.Errorf("serve returned %v, want the listener's error", err)
 	}
 }
@@ -347,17 +354,7 @@ func duplicateListenerFD(t *testing.T, listener net.Listener) int {
 	return fd
 }
 
-// run is what main serves: the settings name the addresses, and the Kubernetes client is built from the kubeconfig.
 func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
-	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
-	// Workload identities are resolved lazily; this test makes no authenticated workload call.
-	const unreachableCluster = `{"apiVersion": "v1", "kind": "Config", "current-context": "test",
-		"clusters": [{"name": "test", "cluster": {"server": "http://127.0.0.1:1"}}],
-		"contexts": [{"name": "test", "context": {"cluster": "test", "user": "test"}}],
-		"users": [{"name": "test", "user": {}}]}`
-	if err := os.WriteFile(kubeconfig, []byte(unreachableCluster), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	readerListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -368,7 +365,6 @@ func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	c := svidConfig(t, ca)
 	c.RPC.ListenAddress = fmt.Sprintf("fd:%d", readerFD)
-	c.Kubeconfig = kubeconfig
 	// The PolicyService is never dialed successfully; the view only starts.
 	policyClient := ca.Issue(t, peertls.HistoryIngressURI)
 	c.PolicyService = identitycache.Peer{Target: "127.0.0.1:1", TLS: peertls.ClientTLS{

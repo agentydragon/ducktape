@@ -15,7 +15,9 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient"
+	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestWorkloadReaderRollReconnectsTheSameEgressClient(t *testing.T) {
@@ -61,8 +63,11 @@ func TestWorkloadReaderRollReconnectsTheSameEgressClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = connection.Close() })
-	// Keep the native reader's configuration available, as it still is during a mixed rollout.
-	records, err := workloadclient.Records(true, policypb.NewPolicyServiceClient(connection), kube.Config, namespaces, policyFixture.View())
+	// The same current URI must be refused to a verified service with Identity rights alone.
+	if _, err := policyFixture.Policy().ResolveWorkloadCredential(t.Context(), &policypb.ResolveWorkloadCredentialRequest{Uri: l.workload.URI}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("ungranted service lookup = %v, want PermissionDenied", err)
+	}
+	records, err := policyservice.Records(policypb.NewPolicyServiceClient(connection), namespaces)
 	if err != nil {
 		t.Fatal(err)
 	}

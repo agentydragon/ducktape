@@ -10,11 +10,12 @@ use analysis_projection::AnalysisSpec;
 use anyhow::{Context, Result, bail, ensure};
 use artifact::reports::{StaticModuleRequest, StaticModuleRequestMode};
 use artifact::{
-    ArtifactIndexes, ChunkBundle, JsFile, chunk_runtime_entry, export_policies,
-    normalized_chunk_ids, prune_artifact_to_chunk_ids,
+    ArtifactIndexes, ChunkBundle, chunk_runtime_entry, export_policies, normalized_chunk_ids,
+    prune_artifact_to_chunk_ids,
 };
 use chunk_facts::{LogicalChunkAnalysisContext, analyze_logical_chunk};
 use graph_provenance::GraphProvenance;
+use js_chunk::JsFile;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use source_identity::ChunkId;

@@ -111,7 +111,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			methods, err := WithServiceCallers(Methods(nil), nil, nil, nil, []string{peertls.ActionsURI})
+			methods, err := WithServiceCallers(Methods(nil), nil, nil, nil, []string{peertls.ActionsURI}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -192,7 +192,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := WithServiceCallers(Methods(nil), []string{peertls.NotificationsURI}, []string{peertls.AppURI}, []string{peertls.ActionsURI}, nil)
+	methods, err := WithServiceCallers(Methods(nil), []string{peertls.NotificationsURI}, []string{peertls.AppURI}, []string{peertls.ActionsURI}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

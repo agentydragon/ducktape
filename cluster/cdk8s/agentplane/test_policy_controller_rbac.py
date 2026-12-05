@@ -102,10 +102,11 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     settings: Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
     egress_settings = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
-    assert egress_settings["resolve_workloads_via_policy_service"] is True
+    assert "resolve_workloads_via_policy_service" not in egress_settings
     assert egress_settings["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
     inference_settings = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")
-    assert inference_settings["resolve_workloads_via_policy_service"] is True
+    assert "resolve_workloads_via_policy_service" not in inference_settings
+    assert "kubeconfig" not in inference_settings
     assert inference_settings["policy_service"]["tls"]["client_uri"] == LLM_INGRESS_URI
     assert inference_settings["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     assert settings.workload_reader_namespaces == {
@@ -120,29 +121,54 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     rbac = Rbac(staging_manifests)
     egress_permissions = rbac.identity("ServiceAccount", "egress", STAGING_NAMESPACE)
     egress_namespaces = _allowed(egress_permissions, GROUP, "workloadcredentials", "get")
-    assert egress_namespaces == settings.workload_reader_namespaces[EGRESS_PROXY_URI]
+    assert not egress_namespaces
+    assert _allowed(egress_permissions, "", "serviceaccounts", "get") == {STAGING_NAMESPACE}
     history_settings = config_map_yaml(staging_manifests, "history-service-config", "config.yaml")
     assert history_settings["policy_service"]["tls"]["client_uri"] == HISTORY_SERVICE_URI
     history_permissions = rbac.identity("ServiceAccount", "history-service", STAGING_NAMESPACE)
     assert not _allowed(history_permissions, GROUP, "workloadcredentials", "get")
-    assert _allowed(history_permissions, GROUP, "sandboxes", "get") == {STAGING_NAMESPACE}
-    assert _allowed(history_permissions, GROUP, "sandboxes", "list") == {STAGING_NAMESPACE}
-    assert _allowed(history_permissions, "", "serviceaccounts", "get") == {STAGING_NAMESPACE}
+    assert not _allowed(history_permissions, GROUP, "sandboxes", "get")
+    assert not _allowed(history_permissions, GROUP, "sandboxes", "list")
+    assert not _allowed(history_permissions, "", "serviceaccounts", "get")
     inference_permissions = rbac.identity("ServiceAccount", "llm-ingress", STAGING_NAMESPACE)
     assert not _allowed(inference_permissions, GROUP, "workloadcredentials", "get")
-    assert _allowed(inference_permissions, GROUP, "sandboxes", "get") == {STAGING_NAMESPACE}
-    assert _allowed(inference_permissions, GROUP, "sandboxes", "list") == {STAGING_NAMESPACE}
-    assert _allowed(inference_permissions, "", "serviceaccounts", "get") == {STAGING_NAMESPACE}
+    assert not _allowed(inference_permissions, GROUP, "sandboxes", "get")
+    assert not _allowed(inference_permissions, GROUP, "sandboxes", "list")
+    assert not _allowed(inference_permissions, "", "serviceaccounts", "get")
     notifications_settings = config_map_yaml(staging_manifests, "notifications-settings", "settings.yaml")
     assert notifications_settings["policy_service"]["tls"]["client_uri"] == NOTIFICATIONS_URI
     assert notifications_settings["namespace"] == STAGING_NAMESPACE
+
+
+def test_staging_grants_both_registration_writers_but_switches_only_sandboxes(
+    settings: Settings, staging_manifests: list[dict[str, Any]], controller_permissions: set[Permission]
+) -> None:
+    assert settings.workload_writer_namespaces is not None
+    assert settings.workload_writer_namespaces.model_dump() == {
+        "sandbox_controller": [STAGING_NAMESPACE],
+        "actions": [STAGING_NAMESPACE],
+    }
+    actions = config_map_yaml(staging_manifests, "actions-settings", "settings.yaml")
+    assert not actions.get("policy_service_workload_writer", False)
+    config = config_map_yaml(staging_manifests, "environments-settings", "config.yaml")
+    assert config["policy_service"]["tls"]["client_uri"] == SANDBOX_CONTROLLER_URI
+    assert config["policy_service_workload_writer"] is True
+    for verb in ("create", "update", "delete"):
+        assert _allowed(controller_permissions, GROUP, "workloadcredentials", verb) == {STAGING_NAMESPACE}
+    assert not _allowed(controller_permissions, GROUP, "workloadcredentials", "patch", "deletecollection")
+    assert _allowed(controller_permissions, GROUP, "sandboxes", "get") == {STAGING_NAMESPACE}
+    assert _allowed(controller_permissions, GROUP, "sandboxes/finalizers", "update") == {STAGING_NAMESPACE}
+    assert not _allowed(controller_permissions, GROUP, "sandboxes", "update", "patch", "delete")
+    direct_permissions = Rbac(staging_manifests).identity("ServiceAccount", "environments", STAGING_NAMESPACE)
+    for verb in ("create", "update", "delete"):
+        assert _allowed(direct_permissions, GROUP, "workloadcredentials", verb) == {STAGING_NAMESPACE}
 
 
 def test_actions_uses_the_scoped_policy_service_reader(
     settings: Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
     actions = config_map_yaml(staging_manifests, "actions-settings", "settings.yaml")
-    assert actions["resolve_workloads_via_policy_service"] is True
+    assert "resolve_workloads_via_policy_service" not in actions
     assert actions["policy_service"]["tls"]["client_uri"] == ACTIONS_URI
     assert actions["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     caller_namespaces = set(actions["caller_service_account_namespaces"])
@@ -159,13 +185,19 @@ def test_actions_uses_the_scoped_policy_service_reader(
             assert _allowed(permissions, "", resource, verb) == {STAGING_NAMESPACE}
     for verb in ("get", "list", "watch"):
         assert _allowed(permissions, "", "serviceaccounts", verb) == caller_namespaces
-    for verb in ("get", "list"):
-        assert _allowed(permissions, GROUP, "sandboxes", verb) == caller_namespaces
+    # orchestration_v1 reads Sandboxes through EnvironmentService.
+    assert not _allowed(permissions, GROUP, "sandboxes", "get")
+    # Action box credentials remain readable only in Actions' own namespace; caller lookup is through PolicyService.
+    assert _allowed(permissions, GROUP, "workloadcredentials", "get") == {STAGING_NAMESPACE}
 
 
 def test_history_uses_policy_service_for_staging_workloads(staging_manifests: list[dict[str, Any]]) -> None:
     history = config_map_yaml(staging_manifests, "history-service-config", "config.yaml")
-    assert history["resolve_workloads_via_policy_service"] is True
+    assert "resolve_workloads_via_policy_service" not in history
+    deployment = find_resource(staging_manifests, "Deployment", "history-service")
+    assert deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
+    account = find_resource(staging_manifests, "ServiceAccount", "history-service")
+    assert account["automountServiceAccountToken"] is False
     assert history["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     assert history["ingress"]["writer_namespaces"] == [STAGING_NAMESPACE]
 
@@ -208,7 +240,7 @@ def test_staged_grant_matches_the_outbound_client_and_direct_reads(
     assert peer["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     assert peer["tls"]["client_uri"] == client_uri
     receiver = config[section] if section is not None else config
-    assert receiver["resolve_workloads_via_policy_service"] is True
+    assert "resolve_workloads_via_policy_service" not in receiver
     permissions = Rbac(staging_manifests).identity("ServiceAccount", account, STAGING_NAMESPACE)
     assert settings.workload_reader_namespaces[client_uri] == {STAGING_NAMESPACE}
     assert _allowed(permissions, GROUP, "workloadcredentials", "get") == (

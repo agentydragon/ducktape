@@ -367,8 +367,10 @@ func TestSealedSuspendedSandboxCanDeleteDespiteChangedWorkspaceLayout(t *testing
 	template.Spec.WorkspaceVolume.Layout.Filesystem = "xfs"
 	replaceTemplate(t, c, template)
 	deleteSandbox(t, c)
-	reconcileOnce(t, r)
-	reconcileOnce(t, r)
+	// One pass deletes the VM, the next its volumes, the last lets the Sandbox go.
+	for range 3 {
+		reconcileOnce(t, r)
+	}
 	var remaining sandboxapi.Sandbox
 	if err := c.Get(context.Background(), sandboxKey, &remaining); !apierrors.IsNotFound(err) {
 		t.Fatalf("sealed Sandbox deletion blocked: %v", err)

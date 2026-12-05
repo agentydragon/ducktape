@@ -540,6 +540,12 @@ TABBYAPI_QWEN_STOCK = Route(
     upstream_model="qwen38-exl3-268",
     reasoning_efforts=_QWEN_EFFORTS,
 )
+TABBYAPI_QWEN_318 = Route(
+    Model("qwen3.8-flash-next-exl3-3.18bpw", display_name="Qwen3.8 Flash-Next EXL3 3.18 bpw (256K)", reasoning=True),
+    TABBYAPI_CHAT,
+    upstream_model="qwen38-exl3-318",
+    reasoning_efforts=_QWEN_EFFORTS,
+)
 TABBYAPI_QWEN_ABLITERATED = Route(
     Model(
         "qwen3.8-flash-next-abliterated", display_name="Qwen3.8 Flash-Next Abliterated (EXL3 2.50 bpw)", reasoning=True
@@ -755,6 +761,7 @@ MISTRAL_ROUTES = tuple(Route(model, MISTRAL_CHAT, publish_limits=True) for model
 SERVED_ROUTES: tuple[Route | RouteAlias, ...] = (
     *_OLLAMA_PROXY_ROUTES,
     TABBYAPI_QWEN_STOCK,
+    TABBYAPI_QWEN_318,
     TABBYAPI_QWEN_ABLITERATED,
     *RUGGED_LOCAL_CANDIDATE_ROUTES,
     *RUGGED_LOCAL_EXPERIMENTAL_ROUTES,

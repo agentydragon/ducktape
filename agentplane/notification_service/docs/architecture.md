@@ -56,6 +56,23 @@ append. The Dispatcher owns entry cursors, notices, acknowledgement and quotas
 ([mailbox contract](../../session_dispatcher/dispatcher/README.md)); this service keeps subscriptions,
 source cursors and retry state.
 
+### Dispatcher mailbox cutover
+
+The November 30, 2026 staging rollout transferred mailbox reads, writes, acknowledgement and
+notice scheduling to the Dispatcher. It created mailboxes for all 155 existing Sessions
+([#20993](https://github.com/agentydragon/ducktape/pull/20993)). The operator had retired the
+pre-cutover Sessions, so the release discarded their old inbox entries and subscriptions. Staging
+ran the switch as image revision `3693d1a`. A separate rollout at revision `75708e0` reached
+migration `00030`. Read-only checks confirmed the old inbox, entry and notice tables were gone
+([#21059](https://github.com/agentydragon/ducktape/pull/21059)).
+
+The Dispatcher submits each notice as an ordinary input command. Mailbox status uses that command's
+delivery receipt, whose admission state reports delivery to the execution path. Harness consumption
+is a separate outcome. The Dispatcher and App serve mailbox diagnostics, and Notification
+Service serves subscription diagnostics. The old notice worker and History access were removed
+([#21033](https://github.com/agentydragon/ducktape/pull/21033),
+[#21082](https://github.com/agentydragon/ducktape/pull/21082)).
+
 ## Shared GitHub state
 
 Repository/subject identity is separate from App/installation/repository access. Names are
@@ -99,19 +116,16 @@ a freshness guarantee.
 ## Recovery acceptance
 
 The [GitHub service acceptance test](../cmd/acceptance_github_test.go) runs the configured HTTP API,
-background workers and PostgreSQL store against the shared fake GitHub API and fake Dispatcher and
-History peers. It establishes a quiet PR subscription, changes current GitHub facts, records a pending catch-up job while stopped, and restarts the service. The workers
-must process that job into check-run, commit-status, review and lifecycle entries, dispatch a notice, follow its
-History confirmation and serve the agent's contiguous acknowledgement. Later observations of the
-same facts must retain their identities without allocating duplicate mailbox entries.
-
-Provider tests retain the resource-specific filter, pagination, permission and race matrix. This
-service test verifies their composition through scheduling and delivery; it does not measure GitHub
-propagation time or assert that Dispatcher acceptance alone proves harness confirmation.
+background workers and PostgreSQL store against the shared fake GitHub API and a test Dispatcher
+peer. It restarts the service with a pending catch-up job. The workers append check-run,
+commit-status, review and lifecycle entries to the Dispatcher peer. Later observations of the same
+facts retain their source event keys without allocating duplicate mailbox entries.
+[Dispatcher integration tests](../../session_dispatcher/dispatcher/mailbox_integration_test.go)
+exercise notice submission and mailbox acknowledgement at their owner.
 
 ## Service identities
 
-Workers use the Notifications service SVID for Actions, Dispatcher and History Service.
+Workers use the Notifications service SVID for Actions and Dispatcher.
 Dispatcher owns Session lookup for notification subscriptions.
 Actions service-reader access does not confer operator or execution rights. The receiver verifies workload
 SVIDs through PolicyService and admits exact service SVID diagnostic grants. It performs no TokenReview

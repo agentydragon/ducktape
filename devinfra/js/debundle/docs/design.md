@@ -174,8 +174,8 @@ throw and purity checks are unchanged. Neither input promotes a family-wide
 native-integrity fact.
 The `native_operation_inputs` selector may be a direct `source_match` or a
 reference to one already resolved logical member in the same provider chunk.
-The latter reuses the member's canonical selector result, including relational
-member selectors, and evidence records which selector form was used.
+The latter reuses the member's canonical selector result, and evidence records
+which selector form was used.
 The selector and parser-input digest identify the selected native initializer
 sites, while `AnalysisAssumptions` retains their validated
 evidence separately from inferred native identity. Operations include direct
@@ -3275,7 +3275,7 @@ elaboration → chunk analysis → output-plan construction and lowering) →
 `validate_emitted_exports` (duplicate-public-export tripwire) →
 optional tree/harness outputs.
 
-Frontend source structure (<../frontend_elaboration/chunk_ast.rs>) and chunk
+Frontend source structure (<../selectors/ownership/chunk_ast.rs>) and chunk
 analysis (statement facts and dependency graph construction —
 <../facts/mod.rs>, <../graph/>) feed the materialization stages that carry
 design invariants:
@@ -4013,7 +4013,7 @@ contract is in <../SPEC.md>
   [`prepare_chunks.rs`](../prepare_chunks.rs) parses and indexes a
   [`SourceProgram`](../artifacts/source_program.rs).
 - [`spec/spec_tree.rs`](../spec/spec_tree.rs) compiles the authoring tree.
-  [`spec_resolution.rs`](../spec_resolution.rs) projects claims into the shared
+  [`spec_resolution.rs`](../resolver/spec_resolution.rs) projects claims into the shared
   [selector resolver](../selectors/resolution/).
 - [`facts/analyze.rs`](../facts/analyze.rs) analyzes `StatementFacts`.
   [`facts/sync_effects/execution_index/`](../facts/sync_effects/execution_index/)

@@ -123,6 +123,11 @@ exports_files([
     "ruff.toml",
 ])
 
+exports_files(
+    ["nix/artifact-pins.json"],
+    visibility = ["//devinfra/ci:__pkg__"],
+)
+
 # The SOPS creation_rules, pinned by //cluster/validation:test_rotations_config:
 # a rotation whose state file matches no rule cannot be encrypted at all.
 filegroup(
@@ -294,5 +299,5 @@ py_wheel(
 alias(
     name = "pinned_retrier_package",
     actual = ":.aspect_rules_js/node_modules/@humanwhocodes+retry@0.4.3/dir",
-    visibility = ["//devinfra/js/debundle/x/split_proof/integration/library_splits:__pkg__"],
+    visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
 )

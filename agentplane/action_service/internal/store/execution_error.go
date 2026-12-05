@@ -38,7 +38,6 @@ var storedErrorKinds = map[action_servicepb.ExecutionErrorKind]string{
 	action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED:         "environment_refused",
 	action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ID_REUSED:                   "id_reused",
 	action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INPUT_NOT_FOUND:             "input_not_found",
-	action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_KUBERNETES_REFUSED:          "kubernetes_refused",
 	action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LAUNCHER_GRANT_EXISTS:       "launcher_grant_exists",
 	action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LAUNCHER_POLICY_SET:         "launcher_policy_set",
 	action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_NOT_INPUT:                   "not_input",

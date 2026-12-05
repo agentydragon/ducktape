@@ -90,7 +90,7 @@ fn run_match_selector_impl(config: &MatchSelectorConfig) -> Result<MatchSelector
         config.chunk.as_deref(),
     )?;
     let parsed = js_ast::parse_js_module_file(&source_file)?;
-    let chunk = selector_resolve::Chunk::analyze("<match-selector>", &parsed.module);
+    let chunk = selector_resolve::Chunk::new("<match-selector>", &parsed.module);
     // The probe is a one-entity spec: its outcome is the resolve's.
     let resolve = |match_source: String| -> Result<Outcome> {
         let selector = AnonymousStatementSelector {

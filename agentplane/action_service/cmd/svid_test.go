@@ -189,7 +189,6 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
 	service := startConfigured(t, kube.Config, groups, func(c *config, _ *deps) {
 		c.PolicyService = policyFixture.Peer()
-		c.ResolveWorkloadsViaPolicyService = true
 		c.ConnectionDelegationService = peertls.MCPEdgeURI
 		c.SessionDelegationService = peertls.CentralSamplerURI
 		c.RPC = listener.Config{

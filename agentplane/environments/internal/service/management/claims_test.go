@@ -41,7 +41,7 @@ func claimingAccess(t *testing.T, wrap func(client.Client) client.Client, identi
 	if err != nil {
 		t.Fatal(err)
 	}
-	access, err := New(namespace, objectsClient, policy.View(), owner, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, objectsClient, policy.View(), owner, nil, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}

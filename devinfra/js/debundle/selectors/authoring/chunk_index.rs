@@ -76,7 +76,7 @@ impl<'m> ChunkSelectorIndex<'m> {
         let anchor_quality = crate::minimize::anchor_quality_overrides(module);
         Self {
             module,
-            chunk: selector_resolve::Chunk::analyze(SYNTHESIS_MODULE, module),
+            chunk: selector_resolve::Chunk::new(SYNTHESIS_MODULE, module),
             decls,
             binding_to_decl,
             named_object_use_sites,

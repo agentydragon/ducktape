@@ -96,6 +96,23 @@ impl ParsedSourceMatchSelector {
         }
     }
 
+    /// The entities this template's `AST_CONTAINS_BINDING` calls name.
+    pub fn contains_binding_anchors(&self) -> BTreeSet<String> {
+        super::contains_binding::contains_binding_anchors(self.body())
+    }
+
+    /// This template with each `AST_CONTAINS_BINDING(Anchor)` resolved to
+    /// `bindings[Anchor]`, the anchor's settled chunk binding. Anchors without
+    /// an entry stay unresolved, which the matcher rejects.
+    pub fn with_anchor_bindings(&self, bindings: &BTreeMap<String, String>) -> Self {
+        let mut parsed = (*self.parsed).clone();
+        super::contains_binding::bind_anchors(&mut parsed, bindings);
+        Self {
+            selector: self.selector.clone(),
+            parsed: Arc::new(parsed),
+        }
+    }
+
     pub fn declared_binding_names(&self) -> Vec<String> {
         self.body().iter().flat_map(declared_bindings).collect()
     }

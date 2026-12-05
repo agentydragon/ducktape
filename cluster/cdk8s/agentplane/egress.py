@@ -101,7 +101,7 @@ CONNECT_HANDSHAKE_TIMEOUT_SECONDS = 10
 MAX_CONNECT_REFUSAL_BODY_BYTES = 64 * 1024
 PROXY_MTLS_SECRET = "agentplane-egress-proxy-tls"
 # The health service whose verdict is "the process answers", whatever the index says; keep equal to
-# `LivenessService` in agentplane/egress/internal/admin/grpc_health.go.
+# `LivenessService` in agentplane/postgres/probes/probes.go.
 _LIVENESS_HEALTH_SERVICE = "livez"
 # Where a sandbox's kubectl sends everything. Cluster-internal by definition, hence the rule below.
 # Must equal localAPIServerHost in agentplane/policy_controller/internal/controller/account_use.go; the managed account
@@ -608,7 +608,6 @@ class Egress(Construct):
             rules_namespace=env.namespace,
             credentials_namespace=env.egress.credentials_namespace,
             allowed_service_account_namespaces=frozenset((env.namespace, *env.egress.external_workload_namespaces)),
-            resolve_workloads_via_policy_service=env.egress.resolve_workloads_via_policy_service,
             admin_grpc_service_callers=frozenset({APP_URI}),
             ca_cert=Path("/etc/agentplane-egress/ca/tls.crt"),
             ca_key=Path("/etc/agentplane-egress/ca/tls.key"),
@@ -661,28 +660,12 @@ class Egress(Construct):
         # Credential declarations and the ServiceAccounts behind workload SVIDs are Kubernetes resources.
         role_rules = [
             RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch"]),
-            RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
             RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
         ]
         role = Role(self, "role", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), rules=role_rules)
         RoleBinding(
             self, "rolebinding", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), role=role
         ).add_subjects(service_account)
-        # A standing workload's record lives in its own namespace; its Identity subject in the policy
-        # namespace, read above.
-        for namespace in self.env.egress.standing_workload_namespaces:
-            standing = Role(
-                self,
-                f"workload-credentials-role-{namespace}",
-                metadata=ApiObjectMetadata(name=f"{NAME}-workload-credentials", namespace=namespace),
-                rules=[RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"])],
-            )
-            RoleBinding(
-                self,
-                f"workload-credentials-rolebinding-{namespace}",
-                metadata=ApiObjectMetadata(name=f"{NAME}-workload-credentials", namespace=namespace),
-                role=standing,
-            ).add_subjects(service_account)
 
     def _add_certificate_and_bundle(self) -> None:
         # The interception root the proxy issues leaves from, separate from the cluster's

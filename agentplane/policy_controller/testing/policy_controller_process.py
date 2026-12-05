@@ -35,7 +35,7 @@ from agentplane.net.peertls.config import (
     ServiceSPIFFEID,
 )
 from agentplane.policy.v1 import policy_service_pb2
-from agentplane.policy_controller.settings import Settings
+from agentplane.policy_controller.settings import ClaimOwnerKind, Settings
 from agentplane.policy_controller.testing.policy_client import PolicyClient
 from agentplane.testing.go_process import HttpReadiness, go_process
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
@@ -124,17 +124,34 @@ class PolicyControllers:
         *,
         database_url: str,
         workload_readers: frozenset[ServiceSPIFFEID] = frozenset(),
+        workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
     ) -> None:
         self._kubeconfig = kubeconfig
         self._database_url = database_url
         self._directory = directory
         self._stack = stack
         self._workload_readers = workload_readers
+        self._workload_reader_namespaces = {
+            reader: frozenset(namespaces) for reader, namespaces in (workload_reader_namespaces or {}).items()
+        }
         self._serving: dict[str, PolicyController] = {}
+        self._serving_workload_reader_namespaces: dict[str, Mapping[ServiceSPIFFEID, frozenset[str]]] = {}
 
-    async def serving(self, namespace: str) -> PolicyController:
+    async def serving(
+        self,
+        namespace: str,
+        *,
+        workload_readers: frozenset[ServiceSPIFFEID] = frozenset(),
+        workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
+    ) -> PolicyController:
         """The controller of `namespace`, started on first request, admitting `LAUNCHED_SERVICE_URIS`."""
+        reader_namespaces = {reader: frozenset({namespace}) for reader in self._workload_readers | workload_readers}
+        for reader, namespaces in self._workload_reader_namespaces.items():
+            reader_namespaces[reader] = reader_namespaces.get(reader, frozenset()) | namespaces
+        for reader, requested in (workload_reader_namespaces or {}).items():
+            reader_namespaces[reader] = reader_namespaces.get(reader, frozenset()) | frozenset(requested)
         if namespace not in self._serving:
+            workload_namespaces = frozenset().union(*reader_namespaces.values())
             self._serving[namespace] = await self._stack.enter_async_context(
                 policy_controller(
                     self._kubeconfig,
@@ -142,11 +159,24 @@ class PolicyControllers:
                     directory=self._directory / f"policy-controller-{namespace}",
                     client_uris=LAUNCHED_SERVICE_URIS,
                     database_url=self._database_url,
-                    workload_issuer="test-workload-issuer" if self._workload_readers else None,
-                    workload_namespaces={namespace} if self._workload_readers else frozenset(),
-                    workload_reader_namespaces={uri: {namespace} for uri in self._workload_readers},
+                    workload_issuer="test-workload-issuer" if workload_namespaces else None,
+                    workload_namespaces=workload_namespaces,
+                    workload_reader_namespaces=reader_namespaces,
                 )
             )
+            self._serving_workload_reader_namespaces[namespace] = reader_namespaces
+        else:
+            started_scopes = self._serving_workload_reader_namespaces[namespace]
+            missing_scopes = {
+                reader: sorted(namespaces - started_scopes.get(reader, frozenset()))
+                for reader, namespaces in reader_namespaces.items()
+                if not namespaces <= started_scopes.get(reader, frozenset())
+            }
+            if missing_scopes:
+                raise RuntimeError(
+                    f"Policy Controller serving {namespace!r} was already started without workload reader "
+                    f"namespaces {missing_scopes}"
+                )
         return self._serving[namespace]
 
 
@@ -159,6 +189,7 @@ async def policy_controller(
     client_uris: Set[ServiceSPIFFEID],
     database_url: str,
     writer_uris: frozenset[ServiceSPIFFEID] = frozenset({WRITER_URI}),
+    claim_owners: Mapping[ServiceSPIFFEID, ClaimOwnerKind] | None = None,
     workload_issuer: str | None = None,
     workload_namespaces: Set[str] = frozenset(),
     workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
@@ -176,10 +207,11 @@ async def policy_controller(
     await asyncio.to_thread(directory.mkdir, parents=True)
     server_cert, server_key = issue_workload_leaf(ca, POLICY_CONTROLLER_URI, directory, dns_name="localhost")
     scoped_readers = workload_reader_namespaces or {}
+    claims = claim_owners or {}
     client_files = await asyncio.to_thread(
         _issue_clients,
         ca,
-        client_uris | writer_uris | frozenset(scoped_readers) | {POLICY_MANAGER_URI},
+        client_uris | writer_uris | claims.keys() | scoped_readers.keys() | {POLICY_MANAGER_URI},
         directory / "client",
     )
     ca_file, _ = write_ca(ca, directory, "ca")
@@ -200,6 +232,7 @@ async def policy_controller(
             ),
             reader_services=frozenset(client_uris | {POLICY_MANAGER_URI}),
             writer_services=writer_uris,
+            claim_owners=claims,
             workload_issuer=workload_issuer,
             workload_namespaces=workload_namespaces,
             workload_reader_namespaces=scoped_readers,

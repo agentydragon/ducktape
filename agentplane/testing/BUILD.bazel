@@ -51,6 +51,13 @@ py_library(
 )
 
 py_library(
+    name = "certificate_crd",
+    srcs = ["certificate_crd.py"],
+    data = ["@cert_manager_certificate_crd//file"],
+    deps = ["@rules_python//python/runfiles"],
+)
+
+py_library(
     name = "kubernetes",
     srcs = ["kubernetes.py"],
     deps = ["@pypi//kubernetes_asyncio"],
@@ -151,13 +158,14 @@ py_library(
 py_library(
     name = "native_gateway_fixtures",
     srcs = ["native_gateway_fixtures.py"],
+    visibility = _TEST_VISIBILITY + ["//agentplane/x/native_contracts:__pkg__"],
     deps = [
         ":kubernetes_apiserver",
         ":kubernetes_apiserver_fixtures",
         ":sandbox_fixtures",
         "//agentplane/env:config",
+        "//agentplane/history_service/testing:fixtures",
         "//agentplane/net/peertls:config",
-        "//agentplane/policy_controller/testing:fixtures",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",
@@ -202,6 +210,7 @@ py_library(
         "//agentplane/app/testing:__pkg__",
         "//agentplane/env/e2e:__pkg__",
         "//agentplane/history_service/fold:__pkg__",
+        "//agentplane/history_service/testing:__pkg__",
         "//agentplane/sampler:__pkg__",
         "//agentplane/session_dispatcher:__pkg__",
         "//agentplane/system_tests/vm:__pkg__",

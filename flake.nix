@@ -2,8 +2,15 @@
   description = "agentydragon's NixOS, home-manager, and development configurations";
 
   inputs = {
-    # NixOS 26.05 stable release
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # NixOS 26.11 stable release
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+
+    # The newer Checkov pulls in python-ecdsa (CVE-2024-23342).
+    # Keep the existing scanner until its dependency can be removed upstream.
+    checkov-nixpkgs = {
+      url = "github:NixOS/nixpkgs/9aa1957a97793db1ac0df0b9f6a9d1da286a24f9";
+      flake = false;
+    };
 
     fenix = {
       url = "github:nix-community/fenix";
@@ -30,9 +37,9 @@
     # nixpkgs master.
     nixpkgs-master.url = "github:NixOS/nixpkgs/master";
 
-    # Home Manager tracking 26.05 release
+    # Home Manager tracking 26.11 release
     home-manager = {
-      url = "github:nix-community/home-manager/release-26.05";
+      url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -93,33 +100,6 @@
     }@inputs:
     let
       system = "x86_64-linux";
-      codexAwsLcOverlay = _final: prev: {
-        codex = prev.codex.overrideAttrs (old: {
-          # aws-lc-sys otherwise probes OpenSSL first and rejects its headers.
-          # AWS-LC's headers and libraries live in separate Nix outputs, and
-          # its headers are nested under include/aws-lc.
-          # The unstable Codex recipe also lacks the system libraries demanded
-          # by Nix's cargo hook; master already declares most of these.
-          buildInputs = old.buildInputs ++ [
-            prev.aws-lc
-            prev.oniguruma
-            prev.sqlite
-            prev.zstd.dev
-          ];
-          env = old.env // {
-            AWS_LC_SYS_SYSTEM_DIR = prev.symlinkJoin {
-              name = "codex-aws-lc-system";
-              paths = [
-                prev.aws-lc.out
-                prev.aws-lc.dev
-              ];
-              postBuild = ''
-                ln -s aws-lc/openssl "$out/include/openssl"
-              '';
-            };
-          };
-        });
-      };
       pkgs = import nixpkgs {
         inherit system;
         config.allowUnfree = true;
@@ -210,16 +190,15 @@
           + pkgs.lib.concatMapStringsSep "\n" (s: "bsdtar -xf ${artifacts."skill-${s.name}"} -C $out") skills
         );
 
+      # Gotcha: overriding Codex in either set makes CI compile it (nix-wheel-check.yml).
       pkgsUnstable = import nixpkgs-unstable {
         inherit system;
         config.allowUnfree = true;
-        overlays = [ codexAwsLcOverlay ];
       };
 
       pkgsMaster = import nixpkgs-master {
         inherit system;
         config.allowUnfree = true;
-        overlays = [ codexAwsLcOverlay ];
       };
 
       # aarch64 nixpkgs instance for nix-on-droid (the phone). Everything else in
@@ -413,6 +392,7 @@
           ducktapePkgs
           ruffLatest
           ;
+        inherit (import inputs.checkov-nixpkgs { inherit system; }) checkov;
         rustToolchain = fenix.packages.${system}.stable;
       };
       inherit (devTools)

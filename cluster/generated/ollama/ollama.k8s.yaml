@@ -494,6 +494,8 @@ subjects:
 apiVersion: batch/v1
 kind: Job
 metadata:
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
   name: setup-gpt-oss-v10
   namespace: ollama
 spec:
@@ -622,6 +624,25 @@ spec:
           reflector.v1.k8s.emberstack.com/reflection-auto-enabled: "true"
           reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: claude-sandbox
       type: Opaque
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: forgejo-images-creds
+  namespace: ollama
+spec:
+  dataFrom:
+    - extract:
+        key: forgejo-images-creds
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-forgejo-images-secret-store
+  target:
+    name: forgejo-images-creds
+    template:
+      mergePolicy: Merge
+      type: kubernetes.io/dockerconfigjson
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -816,9 +837,11 @@ data:
       model_dir: /models
       model_name: qwen38-exl3-268
       inline_model_loading: true
-      # Keep the same budgets on startup and when a request switches checkpoints.
+      constrain_tool_calls: true
+      # Apply these settings on startup and when a request switches checkpoints.
       use_as_default:
         - backend
+        - constrain_tool_calls
         - max_seq_len
         - cache_size
         - cache_mode
@@ -898,6 +921,45 @@ spec:
       storage: 100Gi
   storageClassName: ""
   volumeName: wyrm2-tabbyapi-flash-next
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: wyrm2-tabbyapi-flash-next-318
+spec:
+  accessModes:
+    - ReadWriteOnce
+  capacity:
+    storage: 100Gi
+  claimRef:
+    name: tabbyapi-flash-next-318
+    namespace: ollama
+  local:
+    path: /games/llm-models/tabbyapi-checkpoints/qwen38-exl3-318
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - wyrm2
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tabbyapi-flash-next-318
+  namespace: ollama
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Gi
+  storageClassName: ""
+  volumeName: wyrm2-tabbyapi-flash-next-318
 ---
 apiVersion: v1
 kind: PersistentVolume
@@ -1002,7 +1064,7 @@ spec:
         - env:
             - name: CUDA_DEVICE_ORDER
               value: PCI_BUS_ID
-          image: ghcr.io/theroyallab/tabbyapi@sha256:d75555f74cb62d02284df00b5c82c72e5e18673623dc4da3f712ac334748ea9b
+          image: ghcr.io/theroyallab/tabbyapi@sha256:d6f076aca377b98869909b7f8ac809c672713476bdf4fa93be0a04bd11ed98ee
           name: tabbyapi
           ports:
             - containerPort: 5000
@@ -1035,8 +1097,13 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 2
           volumeMounts:
+            - mountPath: /app
+              name: app
             - mountPath: /models/qwen38-exl3-268
               name: weights
+              readOnly: true
+            - mountPath: /models/qwen38-exl3-318
+              name: weights-318
               readOnly: true
             - mountPath: /models/qwen38-exl3-250-abliterated
               name: abliterated-weights
@@ -1049,6 +1116,10 @@ spec:
               name: config
               readOnly: true
               subPath: chat_template.jinja
+            - mountPath: /models/qwen38-exl3-318/chat_template.jinja
+              name: config
+              readOnly: true
+              subPath: chat_template.jinja
             - mountPath: /models/qwen38-exl3-250-abliterated/chat_template.jinja
               name: config
               readOnly: true
@@ -1057,6 +1128,30 @@ spec:
               name: tabbyapi-prefix-cache
             - mountPath: /dev/shm
               name: shm
+      imagePullSecrets:
+        - name: forgejo-images-creds
+      initContainers:
+        - command:
+            - cp
+            - -a
+            - /app/.
+            - /work/
+          image: git.allegedly.works/ducktape-ci/tabbyapi:unset
+          name: install-tabbyapi
+          resources:
+            limits:
+              memory: 64Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /work
+              name: app
       nodeSelector:
         kubernetes.io/hostname: wyrm2
       runtimeClassName: nvidia
@@ -1064,9 +1159,15 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       volumes:
+        - emptyDir: {}
+          name: app
         - name: weights
           persistentVolumeClaim:
             claimName: tabbyapi-flash-next
+            readOnly: true
+        - name: weights-318
+          persistentVolumeClaim:
+            claimName: tabbyapi-flash-next-318
             readOnly: true
         - name: abliterated-weights
           persistentVolumeClaim:

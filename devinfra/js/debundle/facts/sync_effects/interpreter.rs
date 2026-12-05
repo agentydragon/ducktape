@@ -41,7 +41,6 @@ use analysis_domain::builtins::{
     ARRAY_PROTOTYPE_SLOTS, ArgSel, IntrinsicOp, Invocation, IterationResult, Return, Row, Throws,
 };
 use analysis_domain::integrity::{Integrity, IntrinsicSlot};
-use analysis_domain::item_views::StatementKind;
 use analysis_model::PrimKinds;
 use analysis_vocabulary::effect::{CoerceOp, CoerceOperand};
 use analysis_vocabulary::execution_evidence::{
@@ -78,6 +77,7 @@ use execution_index::{
     MemberValueWrite, NativePointEffects, Parameter, RetainedCallbackCall,
 };
 use imbl::OrdMap;
+use js_ast::StatementKind;
 use kernel::alternatives::{Family, Leaf, join_frames};
 use kernel::closure::{CapturePolicy, lexical_captures};
 use kernel::construct;

@@ -55,12 +55,12 @@ ingress contract](../docs/runner_control.md#event-ingress): runners push each Se
 journal here, one call per Session. Sandbox Runtime opens end-to-end mTLS through the sidecar
 and central proxy's exact-authority CONNECT passthrough to `rpc.listen_address`.
 History presents `spiffe://agentplane/history-ingress`, verifies the client SVID against the
-Agentplane workload CA with an explicit clientAuth EKU, and resolves its Identity, WorkloadCredential,
-and Sandbox owner. The Identity comes from PolicyService (`policy_service`, mutual TLS as History: a
-`WatchIdentities` view with read-through `GetIdentity` on a miss); the WorkloadCredential and Sandbox come from live
-Kubernetes records. A deleted Sandbox, stale credential, changed Identity
-incarnation, or missing bound Pod is refused before the ingress handler. No header selects the caller
-and the proxy asserts none.
+Agentplane workload CA with an explicit clientAuth EKU, and resolves every workload certificate
+through PolicyService over mutual TLS as History. PolicyService validates the live WorkloadCredential,
+accepted Sandbox binding, owner and Pod, and resolves the Identity from PostgreSQL (with a
+`WatchIdentities` view and read-through `GetIdentity` on a miss). A deleted Sandbox, stale credential,
+changed Identity incarnation, or missing bound Pod is refused before the ingress handler. No header
+selects the caller and the proxy asserts none.
 
 `rpc` configures the shared native gRPC listener and server TLS files. History admits live workload SVIDs
 for Identity reads and runner `Push` calls, plus configured service SVIDs for component reads and
@@ -154,8 +154,9 @@ summary reads and batches, Sandbox discovery, raw event and observation pages, T
 entity evidence, native frame lookup, follows and their removed ranges, and opened-Session watch
 events. Normal watch positions are ordinals over the caller's retained Sessions, so a cursor does
 not reveal gaps from another principal; configured backend service readers retain the existing
-service-wide opening cursor. Each RPC resolves its workload credential against live Kubernetes
-records. Watch/follow streams end at their lease so continued reads require a newly authorized call.
+service-wide opening cursor. Each RPC resolves its workload credential through PolicyService,
+which checks the live Kubernetes registration. Watch/follow streams end at their lease so continued
+reads require a newly authorized call.
 Backend reads are granted by `reader_service_callers`; there is no `reader_accounts` setting, and the
 strict settings model refuses the key. Errors carry a gRPC status and fixed detail:
 

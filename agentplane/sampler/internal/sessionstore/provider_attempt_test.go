@@ -1043,6 +1043,10 @@ func TestProviderAttemptAbandonedByHostLossKeepsRecoveryFrontier(t *testing.T) {
 	if err != nil || frontier == nil || frontier.IntentID != intentID || frontier.FailureClass != "" || frontier.RetrySuppressed != ProviderRetrySuppressionHostLoss || frontier.Retryable || frontier.Ready {
 		t.Fatalf("unresolved host-loss frontier=%+v err=%v", frontier, err)
 	}
+	// Budget exhaustion reports the last attempt's reason; a host-loss attempt must carry one.
+	if frontier.FailureReason == "" {
+		t.Fatal("host-loss attempt recorded no failure reason")
+	}
 	var result []byte
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent WHERE id=$1`, intentID).Scan(&result); err != nil {
 		t.Fatal(err)
@@ -1153,5 +1157,55 @@ func TestProviderHostLossDoesNotResetExhaustedBudget(t *testing.T) {
 	}
 	if _, _, err := store.beginProviderAfterHostLoss(t.Context(), owner, session.ID, initialID, request, nil, prepare, policy); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("host loss reset an exhausted provider budget: %v", err)
+	}
+}
+
+func TestProviderDrainedAttemptResumesAfterHostLossWithoutSpendingBudget(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	admitProviderCommand(t, store, owner, session.ID, "drained-provider-command", false)
+	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	policy := ProviderAttemptPolicy{Budget: 1, Lease: time.Minute}
+	drainedID, _, err := store.begin(t.Context(), owner, request, prepare, &policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AbandonProviderAttempt(t.Context(), owner, drainedID, ProviderAttemptFailure{
+		Class: ProviderAttemptDraining, Reason: "drain deadline expired",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The draining owner itself must not resume the step.
+	frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
+	if err != nil || frontier == nil || frontier.IntentID != drainedID || frontier.FailureClass != ProviderAttemptDraining ||
+		frontier.RetrySuppressed != "" || frontier.Number != 1 || frontier.Budget != 2 {
+		t.Fatalf("drained frontier=%+v err=%v", frontier, err)
+	}
+	// No JavaScript host was ever stamped: the successor's takeover alone must claim the attempt.
+	if err := store.Release(t.Context(), owner); err != nil {
+		t.Fatal(err)
+	}
+	successor := claim(t, store, session)
+	if changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, "00000000-0000-4000-8000-000000000002", protocol.ExecEncodingFreeform); err != nil || !changed {
+		t.Fatalf("successor takeover changed=%v err=%v", changed, err)
+	}
+	if changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, "00000000-0000-4000-8000-000000000002", protocol.ExecEncodingFreeform); err != nil || changed {
+		t.Fatalf("repeated takeover changed=%v err=%v", changed, err)
+	}
+	owner = successor
+	frontier, err = store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
+	if err != nil || frontier == nil || frontier.IntentID != drainedID || frontier.RetrySuppressed != ProviderRetrySuppressionHostLoss {
+		t.Fatalf("drained frontier after host loss=%+v err=%v", frontier, err)
+	}
+	successorPolicy := ProviderAttemptPolicy{Budget: frontier.Budget, Lease: time.Minute}
+	successorID, _, err := store.beginProviderAfterHostLoss(t.Context(), owner, session.ID, drainedID, request, nil, prepare, successorPolicy)
+	if err != nil {
+		t.Fatalf("successor could not resume a drained attempt with a one-attempt budget: %v", err)
+	}
+	var number, budget int
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_attempt_no,provider_attempt_budget FROM sampler_intent WHERE id=$1`, successorID).Scan(&number, &budget); err != nil {
+		t.Fatal(err)
+	}
+	if number != 2 || budget != 2 {
+		t.Fatalf("successor attempt=%d budget=%d, want 2/2", number, budget)
 	}
 }

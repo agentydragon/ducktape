@@ -1,18 +1,20 @@
 # Moving workload registration to PolicyService
 
 Registration answers whether a workload credential may act as an Identity. Provisioning requests
-and renews the certificate and delivers the key in a Kubernetes Secret. PostgreSQL will own
-registration; Kubernetes and cert-manager will still provision certificates. No private key or
-certificate body belongs in a registration row.
+and renews the certificate and delivers the key in a Kubernetes Secret. All seven staging admission
+receivers resolve registrations through PolicyService. The staging Sandbox writer also uses
+PolicyService, but its records are still backed by native `WorkloadCredential` CRs. PostgreSQL will
+own registration after a separate authority cutover; Kubernetes and cert-manager will still provision
+certificates. No private key or certificate body belongs in a registration row.
 
 ## Writer inventory
 
-| Path                     | Current ownership and checks                                                                                                                                                                                                                                                                                           | Required replacement                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sandbox Controller       | Kubernetes requester writes spec using the exact Sandbox controller UID. It requests before starting Pods or VMIs, then accepts the identified Pod or VMI, with the launcher Pod recorded separately. Suspension and subject changes revoke; Kubernetes garbage collection covers a deleted Sandbox.                   | Use a Sandbox Controller SVID scoped to configured namespaces. Check the live Sandbox UID and its Identity on create/bind; use stored owner and registration UID on revoke. Delayed work for an older Sandbox cannot overwrite or revoke a successor. Sweep orphaned registrations by exact owner UID and live Kubernetes state, and act on a confirmed missing/replaced owner only.                              |
-| Action Service           | Ownerless box requests pin the authenticated caller's Identity UID via labels and spec. The box Pod is a child of the WorkloadCredential and proves its start ID via its label. Dispose revokes before removing the Pod.                                                                                               | Give the Actions SVID its own configured namespaces. Preserve the delegated subject and exact box incarnation through create, bind, and revoke. Verify the binding's Pod and start ID; delayed disposal must not touch a replacement. Before removing the CRD, replace or detach the Pod's Kubernetes owner reference and implement explicit cleanup.                                                             |
-| Git/standing workload    | Flux applies and prunes ownerless, unbound records. It follows the named Identity instead of pinning a UID. A subject change replaces the record and rotates its ID. Normal renewal keeps the URI and stable Secret name.                                                                                              | Move to a declarative PolicyService adapter with a separately scoped writer and an explicit owner/desired-resource identity; it may reconcile only standing records. Fence deletion to the record incarnation it observed. Retargeting must revoke/recreate rather than editing a live subject. Do not let Flux prune the old native objects while any live Certificate or Pod depends on their owner references. |
-| Policy Controller issuer | Its leader updates status, chooses and stores the ID before requesting a Certificate, then updates readiness; only it may request workload URIs from the ClusterIssuer. The Certificate carries a WorkloadCredential owner reference. Its Secret is identified by matching UID/ID labels and cert-manager annotations. | Use an issuer-only write path that checks both registration UID and version. Keep the same Certificate, Secret, UID label and URI for live imports. Hand over resource ownership before removing CRDs. Sweep superseded or revoked artifacts by verified provenance with Kubernetes UID preconditions. Keep cert-manager admission in place.                                                                      |
+| Path                     | Current ownership and checks                                                                                                                                                                                                                                                                                                                                                   | Required replacement                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sandbox Controller       | In staging, `environments` uses its Sandbox Controller SVID to request and revoke through PolicyService; PolicyService still writes the native CR. It requests before starting Pods or VMIs, then accepts the identified Pod or VMI, with the launcher Pod recorded separately. Suspension and subject changes revoke; Kubernetes garbage collection covers a deleted Sandbox. | Use a Sandbox Controller SVID scoped to configured namespaces. Check the live Sandbox UID and its Identity on create/bind; use stored owner and registration UID on revoke. Delayed work for an older Sandbox cannot overwrite or revoke a successor. Sweep orphaned registrations by exact owner UID and live Kubernetes state, and act on a confirmed missing/replaced owner only.                              |
+| Action Service           | Ownerless box requests pin the authenticated caller's Identity UID via labels and spec. The box Pod is a child of the WorkloadCredential and proves its start ID via its label. Dispose revokes before removing the Pod. The staging PolicyService writer scope is granted, but its writer switch remains off ([#21983](https://github.com/agentydragon/ducktape/pull/21983)). | The scope is staged for the Actions SVID. Preserve the delegated subject and exact box incarnation through create, bind, and revoke. Verify the binding's Pod and start ID; delayed disposal must not touch a replacement. Before removing the CRD, replace or detach the Pod's Kubernetes owner reference and implement explicit cleanup.                                                                        |
+| Git/standing workload    | Flux applies and prunes ownerless, unbound records. It follows the named Identity instead of pinning a UID. A subject change replaces the record and rotates its ID. Normal renewal keeps the URI and stable Secret name.                                                                                                                                                      | Move to a declarative PolicyService adapter with a separately scoped writer and an explicit owner/desired-resource identity; it may reconcile only standing records. Fence deletion to the record incarnation it observed. Retargeting must revoke/recreate rather than editing a live subject. Do not let Flux prune the old native objects while any live Certificate or Pod depends on their owner references. |
+| Policy Controller issuer | Its leader updates status, chooses and stores the ID before requesting a Certificate, then updates readiness; only it may request workload URIs from the ClusterIssuer. The Certificate carries a WorkloadCredential owner reference. Its Secret is identified by matching UID/ID labels and cert-manager annotations.                                                         | Use an issuer-only write path that checks both registration UID and version. Keep the same Certificate, Secret, UID label and URI for live imports. Hand over resource ownership before removing CRDs. Sweep superseded or revoked artifacts by verified provenance with Kubernetes UID preconditions. Keep cert-manager admission in place.                                                                      |
 
 The resolver matches the exact URI and accepted binding on each admission. Pinned subjects must
 still match a live Identity UID. Standing registrations must still follow the current Identity of
@@ -22,9 +24,12 @@ moves with the authority.
 
 ## Review and rollout order
 
-1. Move admission receivers to PolicyService while Kubernetes is authoritative. Remove direct
-   registration read permission only from migrated receivers; issuer/watch, Sandbox requesters,
-   Action inventory, environment status and launcher admission checks have separate dependencies.
+1. **Complete in staging:** all seven admission receivers resolve registrations through PolicyService
+   while Kubernetes remains authoritative. The Sandbox Controller's registration writer also uses
+   PolicyService ([grant](https://github.com/agentydragon/ducktape/pull/21913),
+   [switch](https://github.com/agentydragon/ducktape/pull/21922)). Keep native issuer/watch,
+   Action writer, environment status, launcher admission and owner-cleanup dependencies in the
+   inventory; these are separate from admission resolution.
 2. Install the inactive schema and deploy authorized writer and issuer adapters while Kubernetes
    remains authoritative. Preserve cert-manager's ClusterIssuer, trust roots, keys and TLS
    endpoints. An installed schema does not copy registrations and is not a second authority.
@@ -32,8 +37,9 @@ moves with the authority.
    and rollback without resurrecting stale URIs. Reconnect with an existing certificate at the same
    address and TLS settings, authenticate and accept the existing Session's next turn. Check that a
    lost transport does not cause an unsafe replay. Confirm issuance/renewal still deliver Secrets.
-4. To activate PostgreSQL, first observe that all readers use PolicyService. Drain or deny native
-   spec and status writers, including deletes, standing Git reconciliation and controller GC.
+4. To activate PostgreSQL, recheck that every staging admission receiver still uses PolicyService;
+   this reader migration is deployed but does not move authority. Drain or deny native spec and
+   status writers, including deletes, standing Git reconciliation and controller GC.
    Kubernetes admission/RBAC must enforce the fence cluster-wide; an old replica must not bypass
    it. Hold owner changes that would invalidate the snapshot, or replay the authoritative owner
    events before opening admission. Read one consistent Kubernetes list from all enrolled
@@ -93,6 +99,26 @@ moves with the authority.
   incarnation. Test that stale Flux and Kubernetes writers cannot rotate, prune or replace it.
   Hand off Action Pod ownership before CRD retirement and prove a late revoke cannot remove a
   replacement box.
+
+## Staging Sandbox registration writer
+
+**Switched in staging.** PR [#21913](https://github.com/agentydragon/ducktape/pull/21913) granted the
+Policy Controller writer scope and native RBAC. PR
+[#21922](https://github.com/agentydragon/ducktape/pull/21922) enabled
+`policy_service_workload_writer` for `environments`. At rollout, both Ready Policy Controller
+replicas had the scope, and both Environments replicas ran an image that supports the setting. The
+records remained in Kubernetes; this changed the writer path, not registration authority.
+
+The disposable handoff fixture switches the Sandbox writer between the native and PolicyService
+paths. It checks exact Sandbox and Identity UIDs, Pod binding, revocation, the EnvironmentService
+identity-record response, and another Session turn. Still verify a fresh Sandbox in staging: its
+record must bind to that Sandbox's exact owner UID and Identity, and
+`EnvironmentService.GetEnvironmentIdentityRecord` must return no Identity for that same Sandbox
+after revocation. Retain direct registration RBAC through the rollback window; if the switch fails,
+restore the direct writer setting while Kubernetes remains authoritative. Retire direct access only
+after separately accounting for the remaining native readers and issuer. Actions has a separate
+PolicyService writer grant, but its switch remains off; standing Git registrations still use their
+native writer.
 
 ## Rollback
 

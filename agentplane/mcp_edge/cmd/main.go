@@ -41,18 +41,6 @@ import (
 
 const shutdownGrace = 5 * time.Second
 
-type readiness struct {
-	*probes.Probes
-	identities identitySource
-}
-
-func (r readiness) Check(ctx context.Context, request *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
-	if request.GetService() == "" && !r.identities.ready() {
-		return &healthpb.HealthCheckResponse{Status: healthpb.HealthCheckResponse_NOT_SERVING}, nil
-	}
-	return r.Probes.Check(ctx, request)
-}
-
 func openDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
 	db, err := postgres.Open(ctx, databaseURL, 6, 4)
 	if err != nil {
@@ -121,14 +109,15 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 			grpc.ChainUnaryInterceptor(gate.UnaryInterceptor), grpc.ChainStreamInterceptor(gate.StreamInterceptor))
 		return grpc.NewServer(options...)
 	}
-	health := probes.New(db, hub)
+	// A replica whose Identity view has not listed refuses every caller as UNAVAILABLE, so it is not ready.
+	health := probes.New(db, hub, probes.Dependency{Name: "identity view", Ready: identities.ready})
 	tlsGate := admission.NewGateWithOperatorServices(operators, c.OperatorServices)
 	credentials, err := c.RPCTLS.Credentials(peertls.MCPEdgeURI)
 	if err != nil {
 		return fmt.Errorf("configure TLS gRPC listener: %w", err)
 	}
 	tlsServer := newGRPCServer(tlsGate, grpc.Creds(credentials))
-	healthpb.RegisterHealthServer(tlsServer, readiness{Probes: health, identities: identities})
+	healthpb.RegisterHealthServer(tlsServer, health)
 	connection_servicepb.RegisterConnectionServiceServer(tlsServer, connections.NewService(connectionStore, tlsGate, hub))
 	facadeContext, stopFacade := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopFacade()
@@ -139,8 +128,8 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	}
 	routes := http.NewServeMux()
 	routes.Handle("/v1/", httpFacade)
-	routes.Handle("GET /healthz", healthHTTPHandler(readiness{Probes: health, identities: identities}, probes.LivenessService))
-	routes.Handle("GET /readyz", healthHTTPHandler(readiness{Probes: health, identities: identities}, ""))
+	routes.Handle("GET /healthz", healthHTTPHandler(health, probes.LivenessService))
+	routes.Handle("GET /readyz", healthHTTPHandler(health, ""))
 	routes.Handle("/metrics", promhttp.Handler())
 	// This public document is owned by Actions; the edge supplies only its HTTP presentation.
 	actionsCredentials, err := c.ActionsTLS.Credentials()

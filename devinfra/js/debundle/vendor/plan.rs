@@ -26,9 +26,9 @@ use rayon::prelude::*;
 use serde_json::Value;
 use swc_common::GLOBALS;
 
-use artifact::paths::{join_module_path, manifest_relative_path};
 use artifact::{ArtifactIndexes, ChunkBundle};
 use js_ast::parse_js_module;
+use paths::{join_module_path, manifest_relative_path};
 use spec::vendor_marks::{PartialSwapPackage, PartialSwapSymbol, VendorLevel, VendorMark};
 use spec::{PartialSwapKind, WrapperShape};
 

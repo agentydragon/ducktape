@@ -8,10 +8,7 @@ use spec::InitializerPurity;
 use spec::annotations::{
     AnonymousStatement, BindingAnnotation, SourceMatch, SourceMatchBinding, SourceMatchClaim,
 };
-use spec::member_selectors::{
-    BindingSelector, CrossRefSelector, IntrinsicAliasSelector, MakesDecorateCallSelector,
-    Member as SpecMember, RawMemberSelector, ReadsMemberSelector,
-};
+use spec::member_selectors::{BindingSelector, Member as SpecMember, RawMemberSelector};
 use spec::{
     BindingSourceKind, ChunkRenameMember, ChunkRenameSelector, ChunkRenames,
     DependencyGraphOptions, EmitBrowserHarnessConfig, LoadJsChunksArgs, LogicalModule,
@@ -233,7 +230,6 @@ impl Member {
                     name: binding.to_string(),
                     kind: parse_kind(kind),
                 }),
-                ..Default::default()
             },
         )
     }
@@ -268,97 +264,6 @@ impl Member {
             }),
             ..Default::default()
         }
-    }
-
-    /// Pin a member as the entity that **references** the anchor member `@anchor`
-    /// (a delegator / consumer body), re-exported under `name`. `kind` optionally
-    /// narrows to one source-declaration kind (`function_declaration`, …) when
-    /// several source_units reference the anchor.
-    pub fn cross_ref_references(
-        name: &'static str,
-        anchor: &'static str,
-        kind: Option<&'static str>,
-    ) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                cross_ref: Some(CrossRefSelector {
-                    references: anchor.to_string(),
-                    kind: parse_kind(kind),
-                }),
-                ..Default::default()
-            },
-        )
-    }
-
-    /// Pin a member as the entity that **reads member `.member`** off an object,
-    /// re-exported under `name`. `object` optionally constrains the object the
-    /// member is read off (the readable `name:` of another member, the codegen
-    /// context being the canonical object); `kind` optionally narrows to one
-    /// source-declaration kind (`function_declaration`, …) when several source_units
-    /// read the member.
-    pub fn reads_member(
-        name: &'static str,
-        member: &'static str,
-        object: Option<&'static str>,
-        kind: Option<&'static str>,
-    ) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                reads_member: Some(ReadsMemberSelector {
-                    member: member.to_string(),
-                    object: object.map(str::to_string),
-                    kind: parse_kind(kind),
-                }),
-                ..Default::default()
-            },
-        )
-    }
-
-    /// Pin a member as the **callee** of an esbuild `__decorate`-style decorator
-    /// application on a pinned class — "the helper that decorates `@class`" —
-    /// re-exported under `name`. Pins the byte-identical decorate-helper copies by
-    /// the class each decorates, not by their own body or minified name. `member`
-    /// optionally narrows to a specific decorated member literal; `kind` optionally
-    /// narrows the helper's own declaration kind (`variable_declarator`).
-    pub fn makes_decorate_call(
-        name: &'static str,
-        class: &'static str,
-        member: Option<&'static str>,
-        kind: Option<&'static str>,
-    ) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                makes_decorate_call: Some(MakesDecorateCallSelector {
-                    class: class.to_string(),
-                    member: member.map(str::to_string),
-                    kind: parse_kind(kind),
-                }),
-                ..Default::default()
-            },
-        )
-    }
-
-    /// Pin a member as an **intrinsic-method alias off the unshadowed global
-    /// `Object`** (`var X = Object.<property>`) referenced by a known helper,
-    /// re-exported under `name`.
-    pub fn intrinsic_alias(
-        name: &'static str,
-        property: &'static str,
-        referenced_by: &'static str,
-    ) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                intrinsic_alias: Some(IntrinsicAliasSelector {
-                    property: property.to_string(),
-                    referenced_by: referenced_by.to_string(),
-                }),
-                ..Default::default()
-            },
-        )
     }
 
     /// Attach an author comment to be emitted above the binding's source_unit

@@ -317,6 +317,21 @@ fn append_to_existing_and_new_modules_then_filter_the_joint_solve() {
 }
 
 #[test]
+fn a_new_fragment_owner_precedes_the_authored_owner_that_reads_it() {
+    // `shared` is authored; `seed` reads `local`, which the fragment moves
+    // into the new owner, so `new` must be imported first.
+    let source = "const local = 7; const seed = () => local;";
+    let view = json!({"modules":[
+        {"chunk":"static/app","module":"shared"},
+        {"chunk":"static/app","module":"new"}
+    ]});
+    let (run, full, selected) = resolve_fragments(source, &[("new", EXTRA)], view);
+    assert!(run.status.success(), "{}", run.stderr);
+    assert_eq!(full.unwrap()["import_order"], json!(["new", "shared"]));
+    assert_eq!(selected.unwrap()["import_order"], json!(["new", "shared"]));
+}
+
+#[test]
 fn batch_resolves_multiple_chunks_once_with_qualified_fragments_and_both_views() {
     let secondary_modules = [(
         "static/secondary",
@@ -438,4 +453,45 @@ fn fragments_cannot_replace_metadata_duplicate_claims_or_alias_owner_paths() {
         assert!(run.stderr.contains(expected), "{}", run.stderr);
         assert!(full.is_none() && selected.is_none());
     }
+}
+
+#[test]
+fn spec_gap_report_names_reads_of_bindings_left_in_the_chunk() {
+    let opts = FixtureOpts::new(
+        "const a = 1; const b = a; const c = () => b;",
+        vec![logical_module(
+            "m",
+            &[Member::new("a"), Member::renamed("tail", "c")],
+        )],
+    );
+    let fixture = write_validate_fixture_spec(opts);
+    let workspace = fixture.workspace();
+    let out = workspace.path().join("resolved.json");
+    let gaps = workspace.path().join("gaps.json");
+    let run = command_with(
+        &resolver_path(),
+        &[
+            "--spec",
+            fixture.spec_path.to_str().unwrap(),
+            "--chunk",
+            "static/app",
+            "--out",
+            out.to_str().unwrap(),
+            "--spec-gaps-out",
+            gaps.to_str().unwrap(),
+        ],
+    );
+    assert!(run.status.success(), "{}", run.stderr);
+    let report: Value = serde_json::from_slice(&fs::read(gaps).unwrap()).unwrap();
+    assert_eq!(
+        report,
+        json!({
+            "counts": {"unclaimed": 1, "later": 0, "owners": 1, "sandwiched": 1},
+            "chunks": [{
+                "chunk_id": "static/app",
+                "back_edges": [{"owner": "m", "binding": "b", "declaring_unit": 1, "status": "unclaimed", "readers": [2]}],
+                "sandwiched": [{"owner": "m", "units": [1], "read_by_owner": true}],
+            }],
+        })
+    );
 }

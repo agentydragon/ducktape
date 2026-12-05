@@ -11,6 +11,7 @@ Its discovery and resume method paths are:
 - `/agentplane.environments.v1.EnvironmentService/WatchEnvironments`
 - `/agentplane.environments.v1.EnvironmentService/WatchEnvironment`
 - `/agentplane.environments.v1.EnvironmentService/ResumeEnvironment`
+- `/agentplane.environments.v1.EnvironmentService/WakeEnvironment`
 
 The receiver admits workload SVIDs naming the live Identity and exact service SVID role grants.
 It rejects Kubernetes bearers and performs no TokenReview. Actions delegation uses a service SVID
@@ -60,9 +61,14 @@ against the caller's live UID and its explicit Identity rule or configured direc
 it does not depend on `wakeOnSend`. Automatic Identity wake has its own assessment
 and uses the shared lifecycle manager under the `wakeOnSend` and existing
 `resumePolicy.allowOwnServiceAccount` opt-in. Environments' configured `wake_service_callers`
-remain automatic-only broker grants for its own assessments. Dispatcher configures its own broker
-list for in-process wake execution, including Actions for rows carrying Action proof, and keys
-service wake budgets by exact SPIFFE ID.
+remain automatic-only broker grants for its own assessments and `WakeEnvironment` service
+requesters. Dispatcher configures its own broker list for in-process wake execution, including
+Actions for rows carrying Action proof, and keys service wake budgets by exact SPIFFE ID.
+
+`WakeEnvironment` admits only exact service SVIDs in `wake_executors`. The request names the target,
+the requester whose delivery waits (a live Identity or a service SPIFFE ID) and the wake generation
+the executor reserved budget to advance. The requester's automatic-wake policy applies, never the
+executor's own grants, and the write happens only at that generation. It has no HTTP facade.
 
 Call `EnvironmentService.ResumeEnvironment` explicitly, then observe the same target again.
 `REQUESTED` confirms acceptance of desired running state, not readiness; no Session or input is
@@ -91,6 +97,7 @@ An idle stream stays open while its credential remains valid and closes when rev
 Service SVID role grants and delegation: [SPEC.md](SPEC.md#resume-and-ownership).
 
 The implementation is internal to Environments. Consumer tests use the wire interface through
-`environments/testing/servicetest`; production consumers use gRPC. Explicit resume is internal at `environments/internal/resume`; automatic wake execution and its
-budget contract live at `session_dispatcher/dispatcher/wake`. Both use the shared authorization and
+`environments/testing/servicetest`; production consumers use gRPC. Explicit resume and `WakeEnvironment` are internal at
+`environments/internal/resume`; in-process automatic wake execution and its budget contract live at
+`session_dispatcher/dispatcher/wake`. Both use the shared authorization and
 guarded-write implementation at `environments/lifecycle`.

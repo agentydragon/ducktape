@@ -10,8 +10,9 @@ use js_ast::item_var_decl;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::builtins::{self, ArgSel, Invocation, Return, Row};
-use crate::item_views::{TopLevelItemView, top_level_initializers};
+use crate::item_views::top_level_initializers;
 use analysis_model::PrimKinds;
+use js_ast::TopLevelItemView;
 use swc_ecma_ast::*;
 use swc_ecma_visit::{Visit, VisitWith};
 

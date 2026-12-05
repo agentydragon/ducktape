@@ -6,8 +6,8 @@ use anyhow::Result;
 use selector_ir::{SelectorProgram, SelectorTargetId, SelectorVariableId};
 use selector_ir_lowering::MemberSelectorProgramBuilder;
 use selector_outcome::{
-    Entity, EntityRef, FreeIdentifier, IdentifierMeaning, Outcome, Placement, SelectorKind,
-    SelectorOutcome, TemplateIdentifiers,
+    Entity, EntityRef, FreeIdentifier, IdentifierMeaning, Outcome, Placement, ProjectionError,
+    SelectorKind, SelectorOutcome, TemplateIdentifiers,
 };
 use source_identity::SourceUnitId;
 use spec::member_selectors::MemberSelectorSpec;
@@ -101,13 +101,7 @@ impl<'c, 'm> Resolve<'c, 'm> {
         frozen_anchor_members: BTreeMap<(usize, usize), FrozenPlacementAnchor>,
         occupied_source_units: BTreeSet<SourceUnitId>,
     ) -> Self {
-        let mut builder = MemberSelectorProgramBuilder::default();
-        for ((module_index, member_index), anchor) in &frozen_anchor_members {
-            builder.declare_frozen_export_anchor(
-                &modules[*module_index].members[*member_index].export_name,
-                anchor.source_unit,
-            );
-        }
+        let builder = MemberSelectorProgramBuilder::default();
         Self {
             chunk,
             modules,
@@ -128,7 +122,7 @@ impl<'c, 'm> Resolve<'c, 'm> {
         let modules = self.modules;
         let mut groups = Vec::new();
         let mut source_matches = Vec::new();
-        // Members with a name pin or a relational selector.
+        // Members with a name pin.
         let mut constrained = Vec::new();
         for (module_index, module) in modules.iter().enumerate().skip(self.frozen_module_count) {
             let module_groups = source_match_groups(module);
@@ -144,12 +138,10 @@ impl<'c, 'm> Resolve<'c, 'm> {
                         source_matches.push((module_index, member_index));
                     }
                     selector if selector.is_import_specifier() => {}
-                    MemberSelector::Authored(selector) => {
-                        let target = self.builder.declare_member_target(
-                            &module.path,
-                            &member.export_name,
-                            selector,
-                        )?;
+                    MemberSelector::Authored(_) => {
+                        let target = self
+                            .builder
+                            .declare_member_target(&module.path, &member.export_name)?;
                         self.members.insert(target, (module_index, member_index));
                         constrained.push((module_index, member_index));
                     }
@@ -159,7 +151,7 @@ impl<'c, 'm> Resolve<'c, 'm> {
         let mut collected = Vec::new();
         for (module_index, module) in modules.iter().enumerate().skip(self.frozen_module_count) {
             for position in 0..module.anonymous_statements.len() {
-                match self.collect_anonymous(module_index, position) {
+                match self.collect_anonymous(module_index, position, &BTreeMap::new()) {
                     Ok(entity) => collected.push(entity),
                     Err(rejected) => {
                         self.push_anonymous(module_index, position, rejected.outcome()?);
@@ -173,7 +165,7 @@ impl<'c, 'm> Resolve<'c, 'm> {
                 .values()
                 .copied()
                 .collect::<Vec<_>>();
-            match self.collect_group(module_index, group) {
+            match self.collect_group(module_index, group, &BTreeMap::new()) {
                 Ok(entity) => collected.push(entity),
                 Err(rejected) => {
                     let outcome = rejected.outcome()?;
@@ -184,7 +176,7 @@ impl<'c, 'm> Resolve<'c, 'm> {
             }
         }
         for (module_index, member_index) in source_matches {
-            match self.collect_member(module_index, member_index) {
+            match self.collect_member(module_index, member_index, &BTreeMap::new()) {
                 Ok(entity) => collected.push(entity),
                 Err(rejected) => self.push_member(module_index, member_index, rejected.outcome()?),
             }
@@ -260,14 +252,25 @@ impl<'c, 'm> Resolve<'c, 'm> {
     /// rows that bound it consistently, and a name pin's only rows that bound
     /// the pinned name. A reference to another projected entity becomes a
     /// column of the row table on that entity's binding.
-    fn project_collected(&mut self, collected: Vec<Collected>) -> Result<()> {
+    ///
+    /// An entity with `AST_CONTAINS_BINDING` anchors is matched only once
+    /// every anchor's binding is known before the solve, then narrowed and
+    /// settled like the rest; settling it may unblock another. An entity
+    /// whose anchors never settle is invalid.
+    fn project_collected(&mut self, mut collected: Vec<Collected>) -> Result<()> {
         let exports = self.exports_by_name(&collected);
         let shadowing = &self.chunk.places().shadowing;
         self.record_template_identifiers(&collected, &exports, shadowing);
 
         // Each entity's rows narrowed by its references, or why it has none.
         let mut narrowed = Vec::with_capacity(collected.len());
+        let mut deferred = BTreeSet::new();
         for (index, entity) in collected.iter().enumerate() {
+            if entity.deferred {
+                deferred.insert(index);
+                narrowed.push(Err(Rejection::NoCandidates));
+                continue;
+            }
             narrowed.push(narrow_by_references(
                 index,
                 entity,
@@ -276,7 +279,59 @@ impl<'c, 'm> Resolve<'c, 'm> {
                 shadowing,
             ));
         }
-        let settled = settle_references(&collected, &mut narrowed, self.modules);
+        let mut settled = settle_references(&collected, &mut narrowed, self.modules);
+        loop {
+            let ready = deferred
+                .iter()
+                .filter_map(|&index| {
+                    let entity = &collected[index];
+                    let bindings = entity
+                        .anchors
+                        .iter()
+                        .map(|anchor| {
+                            let binding = settled_anchor_binding(
+                                anchor,
+                                index,
+                                entity.module_index,
+                                &exports,
+                                shadowing,
+                                &settled,
+                            )?;
+                            Some((anchor.clone(), binding))
+                        })
+                        .collect::<Option<BTreeMap<_, _>>>()?;
+                    Some((index, bindings))
+                })
+                .collect::<Vec<_>>();
+            if ready.is_empty() {
+                break;
+            }
+            for (index, bindings) in ready {
+                deferred.remove(&index);
+                narrowed[index] = match self.collect_deferred(&collected[index], &bindings) {
+                    Ok(entity) => {
+                        collected[index] = entity;
+                        narrow_by_references(
+                            index,
+                            &collected[index],
+                            self.modules,
+                            &exports,
+                            shadowing,
+                        )
+                    }
+                    Err(rejection) => Err(rejection),
+                };
+            }
+            settled = settle_references(&collected, &mut narrowed, self.modules);
+        }
+        for index in deferred {
+            narrowed[index] = Err(Rejection::Invalid(
+                ProjectionError::UnsettledAnchor {
+                    anchors: collected[index].anchors.iter().cloned().collect(),
+                }
+                .into(),
+            ));
+        }
         let targets_by_collected = self.declare_surviving(&collected, &narrowed)?;
         let target_by_member = self
             .members
@@ -347,10 +402,6 @@ impl<'c, 'm> Resolve<'c, 'm> {
                             }
                         }
                         (MemberSelector::SourceMatch(_), None) => Referent::Unprojected,
-                        (_, None) => Referent::Relational {
-                            module_index,
-                            member_index,
-                        },
                     },
                 };
                 exports
@@ -483,19 +534,6 @@ impl<'c, 'm> Resolve<'c, 'm> {
                 } => target_by_member
                     .get(&(*module_index, *member_index))
                     .copied(),
-                Referent::Relational {
-                    module_index,
-                    member_index,
-                } => {
-                    columns.push(
-                        self.builder
-                            .relational_binding_variable(&modules[*module_index].path, name),
-                    );
-                    column_names.push(name.clone());
-                    target_by_member
-                        .get(&(*module_index, *member_index))
-                        .copied()
-                }
                 Referent::Frozen { .. } => None,
                 Referent::Unprojected => continue,
             };
@@ -747,6 +785,29 @@ impl<'c, 'm> Resolve<'c, 'm> {
                 Some((*target, places))
             })
             .collect()
+    }
+}
+
+/// The chunk binding an `AST_CONTAINS_BINDING(anchor)` in entity `index` of
+/// module `module_index` resolves to, once known before the solve: a name
+/// pin's or frozen member's binding, a projected entity's settled one, or an
+/// unshadowed runtime global's own spelling.
+fn settled_anchor_binding(
+    anchor: &str,
+    index: usize,
+    module_index: usize,
+    exports: &BTreeMap<&str, Vec<(usize, Referent)>>,
+    shadowing: &BTreeSet<String>,
+    settled: &BTreeMap<(usize, String), String>,
+) -> Option<String> {
+    match classify(anchor, module_index, exports, shadowing) {
+        Meaning::Reference(_, Referent::Projected(referenced)) if referenced != index => {
+            settled.get(&(referenced, anchor.to_string())).cloned()
+        }
+        Meaning::Reference(_, Referent::Pin { name, .. }) => Some(name),
+        Meaning::Reference(_, Referent::Frozen { binding }) => Some(binding),
+        Meaning::Global => Some(anchor.to_string()),
+        _ => None,
     }
 }
 

@@ -16,10 +16,10 @@ use analysis::facts::statement_facts::{StatementEffectSummary, StatementFacts};
 use analysis::reports::spec_lint::{
     CommutingStatementsUnused, UnusedCommutingEndpoint, UnusedPremiseReason,
 };
-use analysis_domain::item_views::StatementKind;
 use analysis_vocabulary::execution_evidence::SourceLocation;
 use analysis_vocabulary::inputs::{CommutingEndpoint, ResolvedCommutingStatements};
 use analysis_vocabulary::report_schema::EffectCellReport;
+use js_ast::StatementKind;
 
 mod at_init;
 mod cell_order;

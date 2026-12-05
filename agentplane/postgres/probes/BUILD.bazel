@@ -15,6 +15,17 @@ go_library(
 )
 
 go_test(
+    name = "readiness_test",
+    srcs = ["readiness_test.go"],
+    embed = [":probes"],
+    deps = [
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//health/grpc_health_v1",
+        "@org_golang_google_grpc//status",
+    ],
+)
+
+go_test(
     name = "integration_test",
     size = "medium",
     srcs = [

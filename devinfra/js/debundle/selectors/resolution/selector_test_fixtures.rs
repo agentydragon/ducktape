@@ -22,36 +22,6 @@ pub fn declared_binding(source_unit: usize, binding: &str) -> SelectorFact {
     }
 }
 
-pub fn member_read(ordinal: usize, object: Option<&str>, member: &str) -> SelectorFact {
-    SelectorFact::MemberRead {
-        statement_ordinal: SourceUnitOrdinal(ordinal),
-        object: object.map(str::to_string),
-        member: member.to_string(),
-    }
-}
-
-pub fn module_member_use(ordinal: usize, module: &str, member: &str) -> SelectorFact {
-    SelectorFact::ModuleMemberUse {
-        statement_ordinal: SourceUnitOrdinal(ordinal),
-        module: module.to_string(),
-        member: member.to_string(),
-    }
-}
-
-pub fn call_argument_use(
-    argument: &str,
-    callee_object: Option<&str>,
-    callee_member: &str,
-    arg_index: usize,
-) -> SelectorFact {
-    SelectorFact::CallArgumentUse {
-        argument: argument.to_string(),
-        callee_object: callee_object.map(str::to_string),
-        callee_member: callee_member.to_string(),
-        arg_index,
-    }
-}
-
 pub fn broad_specific_targets() -> (
     SelectorProgram,
     SelectorFactStore,

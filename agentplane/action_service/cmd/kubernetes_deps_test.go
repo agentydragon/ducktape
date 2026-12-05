@@ -49,34 +49,40 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 	if remoteMCP.needsKubernetes() {
 		t.Fatal("remote MCP-only configuration needs Kubernetes")
 	}
+	orchestration := remoteMCP
+	orchestration.ActionGroups = groupsFromYAML(t, `test-orchestration:
+    title: Test orchestration
+    description: EnvironmentService executor
+    executor:
+      kind: orchestration_v1
+      description: EnvironmentService executor
+      namespace: test-agentplane
+`)
+	if orchestration.needsKubernetes() {
+		t.Fatal("an orchestration_v1 group needs Kubernetes")
+	}
 	serviceOnly := remoteMCP
 	serviceOnly.CallerServiceAccountNamespaces = []string{"test-agentplane"}
 	if serviceOnly.RPC.HasSPIFFE() || serviceOnly.needsKubernetes() {
 		t.Fatal("a service-only listener needs Kubernetes for unused workload namespaces")
 	}
 
-	for _, legacySelector := range []struct {
-		name    string
-		enabled bool
-	}{{name: "disabled", enabled: false}, {name: "enabled", enabled: true}} {
-		t.Run("workload SVIDs without Kubernetes/legacy selector "+legacySelector.name, func(t *testing.T) {
-			c := remoteMCP
-			c.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: "/test/client-ca"}}
-			c.CallerServiceAccountNamespaces = []string{"test-agentplane"}
-			c.ResolveWorkloadsViaPolicyService = legacySelector.enabled
-			loadCalls = 0
-			d, err := runtimeDeps(c, func() (*rest.Config, error) {
-				loadCalls++
-				return nil, errors.New("workload SVID resolution must not load Kubernetes")
-			})
-			if err != nil || loadCalls != 0 || d.Kube != nil {
-				t.Fatalf("workload resolver dependencies = %+v, %v; kube loads = %d", d, err, loadCalls)
-			}
-			if c.needsKubernetes() {
-				t.Fatal("workload SVID resolution needs Kubernetes")
-			}
+	t.Run("workload SVIDs without Kubernetes", func(t *testing.T) {
+		c := remoteMCP
+		c.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: "/test/client-ca"}}
+		c.CallerServiceAccountNamespaces = []string{"test-agentplane"}
+		loadCalls = 0
+		d, err := runtimeDeps(c, func() (*rest.Config, error) {
+			loadCalls++
+			return nil, errors.New("workload SVID resolution must not load Kubernetes")
 		})
-	}
+		if err != nil || loadCalls != 0 || d.Kube != nil {
+			t.Fatalf("workload resolver dependencies = %+v, %v; kube loads = %d", d, err, loadCalls)
+		}
+		if c.needsKubernetes() {
+			t.Fatal("workload SVID resolution needs Kubernetes")
+		}
+	})
 
 	for name, source := range map[string]string{
 		"Pod executor": `test-pod:
@@ -87,14 +93,6 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
       description: Kubernetes executor
       namespace: test-agentplane
       templates: {test-template: test-template}
-`,
-		"orchestration executor": `test-orchestration:
-    title: Test orchestration
-    description: Kubernetes executor
-    executor:
-      kind: orchestration_v1
-      description: Kubernetes executor
-      namespace: test-agentplane
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -133,17 +131,5 @@ func TestKubernetesBackedExecutorsFailClosedWithoutKubernetes(t *testing.T) {
 `)
 	if _, err := sandboxExecutors(t.Context(), pod, nil, time.Second, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
 		t.Fatalf("sandboxExecutors without Kubernetes = %v; want fail closed", err)
-	}
-
-	orches := groupsFromYAML(t, `test-orchestration:
-    title: Test orchestration
-    description: Kubernetes executor
-    executor:
-      kind: orchestration_v1
-      description: Kubernetes executor
-      namespace: test-agentplane
-`)
-	if _, err := orchestrationExecutors(orches, nil, nil, nil, nil, nil, 30*time.Second, time.Second); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
-		t.Fatalf("orchestrationExecutors without Kubernetes = %v; want fail closed", err)
 	}
 }

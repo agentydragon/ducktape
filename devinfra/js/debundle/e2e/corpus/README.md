@@ -10,8 +10,6 @@ of an `accept` or `reject` names the entry chunk, the input's path without `.js`
 Multiple specs can share the same input files. The relative directory and spec
 stem form the test name. Bazel declares the files through one corpus glob.
 Group variants by the behavior under test, sharing input files across specs.
-For example, `emission/decorator_helpers` exercises two selector mechanisms
-against the same helper copies.
 For shared-source examples, see `emission/rename_shorthand` for chunk and module
 renames, `emission/return_object_binding` for residual, sibling, and local
 ownership, and `initialization/freeze_proxy_receiver` for accepted and rejected

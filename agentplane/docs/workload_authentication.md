@@ -212,16 +212,39 @@ either error. A service with no grant or a grant that does not cover a served na
 `PERMISSION_DENIED`. An unserved namespace receives `NOT_FOUND` and incurs no lookup. Both reader
 settings default to empty.
 
-Receivers that still support the migration selector choose their reader at startup. Without
-`resolve_workloads_via_policy_service`, those receivers use the direct Kubernetes reader. With the
-setting enabled, a failed lookup denies the request even when the receiver still has Kubernetes read
-permissions. Actions and Notifications always resolve workload credentials through PolicyService.
-Actions retains the old selector in its decoder while staging settings still emit it; the selector no
-longer changes the reader. Remove it from generated Actions settings after the new image is deployed,
-then remove the decoder field and conditional direct-reader RBAC after that manifest is live.
-Notifications follows the same staged settings cleanup. Embedded inference uses the egress process's
-PolicyService client when both listeners run together. Standalone inference uses the inference
-service client. Authorize the actual calling service in `workload_reader_namespaces`.
+All seven staging receivers resolve caller workload credentials through PolicyService. A failed
+lookup denies the request. Egress, EnvironmentService, Actions, Notifications and Session Dispatcher
+have removed their authentication reader selector. Standalone inference also uses only PolicyService
+and rejects the retired `resolve_workloads_via_policy_service` and `kubeconfig` settings. Notifications
+has removed its direct-reader Role and API-server egress. Actions uses its `ACTIONS_URI` namespace grant
+for authentication. Box lifecycle operations still require native registration access in
+`agentplane-staging`.
+
+History authenticates workload callers through PolicyService. Its deployment omits the Kubernetes
+API token, direct-reader RBAC and API-server egress. History rejects the retired `kubeconfig` and
+`resolve_workloads_via_policy_service` keys. To roll back, deploy the previous PolicyService-only
+image with the current configuration. If an older image needs a Kubernetes client, first verify
+every replica runs the version that accepts the selector. Then restore the service account token,
+reader access and selector set to `true` before deploying the older image. Keep the PolicyService
+reader grant throughout.
+
+Embedded inference uses the egress process's PolicyService client when both listeners run together. Standalone
+inference uses the inference service client. Authorize the actual calling service in
+`workload_reader_namespaces`.
+
+Egress always resolves workload credentials through PolicyService and rejects the retired
+`resolve_workloads_via_policy_service` key. To roll back the decoder, keep the selector-free settings
+and roll to the previous PolicyService-only image. To roll back further to an image that selects its
+reader, first roll every Egress replica to an image that accepts both forms. Then restore the key to
+`true` in `egress-go-settings` and verify the updated file is available to all Pods before rolling to
+the older image. Keep the scoped Egress grant throughout.
+
+Standalone inference rejects the retired `resolve_workloads_via_policy_service` and `kubeconfig` keys.
+For a rollback, first deploy the previous PolicyService-only image with the current settings and wait
+until every replica runs it. Only then restore legacy settings for a further rollback to a direct-reader
+image. Restore that image's required ServiceAccount token, reader RBAC and API-server egress before
+deploying it, and keep the PolicyService reader grant while any replica still uses PolicyService.
+
 The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
 
 | Receiver                 | PolicyService client                                                       |
@@ -234,17 +257,19 @@ The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
 | Session Dispatcher       | `sessions`                                                                 |
 | EnvironmentService       | `sandbox-controller`                                                       |
 
-First release a PolicyService that understands the RPC and receiver images that accept the new
-setting. Keep the setting absent until all replicas of each receiver understand it and every
-PolicyService replica serves the route for that receiver. Enable receivers one at a time and
-verify requests from an already-running Sandbox using its existing credential. An egress replica
-roll closes its idle CONNECT tunnels. Clients can open a new tunnel at the existing service
-address. Check the running Session's next turn as well as egress authorization before proceeding.
-For receivers that still support both readers, remove the receiver setting while it still runs an
-image that understands the setting. Restore any direct registration permissions before the receiver
-starts on the direct reader. Remove the PolicyService grant after all replicas have switched back.
-Actions no longer has a direct caller-registration reader: rollback to its previous staging image
-must keep the deployed PolicyService selector enabled and the Actions reader grant in place.
+While Kubernetes remains authoritative, rolling a receiver back to direct lookup requires a
+compatible image, its selector settings and its registration permissions before it starts. Verify
+the original workload can open a fresh connection and its Session can complete another turn.
+Keep the PolicyService grant for every replica that still calls it. After the database handoff,
+rollback must use the current authority. [Registration rollback](workload_registration_cutover.md#rollback)
+
+An Actions rollback to a pre-cutover image must use that image's matching legacy settings with
+`resolve_workloads_via_policy_service: true` and keep the `ACTIONS_URI` PolicyService namespace grant.
+The current image rejects that key. Staging has retired the remote registration GET grant in `haku-sandbox`.
+
+Before rolling EnvironmentService back to an older image that selects its reader, restore
+`environment_service.resolve_workloads_via_policy_service: true` and keep its PolicyService
+namespace grant.
 
 ### Receiver proof and WorkloadCredential access
 
@@ -262,13 +287,14 @@ own methods and resources. A registration lookup grants no permission to use a s
 | [EnvironmentService](../environments/SPEC.md)                       | Identity name and UID for direct workload reads and operations.                                                                                                     | Authorizes against the target Sandbox and environment policy. `GetEnvironmentIdentityRecord` separately reads the target's registration by Sandbox identity. The controller also reconciles credentials. |
 | [Inference HTTP and ModelConfig gRPC](../llm_ingress/README.md)     | Identity name and UID and optional Pod name and UID for verified attribution.                                                                                       | The same workload resolver is used by standalone ingress and the optional listener embedded in egress. Both retain their existing service caller and model routing policies.                             |
 
-Stage 1 switches workload admission to PolicyService while Kubernetes records remain authoritative.
-The old and new receivers must accept the same live leaf and refuse it after replacement or revocation.
-Keep the old receivers' direct `get` permissions until those replicas have rolled out. The Policy
-Controller's issuer and reference checks, Actions box provisioning, Sandbox reconciliation,
-`GetEnvironmentIdentityRecord` and VM launcher admission CEL still need their own Kubernetes
-permissions. Roll the PolicyService endpoint and its receiver allowlist before enabling a client.
-On rollback, restore any direct read permissions before selecting the direct reader again.
+The workload admission cutover switches receivers to PolicyService while Kubernetes registrations
+remain authoritative. The old and new receivers must accept the same live leaf and refuse it after
+replacement or revocation. Keep direct `get` permissions only while a receiver that uses the direct
+reader still runs. The Policy Controller's issuer and reference checks, Actions box provisioning,
+Sandbox reconciliation, `GetEnvironmentIdentityRecord` and VM launcher admission CEL still need
+their own Kubernetes permissions. Roll the PolicyService endpoint and its receiver allowlist before
+enabling a client. On rollback, restore any direct read permissions before selecting the direct
+reader again.
 
 ### Why one issuer
 

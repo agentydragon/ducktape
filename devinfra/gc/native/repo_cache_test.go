@@ -1,0 +1,204 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func newCacheFixture(t *testing.T) repoCachePlan {
+	t.Helper()
+	root := canonicalTemp(t)
+	plan := repoCachePlan{outputRoot: root, sessionRoot: filepath.Join(root, ".claude", "session-env")}
+	if err := os.MkdirAll(plan.contents(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+func createCacheEntry(t *testing.T, plan repoCachePlan, id int) string {
+	t.Helper()
+	path := filepath.Join(plan.contents(), strings.Repeat("a", 64), fmt.Sprintf("00000000-0000-0000-0000-%012x", id))
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, path+recordedInputsSuffix, []byte("inputs"))
+	writeFixture(t, filepath.Join(path, "payload"), []byte("cache contents"))
+	return path
+}
+
+func linkCacheEntry(t *testing.T, base, name, path string) {
+	t.Helper()
+	external := filepath.Join(base, "external")
+	if err := os.MkdirAll(external, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path, filepath.Join(external, name)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func executeRepoCache(t *testing.T, ctx context.Context, plan repoCachePlan, args ...string) string {
+	t.Helper()
+	t.Setenv("HOME", plan.outputRoot)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(plan.outputRoot, "state"))
+	var output bytes.Buffer
+	command := newCommand()
+	command.SetOut(&output)
+	command.SetErr(&output)
+	command.SetArgs(append([]string{"repo-cache", "--bazel-output-user-root", plan.outputRoot, "--repo", "/missing-repo"}, args...))
+	if err := command.ExecuteContext(ctx); err != nil {
+		t.Fatalf("repo-cache: %v\n%s", err, &output)
+	}
+	return output.String()
+}
+
+func assertCacheEntry(t *testing.T, path string, present bool) {
+	t.Helper()
+	for _, path := range []string{path, path + recordedInputsSuffix} {
+		_, err := os.Lstat(path)
+		if (present && err != nil) || (!present && !errors.Is(err, os.ErrNotExist)) {
+			t.Errorf("%q: expected present=%t, stat returned %v", path, present, err)
+		}
+	}
+}
+
+func TestRepoCachePreviewAndDelete(t *testing.T) {
+	plan := newCacheFixture(t)
+	free, rootRef, sessionRef := createCacheEntry(t, plan, 1), createCacheEntry(t, plan, 2), createCacheEntry(t, plan, 3)
+	base := createBase(t, plan.outputRoot, filepath.Join(plan.outputRoot, "gone"))
+	alias := filepath.Join(plan.outputRoot, "cache alias")
+	if err := os.Symlink(plan.contents(), alias); err != nil {
+		t.Fatal(err)
+	}
+	aliased := filepath.Join(alias, filepath.Base(filepath.Dir(rootRef)), filepath.Base(rootRef))
+	relative, err := filepath.Rel(filepath.Join(base.path, "external"), aliased)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkCacheEntry(t, base.path, "relative-aliased-ref", relative)
+	session := filepath.Join(plan.sessionRoot, "session", sessionBaseName)
+	linkCacheEntry(t, session, "ref", sessionRef)
+	orphan := filepath.Join(filepath.Dir(free), "00000000-0000-0000-0000-000000000004")
+	writeFixture(t, orphan+recordedInputsSuffix, nil)
+
+	preview := executeRepoCache(t, t.Context(), plan)
+	if !strings.Contains(preview, "Repo cache 4/4 inspected · 1 eligible · 2 kept · 1 review") {
+		t.Fatalf("unexpected preview: %s", preview)
+	}
+	assertCacheEntry(t, free, true)
+	result := executeRepoCache(t, t.Context(), plan, "--delete")
+	if !strings.Contains(result, "1 removed · 0 skipped · 0 failed") {
+		t.Fatalf("unexpected result: %s", result)
+	}
+	assertCacheEntry(t, free, false)
+	assertCacheEntry(t, rootRef, true)
+	assertCacheEntry(t, sessionRef, true)
+}
+
+func TestRepoCacheRevalidatesBeforeDetaching(t *testing.T) {
+	for _, problem := range []string{"late reference", "broken external", "replaced entry"} {
+		t.Run(problem, func(t *testing.T) {
+			plan := newCacheFixture(t)
+			entry := createCacheEntry(t, plan, 1)
+			contents, err := openRepoCache(plan.contents())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer contents.Close()
+			items, err := scanRepoCache(t.Context(), contents, hostState{})
+			if err != nil || len(items) != 1 || items[0].verdict != candidate {
+				t.Fatalf("expected one candidate, got %v, %v", items, err)
+			}
+			switch problem {
+			case "late reference":
+				base := createBase(t, plan.outputRoot, filepath.Join(plan.outputRoot, "new"))
+				linkCacheEntry(t, base.path, "new", entry)
+			case "broken external":
+				base := createBase(t, plan.outputRoot, filepath.Join(plan.outputRoot, "new"))
+				if err := os.Symlink("missing", filepath.Join(base.path, "external")); err != nil {
+					t.Fatal(err)
+				}
+			case "replaced entry":
+				if err := os.Rename(entry, entry+".old"); err != nil {
+					t.Fatal(err)
+				}
+				createCacheEntry(t, plan, 1)
+			}
+			trash, results, err := plan.detachCacheEntries(t.Context(), contents, items)
+			if trash != nil {
+				defer trash.Close()
+			}
+			if err != nil || len(results) != 1 || results[0].status != skipped {
+				t.Fatalf("expected a skip after recheck, got %v, %v", results, err)
+			}
+			assertCacheEntry(t, entry, true)
+		})
+	}
+}
+
+func TestRepoCachePrunesBeforeAndAfterOutputBaseCleanup(t *testing.T) {
+	plan := newCacheFixture(t)
+	base := createBase(t, plan.outputRoot, filepath.Join(plan.outputRoot, "gone"))
+	free, dependent := createCacheEntry(t, plan, 1), createCacheEntry(t, plan, 2)
+	linkCacheEntry(t, base.path, "ref", dependent)
+	locations := []baseLocation{base}
+	report := newReport(io.Discard, io.Discard, true, false, false, locations)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	operations := baseOperations{
+		inspect: func(location baseLocation) baseFinding {
+			// Hold the base scan until the unrelated cache entry is physically
+			// gone. Its dependent entry can only be removed after the base.
+			ticker := time.NewTicker(10 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				if _, err := os.Lstat(free); errors.Is(err, os.ErrNotExist) {
+					return inspectBase(location, hostState{})
+				}
+				select {
+				case <-ctx.Done():
+					return baseFinding{}
+				case <-ticker.C:
+				}
+			}
+		},
+		remove: func(ctx context.Context, finding baseFinding) removalResult {
+			if _, err := os.Stat(dependent); err != nil {
+				return removalResult{path: finding.location.path, status: failed, reason: "cache entry disappeared before its referencing base"}
+			}
+			return removeBase(ctx, finding, absentHost)
+		},
+	}
+	err := runCleanup(ctx, locations, 1, true, operations, report, nil, &plan, nil)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("cleanup failed or stalled: %v, %v", err, ctx.Err())
+	}
+	if report.removals[removed] != 1 || report.rows[repoCacheEntries].removals[removed] != 2 {
+		t.Fatalf("unexpected cleanup outcomes: %v, %v", report.removals, report.rows)
+	}
+	assertCacheEntry(t, free, false)
+	assertCacheEntry(t, dependent, false)
+}
+
+func TestRepoCacheYieldsToBazelSharedLock(t *testing.T) {
+	plan := newCacheFixture(t)
+	entry := createCacheEntry(t, plan, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	defer holdBazelTestLock(t, ctx, "WORKSPACE_GC_TEST_LOCK_CACHE="+plan.contents())()
+
+	result := executeRepoCache(t, ctx, plan, "--delete")
+	if !strings.Contains(result, "0 removed · 1 skipped · 0 failed") || !strings.Contains(result, "cache is busy") {
+		t.Fatalf("expected a busy skip, got %s", result)
+	}
+	assertCacheEntry(t, entry, true)
+}

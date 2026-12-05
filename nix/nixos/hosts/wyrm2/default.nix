@@ -299,7 +299,7 @@ in
   # probe order, so hotplugged disks (and the unused virtio5 slot) shift them
   # across reboots. Proxmox fixes each slot's PCI address (virtio0-4 are
   # 06:0a-06:0e, virtio6-11 are 08:01-08:06).
-  # virtio1: 500GB SSD (local-zfs) — Steam library for the gaming seat.
+  # virtio1: SSD (local-zfs) for the Steam library and local model checkpoints.
   # Repurposed from the decommissioned Longhorn disk. Games + Proton prefixes must be
   # on SSD: the small-file prefix I/O crawls on the tank-hdd virtiofs share
   # (/mnt/tankshare). See nix/debug/wyrm2/direct_display_bringup/README.md.

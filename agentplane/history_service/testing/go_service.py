@@ -12,7 +12,7 @@ import asyncio
 import subprocess
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
-from contextlib import AsyncExitStack, ExitStack, aclosing, asynccontextmanager, contextmanager
+from contextlib import AbstractAsyncContextManager, aclosing, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -23,6 +23,7 @@ from kubernetes_asyncio import client as k8s_client
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_result, wait_fixed
 
+from agentplane.crd_group import GROUP, VERSION
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.api.ingress import session_ingress_pb2, session_ingress_pb2_grpc
@@ -40,9 +41,16 @@ from agentplane.net.peertls.config import (
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
-from agentplane.testing.go_process import GoProcess, GrpcHealth, go_process
+from agentplane.testing.go_process import (
+    GoProcess,
+    GrpcHealth,
+    RestartGoProcess,
+    WhileStopped,
+    go_process,
+    restartable_go_process,
+)
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
-from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, workload_uri, write_ca
+from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.postgres import PostgresDatabaseTemplate
 from util.db_url import render_postgresql_url
@@ -56,6 +64,8 @@ _CONFIG_FILE_ENV = "AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE"
 _GRACE_SECONDS = 10
 # Bounds only a push or fold that stopped making progress.
 _PROGRESS_BOUND_SECONDS = 30
+# A fixture Policy Controller may not hold its issuer lease until its Kubernetes API is responsive.
+_WRITER_CREDENTIAL_TIMEOUT_SECONDS = 45
 # The ingress stores an announced snapshot only once history covers it, so a push meant to leave the feed state alone
 # announces one beyond any history a test writes.
 _UNCOVERED_CURSOR = 2**62
@@ -117,6 +127,14 @@ def migrated_history_template(admin_url: str, template_name: str) -> Iterator[Po
 
 
 @dataclass(frozen=True)
+class _WriterCredential:
+    name: str
+    cert_file: Path
+    key_file: Path
+    channel_credentials: grpc.ChannelCredentials
+
+
+@dataclass
 class GoHistoryService:
     database_url: str
     read_target: str
@@ -130,20 +148,37 @@ class GoHistoryService:
     svid_ca: CertificateAuthority
     directory: Path
     policy_controller: PolicyController
-    _writer_credentials: dict[tuple[ServiceAccountRef, str | None, str | None], grpc.ChannelCredentials] = field(
+    _restart: RestartGoProcess
+    _writer_credentials: dict[tuple[ServiceAccountRef, str | None, str | None], _WriterCredential] = field(
         default_factory=dict, init=False
     )
+
+    async def restart(self, *, while_stopped: WhileStopped | None = None) -> None:
+        """Replace History while retaining its address, credentials and database."""
+        self.process = await self._restart(while_stopped)
+
+    async def writer_certificate(
+        self, writer: ServiceAccountRef, *, identity_name: str, identity_uid: str
+    ) -> tuple[Path, Path]:
+        """The live workload SVID's certificate and key for another real client."""
+        credential = await self._writer_credential(writer, identity_name=identity_name, identity_uid=identity_uid)
+        return credential.cert_file, credential.key_file
 
     async def writer_channel_credentials(
         self, writer: ServiceAccountRef, *, identity_name: str | None = None, identity_uid: str | None = None
     ) -> grpc.ChannelCredentials:
         """A live Identity workload SVID the ingress resolves through the test API server."""
+        credential = await self._writer_credential(writer, identity_name=identity_name, identity_uid=identity_uid)
+        return credential.channel_credentials
+
+    async def _writer_credential(
+        self, writer: ServiceAccountRef, *, identity_name: str | None, identity_uid: str | None
+    ) -> _WriterCredential:
         key = (writer, identity_name, identity_uid)
-        if key in self._writer_credentials:
-            return self._writer_credentials[key]
+        if (existing := self._writer_credentials.get(key)) is not None:
+            return existing
 
         writer_id = uuid4().hex
-        credential_id = uuid4().hex
         workload_name = f"history-{writer_id}"
         identity_name = identity_name or f"history-{writer_id}"
         pod_uid = str(uuid4())
@@ -158,7 +193,7 @@ class GoHistoryService:
 
         try:
             sandbox = await custom.get_namespaced_custom_object(
-                "agentplane.allegedly.works", "v1alpha1", writer.namespace, "sandboxes", writer.name
+                GROUP, VERSION, writer.namespace, "sandboxes", writer.name
             )
         except k8s_client.ApiException as error:
             if error.status != 404:
@@ -167,7 +202,7 @@ class GoHistoryService:
         else:
             sandbox_uid = sandbox["metadata"]["uid"]
 
-        api_version = "agentplane.allegedly.works/v1alpha1"
+        api_version = f"{GROUP}/{VERSION}"
         if identity_uid is None:
             identity = await self.policy_controller.ensure_identity(
                 identity_name, f"History test writer {writer.namespace}/{writer.name}"
@@ -179,11 +214,10 @@ class GoHistoryService:
             identity = existing
         if identity_uid is not None and identity.identity.uid != identity_uid:
             raise ValueError(f"History writer Identity {identity_name!r} is not the attached incarnation")
-        uri = workload_uri(writer.namespace, workload_name, credential_id)
         binding = {"podUID": pod_uid}
-        record = await custom.create_namespaced_custom_object(
-            "agentplane.allegedly.works",
-            "v1alpha1",
+        await custom.create_namespaced_custom_object(
+            GROUP,
+            VERSION,
             writer.namespace,
             "workloadcredentials",
             {
@@ -208,27 +242,59 @@ class GoHistoryService:
                 },
             },
         )
-        record["status"] = {
-            "observedGeneration": record["metadata"].get("generation", 1),
-            "credentialID": credential_id,
-            "uri": uri,
-            "secretName": f"history-{writer_id}",
-            "acceptedBinding": binding,
-        }
-        await custom.replace_namespaced_custom_object_status(
-            "agentplane.allegedly.works", "v1alpha1", writer.namespace, "workloadcredentials", workload_name, record
-        )
+
+        uri: str | None = None
+        last_observed: dict[str, object] | None = None
+        try:
+            async with asyncio.timeout(_WRITER_CREDENTIAL_TIMEOUT_SECONDS):
+                while uri is None:
+                    record = await custom.get_namespaced_custom_object(
+                        GROUP, VERSION, writer.namespace, "workloadcredentials", workload_name
+                    )
+                    status = record.get("status", {})
+                    last_observed = {"generation": record["metadata"].get("generation"), "status": status}
+                    credential_id = status.get("credentialID")
+                    credential_uri = status.get("uri")
+                    if (
+                        status.get("observedGeneration") == record["metadata"]["generation"]
+                        and status.get("acceptedBinding") == binding
+                        and isinstance(credential_id, str)
+                        and isinstance(credential_uri, str)
+                    ):
+                        uri = credential_uri
+                        break
+                    await asyncio.sleep(0.05)
+        except TimeoutError as error:
+            raise TimeoutError(
+                f"timed out after {_WRITER_CREDENTIAL_TIMEOUT_SECONDS}s waiting for issuer to issue "
+                f"WorkloadCredential {writer.namespace}/{workload_name}; last observed state: {last_observed!r}"
+            ) from error
+        assert uri is not None
 
         leaf_directory = self.directory / "history-writers" / writer_id
         leaf_directory.mkdir(parents=True, exist_ok=True)
         cert_file, key_file = issue_workload_leaf(self.svid_ca, uri, leaf_directory, dns_name="localhost")
-        credentials = grpc.ssl_channel_credentials(
-            root_certificates=self.svid_ca.cert_pem,
-            private_key=key_file.read_bytes(),
-            certificate_chain=cert_file.read_bytes(),
+        credential = _WriterCredential(
+            name=workload_name,
+            cert_file=cert_file,
+            key_file=key_file,
+            channel_credentials=grpc.ssl_channel_credentials(
+                root_certificates=self.svid_ca.cert_pem,
+                private_key=key_file.read_bytes(),
+                certificate_chain=cert_file.read_bytes(),
+            ),
         )
-        self._writer_credentials[key] = credentials
-        return credentials
+        self._writer_credentials[key] = credential
+        return credential
+
+    async def revoke_writer(self, writer: ServiceAccountRef, *, identity_name: str, identity_uid: str) -> None:
+        """Remove the workload registration before deleting its Identity."""
+        key = (writer, identity_name, identity_uid)
+        credential = self._writer_credentials[key]
+        await k8s_client.CustomObjectsApi(self.api.api).delete_namespaced_custom_object(
+            GROUP, VERSION, writer.namespace, "workloadcredentials", credential.name
+        )
+        del self._writer_credentials[key]
 
     async def push(
         self,
@@ -361,9 +427,7 @@ async def go_history_service(
 
     It resolves Identities through `policy_controller`, whose namespace holds the writers' Identities.
     """
-    async with AsyncExitStack() as services:
-        listeners = services.enter_context(ExitStack())
-        reader_listener = listeners.enter_context(listen_tcp())
+    with listen_tcp() as reader_listener:
         svid_ca = svid_ca or make_ca("history test services")
         policy_service = policy_controller.peer(HISTORY_SERVICE_URI)
         config = directory / "history-service.yaml"
@@ -406,7 +470,6 @@ async def go_history_service(
             policy_service=policy_service,
             request_timeout_s=10,
             rpc=rpc,
-            kubeconfig=api.kubeconfig,
             ingress=IngressSettings(
                 writer_namespaces=frozenset(writer_namespaces),
                 sampler_service_actor=sampler_service_actor,
@@ -418,15 +481,19 @@ async def go_history_service(
             watch_lease_s=watch_lease_s,
         )
         config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False))
-        async with go_process(
-            _SERVICE,
-            env={_DATABASE_URL_ENV: _go_database_url(database_url), _CONFIG_FILE_ENV: str(config)},
-            stderr=undeclared_outputs_dir() / f"history-service-{uuid4().hex}.log",
-            readiness=GrpcHealth(port=reader_listener.port, credentials=reader_channel_credentials),
-            grace_s=_GRACE_SECONDS,
-            pass_fds=(reader_fd,),
-        ) as process:
-            listeners.close()
+        log_id = uuid4().hex
+
+        def process_context(generation: int) -> AbstractAsyncContextManager[GoProcess]:
+            return go_process(
+                _SERVICE,
+                env={_DATABASE_URL_ENV: _go_database_url(database_url), _CONFIG_FILE_ENV: str(config)},
+                stderr=undeclared_outputs_dir() / f"history-service-{log_id}-{generation}.log",
+                readiness=GrpcHealth(port=reader_listener.port, credentials=reader_channel_credentials),
+                grace_s=_GRACE_SECONDS,
+                pass_fds=(reader_fd,),
+            )
+
+        async with restartable_go_process(process_context) as (process, restart):
             read_target = f"localhost:{reader_listener.port}"
             service = GoHistoryService(
                 database_url=database_url,
@@ -437,6 +504,7 @@ async def go_history_service(
                 ),
                 api=api,
                 process=process,
+                _restart=restart,
                 history_tls=history_tls,
                 reader_tls=ClientTLS(
                     ca_file=ca_file,

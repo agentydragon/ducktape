@@ -22,7 +22,13 @@ from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
 from agentplane.crd_group import GROUP
-from agentplane.environments.settings import EnvironmentService, IdentityClaimsEnabled, RuntimeProxy, Settings
+from agentplane.environments.settings import (
+    EnvironmentService,
+    IdentityClaimsEnabled,
+    RecordStore,
+    RuntimeProxy,
+    Settings,
+)
 from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -43,6 +49,7 @@ from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
     central_sampler,
+    database,
     egress,
     environment_sandbox,
     environment_service,
@@ -71,7 +78,9 @@ _ENVIRONMENT_SERVICE_DELEGATED_METHODS = (
     f"{_ENVIRONMENT_SERVICE}ResumeEnvironment",
 )
 OPERATOR_SERVICE_CALLERS = frozenset({APP_URI})
-WAKE_SERVICE_CALLERS = frozenset({APP_URI, NOTIFICATIONS_URI})
+# Service requesters whose sends may wake a Sandbox: the App and Notifications, Action-attributed sends (the Actions
+# broker grant), and the Session Dispatcher's own mailbox notices.
+WAKE_SERVICE_CALLERS = frozenset({APP_URI, NOTIFICATIONS_URI, ACTIONS_URI, GATEWAY_SESSIONS_URI})
 
 
 @dataclass(frozen=True)
@@ -83,6 +92,7 @@ class EnvironmentServiceAuthority:
     service_launchers: frozenset[ServiceSPIFFEID]
     service_operators: frozenset[ServiceSPIFFEID]
     wake_service_callers: frozenset[ServiceSPIFFEID]
+    wake_executors: frozenset[ServiceSPIFFEID]
     service_delegation: ServiceDelegation | None
 
 
@@ -95,16 +105,21 @@ def environment_service_authority(
     delegate_to_actions: bool,
 ) -> EnvironmentServiceAuthority:
     """Compose only the EnvironmentService slice of the Gateway's existing grants."""
+    # orchestration_v1 launches Environments and reads every one an Action addresses.
+    orchestration = (
+        frozenset({ACTIONS_URI})
+        if ServiceAccountRef(namespace=env.namespace, name=actions.NAME) in launchers
+        else frozenset()
+    )
     return EnvironmentServiceAuthority(
-        service_readers=frozenset({APP_URI}),
+        # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here.
+        service_readers=frozenset({APP_URI, GATEWAY_SESSIONS_URI}) | orchestration,
         service_managers=frozenset({APP_URI}),
-        service_launchers=(
-            frozenset({ACTIONS_URI})
-            if ServiceAccountRef(namespace=env.namespace, name=actions.NAME) in launchers
-            else frozenset()
-        ),
+        service_launchers=orchestration,
         service_operators=operator_service_callers,
         wake_service_callers=wake_service_callers,
+        # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.
+        wake_executors=frozenset({GATEWAY_SESSIONS_URI}),
         service_delegation=(
             ServiceDelegation(
                 actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=_ENVIRONMENT_SERVICE_DELEGATED_METHODS
@@ -124,6 +139,12 @@ def action_delegation_actor(env: Environment) -> ServiceAccountRef | None:
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(64)
 _DEFAULT_MEMORY_LIMIT = Size.mebibytes(256)
+# Per replica: the leader's record mirror and sweep, and with serve_reads every replica's Sandbox reads.
+_DATABASE_CONNECTIONS = 4
+_RECORD_SWEEP_INTERVAL_SECONDS = 300
+_STARTUP_PERIOD_SECONDS = 5
+# migrate.Run allows two minutes to connect and two to migrate; /healthz answers only after both.
+_STARTUP_FAILURE_THRESHOLD = 60
 
 
 def _add_controller_workload(
@@ -138,6 +159,7 @@ def _add_controller_workload(
     memory_request: Size,
     memory_limit: Size | None,
     service_account: ServiceAccount,
+    database_url: EnvValue,
 ) -> ServiceWorkload:
     workload = add_service_workload(
         scope,
@@ -146,6 +168,14 @@ def _add_controller_workload(
         container=endpoint.name,
         image=image,
         extra_ports=[Port(name="health", number=_HEALTH_PORT).container_port()],
+        env_variables={Settings.database_url_env: database_url},
+        startup=http_probe(
+            "/healthz",
+            port=_HEALTH_PORT,
+            initial_delay_seconds=0,
+            period_seconds=_STARTUP_PERIOD_SECONDS,
+            failure_threshold=_STARTUP_FAILURE_THRESHOLD,
+        ),
         readiness=http_probe("/readyz", port=_HEALTH_PORT, initial_delay_seconds=3),
         liveness=http_probe("/healthz", port=_HEALTH_PORT, initial_delay_seconds=10, period_seconds=30),
         resources=ContainerResources(
@@ -174,6 +204,7 @@ class SandboxController(Construct):
         environments_image: str,
         authority: EnvironmentServiceAuthority,
         runtime_proxy_readers: Iterable[ServiceSPIFFEID],
+        database_url: EnvValue,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
@@ -222,6 +253,7 @@ class SandboxController(Construct):
             memory_request=memory_request,
             memory_limit=memory_limit,
             service_account=account,
+            database_url=database_url,
         )
         client = workload_tls.mount_client_certificate(
             environments_scope, container=environments_workload.container, name="environments"
@@ -232,13 +264,13 @@ class SandboxController(Construct):
         workload_tls.mount_trust_bundle(environments_scope, environments_workload.container)
         serving = EnvironmentService(
             rpc=client.spiffe_listener(environments.port.number),
-            resolve_workloads_via_policy_service=env.environment_service_resolve_workloads_via_policy_service,
             policy_namespace=namespace,
             service_readers=tuple(sorted(authority.service_readers)),
             service_managers=tuple(sorted(authority.service_managers)),
             service_launchers=tuple(sorted(authority.service_launchers)),
             service_operators=tuple(sorted(authority.service_operators)),
             wake_service_callers=tuple(sorted(authority.wake_service_callers)),
+            wake_executors=tuple(sorted(authority.wake_executors)),
             service_delegation=authority.service_delegation,
             runtime_proxy=RuntimeProxy(
                 runner_security=MTLS(tls=proxy_client),
@@ -251,6 +283,7 @@ class SandboxController(Construct):
         )
         environments_settings = Settings(
             environment_service=serving,
+            policy_service_workload_writer=env.sandbox_policy_service_workload_writer,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
@@ -263,6 +296,11 @@ class SandboxController(Construct):
             metrics_bind_address=f":{_METRICS_PORT.number}",
             health_probe_bind_address=f":{_HEALTH_PORT}",
             runner_gateway_target=environments.authority,
+            record_store=RecordStore(
+                database_max_connections=_DATABASE_CONNECTIONS,
+                sweep_interval_s=_RECORD_SWEEP_INTERVAL_SECONDS,
+                serve_reads=True,
+            ),
         )
         SettingsFile(
             environments_scope,
@@ -297,6 +335,7 @@ class SandboxController(Construct):
             EgressRule.to_entities(Entity.KUBE_APISERVER),
             environments.egress(),
             policy_controller.tls_service(namespace).egress(),
+            database.egress(namespace),
             EgressRule.to_endpoints(
                 environment_sandbox.pods(namespace).cilium, environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT
             ),
@@ -357,10 +396,11 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
                 verbs=["get", "list", "watch", "create", "update", "delete"],
             ),
             # Update adds and removes the Sandbox owner reference; patch backfills the durable
-            # state-volume layout record on an older controller-owned claim.
+            # state-volume layout record on an older controller-owned claim; delete tears a
+            # deleted Sandbox's claims down.
             RolePolicyRule(
                 resources=[custom_resource("", "persistentvolumeclaims")],
-                verbs=["get", "list", "watch", "create", "update", "patch"],
+                verbs=["get", "list", "watch", "create", "update", "patch", "delete"],
             ),
             # A VM Sandbox's VM, kept halted while it is stopped, and the VMI it reads status from.
             RolePolicyRule(
@@ -372,7 +412,8 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
             ),
             # Each Sandbox's launch ConfigMap (its identity and bootstrap), kept current while it lives.
             RolePolicyRule(
-                resources=[custom_resource("", "configmaps")], verbs=["get", "list", "watch", "create", "patch"]
+                resources=[custom_resource("", "configmaps")],
+                verbs=["get", "list", "watch", "create", "patch", "delete"],
             ),
             # Resolve the caller's ServiceAccount for SVID revocation.
             RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get", "list", "watch"]),

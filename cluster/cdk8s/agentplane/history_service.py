@@ -6,20 +6,9 @@ workload Identity and exact service SVID grants are authorized per method.
 from collections.abc import Mapping
 
 from cdk8s import ApiObjectMetadata, Size
-from cdk8s_plus_34 import (
-    ContainerResources,
-    Cpu,
-    CpuResources,
-    EnvValue,
-    MemoryResources,
-    Role,
-    RoleBinding,
-    RolePolicyRule,
-    ServiceAccount,
-)
+from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources
 from constructs import Construct
 
-from agentplane.crd_group import GROUP
 from agentplane.history_service.settings import IngressSettings, Settings
 from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
 from agentplane.net.peertls.config import (
@@ -35,10 +24,9 @@ from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import central_sampler, database, egress, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
-from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.probes import TlsGrpcHealth
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
@@ -91,30 +79,6 @@ class HistoryService(Construct):
         self.env = env
         self.callers = callers
         endpoint = service(env.namespace)
-        reader_rules = [
-            RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list"]),
-        ]
-        if not env.history_resolve_workloads_via_policy_service:
-            reader_rules.append(
-                RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"])
-            )
-        role = Role(
-            self,
-            "service-account-reader-role",
-            metadata=ApiObjectMetadata(name=f"{NAME}-service-accounts", namespace=env.namespace),
-            rules=reader_rules,
-        )
-        RoleBinding(
-            self,
-            "service-account-reader-rolebinding",
-            metadata=ApiObjectMetadata(name=f"{NAME}-service-accounts", namespace=env.namespace),
-            role=role,
-        ).add_subjects(
-            ServiceAccount.from_service_account_name(
-                self, "history-service-account", NAME, namespace_name=env.namespace
-            )
-        )
         ingress_settings = IngressSettings(
             # Sandboxes run in the environment's own namespace.
             writer_namespaces=frozenset((env.namespace,)),
@@ -146,6 +110,7 @@ class HistoryService(Construct):
                 cpu=CpuResources(request=Cpu.millis(20)),
                 memory=MemoryResources(request=memory_request, limit=memory_limit),
             ),
+            automount_service_account_token=False,
             placement=placement,
             telemetry_enabled=True,
             registry_secret_name=registry_secret_name,
@@ -160,7 +125,6 @@ class HistoryService(Construct):
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=HISTORY_SERVICE_URI),
             ),
-            resolve_workloads_via_policy_service=env.history_resolve_workloads_via_policy_service,
             ingress=ingress_settings,
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
         )
@@ -194,7 +158,6 @@ class HistoryService(Construct):
             ],
             egress=[
                 cilium.dns_egress(),
-                EgressRule.to_entities(Entity.KUBE_APISERVER),
                 database.egress(env.namespace),
                 policy_controller.tls_service(env.namespace).egress(),
             ],

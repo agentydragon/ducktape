@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -974,4 +976,98 @@ func TestCallOnEndedConnectionReportsTheEnd(t *testing.T) {
 	if _, err := connection.runtime.GetStatus(t.Context(), &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Aborted {
 		t.Fatalf("call on an ended connection = %v, want the connection's end (Aborted)", err)
 	}
+}
+
+// incarnationRuntime is one Sandbox's Runtime at every incarnation, reporting a boot named after the incarnation.
+type incarnationRuntime struct {
+	environmentruntimepb.UnimplementedEnvironmentRuntimeServer
+	sandboxUID string
+}
+
+func (r *incarnationRuntime) WatchState(request *environmentruntimepb.WatchStateRequest, stream grpc.ServerStreamingServer[environmentruntimepb.WatchStateResponse]) error {
+	if request.GetSandboxUid() != r.sandboxUID || request.GetObserveOnly() {
+		return status.Error(codes.FailedPrecondition, "invalid Runtime observation fence")
+	}
+	if err := stream.Send(&environmentruntimepb.WatchStateResponse{
+		SandboxUid: request.SandboxUid, IncarnationUid: request.IncarnationUid,
+		EnvironmentRuntimeBootId: "test-boot-" + request.IncarnationUid, Facts: &environmentruntimestatepb.EnvironmentRuntimeFacts{},
+	}); err != nil {
+		return err
+	}
+	<-stream.Context().Done()
+	return stream.Context().Err()
+}
+
+// TestRuntimeObserversFollowSandboxRows reads Sandboxes only from their rows and runs no Sandbox informer: the row's
+// change notice starts the observer, and a new incarnation whose notice was lost replaces it once the listener
+// reconnects. The Runtime answers once per observation, so no heartbeat can start the second observer.
+func TestRuntimeObserversFollowSandboxRows(t *testing.T) {
+	f := newSandboxFixture(t)
+	records, db := recordstoretesting.Listening(t)
+	pods := api.Clientset.CoreV1().Pods(f.namespace)
+	serveLocally := func(pod *corev1.Pod) *corev1.Pod {
+		t.Helper()
+		pod.Status = corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "127.0.0.1", Conditions: []corev1.PodCondition{{
+			Type: corev1.PodReady, Status: corev1.ConditionTrue,
+		}}}
+		served, err := pods.UpdateStatus(t.Context(), pod, metav1.UpdateOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return served
+	}
+	serveLocally(f.pod.DeepCopy())
+	health := watchhealth.New()
+	health.MarkSynced()
+	g := f.newServerReading(t, recordstore.Reader{Store: records, Objects: f.objects}, health)
+	g.config.RunnerSecurity = peertls.Security{Mode: peertls.Insecure}
+	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(sandboxapi.EnvironmentRuntimeServicePort)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer()
+	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, &incarnationRuntime{sandboxUID: string(f.sandbox.UID)})
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	following := make(chan error, 1)
+	go func() { following <- g.FollowSandboxRows(ctx, records) }()
+	observing := make(chan error, 1)
+	go func() { observing <- g.RunRuntimeObservers(ctx) }()
+	defer func() {
+		cancel()
+		<-following
+		<-observing
+	}()
+	current := func() *sandboxapi.Sandbox {
+		t.Helper()
+		var sandbox sandboxapi.Sandbox
+		if err := f.objects.Get(ctx, client.ObjectKeyFromObject(f.sandbox), &sandbox); err != nil {
+			t.Fatal(err)
+		}
+		return &sandbox
+	}
+
+	if err := records.Put(ctx, current()); err != nil {
+		t.Fatal(err)
+	}
+	awaitConnection(t, g, string(f.sandbox.UID), "test-boot-"+string(f.pod.UID), ctx.Done())
+
+	replacement := f.pod.DeepCopy()
+	replacement.ObjectMeta = metav1.ObjectMeta{
+		Name: "test-runner-pod-b", Namespace: f.namespace, Labels: f.pod.Labels, OwnerReferences: f.pod.OwnerReferences,
+	}
+	replacement.Status = corev1.PodStatus{}
+	if replacement, err = pods.Create(ctx, replacement, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	replacement = serveLocally(replacement)
+	sandbox := current()
+	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: replacement.Name, UID: string(replacement.UID)}
+	if err := f.objects.Status().Update(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	recordstoretesting.ChangeWithLostNotice(t, db, current())
+	awaitConnection(t, g, string(f.sandbox.UID), "test-boot-"+string(replacement.UID), ctx.Done())
 }

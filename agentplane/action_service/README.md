@@ -488,13 +488,12 @@ An external-MCP-only installation can omit `caller_service_account_namespaces` a
 remote MCP Action groups. In that mode Actions does not load Kubernetes configuration; workload SVID
 calls are refused, while service SVID authentication and the MCP edge's Connection delegation remain
 available. When workload namespaces are configured, every workload SVID is resolved through
-PolicyService and those namespaces bound the lookup. Pod and `orchestration_v1` groups still require
-Kubernetes at startup for execution, inventory and provisioning. The namespace setting defaults to
-an empty list and should be omitted in service-only mode. The staging settings still carry the legacy
-`resolve_workloads_via_policy_service` selector during rollout; it no longer changes the resolver.
-After the updated image is deployed, remove that selector from generated settings, then remove its Go
-decoder field and the conditional direct-reader RBAC in a later cleanup. Keep the PolicyService reader
-grant through rollback to the previous image, which still uses the selector to choose that reader.
+PolicyService and those namespaces bound the lookup. Pod groups still require Kubernetes at startup
+for execution, inventory and provisioning; `orchestration_v1` reaches Sandboxes through EnvironmentService. The namespace setting defaults to
+an empty list and should be omitted in service-only mode. The retired
+`resolve_workloads_via_policy_service` setting is rejected by current Actions binaries. A rollback to
+a pre-cutover image must use its matching legacy settings with that selector set to `true` and retain
+the Actions PolicyService namespace grant; do not pair a direct-reader image with the current Role.
 
 Operator/BFF calls use the separate `/v1/operator/...` surface, gated by the configured OIDC
 verifier. Without `operator_oidc`, operator requests are refused.
