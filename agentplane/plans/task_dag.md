@@ -3420,11 +3420,13 @@ sessions" (`SESSION_ARCHIVE_CONTRACT`).
   enqueue a message to the effect of "hey you are being stopped, this removes your active
   subscriptions, which are those: ... - if/when you get restarted make sure you reconnect and reread
   their state and resub to them if you care about them"". Stop would cancel the Session's
-  subscriptions and leave a mailbox entry naming them, read after a restart.
+  subscriptions and leave a mailbox entry naming them, read after a restart. Options and a
+  suggested shape: [question 2](session_lifecycle.md#2-what-does-stop-do-to-subscriptions).
 - **Open: stop state and Crossplane reconciliation.** "Stopping / starting state and xpln
   reconciliation. I guess we might wanna think about that too". When the operator stops a Session,
   or a Session whose subscriptions are declared, does the reconciler restart or resubscribe it, or
-  does the declaration carry the desired run state?
+  does the declaration carry the desired run state? Options:
+  [question 4](session_lifecycle.md#4-stop-and-start-versus-crossplane-reconciliation).
 
 **Exit:** a reviewed lifecycle and authority contract for both Session kinds, with owners and
 cross-service failure behavior identified before implementing central Session inbox lifetime changes.
@@ -3447,6 +3449,11 @@ and unannounced. What a stopped or restarted Session does with them belongs to
 `SESSION_AND_INBOX_LIFETIME`. **Exit:** a store test with a deleted Sandbox and an unannounced entry
 prepares no notice and returns no error, and staging logs no retry for such Sessions.
 
+Proposed instead in [Session lifecycle](session_lifecycle.md#a-deleted-sandbox-stops-its-sessions):
+`EndSandbox` also closes admission, which the scan already skips, and a separate data PR closes
+Sessions already open on a deleted Sandbox. That ends collection after deletion, so it waits for the
+operator's answer on subscriptions.
+
 ### `SANDBOX_DELETE_OPEN_SESSIONS` — what deleting a Sandbox does to its open Sessions
 
 **Wanted by the operator (2026-12-05), not released to build:** "it would be good to make it either
@@ -3466,6 +3473,7 @@ Open Session means admission open. **Open decision**, not to be asked yet:
 This is the Identity question in `RECORD_COLOCATION_DESIGN` (blocking claims, revoke-style delete
 with an advisory impact preview, or foreign keys) applied to Sandboxes; decide them together. A
 confirmed or cascading delete leaves its Sessions in the stopped state of `SESSION_AND_INBOX_LIFETIME`.
+Facts bearing on it and the `EndSandbox` backstop: [question 5](session_lifecycle.md#5-deleting-a-sandbox-with-open-sessions).
 
 ### `SESSION_HISTORY_PRESENTATION` — represent Sessions without a required Sandbox
 
