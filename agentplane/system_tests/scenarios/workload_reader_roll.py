@@ -366,7 +366,6 @@ async def live_session_continues_after_the_reader_roll(
             reconnect_egress=True,
             reconnect_history=True,
             reconnect_dispatcher=True,
-            probe_environment=True,
         ) as running,
         _overlapping_policy_replicas(cluster) as restore_policy_replicas,
     ):
