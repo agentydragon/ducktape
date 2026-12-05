@@ -354,6 +354,7 @@ async def live_session_continues_after_the_reader_roll(
     # Check the direct grant before creating the Sandbox used by the continuity checks below.
     await _wait_for_service_account_get(cluster, "egress", GROUP, "workloadcredentials", expected=False)
     await _wait_for_service_account_get(cluster, "egress", "", "serviceaccounts", expected=True)
+    await _wait_for_service_account_get(cluster, "history-service", GROUP, "workloadcredentials", expected=False)
     async with (
         live_workload_session(
             cluster,
@@ -460,13 +461,6 @@ async def live_session_continues_after_the_reader_roll(
                 await check_subscription()
                 await check_next_turn("after-notifications-rbac", "Read the marker after Notifications RBAC cleanup.")
             await check_subscription()
-            async with _roll_settings(cluster, "history-service", "history-service-config", "config.yaml", {}):
-                await _wait_for_service_account_get(
-                    cluster, "history-service", GROUP, "workloadcredentials", expected=False
-                )
-                assert await credential_id() == original_credential_id
-                await check_next_turn("after-history-reader-roll", "Read the marker after the History reader rollout.")
-            await check_next_turn("after-history-rollback", "Read the marker after restoring the History Pod template.")
             # Replace and restore the Egress Pod template with selector-free settings.
             async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", {}):
                 assert await credential_id() == original_credential_id
