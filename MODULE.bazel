@@ -64,11 +64,13 @@ single_version_override(
 
 bazel_dep(name = "protobuf", version = "36.2")
 
-# protobuf's non-root `crate.from_specs()` has no lockfile, which crate_universe
-# rejects, so `@crate_index` never exists. Dropping the call lets `bazel mod`
-# evaluate every extension; bazel-diff otherwise bisects its repository queries
-# (devinfra/ci/debug/bazel_diff_selection_latency.md). Retire when protobuf ships
-# that call with a lockfile or as a dev dependency.
+# crate_universe rejects protobuf 36.2's non-root `crate.from_specs()` call because
+# it has no lockfile. Dropping the call lets bazel-diff prefetch repo mappings
+# (devinfra/ci/debug/bazel_diff_selection_latency.md).
+# CLEANUP(added 2026-12-04): Remove this override and patch after upgrading to a
+#   stable BCR release with the crate lockfiles (protobuf commit e5deac314).
+#   If it still declares `crates`, rename our universe, preserve the `@crates`
+#   alias, and repin Cargo.Bazel.lock. Verify `bazel mod graph` succeeds.
 single_version_override(
     module_name = "protobuf",
     patch_strip = 1,
