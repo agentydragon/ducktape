@@ -74,7 +74,7 @@ move runs (`GraphState.check`: `checkLinkedMoveNaming`, then each original
 module's public cells). Every graph move is checked against the original
 program, not the previous state, so a batch has the guarantee of its moves one
 at a time: `Preserves` from the original graph to the final layout, in every
-world that satisfies the [host profile](#host-profiles)'s stable intrinsics
+world that satisfies the [host promises](#host-promises)
 (`GraphState.preservesBaseline`). An import-free input with a batch takes the
 graph route.
 
@@ -603,7 +603,7 @@ can move with it: concretely, `import.meta.url` there lowers to one host value
 for the whole deployment. `./x`, `../x`, `x` and `http:x` still resolve
 against the module's path.
 
-Under the [`import-meta-absent-env`](#host-profiles) premise, an
+Under the [`import-meta-absent-env`](#host-promises) promise, an
 `import.meta.env` read does not pin its unit either.
 
 Any other unit that contains `import()` or `import.meta` is pinned: it stays
@@ -999,34 +999,35 @@ Initializers outside the completion fragment keep their order when they would
 cross a unit, for example `!binding`, an object literal with duplicate keys, or
 a class whose static field reads a binding.
 
-## Host profiles
+## Host promises
 
-Without premises, every guarantee holds in every modeled host: ambient names
+Without promises, every guarantee holds in every modeled host: ambient names
 such as `Math` lower as reads from the world, which may return anything and
-have effects. A premise is one named assumption about the host; a profile is a
-named bundle of premises. `--host-profile NAME` (at most once) and
-`--host-premise ID` (repeatable), leading flags in every mode, put premises in
-force ([`HostPremise.lean`](../../EsmSplit/CoreJS/HostPremise.lean)). Each
-accepted move then preserves normal completion **and** uncaught exceptions
+have effects. A host promise is one named assumption about the host, and all
+promises sit in one flat list. A bundle such as `standard-globals` is itself a
+promise that implies finer ones. `--host-promise ID` (repeatable, a leading
+flag in every mode) puts a promise and what it implies in force
+([`HostPromise.lean`](../../EsmSplit/CoreJS/HostPromise.lean)). Each accepted
+move then preserves normal completion **and** uncaught exceptions
 ([Uncaught exceptions](#uncaught-exceptions)) in every host that satisfies
-them: they are the hypothesis `HostPremise.Worlds`, not axioms. Neither
-guarantee is weakened. An unknown name, a premise given twice (also through
-the profile) and two premises fixing one host read to different results are
-refused.
+them: they are the hypothesis `HostPromise.Worlds`, not axioms. Neither
+guarantee is weakened. Refused: an unknown id; a promise given twice,
+directly or through an implication; two promises that fix one host read to
+different results.
 
-| Profile            | Premise                                                                                                                                                                                   | What it admits                                                                                                                                                                      |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `standard-globals` | `unreplaced-Math`: throughout initialization, reading the global binding `Math` returns the unreplaced intrinsic `%Math%` and has no observable effects. It holds in any ECMAScript host. | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
+| Promise            | Statement                                                                                                                                                                                         | What it admits                                                                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `standard-globals` | Implies `unreplaced-Math`: throughout initialization, reading the global binding `Math` returns the unreplaced intrinsic `%Math%` and has no observable effects. It holds in any ECMAScript host. | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
 
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that
 read (`intrinsicConstant?` in [`Value.lean`](../../EsmSplit/CoreJS/Value.lean)):
 the binary64 value `0x400921fb54442d18`, without effects. The host value `Math`
 is `%Math%`, whose methods the world already answers for (`hostNamespaces`).
-The profile adds nothing else: lowering is unchanged, and it assumes nothing
+The bundle adds nothing else: lowering is unchanged, and it assumes nothing
 about other globals or other `Math` members.
 
-The premise must hold across all code that runs before or during
+The promise must hold across all code that runs before or during
 initialization, including the bundle's own opaque units and
 [stand-ins](#untouched-modules-as-opaque-stand-ins), which the world runs. This
 route does not run the effect analysis, so premise P1's detection of bundles
@@ -1035,36 +1036,32 @@ code cannot replace `Math` within a modeled run: an assignment to a global
 binding does not lower, and a property write to a host value such as
 `globalThis` is `unknown`.
 
-`unreplaced-Math` can also be given alone, as `--host-premise unreplaced-Math`.
-
-| Premise                  | Statement                                                                                                                                                                                                                                                                                               | What it admits                                                                                                                                                                     |
+| Promise                  | Statement                                                                                                                                                                                                                                                                                               | What it admits                                                                                                                                                                     |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `import-meta-absent-env` | Throughout the run, no module's `import.meta` has an own property `env`. Its prototype is `null` (ECMA-262), so `import.meta.env` is `undefined` without effects in every module. HTML hosts provide only `url` and `resolve`; Bun (`import.meta.env` is `process.env`) and a Vite dev server break it. | A unit whose only `import.meta` uses are `import.meta.env` reads moves, in a module whose code cannot add `env` (below). Bundled jotai and zustand guard dev code with such reads. |
 
 Under `import-meta-absent-env`, `import.meta.env` lowers to one host read,
-`HostRef.importMeta "env"`, the same in every module, and the premise is the
+`HostRef.importMeta "env"`, the same in every module, and the promise is the
 hypothesis `w.StableRead (.importMeta "env") .undef`. That lowering is
-faithful only because every module's read agrees, which the premise states.
+faithful only because every module's read agrees, which the promise states.
 Opaque units and stand-ins that read it rely on it the same way. It applies
 to a module only when every `import.meta` there is a non-optional
 `import.meta.url`, `.resolve` or `.env` read, never an assignment, update or
 `delete` target (`ModuleLocation.importMetaSealed`), so no code can add `env`
 to its metadata object. Otherwise its readers stay pinned. The
 [`import.meta.env` test](import_meta_env_test.mjs) moves a jotai-style
-`atom` and a top-level `env` read, and refuses the move without the premise,
+`atom` and a top-level `env` read, and refuses the move without the promise,
 for an `import.meta.url` reader, and when the module writes, destructures
 into, updates, deletes or leaks its metadata.
 
-The verdict adds `hostAssumptions`: `profile` (or `null`) and `premises`, each
-with `id`, `text` and `source` (`profile:<name>` or `flag`). It lists the
-premises offered to every move, not which moves needed them. The
-[host profile test](host_profile_test.mjs) moves `const ANGLE = Math.PI / 12`
-and `var HALF = Math.PI / 2` ahead of a logging prologue: each is refused
-without premises, accepted with the profile or the premise alone, and the
-consumer prints the same output.
-
-The ordered-plan route's `browser-page` contract still uses `Math.PI`,
-which premises the property value as a host observation of `window.Math`.
+The verdict adds `hostPromises`: every promise in force, each with `id`,
+`text` and `impliedBy` (the given promise that implies it, or `null` for a
+given one). It lists the promises offered to every move, not which moves
+needed them. The [host promise test](host_profile_test.mjs) moves
+`const ANGLE = Math.PI / 12` and `var HALF = Math.PI / 2` ahead of a logging
+prologue: each is refused without promises, accepted with `standard-globals`,
+and the consumer prints the same output. A fact a bundle implies, such as
+`unreplaced-Math`, is listed in the verdict but cannot be given on its own.
 
 ## Import order
 

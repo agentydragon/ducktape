@@ -241,7 +241,7 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
       units), as a batch or one at a time; the batch is refused at the same
       roots, so the gap is not an artifact of sequential checking. These
       counts predate `--host-profile` (#21986):
-  - `constants`: with `--host-profile standard-globals` and #22059, the linked
+  - `constants`: with `--host-promise standard-globals` and #22059, the linked
     pivot check refuses it at a region exposure of unit 2097
     ([stable member reads](plans/stable_member_reads.md)).
   - Full-spec owners claiming setup-time calls (`__toESM`, `__commonJS`,
@@ -253,10 +253,10 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
   - The replay's guarantee was normal completion under the `browser-page`,
     native metadata, `Math.PI` and empty import-map premises; this route
     proves `Preserves` (normal completion and uncaught exceptions) under
-    `unreplaced-Math` (only the global binding `Math`) alone with `--host-profile standard-globals`, otherwise with no
+    `unreplaced-Math` (only the global binding `Math`) alone with `--host-promise standard-globals`, otherwise with no
     host premise.
   - Next: rerun `operations_resolved_selected` with the host profile
-    (`--test_arg=--host-profile --test_arg=standard-globals`), then recheck what
+    (`--test_arg=--host-promise --test_arg=standard-globals`), then recheck what
     remains of the moved-region refusals.
 
 - [ ] **Classic-script chunks.** Worker-style chunks are IIFE scripts (one

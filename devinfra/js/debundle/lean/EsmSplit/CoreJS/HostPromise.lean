@@ -1,0 +1,161 @@
+import EsmSplit.CoreJS.StableIntrinsic
+import EsmSplit.CoreJS.ThrowEquivalent
+
+/-!
+# Host promises
+
+A host promise is one named assumption about the host. All promises are in one
+flat list. A bundle such as `standard-globals` is a promise too: it stands for
+the promises it implies. A run assumes the promises it is given
+(`--host-promise`) and everything they imply. Every promise is a hypothesis of
+`HostPromise.Worlds`, never an axiom.
+-/
+
+namespace CoreJS
+
+inductive HostPromise where
+  | intrinsic (d : StableIntrinsic)
+  /-- Every module's `import.meta` lacks the own property `key` throughout the
+  run. Its prototype is `null` (ECMA-262 `GetImportMeta`), so `import.meta.<key>`
+  is `undefined` without effects in every module, and lowering it to one host
+  read (`HostRef.importMeta`) is faithful. HTML's `HostGetImportMetaProperties`
+  provides only `url` and `resolve`. -/
+  | importMetaAbsent (key : String)
+  /-- In any ECMAScript host, the standard global bindings the implied
+  descriptors name still hold their intrinsics when the bundle initializes. -/
+  | standardGlobals
+  deriving DecidableEq
+
+namespace HostPromise
+
+def id : HostPromise → String
+  | .intrinsic d => d.id
+  | .importMetaAbsent key => s!"import-meta-absent-{key}"
+  | .standardGlobals => "standard-globals"
+
+/-- The promises this one stands for. Each is itself implication-free. -/
+def implies : HostPromise → List HostPromise
+  | .standardGlobals => [.intrinsic .standardMathPI]
+  | _ => []
+
+def Satisfied : HostPromise → World → Prop
+  | .intrinsic d, w => d.Satisfied w
+  | .importMetaAbsent key, w => w.StableRead (.importMeta key) .undef
+  | .standardGlobals, w => StableIntrinsic.standardMathPI.Satisfied w
+
+theorem implied_satisfied {p q : HostPromise} {w : World} (hp : p.Satisfied w) (hq : q ∈ p.implies) :
+    q.Satisfied w := by
+  cases p with
+  | standardGlobals =>
+    simp only [implies, List.mem_singleton] at hq
+    subst hq
+    exact hp
+  | intrinsic _ | importMetaAbsent _ => simp [implies] at hq
+
+abbrev Worlds (ps : List HostPromise) (w : World) : Prop :=
+  ∀ p ∈ ps, p.Satisfied w
+
+def text : HostPromise → String
+  | .intrinsic d => d.assumption
+  | .importMetaAbsent key =>
+    s!"import-meta-absent-{key}: Throughout the run, no module's import.meta object has an own property {key}; its prototype is null (ECMA-262), so import.meta.{key} evaluates to undefined with no observable effects in every module. HTML hosts provide only url and resolve."
+  | .standardGlobals =>
+    "standard-globals: In any ECMAScript host, the standard global bindings that the promises it implies name still hold their intrinsics when the bundle initializes."
+
+/-- `ps` and everything they imply. -/
+def closure (ps : List HostPromise) : List HostPromise :=
+  ps.flatMap fun p => p :: p.implies
+
+theorem closure_worlds {ps : List HostPromise} {w : World} (h : Worlds ps w) : Worlds (closure ps) w := by
+  intro q hq
+  simp only [closure, List.mem_flatMap, List.mem_cons] at hq
+  obtain ⟨p, hp, rfl | implied⟩ := hq
+  · exact h _ hp
+  · exact implied_satisfied (h _ hp) implied
+
+/-- The stable intrinsics `ps` promise directly or by implication, for checks that use only those. -/
+def intrinsics (ps : List HostPromise) : List StableIntrinsic :=
+  (closure ps).filterMap fun
+    | .intrinsic d => some d
+    | _ => none
+
+theorem intrinsics_worlds {ps : List HostPromise} {w : World} (h : Worlds ps w) :
+    StableIntrinsic.Worlds (intrinsics ps) w := by
+  intro d hd
+  simp only [intrinsics, List.mem_filterMap] at hd
+  obtain ⟨p, hp, found⟩ := hd
+  cases p with
+  | intrinsic d' =>
+    cases found
+    exact closure_worlds h _ hp
+  | importMetaAbsent _ | standardGlobals => cases found
+
+/-- The `import.meta` keys some promise in `ps` makes absent in every module. -/
+def importMetaAbsentKeys (ps : List HostPromise) : List String :=
+  (closure ps).filterMap fun
+    | .importMetaAbsent key => some key
+    | _ => none
+
+/-- The host reads a promise fixes, with the result it fixes for each. A bundle
+fixes them through its implications. -/
+def reads : HostPromise → List (HostRef × HostValue)
+  | .intrinsic d =>
+    (.binding d.binding, .identity d.owner) ::
+      (if d.constant then [] else [(.property d.owner d.key, d.value)])
+  | .importMetaAbsent key => [(.importMeta key, .undef)]
+  | .standardGlobals => []
+
+/-- Every promise the CLI accepts by name. The facts a bundle implies are listed
+in the verdict but are not promises of their own. -/
+def catalog : List HostPromise :=
+  [.standardGlobals, .importMetaAbsent "env"]
+
+def ofId (name : String) : Except String HostPromise :=
+  match catalog.find? (·.id == name) with
+  | some p => pure p
+  | none => throw s!"unknown host promise `{name}` (known: {", ".intercalate (catalog.map (·.id))})"
+
+end HostPromise
+
+/-- The promises in force for a run: the given ones, then what they imply. Each
+entry names the given promise that implies it, if any. -/
+structure HostPromises where
+  entries : List (HostPromise × Option String) := []
+
+namespace HostPromises
+
+/-- The promises given directly. Their closure is everything in force. -/
+def given (a : HostPromises) : List HostPromise :=
+  a.entries.filterMap fun (p, by_) => if by_.isNone then some p else none
+
+private def source : Option String → String
+  | none => "given"
+  | some by_ => s!"implied by `{by_}`"
+
+private def insert (a : HostPromises) (p : HostPromise) (impliedBy : Option String) :
+    Except String HostPromises := do
+  if let some (_, by_) := a.entries.find? (·.1.id == p.id) then
+    throw s!"host promise `{p.id}` is given twice (already {source by_})"
+  for (q, by_) in a.entries do
+    for (ref, value) in p.reads do
+      for (ref', value') in q.reads do
+        if ref == ref' && value != value' then
+          throw s!"host promise `{p.id}` contradicts `{q.id}` ({source by_}) on the same host read"
+  return { entries := a.entries ++ [(p, impliedBy)] }
+
+/-- Give one more promise, with what it implies. A promise already in force, or
+one fixing a host read that a promise in force fixes to another result, is refused. -/
+def add (a : HostPromises) (p : HostPromise) : Except String HostPromises := do
+  p.implies.foldlM (fun acc q => acc.insert q (some p.id)) (← a.insert p none)
+
+end HostPromises
+
+namespace LinkedBehavior
+
+theorem Preserves.mono {worlds worlds' : World → Prop} {a b : Program}
+    (h : Preserves worlds a b) (sub : ∀ w, worlds' w → worlds w) : Preserves worlds' a b :=
+  ⟨fun w hw => h.1 w (sub w hw), fun w hw => h.2 w (sub w hw)⟩
+
+end LinkedBehavior
+
+end CoreJS
