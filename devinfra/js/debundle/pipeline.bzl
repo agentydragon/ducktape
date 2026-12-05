@@ -371,6 +371,10 @@ def _shell_execroot_path(path):
         return shell.quote(path)
     return '"${OLDPWD}"/' + shell.quote(path)
 
+# Deviation: the pipeline's Rust tools use `cfg = "target"`, not "exec". The Rust tests
+# already build every Debundle crate in the target configuration; exec tools built them a
+# second time. Target-configuration tools are fastbuild, so `.bazelrc` raises target Rust
+# to `-Copt-level=1`, which keeps tool run time near the exec build's.
 _SPEC_ATTRS = {
     "spec": attr.label(
         allow_single_file = True,
@@ -425,7 +429,7 @@ _PLACEMENT_ATTRS = dict(_SPEC_ATTRS, **{
     ),
     "resolver": attr.label(
         executable = True,
-        cfg = "exec",
+        cfg = "target",
         default = Label("//devinfra/js/debundle/resolver:debundle_resolve_placement"),
     ),
     "no_elimination": attr.bool(doc = "Refuse a selector that is unique only because other selectors took its other candidates (`--no-elimination`; docs/selector_resolution.md § Strict resolution)."),
@@ -449,13 +453,13 @@ debundle_analysis = rule(
     attrs = dict(_COMMON_ATTRS, **{
         "analyzer": attr.label(
             executable = True,
-            cfg = "exec",
+            cfg = "target",
             default = Label("//devinfra/js/debundle:analyzer"),
             doc = "Analysis-only binary; custom analyzers must share the CLI's compiled analysis identity.",
         ),
         "projector": attr.label(
             executable = True,
-            cfg = "exec",
+            cfg = "target",
             default = Label("//devinfra/js/debundle:projector"),
             doc = "Small projection binary; custom projectors must write the canonical pipeline analysis projection.",
         ),
@@ -477,12 +481,12 @@ debundle_apply = rule(
         ),
         "_apply_projector": attr.label(
             executable = True,
-            cfg = "exec",
+            cfg = "target",
             default = Label("//devinfra/js/debundle:debundle_project_apply"),
         ),
         "runner": attr.label(
             executable = True,
-            cfg = "exec",
+            cfg = "target",
             default = Label("//devinfra/js/debundle:runner"),
             doc = "Transform executable used for emission and graph export.",
         ),

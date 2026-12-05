@@ -21,7 +21,7 @@ _debundler_tool = rule(
         "debundler": attr.label(
             mandatory = True,
             executable = True,
-            cfg = "exec",
+            cfg = "target",
         ),
     },
 )
