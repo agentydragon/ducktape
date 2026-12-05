@@ -322,7 +322,10 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 	var refs map[string][]string
 	var refsErr error
 	scans, scanCtx := errgroup.WithContext(ctx)
+	inventoryReady, referencesReady := make(chan struct{}), make(chan struct{})
+	events <- cleanupPhase{kind: repoCacheEntries, activity: "Scanning cache entries and checking Bazel references"}
 	scans.Go(func() error {
+		defer close(referencesReady)
 		refs, refsErr = plan.references(scanCtx, contents.Name())
 		// A reference scan failure leaves cache entries for review.
 		return nil
@@ -330,6 +333,7 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 	scans.Go(func() error {
 		var err error
 		items, err = scanRepoCache(scanCtx, contents, host)
+		close(inventoryReady)
 		if err != nil {
 			return err
 		}
@@ -356,6 +360,19 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 		resumeCacheEntries(ctx, contents, recovery, events)
 		return nil
 	})
+	activity, remaining := "Scanning cache entries", inventoryReady
+	select {
+	case <-inventoryReady:
+		activity, remaining = "Checking Bazel references", referencesReady
+	case <-referencesReady:
+	}
+	select {
+	case <-remaining:
+	default:
+		events <- cleanupPhase{kind: repoCacheEntries, activity: activity}
+		<-remaining
+	}
+	events <- cleanupPhase{kind: repoCacheEntries}
 	if err := scans.Wait(); err != nil {
 		events <- repoCacheProblem{err}
 		return

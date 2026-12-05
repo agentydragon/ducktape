@@ -164,7 +164,9 @@ func resumeCacheEntries(ctx context.Context, contents *os.File, items []repoCach
 			case host.mountUnder(item.path) != "":
 				result.reason = "detached repo cache entry contains a mount"
 			default:
+				events <- cleanupRemoval{started: true}
 				result = finishCacheEntry(ctx, trash, result)
+				events <- cleanupRemoval{}
 			}
 		}
 		events <- repoCacheOutcome{result}
@@ -246,7 +248,9 @@ func (p repoCachePlan) pruneEntries(ctx context.Context, contents *os.File, item
 	}
 	for _, result := range results {
 		if result.trash != "" {
+			events <- cleanupRemoval{started: true}
 			result = finishCacheEntry(ctx, trash, result)
+			events <- cleanupRemoval{}
 		}
 		events <- repoCacheOutcome{result}
 	}
