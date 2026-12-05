@@ -4,17 +4,17 @@ Status: open. Sample: 34 Bazel CI PR jobs of debundle/Lean PRs (#21494–#22063)
 
 ## Ranked: expected time saved × frequency
 
-| #   | Item                                                                | Saved per hit                                                                         | Frequency                                                            | State                                                         |
-| --- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------- |
-| 1   | A: bazel-diff 81 bisects `bazel mod` calls                          | ~30 s per selection warm (measured); ~100–180 s on the slow 22:05+ runners (inferred) | every non-graph-wide PR Bazel CI job; ≤430 PR `remote run`s per 26 h | [#22125](https://github.com/agentydragon/ducktape/pull/22125) |
-| 2   | Nix wheel check compiled codex from source                          | ~44 min per hit job; 35 jobs, ~1,530 runner-min lost                                  | every Nix check job while a Nixpkgs bump lacks a cache hit           | fixed by #22031; guards = proposals P1, P2                    |
-| 3   | F: any `.bzl` edit forces a full sweep                              | ~270 s (full sweep p50 477 s vs Lean 208 s)                                           | 4 of 33 heads                                                        | proposal P4; layout move alone does not help                  |
-| 4   | B: Rust crates compile in target and exec configuration             | up to ~60 s per crate chain (`cli` 24.6 s + 60 s in #22017)                           | Rust class, 9 of 33 heads (p50/p90 323/699 s)                        | `ci-build`, measuring                                         |
-| 5   | C: manual generated files still selected                            | up to the manual chain's critical path (172 s in #21962)                              | linked_certificate `.out` selected in 7 of 33 heads                  | [#22122](https://github.com/agentydragon/ducktape/pull/22122) |
-| 6   | E: hung BuildBuddy Execute stream                                   | ~6 min                                                                                | 1 of 30 profiled invocations                                         | proposal P5 (BuildBuddy support)                              |
-| 7   | D: base churn rebuilt Rust                                          | 130 s                                                                                 | 1 of 33 heads (#21986)                                               | uninvestigated                                                |
-| 8   | `bb remote` runner wait                                             | p90 87 s, p99 810 s before the inner command                                          | 13 % of agent `bbr` calls wait > 30 s                                | proposal P3                                                   |
-| 9   | nix-attic-push fails on every devel push since 2026-12-04 20:49 UTC | reliability, no latency yet                                                           | every devel push                                                     | undiagnosed                                                   |
+| #   | Item                                                                | Saved per hit                                                                                    | Frequency                                                            | State                                                                                             |
+| --- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 1   | A: bazel-diff 81 bisects `bazel mod` calls                          | ~30 s per selection warm (measured); ~100–180 s on the slow 22:05+ runners (inferred)            | every non-graph-wide PR Bazel CI job; ≤430 PR `remote run`s per 26 h | [#22125](https://github.com/agentydragon/ducktape/pull/22125)                                     |
+| 2   | Nix wheel check compiled codex from source                          | ~44 min per hit job; 35 jobs, ~1,530 runner-min lost                                             | every Nix check job while a Nixpkgs bump lacks a cache hit           | fixed by #22031; guards = proposals P1, P2                                                        |
+| 3   | F: any `.bzl` edit forces a full sweep                              | ~270 s (full sweep p50 477 s vs Lean 208 s)                                                      | 4 of 33 heads                                                        | proposal P4; layout move alone does not help                                                      |
+| 4   | B: Rust crates compile in target and exec configuration             | −172 remote actions, −27 % Rust compile and −48 % test executor time; critical path within noise | Rust class, 9 of 33 heads (p50/p90 323/699 s)                        | [#22192](https://github.com/agentydragon/ducktape/pull/22192); gaffer-private needs the same flag |
+| 5   | C: manual generated files still selected                            | up to the manual chain's critical path (172 s in #21962)                                         | linked_certificate `.out` selected in 7 of 33 heads                  | [#22122](https://github.com/agentydragon/ducktape/pull/22122)                                     |
+| 6   | E: hung BuildBuddy Execute stream                                   | ~6 min                                                                                           | 1 incident in 3 days (2 of 852 invocations, 3 of ~400k spawns)       | proposal P5 (BuildBuddy support); no config change                                                |
+| 7   | D: base churn rebuilt Rust                                          | 130 s                                                                                            | 1 of 33 heads (#21986)                                               | uninvestigated                                                                                    |
+| 8   | `bb remote` runner wait                                             | p90 87 s, p99 810 s before the inner command                                                     | 13 % of agent `bbr` calls wait > 30 s                                | proposal P3                                                                                       |
+| 9   | nix-attic-push fails on every devel push since 2026-12-04 20:49 UTC | reliability, no latency yet                                                                      | every devel push                                                     | undiagnosed                                                                                       |
 
 ## Bazel CI job time
 
@@ -68,7 +68,24 @@ Fix #22122: drop a generated file when its generating rule (`deps(file, 1)`) is 
 
 ## B. Rust crates built twice
 
-Rust crates compile in both target and exec configuration. #22017 head `d088c299`: `//devinfra/js/debundle/cli:cli` 24.6 s and 60 s; chain = 13–53 metadata actions (6–30 s each) → `cli` (21–66 s) → bin (45–88 s). Fix in progress by `ci-build`; no PR yet.
+The Rust tests build every Debundle crate in the target configuration (`k8-fastbuild`). The pipeline rules (`pipeline.bzl`: `analyzer`, `projector`, `runner`, `_apply_projector`, `resolver`) and `debundle_cli.bzl`'s `debundler` took the tools with `cfg = "exec"`, so the same crates built a second time in `rbe_linux_x64-opt-exec` (opt-level 3). In #22017 head `d088c299`, `//devinfra/js/debundle/cli:cli` took 24.6 s in the target configuration and 60 s in exec, and the exec chain set the critical path: 13–53 metadata actions (6–30 s each) → `cli` (21–66 s) → bin (45–88 s).
+
+Fix [#22192](https://github.com/agentydragon/ducktape/pull/22192) builds the tools in the target configuration. It also sets `.bazelrc` `extra_rustc_flag=-Copt-level=1` for target Rust, because opt-level 0 tools ran 2–4× slower.
+
+Each run below was `bbr test --config=ci //devinfra/js/debundle/...` on `2d3a04c1f0`, with a fresh comment appended to `source/js_ast.rs` (a core-crate PR). There was one run per variant; the critical path varies by about ±25 s between runs.
+
+| Variant                | Invocation                                                                            | Remote actions |          Rust compile (worker-s) | Test runs (worker-s) | Critical path | Elapsed |
+| ---------------------- | ------------------------------------------------------------------------------------- | -------------: | -------------------------------: | -------------------: | ------------: | ------: |
+| devel                  | [df9ee1a3](https://app.buildbuddy.io/invocation/df9ee1a3-7ce3-43f5-882d-77c5ac136769) |           1149 | 6088 (exec: 175 actions, 1707 s) |                 2103 |         401 s |   430 s |
+| target, opt 0          | [f07f10b6](https://app.buildbuddy.io/invocation/f07f10b6-ebc1-485d-8573-c68d85db8b13) |            973 |                             3907 |                 1825 |         355 s |   372 s |
+| target, opt 1 (#22192) | [7d39c895](https://app.buildbuddy.io/invocation/7d39c895-f557-4851-a604-64364389367d) |            977 |                             4437 |                 1085 |         377 s |   404 s |
+
+Excalidraw tool actions, devel / opt 0 / opt 1: `DebundleAnalyze` 21.8 / 86.1 / 21.5 s, `DebundleApply` 11.5 / 30.7 / 16.3 s, `DebundleExportGraphs` 18.5 / 39.9 / 17.1 s.
+
+- The critical path barely moved. On the current layout it already ran through the target-configuration chain (metadata → `cli` → test binary), so what #22192 saves is executor time, which reduces queueing when the pool is busy.
+- Evidence of the overlap: an opt-level 0 run that reused devel's perturbation token ([4d41103b](https://app.buildbuddy.io/invocation/4d41103b-5da4-4e56-b0e2-b467f2a139c5)) ran only 19 remote actions. Every target-configuration crate was already cached from the devel run.
+- One-time cost: the flag changes the cache keys of all target Rust, so the first run rebuilds third-party crates ([cc9e7a4e](https://app.buildbuddy.io/invocation/cc9e7a4e-22fd-4c3a-936c-5fcf4e82968c)).
+- gaffer-private uses these rules without ducktape's `.bazelrc`. Its tools would run at opt-level 0 (2–4× slower on Tana) with no compile saving. It needs the same `.bazelrc` line before its next ducktape pin bump.
 
 ## D. Base churn
 
@@ -82,7 +99,16 @@ Rust crates compile in both target and exec configuration. #22017 head `d088c299
 - No client fix: Bazel 9's `GrpcRemoteExecutor` has no per-stream deadline; `--remote_timeout` does not bound Execute/WaitExecution; `--grpc_keepalive_time` defaults to 60 s, so the connection stayed up while the stream hung. Not the [action-merge hedge hang](../../buildbuddy/debug/ci_remote_cancellation/action_merge_hedge_hang.md): all 1,007 executions `COMPLETED`, link type `NEW`.
 - Proposal P5 (owner): report to BuildBuddy support with the invocation and both actions (`//devinfra/js/debundle/e2e:commuting_statements_test`, action `b42ecff5158f…/494`, first Execute ~12:48:31 UTC absent from their records; `:imported_primitive_test`, worker done ~12:48:24, delivered ~12:53:35).
 
-Evidence: `/tmp/claude-agentydragon/agents/2026_12_05/ci-build/data/{exec_6b80.json,prof/}`.
+Recurrence scan, 2026-12-03 00:00 → 2026-12-05 ~08:00 UTC: 852 inner `bb remote` invocations with remote execution running > 3 min. The scan read 399,511 `execute remotely` spans from their profiles with [`execute_stalls.py`](execute_stalls.py) and checked each candidate against `bbapi --json execution`.
+
+- 3 stalled spawns, all in one incident on 2026-12-04 12:48–12:54 UTC:
+  - [6b802717](https://app.buildbuddy.io/invocation/6b802717-41ea-542a-b951-57053ba507fa) `commuting_statements_test` test.xml spawn: Execute at 12:48:30, no execution recorded, resent at 12:54:34, which finished in 1 s.
+  - Same invocation, `imported_primitive_test`: the worker finished at 12:48:24 and Bazel got the result 311 s later.
+  - [98cecae7](https://app.buildbuddy.io/invocation/98cecae7-47f4-5de0-ac3d-35106aa111ba) (`debundle-delete-unused-selectors`) `export_reentry_report_test` test.xml spawn: Execute at 12:49:01, no execution recorded, resent at 12:53:25.
+- 30 invocations overlapped that window and sent ~1,500 Execute requests in it. The 3 above were the only ones that stalled.
+- The other candidates were explained by an execution that was running in the gap: long system tests, test timeouts (`excalidraw_pipeline_*`, executor status 14), and sequential spawns.
+- The two resends recovered only because `build:ci --remote_retries=1` is set. With 0 retries, those actions would have failed. Keep at least 1 retry when the CLEANUP in `.bazelrc` returns the setting to Bazel's default.
+- Client mitigation: none worth making. The streams ended on BuildBuddy's side after 264 s and 364 s, not on a client timer. At one incident in three days, there is no case for a Bazel-side deadline even if one existed. Proposal P5 stands: file it with BuildBuddy, and include 98cecae7.
 
 ## F. `.bzl` edits force a full sweep
 
