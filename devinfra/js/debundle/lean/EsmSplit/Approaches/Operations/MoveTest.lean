@@ -115,14 +115,14 @@ private def testRetainedOpaque : IO Unit := do
       sourceOrdinals := rfl
       sourceProjection := LinkedInput.sourceItemOrdinalsPermProjections items }
   let indexed ← IO.ofExcept (AuthenticatedSource.checkIndexedSource decoded)
-  let bundle := CheckedSplit.summarize baseline
+  let bundle := OrderPreservingSplit.summarize baseline
   let request : EsmSplit.Spec :=
     { entry := entry.name
       modules := [(entry.name, [.stmt 1, .stmt 2]), ("worker.mjs", [.stmt 0])]
       sequential := true
       order := ["worker.mjs"] }
   let built ← IO.ofExcept
-    (IndexedInlineConstructor.constructWithPlan indexed bundle request (EsmSplit.mkPlan bundle request))
+    (PlacementConstructor.constructWithPlan indexed bundle request (EsmSplit.mkPlan bundle request))
   checkModule built.program entry.name [1, 2] [⟨"worker.mjs", [("seed", "seed")]⟩]
   checkModule built.program "worker.mjs" [0] []
   let some [("result", resultCell)] := exports World.probe baseline

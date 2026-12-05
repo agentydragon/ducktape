@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { dump } from "../../translation/parser.mjs";
-import {
-  moduleGraphFixture,
-  sparseNonterminalFixture,
-} from "../../approaches/ordered_plan/linked/module_graph_fixture.mjs";
+import { moduleGraphFixture, sparseNonterminalFixture } from "../../x/ordered_plan/linked/module_graph_fixture.mjs";
 
 // Use the production parser and unchanged authored spec from the #32 CLI fixture.
 const fixture = moduleGraphFixture();

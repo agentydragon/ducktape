@@ -6,7 +6,7 @@ For the versioned cross-ladder ledger, including current ordinary requests,
 original ownership status, emissions, disk checks and consumers, see the
 [public scoreboard](../PUBLIC_SCOREBOARD.md).
 
-The baseline measurements use ordinary `//devinfra/js/debundle/lean:lowersplit`
+The baseline measurements use ordinary `//devinfra/js/debundle/lean/x/ordered_plan:lowersplit`
 at `d10843cd8d0fd27e7c84dd4a89204663bbbdf31c`. See the
 [public placement ladder](COMPLEXITY_LADDER.md) for the earlier checkpoint,
 and [the historical generated matrix](results/summary.md) for diagnostic

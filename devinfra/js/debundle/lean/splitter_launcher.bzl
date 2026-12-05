@@ -37,7 +37,7 @@ def splitter_binary(name, core, with_node = True):
         out = name + "_launcher.sh",
         core = core,
         module_io = module_io,
-        template = "lowersplit.sh",
+        template = Label("//devinfra/js/debundle/lean:lowersplit.sh"),
     )
     sh_binary(
         name = name,

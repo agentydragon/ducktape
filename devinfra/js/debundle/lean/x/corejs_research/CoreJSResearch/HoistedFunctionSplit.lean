@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.CheckedSplit
+import EsmSplit.CoreJS.OrderPreservingSplit
 import EsmSplit.CoreJS.HoistedFunctionLink
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.SingleModule
@@ -32,7 +32,7 @@ def FunctionLinkage {statements : List Stmt}
 /-- The admitted model contract includes the authored placement, public live
 exports, and every bounded outcome in every world. -/
 def Sound (source : Program) (request : EsmSplit.Spec) (output : Program) : Prop :=
-  Places (CheckedSplit.requestedPlacement source request) source output ∧
+  Places (OrderPreservingSplit.requestedPlacement source request) source output ∧
     SameExports source output ∧ ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel output
 
 private structure CrossingInput (body : List (Nat × Stmt)) where
@@ -64,7 +64,7 @@ private def singletonModule (source : Program) :
 
 structure Construction (source : Program) (request : EsmSplit.Spec) where
   statements : List Stmt
-  statementsAreSource : statements = CheckedSplit.sourceStatements source
+  statementsAreSource : statements = OrderPreservingSplit.sourceStatements source
   bundle : EsmSplit.Bundle
   plan : EsmSplit.Plan
   valid : EsmSplit.Valid bundle request plan
@@ -72,7 +72,7 @@ structure Construction (source : Program) (request : EsmSplit.Spec) where
   planned : plan = EsmSplit.mkPlan bundle request
   output : Program
   constructed : output = splitProgram statements bundle plan
-  placement : Places (CheckedSplit.requestedPlacement source request) source output
+  placement : Places (OrderPreservingSplit.requestedPlacement source request) source output
   exports : SameExports source output
   sourceLink : CheckedLink (Program.single statements) World.probe []
   captureName : Name
@@ -136,11 +136,11 @@ def construct (source : Program) (request : EsmSplit.Spec) :
   have bodyShape : module.body = (List.range statements.length).zip statements := by
     rw [rawBodyShape]
     rfl
-  have sourceStatements : statements = CheckedSplit.sourceStatements source := by
-    simp only [CheckedSplit.sourceStatements, moduleShape]
+  have sourceStatements : statements = OrderPreservingSplit.sourceStatements source := by
+    simp only [OrderPreservingSplit.sourceStatements, moduleShape]
     rw [bodyShape]
     exact (List.map_snd_zip (by simp)).symm
-  let bundle := CheckedSplit.summarize source
+  let bundle := OrderPreservingSplit.summarize source
   let plan := EsmSplit.mkPlan bundle request
   if evalOrder : plan.evalOrder = request.order ++ [request.entry] then
     if crossingOrder : plan.execOrder = [0, 2, 1] then
@@ -158,7 +158,7 @@ def construct (source : Program) (request : EsmSplit.Spec) :
         LinkedBehavior.checkLink
           (Program.single statements) | throw "the original singleton failed linking"
       let output := splitProgram statements bundle plan
-      let ⟨placement⟩ ← checkPlaces (CheckedSplit.requestedPlacement source request) source output
+      let ⟨placement⟩ ← checkPlaces (OrderPreservingSplit.requestedPlacement source request) source output
       let pair ← checkProbePair source output
       if exportsMatched : exportsMatchFrom pair.before pair.after = true then
         have sourceEq : source = { entry := module.name, modules := [module] } := by

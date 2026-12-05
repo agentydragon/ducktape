@@ -1,4 +1,4 @@
-import EsmSplit.Approaches.OrderedPlan.Input
+import OrderedPlan.Input
 import Std.Data.HashSet
 
 /-! Time the planner on renamed copies of a public library's footprints. -/
