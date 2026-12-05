@@ -25,8 +25,13 @@ type gitBranch struct {
 	ref, tip string
 }
 
-type gitRepository struct {
+type gitSnapshot struct {
 	path, remote, defaultRef, mainTip string
+}
+
+type gitRepository struct {
+	gitSnapshot
+	proofs *gitProofCache
 }
 
 func (r gitRepository) name() string {
@@ -82,7 +87,7 @@ func openGitRepository(ctx context.Context, path string) (gitRepository, error) 
 }
 
 func openGitRepositoryWithRemote(ctx context.Context, path, remote string) (gitRepository, error) {
-	repo := gitRepository{path: path, remote: remote}
+	repo := gitRepository{gitSnapshot: gitSnapshot{path: path, remote: remote}}
 	prefix := "refs/remotes/" + remote + "/"
 	ref, err := repo.read(ctx, "symbolic-ref", prefix+"HEAD")
 	if err != nil || !strings.HasPrefix(ref, prefix) {
@@ -94,6 +99,7 @@ func openGitRepositoryWithRemote(ctx context.Context, path, remote string) (gitR
 		return repo, err
 	}
 	repo.mainTip = strings.TrimSpace(tip)
+	repo.proofs = &gitProofCache{patches: make(map[string]*patchBatch)}
 	return repo, nil
 }
 
@@ -157,11 +163,15 @@ func (r gitRepository) isAncestor(ctx context.Context, tip, ancestorOf string) b
 }
 
 func (r gitRepository) landed(ctx context.Context, tip string, prs []pullRequest) string {
-	if tip == "" {
-		return ""
-	}
 	if r.isAncestor(ctx, tip, r.mainTip) {
 		return "commit is in the default branch"
+	}
+	return r.landedAfterAncestry(ctx, tip, prs)
+}
+
+func (r gitRepository) landedAfterAncestry(ctx context.Context, tip string, prs []pullRequest) string {
+	if tip == "" {
+		return ""
 	}
 	for _, pr := range prs {
 		if pr.State == "MERGED" && pr.Base == r.name() && r.isAncestor(ctx, tip, pr.Head) {
@@ -192,36 +202,39 @@ func (r gitRepository) patchesLanded(ctx context.Context, tip string) bool {
 		}
 		commits = append(commits, fields[0])
 	}
-	branchIDs, err := r.patchIDs(ctx, branchRange)
+	branchIDs, err := r.patchIDs(ctx, commits)
 	if err != nil || len(branchIDs) != len(commits) {
 		return false
 	}
-	upstreamIDs, err := r.patchIDs(ctx, tip+".."+r.mainTip)
+	upstreamHistory, err := r.read(ctx, "rev-list", "--no-merges", tip+".."+r.mainTip)
 	if err != nil {
 		return false
 	}
-	upstream := make(map[string][]string)
-	for commit, id := range upstreamIDs {
-		upstream[id] = append(upstream[id], commit)
+	upstreamIDs, err := r.patchIDs(ctx, strings.Fields(upstreamHistory))
+	if err != nil {
+		return false
 	}
-	// Git's patch-ID parser can omit a path header between consecutive
-	// binary diffs. Check paths too so edits in different files stay distinct.
-	paths := func(commit string) (string, error) {
-		return r.read(ctx, "-c", "core.quotePath=true", "diff-tree", "--root", "--no-commit-id",
-			"--name-only", "--no-renames", "--ignore-submodules=none", "-r", commit)
+	upstream := make(map[string][]string, len(branchIDs))
+	for _, id := range branchIDs {
+		upstream[id] = nil
+	}
+	for commit, id := range upstreamIDs {
+		if _, wanted := upstream[id]; wanted {
+			upstream[id] = append(upstream[id], commit)
+		}
 	}
 	for _, commit := range commits {
 		matches := upstream[branchIDs[commit]]
 		if len(matches) == 0 {
 			return false
 		}
-		want, err := paths(commit)
+		want, err := r.patchPaths(ctx, commit)
 		if err != nil {
 			return false
 		}
 		matched := false
 		for _, upstreamCommit := range matches {
-			if got, err := paths(upstreamCommit); err == nil && got == want {
+			if got, err := r.patchPaths(ctx, upstreamCommit); err == nil && got == want {
 				matched = true
 				break
 			}
@@ -233,44 +246,19 @@ func (r gitRepository) patchesLanded(ctx context.Context, tip string) bool {
 	return true
 }
 
-func (r gitRepository) patchIDs(ctx context.Context, revRange string) (map[string]string, error) {
-	diff := gitCommand(ctx, r.path, "log", "--format=%H", "--no-merges", "--no-show-signature", "--no-notes",
-		"--no-color", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative", "--full-index",
-		"--submodule=short", "--ignore-submodules=none", "--unified=3", revRange, "--")
-	patchID := gitCommand(ctx, r.path, "patch-id", "--verbatim")
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		return nil, err
-	}
-	defer reader.Close()
-	defer writer.Close()
-	diff.Stdout = writer
-	patchID.Stdin = reader
-	if err := diff.Start(); err != nil {
-		return nil, err
-	}
-	writer.Close()
-	output, patchErr := gitOutput(patchID)
-	reader.Close()
-	if err := errors.Join(patchErr, diff.Wait()); err != nil {
-		return nil, err
-	}
-	ids := make(map[string]string)
-	for _, line := range strings.Split(strings.TrimSuffix(output, "\n"), "\n") {
-		if id, commit, ok := strings.Cut(line, " "); ok {
-			ids[commit] = id
-		}
-	}
-	return ids, nil
-}
-
 func (r gitRepository) sameTreeAfterMerge(ctx context.Context, tip string) bool {
-	mainTree, err := r.read(ctx, "rev-parse", "--verify", r.mainTip+"^{tree}")
-	if err != nil {
-		return false
-	}
-	objects, err := r.read(ctx, "rev-parse", "--path-format=absolute", "--git-path", "objects")
-	if err != nil {
+	r.proofs.loadMergeInputs.Do(func() {
+		mainTree, err := r.read(ctx, "rev-parse", "--verify", r.mainTip+"^{tree}")
+		if err != nil {
+			return
+		}
+		objects, err := r.read(ctx, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+		if err == nil {
+			r.proofs.mainTree = strings.TrimSpace(mainTree)
+			r.proofs.alternates = strconv.Quote(strings.TrimSuffix(objects, "\n"))
+		}
+	})
+	if r.proofs.mainTree == "" {
 		return false
 	}
 	// merge-tree may write Git objects. Use disposable storage for its
@@ -280,11 +268,10 @@ func (r gitRepository) sameTreeAfterMerge(ctx context.Context, tip string) bool 
 		return false
 	}
 	defer os.RemoveAll(scratch)
-	alternates := strconv.Quote(strings.TrimSuffix(objects, "\n"))
 	cmd := gitCommand(ctx, r.path, "merge-tree", "--write-tree", "--no-messages", r.mainTip, tip)
-	cmd.Env = append(cmd.Env, "GIT_OBJECT_DIRECTORY="+scratch, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+alternates)
+	cmd.Env = append(cmd.Env, "GIT_OBJECT_DIRECTORY="+scratch, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+r.proofs.alternates)
 	out, err := gitOutput(cmd)
-	return err == nil && strings.TrimSpace(out) == strings.TrimSpace(mainTree)
+	return err == nil && strings.TrimSpace(out) == r.proofs.mainTree
 }
 
 type worktreeUse struct {
