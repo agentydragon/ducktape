@@ -13,7 +13,7 @@ use anyhow::{Context, Result, bail};
 use graph::SourceUnitClass;
 use graph::report::DependencyGraphReport;
 use graph_provenance::VerifiedGraphSourceContext;
-use selector_outcome::{Candidate, Outcome, SelectorOutcome, Severity};
+use selector_outcome::{Candidate, Outcome, SelectorOutcome};
 pub use selector_resolve::ModuleNeutralReferenceMeaning;
 use selector_resolve::{
     DirectBindingSourceEvidence, EntityIndex, SourceMatchReferenceOrigin, SpecModule,
@@ -95,16 +95,13 @@ pub enum ResolvedLocalMemberOrigin {
 /// Resolve every module's claims together against each chunk source the
 /// dependency graph names. An entity must resolve in exactly one source and match
 /// nowhere else; anything else is an error, since the caller (the CLI edit
-/// gate) must never silently treat a claimed source unit as residual. As in `run`, a
-/// claim unique only because other claims took its alternatives resolves, with
-/// a warning on stderr.
+/// gate) must never silently treat a claimed source unit as residual.
 pub struct SourceClaimsContext<'a> {
     pub graph: &'a DependencyGraphReport,
     pub dependency_graph_path: &'a Path,
     pub modules_root: &'a Path,
     pub source_root: Option<&'a Path>,
     pub source_context: Option<&'a VerifiedGraphSourceContext>,
-    pub diagnostics: &'a analysis::diagnostics::Diagnostics<'a>,
 }
 
 pub fn resolve_source_claims(
@@ -113,7 +110,6 @@ pub fn resolve_source_claims(
 ) -> Result<Vec<ResolvedSourceClaims>> {
     resolve_claim_sets(&context, claim_sets)?
         .into_iter()
-        .map(|resolved| resolved.map(|resolved| resolved.record(context.diagnostics)))
         .collect()
 }
 
@@ -124,38 +120,17 @@ pub fn resolve_source_claims_of(
     claim_sets: &[SourceClaimSet<'_>],
     index: usize,
 ) -> Result<ResolvedSourceClaims> {
-    resolve_claim_sets(&context, claim_sets)?
-        .swap_remove(index)
-        .map(|resolved| resolved.record(context.diagnostics))
-}
-
-/// A claim set's resolution and the warnings it carries.
-#[derive(Default)]
-struct ResolvedClaimSet {
-    claims: ResolvedSourceClaims,
-    warnings: Vec<SelectorOutcome>,
-}
-
-impl ResolvedClaimSet {
-    fn record(self, diagnostics: &analysis::diagnostics::Diagnostics) -> ResolvedSourceClaims {
-        for warning in self.warnings {
-            diagnostics.record_chunk(
-                &warning.chunk.clone(),
-                analysis::diagnostics::ChunkDiagnostic::Selector(Box::new(warning)),
-            );
-        }
-        self.claims
-    }
+    resolve_claim_sets(&context, claim_sets)?.swap_remove(index)
 }
 
 fn resolve_claim_sets(
     context: &SourceClaimsContext<'_>,
     claim_sets: &[SourceClaimSet<'_>],
-) -> Result<Vec<Result<ResolvedClaimSet>>> {
+) -> Result<Vec<Result<ResolvedSourceClaims>>> {
     let mut resolved = claim_sets
         .iter()
-        .map(|_| Ok(ResolvedClaimSet::default()))
-        .collect::<Vec<Result<ResolvedClaimSet>>>();
+        .map(|_| Ok(ResolvedSourceClaims::default()))
+        .collect::<Vec<Result<ResolvedSourceClaims>>>();
     let has_anonymous = claim_sets
         .iter()
         .any(|claims| !claims.module.anonymous_selectors.is_empty());
@@ -293,8 +268,7 @@ fn resolve_claim_sets(
                         ResolvedLocalMemberOrigin::AnonymousStatement { index, selector }
                     }
                 };
-                set.claims
-                    .local_member_references
+                set.local_member_references
                     .insert(ResolvedLocalMemberReference {
                         source,
                         referenced_by: reference.referenced_member,
@@ -348,14 +322,14 @@ fn resolve_claim_sets(
 
 fn record_direct_binding_checks(
     claim_sets: &[SourceClaimSet<'_>],
-    resolved: &mut [Result<ResolvedClaimSet>],
+    resolved: &mut [Result<ResolvedSourceClaims>],
     observe: impl Fn(&BindingSelector) -> Vec<(String, DirectBindingSourceEvidence)>,
 ) {
     for (claims, set) in claim_sets.iter().zip(resolved) {
         let Ok(set) = set else {
             continue;
         };
-        set.claims.direct_binding_checks = claims
+        set.direct_binding_checks = claims
             .module
             .member_selectors
             .iter()
@@ -434,12 +408,9 @@ fn claim_entity(
     entity: EntityIndex,
     outcomes: &[SourceOutcome<'_>],
     anonymous_source_unit_by_source_ordinal: &HashMap<(String, usize), SourceUnitId>,
-    set: &mut ResolvedClaimSet,
+    set: &mut ResolvedSourceClaims,
 ) -> Result<()> {
     let (place, source) = one_place(claims, module, entity, outcomes)?;
-    if source.outcome.severity() != Severity::Ok {
-        set.warnings.push(source.outcome.clone());
-    }
     match entity {
         EntityIndex::AnonymousStatement(index) => {
             let ordinal =
@@ -457,7 +428,7 @@ fn claim_entity(
                         source.source_path,
                     )
                 })?;
-            set.claims.anonymous_source_units.insert(source_unit);
+            set.anonymous_source_units.insert(source_unit);
             let selector = module
                 .anonymous_statements
                 .get(index)
@@ -465,8 +436,7 @@ fn claim_entity(
                 .selector
                 .selector()
                 .clone();
-            set.claims
-                .anonymous_selector_source_units
+            set.anonymous_selector_source_units
                 .insert(selector, source_unit);
         }
         EntityIndex::Member(index) => {
@@ -477,9 +447,8 @@ fn claim_entity(
             else {
                 unreachable!("a resolved member names its binding");
             };
-            set.claims.bindings.insert(binding.clone());
-            set.claims
-                .member_bindings
+            set.bindings.insert(binding.clone());
+            set.member_bindings
                 .insert(module.members[index].export_name.clone(), binding.clone());
         }
     }

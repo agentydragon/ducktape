@@ -287,10 +287,7 @@ fn finish_frontend_chunk<'a>(
             lines: &line_index,
         }),
     );
-    let mut warnings = Vec::new();
-    let member_claims = prepared.claims(&resolution, &resolved_members, fail_fast, &mut warnings);
-    diagnostics.record_selector_warnings(warnings);
-    let member_claims = member_claims?;
+    let member_claims = prepared.claims(&resolution, &resolved_members, fail_fast)?;
     diagnostics.metrics().frontend_chunk();
     let (declared_assumptions, source_only_initializer_bindings, external_initializer_contracts) =
         collect_binding_contracts(

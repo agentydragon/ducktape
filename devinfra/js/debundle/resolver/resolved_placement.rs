@@ -190,7 +190,6 @@ impl PlacementOutputs {
         chunks: &[String],
         fragments: &[(&str, &ProposalFragment)],
         shape: PlacementShape,
-        warnings: &mut Vec<SelectorOutcome>,
     ) -> Result<()> {
         let subset = self.ownership_subset.as_deref();
         let canonical_out = self.canonical_out.as_deref();
@@ -223,10 +222,7 @@ impl PlacementOutputs {
             subset,
             fragments,
             canonical_out.is_some(),
-            SelectorReports {
-                warnings,
-                outcomes: &mut outcomes,
-            },
+            &mut outcomes,
         );
         if let Some(path) = &self.outcomes_out {
             outcomes.sort_by(|left, right| left.identity().cmp(&right.identity()));
@@ -302,20 +298,13 @@ struct Resolution {
     gaps: Vec<spec_gaps::ChunkSpecGaps>,
 }
 
-/// Where one resolve reports: warnings for stderr, and every outcome for
-/// `--outcomes-out`.
-struct SelectorReports<'a> {
-    warnings: &'a mut Vec<SelectorOutcome>,
-    outcomes: &'a mut Vec<SelectorOutcome>,
-}
-
 fn resolve_placements_inner(
     source: &SpecSourceArgs,
     chunks: &[String],
     subset: Option<&Path>,
     fragments: &[(&str, &ProposalFragment)],
     include_canonical: bool,
-    reports: SelectorReports<'_>,
+    outcomes: &mut Vec<SelectorOutcome>,
 ) -> Result<Resolution> {
     ensure!(!chunks.is_empty(), "at least one --chunk is required");
     let mut unique_chunks = BTreeSet::new();
@@ -385,7 +374,7 @@ fn resolve_placements_inner(
         .iter()
         .map(|chunk_id| frontend_input(&js_chunks, chunk_id, spec.file.as_deref()))
         .collect::<Result<Vec<_>>>()?;
-    let mut resolved = resolve_ownership(inputs, &spec, reports.warnings, reports.outcomes)?;
+    let mut resolved = resolve_ownership(inputs, &spec, outcomes)?;
 
     let subset = subset.map(OwnershipSubset::read).transpose()?;
     if let Some(view) = &subset {
@@ -441,45 +430,6 @@ fn resolve_placements_inner(
         canonical,
         gaps,
     })
-}
-
-/// Run one resolve, then write its selector warnings to stderr even when it
-/// failed. A failed write never hides the operation's own error.
-fn run_reporting_warnings(
-    stderr: &mut (dyn std::io::Write + Send),
-    operation: impl FnOnce(&mut Vec<SelectorOutcome>) -> Result<()>,
-) -> Result<()> {
-    let mut warnings = Vec::new();
-    let result = operation(&mut warnings);
-    match (result, write_selector_warnings(stderr, warnings)) {
-        (result, Ok(())) => result,
-        (Ok(()), Err(emission)) => Err(emission),
-        (Err(operation), Err(emission)) => Err(operation.context(emission)),
-    }
-}
-
-/// Chunks in name order; within a chunk, outcomes in selector-identity order.
-fn write_selector_warnings(
-    stderr: &mut (dyn std::io::Write + Send),
-    warnings: Vec<SelectorOutcome>,
-) -> Result<()> {
-    let mut by_chunk = BTreeMap::<String, Vec<SelectorOutcome>>::new();
-    for warning in warnings {
-        by_chunk
-            .entry(warning.chunk.clone())
-            .or_default()
-            .push(warning);
-    }
-    for outcomes in by_chunk.values_mut() {
-        outcomes.sort_by(|left, right| left.identity().cmp(&right.identity()));
-    }
-    for warning in by_chunk.values().flatten() {
-        writeln!(stderr, "{}", warning.render_line())
-            .context("writing selector warnings to stderr")?;
-    }
-    stderr
-        .flush()
-        .context("flushing selector warnings to stderr")
 }
 
 fn write_json<T: Serialize>(path: &Path, value: &T, fresh: bool) -> Result<()> {
@@ -597,21 +547,18 @@ pub struct ResolvePlacementArgs {
 }
 
 impl ResolvePlacementArgs {
-    pub fn run(self, stderr: &mut (dyn std::io::Write + Send)) -> Result<()> {
-        run_reporting_warnings(stderr, |warnings| {
-            let fragments = self
-                .proposal_fragment
-                .iter()
-                .map(|fragment| (self.chunk.as_str(), fragment))
-                .collect::<Vec<_>>();
-            self.output.resolve_and_write(
-                &self.context,
-                std::slice::from_ref(&self.chunk),
-                &fragments,
-                PlacementShape::Single,
-                warnings,
-            )
-        })
+    pub fn run(self) -> Result<()> {
+        let fragments = self
+            .proposal_fragment
+            .iter()
+            .map(|fragment| (self.chunk.as_str(), fragment))
+            .collect::<Vec<_>>();
+        self.output.resolve_and_write(
+            &self.context,
+            std::slice::from_ref(&self.chunk),
+            &fragments,
+            PlacementShape::Single,
+        )
     }
 }
 
@@ -631,20 +578,17 @@ pub struct ResolvePlacementsArgs {
 }
 
 impl ResolvePlacementsArgs {
-    pub fn run(self, stderr: &mut (dyn std::io::Write + Send)) -> Result<()> {
-        run_reporting_warnings(stderr, |warnings| {
-            let fragments = self
-                .proposal_fragment
-                .iter()
-                .map(|fragment| (fragment.chunk.as_str(), &fragment.fragment))
-                .collect::<Vec<_>>();
-            self.output.resolve_and_write(
-                &self.context,
-                &self.chunk,
-                &fragments,
-                PlacementShape::Batch,
-                warnings,
-            )
-        })
+    pub fn run(self) -> Result<()> {
+        let fragments = self
+            .proposal_fragment
+            .iter()
+            .map(|fragment| (fragment.chunk.as_str(), &fragment.fragment))
+            .collect::<Vec<_>>();
+        self.output.resolve_and_write(
+            &self.context,
+            &self.chunk,
+            &fragments,
+            PlacementShape::Batch,
+        )
     }
 }

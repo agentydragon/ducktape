@@ -7,7 +7,7 @@ use crate::source_ast::RuntimeImportKind;
 use anyhow::{Context, Result, bail};
 use js_chunk::JsFile;
 use rayon::prelude::*;
-use selector_outcome::{Entity, EntityRef, Outcome, SelectorOutcome};
+use selector_outcome::{Entity, EntityRef, Outcome};
 use selector_resolve::Chunk as SelectorChunk;
 use selector_resolve::MemberSelector;
 use source_identity::ChunkId;
@@ -228,7 +228,6 @@ impl PreparedChunk<'_> {
         resolution: &selector_resolve::Resolution,
         resolved_members: &[Vec<usize>],
         fail_fast: bool,
-        warnings: &mut Vec<SelectorOutcome>,
     ) -> Result<MemberClaimProjection> {
         project_member_claims(MemberClaimInput {
             chunk_id: &self.chunk_id,
@@ -239,7 +238,6 @@ impl PreparedChunk<'_> {
             top_level_mark: self.runtime_ast.top_level_mark,
             body: &self.runtime_ast.module.body,
             fail_fast,
-            warnings,
         })
     }
 }

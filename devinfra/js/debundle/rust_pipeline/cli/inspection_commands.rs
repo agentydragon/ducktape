@@ -351,7 +351,6 @@ fn resolve_id_as_module_path(id: &str, module_paths: &[String]) -> Option<String
 }
 
 pub(super) fn run_describe(
-    stderr: &mut (dyn std::io::Write + Send),
     args: DescribeArgs,
     source_context: Option<VerifiedGraphSourceContext>,
     validated: ValidatedDescribeQuery,
@@ -379,22 +378,18 @@ pub(super) fn run_describe(
         .into_iter()
         .enumerate()
         .map(|(index, selection)| {
-            command_diagnostics::run(stderr, |diagnostics| {
-                session.explain(
-                    &ExplainArgs {
-                        selection,
-                        limit: if args.all {
-                            0
-                        } else {
-                            args.limit.unwrap_or(DEFAULT_DESCRIBE_LIMIT)
-                        },
-                        direction: args.direction,
-                        reasons: args.reasons.clone(),
+            session
+                .explain(&ExplainArgs {
+                    selection,
+                    limit: if args.all {
+                        0
+                    } else {
+                        args.limit.unwrap_or(DEFAULT_DESCRIBE_LIMIT)
                     },
-                    diagnostics,
-                )
-            })
-            .with_context(|| format!("describing item {} ({:?})", index + 1, ids[index]))
+                    direction: args.direction,
+                    reasons: args.reasons.clone(),
+                })
+                .with_context(|| format!("describing item {} ({:?})", index + 1, ids[index]))
         })
         .collect::<Result<Vec<_>>>()?;
     if args.batch_file.is_none() {
@@ -430,7 +425,6 @@ pub(super) fn run_describe(
 }
 
 pub(super) fn run_inspect_source(
-    stderr: &mut (dyn std::io::Write + Send),
     args: InspectSourceArgs,
     source_context: Option<&VerifiedGraphSourceContext>,
     output: &mut dyn std::io::Write,
@@ -448,20 +442,17 @@ pub(super) fn run_inspect_source(
         let graph = args.graph.clone().context("--id requires --graph")?;
         let modules = args.modules.clone().context("--id requires --modules")?;
         let selection = dispatch_id_selection(id, &mut ModulePathIndex::under(&modules))?;
-        let selected = command_diagnostics::run(stderr, |diagnostics| {
-            run_source_selection_report(
-                &SourceSelectionArgs {
-                    common: PeelCommonArgs {
-                        dependency_graph_path: graph,
-                        modules_root: modules,
-                    },
-                    selection,
-                    source_root: args.source_root.clone(),
+        let selected = run_source_selection_report(
+            &SourceSelectionArgs {
+                common: PeelCommonArgs {
+                    dependency_graph_path: graph,
+                    modules_root: modules,
                 },
-                source_context,
-                diagnostics,
-            )
-        })?;
+                selection,
+                source_root: args.source_root.clone(),
+            },
+            source_context,
+        )?;
         report.query = Some(selected.query);
         report.selected_source_unit_count = Some(selected.source_unit_ids.len());
         report.unknown_binding_ids = selected.unknown_binding_ids;
@@ -969,14 +960,11 @@ pub(super) fn run_atoms(args: AtomicGroupsArgs, output: &mut dyn std::io::Write)
 }
 
 pub(super) fn run_coverage(
-    stderr: &mut (dyn std::io::Write + Send),
     args: PatchPlanArgs,
     source_context: Option<&VerifiedGraphSourceContext>,
     output: &mut dyn std::io::Write,
 ) -> Result<()> {
-    let report = command_diagnostics::run(stderr, |diagnostics| {
-        run_patch_plan_report(&args, source_context, diagnostics)
-    })?;
+    let report = run_patch_plan_report(&args, source_context)?;
     emit_report(
         output,
         args.format,

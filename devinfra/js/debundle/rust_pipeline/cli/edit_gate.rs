@@ -652,7 +652,6 @@ impl<'a> LocalBindingIndex<'a> {
 
 /// Resolve an edit's module claims and project them onto the same graph.
 pub fn resolve_edit_claims(
-    stderr: &mut (dyn std::io::Write + Send),
     input: &DependencyGraphInput,
     dependency_graph_path: &Path,
     modules_root: &Path,
@@ -668,19 +667,16 @@ pub fn resolve_edit_claims(
             module: &module.claims,
         })
         .collect();
-    let resolved = command_diagnostics::run(stderr, |diagnostics| {
-        resolve_source_claims(
-            anonymous_resolution::SourceClaimsContext {
-                graph: input.report(),
-                dependency_graph_path,
-                modules_root,
-                source_root,
-                source_context,
-                diagnostics,
-            },
-            &claim_sets,
-        )
-    })?;
+    let resolved = resolve_source_claims(
+        anonymous_resolution::SourceClaimsContext {
+            graph: input.report(),
+            dependency_graph_path,
+            modules_root,
+            source_root,
+            source_context,
+        },
+        &claim_sets,
+    )?;
     project_source_unit_claims(input, post_spec, resolved)
 }
 
@@ -960,7 +956,6 @@ fn gate_post_edit_assignment_with_expected(
     // source, unmatched/ambiguous selector) is a hard error — the claimed
     // source unit must never silently fall to residual.
     let claim_projection = resolve_edit_claims(
-        stderr,
         input,
         dependency_graph_path,
         modules_root,
@@ -1047,7 +1042,6 @@ fn gate_post_edit_assignment_with_expected(
         });
     }
     let before_projection = resolve_edit_claims(
-        stderr,
         input,
         dependency_graph_path,
         modules_root,

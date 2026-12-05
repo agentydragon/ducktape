@@ -188,7 +188,6 @@ pub fn run_source_unit_apply(
     let mut docs = original_docs.clone();
     let initial_spec = post_edit_spec_from_docs(&original_docs, &BTreeSet::new())?;
     let claim_projection = resolve_edit_claims(
-        stderr,
         &graph_input,
         dependency_graph_path,
         modules_root,

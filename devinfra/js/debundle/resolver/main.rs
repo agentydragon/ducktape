@@ -16,10 +16,9 @@ fn main() -> std::process::ExitCode {
                 .args_conflicts_with_subcommands(true)
                 .get_matches();
         validate_transform_arg_matches(&matches)?;
-        let stderr = &mut std::io::stderr();
         match matches.subcommand_matches("batch") {
-            Some(args) => ResolvePlacementsArgs::from_arg_matches(args)?.run(stderr),
-            None => ResolvePlacementArgs::from_arg_matches(&matches)?.run(stderr),
+            Some(args) => ResolvePlacementsArgs::from_arg_matches(args)?.run(),
+            None => ResolvePlacementArgs::from_arg_matches(&matches)?.run(),
         }
     })
 }

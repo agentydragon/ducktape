@@ -1,7 +1,6 @@
-# Plan: one template language, no CP-SAT
+# Plan: one template language
 
-Scope: delete the CP-SAT backend, and collapse the template
-surface to a minimal hole set. Every selector is a template, a
+Scope: collapse the template surface to a minimal hole set. Every selector is a template, a
 name pin (`selector.binding.name`, debt) or a reference: the relational member
 selectors are gone (`cross_ref` #22057, `makes_decorate_call` #22120,
 `reads_member` after it), replaced by `AST_CONTAINS_BINDING` (#22051), use-site
@@ -10,19 +9,6 @@ pins and references. § 3 is the language work beyond this plan.
 Constraints: skeletons, never unit ordinals; nothing bakes output-module
 contiguity in (<../lean/PLAN.md> § "Contiguous modules are not a requirement");
 readable for spec authors.
-
-## 1. Delete the CP-SAT backend
-
-Strict resolution is the only mode, decided without a joint solve
-(<../docs/selector_resolution.md> § Strict resolution). Left (**P4**): delete
-`selector_ortools_cpsat_*`, `selector_backend_solver`,
-`selector_constraint_{backend,model_builder}`, `ortools_cpsat_ffi.rs`, the
-`ortools_cp_solver*` targets, the selector IR's atoms and tables, the
-selector-warning plumbing (`Severity::Warning` no longer occurs), the
-`@or-tools` module dep and its `pybind11_abseil` workaround in root
-`MODULE.bazel` (check other consumers first). Gate: `--outcomes-out` and
-canonical placements byte-identical before/after on Excalidraw, Tana web,
-Claude web and Claude CLI.
 
 ## 2. One template language (for owner review)
 

@@ -40,7 +40,6 @@ pub struct CanonicalOwnership {
 pub fn resolve_ownership(
     inputs: Vec<FrontendChunkInput<'_>>,
     spec: &PlacementSpec,
-    warnings: &mut Vec<SelectorOutcome>,
     outcomes: &mut Vec<SelectorOutcome>,
 ) -> Result<BTreeMap<String, CanonicalOwnership>> {
     let solved = solve_selectors(
@@ -59,12 +58,7 @@ pub fn resolve_ownership(
     }));
     let mut result = BTreeMap::new();
     for (chunk, resolved) in solved {
-        let claims = chunk.claims(
-            &resolved.resolution,
-            &resolved.resolved_members,
-            true,
-            warnings,
-        )?;
+        let claims = chunk.claims(&resolved.resolution, &resolved.resolved_members, true)?;
         let facts = &resolved.census;
         let locations = &chunk.ast_analysis.source_unit_syntax_locations;
         ensure!(
