@@ -28,7 +28,9 @@ py_library(
         "//agentplane/net/peertls:config",
         "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/policy_controller:settings",
+        "//agentplane/testing:certificate_crd",
         "//agentplane/testing:go_process",
+        "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
         "//util:net",
@@ -37,6 +39,21 @@ py_library(
         "@pypi//protobuf",
         "@pypi//pyyaml",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "workload_registrations",
+    srcs = ["workload_registrations.py"],
+    deps = [
+        ":policy_controller_process",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/testing:kubernetes",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:tls",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//protobuf",
     ],
 )
 
