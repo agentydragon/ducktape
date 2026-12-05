@@ -7,12 +7,12 @@ lean_library(
     name = "corejs_certificate_support",
     srcs = ["CoreJSResearch/Declaration/Artifacts.lean"],
     deps = [
-        "//devinfra/js/debundle/lean:corejs_declaration_certificate",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_linked_deployment",
         "//devinfra/js/debundle/lean:corejs_module_input",
         "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean:fast",
+        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_declaration_certificate",
     ],
 )
 
@@ -950,8 +950,8 @@ lean_library(
     name = "terminal_export_placement",
     srcs = ["CoreJSResearch/TerminalExportPlacement.lean"],
     deps = [
-        "//devinfra/js/debundle/lean:corejs_resolved_placement",
         "//devinfra/js/debundle/lean:corejs_split",
+        "//devinfra/js/debundle/lean/x/ordered_plan:corejs_resolved_placement",
     ],
 )
 

@@ -90,7 +90,7 @@ The executable path is `bindingCertificate` → `bindingMayMove` →
 `Stmt.bindingFootprint` and `declareTops_bundleEnv_injective`;
 `moves_preserve_of_certifiedMovesOk` supplies the whole-program result.
 The diagnostic model report (`modelDiagnostics` in
-[`Approaches/OrderedPlan/Diagnostic.lean`](../EsmSplit/Approaches/OrderedPlan/Diagnostic.lean)) calls this
+[`Approaches/OrderedPlan/Diagnostic.lean`](../x/ordered_plan/OrderedPlan/Diagnostic.lean)) calls this
 `moves (certified bindings)` when the existing syntax-only rule cannot cover a plan.
 
 The integration regressions swap independent assignments such as `x = 1` and
@@ -117,7 +117,7 @@ cross a contiguous block of inert or allocation-only declarations whose eager
 reads exclude the subclass binding. Both orders must share the prefix that
 establishes the base. The resulting theorem quantifies over all CoreJS worlds
 and fuel bounds and compares the entire final state on successful execution.
-[Checker and theorem](../EsmSplit/CoreJS/HeritageCertificate.lean)
+[Checker and theorem](../x/ordered_plan/OrderedPlan/CoreJS/HeritageCertificate.lean)
 
 ## Current proof inventory
 
