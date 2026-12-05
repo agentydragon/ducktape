@@ -244,6 +244,9 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
   - `constants`: with `--host-profile standard-globals` and #22059, the linked
     pivot check refuses it at a region exposure of unit 2097
     ([stable member reads](plans/stable_member_reads.md)).
+  - Full-spec owners claiming setup-time calls (`__toESM`, `__commonJS`,
+    `__publicField`, `new WeakMap`, host reads) hit `may throw ahead`:
+    [setup-time initializers](plans/setup_time_initializers.md).
   - `utils` and the math owners: unit 2211 has access to the moved region
     of unit 2216. Recording pivots as `pivotHints` does for ordered plans
     did not change it.
