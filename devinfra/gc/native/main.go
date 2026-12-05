@@ -89,7 +89,7 @@ func newCommand() *cobra.Command {
 			return discoveryErr
 		},
 	}
-	bases.Flags().StringVar(&outputRoot, "output-user-root", "", "Bazel output user root")
+	bases.Flags().StringVar(&outputRoot, "bazel-output-user-root", "", "Override the default Bazel output user root")
 	bases.Flags().BoolVar(&prune, "delete", false, "Remove eligible output bases")
 	bases.Flags().BoolVar(&showAll, "all", false, "Show individual findings and removals")
 	bases.Flags().BoolVar(&sizes, "sizes", false, "Measure allocated size of eligible bases in preview")

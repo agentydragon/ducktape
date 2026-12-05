@@ -236,7 +236,7 @@ func TestBusyBazelLockDoesNotBlockOtherRemoval(t *testing.T) {
 
 	var output bytes.Buffer
 	command := newCommand()
-	command.SetArgs([]string{"bazel-bases", "--output-user-root", root, "--delete"})
+	command.SetArgs([]string{"bazel-bases", "--bazel-output-user-root", root, "--delete"})
 	command.SetOut(&output)
 	command.SetErr(&output)
 	t.Setenv("HOME", root)
