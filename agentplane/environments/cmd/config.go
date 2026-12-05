@@ -26,10 +26,7 @@ const (
 // config is the Sandbox Controller's deployment contract. Keep its YAML keys in sync with settings.py,
 // which renders the Deployment's required settings file.
 type config struct {
-	// PolicyServiceWorkloadWriter is ignored: registrations always go through PolicyService. CLEANUP(added
-	// 2026-12-05): remove once the manifests stop setting `policy_service_workload_writer`.
-	PolicyServiceWorkloadWriter bool            `mapstructure:"policy_service_workload_writer"`
-	EnvironmentService          *serving.Config `mapstructure:"environment_service"`
+	EnvironmentService *serving.Config `mapstructure:"environment_service"`
 	// PolicyService supplies the reconciler's and EnvironmentService's Identities through PolicyService.WatchIdentities.
 	PolicyService          identitycache.Peer `mapstructure:"policy_service"`
 	RunnerGatewayTLS       *peertls.ClientTLS `mapstructure:"runner_gateway_tls"`

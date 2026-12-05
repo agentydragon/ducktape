@@ -222,7 +222,6 @@ class Actions(Construct):
                         target=policy_controller.tls_service(env.namespace).authority,
                         tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=ACTIONS_URI),
                     ),
-                    policy_service_workload_writer=props.policy_service_workload_writer,
                     caller_service_account_namespaces=props.caller_service_account_namespaces,
                     session_delegation_service=CENTRAL_SAMPLER_URI if props.central_sampler_session_delegation else "",
                     operator_oidc=props.operator_oidc,

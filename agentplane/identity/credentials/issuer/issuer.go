@@ -170,17 +170,6 @@ func (r *Reconciler) ensureCertificate(ctx context.Context, record *workloadapi.
 		return outcome{reason: "CertificatePending", message: fmt.Sprintf("Certificate %s is being deleted", name)}, nil
 	}
 	if !r.ownsCertificate(current, record) {
-		if controller := metav1.GetControllerOfNoCopy(current); controller != nil && controller.Kind == workloadapi.Kind &&
-			controller.APIVersion == workloadapi.SchemeGroupVersion.String() && controller.Name == record.Name {
-			// CLEANUP(added 2026-12-05): Remove once the WorkloadCredential CRD is gone from staging,
-			// taking its custom resources' Certificates with it. Such a Certificate is left from
-			// before registrations moved to PolicyService, and nothing reissues it.
-			uid := current.GetUID()
-			if err := r.Client.Delete(ctx, current, client.Preconditions{UID: &uid}); err != nil && !apierrors.IsNotFound(err) {
-				return outcome{}, err
-			}
-			return outcome{reason: "CertificatePending", message: fmt.Sprintf("Certificate %s belonged to an earlier record and is being deleted", name)}, nil
-		}
 		return outcome{reason: "CertificateConflict", message: fmt.Sprintf("Certificate %s is not this record's", name)}, nil
 	}
 	currentSpec, _, err := unstructured.NestedMap(current.Object, "spec")

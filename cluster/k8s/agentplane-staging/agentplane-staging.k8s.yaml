@@ -7524,7 +7524,6 @@ data:
         cert_file: /run/agentplane/environments-client-tls/tls.crt
         key_file: /run/agentplane/environments-client-tls/tls.key
         client_uri: spiffe://agentplane/sandbox-controller
-    policy_service_workload_writer: true
     identity_claims:
       mode: enabled
       request_timeout_s: 5
@@ -8179,7 +8178,6 @@ data:
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/actions
-    policy_service_workload_writer: true
     caller_service_account_namespaces:
       - agentplane-staging
       - haku-sandbox

@@ -25,13 +25,6 @@ const (
 	maxBindingSweepIntervalSeconds = 3600
 )
 
-// workloadRegistrationStore is the retired registration store selector: registrations always live in this
-// controller's PostgreSQL database. CLEANUP(added 2026-12-05): remove once the manifests stop setting
-// `workload_registrations`.
-type workloadRegistrationStore string
-
-const databaseWorkloadRegistrations workloadRegistrationStore = "database"
-
 // config is the Policy Controller's complete non-secret deployment contract. The required YAML
 // file is authored through settings.py; service settings have no environment overrides.
 type config struct {
@@ -50,7 +43,6 @@ type config struct {
 	WorkloadWriterNamespaces policyrpc.WorkloadWriterNamespaces  `yaml:"workload_writer_namespaces"`
 	WorkloadIssuer           string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces       []string                            `yaml:"workload_namespaces"`
-	WorkloadRegistrations    workloadRegistrationStore           `yaml:"workload_registrations"`
 	// EnvironmentService answers the Sandbox checks, and the owner checks of Kubernetes mode, which requires it.
 	// Without it the Sandbox checks fail Unavailable.
 	EnvironmentService *environmentService `yaml:"environment_service"`
@@ -162,9 +154,6 @@ func (c config) validate() error {
 		if len(validation.IsDNS1123Label(namespace)) > 0 {
 			return errors.New("workload_namespaces holds an invalid namespace name")
 		}
-	}
-	if c.WorkloadRegistrations != "" && c.WorkloadRegistrations != databaseWorkloadRegistrations {
-		return fmt.Errorf("workload_registrations must be %q when set", databaseWorkloadRegistrations)
 	}
 	for _, callers := range [][]string{c.ReaderServices, c.WriterServices, c.PolicyManagerServices} {
 		if err := auth.ValidateServiceCallers(callers); err != nil {

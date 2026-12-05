@@ -278,9 +278,6 @@ func TestWorkloadIssuanceIsConfiguredWhole(t *testing.T) {
 		"an issuer without namespaces": {"workload_issuer": "test-workload-issuer"},
 		"namespaces without an issuer": {"workload_namespaces": []string{"agents"}},
 		"an invalid namespace":         {"workload_issuer": "test-workload-issuer", "workload_namespaces": []string{"Agents"}},
-		"the retired Kubernetes registration store": {
-			"workload_issuer": "test-workload-issuer", "workload_namespaces": []string{"agents"}, "workload_registrations": "kubernetes",
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := requiredSettings()
@@ -303,11 +300,6 @@ func TestWorkloadIssuanceIsConfiguredWhole(t *testing.T) {
 	}
 	if c.WorkloadIssuer != "test-workload-issuer" || !slices.Equal(c.WorkloadNamespaces, []string{"agents", "tools"}) {
 		t.Fatalf("workload issuance settings were not read: %+v", c)
-	}
-	settings["workload_registrations"] = "database"
-	writeSettings(t, settings)
-	if _, err := loadConfig(); err != nil {
-		t.Fatalf("the retired database selector was refused: %v", err)
 	}
 }
 
