@@ -463,16 +463,12 @@ fn validate_modules_against_source(
         let mut anonymous_statements = Vec::new();
         for (index, statement) in module.anonymous_statements.into_iter().enumerate() {
             let entity = Some(Entity::AnonymousStatement(index));
-            let parsed = statement
-                .selector()
-                .map_err(anyhow::Error::from)
-                .and_then(|selector| {
-                    parse_anonymous_selector(
-                        &module_path,
-                        format!("<source_match needle in {module_path}>"),
-                        &selector,
-                    )
-                });
+            let selector = statement.selector();
+            let parsed = parse_anonymous_selector(
+                &module_path,
+                format!("<source_match needle in {module_path}>"),
+                &selector,
+            );
             match parsed {
                 Ok(selector) => anonymous_statements.push(anonymous_statement(index, selector)),
                 Err(error) => {
@@ -482,7 +478,7 @@ fn validate_modules_against_source(
                         &module_path,
                         entity,
                         SelectorKind::AnonymousStatement,
-                        statement.selector().ok().as_ref(),
+                        Some(&selector),
                         InvalidSelectorError::from_request_error(error)?,
                     ));
                 }

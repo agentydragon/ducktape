@@ -898,7 +898,7 @@ fn source_unit_claim_locations(
         }
         let mut selectors = BTreeSet::new();
         for (statement_index, statement) in doc.anonymous_statements.iter().enumerate() {
-            let selector = statement.selector()?;
+            let selector = statement.selector();
             anyhow::ensure!(
                 selectors.insert(selector.clone()),
                 "module {module_path} repeats an anonymous selector, so its metadata cannot be assigned unambiguously"

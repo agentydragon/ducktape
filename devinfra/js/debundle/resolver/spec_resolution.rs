@@ -97,7 +97,7 @@ pub fn logical_requests_for_chunk(
                 .anonymous_statements
                 .iter()
                 .map(|stmt| {
-                    let selector = stmt.selector()?;
+                    let selector = stmt.selector();
                     let parsed_selector = parse_anonymous_selector(
                         &id,
                         format!("<anonymous source_match in {id}>"),

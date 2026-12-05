@@ -227,33 +227,6 @@ fn omitted_import_order_defaults_empty_without_relaxing_spec_schema() {
 }
 
 #[test]
-fn internal_selector_fields_survive_projection_without_serde() {
-    let mut original = projection();
-    let source_match = spec::annotations::SourceMatch {
-        identifiers: spec::SourceMatchIdentifierMode::Exact,
-        target_binding: Some(String::new()),
-        match_source: "const value = 1;".into(),
-    };
-    let anonymous_statement = &mut original
-        .spec
-        .logical_modules
-        .get_mut("main")
-        .unwrap()
-        .get_mut("values")
-        .unwrap()
-        .anonymous_statements[0];
-    anonymous_statement.match_source = None;
-    anonymous_statement.source_match = Some(source_match.clone());
-    let decoded = ApplyProjection::decode(&original.encode()).unwrap();
-    assert_eq!(
-        decoded.spec.logical_modules["main"]["values"].anonymous_statements[0]
-            .source_match
-            .as_ref(),
-        Some(&source_match)
-    );
-}
-
-#[test]
 fn linux_path_bytes_survive_every_apply_path_field() {
     let path = |suffix| PathBuf::from(OsString::from_vec(vec![b'p', suffix, 0xff]));
     let mut original = projection();

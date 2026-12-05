@@ -759,14 +759,15 @@ fn delete_report(
     }
 
     // Empty modules need no --force, but still change the checked owner universe.
-    let mut non_empty: Vec<(PathBuf, usize, bool)> = Vec::new();
+    let mut non_empty: Vec<(PathBuf, usize)> = Vec::new();
     for p in &paths_abs {
         let module = read_module(p)?;
-        let claim_count =
-            module.members.len() + module.source_matches.len() + module.annotations.len();
-        let has_anon = !module.anonymous_statements.is_empty();
+        let claim_count = module.members.len()
+            + module.source_matches.len()
+            + module.anonymous_statements.len()
+            + module.annotations.len();
         if !module.is_structurally_empty() {
-            non_empty.push((p.clone(), claim_count, has_anon));
+            non_empty.push((p.clone(), claim_count));
         }
     }
 
@@ -774,17 +775,11 @@ fn delete_report(
         // Render a single-line refusal naming the first offender so
         // the user can see why; the additional non-empty paths fall
         // through `--force` once the user opts in.
-        let (path, claims, has_anon) = &non_empty[0];
-        let anon_msg = if *has_anon {
-            " (plus anonymous_statements)"
-        } else {
-            ""
-        };
+        let (path, claims) = &non_empty[0];
         bail!(
-            "module {} has {} claim(s){}; pass --force to delete anyway",
+            "module {} has {} claim(s); pass --force to delete anyway",
             path.display(),
             claims,
-            anon_msg,
         );
     }
 

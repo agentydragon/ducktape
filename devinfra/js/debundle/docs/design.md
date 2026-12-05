@@ -24,8 +24,8 @@
 > `BindingKind::Imported`, carrying the single re-exporting module
 > and public name that claimed it. Anonymous (empty-`declared`)
 > top-level statements have no name to address as a member; a
-> parallel `anonymous_statements` selector list addresses each by
-> a `source_match` shape template. They co-move with their
+> `claim_statement: true` entry of `source_matches[]` addresses each by
+> a shape template. They co-move with their
 > named-binding companions when the closure requires it, but the
 > spec is still explicit — the author writes the selector, no
 > closure pass infers it.
@@ -575,7 +575,7 @@ The spec induces, for each statement:
   with split destinations are split into separate var-decls before this
   step.) For statements with `declared(S) = ∅` (bare expressions,
   side-effecting statements), `home(S)` is the entry destination unless
-  the spec claims `S` via an `anonymous_statements` shape selector on a
+  the spec claims `S` via a `claim_statement` entry on a
   logical module (see §"Anonymous-statement selectors") or
   `unassigned_mode` routes it into a catchall or generated atomic-group plan.
 
@@ -2584,7 +2584,7 @@ Five layers, bottom-up:
    source units a valid module assignment may not split. Surfaced in
    `dependency_graph.json.gz.atomic_graph`.
 3. **Spec assignment** — the author's current mapping of source units
-   to modules (the spec's `members:` + `anonymous_statements:`
+   to modules (the spec's `members:` + `source_matches:`
    plus the routing of unclaimed source units under `unassigned_mode`).
 4. **Module quotient** — the dependency graph projected under the spec's
    assignment. Cross-module edges are the realizability evidence
@@ -2655,11 +2655,11 @@ The trade-off doesn't pay off in practice:
 is named in a logical module or routed by `unassigned_mode`: to the entry,
 the catchall file, or a generated per-atomic-group module.
 Empty-`declared` (anonymous) statements default to the entry destination
-unless explicitly claimed by a logical module's `anonymous_statements`
-shape selector or routed to a catchall or generated atomic-group plan.
+unless explicitly claimed by a logical module's `claim_statement`
+entry or routed to a catchall or generated atomic-group plan.
 There is no silent pulling into an explicitly named logical module. When an
 atomic group or planner proposal includes anonymous statements, the spec author
-normally copies their source into `anonymous_statements` (one entry per claimed
+normally copies their source into `claim_statement` entries (one per claimed
 statement). The narrow exception is the explicit
 `coarse_atomic_groups.complete_partial_atomic_groups_for` array: a listed
 authored module may adopt only the currently unclaimed source units of an atom
@@ -2716,7 +2716,7 @@ destination; the realizability gate rejects any remaining invalid order.
 Ownership subsets filter explicit plans only after the full joint selector and
 premise solve, duplicate checks, resolved anchors and anonymous claims. Per
 selected module, optional zero-based indices can retain only entries from its
-authored `anonymous_statements` selector list; omission retains all, and an
+authored `claim_statement` entries, numbered in order; omission retains all, and an
 empty list retains none. This is independent of the optional named-binding
 include list. Bindings adopted only from anonymous statements follow the
 retained whole-statement claims. Residual routing runs afterwards for every
@@ -3068,22 +3068,25 @@ algorithmic refinement (treating "fire-and-forget" preludes as
 non-constraining) does not cover them: most are not preludes,
 they semantically belong with the class.
 
-The spec addresses these statements with an
-`anonymous_statements: [...]` list on the same `LogicalModule` as
-the named members, where each entry carries a `source_match` template
-of the target statement:
+The spec addresses these statements with `claim_statement: true` entries in
+`source_matches[]` on the same `LogicalModule` as the named members, each
+carrying a template of the target statement:
 
 ```yaml
 feature/state:
   members:
     - selector: { binding: { name: $g } }
       name: FeatureState
-  anonymous_statements:
+  source_matches:
     - match: |
         decorate([dec], $g.prototype, "items", 2);
+      claim_statement: true
+      exact: true
       note: "@observable items"
     - match: |
         decorate([dec], $g.prototype, "isReady", 2);
+      claim_statement: true
+      exact: true
 ```
 
 When a decorator application matches an annotated
@@ -3091,7 +3094,7 @@ When a decorator application matches an annotated
 target-local effect on the class/prototype binding. That makes the
 anonymous statement a required companion of the class source unit for
 materialization. The author still
-materializes it with `anonymous_statements:` because it has no binding
+materializes it with a `claim_statement` entry because it has no binding
 name, but the atomic-group closure that contains the class also covers
 the anonymous source unit, so an exact placement containing the class also
 contains the anonymous source unit (listed under the atomic group's
@@ -3144,7 +3147,7 @@ zero-match diagnostic the spec author can fix.
 ### Claimed anonymous source units in the assignment
 
 An anonymous source unit belongs to the entry destination unless a
-module claims it through `anonymous_statements`.
+module claims it through a `claim_statement` entry.
 `assignment_assembly::assemble_assignment` resolves those claims (each planned module's
 `anonymous_source_unit_ordinals`) into the assignment that
 `AssignmentAnalysis::build_with` quotients by, so the gate sees the module dep
@@ -3853,7 +3856,7 @@ Everything downstream needs is here:
   up any declared name in `bindings` — its `Owned.module` is
   `home`. For statements with empty `declared`, `home` is the
   entry destination unless a module claims the statement through
-  `anonymous_statements` or `unassigned_mode` routes it elsewhere.
+  a `claim_statement` entry or `unassigned_mode` routes it elsewhere.
 - "What source units/statements live in module M" =
   `dependency_graph.nodes.filter(dest(source_unit) == M)`.
 - "What does M export" = bindings whose `Owned.module == M`
@@ -3974,7 +3977,7 @@ exploration before crossing the relevant phase.
    tests for these, plus default-parameter values (ECMA-262 evaluates them on
    call), object-literal getter/setter bodies, and dynamic `import()`
    arguments.
-3. **Claim-all selectors for `anonymous_statements`.** An entry claims
+3. **Claim-all `claim_statement` selectors.** An entry claims
    exactly one statement, holes or not. Letting one entry claim every match of
    a pattern (`decorate([ANYTHING], $g.prototype, ANYTHING, ANYTHING);` for
    every decorator application on `$g.prototype`) would collapse N
@@ -3986,7 +3989,7 @@ exploration before crossing the relevant phase.
    effects but no observable cross-binding deps. An s-edge from
    a peeled named source unit to such a sink could be exempted as
    non-constraining, letting the named source unit peel without an
-   `anonymous_statements` co-mover. Empirically this would cover only a small
+   anonymous co-mover. Empirically this would cover only a small
    fraction of the blocked bindings; the rest still need anon
    selectors because their companions (decorator applications,
    semantic init bridges) are not sinks. Worth tracking but

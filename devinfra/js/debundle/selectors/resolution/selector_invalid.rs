@@ -22,8 +22,6 @@ pub enum InvalidSelectorError {
     #[error(transparent)]
     Member(#[from] spec::member_selectors::MemberSelectorError),
     #[error(transparent)]
-    Anonymous(#[from] spec::annotations::AnonymousStatementSelectorError),
-    #[error(transparent)]
     Claims(#[from] ClaimValidationError),
 }
 
@@ -166,9 +164,6 @@ pub enum InvalidSelectorCause {
     Member {
         problem: spec::member_selectors::MemberSelectorError,
     },
-    AnonymousSpec {
-        problem: spec::annotations::AnonymousStatementSelectorError,
-    },
     Claims {
         problem: ClaimValidationError,
     },
@@ -199,10 +194,6 @@ impl InvalidSelectorError {
             Err(error) => error,
         };
         let error = match error.downcast::<spec::member_selectors::MemberSelectorError>() {
-            Ok(error) => return Ok(error.into()),
-            Err(error) => error,
-        };
-        let error = match error.downcast::<spec::annotations::AnonymousStatementSelectorError>() {
             Ok(error) => return Ok(error.into()),
             Err(error) => error,
         };
@@ -296,7 +287,6 @@ impl InvalidSelectorError {
                 modules: modules.clone(),
             },
             Self::Member(problem) => InvalidSelectorCause::Member { problem: *problem },
-            Self::Anonymous(problem) => InvalidSelectorCause::AnonymousSpec { problem: *problem },
             Self::Claims(problem) => InvalidSelectorCause::Claims {
                 problem: problem.clone(),
             },

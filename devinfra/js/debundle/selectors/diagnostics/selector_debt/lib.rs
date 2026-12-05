@@ -492,14 +492,12 @@ impl<'a> DebtTally<'a> {
         module: &ModuleFile,
     ) -> Result<()> {
         for (index, statement) in module.anonymous_statements.iter().enumerate() {
-            let selector = statement
-                .selector()
-                .with_context(|| format!("module {module_path}: anonymous statement selector"))?;
-            if let Some(match_source) = &statement.match_source {
+            let selector = statement.selector();
+            if statement.identifiers == spec::SourceMatchIdentifierMode::Exact {
                 self.exact_statements.push(ExactStatement {
                     module: module_path.to_owned(),
                     index,
-                    match_source: match_source.clone(),
+                    match_source: statement.match_source.clone(),
                 });
             }
             self.source_match_total += 1;

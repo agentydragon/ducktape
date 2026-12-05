@@ -353,8 +353,8 @@ enum FixtureAdoptNames {
 impl FixtureAnonymousStatement {
     fn exact(match_source: impl Into<String>) -> Self {
         Self(AnonymousStatement {
-            match_source: Some(match_source.into()),
-            source_match: None,
+            match_source: match_source.into(),
+            identifiers: SourceMatchIdentifierMode::Exact,
             no_reentry_call: None,
             comment: None,
             note: None,
@@ -363,12 +363,8 @@ impl FixtureAnonymousStatement {
 
     fn alpha_all(match_source: impl Into<String>) -> Self {
         Self(AnonymousStatement {
-            match_source: None,
-            source_match: Some(SourceMatch {
-                identifiers: SourceMatchIdentifierMode::AlphaAll,
-                target_binding: None,
-                match_source: match_source.into(),
-            }),
+            match_source: match_source.into(),
+            identifiers: SourceMatchIdentifierMode::AlphaAll,
             no_reentry_call: None,
             comment: None,
             note: None,

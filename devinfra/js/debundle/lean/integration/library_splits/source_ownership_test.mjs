@@ -117,10 +117,12 @@ function flatSpec(parsed, units, placement, owners, work) {
         name,
         selector: { binding: { name } },
       })),
-      anonymous_statements: indexes
+      source_matches: indexes
         .filter((j) => !names[j].length)
         .map((j) => ({
           match: parsed.code.slice(units[j].start, units[j].end),
+          claim_statement: true,
+          exact: true,
         })),
     };
     return route;

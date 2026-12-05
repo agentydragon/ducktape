@@ -574,10 +574,6 @@ and diagnostics (`anonymous_statements[i]`) use that index.
 the chunk's, one statement only. That pins minified names, so it is selector
 debt that `debundle spec selector-debt` lists; rewrite it structurally.
 
-The legacy `anonymous_statements:` list (`match:` for exact, `source_match:` for
-a template) still loads until gaffer-private is migrated;
-`debundle spec migrate-selectors` rewrites it as these entries.
-
 Do not solve ambiguity with opaque hashes. A selector should be readable
 enough for a reviewer to audit and edit. When an anonymous statement needs
 nearby declarations to be unique, keep the context short and structurally

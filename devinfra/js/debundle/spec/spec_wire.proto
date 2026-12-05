@@ -415,10 +415,11 @@ enum MemberEffect {
 
 message AnonymousStatement {
   optional string match_source = 1;
-  optional SourceMatch source_match = 2;
+  reserved 2;
   optional NoReentryCall no_reentry_call = 3;
   optional string note = 4;
   optional string comment = 5;
+  optional SourceMatchIdentifierMode identifiers = 6;
 }
 
 message SourceMatch {

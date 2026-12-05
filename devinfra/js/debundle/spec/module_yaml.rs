@@ -4,10 +4,6 @@
 //! claims its final statement as an anonymous statement, the statements before
 //! it being context. Anonymous statements are numbered by their order among
 //! the `claim_statement` entries.
-//!
-//! CLEANUP(added 2026-12-05): drop the legacy `anonymous_statements:` list once
-//! gaffer-private's `DUCKTAPE_COMMIT` includes this change and its specs are
-//! migrated (`debundle spec migrate-selectors`).
 
 use std::collections::BTreeMap;
 
@@ -15,8 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::LogicalModule;
 use crate::annotations::{
-    AnonymousStatement, BindingAnnotation, NoReentryCall, SourceMatch, SourceMatchBinding,
-    SourceMatchClaim,
+    AnonymousStatement, BindingAnnotation, NoReentryCall, SourceMatchBinding, SourceMatchClaim,
 };
 use crate::member_selectors::Member;
 use crate::{SourceMatchIdentifierMode, deserialize_unique_annotations};
@@ -34,9 +29,6 @@ pub struct LogicalModuleYaml {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     annotations: BTreeMap<String, BindingAnnotation>,
-    /// Legacy spelling of `claim_statement` entries.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    anonymous_statements: Vec<AnonymousStatement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     comment: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,11 +67,6 @@ pub enum ModuleYamlError {
     StatementWithBindings,
     #[error("source_matches entry sets `{field}` without `claim_statement: true`")]
     StatementFieldWithoutClaim { field: &'static str },
-    #[error(
-        "module uses both `anonymous_statements:` and `claim_statement` entries; \
-         use only `claim_statement` entries"
-    )]
-    MixedStatementSpellings,
 }
 
 impl TryFrom<LogicalModuleYaml> for LogicalModule {
@@ -90,7 +77,6 @@ impl TryFrom<LogicalModuleYaml> for LogicalModule {
             members,
             source_matches: entries,
             annotations,
-            anonymous_statements: legacy,
             comment,
             note,
         } = yaml;
@@ -110,21 +96,13 @@ impl TryFrom<LogicalModuleYaml> for LogicalModule {
                 if !bindings.is_empty() {
                     return Err(ModuleYamlError::StatementWithBindings);
                 }
-                let (match_source, source_match) = if exact {
-                    (Some(match_source), None)
-                } else {
-                    (
-                        None,
-                        Some(SourceMatch {
-                            identifiers: SourceMatchIdentifierMode::AlphaAll,
-                            target_binding: None,
-                            match_source,
-                        }),
-                    )
-                };
                 anonymous_statements.push(AnonymousStatement {
                     match_source,
-                    source_match,
+                    identifiers: if exact {
+                        SourceMatchIdentifierMode::Exact
+                    } else {
+                        SourceMatchIdentifierMode::AlphaAll
+                    },
                     no_reentry_call,
                     note,
                     comment,
@@ -146,12 +124,6 @@ impl TryFrom<LogicalModuleYaml> for LogicalModule {
                 bindings,
                 note,
             });
-        }
-        if !legacy.is_empty() {
-            if !anonymous_statements.is_empty() {
-                return Err(ModuleYamlError::MixedStatementSpellings);
-            }
-            anonymous_statements = legacy;
         }
         Ok(LogicalModule {
             members,
@@ -186,45 +158,28 @@ impl From<LogicalModule> for LogicalModuleYaml {
                 comment: None,
             })
             .collect::<Vec<_>>();
-        // A statement with both or neither selector has no entry spelling;
-        // keep the module's statements in the legacy list so it still
-        // round-trips for repair.
-        let representable = anonymous_statements
-            .iter()
-            .all(|statement| statement.match_source.is_some() != statement.source_match.is_some());
-        let legacy = if representable {
-            entries.extend(anonymous_statements.into_iter().map(|statement| {
-                let AnonymousStatement {
-                    match_source,
-                    source_match,
-                    no_reentry_call,
-                    note,
-                    comment,
-                } = statement;
-                let (match_source, exact) = match (match_source, source_match) {
-                    (Some(exact), None) => (exact, true),
-                    (None, Some(source_match)) => (source_match.match_source, false),
-                    _ => unreachable!("checked representable above"),
-                };
-                SourceMatchEntry {
-                    match_source,
-                    bindings: Vec::new(),
-                    claim_statement: true,
-                    exact,
-                    no_reentry_call,
-                    note,
-                    comment,
-                }
-            }));
-            Vec::new()
-        } else {
-            anonymous_statements
-        };
+        entries.extend(anonymous_statements.into_iter().map(|statement| {
+            let AnonymousStatement {
+                match_source,
+                identifiers,
+                no_reentry_call,
+                note,
+                comment,
+            } = statement;
+            SourceMatchEntry {
+                match_source,
+                bindings: Vec::new(),
+                claim_statement: true,
+                exact: identifiers == SourceMatchIdentifierMode::Exact,
+                no_reentry_call,
+                note,
+                comment,
+            }
+        }));
         LogicalModuleYaml {
             members,
             source_matches: entries,
             annotations,
-            anonymous_statements: legacy,
             comment,
             note,
         }
@@ -240,21 +195,8 @@ mod tests {
     }
 
     #[test]
-    fn claim_statement_entries_equal_the_legacy_spelling() {
-        let legacy = parse(
-            "source_matches:\n\
-             \x20 - match: 'const a = 1;'\n\
-             \x20   bindings: [a]\n\
-             anonymous_statements:\n\
-             \x20 - match: 'register(a);'\n\
-             \x20   comment: exact\n\
-             \x20 - source_match:\n\
-             \x20     match: 'setup(); register(b);'\n\
-             \x20   no_reentry_call: {callback_arguments: [0]}\n\
-             \x20   note: alpha\n",
-        )
-        .unwrap();
-        let unified = parse(
+    fn claim_statement_entries_round_trip_in_statement_order() {
+        let module = parse(
             "source_matches:\n\
              \x20 - match: 'register(a);'\n\
              \x20   claim_statement: true\n\
@@ -268,10 +210,19 @@ mod tests {
              \x20   note: alpha\n",
         )
         .unwrap();
-        assert_eq!(legacy, unified);
-        let written = serde_yaml::to_string(&legacy).unwrap();
-        assert!(!written.contains("anonymous_statements"), "{written}");
-        assert_eq!(parse(&written).unwrap(), legacy);
+        assert_eq!(
+            module
+                .anonymous_statements
+                .iter()
+                .map(|statement| (statement.match_source.as_str(), statement.identifiers))
+                .collect::<Vec<_>>(),
+            [
+                ("register(a);", SourceMatchIdentifierMode::Exact),
+                ("setup(); register(b);", SourceMatchIdentifierMode::AlphaAll),
+            ]
+        );
+        let written = serde_yaml::to_string(&module).unwrap();
+        assert_eq!(parse(&written).unwrap(), module);
     }
 
     #[test]
@@ -289,27 +240,9 @@ mod tests {
                 "source_matches: [{match: 'f();', comment: c}]",
                 "sets `comment` without",
             ),
-            (
-                "source_matches: [{match: 'f();', claim_statement: true}]\n\
-                 anonymous_statements: [{match: 'g();'}]",
-                "both `anonymous_statements:`",
-            ),
         ] {
             let error = parse(yaml).unwrap_err().to_string();
             assert!(error.contains(expected), "{yaml}: {error}");
         }
-    }
-
-    #[test]
-    fn an_unrepresentable_legacy_statement_round_trips_in_the_legacy_list() {
-        let module = parse(
-            "anonymous_statements:\n\
-             \x20 - match: 'f();'\n\
-             \x20   source_match: {match: 'g();'}\n",
-        )
-        .unwrap();
-        let written = serde_yaml::to_string(&module).unwrap();
-        assert!(written.contains("anonymous_statements"), "{written}");
-        assert_eq!(parse(&written).unwrap(), module);
     }
 }
