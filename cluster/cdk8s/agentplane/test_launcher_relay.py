@@ -39,17 +39,12 @@ RELAY_SETTINGS = "relay-test-relay-settings"
 RUNNER_CREDENTIAL_ID = "0123456789abcdef0123456789abcdef"
 RUNNER_SECRET = f"svid-sandbox-a-{RUNNER_CREDENTIAL_ID}"
 RUNNER_SECRET_VOLUME = {"name": RUNNER_TLS_SECRET_VOLUME_NAME, "secret": {"secretName": RUNNER_SECRET}}
-RUNNER_POD: dict[str, dict] = {
-    "metadata": {"labels": {"app": "relay-test-runner"}},
+RELAY_POD: dict[str, dict] = {
     "spec": {
         "imagePullSecrets": [{"name": "relay-test-pull"}],
         "containers": [
-            {"name": "runner", "image": "runner:test", "volumeMounts": [{"name": "state", "mountPath": "/state"}]}
-        ],
-        "initContainers": [
             {
                 "name": "egress-sidecar",
-                "restartPolicy": "Always",
                 "image": "sidecar:test",
                 "env": [{"name": "AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE", "value": "/etc/relay-test/settings.yaml"}],
                 "securityContext": {"allowPrivilegeEscalation": False},
@@ -58,11 +53,8 @@ RUNNER_POD: dict[str, dict] = {
                 ],
             }
         ],
-        "volumes": [
-            {"name": "unrelated", "configMap": {"name": "relay-test-config"}},
-            {"name": SIDECAR_SETTINGS_VOLUME_NAME, "configMap": {"name": "relay-test-settings"}},
-        ],
-    },
+        "volumes": [{"name": SIDECAR_SETTINGS_VOLUME_NAME, "configMap": {"name": "relay-test-settings"}}],
+    }
 }
 
 
@@ -80,7 +72,7 @@ class Policies:
 def relay_resources(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
     chart = Chart(scratch_app_factory(), "test")
     LauncherRelayPolicy(
-        chart, "policy", namespace=NAMESPACE, template_name="relay-test-template", settings_config_map=RELAY_SETTINGS
+        chart, "policy", namespace=NAMESPACE, relay_template="relay-test-template", settings_config_map=RELAY_SETTINGS
     )
     return chart.to_json()
 
@@ -102,7 +94,8 @@ def test_tls_injection_grants_only_the_admission_controller_its_required_reads(
         {"apiGroup": "", "kind": "ServiceAccount", "name": "kyverno-admission-controller", "namespace": "kyverno"}
     ]
     assert rbac.binding_rules(binding) == {
-        Permission(NAMESPACE, GROUP, resource, "get") for resource in ("sandboxes", "sandboxtemplates")
+        Permission(NAMESPACE, GROUP, "sandboxes", "get"),
+        Permission(NAMESPACE, "", "podtemplates", "get"),
     }
 
 
@@ -190,7 +183,7 @@ def _with_api_reads(rendered: dict, supplied: dict[str, dict]) -> dict:
 
 
 def mutation_policy(policy: Policies, **supplied: dict) -> dict:
-    return _with_api_reads(policy.mutation, {**supplied, "templatePod": RUNNER_POD["spec"]})
+    return _with_api_reads(policy.mutation, {**supplied, "templatePod": RELAY_POD["spec"]})
 
 
 def validation_policy(policy: Policies, operation: str, **supplied: dict) -> dict:

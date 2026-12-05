@@ -174,7 +174,7 @@ def environment_chart(
             runner_scope,
             "launcher-relay",
             namespace=env.namespace,
-            template_name=environment_template_name,
+            relay_template=runner_template.add_launcher_relay_template(name="launcher-relay"),
             settings_config_map=relay_settings,
         )
         storage_class = env.vm_storage_class or runner_template.storage_class

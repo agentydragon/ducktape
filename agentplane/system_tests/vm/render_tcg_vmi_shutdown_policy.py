@@ -18,7 +18,7 @@ def main() -> None:
         chart,
         "launcher-relay",
         namespace=_NAMESPACE,
-        template_name="unused-by-virtiofs-only-policy",
+        relay_template="unused-by-virtiofs-only-policy",
         settings_config_map="unused-by-virtiofs-only-policy",
     )
     policy = cast(dict[str, Any], next(doc for doc in Testing.synth(chart) if doc["kind"] == "MutatingPolicy"))

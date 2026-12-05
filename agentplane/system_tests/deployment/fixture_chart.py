@@ -952,7 +952,11 @@ def add_vm_templates(
     scope = chart
     relay_settings = runner_template.add_launcher_relay_settings(name="launcher-relay-egress-sidecar")
     launcher_relay.LauncherRelayPolicy(
-        scope, "launcher-relay", namespace=env.namespace, template_name=POD_TEMPLATE, settings_config_map=relay_settings
+        scope,
+        "launcher-relay",
+        namespace=env.namespace,
+        relay_template=runner_template.add_launcher_relay_template(name="launcher-relay"),
+        settings_config_map=relay_settings,
     )
     state_storage_class = env.vm_storage_class or runner_template.storage_class
     config_data = environment_guest.guest_config_data(

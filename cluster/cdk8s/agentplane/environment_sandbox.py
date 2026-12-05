@@ -186,6 +186,7 @@ class EnvironmentSandboxTemplate(Construct):
         self.agent_cli_env = agent_cli_environment(service_urls(env))
         if not env.isolated_codex_executor and executor_resources is not None:
             raise ValueError("executor_resources cannot be set when isolated Codex execution is disabled")
+        self.sidecar_settings = self._add_sidecar_settings(name=f"{name}-egress-sidecar")
         self.spec = self._add_sandbox_template()
 
     def _execution_mounts(self) -> list[k8s.VolumeMount]:
@@ -351,6 +352,25 @@ class EnvironmentSandboxTemplate(Construct):
             ],
         )
 
+    def add_launcher_relay_template(self, *, name: str) -> str:
+        """This template's egress sidecar and pull secret as core PodTemplate `name`, which a VM launcher's
+        relay copies at admission (launcher_relay.py)."""
+        return k8s.KubePodTemplate(
+            self,
+            "launcher-relay-template",
+            metadata=k8s.ObjectMeta(name=name, namespace=self.env.namespace),
+            template=k8s.PodTemplateSpec(
+                spec=sandbox_pod.relay_pod_spec(
+                    self.env,
+                    sidecar_settings=self.sidecar_settings,
+                    sidecar_resources=self.sidecar_resources,
+                    image_pull_secret_name=self.image_pull_secret_name,
+                    # As the runner's own sidecar (_add_sandbox_template).
+                    enable_telemetry=True,
+                )
+            ),
+        ).name
+
     def add_launcher_relay_settings(self, *, name: str) -> str:
         """The sidecar settings of a VM launcher's relay, as ConfigMap `name`: this template's own, but
         listening on every interface, because the guest is outside the Pod's loopback."""
@@ -377,13 +397,12 @@ class EnvironmentSandboxTemplate(Construct):
         )
 
     def _add_sandbox_template(self) -> SandboxTemplateSpec:
-        sidecar_settings = self._add_sidecar_settings(name=f"{self.name}-egress-sidecar")
         pod = sandbox_pod.render_pod_template(
             ENVIRONMENT_RUNTIME_LABELS,
             sandbox_pod.pod_spec(
                 self.env,
                 workload=self._environment_runtime_container(),
-                sidecar_settings=sidecar_settings,
+                sidecar_settings=self.sidecar_settings,
                 additional_workloads=([self._executor_container()] if self.env.isolated_codex_executor else []),
                 # Let LINSTOR's storage-pool topology place the strict-local HDD claims.
                 workload_volumes=[
