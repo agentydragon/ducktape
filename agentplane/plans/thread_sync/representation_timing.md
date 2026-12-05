@@ -64,6 +64,9 @@ with a maximum of 200 entities. It does not supply this tail selector, range-del
 or a body-chunk read/watch RPC. `FollowSession`'s cursor describes raw runner entries; it is not a
 resume token for changes to folded rows. A fold-based prototype must add and test those pieces,
 including the commit-order property, rather than assuming the existing RPCs already provide them.
+The current fold holds each entity's latest row, not a retained log of all its revisions. A
+revision-based reconnect can converge a reader to current state without replaying every intermediate
+edit, provided that the watermark and commit-order guarantees make that delta complete.
 
 ## Two migration points
 
