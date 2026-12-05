@@ -26,6 +26,10 @@ class CustomObjectsClient(Protocol):
         self, group: str, version: str, namespace: str, plural: str, name: str
     ) -> dict[str, Any]: ...
 
+    async def list_namespaced_custom_object(
+        self, group: str, version: str, namespace: str, plural: str
+    ) -> dict[str, Any]: ...
+
     async def patch_namespaced_custom_object(
         self, group: str, version: str, namespace: str, plural: str, name: str, body: object, *, _content_type: str
     ) -> object: ...

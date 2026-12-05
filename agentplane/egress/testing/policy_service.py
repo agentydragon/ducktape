@@ -9,12 +9,9 @@ views current.
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-
-import yaml
 
 from agentplane.net.peertls.config import EGRESS_PROXY_URI
 from agentplane.policy_controller.testing.policy_controller_process import (
@@ -22,7 +19,6 @@ from agentplane.policy_controller.testing.policy_controller_process import (
     PolicyController,
     policy_controller,
 )
-from agentplane.testing.certificate_crd import certificate_crd_path
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from testing.postgres import DatabaseNames, create_temporary_database
 from util.db_url import render_postgresql_url
@@ -38,15 +34,12 @@ async def egress_policy_controller(
     postgres_admin_url: str,
     database_names: DatabaseNames,
 ) -> AsyncIterator[PolicyController]:
-    """A database-mode Policy Controller over `api`'s `namespace`, with its own temporary database.
+    """A Policy Controller over `api`'s `namespace`, with its own temporary database, issuing workload registrations
+    in `workload_namespace`.
 
     It creates `namespace`. `directory` is created here and holds its certificates and config. The egress proxy
     reads it as `EGRESS_PROXY_URI`.
     """
-    # The Policy Controller watches Certificates in native workload namespaces. Tests supply the
-    # registration state and use their own CA for the presenting workload SVIDs.
-    definition = yaml.safe_load(await asyncio.to_thread(certificate_crd_path().read_text))
-    await api.install_crds(definition)
     with create_temporary_database(postgres_admin_url, database_names()) as url:
         async with policy_controller(
             api.kubeconfig,
