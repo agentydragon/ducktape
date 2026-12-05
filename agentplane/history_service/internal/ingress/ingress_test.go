@@ -381,7 +381,8 @@ func TestResumeAnnounceAtStoppedCursorAcceptsTheNextJournalEntry(t *testing.T) {
 	c.cancel()
 	c = ingress.push(t, resumed)
 	c.acknowledged(1, false)
-	// The idle repeat follows the commit that records a snapshot history already covers.
+	// A heartbeat's acknowledgement follows the commit that records a snapshot history already covers.
+	c.send(heartbeat())
 	c.acknowledged(1, false)
 	page, err := ingress.history.ReadPage(t.Context(), sessionID, 1, 10)
 	if err != nil {
