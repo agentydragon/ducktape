@@ -84,8 +84,9 @@ structure GraphPart where
   -- existing fields …
   ordering : List (String × List String) := []
 
-/-- Set `module`'s import order: each dependency once, extra entries are bare imports
-of existing modules. Checked like a move (`GraphState.check`). -/
+/-- Set `module`'s import order from an authored or derived `imports:` list (§ Output and spec side):
+each dependency once, extra entries are bare imports of existing modules. Checked like a move
+(`GraphState.check`). -/
 structure OrderOperation where
   module : String
   importOrder : List String
@@ -112,12 +113,45 @@ theorem evalOrder_runs (P : Program) (π : List String) (h : RunsEmitted P π) :
 
 ## Output and spec side (Q5)
 
-- `import_order`: still a total order, now meaning the requested evaluation order. It no longer needs to be topological. Only init-time edges constrain it. Recommendation: order owners by source position, subject to init-time edges, instead of a topological sort over all reads (`import_priority.rs` treats every read as constraining).
-- `Resolved.convert`:
-  - Computes the runs from the summaries' `eager`, `lazy` and `deps` names (the read graph is already built for `homes`).
-  - Emits rule 1 into each move's `importOrder`.
-  - Emits one batch per run, plus an `order` step for the chunk at the end (rule 2).
-  - Owners outside runs keep the current batch or `--sequential` form.
+Owner decision (2026-12-05): hybrid. The chunk's `import_order` is the default. A module YAML may carry an optional `imports:` list, which overrides the derived order for that module. A tool writes the derived lists into the YAMLs so authors edit a concrete list. The checker still verifies the resulting ESM traversal, and nothing in the lists is trusted.
+
+- `import_order`: still a total order, now meaning the requested evaluation order, and it no longer needs to be topological. Only init-time edges constrain it. Recommendation: order owners by source position, subject to init-time edges, instead of a topological sort over all reads (`import_priority.rs` treats every read as constraining). Rules 1–2 derive each module's list from it.
+- **Spec format** (`spec/module_yaml.rs` `LogicalModuleYaml`, `deny_unknown_fields`; `spec/spec_wire.proto`; SPEC.md § Import priorities; `docs/spec_editing.md`):
+
+  ```yaml
+  # features/views/tilesview.yaml
+  imports: # optional; this module's static imports, in order
+    - module: features/views/table # same-chunk owner, by logical path
+    - chunk: vendor # an original provider, by chunk ID
+    - module: features/views/journalview # nothing read from it: emitted as a bare import
+  ```
+
+  - Each entry is `module: <logical path in the same chunk>` or `chunk: <chunk ID>`. The chunk ID can name an original provider, or the module's own chunk for a back edge, which § No back edges still refuses.
+  - Named versus bare is not authored. An entry the module reads from becomes a named import. Any other entry becomes a bare `import "./x.mjs"`.
+  - Validation, in the resolver's preflight and in `spec validate` (STYLE § Configuration consistency, so partial lists are rejected):
+    - no duplicates and no self entry;
+    - every target exists;
+    - the list covers every dependency the census derives. A stale list fails loudly; it is never silently extended.
+  - The Lean checker's own dependency check (`order` op) stays authoritative. The resolver preflight is only an earlier failure.
+
+- **Chunk residual's list:** the chunk is not a module YAML, so rule 2 applies by default. Proposal: an optional tree-config override `chunk_imports: {<chunk>: [...]}` next to `import_order`, with the same entry grammar. **Needs owner OK**, because the decision only names module YAMLs. Without it, the chunk's list is always derived.
+- **Resolver output** (`resolved.json`, docs/selector_resolution.md § Exporting resolved ownership; Rust, `resolver/resolved_placement.rs` + new `resolver/module_imports.rs`):
+  - `module_imports: {<owner>: {source: "authored"|"derived", imports: [<entry>…]}}` for every owner with retained units.
+  - `chunk_imports: {source, imports}` for the chunk itself.
+  - The derivation lives in this one place, in Rust: rules 1–2 over `import_order`, runs from the census read graph (`UnitReferences.referenced`, plus `init` below). Lean consumes the lists and does not re-derive them.
+  - `import_order` keeps its meaning: the order of the moves.
+- **Materialize tool:** `debundle spec materialize-imports --chunk C [--owner P…] [--overwrite]`.
+  - Writes the derived `imports:` into the module YAMLs through the existing rewriter, which keeps `comment:` and `note:`.
+  - By default it fills only owners without a list. `--overwrite` re-derives authored lists, so an author can rebase after `import_order` changes.
+  - Prints a per-owner diff summary in the `merge` preview style (`docs/spec_editing.md` § merging).
+  - Bazel: a `debundle_materialize_imports` run target beside `debundle_resolve_placement`.
+- **Rust pipeline:** `rust_pipeline/` emission refuses a spec with any `imports:` (`imports: lists need the operations CLI`), so supplied settings are never silently discarded.
+- `Resolved.convert` (Lean):
+  - Planning moves keep today's per-move `importOrder`: providers, earlier targets, and the chunk for a back edge. This is planning only, because later owners do not exist yet.
+  - After the last move of a batch, it appends one `order` step per module in the batch, mapping entries to output paths: `module:` → `<chunk dir>/<chunk>/<owner>.mjs`, `chunk:` → the chunk's module path. Then one `order` step for the chunk.
+  - A list whose target is an excluded or refused owner refuses that run. The reason names the entry, so a cascade is visible as one.
+  - The `order` op checks against the final layout's dependencies, and `GraphPart.ordering` keeps the lists across later batches' replans.
+  - Batches are one per run. Owners outside runs keep the current batch or `--sequential` form.
 - Keep-going granularity is a run:
   - An owner of a run cannot move alone, because its forward read would be a back edge into the chunk. A refused run is reported as one refusal and its owners stay in the chunk.
   - No per-owner fallback inside a run: for Tana that is 734 refused checks.
@@ -181,22 +215,25 @@ theorem evalOrder_runs (P : Program) (π : List String) (h : RunsEmitted P π) :
 
 ## Scope, staging, size (Q6)
 
-| PR  | Content                                                                                                                                                                                                          | Size (est.)                          | Depends             |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ------------------- |
-| 0   | This plan + `debug/module_depth/chain_depth.mjs`                                                                                                                                                                 | —                                    | —                   |
-| 1   | Ordering imports: `GraphPart.ordering`, bare entries in `importOrder`, `order` op (request JSON in `Main.lean`, `BatchStep` in `Graph.lean`), README § Import order; fixtures `two_module`, `eager`, `init_call` | Lean ~200 (3 files), JS ~200         | —                   |
-| 2   | `Resolved.convert` runs + chain + chunk `order`, run-granular keep-going, `cycle` explanation                                                                                                                    | Lean ~250 (`Resolved.lean`), JS ~120 | 1                   |
-| 3   | Resolver: `UnitReferences.init`, `later.lazy`, `eager_cycles`, `import_priority` ignores lazy edges                                                                                                              | Rust ~250 + tests                    | — (parallel with 1) |
-| 4   | Browser depth probe: Chromium (RBE browser test) runs `chain_depth.mjs` output at 1k/2k/4k. Then `--max-import-depth` if the owner approves (§ Theorem)                                                          | JS ~80, Lean ~40                     | — / owner decision  |
-| 5   | Tana run (gaffer-private #1548): source-order `π` vs condensation-topological `π`. Report accepted owners, crossings, depth, time                                                                                | measurement                          | 2, 3                |
+| PR  | Content                                                                                                                                                                                                                                        | Size (est.)                          | Depends                     |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | --------------------------- |
+| 0   | This plan + `debug/module_depth/chain_depth.mjs`                                                                                                                                                                                               | —                                    | —                           |
+| 1   | Lean ordering imports: `GraphPart.ordering`, bare entries in `importOrder`, `order` op (request JSON in `Main.lean`, `BatchStep` in `Graph.lean`), README § Import order; fixtures `two_module`, `eager`, `init_call` (request files, no spec) | Lean ~200 (3 files), JS ~200         | — (awaiting owner approval) |
+| 2   | Spec format: `imports:` in `LogicalModuleYaml` + wire proto, entry grammar, coverage/duplicate validation in `spec validate`; SPEC.md + `docs/spec_editing.md`; `rust_pipeline/` refuses `imports:`                                            | Rust ~200 + tests                    | — (parallel with 1)         |
+| 3   | Resolver: `UnitReferences.init`; `module_imports.rs` derivation (runs, rules 1–2); `resolved.json` `module_imports`/`chunk_imports` with `source`; spec gaps `later.lazy`, `eager_cycles`; `import_priority` ignores lazy edges                | Rust ~350 + tests                    | 2                           |
+| 4   | Materialize tool `spec materialize-imports` (+ Bazel target): write derived lists into module YAMLs, `--overwrite`, diff summary                                                                                                               | Rust ~150 + tests                    | 3                           |
+| 5   | `Resolved.convert` consumes `module_imports`/`chunk_imports` → `order` steps per batch, one batch per run, keep-going by run, `cycle` explanation; extend `resolved_placement_test.mjs` (authored list overrides derived; stale list refused)  | Lean ~200 (`Resolved.lean`), JS ~150 | 1, 3                        |
+| 6   | Browser depth probe: Chromium (RBE browser test) runs `chain_depth.mjs` output at 1k/2k/4k. Then `--max-import-depth` if the owner approves (§ Theorem)                                                                                        | JS ~80, Lean ~40                     | — / owner decision          |
+| 7   | Tana run (gaffer-private #1548): materialize lists, compare source-order `π` with condensation-topological `π`. Report accepted owners, crossings, depth, time                                                                                 | measurement                          | 4, 5                        |
+| —   | Optional, needs owner OK: tree-config `chunk_imports` override                                                                                                                                                                                 | Rust ~60                             | 2                           |
 
-- Minimal first step = PR 1 (2-module cycle by request file). It needs no resolver change. Generalizing to the 734-owner SCC is PR 2 (runs), with no per-SCC-size logic.
+- Minimal first step = PR 1 (2-module cycle by request file). It needs no spec or resolver change. PRs 2–3 can proceed in parallel. Generalizing to the 734-owner SCC is PR 5 (runs), with no per-SCC-size logic.
 - Optional `evalOrder_runs` proof (~150 Lean lines): only if the property test proves flaky. Not needed for soundness.
 
 ## Performance (Q7)
 
 - Per run: one `GraphState.check` (batch), not per-pair work. The check cost is driven by crossings (interleaving), not by SCC size.
-- Runs and SCCs: a linear pass over the owner read graph (already built in `convert`). Each chain adds one bare import per module.
+- Runs and SCCs: a linear pass over the census read graph in the resolver (Tarjan). Each chain adds one bare import per module. `order` steps add one dependency check per module in the final layout, linear in imports.
 - `evalOrder` with `List.contains` is O(n²) on modules: ~3.4M steps for 1,836 owners, negligible. `cycleEdge?` uses `idxOf` the same way.
 - The existing hot spot is `GraphPart.move`, which replans the whole part per move inside a batch (O(owners × units)). That cost exists without cycles too and belongs to `lean-perf`.
 - Coordinated with `lean-perf` (2026-12-05): no fast path may assume an acyclic module order (`SharedProviderBoundary` and `NestedModuleExtension` are acyclic-only). Such a fast path must fall back, not refuse, on cyclic graphs.
@@ -204,7 +241,7 @@ theorem evalOrder_runs (P : Program) (π : List String) (h : RunsEmitted P π) :
 
 ## Open
 
-- Owner: the explicit host-depth premise and the `--max-import-depth` gate (§ Theorem).
-- Which `π` for Tana: source order (depth about 1,745, fewer crossings) or condensation-topological (depth about 734, more crossings). PR 5 decides by measurement.
-- Browser depth limit (PR 4). If it is below about 1,745, source-order `π` for Tana needs SCC splitting by spec work.
+- Owner: approve PR 1; the explicit host-depth premise and the `--max-import-depth` gate (§ Theorem); the tree-config `chunk_imports` override (§ Output and spec side).
+- Which `π` for Tana: source order (depth about 1,745, fewer crossings) or condensation-topological (depth about 734, more crossings). PR 7 decides by measurement. Authored `imports:` lists can then fix individual modules without changing `π`.
+- Browser depth limit (PR 6). If it is below about 1,745, source-order `π` for Tana needs SCC splitting by spec work.
 - `generationcommands` ↔ `runrewrite`: the eager cycle is spec work (merge the two owners or move the init-time read), not a checker change.
