@@ -67,19 +67,19 @@ def verify_cutover(
 
     reachable_assets = {}
     covered = set()
-    for release in published:
-        match = NEW_TAG.fullmatch(release.tag)
-        if not match or not release.on_devel:
+    for published_release in published:
+        match = NEW_TAG.fullmatch(published_release.tag)
+        if not match or not published_release.on_devel:
             continue
         component = match[1]
         if component not in required_assets:
             continue
         assets = {
             name: asset
-            for name, asset in release.assets.items()
-            if _download_path(asset.url, base) == (release.tag, name)
+            for name, asset in published_release.assets.items()
+            if _download_path(asset.url, base) == (published_release.tag, name)
         }
-        reachable_assets[release.tag] = assets
+        reachable_assets[published_release.tag] = assets
         if required_assets[component] <= assets.keys():
             covered.add(component)
 
