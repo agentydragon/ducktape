@@ -50,7 +50,6 @@ fn push_relational_facts(
             SelectorAtom::ReadsMember { .. } | SelectorAtom::ReadsMemberOfSourceUnit { .. } => {
                 needs.member_reads = true;
             }
-            SelectorAtom::MakesDecorateCallForSourceUnit { .. } => needs.decorate_calls = true,
             _ => {}
         }
     }
@@ -60,13 +59,6 @@ fn push_relational_facts(
             statement_ordinal,
             object: read.object,
             member: read.member,
-        });
-    }
-    for call in facts.decorate_calls {
-        store.push(SelectorFact::DecorateCallUse {
-            callee: call.callee,
-            class_anchor: call.class_anchor,
-            member: call.member,
         });
     }
 }

@@ -83,22 +83,6 @@ pub(super) fn lower_atom_constraint(
                 support_cache,
             )
         }
-        SelectorAtom::MakesDecorateCallForSourceUnit {
-            source_unit,
-            class_anchor,
-            member,
-        } => {
-            let (facts, relation_key) = decorate_call_support(domains, member)?;
-            add_cached_source_unit_pair_allowed_tuples(
-                model,
-                variables,
-                source_unit,
-                class_anchor,
-                facts,
-                relation_key,
-                support_cache,
-            )
-        }
     }
 }
 
@@ -145,17 +129,6 @@ fn reads_member_of_source_unit_support<'a>(
         .relation_supports
         .reads_member_of_source_unit(&member);
     Ok((facts, format!("reads_member_of_unit:{member}")))
-}
-
-fn decorate_call_support<'a>(
-    domains: &'a FactDomains,
-    member: &Option<StringTerm>,
-) -> Result<RelationSupport<'a, (SourceUnitId, SourceUnitId)>, CompiledSelectorProblemBuildError> {
-    let member = optional_string_term_const(member)?;
-    let facts = domains
-        .relation_supports
-        .makes_decorate_call_for_source_unit(member.as_deref());
-    Ok((facts, format!("makes_decorate_call_for_unit:{member:?}")))
 }
 
 #[derive(Debug, Default)]
@@ -522,18 +495,6 @@ fn intern_constraint_value(
     match value {
         SelectorProjectedValue::SourceUnit(value) => model.intern_source_unit(value),
         SelectorProjectedValue::String(value) => model.intern_string(&value),
-    }
-}
-
-fn optional_string_term_const(
-    term: &Option<StringTerm>,
-) -> Result<Option<String>, CompiledSelectorProblemBuildError> {
-    match term {
-        Some(StringTerm::Const { value }) => Ok(Some(value.clone())),
-        Some(StringTerm::Var { .. }) => Err(CompiledSelectorProblemBuildError::UnsupportedAtom {
-            atom: "selector relation currently requires a constant optional string".to_string(),
-        }),
-        None => Ok(None),
     }
 }
 

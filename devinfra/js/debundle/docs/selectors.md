@@ -61,20 +61,20 @@ ranked menu rather than an automatic accept list.
 ## Relational selectors
 
 `source_matches[]` pins an entity by its own AST shape. When that shape is not
-distinctive — and for empty subclasses and bundler-helper copies it never is —
-pin the entity by an invariant **relation** instead. A shapeless delegator is a
-template with `AST_CONTAINS_BINDING(Anchor)` (§ Syntactic holes). These live under `members[].selector` and are one-of with
+distinctive — and for empty subclasses it never is — pin the entity by an
+invariant **relation** instead. A shapeless delegator is a template with
+`AST_CONTAINS_BINDING(Anchor)` (§ Syntactic holes); a bundler-helper copy is
+pinned by its use site (§ Pinning by use site). These live under `members[].selector` and are one-of with
 `binding`; each names another spec member by its readable `name:`, written
 `@Name` in prose. They match through facts derived from the chunk, not through
 templates (<../SPEC.md> § Matching), in the same joint program as every other
 selector. An anchor names a member anywhere in the chunk.
 
-| Selector              | Pins the entity that…                      | Required fields |
-| --------------------- | ------------------------------------------ | --------------- |
-| `reads_member`        | reads `.member` (optionally off `@object`) | `member`        |
-| `makes_decorate_call` | is the callee decorating `@class`          | `class`         |
+| Selector       | Pins the entity that…                      | Required fields |
+| -------------- | ------------------------------------------ | --------------- |
+| `reads_member` | reads `.member` (optionally off `@object`) | `member`        |
 
-Each takes an optional `kind:` (`function_declaration`, `class_declaration`,
+It takes an optional `kind:` (`function_declaration`, `class_declaration`,
 `variable_declarator`, …) to disambiguate when several source units stand in the
 relation.
 
@@ -88,8 +88,8 @@ members:
         kind: class_declaration
 ```
 
-Why these and not a neighbour-borrowed `source_match`: the fields are things a
-bundler does not rewrite — property names, intrinsic method names — while
+Why these and not a neighbour-borrowed `source_match`: property names are
+things a bundler does not rewrite, while
 adjacency to an unrelated declaration is exactly what a rebuild destroys.
 
 What the relational language cannot express yet: negation, counting/uniqueness,

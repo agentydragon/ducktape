@@ -301,11 +301,8 @@ message Member {
 message RawMemberSelector {
   optional BindingSelector binding = 1;
   optional ReadsMemberSelector reads_member = 3;
-  reserved 2, 4, 5;
-  reserved "cross_ref";
-  optional MakesDecorateCallSelector makes_decorate_call = 6;
-  reserved 7;
-  reserved "intrinsic_alias";
+  reserved 2, 4, 5, 6, 7;
+  reserved "cross_ref", "makes_decorate_call", "intrinsic_alias";
 }
 
 message BindingSelector {
@@ -328,12 +325,6 @@ enum BindingSourceKind {
 message ReadsMemberSelector {
   optional string member = 1;
   optional string object = 2;
-  optional BindingSourceKind kind = 3;
-}
-
-message MakesDecorateCallSelector {
-  optional string class = 1;
-  optional string member = 2;
   optional BindingSourceKind kind = 3;
 }
 
