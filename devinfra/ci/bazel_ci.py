@@ -304,9 +304,13 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
         )
     )
     raw_labels = _quote_labels(affected_raw)
+    # bazel-diff also reports generated files. `tags` is a rule attribute, so drop each generated
+    # file whose generating rule is `manual`; other outputs stay, including non-default ones.
     affected_query.write_text(
-        f'set({raw_labels}) except kind("source file", set({raw_labels})) '
-        f'except attr("tags", "manual", set({raw_labels}))\n'
+        f"let raw = set({raw_labels}) in\n"
+        'let generated = kind("generated file", $raw) in\n'
+        '$raw except kind("source file", $raw) except attr("tags", "manual", $raw)\n'
+        'except rdeps($generated, attr("tags", "manual", deps($generated, 1)), 1)\n'
     )
     affected.write_text(_capture(["bazel", "query", f"--query_file={affected_query}"]))
 

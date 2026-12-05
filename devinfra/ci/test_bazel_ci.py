@@ -145,8 +145,9 @@ def test_pr_target_selection(tmp_path: Path, run_ci: RunCI, changed_file: str, g
         assert bazel_diff_args[:3] == ["get-impacted-targets", "-w", str(tmp_path / "workspace")]
         assert any(arg.startswith("--target_pattern_file=") for arg in test_args)
         query = query_log.read_text()
-        assert 'except kind("source file", set(' in query
-        assert 'except attr("tags", "manual", set(' in query
+        assert 'except kind("source file", $raw)' in query
+        assert 'except attr("tags", "manual", $raw)' in query
+        assert 'except rdeps($generated, attr("tags", "manual", deps($generated, 1)), 1)' in query
         assert '"//:.aspect_rules_js/node_modules/@lezer+json@1.0.3/dir"' in query
 
     # The pre-assigned ID has to reach Bazel: it is the only handle a consumer has on
