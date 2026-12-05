@@ -10,6 +10,10 @@ package(
 py_library(
     name = "sidecar_process",
     srcs = ["sidecar_process.py"],
+    visibility = [
+        "//agentplane/egress:__pkg__",
+        "//agentplane/history_service/testing:__pkg__",
+    ],
     deps = [
         "//agentplane/egress:platform_routes",
         "//agentplane/egress:sidecar_config",
