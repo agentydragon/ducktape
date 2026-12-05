@@ -9,9 +9,7 @@ use selector_outcome::{
 use std::collections::BTreeSet;
 
 /// Every selector outcome of one chunk worth reporting: each entity that did
-/// not resolve, and each resolved-by-elimination warning. The frontend records
-/// warnings in the invocation context; this sink only retains their report data.
-/// With `fail_fast` the first error
+/// not resolve. With `fail_fast` the first error
 /// stops it with that outcome's line; otherwise the entity stays unclaimed,
 /// the chunk goes on, and [`OutcomeSink::finish`] fails it with every error.
 pub(super) struct OutcomeSink {

@@ -260,7 +260,6 @@ fn resolve_claim_sets(
                 .iter()
                 .map(|chunk| (chunk, modules.as_slice()))
                 .collect::<Vec<_>>(),
-            selector_resolve::Elimination::Allowed,
         )?;
         // Per entity, its outcome in every source.
         let mut per_source = BTreeMap::<(usize, EntityIndex), Vec<SourceOutcome>>::new();

@@ -237,8 +237,6 @@ pub struct MaterializeLogicalModulesOptions {
     pub keep_going: bool,
     /// See `pipeline::TransformRunOptions::list_template_identifiers`.
     pub list_template_identifiers: bool,
-    /// See `pipeline::TransformRunOptions::elimination`.
-    pub elimination: selector_resolve::Elimination,
     pub report_emission: ReportEmission,
     pub graph_reports: GraphReportSelection,
     pub effect_conflicts_jsonl: bool,
@@ -557,7 +555,6 @@ pub fn with_selected_ownership_preflight<R>(
             host_behavior,
             intrinsics_never_written: program_premises.intrinsics_never_written.as_ref(),
             fail_fast: true,
-            elimination: selector_resolve::Elimination::Allowed,
             diagnostics,
         },
     )?;
@@ -737,7 +734,6 @@ pub fn materialize_logical_modules(
             host_behavior,
             intrinsics_never_written: program_premises.intrinsics_never_written.as_ref(),
             fail_fast: !options.keep_going,
-            elimination: options.elimination,
             diagnostics,
         },
     )?;

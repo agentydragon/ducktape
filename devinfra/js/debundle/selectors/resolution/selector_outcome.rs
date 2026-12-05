@@ -6,9 +6,8 @@
 //! [`SelectorOutcome::render_line`], so the same entity reads the same in all
 //! of them.
 //!
-//! `run` and `validate` list only entities that did not resolve, plus
-//! resolved-by-elimination warnings; `match-selector` reports its one
-//! entity's outcome, resolved or not.
+//! `run` and `validate` list only entities that did not resolve;
+//! `match-selector` reports its one entity's outcome, resolved or not.
 
 mod selector_invalid;
 pub use selector_invalid::{
@@ -234,8 +233,9 @@ pub enum Outcome<E = InvalidSelectorError> {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         nearest_unclaimed: Vec<NearMiss>,
     },
-    /// The group admits no joint assignment. A witness names only a proven
-    /// conflicting subset; other members remain blocked, not resolved.
+    /// Resolved to a source unit another entity also resolved to. The
+    /// witness names the colliding entities; the other bindings of their
+    /// `source_matches[]` groups are blocked, not resolved.
     Unsatisfiable {
         /// Canonical first entity identifies this chunk-local group.
         group: EntityRef,
@@ -272,11 +272,6 @@ pub enum Outcome<E = InvalidSelectorError> {
     Invalid {
         error: E,
     },
-    /// The solver stopped (a time limit) before proving the entity unique or
-    /// listing its alternatives.
-    Undecided {
-        reason: selector_ir::SolverStopReason,
-    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -287,16 +282,6 @@ pub enum ResolvedBy {
     /// with where the entities its template names (`references`) resolved.
     OwnReferences {
         references: Vec<EntityRef>,
-    },
-    /// Unique only because `claimers` took its other candidates; it moves
-    /// silently when one of them is edited.
-    Elimination {
-        claimers: Vec<EntityRef>,
-    },
-    /// Its selector matches several places; the templates of `referrers`,
-    /// which name it, pick one. It moves silently when one of them is edited.
-    ReferencedBy {
-        referrers: Vec<EntityRef>,
     },
 }
 
@@ -313,7 +298,6 @@ pub enum OutcomeKind {
     TooBroad,
     DuplicateClaim,
     Invalid,
-    Undecided,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -364,20 +348,12 @@ impl<E: std::fmt::Display> Outcome<E> {
             Self::TooBroad { .. } => OutcomeKind::TooBroad,
             Self::DuplicateClaim { .. } => OutcomeKind::DuplicateClaim,
             Self::Invalid { .. } => OutcomeKind::Invalid,
-            Self::Undecided { .. } => OutcomeKind::Undecided,
         }
     }
 
     pub fn severity(&self) -> Severity {
         match self {
-            Self::Resolved {
-                resolved_by: ResolvedBy::OwnSelector | ResolvedBy::OwnReferences { .. },
-                ..
-            } => Severity::Ok,
-            Self::Resolved {
-                resolved_by: ResolvedBy::Elimination { .. } | ResolvedBy::ReferencedBy { .. },
-                ..
-            } => Severity::Warning,
+            Self::Resolved { .. } => Severity::Ok,
             _ => Severity::Error,
         }
     }
@@ -406,15 +382,6 @@ impl<E: std::fmt::Display> Outcome<E> {
                         "resolved through its references to {target}: only that match agrees \
                          with {}",
                         render_refs(references)
-                    ),
-                    ResolvedBy::Elimination { claimers } => format!(
-                        "resolved by elimination to {target}: its other matches are claimed by {}",
-                        render_refs(claimers)
-                    ),
-                    ResolvedBy::ReferencedBy { referrers } => format!(
-                        "resolved to {target} only because {} name it there; its selector alone \
-                         matches several places",
-                        render_refs(referrers)
                     ),
                 }
             }
@@ -523,9 +490,6 @@ impl<E: std::fmt::Display> Outcome<E> {
                 },
             ),
             Self::Invalid { error } => error.to_string(),
-            Self::Undecided { reason } => {
-                format!("was not decided: the solver stopped before deciding it ({reason})")
-            }
         }
     }
 }
@@ -1004,7 +968,6 @@ impl Outcome {
             Self::Invalid { error } => Outcome::Invalid {
                 error: error.to_report(),
             },
-            Self::Undecided { reason } => Outcome::Undecided { reason: *reason },
         }
     }
 }
