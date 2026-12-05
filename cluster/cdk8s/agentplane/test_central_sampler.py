@@ -95,6 +95,10 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
             "anthropic-api/ant-messages/claude-haiku-5-5",
             "anthropic-api/ant-messages/claude-fable-5-2",
         ],
+        "antigravity-gemini-flash": [
+            "antigravity/ant-messages/gemini-3-flash",
+            "antigravity/ant-messages/gemini-3.5-flash-lite",
+        ],
         "chatgpt-sub-gpt6": [
             "chatgpt-sub/oai-responses/gpt-6.2-astra",
             "chatgpt-sub/oai-responses/gpt-6-luna",
