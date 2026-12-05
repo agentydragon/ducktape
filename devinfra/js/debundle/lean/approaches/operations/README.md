@@ -1025,6 +1025,36 @@ Initializers outside the completion fragment keep their order when they would
 cross a unit, for example `!binding`, an object literal with duplicate keys, or
 a class whose static field reads a binding.
 
+## Reference run
+
+The verdict's `reference` runs the original once, in one concrete world, and
+reports where it stops (`end`: `normal`, `threw` or `stopped`). A stop names the
+module, the unit's ordinal, its `position` in the linked schedule, and a typed
+`cause`:
+
+- `model`: the evaluator reached code CoreJS does not define, after answers
+  like the reference world's. Every world answering alike stops there, a browser
+  among them.
+- `reference-world`: the reference world declined a request. Another world may
+  continue.
+- `fuel`: the unit ran out of the evaluation bound (100000).
+
+The reference world ([`Reference.lean`](../../EsmSplit/Approaches/Operations/Reference.lean))
+answers each host binding with an opaque identity named after it
+(`intrinsic.Symbol`, `intrinsic.Array`, `intrinsic.Object` for those intrinsics)
+and each host property read with `receiver.key`. It declines host function calls,
+`typeof` of host names and all opaque code. Opaque code includes every
+[stand-in](#untouched-modules-as-opaque-stand-ins), so a graph with stand-ins
+stops at its first stand-in that evaluates. It is the cheapest honest world: it
+never invents a result, so a later stop is not an artifact of a made-up answer.
+Running stand-ins as JavaScript would need a world that executes their source.
+
+Each `guarantees` entry gets a `coverage`: `covered` when the run does not stop,
+`before-stop` when every moved unit completes before it, `after-stop` when none
+does, else `straddles-stop`. A move `after-stop` has no modeled behavior in this
+world after the stop, whatever its level. The run is a report: no proof depends
+on it. The [reference stop test](reference_stop_test.mjs) shows each cause.
+
 ## Host profiles
 
 Without premises, every guarantee holds in every modeled host: ambient names
