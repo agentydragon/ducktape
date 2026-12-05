@@ -301,19 +301,19 @@ structure CheckedGraph where
   nodes : Array ESTree.TopLevel
 
 /-- A checked layout of the graph and its guarantee against `baseline` in every
-world that satisfies `intrinsics` (`checkLinkedMove`). Both programs include
+world that satisfies `premises` (`checkLinkedMove`). Both programs include
 the template objects' provider. -/
-structure CheckedLayout (intrinsics : List StableIntrinsic) (baseline : Program) where
+structure CheckedLayout (premises : List HostPremise) (baseline : Program) where
   installed : Program
-  preserves : Preserves (StableIntrinsic.Worlds intrinsics) baseline installed
+  preserves : Preserves (HostPremise.Worlds premises) baseline installed
 
 /-- The graph between operations. Every check compares the current layout,
 `parts`, with the original one, `before` (`installed` with template objects),
 so a state depends only on the operations that were applied to it. `layout`
 is the guarantee of the last check. -/
 structure GraphState where
-  /-- The host profile's stable intrinsics that every move check assumes (`checkLinkedMove`). -/
-  intrinsics : List StableIntrinsic
+  /-- The host premises that every move check assumes (`checkLinkedMove`). -/
+  premises : List HostPremise
   entry : String
   nodes : Array ESTree.TopLevel
   parts : Array GraphPart
@@ -323,17 +323,17 @@ structure GraphState where
   installed : Program
   /-- The link of `installed`, shared by every check: each links the same program. -/
   originalLink : Except String (CheckedLink installed World.probe [])
-  layout : CheckedLayout intrinsics installed
+  layout : CheckedLayout premises installed
 
 /-- Every accepted operation, a batch included, preserves the original graph. -/
 theorem GraphState.preservesBaseline (state : GraphState) :
-    Preserves (StableIntrinsic.Worlds state.intrinsics) state.installed state.layout.installed :=
+    Preserves (HostPremise.Worlds state.premises) state.installed state.layout.installed :=
   state.layout.preserves
 
 private def GraphState.together (state : GraphState) (parts : Array GraphPart) : Program :=
   ⟨state.entry, parts.toList.flatMap (·.modules)⟩
 
-def GraphState.init (intrinsics : List StableIntrinsic) (entry : String) (input : GraphInput) :
+def GraphState.init (premises : List HostPremise) (entry : String) (input : GraphInput) :
     Except String GraphState := do
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
@@ -355,7 +355,7 @@ def GraphState.init (intrinsics : List StableIntrinsic) (entry : String) (input 
   -- A site keeps its binding wherever its unit moves, so both layouts read the
   -- one template object the registry allocates for it.
   let installed ← LinkedInput.installTemplates before templates.toList
-  return { intrinsics, entry, nodes, parts, templates := templates.toList, uses, before, installed
+  return { premises, entry, nodes, parts, templates := templates.toList, uses, before, installed
            originalLink := checkLink installed
            layout := { installed, preserves := Preserves.refl _ installed } }
 
@@ -428,7 +428,7 @@ private def named (result : Except String α) : Except Refused α :=
 /-- Check the layout `parts` against the original graph: the linked schedules
 and every original module's public live cells. A refusal names graph-wide units. -/
 private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
-    Except Refused (CheckedLayout state.intrinsics state.installed) := do
+    Except Refused (CheckedLayout state.premises state.installed) := do
   let after := state.together parts
   named (checkGraph after)
   let candidate ← named (LinkedInput.installTemplates after state.templates)
@@ -442,7 +442,7 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
     match resolve pair.before.linked, resolve pair.after.linked with
     | .ok a, .ok b => backEdges parts original after a b
     | _, _ => []
-  let ⟨_, preserves⟩ ← (checkLinkedMoveNaming state.intrinsics pair (allowInitializerSwap := true)).mapError
+  let ⟨_, preserves⟩ ← (checkLinkedMoveNaming state.premises pair (allowInitializerSwap := true)).mapError
     fun (refused : ExactProjectedSwap.ExchangeRefusal) =>
       ({ reason := refused.reason, units := refused.units, backEdges := edges () } : Refused)
   for original in state.before.modules do

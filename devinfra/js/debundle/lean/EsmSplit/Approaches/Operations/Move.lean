@@ -30,11 +30,11 @@ structure MoveOperation where
   importOrder : List String := []
   deriving Repr, DecidableEq
 
-/-- `intrinsics` are the host profile's stable intrinsics (`StableIntrinsic.Worlds`);
-without a profile there are none and `preserves` holds in every world. -/
-structure Transition (intrinsics : List StableIntrinsic) (source : Program) where
+/-- `premises` are the host premises in force (`HostPremise.Worlds`); without
+any, `preserves` holds in every world. -/
+structure Transition (premises : List HostPremise) (source : Program) where
   output : Program
-  preserves : Preserves (StableIntrinsic.Worlds intrinsics) source output
+  preserves : Preserves (HostPremise.Worlds premises) source output
 
 private structure IndexedBaseline (baseline : Program) where
   source : AuthenticatedSource.IndexedSource
@@ -43,15 +43,15 @@ private structure IndexedBaseline (baseline : Program) where
 
 structure ProvenCoreJS where
   private mk ::
-  /-- The host profile's stable intrinsics, fixed for the whole operation log. -/
-  intrinsics : List StableIntrinsic
+  /-- The host premises in force, fixed for the whole operation log. -/
+  premises : List HostPremise
   baseline : Program
   program : Program
-  preserves : Preserves (StableIntrinsic.Worlds intrinsics) baseline program
+  preserves : Preserves (HostPremise.Worlds premises) baseline program
   private indexed : Option (IndexedBaseline baseline) := none
 
-def initial (intrinsics : List StableIntrinsic) (program : Program) : ProvenCoreJS :=
-  { intrinsics
+def initial (premises : List HostPremise) (program : Program) : ProvenCoreJS :=
+  { premises
     baseline := program
     program
     preserves := Preserves.refl _ program }
@@ -113,7 +113,7 @@ def summarizeUnit (exports : List (Name × Name)) (node : ESTree.TopLevel) (stmt
     hoisted := hoisted
     effect := !stmt.inert }
 
-def initialDecoded (intrinsics : List StableIntrinsic) (decoded : LinkedInput.DecodedSource) :
+def initialDecoded (premises : List HostPremise) (decoded : LinkedInput.DecodedSource) :
     Except String ProvenCoreJS := do
   unless decoded.source.imports.isEmpty do
     throw "checked construction requires an import-free original"
@@ -122,7 +122,7 @@ def initialDecoded (intrinsics : List StableIntrinsic) (decoded : LinkedInput.De
   -- Only literal and alias declarations use the commuting-move proof.
   if decoded.localExports.isEmpty && !decoded.nodes.any (Lower.isDefaultExpression ·.item) &&
       decoded.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
-    return initial intrinsics decoded.program
+    return initial premises decoded.program
   let source ← AuthenticatedSource.checkIndexedSource decoded
   let listed := source.localExports.flatMap (·.names)
   let inlineNames := source.source.exports.filter fun pair => !listed.contains pair
@@ -135,7 +135,7 @@ def initialDecoded (intrinsics : List StableIntrinsic) (decoded : LinkedInput.De
       | _ => throw s!"unsupported omitted source node {item.ordinal}"
     let some node := decoded.nodes[id]? | throw s!"missing source unit {id}"
     return summarizeUnit inlineNames node stmt
-  return { initial intrinsics source.program with indexed := some ⟨source, rfl, bundle⟩ }
+  return { initial premises source.program with indexed := some ⟨source, rfl, bundle⟩ }
 
 def placement (program : Program) (operation : MoveOperation) : EsmSplit.Spec :=
   { entry := program.entry
@@ -172,9 +172,9 @@ private def cycleEdge? (plan : EsmSplit.Plan) : Option (String × String) :=
   plan.mods.findSome? fun m =>
     (m.imports.find? fun (dep, _) => order.idxOf m.name ≤ order.idxOf dep).map fun (dep, _) => (m.name, dep)
 
-private def checkPlanSchedule (intrinsics : List StableIntrinsic) {baseline : Program}
+private def checkPlanSchedule (premises : List HostPremise) {baseline : Program}
     (indexed : IndexedBaseline baseline) (spec : EsmSplit.Spec) (plan : EsmSplit.Plan) :
-    Except String (Transition intrinsics baseline) := do
+    Except String (Transition premises baseline) := do
   let hasHoists := indexed.source.source.body.any fun (_, stmt) => !stmt.unhoisted
   let significant : Nat × CoreJS.Stmt → Option Nat := fun (id, stmt) =>
     if hasHoists && stmt.inert then none else some id
@@ -195,7 +195,7 @@ private def checkPlanSchedule (intrinsics : List StableIntrinsic) {baseline : Pr
       throw "plan failed the placement, linkage or scope checks"
     let output := splitProgramIndexed indexed.source.source.body indexed.bundle plan
     let ⟨_, preserves⟩ ←
-      checkHoistedMove intrinsics indexed.source.program output (allowInitializerSwap := orderChanged)
+      checkHoistedMove premises indexed.source.program output (allowInitializerSwap := orderChanged)
     return { output, preserves := indexed.sourceEq ▸ preserves }
   else
     let built ← IndexedInlineConstructor.constructWithPlan indexed.source indexed.bundle spec plan
@@ -205,9 +205,9 @@ private def checkPlanSchedule (intrinsics : List StableIntrinsic) {baseline : Pr
         have sourceRun := congrArg (runProgram world display fuel) indexed.sourceEq
         rw [sourceRun.symm.trans (built.allOutcomes world display fuel)] }
 
-private def checkIndexedPlan (intrinsics : List StableIntrinsic) {baseline : Program}
+private def checkIndexedPlan (premises : List HostPremise) {baseline : Program}
     (indexed : IndexedBaseline baseline) (spec : EsmSplit.Spec) (plan : EsmSplit.Plan) :
-    Except String (Transition intrinsics baseline) := do
+    Except String (Transition premises baseline) := do
   for module in plan.mods do
     for id in module.stmts do
       for name in (indexed.bundle.stmt id).assigns do
@@ -217,27 +217,27 @@ private def checkIndexedPlan (intrinsics : List StableIntrinsic) {baseline : Pro
   -- binding), so a cycle alone is not refused. A refused cyclic plan names the
   -- cycle first: it makes the entry export a moved unit's capture or runs a
   -- module before a dependency, which the checks below report only as effects.
-  (checkPlanSchedule intrinsics indexed spec plan).mapError fun why =>
+  (checkPlanSchedule premises indexed spec plan).mapError fun why =>
     match cycleEdge? plan with
     | some (importer, dep) => s!"move would create an import cycle between {importer} and {dep}; {why}"
     | none => why
 
-private def checkIndexedMove (intrinsics : List StableIntrinsic) {baseline : Program}
+private def checkIndexedMove (premises : List HostPremise) {baseline : Program}
     (indexed : IndexedBaseline baseline) (program : Program) (operation : MoveOperation) (spec : EsmSplit.Spec) :
-    Except String (Transition intrinsics baseline) := do
+    Except String (Transition premises baseline) := do
   -- A list stays in the public entry even if all of its declarations move.
   let spec := { spec with modules := spec.modules.map fun (owner, selectors) =>
     (owner, if owner == spec.entry then selectors ++ indexed.source.localExports.map (fun row => .stmt row.ordinal)
       else selectors) }
   let plan := planMove program operation spec indexed.bundle
-  match checkIndexedPlan intrinsics indexed spec plan with
+  match checkIndexedPlan premises indexed spec plan with
   | .ok result => return result
   | .error reason =>
     -- The last named use may have moved to a later worker. Keep the earlier
     -- entry request as a side-effect import when it gives a different schedule.
     let retained := retainEntryRequests program plan
     if retained.execOrder == plan.execOrder then throw reason
-    (checkIndexedPlan intrinsics indexed spec retained).mapError (fun _ => reason)
+    (checkIndexedPlan premises indexed spec retained).mapError (fun _ => reason)
 
 /-- `origin` is the path of the original module that `sourceNodes` come from. -/
 def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : String)
@@ -274,18 +274,18 @@ def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.
     throw s!"dependency import order for `{target.name}` must list exactly {dependencies}"
 
 private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
-    Except String (Transition state.intrinsics state.program) := do
+    Except String (Transition state.premises state.program) := do
   operation.checkSelection state.program state.program.entry (state.indexed.map (·.source.nodes))
   let spec := placement state.program operation
-  let denseMove (_ : Unit) : Except String (Transition state.intrinsics state.baseline) := do
+  let denseMove (_ : Unit) : Except String (Transition state.premises state.baseline) := do
     let built ← CheckedMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion
       (planMove state.program operation spec)
     -- The simple-constant proof relates normal completions only; the linked
     -- schedule check adds uncaught exceptions.
     let ⟨_, preserves⟩ ←
-      checkHoistedMove state.intrinsics state.baseline built.program (allowInitializerSwap := true)
-    return ({ output := built.program, preserves } : Transition state.intrinsics state.baseline)
-  let result : Transition state.intrinsics state.baseline ←
+      checkHoistedMove state.premises state.baseline built.program (allowInitializerSwap := true)
+    return ({ output := built.program, preserves } : Transition state.premises state.baseline)
+  let result : Transition state.premises state.baseline ←
     match state.indexed with
     | none => denseMove ()
     | some indexed => do
@@ -293,9 +293,9 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
           indexed.source.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
         match denseMove () with
         | .ok built => pure built
-        | .error _ => checkIndexedMove state.intrinsics indexed state.program operation spec
+        | .error _ => checkIndexedMove state.premises indexed state.program operation spec
       else
-        checkIndexedMove state.intrinsics indexed state.program operation spec
+        checkIndexedMove state.premises indexed state.program operation spec
   let some target := result.output.find operation.target
     | throw "the checked placement is missing the target module"
   operation.checkImportOrder target
@@ -305,30 +305,30 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     output := result.output
     preserves := state.preserves.symm.trans result.preserves }
 
-def apply (intrinsics : List StableIntrinsic) (source : Program) (operation : MoveOperation) :
-    Except String (Transition intrinsics source) :=
-  checkedMove (initial intrinsics source) operation
+def apply (premises : List HostPremise) (source : Program) (operation : MoveOperation) :
+    Except String (Transition premises source) :=
+  checkedMove (initial premises source) operation
 
 def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :
     Except String ProvenCoreJS := do
   let transition ← checkedMove state operation
   return {
-    intrinsics := state.intrinsics
+    premises := state.premises
     baseline := state.baseline
     indexed := state.indexed
     program := transition.output
     preserves := state.preserves.trans transition.preserves }
 
 theorem acceptedTransitionPreserves (state : ProvenCoreJS)
-    (transition : Transition state.intrinsics state.program) :
-    Preserves (StableIntrinsic.Worlds state.intrinsics) state.baseline transition.output :=
+    (transition : Transition state.premises state.program) :
+    Preserves (HostPremise.Worlds state.premises) state.baseline transition.output :=
   state.preserves.trans transition.preserves
 
-/-- Without a host profile, an accepted state preserves the baseline in every world. -/
-theorem preservesWithoutProfile (state : ProvenCoreJS) (none : state.intrinsics = []) :
+/-- Without host premises, an accepted state preserves the baseline in every world. -/
+theorem preservesWithoutPremises (state : ProvenCoreJS) (none : state.premises = []) :
     Preserves (fun _ => True) state.baseline state.program := by
-  have every (w : World) : StableIntrinsic.Worlds state.intrinsics w := by
-    rw [none]; simp [StableIntrinsic.Worlds]
+  have every (w : World) : HostPremise.Worlds state.premises w := by
+    rw [none]; simp [HostPremise.Worlds]
   exact ⟨fun w _ final => state.preserves.1 w (every w) final,
     fun w _ v out world view => state.preserves.2 w (every w) v out world view⟩
 

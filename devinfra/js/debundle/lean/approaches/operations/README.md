@@ -979,14 +979,18 @@ a class whose static field reads a binding.
 
 ## Host profiles
 
-Without a profile, every guarantee holds in every modeled host: ambient names
+Without premises, every guarantee holds in every modeled host: ambient names
 such as `Math` lower as reads from the world, which may return anything and
-have effects. `--host-profile NAME` (a leading flag in every mode) adds named
-premises about the host. Each accepted move then preserves normal completion
-**and** uncaught exceptions ([Uncaught exceptions](#uncaught-exceptions)) in
-every host that satisfies them (`StableIntrinsic.Worlds` in
-[`Hoisted.lean`](../../EsmSplit/Approaches/Operations/Hoisted.lean)). Neither
-guarantee is weakened.
+have effects. A premise is one named assumption about the host; a profile is a
+named bundle of premises. `--host-profile NAME` (at most once) and
+`--host-premise ID` (repeatable), leading flags in every mode, put premises in
+force ([`HostPremise.lean`](../../EsmSplit/CoreJS/HostPremise.lean)). Each
+accepted move then preserves normal completion **and** uncaught exceptions
+([Uncaught exceptions](#uncaught-exceptions)) in every host that satisfies
+them: they are the hypothesis `HostPremise.Worlds`, not axioms. Neither
+guarantee is weakened. An unknown name, a premise given twice (also through
+the profile) and two premises fixing one host read to different results are
+refused.
 
 | Profile            | Premise                                                                                                                                                                             | What it admits                                                                                                                                                                      |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1009,11 +1013,14 @@ code cannot replace `Math` within a modeled run: an assignment to a global
 binding does not lower, and a property write to a host value such as
 `globalThis` is `unknown`.
 
-The verdict adds `hostProfile`: `name`, `stableIntrinsics` (descriptor IDs) and
-`premises` (their text). It lists the premises offered to every move, not
-which moves needed them. The [host profile test](host_profile_test.mjs) moves
-`const ANGLE = Math.PI / 12` and `var HALF = Math.PI / 2` ahead of a logging
-prologue: each is refused without the profile, accepted with it, and the
+`Math.PI@2` can also be given alone, as `--host-premise Math.PI@2`.
+
+The verdict adds `hostAssumptions`: `profile` (or `null`) and `premises`, each
+with `id`, `text` and `source` (`profile:<name>` or `flag`). It lists the
+premises offered to every move, not which moves needed them. The
+[host profile test](host_profile_test.mjs) moves `const ANGLE = Math.PI / 12`
+and `var HALF = Math.PI / 2` ahead of a logging prologue: each is refused
+without premises, accepted with the profile or the premise alone, and the
 consumer prints the same output.
 
 The ordered-plan route's `browser-page` contract still uses `Math.PI@1`,

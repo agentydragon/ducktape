@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.ExactProjectedSwap
+import EsmSplit.CoreJS.HostPremise
 import EsmSplit.CoreJS.HoistedFunctionLink
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedPivotCertificate
@@ -135,14 +136,15 @@ call code that does. A binding the initializer reads in another region gets
 the same protection, except from that region's own local declaration, so no
 crossed unit writes it. A refusal lists the linked unit ids it names.
 
-The result holds in every world that satisfies `intrinsics` (a host profile's
-stable intrinsics, `StableIntrinsic.Worlds`); with none, in every world. Only
-the pivot proof uses them, to show that an initializer reading one completes
+The result holds in every world that satisfies `premises`
+(`HostPremise.Worlds`); with none, in every world. Only the pivot proof uses
+their stable intrinsics, to show that an initializer reading one completes
 normally wherever it runs. -/
-def checkLinkedMoveNaming (intrinsics : List StableIntrinsic) {source candidate : Program}
+def checkLinkedMoveNaming (premises : List HostPremise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :
     Except ExactProjectedSwap.ExchangeRefusal (PLift (SameExports source candidate ∧
-      Preserves (StableIntrinsic.Worlds intrinsics) source candidate)) :=
+      Preserves (HostPremise.Worlds premises) source candidate)) :=
+  let intrinsics := HostPremise.intrinsics premises
   match checkExactMove pair allowInitializerSwap with
   | .ok ⟨exports, runs⟩ =>
     return ⟨exports, preserves_of_runs fun w _ n => runs w n⟩
@@ -161,21 +163,21 @@ def checkLinkedMoveNaming (intrinsics : List StableIntrinsic) {source candidate 
     | .ok ⟨level, _, ⟨equivalent, exports, throws⟩⟩ =>
       match level, equivalent with
       | .allOutcomes, runs =>
-        return ⟨exports, preserves_of_runs runs⟩
+        return ⟨exports, preserves_of_runs fun w hw => runs w (HostPremise.intrinsics_worlds hw)⟩
       | .normalCompletion, normal =>
-        return ⟨exports, normal, throws⟩
+        return ⟨exports, Preserves.mono ⟨normal, throws⟩ fun _ => HostPremise.intrinsics_worlds⟩
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}")
 
-def checkLinkedMove (intrinsics : List StableIntrinsic) {source candidate : Program}
+def checkLinkedMove (premises : List HostPremise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :
     Except String (PLift (SameExports source candidate ∧
-      Preserves (StableIntrinsic.Worlds intrinsics) source candidate)) :=
-  (checkLinkedMoveNaming intrinsics pair allowInitializerSwap).mapError (·.reason)
+      Preserves (HostPremise.Worlds premises) source candidate)) :=
+  (checkLinkedMoveNaming premises pair allowInitializerSwap).mapError (·.reason)
 
-def checkHoistedMove (intrinsics : List StableIntrinsic) (source candidate : Program)
+def checkHoistedMove (premises : List HostPremise) (source candidate : Program)
     (allowInitializerSwap := false) :
     Except String (PLift (SameExports source candidate ∧
-      Preserves (StableIntrinsic.Worlds intrinsics) source candidate)) := do
-  checkLinkedMove intrinsics (← checkProbePair source candidate) allowInitializerSwap
+      Preserves (HostPremise.Worlds premises) source candidate)) := do
+  checkLinkedMove premises (← checkProbePair source candidate) allowInitializerSwap
 
 end EsmSplit.Approaches.Operations
