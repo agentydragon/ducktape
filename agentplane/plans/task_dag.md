@@ -803,9 +803,9 @@ list contract.
 without exposing creation/templates. **Storage decided (operator, 2026-12-04):** "Sandbox templates
 should move into database like sandboxes are going" (`SANDBOX_TEMPLATE_RECORD_DB`). Still open: who
 publishes the backend's full configurations, how `SandboxTemplate`s and app/deployment launch
-defaults become one coherent catalogue, and how revisions/snapshots are retained. Compare
-Git/deployment-owned publication with a backend-managed catalogue; no app dependency or new
-mandatory process is assumed. Full catalogue visibility and pinning approved configuration across
+defaults become one coherent catalogue, and how revisions/snapshots are retained. **Publication
+decided (operator, 2026-12-05):** Git-authored Crossplane declarations write templates to the
+database (`SANDBOX_TEMPLATE_RECORD_DB`). No app dependency or new mandatory process is assumed. Full catalogue visibility and pinning approved configuration across
 restarts are accepted; storage/ownership and the explicit update interface remain to review.
 Revisit when selecting fresh-environment creation, not as a gate on Session delegation.
 
@@ -3577,7 +3577,7 @@ flowchart LR
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
     ENVIRONMENT_SERVICE_SOLE_OWNER[EnvironmentService is the only reader and writer of Sandbox records]
     SANDBOX_RECORD_DB[Move the durable Sandbox record into an Agentplane database]
-    SANDBOX_TEMPLATE_RECORD_DB[Move SandboxTemplates into the Agentplane database]
+    SANDBOX_TEMPLATE_RECORD_DB[Move SandboxTemplates into the Agentplane database, declared through Crossplane]
     ENVIRONMENT_RECORD_GRANULARITY[Deferred: reconsider the Environment record's granularity]
     ENVIRONMENT_ATTACHMENT_AUTH[Authenticate the Environment attachment, not a Kubernetes owner]
     WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN[Decision: certificates and revocation instead of a per-request lookup?]
@@ -3685,8 +3685,10 @@ today and we will go back to consider refactoring it once it no longer lives in 
 Sequencing: "first move to DB, then consider granularity and such". The database record carries
 today's Sandbox record over as one row that EnvironmentService owns. Kubernetes keeps the Pods,
 VMs and volumes its provisioner manages; the Sandbox CR becomes provisioning derived from the row.
-Kept open: "I might potentially still want to have it in a crossplane cr if it comes to it", a
-Crossplane declaration writing through the EnvironmentService API as Identities and policy do.
+Crossplane (2026-12-05): "The move of those templates - and probably environments too - should come with xplane CRs that
+configure them in DB, that's how the current ones should be managed". Plan an Environment kind in `crossplane-provider-agentplane` that
+writes through the EnvironmentService API, beside API-created Environments. Staging declares no
+Sandboxes in Git today.
 Identity deletion keeps its claims as built (operator chose to decide later, 2026-12-04).
 
 Preserve existing Environment UIDs: Dispatcher placement, queued work and History use them.
@@ -3703,9 +3705,12 @@ reference could replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`). Related:
 going". Sequenced after `SANDBOX_RECORD_DB`, reusing its database, write-through, import and
 authority switch. No shape was given, so carry today's `SandboxTemplate` over as for Sandboxes.
 
-Today cdk8s generates the templates from Git (`cluster/cdk8s/agentplane/staging.py`) and Flux applies
-them. The move needs a publication path that writes through the EnvironmentService API; Identities
-and policy already use a Crossplane declaration for this. Kubernetes readers to replace first:
+**Publication decided (operator, 2026-12-05):** "The move of those templates - and probably environments too - should come with xplane CRs that
+configure them in DB, that's how the current ones should be managed". The move ships a template kind in
+`crossplane-provider-agentplane` ([`cluster/providers/agentplane`](../../cluster/providers/agentplane/README.md))
+that writes through new EnvironmentService template RPCs, as the Identity kind writes through
+PolicyService. The four staging templates that cdk8s generates and Flux applies today
+(`cluster/cdk8s/agentplane/staging.py`) become those declarations. Kubernetes readers to replace first:
 launcher-relay admission (its `MutatingPolicy` reads the template's Pod spec, `launcher_relay.py`),
 the App's `list` grant and the `claude-ai` diagnostics role. Sandboxes name templates; keep the
 names stable across the import. Catalogue questions beyond storage stay in

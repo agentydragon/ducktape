@@ -308,13 +308,16 @@ the Agentplane API.
 Environment as it is today and revisit refactoring once it no longer lives in Kubernetes CRs: first
 move to the database, then consider granularity. The database record carries today's Sandbox record
 over as one row. Splitting registration, credential binding, attachment and provisioning intent, as
-the questions below explore, waits until after the move. A Crossplane declaration that writes
-through the EnvironmentService API stays possible. Before the move, EnvironmentService becomes the
+the questions below explore, waits until after the move. On December 5 the operator added that
+Environments should "probably" also get Crossplane declarations that write through the
+EnvironmentService API. Before the move, EnvironmentService becomes the
 only component that reads or writes Sandbox records.
 
-**SandboxTemplates, December 4.** The operator decided that "Sandbox templates should move into
-database like sandboxes are going". They follow the Sandbox record and need a publication path
-through the EnvironmentService API to replace today's Git-generated CRs.
+**SandboxTemplates, December 4 and 5.** The operator decided that "Sandbox templates should move
+into database like sandboxes are going", after the Sandbox record, and that "the move of those
+templates ... should come with xplane CRs that configure them in DB, that's how the current ones
+should be managed". Today's Git-generated templates become Crossplane declarations that write
+through the EnvironmentService API, as Identities write through PolicyService.
 [Template task](task_dag.md#sandbox_template_record_db--move-sandboxtemplates-into-the-agentplane-database)
 
 **Open design question.** Which parts need their own records? For example, an optional field on
