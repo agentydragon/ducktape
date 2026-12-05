@@ -105,7 +105,7 @@ require (
 )
 
 // Direct dependency for workspace-gc GitHub API requests.
-require github.com/cli/go-gh/v2 v2.17.0
+require github.com/cli/go-gh/v2 v2.17.1
 
 // Direct dependencies for agentplane/mcp_edge
 require github.com/modelcontextprotocol/go-sdk v1.9.0
