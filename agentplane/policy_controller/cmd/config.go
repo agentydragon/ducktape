@@ -25,17 +25,12 @@ const (
 	maxBindingSweepIntervalSeconds = 3600
 )
 
-// workloadRegistrationStore selects where workload registrations live. CLEANUP(added 2026-12-05): remove
-// with the native WorkloadCredential path once staging runs "database".
+// workloadRegistrationStore is the retired registration store selector: registrations always live in this
+// controller's PostgreSQL database. CLEANUP(added 2026-12-05): remove once the manifests stop setting
+// `workload_registrations`.
 type workloadRegistrationStore string
 
-const (
-	// kubernetesWorkloadRegistrations keeps registrations in WorkloadCredential custom resources.
-	kubernetesWorkloadRegistrations workloadRegistrationStore = "kubernetes"
-	// databaseWorkloadRegistrations keeps them in this controller's PostgreSQL database. The first start
-	// abandons the native records: their workloads request new registrations.
-	databaseWorkloadRegistrations workloadRegistrationStore = "database"
-)
+const databaseWorkloadRegistrations workloadRegistrationStore = "database"
 
 // config is the Policy Controller's complete non-secret deployment contract. The required YAML
 // file is authored through settings.py; service settings have no environment overrides.
@@ -90,7 +85,6 @@ func (e environmentService) validate() error {
 func defaultConfig() config {
 	return config{
 		KubernetesEnabled: true, MetricsBindAddress: ":8080", HealthProbeBindAddress: ":8081",
-		WorkloadRegistrations: kubernetesWorkloadRegistrations,
 	}
 }
 
@@ -166,14 +160,8 @@ func (c config) validate() error {
 			return errors.New("workload_namespaces holds an invalid namespace name")
 		}
 	}
-	switch c.WorkloadRegistrations {
-	case kubernetesWorkloadRegistrations:
-	case databaseWorkloadRegistrations:
-		if c.WorkloadIssuer == "" {
-			return errors.New("database workload_registrations requires workload_issuer")
-		}
-	default:
-		return fmt.Errorf("workload_registrations must be %q or %q", kubernetesWorkloadRegistrations, databaseWorkloadRegistrations)
+	if c.WorkloadRegistrations != "" && c.WorkloadRegistrations != databaseWorkloadRegistrations {
+		return fmt.Errorf("workload_registrations must be %q when set", databaseWorkloadRegistrations)
 	}
 	for _, callers := range [][]string{c.ReaderServices, c.WriterServices, c.PolicyManagerServices} {
 		if err := auth.ValidateServiceCallers(callers); err != nil {
