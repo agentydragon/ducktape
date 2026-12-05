@@ -22,7 +22,13 @@ from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
 from agentplane.crd_group import GROUP
-from agentplane.environments.settings import EnvironmentService, IdentityClaimsEnabled, RuntimeProxy, Settings
+from agentplane.environments.settings import (
+    EnvironmentService,
+    IdentityClaimsEnabled,
+    RecordStore,
+    RuntimeProxy,
+    Settings,
+)
 from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -43,6 +49,7 @@ from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
     central_sampler,
+    database,
     egress,
     environment_sandbox,
     environment_service,
@@ -132,6 +139,12 @@ def action_delegation_actor(env: Environment) -> ServiceAccountRef | None:
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(64)
 _DEFAULT_MEMORY_LIMIT = Size.mebibytes(256)
+# Per replica; only the leader's record mirror and sweep use the pool.
+_DATABASE_CONNECTIONS = 4
+_RECORD_SWEEP_INTERVAL_SECONDS = 300
+_STARTUP_PERIOD_SECONDS = 5
+# migrate.Run allows two minutes to connect and two to migrate; /healthz answers only after both.
+_STARTUP_FAILURE_THRESHOLD = 60
 
 
 def _add_controller_workload(
@@ -146,6 +159,7 @@ def _add_controller_workload(
     memory_request: Size,
     memory_limit: Size | None,
     service_account: ServiceAccount,
+    database_url: EnvValue,
 ) -> ServiceWorkload:
     workload = add_service_workload(
         scope,
@@ -154,6 +168,14 @@ def _add_controller_workload(
         container=endpoint.name,
         image=image,
         extra_ports=[Port(name="health", number=_HEALTH_PORT).container_port()],
+        env_variables={Settings.database_url_env: database_url},
+        startup=http_probe(
+            "/healthz",
+            port=_HEALTH_PORT,
+            initial_delay_seconds=0,
+            period_seconds=_STARTUP_PERIOD_SECONDS,
+            failure_threshold=_STARTUP_FAILURE_THRESHOLD,
+        ),
         readiness=http_probe("/readyz", port=_HEALTH_PORT, initial_delay_seconds=3),
         liveness=http_probe("/healthz", port=_HEALTH_PORT, initial_delay_seconds=10, period_seconds=30),
         resources=ContainerResources(
@@ -182,6 +204,7 @@ class SandboxController(Construct):
         environments_image: str,
         authority: EnvironmentServiceAuthority,
         runtime_proxy_readers: Iterable[ServiceSPIFFEID],
+        database_url: EnvValue,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
@@ -230,6 +253,7 @@ class SandboxController(Construct):
             memory_request=memory_request,
             memory_limit=memory_limit,
             service_account=account,
+            database_url=database_url,
         )
         client = workload_tls.mount_client_certificate(
             environments_scope, container=environments_workload.container, name="environments"
@@ -272,6 +296,9 @@ class SandboxController(Construct):
             metrics_bind_address=f":{_METRICS_PORT.number}",
             health_probe_bind_address=f":{_HEALTH_PORT}",
             runner_gateway_target=environments.authority,
+            record_store=RecordStore(
+                database_max_connections=_DATABASE_CONNECTIONS, sweep_interval_s=_RECORD_SWEEP_INTERVAL_SECONDS
+            ),
         )
         SettingsFile(
             environments_scope,
@@ -306,6 +333,7 @@ class SandboxController(Construct):
             EgressRule.to_entities(Entity.KUBE_APISERVER),
             environments.egress(),
             policy_controller.tls_service(namespace).egress(),
+            database.egress(namespace),
             EgressRule.to_endpoints(
                 environment_sandbox.pods(namespace).cilium, environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT
             ),

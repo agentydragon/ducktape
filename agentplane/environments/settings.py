@@ -102,6 +102,7 @@ class Settings(BaseModel):
     """Static deployment configuration read from the Controller's required YAML file."""
 
     config_file_env: ClassVar[str] = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
+    database_url_env: ClassVar[str] = "AGENTPLANE_ENVIRONMENTS_DATABASE_URL"
     model_config = ConfigDict(extra="forbid")
 
     runner_gateway_tls: ClientTLS | None = None

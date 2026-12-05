@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 import pytest_bazel
@@ -79,7 +80,8 @@ def test_controller_uses_its_mounted_service_certificate(
     env = {entry["name"]: entry for entry in container["env"]}
 
     assert {key for key in env if key.startswith(("AGENTPLANE_SANDBOX_CONTROLLER_", "AGENTPLANE_ENVIRONMENTS_"))} == {
-        config_env
+        config_env,
+        Settings.database_url_env,
     }
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-client-workload")
     client = controller_settings.runner_gateway_tls
@@ -102,6 +104,29 @@ def test_controller_uses_its_mounted_service_certificate(
     assert listener.key_file == str(client.key_file)
     assert listener.ca_file == str(client.ca_file) == workload_tls.TRUST_BUNDLE_FILE
     assert listener.client_ca_file is None
+
+
+def test_controller_mirrors_records_into_its_own_retained_database(
+    staging_manifests: list[dict[str, Any]], controller_settings: Settings
+) -> None:
+    deployment = find_resource(staging_manifests, "Deployment", sandbox_controller.NAME)
+    namespace = deployment["metadata"]["namespace"]
+    container = one(deployment["spec"]["template"]["spec"]["containers"])
+    url = one(entry for entry in container["env"] if entry["name"] == Settings.database_url_env)
+    ref = url["valueFrom"]["secretKeyRef"]
+    credentials = find_resource(staging_manifests, "ExternalSecret", ref["name"], namespace=namespace)
+    database = find_resource(staging_manifests, "Database", "environments", namespace=namespace)["spec"]
+    uri = urlsplit(credentials["spec"]["target"]["template"]["data"][ref["key"]])
+    assert (uri.path, uri.username) == (f"/{database['name']}", database["owner"])
+    assert database["databaseReclaimPolicy"] == "retain"
+    assert controller_settings.record_store is not None
+
+    policy = find_resource(staging_manifests, "CiliumNetworkPolicy", sandbox_controller.NAME)["spec"]
+    assert any(
+        endpoint["matchLabels"].get("k8s:cnpg.io/cluster") == database["cluster"]["name"]
+        for rule in policy["egress"]
+        for endpoint in rule.get("toEndpoints", [])
+    )
 
 
 def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_manifests: list[dict[str, Any]]) -> None:

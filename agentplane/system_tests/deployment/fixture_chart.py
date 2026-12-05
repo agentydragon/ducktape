@@ -268,6 +268,7 @@ BACKEND_DATABASES = (
     Database.HISTORY,
     Database.SESSION_DISPATCHER,
     Database.POLICY,
+    Database.ENVIRONMENTS,
 )
 
 
@@ -725,6 +726,7 @@ def add_backend_services(
             delegate_to_actions=environment_service_delegation_actor is not None,
         ),
         runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
+        database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
         placement=None,
         registry_secret_name=None,
         memory_request=Size.mebibytes(48),

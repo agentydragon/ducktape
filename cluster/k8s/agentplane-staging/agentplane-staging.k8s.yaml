@@ -353,6 +353,46 @@ spec:
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
+  name: postgres-environments-generator
+  namespace: agentplane-staging
+spec:
+  allowRepeat: true
+  digits: 8
+  length: 40
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: postgres-environments
+  namespace: agentplane-staging
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: postgres-environments-generator
+  refreshInterval: 8760h
+  target:
+    name: postgres-environments
+    template:
+      data:
+        dbname: environments
+        host: postgres-rw.agentplane-staging.svc
+        password: "{{ .password }}"
+        port: "5432"
+        uri: postgresql://environments:{{ .password }}@postgres-rw.agentplane-staging.svc:5432/environments
+        username: environments
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+      type: kubernetes.io/basic-auth
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
   name: postgres-electric-generator
   namespace: agentplane-staging
 spec:
@@ -453,6 +493,11 @@ spec:
         name: policy
         passwordSecret:
           name: postgres-policy
+      - ensure: present
+        login: true
+        name: environments
+        passwordSecret:
+          name: postgres-environments
       - ensure: present
         login: true
         name: electric
@@ -604,6 +649,21 @@ spec:
       name: pg_stat_statements
   name: policy
   owner: policy
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: environments
+  namespace: agentplane-staging
+spec:
+  cluster:
+    name: postgres
+  databaseReclaimPolicy: retain
+  extensions:
+    - ensure: present
+      name: pg_stat_statements
+  name: environments
+  owner: environments
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -7017,6 +7077,11 @@ spec:
       automountServiceAccountToken: true
       containers:
         - env:
+            - name: AGENTPLANE_ENVIRONMENTS_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  key: uri
+                  name: postgres-environments
             - name: OTEL_SERVICE_NAME
               value: sandbox-controller
             - name: OTEL_RESOURCE_ATTRIBUTES
@@ -7074,6 +7139,14 @@ spec:
             privileged: false
             readOnlyRootFilesystem: false
             runAsNonRoot: true
+          startupProbe:
+            failureThreshold: 60
+            httpGet:
+              path: /healthz
+              port: 8081
+              scheme: HTTP
+            initialDelaySeconds: 0
+            periodSeconds: 5
           volumeMounts:
             - mountPath: /run/agentplane/environments-client-tls
               name: environments-client-workload-tls
@@ -7430,6 +7503,9 @@ data:
     metrics_bind_address: :8080
     health_probe_bind_address: :8081
     runner_gateway_target: environments.agentplane-staging.svc.cluster.local:8082
+    record_store:
+      database_max_connections: 4
+      sweep_interval_s: 300
 immutable: false
 ---
 apiVersion: cilium.io/v2
@@ -7466,6 +7542,14 @@ spec:
       toPorts:
         - ports:
             - port: "8083"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:cnpg.io/cluster: postgres
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "5432"
               protocol: TCP
     - toEndpoints:
         - matchLabels:

@@ -159,10 +159,11 @@ class Db(Construct):
                 name=role,
                 owner=role,
                 # Disabling the optional sampler must preserve its authored conversations; the Policy
-                # Controller's database holds the Identity records.
+                # Controller's database holds the Identity records, and the Environments database will
+                # hold the Sandbox records.
                 database_reclaim_policy=(
                     DatabaseSpecDatabaseReclaimPolicy.RETAIN
-                    if role in {Database.CENTRAL_SAMPLER, Database.POLICY}
+                    if role in {Database.CENTRAL_SAMPLER, Database.POLICY, Database.ENVIRONMENTS}
                     else DatabaseSpecDatabaseReclaimPolicy.DELETE
                 ),
                 extensions=[

@@ -4870,6 +4870,10 @@ spec:
       kind: Database
       name: policy
       namespace: agentplane-staging
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Database
+      name: environments
+      namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
       name: electric
