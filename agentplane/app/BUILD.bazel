@@ -109,6 +109,7 @@ py_test(
     size = "medium",
     srcs = ["test_api.py"],
     env = {"OTEL_SDK_DISABLED": "true"},
+    requires_docker = True,
     deps = [
         "//:conftest",
         "//agentplane:crd_group",

@@ -6,6 +6,7 @@ import errno
 import json
 import socket
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -89,6 +90,16 @@ async def test_go_app_serves_environment_and_thread_views_from_generated_contrac
     assert threads_response.status_code == 200, threads_response.text
     assert threads_response.json().get("threads", []) == []
     assert not threads_response.json().get("nextPageToken")
+
+
+async def test_unknown_history_session_returns_not_found(http: httpx.AsyncClient) -> None:
+    response = await http.get(
+        f"/upstream/history/v1/sessions/{uuid4()}/events", params={"after_cursor": 0, "limit": 128}
+    )
+    assert response.status_code == 404, response.text
+    error = response.json()
+    assert error["code"] == 5  # gRPC NotFound.
+    assert error["message"] == "session history not found"
 
 
 async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
