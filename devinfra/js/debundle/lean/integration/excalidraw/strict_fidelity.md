@@ -2,15 +2,15 @@
 
 Run `excalidraw_authored_placements` and `visible_elements_region` in this
 package. The replay uses the pinned editor and main bytes from `excalidraw:bundle`
-and the full Rust-authored schedules and selected ownership export. It validates
-the original ordinals, resolved member names and actual evaluation order. The diagnostic plan is a sidecar. The separate ordinary certificate check
+and the selector resolver's authored (`spec_placements`) and selected ownership exports. It validates
+the original ordinals and resolved member names; Lean's diagnostic chooses the evaluation order. The diagnostic plan is a sidecar. The separate ordinary certificate check
 refuses the combined deployment manifest.
-[Measured replay and owner artifacts](https://app.buildbuddy.io/invocation/cad2e2ff-0988-42c9-b087-e2d2cf436852).
+[Measured replay and owner artifacts](https://app.buildbuddy.io/invocation/17e1aa09-b330-4d56-9928-e4d6b77d7491); [visible-elements region](https://app.buildbuddy.io/invocation/cad2e2ff-0988-42c9-b087-e2d2cf436852).
 
 | Request                            | Original executable rows | Concrete / opaque fallback / refused | Lean structural conflicts |
 | ---------------------------------- | -----------------------: | -----------------------------------: | ------------------------: |
-| Full editor                        |                    1,781 |                       1,705 / 68 / 8 |                    60,295 |
-| Full main                          |                    1,620 |                      1,566 / 37 / 17 |                   130,667 |
+| Full editor                        |                    1,781 |                       1,705 / 68 / 8 |                    63,929 |
+| Full main                          |                    1,620 |                      1,566 / 37 / 17 |                    74,171 |
 | Historical selected editor rows    |                      365 |                          364 / 1 / 0 |                    45,120 |
 | Historical selected main row       |                        1 |                            1 / 0 / 0 |                     1,300 |
 | Visible-elements source projection |                        6 |                            6 / 0 / 0 |                         0 |
