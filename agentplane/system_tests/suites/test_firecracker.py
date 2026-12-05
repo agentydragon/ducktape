@@ -21,16 +21,12 @@ pytest_plugins = ("agentplane.system_tests.firecracker.pytest_plugin", "agentpla
 async def test_firecracker_preserves_live_guest(
     cluster: Cluster, native_platform: NativePlatformClients, native_sandbox: Sandboxes, scripted: ScriptedUpstream
 ) -> None:
-    await preserves_live_guest(cluster, native_platform, native_sandbox, scripted)
-
-
-async def test_a_cluster_ca_leaf_naming_the_proxy_is_refused_by_the_guest_runner(
-    cluster: Cluster, native_sandbox: Sandboxes
-) -> None:
-    view = await native_sandbox(f"systest-firecracker-trust-{uuid4().hex[:8]}", template="environment-firecracker")
+    view = await native_sandbox(f"systest-firecracker-{uuid4().hex[:8]}", template="environment-firecracker")
+    # Probe the fresh guest's control listener before creating a Session on it.
     await workload_trust.a_cluster_ca_leaf_naming_the_proxy_is_refused_by_the_runner(
         cluster, view, route=workload_trust.RunnerControlRoute.POD_IP
     )
+    await preserves_live_guest(cluster, native_platform, view, scripted)
 
 
 if __name__ == "__main__":

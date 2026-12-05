@@ -25,7 +25,7 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import RUNNER_READY_SECONDS, NativePlatformClients
 from agentplane.system_tests.driver.native_sandbox import wait_until_running
-from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, VM_WORKING_DIRECTORY, Sandboxes
+from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, VM_WORKING_DIRECTORY
 from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.session import Session
@@ -175,9 +175,11 @@ async def _wait_for_served_certificate(cluster: Cluster, pod_name: str, credenti
 
 
 async def preserves_live_guest(
-    cluster: Cluster, platform: NativePlatformClients, sandbox: Sandboxes, scripted: ScriptedUpstream
+    cluster: Cluster,
+    platform: NativePlatformClients,
+    view: environment_service_pb2.EnvironmentDescriptor,
+    scripted: ScriptedUpstream,
 ) -> None:
-    view = await sandbox(f"systest-firecracker-{uuid4().hex[:8]}", template="environment-firecracker")
     pod = view.kubernetes_diagnostics.pod
     assert pod.uid
     harness = session_pb2.HARNESS_CODEX
