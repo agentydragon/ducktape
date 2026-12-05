@@ -13,7 +13,6 @@ import (
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/view"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -39,9 +38,18 @@ type Access struct {
 	namespace  string
 	identities auth.IdentityUIDReader
 	claims     *sandboxclaims.Owner
-	records    recordstore.Records
+	records    Records
 	reader     *sandboxreader.Reader
 	actor      Actor
+}
+
+// Records reads and writes the Sandboxes, as recordstore.Records does.
+type Records interface {
+	// Reader reads the Sandboxes where the writes go.
+	Reader() client.Reader
+	Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error
+	WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error
+	RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbox) error
 }
 
 // Actor is the service principal whose idempotent creation receipt is recorded.
@@ -51,10 +59,10 @@ type Actor struct{ ServiceSPIFFEID string }
 // templates; identities resolves the live incarnation of Identities in namespace; claims holds the Identity claims of
 // the Sandboxes it binds.
 func New(
-	namespace string, records recordstore.Records, identities auth.IdentityUIDReader, claims *sandboxclaims.Owner, actor Actor,
+	namespace string, records Records, identities auth.IdentityUIDReader, claims *sandboxclaims.Owner, actor Actor,
 ) (*Access, error) {
-	if namespace == "" || records.Objects == nil || identities == nil || claims == nil || actor.ServiceSPIFFEID == "" {
-		return nil, errors.New("Sandbox namespace, Kubernetes client, Identity reader, Identity claims and service actor are required")
+	if namespace == "" || records == nil || identities == nil || claims == nil || actor.ServiceSPIFFEID == "" {
+		return nil, errors.New("Sandbox namespace, Sandbox records, Identity reader, Identity claims and service actor are required")
 	}
 	if err := auth.ValidateServiceCallers([]string{actor.ServiceSPIFFEID}); err != nil {
 		return nil, err

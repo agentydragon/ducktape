@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
@@ -25,7 +26,7 @@ func Launcher(t *testing.T, namespace string, objects client.WithWatch, policy *
 	t.Helper()
 	identities := policy.View()
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: namespace, Objects: objects, Identities: identities,
+		Namespace: namespace, Objects: objects, Records: recordstore.Records{Objects: objects}, Identities: identities,
 	})
 	if err != nil {
 		t.Fatal(err)

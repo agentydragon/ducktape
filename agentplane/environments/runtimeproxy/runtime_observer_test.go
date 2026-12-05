@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -41,7 +40,6 @@ import (
 	toolscache "k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/util/workqueue"
 	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type observedRuntime struct {
@@ -368,7 +366,7 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 	quiescing := f.sandbox.DeepCopy()
 	quiescing.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	quiescing.Status.StopStage = sandboxapi.StopStageQuiescing
-	if err := f.objects.Status().Update(t.Context(), quiescing); err != nil {
+	if err := f.rows.WriteStatus(t.Context(), quiescing); err != nil {
 		t.Fatal(err)
 	}
 	started, err := executorpb.NewExecutorClient(publicConn).StartProcess(execCtx, &executorpb.StartProcessRequest{
@@ -468,7 +466,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 			if test.mutate != nil {
 				sandbox := f.sandbox.DeepCopy()
 				test.mutate(sandbox)
-				if err := f.objects.Status().Update(t.Context(), sandbox); err != nil {
+				if err := f.rows.WriteStatus(t.Context(), sandbox); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -517,7 +515,7 @@ func TestExecutionConnectionReportsVerifiedEnvironmentFailures(t *testing.T) {
 				sandbox := f.sandbox.DeepCopy()
 				sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 				sandbox.Status.Incarnation = nil
-				return f.objects.Status().Update(t.Context(), sandbox)
+				return f.rows.WriteStatus(t.Context(), sandbox)
 			},
 		},
 		{
@@ -525,7 +523,7 @@ func TestExecutionConnectionReportsVerifiedEnvironmentFailures(t *testing.T) {
 			mutate: func(f *sandboxFixture) error {
 				sandbox := f.sandbox.DeepCopy()
 				sandbox.Status.Incarnation = nil
-				return f.objects.Status().Update(t.Context(), sandbox)
+				return f.rows.WriteStatus(t.Context(), sandbox)
 			},
 		},
 		{
@@ -544,7 +542,7 @@ func TestExecutionConnectionReportsVerifiedEnvironmentFailures(t *testing.T) {
 				sandbox := f.sandbox.DeepCopy()
 				sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 				sandbox.Status.StopStage = sandboxapi.StopStageQuiescing
-				return f.objects.Status().Update(t.Context(), sandbox)
+				return f.rows.WriteStatus(t.Context(), sandbox)
 			},
 		},
 		{
@@ -755,7 +753,7 @@ func TestRuntimeObserverKeepsUnchangedDestinationOnSandboxUpdate(t *testing.T) {
 	updated := f.sandbox.DeepCopy()
 	updated.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	updated.Status.StopStage = sandboxapi.StopStageQuiescing
-	if err := f.objects.Status().Update(t.Context(), updated); err != nil {
+	if err := f.rows.WriteStatus(t.Context(), updated); err != nil {
 		t.Fatal(err)
 	}
 	oldDone := make(chan struct{})
@@ -886,7 +884,8 @@ func (t countingTransport) RoundTrip(request *http.Request) (*http.Response, err
 	return t.next.RoundTrip(request)
 }
 
-func TestRuntimeHeartbeatsReadNoSandboxOrPodFromTheAPIServer(t *testing.T) {
+// Heartbeats read Pods from the inventory cache and the Sandbox from its row, never from the API server.
+func TestRuntimeHeartbeatsMakeNoAPIServerRequests(t *testing.T) {
 	f := newSandboxFixture(t)
 	pod := f.pod.DeepCopy()
 	pod.Status.PodIP = "127.0.0.1"
@@ -903,21 +902,21 @@ func TestRuntimeHeartbeatsReadNoSandboxOrPodFromTheAPIServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	health := watchhealth.New()
-	g := f.newServerReading(t, inventory, health)
+	g := f.newServerReading(t, f.reader(inventory), health)
 	g.config.RunnerSecurity = peertls.Security{Mode: peertls.Insecure}
-	for _, watched := range []client.Object{&sandboxapi.Sandbox{}, &corev1.Pod{}} {
-		informer, err := inventory.GetInformer(t.Context(), watched)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := informer.AddEventHandler(g.RuntimeDiscoveryHandler()); err != nil {
-			t.Fatal(err)
-		}
+	informer, err := inventory.GetInformer(t.Context(), &corev1.Pod{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := informer.AddEventHandler(g.RuntimeDiscoveryHandler()); err != nil {
+		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	cacheDone := make(chan error, 1)
 	go func() { cacheDone <- inventory.Start(ctx) }()
+	following := make(chan error, 1)
+	go func() { following <- g.FollowSandboxRows(ctx, f.rows) }()
 	if !inventory.WaitForCacheSync(ctx) {
 		t.Fatal("cache did not sync")
 	}
@@ -937,6 +936,7 @@ func TestRuntimeHeartbeatsReadNoSandboxOrPodFromTheAPIServer(t *testing.T) {
 		cancel()
 		<-finished
 		<-cacheDone
+		<-following
 	}()
 	poll := time.NewTicker(time.Millisecond)
 	defer poll.Stop()
@@ -954,7 +954,7 @@ func TestRuntimeHeartbeatsReadNoSandboxOrPodFromTheAPIServer(t *testing.T) {
 	baseline := requests.Load()
 	awaitHeartbeats(runtime.heartbeats.Load() + 50)
 	if added := requests.Load() - baseline; added != 0 {
-		t.Fatalf("50 runtime heartbeats made %d Sandbox or Pod API requests", added)
+		t.Fatalf("50 runtime heartbeats made %d API server requests", added)
 	}
 }
 
@@ -998,12 +998,11 @@ func (r *incarnationRuntime) WatchState(request *environmentruntimepb.WatchState
 	return stream.Context().Err()
 }
 
-// TestRuntimeObserversFollowSandboxRows reads Sandboxes only from their rows and runs no Sandbox informer: the row's
-// change notice starts the observer, and a new incarnation whose notice was lost replaces it once the listener
-// reconnects. The Runtime answers once per observation, so no heartbeat can start the second observer.
+// TestRuntimeObserversFollowSandboxRows runs no Sandbox informer: the recorded row starts the observer, and a new
+// incarnation whose notice was lost replaces it once the listener reconnects. The Runtime answers once per
+// observation, so no heartbeat can start the second observer.
 func TestRuntimeObserversFollowSandboxRows(t *testing.T) {
 	f := newSandboxFixture(t)
-	records, db := recordstoretesting.Listening(t)
 	pods := api.Clientset.CoreV1().Pods(f.namespace)
 	serveLocally := func(pod *corev1.Pod) *corev1.Pod {
 		t.Helper()
@@ -1017,9 +1016,7 @@ func TestRuntimeObserversFollowSandboxRows(t *testing.T) {
 		return served
 	}
 	serveLocally(f.pod.DeepCopy())
-	health := watchhealth.New()
-	health.MarkSynced()
-	g := f.newServerReading(t, recordstore.Reader{Store: records, Objects: f.objects}, health)
+	g := f.newServer(t)
 	g.config.RunnerSecurity = peertls.Security{Mode: peertls.Insecure}
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(sandboxapi.EnvironmentRuntimeServicePort)))
 	if err != nil {
@@ -1032,7 +1029,7 @@ func TestRuntimeObserversFollowSandboxRows(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	following := make(chan error, 1)
-	go func() { following <- g.FollowSandboxRows(ctx, records) }()
+	go func() { following <- g.FollowSandboxRows(ctx, f.rows) }()
 	observing := make(chan error, 1)
 	go func() { observing <- g.RunRuntimeObservers(ctx) }()
 	defer func() {
@@ -1040,16 +1037,6 @@ func TestRuntimeObserversFollowSandboxRows(t *testing.T) {
 		<-following
 		<-observing
 	}()
-	current := func() *sandboxapi.Sandbox {
-		t.Helper()
-		var sandbox sandboxapi.Sandbox
-		if err := f.objects.Get(ctx, client.ObjectKeyFromObject(f.sandbox), &sandbox); err != nil {
-			t.Fatal(err)
-		}
-		return &sandbox
-	}
-
-	recordstoretesting.Record(t, db, current())
 	awaitConnection(t, g, string(f.sandbox.UID), "test-boot-"+string(f.pod.UID), ctx.Done())
 
 	replacement := f.pod.DeepCopy()
@@ -1061,11 +1048,8 @@ func TestRuntimeObserversFollowSandboxRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	replacement = serveLocally(replacement)
-	sandbox := current()
+	sandbox := f.sandbox.DeepCopy()
 	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: replacement.Name, UID: string(replacement.UID)}
-	if err := f.objects.Status().Update(ctx, sandbox); err != nil {
-		t.Fatal(err)
-	}
-	recordstoretesting.ChangeWithLostNotice(t, db, current())
+	recordstoretesting.ChangeWithLostNotice(t, f.db, sandbox)
 	awaitConnection(t, g, string(f.sandbox.UID), "test-boot-"+string(replacement.UID), ctx.Done())
 }

@@ -56,7 +56,7 @@ go_test(
     name = "service_test",
     size = "medium",
     srcs = [
-        "delegated_resume_envtest_test.go",
+        "delegated_resume_test.go",
         "diagnostics_test.go",
         "environment_grants_test.go",
         "records_test.go",
@@ -122,6 +122,8 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/environments/access",
+        "//agentplane/environments/internal/recordstore",
+        "//agentplane/environments/internal/recordstore/testing",
         "//agentplane/environments/internal/resume",
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/service",

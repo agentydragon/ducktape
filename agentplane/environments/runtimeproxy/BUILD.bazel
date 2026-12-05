@@ -123,6 +123,8 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
+        "//agentplane/environments/internal/recordstore",
+        "//agentplane/environments/internal/recordstore/testing",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",

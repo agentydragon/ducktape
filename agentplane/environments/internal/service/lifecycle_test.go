@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
@@ -44,60 +47,112 @@ import (
 const (
 	testNamespace         = "agentplane"
 	testSandbox           = "workspace"
-	testSandboxUID        = "sandbox-uid"
+	testSandboxUID        = "00000000-0000-4000-8000-00000000000a"
+	replacementSandboxUID = "00000000-0000-4000-8000-00000000000b"
 	executionUID          = "execution-uid"
 	executionIdentityName = "workspace-identity"
 )
 
-func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
+var sandboxKey = types.NamespacedName{Namespace: testNamespace, Name: testSandbox}
 
-type testPatchClient struct {
-	client.WithWatch
-	patch func(context.Context, client.Object, client.Patch, ...client.PatchOption) error
+func TestMain(m *testing.M) {
+	os.Exit(recordstoretesting.RunTests(func() int { return policyservicetesting.RunTests(m.Run) }))
 }
 
-func (c testPatchClient) Patch(ctx context.Context, object client.Object, patch client.Patch, options ...client.PatchOption) error {
-	if c.patch != nil {
-		return c.patch(ctx, object, patch, options...)
+// lifecycleObjects is the test Sandbox's row beside the ServiceAccounts objects holds.
+type lifecycleObjects struct {
+	objects client.WithWatch
+	db      *sql.DB
+	rows    *recordstore.Store
+	faults  writeFaults
+}
+
+// writeFaults run before and after each Sandbox spec write resume makes; an error from either is the write's.
+type writeFaults struct {
+	before, after func(context.Context) error
+}
+
+// faultyRecords are the rows with faults around each spec write.
+type faultyRecords struct {
+	recordstore.Records
+	faults writeFaults
+}
+
+func (r faultyRecords) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error {
+	if r.faults.before != nil {
+		if err := r.faults.before(ctx); err != nil {
+			return err
+		}
 	}
-	return c.WithWatch.Patch(ctx, object, patch, options...)
+	if err := r.Records.WriteSpec(ctx, sandbox, change); err != nil {
+		return err
+	}
+	if r.faults.after != nil {
+		return r.faults.after(ctx)
+	}
+	return nil
+}
+
+// records are the rows as resume reads and writes them, with every other kind from objects.
+func (o lifecycleObjects) records() lifecycle.Records {
+	return faultyRecords{Records: recordstore.Records{Objects: o.objects, Store: o.rows, Authoritative: true}, faults: o.faults}
+}
+
+// withFaults is o with before and after, either of which may be nil, around each Sandbox spec write.
+func (o lifecycleObjects) withFaults(before, after func(context.Context) error) lifecycleObjects {
+	o.faults = writeFaults{before: before, after: after}
+	return o
+}
+
+// sandbox is the test Sandbox's row.
+func (o lifecycleObjects) sandbox(t *testing.T) *sandboxapi.Sandbox {
+	t.Helper()
+	sandbox, err := o.rows.Get(t.Context(), sandboxKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sandbox
+}
+
+// sandboxConflict is the Conflict a write over a changed Sandbox row fails with.
+func sandboxConflict(reason string) error {
+	return apierrors.NewConflict(schema.GroupResource{Group: sandboxapi.GroupVersion.Group, Resource: "sandboxes"}, testSandbox, errors.New(reason))
 }
 
 type lifecycleHarness struct {
-	client  client.WithWatch
 	service *resume.Manager
 	conn    grpc.ClientConnInterface
 }
 
-func newPolicy(t *testing.T, object client.WithWatch) *policyservicetesting.Fixture {
+func newPolicy(t *testing.T, objects lifecycleObjects) *policyservicetesting.Fixture {
 	t.Helper()
-	return policyservicetesting.New(t, object, testNamespace, peertls.SandboxControllerURI)
+	return policyservicetesting.New(t, objects.objects, testNamespace, peertls.SandboxControllerURI)
 }
 
-func newHarness(t *testing.T, object client.WithWatch, operatorServiceCallers []string) lifecycleHarness {
-	return newConfiguredHarness(t, newPolicy(t, object), object, operatorServiceCallers, nil, nil, false)
+func newHarness(t *testing.T, objects lifecycleObjects, operatorServiceCallers []string) lifecycleHarness {
+	return newConfiguredHarness(t, newPolicy(t, objects), objects, operatorServiceCallers, nil, nil, false)
 }
 
 // newPolicyHarness is newHarness over a policy the test already created Identities through.
-func newPolicyHarness(t *testing.T, policy *policyservicetesting.Fixture, object client.WithWatch, operatorServiceCallers []string) lifecycleHarness {
-	return newConfiguredHarness(t, policy, object, operatorServiceCallers, nil, nil, false)
+func newPolicyHarness(t *testing.T, policy *policyservicetesting.Fixture, objects lifecycleObjects, operatorServiceCallers []string) lifecycleHarness {
+	return newConfiguredHarness(t, policy, objects, operatorServiceCallers, nil, nil, false)
 }
 
 func newIdentityHarness(
 	t *testing.T,
 	policy *policyservicetesting.Fixture,
-	object client.WithWatch,
+	objects lifecycleObjects,
 	operatorServiceCallers []string,
 	rules *reader.Index[access.Rule],
 	policyReady func() error,
 ) lifecycleHarness {
-	return newConfiguredHarness(t, policy, object, operatorServiceCallers, rules, policyReady, true)
+	return newConfiguredHarness(t, policy, objects, operatorServiceCallers, rules, policyReady, true)
 }
 
 func newConfiguredHarness(
 	t *testing.T,
 	policy *policyservicetesting.Fixture,
-	object client.WithWatch,
+	objects lifecycleObjects,
 	operatorServiceCallers []string,
 	rules *reader.Index[access.Rule],
 	policyReady func() error,
@@ -106,7 +161,7 @@ func newConfiguredHarness(
 	t.Helper()
 	identities := policy.View()
 	service, err := resume.NewManager(lifecycle.Options{
-		Namespace: testNamespace, Objects: object, Identities: identities,
+		Namespace: testNamespace, Objects: objects.objects, Records: objects.records(), Identities: identities,
 		WakeServiceCallers:     []string{peertls.NotificationsURI},
 		OperatorServiceCallers: operatorServiceCallers,
 		EnvironmentRules:       rules, PolicyReady: policyReady,
@@ -114,13 +169,12 @@ func newConfiguredHarness(
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection := serveEnvironmentService(t, object, service, identities, identityDelegation)
-	return lifecycleHarness{client: object, service: service, conn: connection}
+	return lifecycleHarness{service: service, conn: serveEnvironmentService(t, objects, service, identities, identityDelegation)}
 }
 
 func serveEnvironmentService(
 	t *testing.T,
-	object client.WithWatch,
+	objects lifecycleObjects,
 	lifecycleManager *resume.Manager,
 	identities *identitycache.Cache,
 	identityDelegation bool,
@@ -139,7 +193,9 @@ func serveEnvironmentService(
 			t.Fatal(err)
 		}
 	}
-	apiService, err := environmentservice.New(testNamespace, object, identities, runtimeconfig.Catalog{}, lifecycleManager, environmentservice.Options{Claims: sandboxclaims.Disabled()})
+	apiService, err := environmentservice.New(testNamespace, objects.objects, identities, runtimeconfig.Catalog{}, lifecycleManager, environmentservice.Options{
+		Claims: sandboxclaims.Disabled(), Records: objects.rows, AuthoritativeRecords: true,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,29 +221,32 @@ func suspendedSandbox(policy *sandboxapi.ResumePolicy, running bool, by sandboxa
 	return sandbox
 }
 
-func testObjects(t *testing.T, sandbox *sandboxapi.Sandbox, executionUID string) client.WithWatch {
+// testObjects records sandbox beside its execution ServiceAccount, which has executionUID.
+func testObjects(t *testing.T, sandbox *sandboxapi.Sandbox, executionUID string) lifecycleObjects {
 	t.Helper()
-	controller := true
-	account := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
+	return recordedObjects(t, sandbox, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
 		Namespace: testNamespace, Name: testSandbox, UID: types.UID(executionUID),
-		OwnerReferences: []metav1.OwnerReference{{
-			APIVersion: sandboxapi.GroupVersion.String(), Kind: "Sandbox", Name: testSandbox,
-			UID: sandbox.UID, Controller: &controller,
-		}},
-	}}
-	return clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(sandbox, account).Build()
+	}})
+}
+
+// recordedObjects records sandbox as the test Sandbox's row beside objects.
+func recordedObjects(t *testing.T, sandbox *sandboxapi.Sandbox, objects ...client.Object) lifecycleObjects {
+	t.Helper()
+	rows, db := recordstoretesting.Listening(t)
+	recordstoretesting.Record(t, db, sandbox)
+	return lifecycleObjects{objects: clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(objects...).Build(), db: db, rows: rows}
 }
 
 // testIdentityObjects is testObjects with the Sandbox acting as the execution Identity, which the test creates
 // through the PolicyService Fixture: newExecutionIdentity.
-func testIdentityObjects(t *testing.T, sandbox *sandboxapi.Sandbox, executionUID string) client.WithWatch {
+func testIdentityObjects(t *testing.T, sandbox *sandboxapi.Sandbox, executionUID string) lifecycleObjects {
 	t.Helper()
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: executionIdentityName}
 	return testObjects(t, sandbox, executionUID)
 }
 
 // newExecutionIdentity is the policy and the execution Identity PolicyService assigned a UID to, over objects.
-func newExecutionIdentity(t *testing.T, objects client.WithWatch) (*policyservicetesting.Fixture, auth.Identity) {
+func newExecutionIdentity(t *testing.T, objects lifecycleObjects) (*policyservicetesting.Fixture, auth.Identity) {
 	t.Helper()
 	policy := newPolicy(t, objects)
 	return policy, policy.CreateIdentityAndWait(t, executionIdentityName)
@@ -264,11 +323,7 @@ func TestServiceWithoutOperatorRoleCannotResumeIdleSuspendedSandbox(t *testing.T
 	if status.Code(err) != codes.PermissionDenied || response != nil {
 		t.Fatalf("non-operator service resume = %+v, %v; want PermissionDenied", response, err)
 	}
-	var got sandboxapi.Sandbox
-	if err := objects.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: testSandbox}, &got); err != nil {
-		t.Fatal(err)
-	}
-	if !got.Spec.Running || got.Spec.WakeGeneration != 4 {
+	if got := objects.sandbox(t); !got.Spec.Running || got.Spec.WakeGeneration != 4 {
 		t.Fatalf("denied non-operator service changed Sandbox spec = %+v", got.Spec)
 	}
 }
@@ -376,12 +431,12 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		policy, caller := newExecutionIdentity(t, objects)
 		rules := selfResumeRules(caller, nil)
 		patches := 0
-		object := testPatchClient{WithWatch: objects, patch: func(_ context.Context, object client.Object, _ client.Patch, _ ...client.PatchOption) error {
+		faulty := objects.withFaults(func(context.Context) error {
 			patches++
 			rules.DeleteBinding("resume-grant")
-			return apierrors.NewConflict(schema.GroupResource{Resource: "sandboxes"}, object.GetName(), errors.New("policy changed during resume"))
-		}}
-		h := newIdentityHarness(t, policy, object, nil, rules, func() error { return nil })
+			return sandboxConflict("policy changed during resume")
+		}, nil)
+		h := newIdentityHarness(t, policy, faulty, nil, rules, func() error { return nil })
 		err := h.delegatedResume(t, caller, 5)
 		if status.Code(err) != codes.PermissionDenied || patches != 1 {
 			t.Fatalf("revoked resume = %v after %d patches, want one attempt and denial", err, patches)
@@ -396,12 +451,12 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		target := policy.CreateIdentityAndWait(t, "target-agent")
 		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
 		patches := 0
-		object := testPatchClient{WithWatch: objects, patch: func(ctx context.Context, object client.Object, _ client.Patch, _ ...client.PatchOption) error {
+		faulty := objects.withFaults(func(context.Context) error {
 			patches++
 			policy.DeleteIdentityAndWait(t, target)
-			return apierrors.NewConflict(schema.GroupResource{Resource: "sandboxes"}, object.GetName(), errors.New("target Identity changed during resume"))
-		}}
-		h := newIdentityHarness(t, policy, object, nil, rules, func() error { return nil })
+			return sandboxConflict("target Identity changed during resume")
+		}, nil)
+		h := newIdentityHarness(t, policy, faulty, nil, rules, func() error { return nil })
 		err := h.delegatedResume(t, caller, 5)
 		if status.Code(err) != codes.NotFound || patches != 1 {
 			t.Fatalf("stale target Identity resume = %v after %d patches, want NotFound after one attempt", err, patches)
@@ -417,19 +472,17 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		replacement := policy.CreateIdentityAndWait(t, "replacement-agent")
 		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
 		patches := 0
-		object := testPatchClient{WithWatch: objects, patch: func(ctx context.Context, object client.Object, _ client.Patch, _ ...client.PatchOption) error {
+		// The rebinding changes the row under the resume's write, which then conflicts.
+		faulty := objects.withFaults(func(ctx context.Context) error {
 			patches++
-			var current sandboxapi.Sandbox
-			if err := objects.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: testSandbox}, &current); err != nil {
-				t.Fatal(err)
+			current, err := objects.rows.Get(ctx, sandboxKey)
+			if err != nil {
+				return err
 			}
 			current.Spec.Identity = &sandboxapi.IdentityRef{Name: replacement.Name}
-			if err := objects.Update(ctx, &current); err != nil {
-				t.Fatal(err)
-			}
-			return apierrors.NewConflict(schema.GroupResource{Resource: "sandboxes"}, object.GetName(), errors.New("target rebound during resume"))
-		}}
-		h := newIdentityHarness(t, policy, object, nil, rules, func() error { return nil })
+			return objects.rows.WriteSpec(ctx, current)
+		}, nil)
+		h := newIdentityHarness(t, policy, faulty, nil, rules, func() error { return nil })
 		err := h.delegatedResume(t, caller, 5)
 		if status.Code(err) != codes.NotFound || patches != 1 {
 			t.Fatalf("rebound target resume = %v after %d patches, want NotFound after one attempt", err, patches)
@@ -442,12 +495,12 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		policy, caller := newExecutionIdentity(t, objects)
 		rules := selfResumeRules(caller, nil)
 		patches := 0
-		object := testPatchClient{WithWatch: objects, patch: func(ctx context.Context, object client.Object, _ client.Patch, _ ...client.PatchOption) error {
+		faulty := objects.withFaults(func(context.Context) error {
 			patches++
 			policy.DeleteIdentityAndWait(t, caller)
-			return apierrors.NewConflict(schema.GroupResource{Resource: "sandboxes"}, object.GetName(), errors.New("caller Identity changed during resume"))
-		}}
-		h := newIdentityHarness(t, policy, object, nil, rules, func() error { return nil })
+			return sandboxConflict("caller Identity changed during resume")
+		}, nil)
+		h := newIdentityHarness(t, policy, faulty, nil, rules, func() error { return nil })
 		err := h.delegatedResume(t, caller, 5)
 		if status.Code(err) != codes.NotFound || patches != 1 {
 			t.Fatalf("deleted caller Identity resume = %v after %d patches, want NotFound after one attempt", err, patches)
@@ -461,12 +514,12 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		rules := selfResumeRules(caller, nil)
 		var policyErr error
 		patches := 0
-		object := testPatchClient{WithWatch: objects, patch: func(_ context.Context, object client.Object, _ client.Patch, _ ...client.PatchOption) error {
+		faulty := objects.withFaults(func(context.Context) error {
 			patches++
 			policyErr = errors.New("policy reader became unavailable")
-			return apierrors.NewConflict(schema.GroupResource{Resource: "sandboxes"}, object.GetName(), errors.New("Sandbox changed during resume"))
-		}}
-		h := newIdentityHarness(t, policy, object, nil, rules, func() error { return policyErr })
+			return sandboxConflict("Sandbox changed during resume")
+		}, nil)
+		h := newIdentityHarness(t, policy, faulty, nil, rules, func() error { return policyErr })
 		err := h.delegatedResume(t, caller, 5)
 		if status.Code(err) != codes.Unavailable || patches != 1 {
 			t.Fatalf("unready policy retry = %v after %d patches, want Unavailable after one attempt", err, patches)
@@ -498,7 +551,7 @@ func TestServiceWithoutDelegationGrantCannotDelegateTokenlessResume(t *testing.T
 func TestTargetReplacementAndRequestedStopAreNotOrdinaryResumeTargets(t *testing.T) {
 	t.Run("replacement UID", func(t *testing.T) {
 		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 1)
-		sandbox.UID = "replacement-sandbox-uid"
+		sandbox.UID = replacementSandboxUID
 		objects := testIdentityObjects(t, sandbox, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		rules := selfResumeRules(caller, nil)
@@ -570,11 +623,7 @@ func TestIncompleteCurrentGenerationIdleSuspensionIsStillStopping(t *testing.T) 
 			assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_QUIESCING || assessment.GetTargetGeneration() != 4 {
 			t.Fatalf("resume assessment = %v; want failed quiescing at generation 4", st.Details()[0])
 		}
-		var current sandboxapi.Sandbox
-		if err := objects.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: testSandbox}, &current); err != nil {
-			t.Fatal(err)
-		}
-		if !current.Spec.Running || current.Spec.WakeGeneration != 4 {
+		if current := objects.sandbox(t); !current.Spec.Running || current.Spec.WakeGeneration != 4 {
 			t.Fatalf("incomplete idle resume mutated state: spec=%+v", current.Spec)
 		}
 	})
@@ -608,13 +657,12 @@ func TestOldGenerationDoesNotAdvanceASecondWakeAndConcurrentConflictRereads(t *t
 		}
 	})
 	t.Run("two simultaneous requests converge on one generation", func(t *testing.T) {
-		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 8)
-		sandbox.ResourceVersion = "1"
-		base := testObjects(t, sandbox, executionUID)
+		objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 8), executionUID)
 		var mu sync.Mutex
 		arrived := 0
 		release := make(chan struct{})
-		objects := testPatchClient{WithWatch: base, patch: func(ctx context.Context, object client.Object, patch client.Patch, options ...client.PatchOption) error {
+		// Both requests have read generation 8 before either writes.
+		objects = objects.withFaults(func(context.Context) error {
 			mu.Lock()
 			arrived++
 			if arrived == 2 {
@@ -622,8 +670,8 @@ func TestOldGenerationDoesNotAdvanceASecondWakeAndConcurrentConflictRereads(t *t
 			}
 			mu.Unlock()
 			<-release
-			return base.Patch(ctx, object, patch, options...)
-		}}
+			return nil
+		}, nil)
 		h := newHarness(t, objects, []string{peertls.AppURI})
 		client := environmentpb.NewEnvironmentServiceClient(h.conn)
 		type result struct {
@@ -652,24 +700,19 @@ func TestOldGenerationDoesNotAdvanceASecondWakeAndConcurrentConflictRereads(t *t
 				t.Fatalf("concurrent outcome = %+v", got.response)
 			}
 		}
-		var current sandboxapi.Sandbox
-		if err := objects.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: testSandbox}, &current); err != nil {
-			t.Fatal(err)
-		}
-		if requested != 1 || changed != 1 || current.Spec.WakeGeneration != 9 {
+		if current := objects.sandbox(t); requested != 1 || changed != 1 || current.Spec.WakeGeneration != 9 {
 			t.Fatalf("concurrent requests requested=%d changed=%d generation=%d", requested, changed, current.Spec.WakeGeneration)
 		}
 	})
 	t.Run("resource version conflict retries against same token", func(t *testing.T) {
-		base := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 5), executionUID)
 		conflicts := 0
-		objects := testPatchClient{WithWatch: base, patch: func(ctx context.Context, object client.Object, patch client.Patch, options ...client.PatchOption) error {
+		objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 5), executionUID).withFaults(func(context.Context) error {
 			if conflicts == 0 {
 				conflicts++
-				return apierrors.NewConflict(schema.GroupResource{Group: sandboxapi.GroupVersion.Group, Resource: "sandboxes"}, testSandbox, errors.New("resource version changed"))
+				return sandboxConflict("resource version changed")
 			}
-			return base.Patch(ctx, object, patch, options...)
-		}}
+			return nil
+		}, nil)
 		h := newHarness(t, objects, []string{peertls.AppURI})
 		response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 5))
 		if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED || response.GetWakeGeneration() != 6 {
@@ -682,15 +725,14 @@ func TestOldGenerationDoesNotAdvanceASecondWakeAndConcurrentConflictRereads(t *t
 }
 
 func TestLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
-	base := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 9), executionUID)
 	patches := 0
-	objects := testPatchClient{WithWatch: base, patch: func(ctx context.Context, object client.Object, patch client.Patch, options ...client.PatchOption) error {
-		patches++
-		if err := base.Patch(ctx, object, patch, options...); err != nil {
-			return err
-		}
-		return errors.New("connection closed after patch may have committed")
-	}}
+	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 9), executionUID).withFaults(
+		func(context.Context) error {
+			patches++
+			return nil
+		},
+		func(context.Context) error { return errors.New("connection closed after the write may have committed") },
+	)
 	h := newHarness(t, objects, []string{peertls.AppURI})
 	client := environmentpb.NewEnvironmentServiceClient(h.conn)
 	_, err := client.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 9))
@@ -757,35 +799,25 @@ func TestResumeTokenBindsTargetAndGeneration(t *testing.T) {
 }
 
 func TestAutomaticWakeDeletionRacesGuardedPatch(t *testing.T) {
-	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 5)
-	sandbox.Finalizers = []string{"test.allegedly.works/hold-deletion"}
-	base := testIdentityObjects(t, sandbox, executionUID)
+	base := testIdentityObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, sandboxapi.SuspendedByIdle, 5), executionUID)
 	policy, identity := newExecutionIdentity(t, base)
 	patches := 0
-	objects := testPatchClient{WithWatch: base, patch: func(ctx context.Context, object client.Object, patch client.Patch, options ...client.PatchOption) error {
+	objects := base.withFaults(func(ctx context.Context) error {
 		patches++
-		// All policy checks have completed. Deletion advances resourceVersion before the wake's
-		// optimistic-lock patch.
-		var current sandboxapi.Sandbox
-		if err := base.Get(ctx, client.ObjectKeyFromObject(object), &current); err != nil {
+		// All policy checks have completed. The deletion request changes the row before the wake's guarded write.
+		current, err := base.rows.Get(ctx, sandboxKey)
+		if err != nil {
 			return err
 		}
-		if err := base.Delete(ctx, &current); err != nil {
-			return err
-		}
-		return base.Patch(ctx, object, patch, options...)
-	}}
+		return base.rows.RequestDeletion(ctx, current)
+	}, nil)
 	h := newPolicyHarness(t, policy, objects, nil)
 	response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(5, identityRequester(identity.Name, identity.UID)))
 	assessment := response.GetWake()
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_FAILED || assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED {
 		t.Fatalf("wake racing deletion = %+v, %v", assessment, err)
 	}
-	var current sandboxapi.Sandbox
-	if err := base.Get(t.Context(), client.ObjectKeyFromObject(sandbox), &current); err != nil {
-		t.Fatal(err)
-	}
-	if current.DeletionTimestamp == nil || current.Spec.WakeGeneration != 5 || patches != 1 {
+	if current := base.sandbox(t); current.DeletionTimestamp == nil || current.Spec.WakeGeneration != 5 || patches != 1 {
 		t.Fatalf("deletion wake mutation: timestamp=%v generation=%d patches=%d", current.DeletionTimestamp, current.Spec.WakeGeneration, patches)
 	}
 }
@@ -822,7 +854,7 @@ func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
 			if tc.named != "" {
 				sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: tc.named}
 			}
-			objects := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(sandbox).Build()
+			objects := recordedObjects(t, sandbox)
 			policy := newPolicy(t, objects)
 			agent := policy.CreateIdentityAndWait(t, "agent")
 			h := newPolicyHarness(t, policy, objects, nil)
@@ -852,21 +884,20 @@ func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
 }
 
 func TestAutomaticWakeConflictWithExplicitResumeAdvancesOneGeneration(t *testing.T) {
-	base := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 9), executionUID)
 	patches := 0
 	var rpc environmentpb.EnvironmentServiceClient
-	objects := testPatchClient{WithWatch: base, patch: func(ctx context.Context, object client.Object, patch client.Patch, options ...client.PatchOption) error {
+	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 9), executionUID).withFaults(func(context.Context) error {
 		patches++
 		if patches == 1 {
 			// The automatic path has authorized generation 10. Let the explicit owner win before
-			// its patch reaches the API server.
+			// its write reaches the row.
 			response, err := rpc.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 9))
 			if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED {
 				return fmt.Errorf("explicit contender = %+v, %v", response, err)
 			}
 		}
-		return base.Patch(ctx, object, patch, options...)
-	}}
+		return nil
+	}, nil)
 	h := newHarness(t, objects, []string{peertls.AppURI})
 	rpc = environmentpb.NewEnvironmentServiceClient(h.conn)
 	response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(9, serviceRequester(peertls.NotificationsURI)))
@@ -882,26 +913,21 @@ func TestAutomaticWakeConflictWithExplicitResumeAdvancesOneGeneration(t *testing
 }
 
 func TestAutomaticWakeLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
-	base := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 9), executionUID)
 	patches := 0
-	objects := testPatchClient{WithWatch: base, patch: func(ctx context.Context, object client.Object, patch client.Patch, options ...client.PatchOption) error {
-		patches++
-		if err := base.Patch(ctx, object, patch, options...); err != nil {
-			return err
-		}
-		return errors.New("reply lost after automatic patch committed")
-	}}
+	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 9), executionUID).withFaults(
+		func(context.Context) error {
+			patches++
+			return nil
+		},
+		func(context.Context) error { return errors.New("reply lost after the automatic write committed") },
+	)
 	h := newHarness(t, objects, nil)
 	response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(9, serviceRequester(peertls.NotificationsURI)))
 	assessment := response.GetWake()
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN || assessment.GetTargetGeneration() != 9 {
 		t.Fatalf("lost automatic reply = %+v, %v", assessment, err)
 	}
-	var current sandboxapi.Sandbox
-	if err := base.Get(t.Context(), client.ObjectKey{Namespace: testNamespace, Name: testSandbox}, &current); err != nil {
-		t.Fatal(err)
-	}
-	if patches != 1 || current.Spec.WakeGeneration != 10 {
+	if current := objects.sandbox(t); patches != 1 || current.Spec.WakeGeneration != 10 {
 		t.Fatalf("patches=%d generation=%d, want one attempt with committed generation 10", patches, current.Spec.WakeGeneration)
 	}
 }
