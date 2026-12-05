@@ -6,9 +6,12 @@ Paths relative to `devinfra/js/debundle/lean/`.
 
 ## Status
 
-Approved (2026-12-05): A, B, C, D0, E (E only where no new promise is needed). Not approved: D, D2, H (host promises), F, G (vendor promises).
+Approved (2026-12-05): A, B, C, D0, E; then D, D2, H as facts implied by `standard-globals` (ECMAScript layer) and a separate browser-host bundle; and declarable prototype promises (`unmodified-{Object,Function,Array}-prototype`, bundle `unmodified-builtin-prototypes`), separate from `standard-globals`. Not approved: F, G.
 
-- A: #22294. D0: #22306 (`Math` methods only; `Object` needs an approved promise).
+- Landed: A #22294, D0 #22306.
+- B deferred: it unblocks 1 owner today (below). It stays as infrastructure for G if G is approved.
+- Next: prototype promises and the D facts on the flat promise list (#22300), then D, C (TS enums, `new LocalClass()`, side-effect-free bundle calls, `var` record field reads, `Object.defineProperty` alias), E.
+
 - Front end: the operations route keeps `const x = <call | member | chain>` as a retained opaque unit (`LinkedInput.opaqueConstInitializer`). An opaque unit is never a pivot, so every item here moves only `var`/`let` forms. esbuild output uses `var`; Tana's `const WY = ut.createContext(…)` stays opaque whatever the proof can do.
 - Excalidraw full spec, `standard-globals`, base `839c734d05` (bbr `c23bd1b1`): 23 owners / 209 units, 57 refused, 14 of them `may throw ahead`:
 
@@ -20,6 +23,12 @@ Approved (2026-12-05): A, B, C, D0, E (E only where no new promise is needed). N
   | `DUMMY_TEXT` `toLocaleUpperCase` (editor 2272)      | textmeasurements, textwrapping, restore, fonts   | H              |
   | `getSpecificColorShades` call (editor 2002)         | colors                                           | C (local call) |
   | `new Random(Date.now())` (editor 3063)              | random                                           | —              |
+
+## Front end: `const` initializers stay opaque
+
+`LinkedInput.opaqueConstInitializer` retains `const x = <call | member | chain>` as an opaque world unit (#20917, written before calls lowered concretely). Opaque units are never pivots, so no proof here moves these. Tana writes `const`, so this caps it whatever the proofs can do. Examples: `const WY = ut.createContext(…)`, `const T = new Pge()` is fine (`new` lowers), `const gF = {apiKey: Me(…)}` is fine (an object literal).
+
+Estimate for lowering them concretely, as `var` declarations already are: drop the rule, fall back to retaining only when concrete lowering fails (the path `var` takes); TDZ is already modeled (`Binding.value = none`, `checkInit?`). ~50–150 lines, 1 PR, mostly `opaque_initializer_test` expectations. Risk: a `const` initializer that lowers but reaches `unknown` at run time used to be world-run and becomes model-run, so a check that was vacuous for it starts constraining it; measure Excalidraw and Tana before/after.
 
 ## Findings that change C and E
 
