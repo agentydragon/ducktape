@@ -3699,6 +3699,25 @@ reference could replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`). Related:
 `KUBERNETES_DECOUPLING_DESIGN`. SandboxTemplates follow (`SANDBOX_TEMPLATE_RECORD_DB`).
 [Architecture review and Environment sketch](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 
+**Authority switch steps (proposed 2026-12-05).** Each runs on staging before the next.
+
+1. Change feed: each `sandbox_record` row gains a `version`; every write NOTIFYs its UID through
+   `postgres/wakeups`.
+2. Reads from the row, behind a setting: EnvironmentService Get/List/Watch, the Runtime proxy, runtime
+   control and the lifecycle policy. Pods and VMs stay Kubernetes reads. Create writes its row before
+   returning, so the caller reads its own create.
+3. Teardown without the CR: label Pods, VMs and PVCs with the Environment UID; the controller deletes
+   them by label, and the row carries the state-volume finalizer. Owner references stay while the CR
+   exists.
+4. Writes to the row: EnvironmentService, the lifecycle policy and the controller write it with
+   optimistic concurrency on `version`; the controller reconciles from the change feed. New
+   Environments keep the CR's API-assigned UID while the CR exists. Open, ask before this step: keep
+   the CR as a projection of the row during a soak, so rollback resumes from CRs, or cut over
+   without one.
+5. Retire the CR per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
+   the store assigns new UIDs, owner references go, then CR instances (own data PR), CRD and RBAC.
+   Needs the Policy Controller off Sandbox CRs (`ENVIRONMENT_SERVICE_SOLE_OWNER`).
+
 ### `SANDBOX_TEMPLATE_RECORD_DB` — move SandboxTemplates into the Agentplane database
 
 **Decided (operator, 2026-12-04):** "Sandbox templates should move into database like sandboxes are
