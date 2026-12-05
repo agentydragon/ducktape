@@ -25,14 +25,15 @@ message PushFrame {
     agentplane.proto.EventEntry entry = 2;
     // Terminal: the journal is sealed at this cursor, and every entry through it precedes this.
     agentplane.proto.Sealed sealed = 3;
-    // Sent on an idle call every 10 s.
+    // Sent on an idle call every 10 s. The ingress answers each with an acknowledgement and ends a
+    // call that sends no frame for 30 s.
     Heartbeat heartbeat = 4;
     // Alternative first frame for an explicitly authorized central sampler.
     SamplerAnnouncement sampler_announce = 5;
   }
 }
 
-// The ingress repeats its latest acknowledgement on an idle call every 10 s.
+// Sent after each commit, and in answer to every heartbeat.
 message Acknowledgement {
   // Every entry of the Session through this cursor is committed, including entries supplied by
   // another call. May exceed this call's sent prefix; never decreases within a call.

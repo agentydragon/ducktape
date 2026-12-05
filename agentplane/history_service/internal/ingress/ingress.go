@@ -34,21 +34,14 @@ const (
 	commitByteLimit  = 1024 * 1024
 )
 
-// Timing paces a call. Journal writers heartbeat on an idle call at the rate the protocol names, so a deployment
-// serves with the protocol's values; only a test shortens them.
-type Timing struct {
-	// IdleAck is how long the ingress waits for a frame before it repeats its acknowledgement.
-	IdleAck time.Duration
-	// SilenceLimit is how long a call may go without a frame before the ingress ends it.
-	SilenceLimit time.Duration
-}
-
 // Service is the SessionJournalIngress server. Each call uses the subject admitted by the RPC method, and the
 // Session it announces is bound to the ServiceAccount or Identity that first pushed it.
 type Service struct {
 	session_ingresspb.UnimplementedSessionJournalIngressServer
-	History             *storage.Store
-	Timing              Timing
+	History *storage.Store
+	// SilenceLimit is how long a call may go without a frame before the ingress ends it. Journal writers
+	// heartbeat on an idle call, so it exceeds the heartbeat interval the protocol names.
+	SilenceLimit        time.Duration
 	SamplerServiceActor string
 }
 
@@ -105,7 +98,7 @@ func (s *Service) Push(stream pushStream) error {
 	}
 	frames := readFrames(stream)
 	defer frames.stop()
-	c := &pushCall{history: s.History, timing: s.Timing, stream: stream, frames: frames, log: slog.Default(), service: s}
+	c := &pushCall{history: s.History, silenceLimit: s.SilenceLimit, stream: stream, frames: frames, log: slog.Default(), service: s}
 	return c.failure(c.run(ctx, caller))
 }
 
@@ -134,12 +127,12 @@ func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
 }
 
 type pushCall struct {
-	history *storage.Store
-	timing  Timing
-	stream  pushStream
-	frames  *frameReader
-	log     *slog.Logger
-	service *Service
+	history      *storage.Store
+	silenceLimit time.Duration
+	stream       pushStream
+	frames       *frameReader
+	log          *slog.Logger
+	service      *Service
 	// revalidate overrides stream admission checks in focused journal tests. Production calls leave
 	// it nil and revalidate the admitted workload on every durable write.
 	revalidate func(context.Context) error
@@ -153,7 +146,7 @@ func (c *pushCall) revalidateStream(ctx context.Context) error {
 }
 
 func (c *pushCall) run(ctx context.Context, caller pusher) error {
-	first, timedOut, err := c.frames.next(c.timing.SilenceLimit)
+	first, timedOut, err := c.frames.next(c.silenceLimit)
 	switch {
 	case errors.Is(err, io.EOF):
 		return status.Error(codes.InvalidArgument, "the call ended unannounced")
@@ -279,9 +272,8 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 }
 
 func (c *pushCall) receive(ctx context.Context, j *journal) error {
-	var silent time.Duration
 	for {
-		frame, timedOut, err := c.frames.next(c.timing.IdleAck)
+		frame, timedOut, err := c.frames.next(c.silenceLimit)
 		switch {
 		case errors.Is(err, io.EOF):
 			// The writer reconnects and resumes after the last acknowledgement; keep what arrived.
@@ -289,25 +281,18 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 		case err != nil:
 			return err
 		case timedOut:
-			if silent += c.timing.IdleAck; silent >= c.timing.SilenceLimit {
-				return status.Error(codes.Unavailable, "no frame within the silence limit")
-			}
-			if err := c.revalidateStream(ctx); err != nil {
-				return err
-			}
-			if err := c.acknowledge(j.committed, false); err != nil {
-				return err
-			}
-			continue
+			return status.Error(codes.Unavailable, "no frame within the silence limit")
 		}
-		silent = 0
 		switch body := frame.GetFrame().(type) {
 		case *session_ingresspb.PushFrame_Heartbeat:
+			// An idle writer counts the call alive only while acknowledgements arrive, so every heartbeat gets one.
 			if len(j.batch) > 0 {
 				if err := c.commitAndAcknowledge(ctx, j); err != nil {
 					return err
 				}
 			} else if err := c.revalidateStream(ctx); err != nil {
+				return err
+			} else if err := c.acknowledge(j.committed, false); err != nil {
 				return err
 			}
 		case *session_ingresspb.PushFrame_Entry:

@@ -76,10 +76,11 @@ A full queue applies backpressure to the stream.
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,
 History revalidates the original proof through shared workload authentication and requires the same
-caller. An idle acknowledgement and a heartbeat with no pending batch also revalidate, so an idle
-connection cannot keep a revoked credential alive indefinitely. If an accepted credential is cleared
-or its Sandbox is removed, the next such check ends the stream before that write; a still-accepted
-credential remains valid while its Sandbox is finalizing so Runtime can record its final seal.
+caller. A heartbeat with no pending batch also revalidates before History acknowledges it, and a
+call with no frame for 30 seconds ends, so an idle connection cannot keep a revoked credential alive
+indefinitely. If an accepted credential is cleared or its Sandbox is removed, the next such check
+ends the stream before that write; a still-accepted credential remains valid while its Sandbox is
+finalizing so Runtime can record its final seal.
 Revocation is observed at these checks: a Sandbox status change racing a check and its immediately
 following storage transaction can still let that transaction finish, while every later write boundary
 checks again. Previously committed entries remain durable when a stream is refused.

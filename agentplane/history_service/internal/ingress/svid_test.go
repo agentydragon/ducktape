@@ -34,7 +34,7 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, _ := newService(t, Timing{IdleAck: time.Hour, SilenceLimit: 2 * time.Hour})
+	service, _ := newService(t, time.Hour)
 	serverCredentials := ca.Issue(t, transport.HistoryIngressURI)
 	serverTLS, err := serverCredentials.WorkloadServerTLSConfig(transport.HistoryIngressURI)
 	if err != nil {
@@ -53,25 +53,18 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	)
 	session_ingresspb.RegisterSessionJournalIngressServer(server, service)
 	serverAddr := grpcserver.Serve(t, server)
-	idleService := &Service{History: service.History, Timing: Timing{IdleAck: testTiming.IdleAck, SilenceLimit: time.Hour}}
-	idleServer := grpc.NewServer(append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
-	session_ingresspb.RegisterSessionJournalIngressServer(idleServer, idleService)
-	idleAddr := grpcserver.Serve(t, idleServer)
-	connectAt := func(address string, workload workloadauthtesting.Workload) testIngress {
+	connect := func(workload workloadauthtesting.Workload) testIngress {
 		config := ca.Issue(t, workload.URI)
 		security, err := config.ClientCredentials(transport.HistoryIngressURI)
 		if err != nil {
 			t.Fatal(err)
 		}
-		connection, err := grpc.NewClient(address, grpc.WithTransportCredentials(security), grpc.WithNoProxy())
+		connection, err := grpc.NewClient(serverAddr, grpc.WithTransportCredentials(security), grpc.WithNoProxy())
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = connection.Close() })
 		return testIngress{history: service.History, client: session_ingresspb.NewSessionJournalIngressClient(connection)}
-	}
-	connect := func(workload workloadauthtesting.Workload) testIngress {
-		return connectAt(serverAddr, workload)
 	}
 	session := uuid.New()
 	// Mixed certificate and bearer credentials are rejected before Push reaches its handler.
@@ -131,15 +124,9 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	admitted.acknowledged(1, true)
 
 	// Clearing the binding revokes durable writes on an already-admitted stream.
-	idleRevocation := connectAt(idleAddr, first).open(t, "")
-	idleRevocation.send(announce(uuid.New(), 0, ""))
-	idleRevocation.acknowledged(0, false)
 	first.Record.Spec.Binding, first.Record.Spec.Pod = nil, nil
 	if err := first.Objects.Update(t.Context(), first.Record); err != nil {
 		t.Fatal(err)
-	}
-	if code := idleRevocation.refused(); code != codes.Unauthenticated {
-		t.Fatalf("revoked idle acknowledgement: %v", code)
 	}
 	heartbeatRevocation.send(heartbeat())
 	if code := heartbeatRevocation.refused(); code != codes.Unauthenticated {
