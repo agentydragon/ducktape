@@ -32,11 +32,10 @@ func Launcher(t *testing.T, namespace string, objects client.WithWatch, policy *
 		t.Fatal(err)
 	}
 	service, err := environmentservice.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
-		Claims:               sandboxclaims.Disabled(),
-		Records:              records.store,
-		AuthoritativeRecords: true,
-		ServiceReaders:       sets.New(peertls.ActionsURI, peertls.PolicyControllerURI),
-		ServiceLaunchers:     sets.New(peertls.ActionsURI),
+		Claims:           sandboxclaims.Disabled(),
+		Records:          records.store,
+		ServiceReaders:   sets.New(peertls.ActionsURI, peertls.PolicyControllerURI),
+		ServiceLaunchers: sets.New(peertls.ActionsURI),
 	})
 	if err != nil {
 		t.Fatal(err)

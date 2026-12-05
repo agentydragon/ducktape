@@ -69,5 +69,5 @@ func (r Records) Remove(t *testing.T, name types.NamespacedName) {
 
 // writes are where EnvironmentService and resume write r: its rows, with objects for every other kind.
 func (r Records) writes(objects client.Client) recordstore.Records {
-	return recordstore.Records{Objects: objects, Store: r.store, Authoritative: true}
+	return recordstore.Records{Objects: objects, Store: r.store}
 }

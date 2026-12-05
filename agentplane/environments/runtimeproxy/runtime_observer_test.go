@@ -705,8 +705,8 @@ func TestRuntimeObserverReconnectsBeforeNextDiscoveryAndFencesOldBoot(t *testing
 	}
 	g := f.newServer(t)
 	g.config.RunnerSecurity = peertls.Security{Mode: peertls.Insecure}
-	// The Sandbox's only event: transport loss must trigger its own retry.
-	g.RuntimeDiscoveryHandler().OnAdd(f.sandbox, true)
+	// The only discovery event: transport loss must trigger its own retry.
+	g.RuntimeDiscoveryHandler().OnAdd(f.pod, true)
 	listener, err := net.Listen("tcp", "127.0.0.1:9090")
 	if err != nil {
 		t.Fatal(err)
@@ -836,7 +836,7 @@ func TestRuntimeDiscoveryEnqueuesTheSandboxAnEventConcerns(t *testing.T) {
 	labelled := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-runner-pod", Labels: map[string]string{sandboxapi.SandboxLabel: "test-pod-box"}}}
 	handler.OnUpdate(labelled, labelled)
 	handler.OnAdd(&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-unlabelled-pod"}}, false)
-	handler.OnDelete(toolscache.DeletedFinalStateUnknown{Obj: &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "test-deleted-box"}}})
+	handler.OnDelete(toolscache.DeletedFinalStateUnknown{Obj: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-deleted-pod", Labels: map[string]string{sandboxapi.SandboxLabel: "test-deleted-box"}}}})
 	queued := make(map[string]struct{})
 	for g.observerQueue.Len() > 0 {
 		name, _ := g.observerQueue.Get()

@@ -71,7 +71,7 @@ func (r sandboxRows) record(t *testing.T, sandbox *sandboxapi.Sandbox) {
 }
 
 func (r sandboxRows) records() recordstore.Records {
-	return recordstore.Records{Objects: r.objects, Store: r.store, Authoritative: true}
+	return recordstore.Records{Objects: r.objects, Store: r.store}
 }
 
 // read is the named Sandbox's row.

@@ -39,7 +39,7 @@ func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, obje
 		t.Fatal(err)
 	}
 	apiService, err := environmentservice.New(testNamespace, objects.objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
-		Claims: sandboxclaims.Disabled(), WakeExecutors: sets.New(peertls.SessionsURI), Records: objects.rows, AuthoritativeRecords: true,
+		Claims: sandboxclaims.Disabled(), WakeExecutors: sets.New(peertls.SessionsURI), Records: objects.rows,
 	})
 	if err != nil {
 		t.Fatal(err)

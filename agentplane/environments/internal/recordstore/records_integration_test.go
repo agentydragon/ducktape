@@ -4,19 +4,15 @@ import (
 	"testing"
 
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// Authoritative Records write rows alone and refuse a write with the API server's error, so callers' conflict retries
-// and name checks work unchanged.
-func TestAuthoritativeRecordsWriteRowsAndRefuseAsTheAPIServerWould(t *testing.T) {
+// Records refuse a write with the API server's error, so callers' conflict retries and name checks work unchanged.
+func TestRecordsRefuseWritesAsTheAPIServerWould(t *testing.T) {
 	store, _ := openMigrated(t)
 	ctx := t.Context()
-	objects := fake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
-	records := Records{Objects: objects, Store: store, Authoritative: true}
+	records := Records{Store: store}
 
 	sandbox := testSandbox("test-box", "", "test-template", "")
 	if err := records.Create(ctx, sandbox); err != nil {
@@ -48,9 +44,5 @@ func TestAuthoritativeRecordsWriteRowsAndRefuseAsTheAPIServerWould(t *testing.T)
 	}
 	if get(t, store, sandbox).DeletionTimestamp == nil {
 		t.Fatal("the deletion request left the row undeleted")
-	}
-	var resources sandboxapi.SandboxList
-	if err := objects.List(ctx, &resources); err != nil || len(resources.Items) != 0 {
-		t.Fatalf("the API server holds Sandboxes %v (%v), want none", resources.Items, err)
 	}
 }

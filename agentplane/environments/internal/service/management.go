@@ -87,9 +87,6 @@ func (s *Service) ListEnvironmentTemplates(ctx context.Context, _ *emptypb.Empty
 	if err := s.templateLister(ctx); err != nil {
 		return nil, err
 	}
-	if s.records == nil {
-		return nil, status.Error(codes.FailedPrecondition, "environment templates need the record store")
-	}
 	names, err := s.records.TemplateNames(ctx)
 	if err != nil {
 		return nil, templateError(ctx, err)

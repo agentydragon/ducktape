@@ -35,8 +35,7 @@ func WithTemplateWriters(methods auth.Methods, writers []string) (auth.Methods, 
 	return methods.WithServiceCallers(templateMethods, writers)
 }
 
-// templateWriter is the store an admitted template writer writes, and the writer's SPIFFE ID. New requires the store
-// whenever writers are configured.
+// templateWriter is the store an admitted template writer writes, and the writer's SPIFFE ID.
 func (s *Service) templateWriter(ctx context.Context, name string) (*recordstore.Store, string, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {

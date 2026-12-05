@@ -115,12 +115,12 @@ func (o testObjects) forget(t *testing.T, name string) {
 
 // records are the rows as resume reads and writes them, with every other kind from objects.
 func (o testObjects) records() recordstore.Records {
-	return recordstore.Records{Objects: o.objects, Store: o.rows, Authoritative: true}
+	return recordstore.Records{Objects: o.objects, Store: o.rows}
 }
 
 // options are options with the rows as the Sandbox records.
 func (o testObjects) options(options Options) Options {
-	options.Records, options.AuthoritativeRecords = o.rows, true
+	options.Records = o.rows
 	return options
 }
 
