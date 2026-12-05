@@ -45,6 +45,8 @@ type repoCacheFinding struct {
 	recovery bool
 }
 
+type repoCacheActivity string
+
 type repoCacheInventory struct {
 	total       int
 	filesystems []filesystemUsage
@@ -323,7 +325,7 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 	var refsErr error
 	scans, scanCtx := errgroup.WithContext(ctx)
 	inventoryReady, referencesReady := make(chan struct{}), make(chan struct{})
-	events <- cleanupPhase{kind: repoCacheEntries, activity: "Scanning cache entries and checking Bazel references"}
+	events <- repoCacheActivity("Scanning cache entries and checking Bazel references")
 	scans.Go(func() error {
 		defer close(referencesReady)
 		refs, refsErr = plan.references(scanCtx, contents.Name())
@@ -369,10 +371,10 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 	select {
 	case <-remaining:
 	default:
-		events <- cleanupPhase{kind: repoCacheEntries, activity: activity}
+		events <- repoCacheActivity(activity)
 		<-remaining
 	}
-	events <- cleanupPhase{kind: repoCacheEntries}
+	events <- repoCacheActivity("")
 	if err := scans.Wait(); err != nil {
 		events <- repoCacheProblem{err}
 		return

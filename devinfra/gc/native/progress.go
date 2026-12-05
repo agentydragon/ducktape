@@ -59,10 +59,14 @@ func (f progressFrame) render(width int) string {
 		heading, subtle = style.Bold(true), style.Faint(true)
 		filledBar = style.Foreground(lipgloss.Color("6"))
 	}
-	lines = append(lines, heading.MaxWidth(width).Render(f.title))
+	title := f.title
 	for _, activity := range f.activities {
-		lines = append(lines, subtle.MaxWidth(width).Render(activity))
+		next := title + " · " + activity
+		if lipgloss.Width(next) <= width {
+			title = next
+		}
 	}
+	lines = append(lines, heading.MaxWidth(width).Render(title))
 	nameWidth := 12
 	for _, row := range f.rows {
 		nameWidth = max(nameWidth, len(row.kind))
@@ -161,23 +165,17 @@ func (p *terminalProgress) publish(frame progressFrame) {
 
 func (r *baseReport) liveFrame(stopping bool) progressFrame {
 	if stopping {
-		frame := r.progressFrame("Stopping workspace cleanup")
 		if r.activeRemovals > 0 {
-			frame.activities = []string{"Finishing current removal"}
+			return r.progressFrame("Finishing current removal")
 		}
-		return frame
+		return r.progressFrame("Stopping workspace cleanup")
 	}
 	frame := r.progressFrame("Workspace cleanup")
 	if r.checkingPRs > 0 {
 		frame.activities = append(frame.activities, "Checking GitHub PRs")
 	}
-	if r.patchComparisons > 0 {
-		frame.activities = append(frame.activities, "Comparing Git patches")
-	}
-	for _, kind := range progressKinds {
-		if activity := r.activities[kind]; activity != "" {
-			frame.activities = append(frame.activities, activity)
-		}
+	if r.cacheActivity != "" {
+		frame.activities = append(frame.activities, r.cacheActivity)
 	}
 	return frame
 }

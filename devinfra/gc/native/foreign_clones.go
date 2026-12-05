@@ -260,7 +260,6 @@ func (c foreignClone) snapshot(ctx context.Context, known []gitWorktree) (cloneS
 }
 
 func inspectForeignClone(ctx context.Context, source gitRepository, clone cloneSnapshot, prs map[string][]pullRequest, bases []baseFinding) (verdict, string) {
-	clone.repo.events = source.events
 	for _, base := range bases {
 		if base.verdict != candidate && !base.waitsForWorkspace {
 			return keep, fmt.Sprintf("associated output base %q is in use or needs review", base.location.path)

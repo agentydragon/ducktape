@@ -10,12 +10,6 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// cleanupPhase sets the live activity for a kind. Empty activity clears it.
-type cleanupPhase struct {
-	kind     itemKind
-	activity string
-}
-
 type cleanupRemoval struct{ started bool }
 
 func (r *baseReport) removalActivity(event cleanupRemoval) {
@@ -177,8 +171,6 @@ func runCleanup(
 				continue
 			}
 			switch item := event.(type) {
-			case cleanupPhase:
-				report.activities[item.kind] = item.activity
 			case cleanupRemoval:
 				report.removalActivity(item)
 			case gitInventory:
@@ -188,12 +180,6 @@ func runCleanup(
 					report.checkingPRs++
 				} else {
 					report.checkingPRs--
-				}
-			case gitComparingPatches:
-				if item.active {
-					report.patchComparisons++
-				} else {
-					report.patchComparisons--
 				}
 			case gitFinding:
 				report.gitInspected(item)
@@ -221,8 +207,8 @@ func runCleanup(
 				continue
 			}
 			switch item := event.(type) {
-			case cleanupPhase:
-				report.activities[item.kind] = item.activity
+			case repoCacheActivity:
+				report.cacheActivity = string(item)
 			case cleanupRemoval:
 				report.removalActivity(item)
 			case repoCacheInventory:

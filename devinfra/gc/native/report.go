@@ -49,8 +49,7 @@ type baseReport struct {
 	showBases           bool
 	rows                map[itemKind]reportRow
 	checkingPRs         int
-	patchComparisons    int
-	activities          map[itemKind]string
+	cacheActivity       string
 	activeRemovals      int
 	deleteForeignClones bool
 	warnings            []string
@@ -61,7 +60,7 @@ func newReport(out, progress io.Writer, prune, showAll, sizes bool, locations []
 		out: out, progressOut: progress, prune: prune, showAll: showAll, sizes: sizes,
 		total: len(locations), verdicts: map[verdict]int{}, removals: map[removalStatus]int{},
 		log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
-		showBases: true, rows: map[itemKind]reportRow{}, activities: map[itemKind]string{},
+		showBases: true, rows: map[itemKind]reportRow{},
 	}
 	if prune {
 		paths := make([]string, 0, len(locations))
