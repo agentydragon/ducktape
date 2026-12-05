@@ -11,6 +11,13 @@ rust_library(
 )
 
 rust_library(
+    name = "source_line_index",
+    srcs = ["source_line_index.rs"],
+    edition = "2024",
+    deps = ["@crates//:swc_common"],
+)
+
+rust_library(
     name = "js_ast",
     srcs = ["js_ast.rs"],
     crate_root = "js_ast.rs",
@@ -18,6 +25,7 @@ rust_library(
     deps = [
         ":binding_targets",
         ":source_identity",
+        ":source_line_index",
         "@crates//:anyhow",
         "@crates//:serde",
         "@crates//:strum",

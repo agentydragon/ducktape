@@ -44,7 +44,8 @@ use swc_common::Spanned;
 use swc_ecma_ast::*;
 
 use artifact::EmissionFiles;
-use js_ast::{ParsedJsModule, SourceLineIndex};
+use js_ast::ParsedJsModule;
+use source_line_index::SourceLineIndex;
 
 /// `excluded_chunk_ids`: chunks excluded from the emission set (fully
 /// vendor-swapped) — never emitted, so their export surfaces are not

@@ -11,7 +11,7 @@ use source_identity::SourceUnitOrdinal;
 fn records_native_purity_disagreement_with_analyzed_site() {
     let source = "const input = 1;\nconst output = input + 1;\n";
     let (module, source_map) = raw_js_test_support::parse_with_source_map(source);
-    let lines = js_ast::SourceLineIndex::for_source_map(&source_map);
+    let lines = source_line_index::SourceLineIndex::for_source_map(&source_map);
     let location = SourceLocation {
         source_path: "src/main.js".to_owned(),
         start_line: 2,

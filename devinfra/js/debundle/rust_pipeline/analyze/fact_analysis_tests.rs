@@ -1062,7 +1062,7 @@ fn split_comma_list_assigns_per_declarator_source_ranges() {
         "export const A = 1,\n             B = 2,\n             C = 3;\n",
     ] {
         let (module, cm) = parse_with_source_map(source);
-        let line_index = js_ast::SourceLineIndex::for_source_map(&cm);
+        let line_index = source_line_index::SourceLineIndex::for_source_map(&cm);
         let analysis = analyze_chunk(
             &module,
             &AnalysisInputs::default(),

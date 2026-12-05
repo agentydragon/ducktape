@@ -20,6 +20,7 @@ rust_library(
         "//devinfra/js/debundle/rust_pipeline/value_flow",
         "//devinfra/js/debundle/source:binding_targets",
         "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_line_index",
         "//devinfra/js/debundle/spec",
         "@crates//:anyhow",
         "@crates//:rayon",

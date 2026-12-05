@@ -24,10 +24,11 @@ use binding_targets::{
     record_pat_write, record_update_target,
 };
 use js_ast::{
-    ParsedGlobalUses, ParsedJsModule, SourceLineIndex, is_dotted_import_meta_property,
-    is_worker_constructor, item_decl, str_value,
+    ParsedGlobalUses, ParsedJsModule, is_dotted_import_meta_property, is_worker_constructor,
+    item_decl, str_value,
 };
 use js_chunk::FileRole;
+use source_line_index::SourceLineIndex;
 
 mod loader_phase;
 mod loader_reach;

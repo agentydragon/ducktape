@@ -7,11 +7,11 @@ use analysis_vocabulary::inputs::{
 use analysis_vocabulary::purity::Purity;
 use analysis_vocabulary::value::Value;
 use anyhow::{Context, Result, bail};
-use js_ast::SourceLineIndex;
 use js_ast::TopLevelItemView;
 use js_ast::item_var_decl;
 #[cfg(test)]
 use purity::ChunkCodeGraph;
+use source_line_index::SourceLineIndex;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use swc_common::Spanned;
