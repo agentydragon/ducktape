@@ -31,29 +31,42 @@ test("move a read of a record literal's own data property ahead of a host call",
   assert.deepEqual(observeModule(emittedConsumer, host), original);
 });
 
-function checkMove(source, move) {
+function checkMove(source, units, expectedExit) {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reads-"));
   const ast = path.join(tmp, "input.json");
   const operation = path.join(tmp, "move.json");
   writeFileSync(ast, JSON.stringify(dump(source)));
-  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", ...move }]));
-  return run([ast, operation], 1);
+  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  return run([ast, operation], expectedExit);
 }
+
+// Each case moves the record and the read `chosen` past `report`. The record
+// is allocation-only, so the read is what the check judges.
+const read = "var chosen = sizes.large; export { chosen };";
+
+test("move a record and its read past a host call", () => {
+  const source = `report(0); var sizes = { small: 1, large: 2 }; ${read}`;
+  assert.equal(checkMove(source, [1, 2], 0).status, "accepted");
+});
 
 const refused = {
   // Moving the read ahead of the write would read 2 instead of 3.
-  "a write between the record and the read":
-    "report(0); var sizes = { small: 1, large: 2 }; sizes.large = 3; var chosen = sizes.large; export { chosen };",
-  "a getter":
-    "report(0); var sizes = { get large() { report(1); return 2; } }; var chosen = sizes.large; export { chosen };",
+  "a write between the record and the read": "var sizes = { small: 1, large: 2 }; sizes.large = 3;",
   // `large` would come from `Object.prototype`, which the host may change.
-  "a missing key": "report(0); var sizes = { small: 1 }; var chosen = sizes.large; export { chosen };",
+  "a missing key": "var sizes = { small: 1 };",
 };
 
-for (const [name, source] of Object.entries(refused)) {
+for (const [name, record] of Object.entries(refused)) {
   test(`refuse a member read after ${name}`, () => {
     const units = name.startsWith("a write") ? [1, 3] : [1, 2];
-    const verdict = checkMove(source, { units });
-    console.log(JSON.stringify(verdict));
+    const verdict = checkMove(`report(0); ${record} ${read}`, units, 1);
+    assert.match(verdict.reason, new RegExp(`unit ${units[1]} is not a local allocating declaration`));
   });
 }
+
+// A getter record is not allocation-only, so the record itself cannot run
+// ahead and the read never reaches the projection.
+test("refuse a getter record ahead of a host call", () => {
+  const source = `report(0); var sizes = { get large() { report(1); return 2; } }; ${read}`;
+  assert.match(checkMove(source, [1, 2], 1).reason, /unit 1 may throw ahead/);
+});
