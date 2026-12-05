@@ -81,7 +81,8 @@ func ForTest(t *testing.T, config *rest.Config, namespace, clientURI string) *Fi
 // write. Identity records always live in PostgreSQL.
 func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI string) identitycache.Peer {
 	t.Helper()
-	peer, _, _ := serve(t, objects, namespace, openRecords(t), nil, clientURI, workloadResolution{})
+	records, _ := openRecords(t)
+	peer, _, _ := serve(t, objects, namespace, records, nil, clientURI, workloadResolution{})
 	return peer
 }
 
@@ -95,13 +96,14 @@ func RunTests(run func() int) int {
 	return postgres.RunIntegrationTests(run, postgres.NoMigrations, &database)
 }
 
-// openRecords opens the Identity store of a PolicyService served now.
-func openRecords(t *testing.T) *identitystore.Store {
+// openRecords opens the Identity store of a PolicyService served now, on a new database at the returned URL.
+func openRecords(t *testing.T) (*identitystore.Store, string) {
 	t.Helper()
 	if database == nil {
 		t.Fatal("PolicyService requires PostgreSQL: call policyservice.RunTests from TestMain")
 	}
-	store, err := identitystore.Open(t.Context(), database.Clone(t), 8)
+	databaseURL := database.Clone(t)
+	store, err := identitystore.Open(t.Context(), databaseURL, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +111,8 @@ func openRecords(t *testing.T) *identitystore.Store {
 	if err := store.Listen(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	return store
+	startRegistrations(t, store)
+	return store, databaseURL
 }
 
 // ServeClaimOwner serves PolicyService over an empty Kubernetes client. Identity records and claims live in PostgreSQL.
@@ -120,7 +123,7 @@ func ServeClaimOwner(t *testing.T, namespace, ownerURI, ownerKind string) identi
 	if err := kind.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	records := openRecords(t)
+	records, _ := openRecords(t)
 	scheme := runtime.NewScheme()
 	if err := policyapi.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
@@ -163,6 +166,7 @@ func serveConfigured(
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.EnableWorkloadAuthoritySelection()
 	if lookup.reader != "" {
 		if err := service.ConfigureWorkloadResolution(map[string][]string{lookup.reader: lookup.namespaces}); err != nil {
 			t.Fatal(err)

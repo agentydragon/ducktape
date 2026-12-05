@@ -1,4 +1,4 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library")
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "policyservice",
@@ -13,6 +13,20 @@ go_library(
         "//agentplane/policy/v1:policy_service_go_proto",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)
+
+go_test(
+    name = "policyservice_test",
+    srcs = ["client_test.go"],
+    embed = [":policyservice"],
+    deps = [
+        "//agentplane/identity/credentials/resolver",
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/proto:kubernetes_go_proto",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",

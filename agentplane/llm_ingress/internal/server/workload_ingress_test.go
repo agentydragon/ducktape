@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -111,11 +110,8 @@ func newWorkloadIngressTestServer(
 	serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
 	clientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
 
-	svidResolver, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace},
+	svidResolver := workload.SVIDResolver(t, []string{workload.Sandbox.Namespace},
 		policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).View())
-	if err != nil {
-		t.Fatal(err)
-	}
 	handler, err := newIngressHandler(config{
 		LiteLLMURL:  backendURL,
 		LiteLLMKey:  testBackendKey,

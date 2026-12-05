@@ -68,7 +68,7 @@ func fakeCertManagerCreate(ctx context.Context, c client.WithWatch, obj client.O
 	})
 }
 
-func testRequester(t *testing.T, c client.Client) requester.Requester {
+func testRequester(t *testing.T, c client.Client) requester.Lifecycle {
 	t.Helper()
 	requests, err := requester.New(c, c)
 	if err != nil {

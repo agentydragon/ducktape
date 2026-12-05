@@ -16,7 +16,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -118,10 +117,12 @@ type Options struct {
 	// mutations use instead of the custom resources.
 	AuthoritativeRecords bool
 	RuntimeDiagnostics   RuntimeDiagnostics
-	WorkloadInspector    requester.Inspector
-	ServiceReaders       sets.Set[string]
-	ServiceManagers      sets.Set[string]
-	ServiceLaunchers     sets.Set[string]
+	// WorkloadInspector reads Sandbox registrations from PolicyService; nil answers GetEnvironmentIdentityRecord
+	// with Unavailable.
+	WorkloadInspector requester.Inspector
+	ServiceReaders    sets.Set[string]
+	ServiceManagers   sets.Set[string]
+	ServiceLaunchers  sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
 	WakeExecutors sets.Set[string]
 	// TemplateWriters may read and write templates; they need Records.
@@ -417,25 +418,16 @@ func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *env
 		return nil, err
 	}
 	target := request.GetTarget()
+	if s.workloadInspector == nil {
+		return nil, status.Error(codes.Unavailable, "Environment credentials are not served here")
+	}
 	owner := requester.ForSandbox(target.GetNamespace(), target.GetName(), types.UID(target.GetUid()))
-	if s.workloadInspector != nil {
-		record, err := s.workloadInspector.Inspect(ctx, owner)
-		if err != nil {
-			slog.ErrorContext(ctx, "Environment registration read failed", "error", err)
-			return nil, status.Error(codes.Unavailable, "Environment credential is unavailable")
-		}
-		return environmentIdentityRecord(record), nil
-	}
-	record := &workloadapi.WorkloadCredential{}
-	err := s.objects.Get(ctx, types.NamespacedName{Namespace: target.GetNamespace(), Name: target.GetName()}, record)
-	if apierrors.IsNotFound(err) {
-		return &environmentpb.EnvironmentIdentityRecord{}, nil
-	}
+	record, err := s.workloadInspector.Inspect(ctx, owner)
 	if err != nil {
-		slog.ErrorContext(ctx, "Environment credential read failed", "error", err)
+		slog.ErrorContext(ctx, "Environment registration read failed", "error", err)
 		return nil, status.Error(codes.Unavailable, "Environment credential is unavailable")
 	}
-	return environmentIdentityRecord(requester.InspectRecord(record, owner)), nil
+	return environmentIdentityRecord(record), nil
 }
 
 func environmentIdentityRecord(record *requester.Snapshot) *environmentpb.EnvironmentIdentityRecord {

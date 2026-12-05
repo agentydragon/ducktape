@@ -15,6 +15,7 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -133,12 +134,18 @@ func serveDiscoveryWithOptions(t *testing.T, policy *policyservicetesting.Fixtur
 	return environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, service) })), delegated
 }
 
+// serveDiscoveryWithComponentReader reads registrations from the WorkloadCredentials among objects.
 func serveDiscoveryWithComponentReader(t *testing.T, objects client.WithWatch, catalog runtimeconfig.Catalog, wakeServiceCallers []string) environmentpb.EnvironmentServiceClient {
 	t.Helper()
 	policy := newPolicy(t, objects)
+	registrations, err := requester.New(objects, objects)
+	if err != nil {
+		t.Fatal(err)
+	}
 	service, err := New(discoveryNamespace, objects, policy.View(), catalog, discoveryLifecycle(t, policy, objects, wakeServiceCallers), Options{
 		Claims:         sandboxclaims.Disabled(),
 		ServiceReaders: sets.New(peertls.ActionsURI), ServiceManagers: sets.New(peertls.ActionsURI), ServiceLaunchers: sets.New(peertls.RuntimeProxyURI),
+		WorkloadInspector: registrations,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -384,9 +391,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 				Spec:       workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)}}},
 				Status:     workloadapi.WorkloadCredentialStatus{CredentialID: credentialID, URI: uri},
 			}
-			if err := objects.Create(t.Context(), record); err != nil {
-				t.Fatal(err)
-			}
+			policyFixture.RegisterWorkload(t, record)
 			for i := range count {
 				sandbox := sandboxObject(types.UID(fmt.Sprintf("sandbox-%d", i)))
 				sandbox.Name = fmt.Sprintf("workspace-%d", i)
@@ -400,10 +405,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			svids, err := auth.NewSVIDResolver(objects, []string{discoveryNamespace}, identities)
-			if err != nil {
-				t.Fatal(err)
-			}
+			svids := policyFixture.SVIDResolver(t, []string{discoveryNamespace}, identities)
 			connection := grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, Methods(svids), func(server *grpc.Server) {
 				environmentpb.RegisterEnvironmentServiceServer(server, service)
 			}, uri)
@@ -417,7 +419,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 					t.Fatalf("direct Identity GetEnvironment: %v", err)
 				}
 			}
-			// A WorkloadCredential acts as the Identity, so PolicyService would refuse to delete it.
+			// A workload registration acts as the Identity, so PolicyService would refuse to delete it.
 			policyFixture.DeleteOutOfBandAndWait(t, identity)
 			_, admission := rpc.ListEnvironments(t.Context(), &environmentpb.ListEnvironmentsRequest{Limit: 10})
 			if status.Code(admission) != codes.Unauthenticated {

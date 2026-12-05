@@ -114,7 +114,7 @@ func TestIdentityNativeCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	rules := access.NewIndex()
 	rules.PutIdentity(owner.Identity)
 	var policyError error
-	queueStore, dial := serveIdentitySVIDsWithPolicy(t, owner.Objects, policy, inventory, rules,
+	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules,
 		func() error { return policyError })
 	client := dial(owner.URI)
 	request := func() *dispatcherpb.CreateSessionRequest {
@@ -219,7 +219,7 @@ func TestIdentityNativeCreateRechecksTargetAfterSandboxLock(t *testing.T) {
 	addEnvironmentGrant(rules, "lock-bind-session", owner.Identity, "bind_session", policyapi.EnvironmentSelector{
 		BoundIdentity: &policyapi.BoundIdentitySelector{Name: ownerIdentity.GetName()},
 	}, nil)
-	queueStore, dial := serveIdentitySVIDsWithPolicy(t, owner.Objects, policy, inventory, rules, func() error { return nil })
+	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules, func() error { return nil })
 	client := dial(owner.URI)
 	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, ownerIdentity)
 
@@ -258,7 +258,7 @@ func TestIdentityNativeCreateHidesSandboxDeletedWhileWaitingForLock(t *testing.T
 	addEnvironmentGrant(rules, "deleted-bind-session", owner.Identity, "bind_session", policyapi.EnvironmentSelector{
 		BoundIdentity: &policyapi.BoundIdentitySelector{Self: true},
 	}, nil)
-	queueStore, dial := serveIdentitySVIDsWithPolicy(t, owner.Objects, policy, inventory, rules, func() error { return nil })
+	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules, func() error { return nil })
 	client := dial(owner.URI)
 	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, identity)
 
