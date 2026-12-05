@@ -54,6 +54,12 @@ class EnvironmentService(BaseModel):
     service_delegation: ServiceDelegation | None = None
     runtime_proxy: RuntimeProxy | None = Field(default=None, exclude_if=lambda value: value is None)
     runtime_catalog: Catalog | None = None
+    template_writers: tuple[ServiceSPIFFEID, ...] = Field(
+        default=(),
+        exclude_if=lambda value: not value,
+        description="Exact service SVIDs that may read and write templates through the template RPCs; "
+        "they need record_store.",
+    )
 
     @model_validator(mode="after")
     def authentication(self) -> Self:
@@ -158,4 +164,10 @@ class Settings(BaseModel):
         self.policy_service.tls.validate_caller(None, SANDBOX_CONTROLLER_URI)
         if self.record_store is not None and self.record_store.serve_reads and self.environment_service is None:
             raise ValueError("record_store.serve_reads needs environment_service")
+        if (
+            self.record_store is None
+            and self.environment_service is not None
+            and self.environment_service.template_writers
+        ):
+            raise ValueError("environment_service.template_writers needs record_store")
         return self

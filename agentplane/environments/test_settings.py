@@ -113,6 +113,16 @@ def test_record_store_serves_reads_only_with_the_environment_service() -> None:
         Settings.model_validate(base | {"record_store": record_store})
 
 
+def test_template_writers_need_the_record_store() -> None:
+    base = controller_settings() | {"policy_service": policy_service()}
+    writing = {"environment_service": receiver_settings() | {"template_writers": ["spiffe://agentplane/app"]}}
+    record_store = {"database_max_connections": 4, "sweep_interval_s": 300}
+    rendered = Settings.model_validate(base | writing | {"record_store": record_store}).model_dump(mode="json")
+    assert rendered["environment_service"]["template_writers"] == ["spiffe://agentplane/app"]
+    with pytest.raises(ValidationError):
+        Settings.model_validate(base | writing)
+
+
 def test_runtime_proxy_omission_does_not_add_a_deployment_key() -> None:
     receiver = EnvironmentService.model_validate(receiver_settings())
     assert receiver.runtime_proxy is None

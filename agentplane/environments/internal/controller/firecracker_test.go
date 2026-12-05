@@ -63,11 +63,11 @@ func TestFirecrackerRenderAndLayout(t *testing.T) {
 			t.Errorf("missing mount %s", path)
 		}
 	}
-	if validateStateVolume(template) != nil {
+	if validTemplate(template) != nil {
 		t.Fatal("valid Firecracker state layout rejected")
 	}
 	template.Spec.StateVolume.Layout = sandboxapi.VolumeLayout{Type: sandboxapi.DirectoryTree}
-	if validateStateVolume(template) == nil {
+	if validTemplate(template) == nil {
 		t.Fatal("DirectoryTree Firecracker state accepted")
 	}
 }

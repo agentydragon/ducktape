@@ -58,6 +58,7 @@ type Service struct {
 	serviceManagers        sets.Set[string]
 	serviceLaunchers       sets.Set[string]
 	wakeExecutors          sets.Set[string]
+	templateWriters        sets.Set[string]
 	collectionAuthInterval time.Duration
 	runtimeDiagnostics     RuntimeDiagnostics
 	workloadInspector      requester.Inspector
@@ -78,6 +79,9 @@ func New(
 	if options.ServeRecords && options.Records == nil {
 		return nil, errors.New("serving Sandbox records needs the record store")
 	}
+	if options.TemplateWriters.Len() != 0 && options.Records == nil {
+		return nil, errors.New("template writers need the record store")
+	}
 	var sandboxObjects client.Reader = objects
 	var rows *recordstore.Store
 	if options.ServeRecords {
@@ -97,6 +101,7 @@ func New(
 		serviceManagers:        options.ServiceManagers,
 		serviceLaunchers:       options.ServiceLaunchers,
 		wakeExecutors:          options.WakeExecutors,
+		templateWriters:        options.TemplateWriters,
 		collectionAuthInterval: auth.DefaultRevalidationInterval,
 	}, nil
 }
@@ -117,6 +122,8 @@ type Options struct {
 	ServiceLaunchers   sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
 	WakeExecutors sets.Set[string]
+	// TemplateWriters may read and write templates; they need Records.
+	TemplateWriters sets.Set[string]
 }
 
 // Methods admits workload SVID Identities to inventory and resume; direct service roles are
@@ -150,6 +157,10 @@ func Methods(resolver *auth.SVIDResolver) auth.Methods {
 		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:     rule,
 		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:    rule,
 		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:       rule,
+		environmentpb.EnvironmentService_GetEnvironmentTemplate_FullMethodName:       rule,
+		environmentpb.EnvironmentService_CreateEnvironmentTemplate_FullMethodName:    rule,
+		environmentpb.EnvironmentService_UpdateEnvironmentTemplate_FullMethodName:    rule,
+		environmentpb.EnvironmentService_DeleteEnvironmentTemplate_FullMethodName:    rule,
 	}
 }
 

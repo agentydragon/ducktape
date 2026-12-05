@@ -69,6 +69,12 @@ service EnvironmentService {
   rpc SetEnvironmentIdentity(SetEnvironmentIdentityRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {patch: "/v1/environments/{target.namespace}/{target.name}:identity" body: "*"};
   }
+  // The template CRUD is for template writers only: the services named in `template_writers`.
+  rpc GetEnvironmentTemplate(GetEnvironmentTemplateRequest) returns (GetEnvironmentTemplateResponse);
+  rpc CreateEnvironmentTemplate(CreateEnvironmentTemplateRequest) returns (CreateEnvironmentTemplateResponse);
+  rpc UpdateEnvironmentTemplate(UpdateEnvironmentTemplateRequest) returns (UpdateEnvironmentTemplateResponse);
+  // Sandboxes naming a deleted template fail their next start.
+  rpc DeleteEnvironmentTemplate(DeleteEnvironmentTemplateRequest) returns (DeleteEnvironmentTemplateResponse);
 }
 
 // The app resolves presets before sending this complete Environment request. The preset itself is only a label.
@@ -397,3 +403,44 @@ enum SandboxPhase {
   // Being deleted, every Session sealed: its Pod or VM and its state volume are being removed.
   SANDBOX_PHASE_TEARING_DOWN = 6;
 }
+
+// What Sandboxes naming the template start from. Names are unique; the UID tells a template from a later one of the
+// same name.
+message EnvironmentTemplate {
+  string name = 1;
+  string uid = 2;
+  // A `SandboxTemplateSpec` (agentplane/sandboxes/api) as JSON: exactly one of `pod`, `vm` and `firecracker`, its
+  // `stateVolume` and an optional `workspaceVolume`. Unknown fields are refused.
+  google.protobuf.Struct spec = 3;
+}
+
+message GetEnvironmentTemplateRequest {
+  string name = 1;
+  // When supplied, answers only with the template this caller's keyed create made, while it exists.
+  string create_idempotency_key = 2;
+}
+message GetEnvironmentTemplateResponse { EnvironmentTemplate template = 1; }
+
+message CreateEnvironmentTemplateRequest {
+  string name = 1;
+  google.protobuf.Struct spec = 2;
+  // Optional. An identical retry answers with the template the first attempt made. A taken name, or a key that made
+  // another template or one since deleted, is ALREADY_EXISTS.
+  string idempotency_key = 3;
+}
+message CreateEnvironmentTemplateResponse { EnvironmentTemplate template = 1; }
+
+// Applies only while the name holds the template of this UID; otherwise FAILED_PRECONDITION.
+message UpdateEnvironmentTemplateRequest {
+  string name = 1;
+  string uid = 2;
+  google.protobuf.Struct spec = 3;
+}
+message UpdateEnvironmentTemplateResponse { EnvironmentTemplate template = 1; }
+
+// Applies only while the name holds the template of this UID; otherwise FAILED_PRECONDITION.
+message DeleteEnvironmentTemplateRequest {
+  string name = 1;
+  string uid = 2;
+}
+message DeleteEnvironmentTemplateResponse {}

@@ -25,6 +25,8 @@ type Config struct {
 	ServiceDelegation  *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
 	RuntimeProxy       *RuntimeProxyConfig           `mapstructure:"runtime_proxy"`
 	RuntimeCatalog     runtimeconfig.Catalog         `mapstructure:"runtime_catalog"`
+	// TemplateWriters read and write templates through the template RPCs; they need the record store.
+	TemplateWriters []string `mapstructure:"template_writers"`
 }
 
 func (c Config) Validate() error {
@@ -39,7 +41,7 @@ func (c Config) Validate() error {
 	if err := c.RPC.Validate(); err != nil {
 		return fmt.Errorf("rpc: %w", err)
 	}
-	for _, callers := range [][]string{c.ServiceReaders, c.ServiceManagers, c.ServiceLaunchers, c.ServiceOperators, c.WakeServiceCallers, c.WakeExecutors} {
+	for _, callers := range [][]string{c.ServiceReaders, c.ServiceManagers, c.ServiceLaunchers, c.ServiceOperators, c.WakeServiceCallers, c.WakeExecutors, c.TemplateWriters} {
 		if err := auth.ValidateServiceCallers(callers); err != nil {
 			return err
 		}
