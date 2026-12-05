@@ -56,6 +56,7 @@ import {
 } from "./generate.mjs";
 import { moduleCases } from "./module_cases.mjs";
 import { opaqueCases, inheritanceOpaqueCases, scriptsOf } from "./opaque_cases.mjs";
+import { hostRequestCases } from "./host_request_cases.mjs";
 import { BINARY, LOGICAL, UNARY, WELL_KNOWN_SYMBOLS, bits, HOST_GLOBALS, Refused, toCore } from "./to_core.mjs";
 import { acorn, dump, eslintScope } from "../translation/parser.mjs";
 
@@ -603,6 +604,16 @@ for (const c of allOpaqueCases) {
     opaqueCase: c,
   });
 }
+for (const c of broad ? hostRequestCases : []) {
+  jobs.push({
+    label: `host request: ${c.name}`,
+    source: c.source,
+    ast: { ...astOf(c.source), hostMembers: c.hostMembers, hostScripts: c.hostScripts },
+    expectEnd: "normal",
+    set: null,
+    hostRequestCase: c,
+  });
+}
 await runNode(jobs);
 runModel(jobs);
 
@@ -752,6 +763,15 @@ for (const job of jobs.filter((j) => j.opaqueCase))
       `${job.label}: the model differs from Node: ${JSON.stringify(job.result)} ${JSON.stringify(job.node)}`
     );
 
+// Host request cases agree with Node, and the model makes every call their world scripts.
+for (const job of jobs.filter((j) => j.hostRequestCase)) {
+  if (!job.node || !sameRun(job.result, job.node))
+    failures.push(
+      `${job.label}: the model differs from Node: ${JSON.stringify(job.result)} ${JSON.stringify(job.node)}`
+    );
+  if (job.result.hostLeft !== 0) failures.push(`${job.label}: the model left ${job.result.hostLeft} host scripts`);
+}
+
 // The members the model gives the host's prototypes are the ones this Node has, and the front end lets through the
 // globals the model has a rule for.
 if (!same([...host.globals].sort(), [...HOST_GLOBALS].sort()))
@@ -784,6 +804,7 @@ console.log(`refused by the linked rules, as expected: ${refusedByLowering.lengt
 console.log("unknown code that units of generated programs were left out for:", reasons);
 console.log(`model endings: ${JSON.stringify(ends)}; corejs took ${modelSeconds.toFixed(1)} s`);
 console.log(`opaque cases: ${allOpaqueCases.length} original inputs compared with Node`);
+console.log(`host request cases: ${broad ? hostRequestCases.length : 0} compared with Node`);
 const total = (key) => summary.reduce((sum, s) => sum + s[key], 0);
 const focusedCoverage = {};
 for (const job of jobs.filter((j) => j.focused)) {

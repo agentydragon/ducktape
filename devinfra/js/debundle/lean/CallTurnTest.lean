@@ -50,6 +50,7 @@ private def callbackWorld (badHandle : Bool) : World where
     match told with
     | .run _ _ _ receiver _ _ =>
       (.call (if badHandle then .handle 50 else receiver) (.prim .undef) [], s + 10)
+    | .host fn .. => (.unknown s!"host function {fn} is called", s)
     | _ => (.unknown "opaque stopped after callback", s + 10)
 
 private def checkReentry (badHandle : Bool) : IO Unit := do
@@ -349,7 +350,9 @@ def main : IO Unit := do
   assertQueue supported
   let .unknown "host function parseInt is called" refused :=
     callFnTurn 1 (.host "parseInt") .undef [.obj objectProto]
-      turn | throw (IO.userError "host call with an object crossed the boundary")
+      turn | throw (IO.userError "host call with an object did not reach the world's conversation")
   unless (show Nat from refused.state.world.state) == 0 do
-    throw (IO.userError "host was stepped on refused arguments")
+    throw (IO.userError "host was stepped on an object argument")
+  unless refused.state.world.handed == #[objectProto] do
+    throw (IO.userError "the object argument was not handed to the world")
   assertQueue refused

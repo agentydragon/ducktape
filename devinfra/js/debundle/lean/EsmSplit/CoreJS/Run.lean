@@ -9,7 +9,7 @@ import EsmSplit.ESTreeUnits
 
 `corejs programs.jsonl [--fuel N]` runs each line, a program as `to_core.mjs` writes it, and prints one line for it:
 `{"out": […], "end": "normal" | "throw" | "unknown" | "fuel" | "malformed", "detail": …, "region": …, "order": […],
-"world": …, "left": …, "state": …}`. `out` has one entry for each `console.log`. `detail` describes a thrown value as
+"world": …, "left": …, "hostLeft": …, "state": …}`. `out` has one entry for each `console.log`. `detail` describes a thrown value as
 `differential.mjs` describes Node's, or says which unknown code the run reached; `region` is 1 + the identity of the
 statement it ended in; `order` is the order in which the modules run; `state` is a hash of every object and binding
 of the final state, with its address.
@@ -24,7 +24,9 @@ An unsupported AST produces a `malformed` result with its reason.
 a run of the program in Node made, in order, each with how it ended. The model runs in the world that answers exactly
 those calls: the next call of the model has to be the next one of the recording, the same function with the same
 receiver and arguments, and ends as it did there. `world` in the output says where the model's calls left the
-recording, if they did, and `left` how many recorded calls the model did not make. A recording with
+recording, if they did, and `left` how many recorded calls the model did not make. A call of a host value that hands
+the world objects follows `"hostScripts"` (`hostLeft`: those it did not reach), and `"hostMembers"` lists the members of
+host values the world reads as host values. A recording with
 `"iteratorSymbol": true` supplies the stable, effect-free observation of the ambient `Symbol.iterator`.
 `"symbolConstructor": true` supplies the stable, effect-free observation of the ambient `Symbol` intrinsic, and
 `"forRegistry"`/`"keyForRegistry": true` that of its unreplaced `for`/`keyFor` method.
@@ -64,6 +66,8 @@ structure Replay where
   left : List Recorded
   problem : Option String := none
   scripts : Scripts := []
+  /-- What the world does for each call of a host value (`Told.host`), in the order of the calls. -/
+  hostScripts : List (String × Script) := []
   talks : List Conversation := []
 
 /-- A request of a script with its registers filled in. -/
@@ -117,6 +121,16 @@ def Replay.told (told : Told) (st : Replay) : Request × Replay :=
       Replay.next
         { st with
           talks := { toScript := script, regs := #[callee, this] ++ args.toArray } :: talks }
+  | .host fn this args _, talks =>
+    match st.hostScripts with
+    | (expected, script) :: rest =>
+      if expected == fn then
+        Replay.next
+          { st with
+            hostScripts := rest,
+            talks := { toScript := script, regs := #[.host fn, this] ++ args.toArray } :: talks }
+      else (.unknown s!"world: the model calls host function {fn}, Node called {expected}", st)
+    | [] => (.unknown s!"host function {fn} is called", st)
   | .value v, c :: rest => Replay.next { st with talks := { c with regs := c.regs.push v } :: rest }
   | .keys keys, c :: rest =>
     match c.expectedKeys with
@@ -157,10 +171,10 @@ def showCall (fn : String) (this : Primitive) (args : List Primitive) : String :
 
 /-- The world a recording describes. A call that is not the next recorded one stops the replay and throws. -/
 def replay (calls : List Recorded) (scripts : Scripts := [])
-    (refs : List (HostRef × String) := []) : World
+    (refs : List (HostRef × String) := []) (hostScripts : List (String × Script) := []) : World
     where
   σ := Replay
-  init := { left := calls, scripts }
+  init := { left := calls, scripts, hostScripts }
   talk := Replay.told
   hostRef ref st := (refs.lookup ref).map fun identity => (.identity identity, st)
   step fn this args st :=
@@ -302,22 +316,32 @@ def request (j : Json) : Except String Request := do
   | _ =>
     throw s!"not a request of a script: {j.compress}"
 
+/-- `{"steps": [request, …], "expectedKeys": [[key, …], …]}`; the expected keys are optional. -/
+def script (s : Json) : Except String Script := do
+  let expectedKeys ←
+    match s.getObjVal? "expectedKeys" with
+    | .ok j =>
+      (← j.getArr?).toList.mapM fun keys => do
+          (← keys.getArr?).toList.mapM Json.getStr?
+    | .error _ =>
+      pure []
+  pure { steps := ← (← s.getObjVal? "steps" >>= Json.getArr?).toList.mapM request, expectedKeys }
+
 /-- `"scripts": [{"code", "part", "steps": [request, …]}, …]`: what the world does for opaque code. -/
 def scripts (j : Json) : Except String Scripts :=
   match j.getObjVal? "scripts" with
   | .ok all => do
     (← all.getArr?).toList.mapM fun s => do
-        let expectedKeys ←
-          match s.getObjVal? "expectedKeys" with
-          | .ok j =>
-            (← j.getArr?).toList.mapM fun keys => do
-                (← keys.getArr?).toList.mapM Json.getStr?
-          | .error _ =>
-            pure []
-        pure
-            ((← s.getObjValAs? Nat "code", ← s.getObjValAs? Nat "part"),
-              { steps := ← (← s.getObjVal? "steps" >>= Json.getArr?).toList.mapM request,
-                expectedKeys })
+        pure ((← s.getObjValAs? Nat "code", ← s.getObjValAs? Nat "part"), ← script s)
+  | .error _ => pure []
+
+/-- `"hostScripts": [{"fn", "steps": [request, …]}, …]`: what the world does for each call of a host value that the
+model hands to it (`Told.host`), in call order. Register 0 is the host value, 1 is `this`, then the arguments. -/
+def hostScripts (j : Json) : Except String (List (String × Script)) :=
+  match j.getObjVal? "hostScripts" with
+  | .ok all => do
+    (← all.getArr?).toList.mapM fun s => do
+        pure (← s.getObjValAs? String "fn", ← script s)
   | .error _ => pure []
 
 /-- The recording that comes with a program, if one does. -/
@@ -341,9 +365,18 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
     symbols.flatMap fun sym =>
       (.property "Symbol" sym.member, sym.description) ::
         (if sym.inEveryRealm then [] else [(.property "intrinsic.Symbol" sym.member, sym.description)])
+  -- `"hostMembers": [[receiver, key], …]`: a member of a host value that reads as the host value `receiver.key`.
+  let members ←
+    match j.getObjVal? "hostMembers" with
+    | .ok all =>
+      (← all.getArr?).toList.mapM fun m => do
+        match (← m.getArr?).toList with
+        | [.str receiver, .str key] => pure (HostRef.property receiver key, s!"{receiver}.{key}")
+        | _ => throw s!"not a host member: {m.compress}"
+    | .error _ => pure []
   return symbolRefs ++
       (if symbolConstructor then [(.binding "Symbol", "intrinsic.Symbol")] else []) ++
-      registry.map fun key => (.property "intrinsic.Symbol" key, s!"intrinsic.Symbol.{key}")
+      registry.map (fun key => (.property "intrinsic.Symbol" key, s!"intrinsic.Symbol.{key}")) ++ members
 
 end Decode
 
@@ -436,12 +469,14 @@ def showState {W : World} (s : State W) : String :=
 /-- `s`: the state the run ended in. Its region says where: 0 outside every statement, `i + 1` in the statement
 with identity `i`. `state` is a hash of `showState`. -/
 def report {calls : List Recorded} {scripts : Scripts} {refs : List (HostRef × String)}
-    (order : List String) (s : State (replay calls scripts refs)) (ending detail : String) :
+    {hostScripts : List (String × Script)}
+    (order : List String) (s : State (replay calls scripts refs hostScripts)) (ending detail : String) :
     String :=
   (Json.mkObj
       [("out", Json.arr (s.out.map Json.str)), ("end", ending), ("detail", detail),
         ("region", s.region), ("order", Json.arr (order.toArray.map Json.str)),
         ("world", s.world.state.problem.getD ""), ("left", s.world.state.left.length),
+        ("hostLeft", s.world.state.hostScripts.length),
         ("handed", s.world.handed.size), ("state", toString (hash (showState s)))]).compress
 
 def runLine (fuel : Nat) (line : String)
@@ -449,11 +484,11 @@ def runLine (fuel : Nat) (line : String)
   match
     Json.parse line >>= fun j => do
       let scripts ← Decode.scripts j
-      pure (← decode j scripts, ← Decode.world j, scripts, ← Decode.hostRefs j) with
+      pure (← decode j scripts, ← Decode.world j, scripts, ← Decode.hostRefs j, ← Decode.hostScripts j) with
   | .error msg => report [] (initialState (replay [] []) 0 []) "malformed" msg
-  | .ok (program, calls, scripts, refs) =>
+  | .ok (program, calls, scripts, refs, hostScripts) =>
     let order := program.evalOrder
-    let recorded := replay calls scripts refs
+    let recorded := replay calls scripts refs hostScripts
     match runProgram recorded [] fuel program with
     | .ok () s => report order s "normal" ""
     | .throw v s => report order s "throw" (describe s v)
