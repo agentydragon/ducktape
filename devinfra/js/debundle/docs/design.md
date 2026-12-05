@@ -1844,7 +1844,7 @@ output, the Vite ecosystem, and most React/Vue/Angular SPAs.
   `no_early_errors: true` TypeScript syntax, `with` surfaces as a
   recoverable parse error and `js_ast` fails chunk loading on any
   recovered error, naming the strict-mode violation. Pinned by
-  `e2e/cases/admission/with_block_is_rejected_at_parse`;
+  `cases/admission/with_block_is_rejected_at_parse`;
   no separate admission check is needed.
 - **A5. No reflection on module namespaces during evaluation.**
   No `Function.prototype.toString` reads of cross-module bodies
@@ -2300,13 +2300,13 @@ DFS runs `entry → mod_b → mod_a → mod_b` (cycle,
 no-op), `mod_a` evaluates first, and `mod_b` sees `A` initialized. The
 schedule verifier accepts it; the e2e test
 `initialization/dependent_first_cycle`
-(<../rust_pipeline/e2e/cases/initialization/dependent_first_cycle/expect.yaml>) runs the emitted bundle
+(<../cases/initialization/dependent_first_cycle/expect.yaml>) runs the emitted bundle
 of the same shape under Node.
 
 Pass 2 rejects the same cycle shape when the target of the constraining edge
 is the entry destination: it is the DFS root, so it evaluates last and a
 constraining read into it TDZs (<../rust_pipeline/e2e/realizability/tdz_cut_diagnosis.rs>,
-<../rust_pipeline/e2e/cases/initialization/imported_class_tdz/spec.yaml>). The realizable fix is then
+<../cases/initialization/imported_class_tdz/spec.yaml>). The realizable fix is then
 to colocate the read's binding with its reader. This is the canonical
 **spec-induced atom** in the sense of §"Two classes of atom" below: the
 source-unit-level read graph is a DAG, but the spec's choice to split the two
@@ -3764,7 +3764,7 @@ With `{A, D}` in `mod_x` and `{B, C}` in `mod_y`, `B = wrap(A)` reads `A` at
 init (`mod_y → mod_x`) and `D = wrap(C)` reads `C` at init
 (`mod_x → mod_y`). Both edges constrain init order, so Pass 1 finds the SCC
 `{mod_x, mod_y}`; no import order satisfies both reads
-(<../rust_pipeline/e2e/cases/realizability/cyclic_spec_is_rejected>).
+(<../cases/realizability/cyclic_spec_is_rejected>).
 
 Resolution: colocate `A` with `B` or `C` with `D`, so one of the cross edges
 disappears.

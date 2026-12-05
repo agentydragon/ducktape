@@ -21,7 +21,7 @@ emitted browser/Node behavior pass together. Keep each binding's original
 module home; copying the whole residual group there would obscure ownership.
 
 To reproduce a row: add its claim to the named spec file under
-`excalidraw/spec/modules/`, then build `//devinfra/js/debundle/excalidraw:debundle`.
+`excalidraw/spec/modules/`, then build `//devinfra/js/debundle/rust_pipeline/excalidraw:debundle`.
 
 | Upstream home (spec file)                                    | Still residual (unit)                                                                                                                           | Claim to add                                                                                                                                                                                   | Witness                                                                                                                                                                                                    |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -71,7 +71,7 @@ whole shipped corpus or upstream TypeScript.
 | Named source units / all main+editor units | 164 / 3,415                 | 236 / 3,415                  |
 | Original module homes                      | 29                          | 38                           |
 
-Procedure, on the `//devinfra/js/debundle/excalidraw:debundle` output tree:
+Procedure, on the `//devinfra/js/debundle/rust_pipeline/excalidraw:debundle` output tree:
 
 1. For `main` and `editor`, read `reports/tree/<chunk>/modules.json`.
 2. Sum each non-residual `final_module_contents[].file` under `app/<chunk>`.

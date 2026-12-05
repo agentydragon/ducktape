@@ -1,7 +1,7 @@
 //! End-to-end coverage for `source_match` syntactic holes.
 //!
 //! Single-run fixtures covered by the corpus runner live in
-//! `e2e/cases/emission/syntactic_holes/`.
+//! `cases/emission/syntactic_holes/`.
 //!
 //! Single-node holes:
 //! - Expression holes (`EXPR` / `EXPR_label`) are selector-local identifier

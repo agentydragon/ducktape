@@ -2,9 +2,7 @@ load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
 load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
-load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//devinfra/js/debundle/resolver:placement.bzl", "debundle_resolve_placements")
-load("//devinfra/js/debundle/rust_pipeline:pipeline.bzl", "debundle_analysis", "debundle_apply")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_testonly = True)
@@ -16,11 +14,6 @@ _ENTRY_POINTS = [
     "app/vendor/clsx.js",
     "app/vendor/roughjs.js",
 ]
-
-_PACKAGE_ROOTS = {
-    ":node_modules/clsx/dir": "clsx",
-    ":node_modules/roughjs/dir": "roughjs",
-}
 
 js_library(
     name = "app",
@@ -121,8 +114,7 @@ run_binary(
     tool = ":gen_inputs_bin",
     visibility = [
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
-        "//devinfra/js/debundle/rust_pipeline:__pkg__",
-        "//devinfra/js/debundle/rust_pipeline/perf:__pkg__",
+        "//devinfra/js/debundle/rust_pipeline:__subpackages__",
     ],
 )
 
@@ -134,48 +126,18 @@ filegroup(
         "js-files.txt",
         ":inputs",
     ],
-    visibility = ["//devinfra/js/debundle/rust_pipeline/perf:__pkg__"],
+    visibility = ["//devinfra/js/debundle/rust_pipeline:__subpackages__"],
 )
 
 filegroup(
     name = "spec",
     srcs = glob(["spec/**"]),
-    visibility = ["//devinfra/js/debundle/rust_pipeline/perf:__pkg__"],
+    visibility = ["//devinfra/js/debundle/rust_pipeline:__subpackages__"],
 )
 
 exports_files(
     ["spec/vendor_marks.yaml"],
-    visibility = ["//devinfra/js/debundle/rust_pipeline/perf:__pkg__"],
-)
-
-# Both stages use the same authored spec and generated sources.
-debundle_analysis(
-    name = "analysis",
-    package_roots = _PACKAGE_ROOTS,
-    spec_tree_inputs = [":spec"],
-    tree_config = "config.yaml",
-    tree_modules = "spec/modules",
-    tree_source_root = ":source",
-    tree_vendor_marks = "spec/vendor_marks.yaml",
-)
-
-debundle_apply(
-    name = "debundle",
-    analysis = ":analysis",
-    package_roots = _PACKAGE_ROOTS,
-    spec_tree_inputs = [":spec"],
-    split_dependency_graphs = True,
-    tree_config = "config.yaml",
-    tree_modules = "spec/modules",
-    tree_source_root = ":source",
-    tree_vendor_marks = "spec/vendor_marks.yaml",
-)
-
-filegroup(
-    name = "spec_graphs",
-    srcs = [":debundle"],
-    output_group = "dependency_graphs",
-    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
+    visibility = ["//devinfra/js/debundle/rust_pipeline:__subpackages__"],
 )
 
 # The authored spec's ownership alone, for the operations CLI pilot.
@@ -263,97 +225,6 @@ py_test(
     deps = [
         "//:conftest",
         "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-py_test(
-    name = "test_debundle_tree",
-    srcs = ["test_debundle_tree.py"],
-    data = [
-        "js-files.txt",
-        ":debundle",
-    ],
-    env = {
-        "DEBUNDLE_JS_LIST": "$(rlocationpath js-files.txt)",
-        "DEBUNDLE_OUT": "$(rlocationpath :debundle)",
-    },
-    deps = [
-        "//:conftest",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-rust_test(
-    name = "spec_output_test",
-    srcs = ["spec_output_test.rs"],
-    crate_root = "spec_output_test.rs",
-    data = [":debundle"],
-    edition = "2024",
-    env = {"DEBUNDLE_OUT": "$(rlocationpath :debundle)"},
-    deps = [
-        "//devinfra/js/debundle/rust_pipeline/e2e:support",
-        "@crates//:serde_json",
-        "@crates//:tempfile",
-        "@rules_rust//tools/runfiles",
-    ],
-)
-
-# Per-chunk verdicts and emitted-file hashes; an engine change diffs this file
-# between its base and its head.
-run_binary(
-    name = "canonical_summary",
-    srcs = [":debundle"],
-    outs = ["canonical_summary.json"],
-    args = [
-        "--out-dir",
-        "$(execpath :debundle)",
-        "--summary",
-        "$(execpath canonical_summary.json)",
-    ],
-    tool = ":summarize_tree_bin",
-)
-
-py_binary(
-    name = "summarize_tree_bin",
-    main_module = "devinfra.js.debundle.excalidraw.summarize_tree",
-    deps = [":summarize_tree"],
-)
-
-py_library(
-    name = "summarize_tree",
-    srcs = ["summarize_tree.py"],
-)
-
-# Browser smoke over the accepted tree.
-py_test(
-    name = "test_smoke",
-    srcs = ["test_smoke.py"],
-    data = [
-        ":debundle",
-        ":node_modules/@excalidraw/excalidraw/dir",
-    ] + _PACKAGE_ROOTS.keys(),
-    env = {
-        "DEBUNDLE_OUT": "$(rlocationpath :debundle)",
-        "EXCALIDRAW_PACKAGE": "$(rlocationpath :node_modules/@excalidraw/excalidraw/dir)",
-        "PACKAGE_ROOTS": json.encode({
-            package: "$(rlocationpath {})".format(label)
-            for label, package in _PACKAGE_ROOTS.items()
-        }),
-    },
-    shard_count = 4,
-    deps = [
-        "//:conftest",
-        "//testing:asgi",
-        "//testing/frontend_visual:context",
-        "//testing/frontend_visual:fixtures",
-        "@pypi//playwright",
-        "@pypi//pytest",
-        "@pypi//pytest_asyncio",
-        "@pypi//pytest_bazel",
-        "@pypi//starlette",
         "@rules_python//python/runfiles",
     ],
 )

@@ -79,6 +79,7 @@ _DEBUNDLE_REFERENCES = [
         ],
         prefix = "references",
     ),
+    # CLEANUP(added 2026-12-05): Delete together with `rust_pipeline/`.
     skill_mapping(
         srcs = ["//devinfra/js/debundle/rust_pipeline:perf_wrapper.sh"],
         prefix = "references/rust_pipeline",
@@ -101,6 +102,7 @@ _DEBUNDLE_REFERENCES = [
         ],
         prefix = "references/docs",
     ),
+    # CLEANUP(added 2026-12-05): Delete together with `rust_pipeline/`.
     skill_mapping(
         srcs = ["//devinfra/js/debundle/rust_pipeline/perf:contract_audit.md"],
         prefix = "references/rust_pipeline/perf",

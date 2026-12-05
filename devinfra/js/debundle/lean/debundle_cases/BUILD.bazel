@@ -8,7 +8,7 @@ _RUNNER_DATA = [
     "verdict.mjs",
     "//:node_modules/yaml",
     "//devinfra/js/debundle/resolver:debundle_resolve_placement",
-    "//devinfra/js/debundle/rust_pipeline/e2e:corpus_files",
+    "//devinfra/js/debundle/cases:corpus_files",
     "//devinfra/js/debundle/lean:lowersplit",
     "//devinfra/js/debundle/lean:split_diagnostic",
     "//devinfra/js/debundle/lean/translation:annotated_estree",
@@ -41,6 +41,8 @@ js_test(
     shard_count = 6,
 )
 
+# CLEANUP(added 2026-12-05): Delete this Rust-vs-Lean comparison together with
+#   `rust_pipeline/`.
 js_test(
     name = "authored_placement_census_test",
     size = "large",
@@ -88,17 +90,17 @@ js_test(
     name = "provider_runtime_test",
     size = "medium",
     data = [
-        "//devinfra/js/debundle/rust_pipeline/e2e:cases/emission/return_object_provider_import/main.js",
-        "//devinfra/js/debundle/rust_pipeline/e2e:cases/emission/return_object_provider_import/provider_module.js",
+        "//devinfra/js/debundle/cases:emission/return_object_provider_import/main.js",
+        "//devinfra/js/debundle/cases:emission/return_object_provider_import/provider_module.js",
     ],
     entry_point = "provider_runtime_test.mjs",
     env = {
-        "MAIN_JS": "$(rootpath //devinfra/js/debundle/rust_pipeline/e2e:cases/emission/return_object_provider_import/main.js)",
-        "PROVIDER_MODULE": "$(rootpath //devinfra/js/debundle/rust_pipeline/e2e:cases/emission/return_object_provider_import/provider_module.js)",
+        "MAIN_JS": "$(rootpath //devinfra/js/debundle/cases:emission/return_object_provider_import/main.js)",
+        "PROVIDER_MODULE": "$(rootpath //devinfra/js/debundle/cases:emission/return_object_provider_import/provider_module.js)",
     },
     no_copy_to_bin = [
-        "//devinfra/js/debundle/rust_pipeline/e2e:cases/emission/return_object_provider_import/main.js",
-        "//devinfra/js/debundle/rust_pipeline/e2e:cases/emission/return_object_provider_import/provider_module.js",
+        "//devinfra/js/debundle/cases:emission/return_object_provider_import/main.js",
+        "//devinfra/js/debundle/cases:emission/return_object_provider_import/provider_module.js",
     ],
 )
 
@@ -109,6 +111,8 @@ js_test(
     env = {"DEBUNDLE_RESOLVER": "$(rootpath //devinfra/js/debundle/resolver:debundle_resolve_placement)"},
 )
 
+# CLEANUP(added 2026-12-05): Delete this Rust-vs-Lean comparison together with
+#   `rust_pipeline/`.
 js_test(
     name = "prefix_readback_test",
     size = "medium",

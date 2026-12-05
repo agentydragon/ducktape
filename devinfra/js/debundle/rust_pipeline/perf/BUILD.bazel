@@ -38,13 +38,14 @@ _BENCH_EXEC_PROPERTIES = {
 
 exports_files(
     ["contract_audit.md"],
-    visibility = ["//devinfra/js/debundle:__subpackages__"],
+    # CLEANUP(added 2026-12-05): Delete together with `rust_pipeline/`; the
+    #   debundle skill archives (skills/shared/defs.bzl) ship this reference.
+    visibility = ["//devinfra/js/debundle/skills:__subpackages__"],
 )
 
 py_library(
     name = "gen_synth_corpus",
     srcs = ["gen_synth_corpus.py"],
-    visibility = ["//:__subpackages__"],
 )
 
 py_binary(

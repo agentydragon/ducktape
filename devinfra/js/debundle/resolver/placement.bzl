@@ -110,7 +110,7 @@ def spec_plan(ctx, package_roots):
             "--tree-config",
             shell_execroot_path(ctx.file.tree_config.path),
             "--tree-modules",
-            shell_execroot_path(paths.join(pkg, ctx.attr.tree_modules)),
+            shell_execroot_path(paths.normalize(paths.join(pkg, ctx.attr.tree_modules))),
             "--tree-vendor-marks",
             shell_execroot_path(ctx.file.tree_vendor_marks.path),
             # Source-relative paths embedded in the tree config YAML
@@ -199,7 +199,7 @@ SPEC_ATTRS = {
         doc = "Source or generated tree-shaped authoring config YAML.",
     ),
     "tree_modules": attr.string(
-        doc = "Package-relative path to the directory containing per-module YAML files.",
+        doc = "Package-relative path to the directory containing per-module YAML files; `..` may reach a sibling corpus package.",
     ),
     "tree_vendor_marks": attr.label(
         allow_single_file = True,

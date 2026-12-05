@@ -1,7 +1,7 @@
 # debundle's e2e cases against the Lean checker
 
 debundle moves the top-level statements of a bundle into ES modules, as this project does, but without Lean.
-Its data-driven corpus is [`e2e/cases`](../../rust_pipeline/e2e/cases): 184 case directories, 207 entries.
+Its data-driven corpus is [`cases`](../../cases): 184 case directories, 207 entries.
 An entry is a bundle (`main.js` or `static/app.js`), a spec, and the verdict debundle must give: `accept` with the expected stdout, or `reject` as `atomic_conflict`, `cycle` or a stderr text.
 `run_cases.mjs` translates each entry for `split_diagnostic` and compares the verdicts.
 

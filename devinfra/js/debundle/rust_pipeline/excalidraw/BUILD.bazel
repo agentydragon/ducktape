@@ -1,0 +1,141 @@
+load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
+load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//devinfra/js/debundle/rust_pipeline:pipeline.bzl", "debundle_analysis", "debundle_apply")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+# The Rust pipeline over the Excalidraw corpus in `//devinfra/js/debundle/excalidraw`.
+
+package(
+    default_testonly = True,
+    default_visibility = ["//devinfra/js/debundle/rust_pipeline:__subpackages__"],
+)
+
+_PACKAGE_ROOTS = {
+    "//devinfra/js/debundle/excalidraw:node_modules/clsx/dir": "clsx",
+    "//devinfra/js/debundle/excalidraw:node_modules/roughjs/dir": "roughjs",
+}
+
+# Both stages use the same authored spec and generated sources.
+debundle_analysis(
+    name = "analysis",
+    package_roots = _PACKAGE_ROOTS,
+    spec_tree_inputs = ["//devinfra/js/debundle/excalidraw:spec"],
+    tree_config = "//devinfra/js/debundle/excalidraw:config.yaml",
+    tree_modules = "../../excalidraw/spec/modules",
+    tree_source_root = "//devinfra/js/debundle/excalidraw:source",
+    tree_vendor_marks = "//devinfra/js/debundle/excalidraw:spec/vendor_marks.yaml",
+)
+
+debundle_apply(
+    name = "debundle",
+    analysis = ":analysis",
+    package_roots = _PACKAGE_ROOTS,
+    spec_tree_inputs = ["//devinfra/js/debundle/excalidraw:spec"],
+    split_dependency_graphs = True,
+    tree_config = "//devinfra/js/debundle/excalidraw:config.yaml",
+    tree_modules = "../../excalidraw/spec/modules",
+    tree_source_root = "//devinfra/js/debundle/excalidraw:source",
+    tree_vendor_marks = "//devinfra/js/debundle/excalidraw:spec/vendor_marks.yaml",
+)
+
+filegroup(
+    name = "spec_graphs",
+    srcs = [":debundle"],
+    output_group = "dependency_graphs",
+    # CLEANUP(added 2026-12-05): Drop this exception once the Excalidraw Lean
+    #   specs come from the resolver's placement JSON or a Lean-native graph
+    #   instead of this Rust dependency-graph export
+    #   (`//devinfra/js/debundle/lean/integration/excalidraw:excalidraw_lean_specs`).
+    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
+)
+
+py_test(
+    name = "test_debundle_tree",
+    srcs = ["test_debundle_tree.py"],
+    data = [
+        ":debundle",
+        "//devinfra/js/debundle/excalidraw:js-files.txt",
+    ],
+    env = {
+        "DEBUNDLE_JS_LIST": "$(rlocationpath //devinfra/js/debundle/excalidraw:js-files.txt)",
+        "DEBUNDLE_OUT": "$(rlocationpath :debundle)",
+    },
+    deps = [
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+rust_test(
+    name = "spec_output_test",
+    srcs = ["spec_output_test.rs"],
+    crate_root = "spec_output_test.rs",
+    data = [":debundle"],
+    edition = "2024",
+    env = {"DEBUNDLE_OUT": "$(rlocationpath :debundle)"},
+    deps = [
+        "//devinfra/js/debundle/rust_pipeline/e2e:support",
+        "@crates//:serde_json",
+        "@crates//:tempfile",
+        "@rules_rust//tools/runfiles",
+    ],
+)
+
+# Per-chunk verdicts and emitted-file hashes; an engine change diffs this file
+# between its base and its head.
+run_binary(
+    name = "canonical_summary",
+    srcs = [":debundle"],
+    outs = ["canonical_summary.json"],
+    args = [
+        "--out-dir",
+        "$(execpath :debundle)",
+        "--summary",
+        "$(execpath canonical_summary.json)",
+    ],
+    tool = ":summarize_tree_bin",
+)
+
+py_binary(
+    name = "summarize_tree_bin",
+    main_module = "devinfra.js.debundle.rust_pipeline.excalidraw.summarize_tree",
+    deps = [":summarize_tree"],
+)
+
+py_library(
+    name = "summarize_tree",
+    srcs = ["summarize_tree.py"],
+)
+
+# Browser smoke over the accepted tree.
+py_test(
+    name = "test_smoke",
+    srcs = ["test_smoke.py"],
+    data = [
+        ":debundle",
+        "//devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir",
+    ] + _PACKAGE_ROOTS.keys(),
+    env = {
+        "DEBUNDLE_OUT": "$(rlocationpath :debundle)",
+        "EXCALIDRAW_PACKAGE": "$(rlocationpath //devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir)",
+        "PACKAGE_ROOTS": json.encode({
+            package: "$(rlocationpath {})".format(label)
+            for label, package in _PACKAGE_ROOTS.items()
+        }),
+    },
+    shard_count = 4,
+    deps = [
+        "//:conftest",
+        "//testing:asgi",
+        "//testing/frontend_visual:context",
+        "//testing/frontend_visual:fixtures",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pytest_bazel",
+        "@pypi//starlette",
+        "@rules_python//python/runfiles",
+    ],
+)

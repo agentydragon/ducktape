@@ -453,6 +453,8 @@ _OWNERSHIP_TEST_DATA = [
     ":node_modules/eslint-scope",
     ":node_modules/zod",
     "//:node_modules/typescript",
+    # CLEANUP(added 2026-12-05): Delete the `debundle-run` comparison together
+    #   with `rust_pipeline/`.
     "//devinfra/js/debundle/rust_pipeline:debundle-run",
     "//devinfra/js/debundle/resolver:debundle_resolve_placement",
     "//devinfra/js/debundle/lean/translation:annotated_estree",

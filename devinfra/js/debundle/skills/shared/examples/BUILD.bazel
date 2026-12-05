@@ -13,6 +13,8 @@ exports_files(
     visibility = ["//visibility:public"],
 )
 
+# CLEANUP(added 2026-12-05): These recipes drive the Rust CLI. Port them to the
+#   Lean operations CLI or delete them together with `rust_pipeline/`.
 _TOOLS = [
     "//devinfra/js/debundle/rust_pipeline:debundle",
     "//devinfra/js/debundle/rust_pipeline:debundle-run",
