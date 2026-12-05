@@ -3874,12 +3874,11 @@ SandboxTemplates follow (`SANDBOX_TEMPLATE_RECORD_DB`).
 **Remaining: retire the CR** per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change),
 after staging runs authoritative:
 
-1. Return the Environments Deployment to a rolling update (its `CLEANUP` in `sandbox_controller.py`).
-2. Strip the old Sandbox owner references from children. This comes before any CR deletion, because
+1. Strip the old Sandbox owner references from children. This comes before any CR deletion, because
    Kubernetes garbage collection deletes objects whose owner is gone.
-3. Delete the CR instances in their own data PR, held until the WorkloadCredential cutover
+2. Delete the CR instances in their own data PR, held until the WorkloadCredential cutover
    confirms its Certificate transfer.
-4. Delete the CRD and the `sandboxes` RBAC: the launcher Kyverno Role (its `CLEANUP` in
+3. Delete the CRD and the `sandboxes` RBAC: the launcher Kyverno Role (its `CLEANUP` in
    `launcher_relay.py`), egress, the Policy Controller, and the operator Action role. Move or delete
    the manual `x/vm_kvm` cleanup probe, which still creates a Sandbox CR.
 
