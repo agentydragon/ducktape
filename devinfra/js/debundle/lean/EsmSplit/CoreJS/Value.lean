@@ -340,7 +340,8 @@ def World.probe : World where
   init := ()
   step := fun _ _ _ st => (.ret .undef, st)
   talk := fun
-    | .host fn .., st => (.unknown s!"host function {fn} is called", st)
+    | .host fn _ _ false, st => (.unknown s!"host function {fn} is called", st)
+    | .host fn _ _ true, st => (.unknown s!"host value {fn} is constructed", st)
     | _, st => (.unknown "unexpected opaque code in a closed linked program", st)
 
 /-- The world's side of the state: its own state, and the objects it was handed, in the order it got them. -/
@@ -922,22 +923,31 @@ def fromWorld (s : State W) : HostResult → Res W Val
 with no arguments: empty, with the intrinsic prototype. Its internal slot is
 not represented. That is sound only because every operation that could tell it
 from an ordinary object with the same prototype (the collection methods, brand
-checks such as `Object.prototype.toString`) is a host call that ends unknown. -/
+checks such as `Object.prototype.toString`) is a host call that ends unknown or
+hands the object to the world as a handle, whose answers are the world's. -/
 def collectionObject (k : CollectionKind) : Obj :=
   { proto := some (collectionProto k), props := [] }
 
 /-- Construct the host value `name` as its own new target. `new X()` of an
 intrinsic collection constructor with no iterable reads only `%X%.prototype`,
 which is non-writable and non-configurable (ECMA-262 § 24.1.1.1), so it creates
-`collectionObject`. Every other host construct is not modeled. -/
-def constructHost (name : String) (newTarget : Val) (args : List Val) : M W Val :=
+`collectionObject`. Every other host construct is `other`, the world's. -/
+def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : List Val) : M W Val :=
   match CollectionKind.ofIdentity? name, newTarget, args with
   | some k, .host target, [] =>
     if target == name then do
       let a ← alloc (collectionObject k)
       pure (.obj a)
-    else unknown s!"host value {name} is constructed"
-  | _, _, _ => unknown s!"host value {name} is constructed"
+    else other
+  | _, _, _ => other
+
+/-- What `new` of the host value `name` gives: the object the world made, which is a program object it was handed or
+made, a host value, or an engine error. -/
+def hostConstructed (name : String) : Val → M W Val
+  | .obj a => pure (.obj a)
+  | .host h => pure (.host h)
+  | .error kind msg => pure (.error kind msg)
+  | _ => unknown s!"host value {name} constructed a primitive"
 
 /-- What the world answers to a dynamic import request. HostLoadImportedModule reports
 load failures through the request's Promise, never synchronously. -/

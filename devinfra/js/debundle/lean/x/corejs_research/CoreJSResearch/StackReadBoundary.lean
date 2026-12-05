@@ -200,14 +200,6 @@ theorem overrideRetained (stack : String) :
       State.objAt]
   · rfl
 
-/-- The modeled intrinsic Error constructor is still opaque. A checked bridge
-from a real construction to a receiver with the stack descriptor is missing. -/
-theorem errorConstructionUnknown (fuel : Nat) (state : State W)
-    (constructor : state.objAt errorConstructor = some errorConstructorObject) :
-    constructTarget (fuel + 1) (.obj errorConstructor) (.obj errorConstructor) [] state =
-      .unknown "host function %Error% is constructed" state := by
-  simp [constructTarget, getObj, constructor, errorConstructorObject, bind, unknown, toString]
-
 /-- Engine-created error values also do not expose their properties in the
 current model. -/
 theorem engineErrorReadUnknown (call : Call W) (state : State W) (message : String) :

@@ -274,11 +274,4 @@ theorem prototypeThrowRetained :
       .throw (.str "getter threw") (getterState W) := by
   rfl
 
-/-- Production remains unknown even for the real modeled intrinsic. -/
-theorem productionStillUnknown (fuel : Nat) (s : State W)
-    (constructor : s.objAt errorConstructor = some errorConstructorObject) :
-    constructTarget (fuel + 1) (.obj errorConstructor) (.obj errorConstructor) [] s =
-      .unknown "host function %Error% is constructed" s :=
-  StackReadBoundary.errorConstructionUnknown fuel s constructor
-
 end CoreJS.IntrinsicErrorReference
