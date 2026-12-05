@@ -92,9 +92,6 @@ ENVIRONMENT_TOOLS_REFERENCE = "git.allegedly.works/ducktape-ci/environment-tools
 HARNESSES_IMAGES = {
     "//agentplane/system_tests/deployment:environment_tools_harnesses_image": ENVIRONMENT_TOOLS_REFERENCE,
 }
-CODEX_HARNESS_IMAGES = {
-    "//agentplane/system_tests/deployment:environment_tools_codex_image": ENVIRONMENT_TOOLS_REFERENCE,
-}
 CENTRAL_IMAGES = {
     "//agentplane/sampler/cmd:service_image": "git.allegedly.works/ducktape-ci/agentplane-central-sampler:unset",
 }

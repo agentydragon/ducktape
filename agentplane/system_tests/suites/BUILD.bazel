@@ -6,7 +6,6 @@ load(
     "//agentplane/system_tests/k3s:defs.bzl",
     "APP_IMAGES",
     "BACKEND_SERVICE_IMAGES",
-    "CODEX_HARNESS_IMAGES",
     "DELETION_TEST_DISK_IMAGE",
     "ENVIRONMENT_TOOLS_REFERENCE",
     "FIRECRACKER_GUEST_IMAGES",
@@ -783,10 +782,14 @@ image_manifest(
     pki = PKI_IMAGES,
 )
 
+_CODEX_HARNESS_IMAGES = {
+    "//agentplane/system_tests/deployment:environment_tools_codex_image": ENVIRONMENT_TOOLS_REFERENCE,
+}
+
 image_manifest(
     name = "workload_reader_roll_image_manifest",
     testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | CODEX_HARNESS_IMAGES | RUNNER_DISK_IMAGE,
+    fixture = BACKEND_SERVICE_IMAGES | _CODEX_HARNESS_IMAGES | RUNNER_DISK_IMAGE,
     pki = PKI_IMAGES,
 )
 
@@ -797,7 +800,7 @@ image_manifest(
     testonly = True,
     fixture = BACKEND_SERVICE_IMAGES | {
         "//agentplane/policy_controller:workload_handoff_fixture_image": _COMPATIBLE_POLICY_IMAGE,
-    } | CODEX_HARNESS_IMAGES | RUNNER_DISK_IMAGE,
+    } | _CODEX_HARNESS_IMAGES | RUNNER_DISK_IMAGE,
     pki = PKI_IMAGES,
 )
 
