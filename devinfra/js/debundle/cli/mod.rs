@@ -7,7 +7,6 @@ mod bindings_commands;
 mod contract_audit;
 mod inspection_commands;
 mod integrity_explanation;
-mod migrate_selectors;
 mod module_proposals;
 mod modules_commands;
 mod propose_commutations;

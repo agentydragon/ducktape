@@ -72,7 +72,9 @@ pub(super) fn load_selectors(
         );
         (spec_file.to_path_buf(), &address[1..])
     } else {
-        let (file, pointer) = address.split_once('#').context("--selector requires FILE.yaml#/source_matches/INDEX or FILE.yaml#/anonymous_statements/INDEX")?;
+        let (file, pointer) = address
+            .split_once('#')
+            .context("--selector requires FILE.yaml#/source_matches/INDEX")?;
         ensure!(
             !file.is_empty(),
             "--selector requires a file before #, or --spec"
@@ -82,12 +84,12 @@ pub(super) fn load_selectors(
     let tokens = pointer.split('/').collect::<Vec<_>>();
     ensure!(
         tokens.first() == Some(&""),
-        "selector address must be a JSON Pointer ending in /source_matches/INDEX or /anonymous_statements/INDEX"
+        "selector address must be a JSON Pointer ending in /source_matches/INDEX"
     );
     let module = if spec_file.is_some() {
         ensure!(
             tokens.len() == 6 && tokens[1] == "logical_modules",
-            "flat spec selector address must be /logical_modules/CHUNK/MODULE/source_matches/INDEX or /anonymous_statements/INDEX"
+            "flat spec selector address must be /logical_modules/CHUNK/MODULE/source_matches/INDEX"
         );
         let chunk = decode_pointer_token(tokens[2])?;
         let module_path = decode_pointer_token(tokens[3])?;
@@ -105,7 +107,7 @@ pub(super) fn load_selectors(
     } else {
         ensure!(
             tokens.len() == 3,
-            "module selector address must be /source_matches/INDEX or /anonymous_statements/INDEX"
+            "module selector address must be /source_matches/INDEX"
         );
         read_module_file(&file)?
     };
@@ -113,12 +115,12 @@ pub(super) fn load_selectors(
         .parse::<usize>()
         .context("selector entry index must be a non-negative integer")?;
     let origin = format!("{}#{pointer}", file.display());
-    let (collection, index) = match tokens[tokens.len() - 2] {
-        "source_matches" => authored_source_match_entry(&file, &tokens, index, &origin)?,
-        collection => (collection, index),
-    };
-    match collection {
-        "source_matches" => {
+    ensure!(
+        tokens[tokens.len() - 2] == "source_matches",
+        "selector address must name a source_matches entry"
+    );
+    match authored_source_match_entry(&file, &tokens, index, &origin)? {
+        AuthoredEntry::Claim(index) => {
             let claim = module
                 .source_matches
                 .get(index)
@@ -148,7 +150,7 @@ pub(super) fn load_selectors(
                 })
                 .collect())
         }
-        "anonymous_statements" => {
+        AuthoredEntry::Statement(index) => {
             ensure!(
                 target_binding.is_none(),
                 "--target-binding cannot override an anonymous spec entry"
@@ -159,23 +161,28 @@ pub(super) fn load_selectors(
                 .with_context(|| format!("selector address {origin} does not exist"))?;
             Ok(vec![SelectedSelector::parse(
                 origin,
-                &statement.selector()?,
+                &statement.selector(),
                 ExplainRangeKind::Anonymous,
             )?])
         }
-        _ => bail!("selector address must name a source_matches or anonymous_statements entry"),
     }
 }
 
-/// A `source_matches[]` entry addresses the authored list, where
-/// `claim_statement` entries (the module's anonymous statements, in order) sit
-/// among the binding claims: the typed collection and index it denotes.
+/// What an authored `source_matches[]` entry denotes: the n-th binding claim or
+/// the n-th `claim_statement` entry (the module's n-th anonymous statement).
+enum AuthoredEntry {
+    Claim(usize),
+    Statement(usize),
+}
+
+/// A `source_matches[]` address indexes the authored list, where
+/// `claim_statement` entries sit among the binding claims.
 fn authored_source_match_entry(
     file: &Path,
     tokens: &[&str],
     index: usize,
     origin: &str,
-) -> Result<(&'static str, usize)> {
+) -> Result<AuthoredEntry> {
     let document: serde_yaml::Value = serde_yaml::from_str(&std::fs::read_to_string(file)?)
         .with_context(|| format!("parsing {}", file.display()))?;
     let mut module = &document;
@@ -197,9 +204,9 @@ fn authored_source_match_entry(
         .filter(|entry| claims_statement(entry) == statement)
         .count();
     Ok(if statement {
-        ("anonymous_statements", position)
+        AuthoredEntry::Statement(position)
     } else {
-        ("source_matches", position)
+        AuthoredEntry::Claim(position)
     })
 }
 

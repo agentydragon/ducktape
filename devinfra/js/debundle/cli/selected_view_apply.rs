@@ -336,12 +336,8 @@ fn realize_change(
                 module
                     .anonymous_statements
                     .push(spec::annotations::AnonymousStatement {
-                        match_source: None,
-                        source_match: Some(spec::annotations::SourceMatch {
-                            identifiers: selector.claim.identifiers,
-                            match_source: selector.claim.match_source,
-                            target_binding: None,
-                        }),
+                        match_source: selector.claim.match_source,
+                        identifiers: selector.claim.identifiers,
                         no_reentry_call: None,
                         note: None,
                         comment: None,

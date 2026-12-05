@@ -1407,8 +1407,6 @@ be owned by other entities. The context form requires an anonymous final
 statement. An `exact: true` entry contains exactly one statement. A context
 window does not use a top-level `STMT_LIST` hole. A module's anonymous
 statements are numbered by their order among its `claim_statement` entries.
-The legacy `anonymous_statements:` list (`match:` exact, `source_match:`
-template) loads as the same entities, in order; a module uses one spelling.
 
 ## Local selector explanations
 

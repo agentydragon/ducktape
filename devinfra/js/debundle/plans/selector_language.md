@@ -1,7 +1,7 @@
 # Plan: one template language, no joint solve
 
 Scope: drop CP-SAT joint solving for a fixed point, and collapse the template
-surface to one form and a minimal hole set. Every selector is a template, a
+surface to a minimal hole set. Every selector is a template, a
 name pin (`selector.binding.name`, debt) or a reference: the relational member
 selectors are gone (`cross_ref` #22057, `makes_decorate_call` #22120,
 `reads_member` after it), replaced by `AST_CONTAINS_BINDING` (#22051), use-site
@@ -103,19 +103,19 @@ deferral, already a loop) → per-entity unique place → post-hoc collision che
 
 Template forms:
 
-| Feature                                      | Excalidraw | Tana web | Claude web | Claude CLI |
-| -------------------------------------------- | ---------: | -------: | ---------: | ---------: |
-| module files                                 |         61 |    1,843 |        284 |        151 |
-| `members[].selector.source_match`            |          0 |        0 |          0 |          0 |
-| `members[].selector.binding` (name pin)      |          0 |      279 |          2 |          0 |
-| relational members (retiring)                |          0 |       14 |         55 |          4 |
-| `source_matches[]` entries                   |        369 |    6,285 |      1,296 |      1,894 |
-| … `bindings[]` claims                        |        474 |    8,770 |      1,530 |      3,129 |
-| … entries with >1 binding                    |         18 |      755 |        116 |        532 |
-| … multi-statement windows                    |          4 |      232 |         24 |        326 |
-| `anonymous_statements[].match` (exact names) |          0 |      583 |          0 |          0 |
-| `anonymous_statements[].source_match`        |          0 |       55 |          0 |          0 |
-| … with context window                        |          0 |        3 |          0 |          0 |
+| Feature                                  | Excalidraw | Tana web | Claude web | Claude CLI |
+| ---------------------------------------- | ---------: | -------: | ---------: | ---------: |
+| module files                             |         61 |    1,843 |        284 |        151 |
+| `members[].selector.source_match`        |          0 |        0 |          0 |          0 |
+| `members[].selector.binding` (name pin)  |          0 |      279 |          2 |          0 |
+| relational members (retiring)            |          0 |       14 |         55 |          4 |
+| `source_matches[]` entries               |        369 |    6,285 |      1,296 |      1,894 |
+| … `bindings[]` claims                    |        474 |    8,770 |      1,530 |      3,129 |
+| … entries with >1 binding                |         18 |      755 |        116 |        532 |
+| … multi-statement windows                |          4 |      232 |         24 |        326 |
+| `claim_statement` entries, `exact: true` |          0 |      583 |          0 |          0 |
+| `claim_statement` entries, template      |          0 |       55 |          0 |          0 |
+| … with context window                    |          0 |        3 |          0 |          0 |
 
 Holes (occurrences, labelled spellings included; multi-statement detection is
 a depth-0 `;`/`}` count, approximate):
@@ -147,36 +147,6 @@ Free identifiers of matched templates (resolver's own classification):
 
 The 28 Tana names are minified export names of name-pinned entities: any
 template that keeps such a spelling silently references that entity.
-
-### (a) One form
-
-`members[].selector.source_match` has zero uses: delete it. Members keep only
-name pins (debt). Fold `anonymous_statements[]` into `source_matches[]`:
-
-```yaml
-source_matches:
-  - match: |
-      const sessions = new Map(ANYTHING);
-      function closeSessions() { return sessions.clear(); }
-    bindings: [{ local: sessions, name: selectedSessions }]
-  - match: |
-      const registry = new Registry();
-      register(@Service);
-    claim_statement: true # final statement is an anonymous claim
-```
-
-- `claim_statement: true` claims the window's final statement; explicit,
-  combinable with use-site `bindings[]` (one entry today needs two). Final
-  statement only; the window is selector context, never output adjacency.
-- Anonymous identity stays an index: the k-th `claim_statement` entry in file
-  order. The rewriter appends converted statements after existing entries in
-  their old order, so ownership subsets (`anonymous_statements: [i]`; one
-  non-empty list in Tana's `passing_ownership_subset.json`) and diagnostics keep
-  their indices.
-- Bare `match:` (exact identifiers, 583 Tana statements, all minified-name
-  pins like `my([Z], qf.prototype, "top", 2);`) is name-pin debt in template
-  shape. Keep it as `exact: true` on the entry, listed by `selector-debt`, until
-  each is rewritten structurally; no separate form.
 
 ### (b) Holes
 
@@ -256,9 +226,9 @@ gaffer-private (Tana web, Claude web, Claude CLI; pinned by
    outcome JSON byte-identical before/after, every spec; plus Excalidraw
    `spec_output_test` and gaffer `regen_js` byte-identical.
 2. **Expand (Ducktape PR):** parser accepts `ANYTHING_RUN`, `AST_CONTAINS`,
-   `@Name`, `claim_statement`, `exact`, comment-labels, hole gensym pre-pass,
+   `@Name`, comment-labels, hole gensym pre-pass,
    alongside old spellings. Implicit references still on.
-3. **Rewriter (same or next PR):** `debundle spec migrate-selectors`, AST-aware
+3. **Rewriter (same or next PR):** a `debundle spec` rewriter, AST-aware
    (the matcher's own hole classifier decides each hole's position and
    cardinality; the resolver's `templates` classification decides which free
    names become `@Name`). Token-level edits keep authored formatting. Old label
@@ -266,12 +236,11 @@ gaffer-private (Tana web, Claude web, Claude CLI; pinned by
 4. **Migrate:** Ducktape PR rewriting Excalidraw + fixtures + lean proposals;
    one gaffer PR per spec family (Tana, Claude web, Claude CLI) after the pin
    bump to the expand commit. Each PR shows the oracle diff empty.
-5. **Contract (Ducktape PR):** remove old spellings, `members[].source_match`,
-   `anonymous_statements[]`, implicit references. Lands after gaffer's pin
+5. **Contract (Ducktape PR):** remove old spellings and implicit references. Lands after gaffer's pin
    passes step 4; the alias period is exactly that window (STYLE.md §
    General, parallel change). Same PR rewrites <../docs/selectors.md>
    § Syntactic holes, § Naming other entities and <../SPEC.md> § Matching.
-6. **Exact-mode burn-down** (583 Tana statements): separate, per-entity, the
+6. **Exact-mode burn-down** (583 Tana `exact: true` statements): separate, per-entity, the
    only step allowed to change placements, and only from `exact` to a
    structural template that resolves to the same unit.
 
@@ -326,5 +295,4 @@ setter / getter families.
 ## Open decisions
 
 - Spelling of the run hole (§ b).
-- `exact: true` vs keeping bare `match:` until the burn-down ends.
 - Whether `claim_statement` may claim a non-final statement (no use today).

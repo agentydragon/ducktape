@@ -195,8 +195,8 @@ pub fn encode_anonymous_statement(
     value: &spec::annotations::AnonymousStatement,
 ) -> pb::AnonymousStatement {
     pb::AnonymousStatement {
-        match_source: value.match_source.clone(),
-        source_match: value.source_match.as_ref().map(encode_source_match),
+        match_source: Some(value.match_source.clone()),
+        identifiers: Some(value.identifiers as i32),
         no_reentry_call: value.no_reentry_call.as_ref().map(encode_no_reentry_call),
         note: value.note.clone(),
         comment: value.comment.clone(),
@@ -207,8 +207,8 @@ pub fn decode_anonymous_statement(
     v: pb::AnonymousStatement,
 ) -> Result<spec::annotations::AnonymousStatement> {
     Ok(spec::annotations::AnonymousStatement {
-        match_source: v.match_source,
-        source_match: v.source_match.map(decode_source_match).transpose()?,
+        match_source: required(v.match_source)?,
+        identifiers: pb::SourceMatchIdentifierMode::try_from(required(v.identifiers)?)?,
         no_reentry_call: v.no_reentry_call.map(decode_no_reentry_call).transpose()?,
         note: v.note,
         comment: v.comment,

@@ -157,7 +157,7 @@ pub fn module_claims(module: ModuleFile) -> Result<ModuleClaims> {
     }
     claims.source_matches = module.source_matches;
     for statement in module.anonymous_statements {
-        claims.anonymous_selectors.insert(statement.selector()?);
+        claims.anonymous_selectors.insert(statement.selector());
     }
     Ok(claims)
 }
