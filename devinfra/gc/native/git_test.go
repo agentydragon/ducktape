@@ -634,17 +634,10 @@ func TestInlineProgressViewResizesAndClearsWithBubbleTea(t *testing.T) {
 func TestProgressReportsActivePhaseBeforeInventory(t *testing.T) {
 	report := newReport(io.Discard, io.Discard, true, false, false, nil)
 	report.showBases = false
-	report.activities[repoCacheEntries] = "Checking Bazel references"
-	report.patchComparisons = 2
+	report.cacheActivity = "Checking Bazel references"
 	frame := report.liveFrame(false).render(60)
-	for _, text := range []string{"Comparing Git patches", "Checking Bazel references"} {
-		if !strings.Contains(frame, text) {
-			t.Fatalf("progress missing %q:\n%s", text, frame)
-		}
-	}
-	report.patchComparisons--
-	if stillComparing := report.liveFrame(false).render(60); !strings.Contains(stillComparing, "Comparing Git patches") {
-		t.Fatalf("completion of one comparison hid the other:\n%s", stillComparing)
+	if !strings.Contains(frame, "Checking Bazel references") || strings.Contains(frame, "\n") {
+		t.Fatalf("expected the activity on the only line before inventory:\n%s", frame)
 	}
 	report.removalActivity(cleanupRemoval{started: true})
 	stopping := report.liveFrame(true).render(60)
@@ -657,6 +650,31 @@ func TestProgressReportsActivePhaseBeforeInventory(t *testing.T) {
 	}
 	if summary := report.progressFrame("Workspace cleanup interrupted"); len(summary.activities) != 0 {
 		t.Fatalf("activities in final summary: %+v", summary)
+	}
+}
+
+func TestProgressActivityKeepsTableInPlace(t *testing.T) {
+	report := newReport(io.Discard, io.Discard, false, false, false, nil)
+	report.addGitInventory(gitInventory{kind: gitBranches, total: 6})
+	report.addInventory(repoCacheEntries, 9, nil)
+	for _, width := range []int{30, 100} {
+		report.checkingPRs = 0
+		report.cacheActivity = ""
+		_, idleTable, _ := strings.Cut(report.liveFrame(false).render(width), "\n")
+
+		report.checkingPRs = 1
+		report.cacheActivity = "Checking Bazel references"
+		header, busyTable, _ := strings.Cut(report.liveFrame(false).render(width), "\n")
+		if idleTable == "" || idleTable != busyTable {
+			t.Fatalf("activity moved the table at width %d:\n%s", width, busyTable)
+		}
+		if width == 100 && (!strings.Contains(header, "Checking GitHub PRs") ||
+			!strings.Contains(header, "Checking Bazel references")) {
+			t.Fatalf("missing activity in wide heading: %q", header)
+		}
+		if width == 30 && strings.Contains(header, "Checking") {
+			t.Fatalf("expected short heading in narrow terminal: %q", header)
+		}
 	}
 }
 

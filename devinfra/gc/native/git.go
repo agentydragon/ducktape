@@ -203,10 +203,6 @@ func (r gitRepository) patchesLanded(ctx context.Context, tip string) bool {
 		}
 		commits = append(commits, fields[0])
 	}
-	if r.events != nil {
-		r.events <- gitComparingPatches{active: true}
-		defer func() { r.events <- gitComparingPatches{} }()
-	}
 	branchIDs, err := r.patchIDs(ctx, commits)
 	if err != nil || len(branchIDs) != len(commits) {
 		return false

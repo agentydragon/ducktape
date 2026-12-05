@@ -54,8 +54,6 @@ type gitProblem struct {
 
 type gitCheckingPRs struct{ active bool }
 
-type gitComparingPatches struct{ active bool }
-
 type gitRemovedCloneWorkspace string
 
 func inspectWorktree(ctx context.Context, tree gitWorktree, primary bool, use worktreeUse) gitFinding {
