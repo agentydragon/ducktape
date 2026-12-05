@@ -40,6 +40,13 @@ js_test(
 )
 
 js_test(
+    name = "reference_stop_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "reference_stop_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "batch_move_test",
     data = [
         "fixtures/batch_moves/entry.mjs",

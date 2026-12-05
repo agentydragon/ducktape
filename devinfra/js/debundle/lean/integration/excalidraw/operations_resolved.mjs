@@ -67,8 +67,13 @@ const report = {
   reason: verdict.reason,
   batchRefusal: verdict.batchRefusal,
   // Accepted moves and the guarantee levels of their checks are in the same order.
-  accepted: (verdict.moves ?? []).map((move, i) => ({ ...owner(move), level: verdict.guarantees?.[i]?.level })),
+  accepted: (verdict.moves ?? []).map((move, i) => ({
+    ...owner(move),
+    level: verdict.guarantees?.[i]?.level,
+    coverage: verdict.guarantees?.[i]?.coverage,
+  })),
   guarantee: verdict.guarantee,
+  reference: verdict.reference,
   // A refused run of owners is one refusal whose request lists its `moves`.
   refused: verdict.refused
     .filter((refusal) => !isRename(refusal))
@@ -110,6 +115,13 @@ console.log(
         moves.length,
       ])
     ),
+    coverage: Object.fromEntries(
+      Object.entries(Object.groupBy(report.accepted, ({ coverage }) => coverage)).map(([coverage, moves]) => [
+        coverage,
+        moves.length,
+      ])
+    ),
+    reference: report.reference,
     refused: report.refused.length,
     renamed: report.renames.length,
     refusedRenames,

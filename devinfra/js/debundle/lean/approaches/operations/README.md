@@ -1025,6 +1025,53 @@ Initializers outside the completion fragment keep their order when they would
 cross a unit, for example `!binding`, an object literal with duplicate keys, or
 a class whose static field reads a binding.
 
+## Reference run
+
+The verdict's `reference` runs the original once, in one concrete world, and
+reports where it stops (`end`: `normal`, `threw` or `stopped`). A stop names the
+module, the unit's ordinal, its `position` in the linked schedule, and a typed
+`cause`:
+
+- `model`: the evaluator reached code CoreJS does not define, after answers
+  like the reference world's. Every world answering alike stops there, a browser
+  among them.
+- `reference-world`: the reference world declined a request. Another world may
+  continue.
+- `fuel`: the unit ran out of the evaluation bound (100000). Fuel bounds each
+  loop's turns and the call depth, so an endless loop or recursion stops here in
+  about 0.1 s.
+
+Fuel does not bound the total work of nested finite loops (a 1000 × 1000 nest
+takes about 10 s), so the run also has a wall-clock budget,
+`--reference-budget-ms N` (default 20000). A run that exceeds it reports
+`end: budget`, and every move's coverage is `unknown`. Near the budget the
+verdict depends on timing; below it, it does not.
+
+The reference world ([`Reference.lean`](../../EsmSplit/Approaches/Operations/Reference.lean))
+gives only answers that a browser with unreplaced intrinsics gives too: the
+global bindings `Symbol`, `Array`, `Object`, `Math`, `Number` and `String` as
+CoreJS's identities for those intrinsics, and members of an intrinsic as
+`receiver.key`. It declines every other host binding or property read, host
+function calls, `typeof` of host names and all opaque code. Opaque code includes
+every [stand-in](#untouched-modules-as-opaque-stand-ins), so a graph with
+stand-ins stops at its first stand-in that evaluates. It is the cheapest honest
+world: it never invents a result, so its run is a prefix of such a browser's run.
+Running stand-ins as JavaScript would need a world that executes their source.
+
+Coverage follows the stand-in premise's reading (i) ([SPEC § Acceptance](../../SPEC.md#acceptance)):
+a faithful world runs a stand-in as its JavaScript and calls back the lowered
+functions it is handed, so it stops no later than the first stop on that path.
+The reference world declines the stand-in itself, so it stops at or before the
+faithful world's first stop. The reported prefix is therefore a lower bound on
+the prefix a faithful world covers: `before-stop` is covered in every faithful
+world, while `after-stop` may be covered in one that runs further.
+
+Each `guarantees` entry gets a `coverage`: `covered` when the run does not stop,
+`before-stop` when every moved unit completes before it, `after-stop` when none
+does, `unknown` when the run exceeded its budget, else `straddles-stop`. A move `after-stop` has no modeled behavior in this
+world after the stop, whatever its level. The run is a report: no proof depends
+on it. The [reference stop test](reference_stop_test.mjs) shows each cause.
+
 ## Host profiles
 
 Without premises, every guarantee holds in every modeled host: ambient names
