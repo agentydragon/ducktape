@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -234,6 +235,132 @@ func TestRepoCachePrunesBeforeAndAfterOutputBaseDetachment(t *testing.T) {
 	}
 	assertCacheEntry(t, free, false)
 	assertCacheEntry(t, dependent, false)
+}
+
+func TestRepoCacheDetachesPromotedEntryWhileAnotherIsErasing(t *testing.T) {
+	plan := newCacheFixture(t)
+	base := createBase(t, plan.outputRoot, filepath.Join(plan.outputRoot, "gone"))
+	first, dependent := createCacheEntry(t, plan, 1), createCacheEntry(t, plan, 2)
+	linkCacheEntry(t, base.path, "ref", dependent)
+
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	secondFinished := make(chan removalResult, 1)
+	release := sync.OnceFunc(func() { close(releaseFirst) })
+	defer release()
+	plan.eraseCacheEntry = func(ctx context.Context, trash *os.File, result removalResult) removalResult {
+		if result.path == first {
+			close(firstStarted)
+			<-releaseFirst
+		}
+		result = finishCacheEntry(ctx, trash, result)
+		if result.path == dependent {
+			secondFinished <- result
+		}
+		return result
+	}
+
+	events := make(chan any, 64)
+	removedBases := make(chan string, 1)
+	done := make(chan struct{})
+	go func() {
+		runRepoCache(t.Context(), plan, true, removedBases, events)
+		close(done)
+	}()
+	select {
+	case <-firstStarted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("initial independent cache entry did not start erasing")
+	}
+	if err := os.RemoveAll(base.path); err != nil {
+		t.Fatal(err)
+	}
+	removedBases <- base.path
+	close(removedBases)
+	select {
+	case result := <-secondFinished:
+		if result.status != removed {
+			t.Fatalf("promoted entry did not finish erasing: %+v", result)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("promoted cache entry waited for the unrelated physical erasure")
+	}
+	release()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("repo-cache coordinator did not finish")
+	}
+	assertCacheEntry(t, first, false)
+	assertCacheEntry(t, dependent, false)
+}
+
+func TestRepoCacheRecoveryErasureDoesNotBlockLiveDetach(t *testing.T) {
+	plan := newCacheFixture(t)
+	recovered := createCacheEntry(t, plan, 1)
+	contents, err := openRepoCache(plan.contents())
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := scanRepoCache(t.Context(), contents, hostState{})
+	if err != nil || len(items) != 1 {
+		t.Fatalf("expected one live cache entry, got %v, %v", items, err)
+	}
+	trash, detached, err := plan.detachCacheEntries(t.Context(), contents, items)
+	contents.Close()
+	if err != nil || trash == nil || len(detached) != 1 || detached[0].trash == "" {
+		t.Fatalf("expected to detach recovery fixture, got %v, %v", detached, err)
+	}
+	trash.Close()
+	recoveredTrash := detached[0].trash
+	live := createCacheEntry(t, plan, 2)
+
+	recoveryStarted := make(chan struct{})
+	releaseRecovery := make(chan struct{})
+	liveFinished := make(chan removalResult, 1)
+	release := sync.OnceFunc(func() { close(releaseRecovery) })
+	defer release()
+	plan.eraseCacheEntry = func(ctx context.Context, trash *os.File, result removalResult) removalResult {
+		if result.path == recoveredTrash {
+			close(recoveryStarted)
+			<-releaseRecovery
+		}
+		result = finishCacheEntry(ctx, trash, result)
+		if result.path == live {
+			liveFinished <- result
+		}
+		return result
+	}
+	events := make(chan any, 64)
+	done := make(chan struct{})
+	go func() {
+		runRepoCache(t.Context(), plan, true, nil, events)
+		close(done)
+	}()
+	select {
+	case <-recoveryStarted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("recovery erasure did not start")
+	}
+	select {
+	case result := <-liveFinished:
+		if result.status != removed {
+			t.Fatalf("live entry did not finish erasing: %+v", result)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("recovery erasure blocked inspection or deletion of a live entry")
+	}
+	release()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("repo-cache coordinator did not finish")
+	}
+	assertCacheEntry(t, recovered, false)
+	assertCacheEntry(t, live, false)
+	if _, err := os.Stat(recoveredTrash); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("recovery erasure left detached entry: %v", err)
+	}
 }
 
 func TestRepoCacheYieldsToBazelSharedLock(t *testing.T) {

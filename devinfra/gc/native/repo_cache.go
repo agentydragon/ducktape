@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -29,6 +30,7 @@ var (
 
 type repoCachePlan struct {
 	outputRoot, sessionRoot string
+	eraseCacheEntry         func(context.Context, *os.File, removalResult) removalResult
 }
 
 func (p repoCachePlan) contents() string {
@@ -325,6 +327,8 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 	var refsErr error
 	scans, scanCtx := errgroup.WithContext(ctx)
 	inventoryReady, referencesReady := make(chan struct{}), make(chan struct{})
+	recoveryDone := make(chan struct{})
+	defer func() { <-recoveryDone }()
 	events <- repoCacheActivity("Scanning cache entries and checking Bazel references")
 	scans.Go(func() error {
 		defer close(referencesReady)
@@ -337,6 +341,7 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 		items, err = scanRepoCache(scanCtx, contents, host)
 		close(inventoryReady)
 		if err != nil {
+			close(recoveryDone)
 			return err
 		}
 		inventory := repoCacheInventory{total: len(items)}
@@ -359,7 +364,14 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 			}
 		}
 		items = active
-		resumeCacheEntries(ctx, contents, recovery, events)
+		if prune && len(recovery) != 0 {
+			go func() {
+				defer close(recoveryDone)
+				plan.resumeCacheEntries(ctx, contents, recovery, events)
+			}()
+		} else {
+			close(recoveryDone)
+		}
 		return nil
 	})
 	activity, remaining := "Scanning cache entries", inventoryReady
@@ -410,6 +422,24 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 	if !prune {
 		return
 	}
+	// Each live entry can be queued once. The coordinator can detach new
+	// batches without waiting for earlier recursive erasures to finish.
+	jobs := make(chan repoCacheEraseJob, len(items))
+	var erasers sync.WaitGroup
+	// Two workers let small entries complete beside a large erasure while
+	// keeping concurrent disk IO bounded.
+	for range min(2, len(items)) {
+		erasers.Go(func() {
+			for job := range jobs {
+				result := plan.eraseDetachedCacheEntry(ctx, contents, job, events)
+				events <- repoCacheOutcome{removalResult: result}
+			}
+		})
+	}
+	defer func() {
+		close(jobs)
+		erasers.Wait()
+	}()
 
 	promote := func(base string) {
 		for _, item := range waiting[base] {
@@ -424,7 +454,7 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 		delete(waiting, base)
 	}
 	for {
-		plan.pruneEntries(ctx, contents, ready, events)
+		plan.pruneEntries(ctx, contents, ready, jobs, events)
 		ready = nil
 		if len(waiting) == 0 || removedBases == nil {
 			return
