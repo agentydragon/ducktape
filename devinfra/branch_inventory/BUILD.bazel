@@ -59,7 +59,6 @@ py_test(
     name = "test_inventory",
     srcs = ["test_inventory.py"],
     deps = [
-        ":cleanup",
         ":github",
         ":inventory",
         "//:conftest",

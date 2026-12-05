@@ -8,11 +8,25 @@ import pytest
 import pytest_bazel
 
 from devinfra.branch_inventory.github import pr_history
-from devinfra.branch_inventory.inventory import classify, patch_equivalent
+from devinfra.branch_inventory.inventory import classify, parse_args, patch_equivalent
 
 
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def test_default_is_interactive_and_preview_is_explicit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    assert parse_args([]).interactive
+    assert not parse_args(["--preview"]).interactive
+    assert not parse_args(["--output", "preview.json"]).interactive
+    assert not parse_args(["--apply", "preview.json", "--output", "results.json"]).interactive
+
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    with pytest.raises(SystemExit, match="2"):
+        parse_args([])
+    assert not parse_args(["--preview"]).interactive
 
 
 def commit(repo: Path, file: str, contents: str, message: str) -> str:

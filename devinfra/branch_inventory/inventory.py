@@ -122,7 +122,7 @@ def classify(
     }
 
 
-def main() -> None:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--remote", default="origin", help="Git remote to inventory (default: origin)")
     parser.add_argument("--repo", help="GitHub owner/repo; defaults to gh's repository for this checkout")
@@ -131,28 +131,35 @@ def main() -> None:
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--apply", type=Path, help="delete only candidates from this previously reviewed preview")
-    mode.add_argument("--interactive", action="store_true", help="review in Git's editor and confirm in this run")
+    mode.add_argument("--interactive", action="store_true", help="review in Git's editor and confirm (default)")
+    mode.add_argument("--preview", action="store_true", help="write a read-only JSON preview")
     parser.add_argument(
         "--patch-equivalence", action="store_true", help="also compare individual commits by patch ID (slower)"
     )
     parser.add_argument("--workers", type=int, default=4, help="parallel patch comparisons (default: 4)")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    args.interactive = args.interactive or not (args.preview or args.apply or args.output)
     if args.workers < 1:
         parser.error("--workers must be positive")
     if args.apply and not args.output:
         parser.error("--apply requires --output for the results ledger")
+    if args.apply and args.apply.resolve() == args.output.resolve():
+        parser.error("--output must differ from the preview supplied to --apply")
     if args.interactive and args.output:
         parser.error("--interactive writes its results ledger automatically; omit --output")
     if args.interactive and not (sys.stdin.isatty() and sys.stdout.isatty()):
-        parser.error("--interactive requires a terminal for review and confirmation")
+        parser.error("interactive review requires a terminal; use --preview for read-only JSON output")
+    return args
+
+
+def main() -> None:
+    args = parse_args()
     remote_url = run("git", "remote", "get-url", args.remote).strip()
     slug = json.loads(run("gh", "repo", "view", remote_url, "--json", "nameWithOwner"))["nameWithOwner"]
     if args.repo and args.repo.casefold() != slug.casefold():
-        parser.error(f"--repo {args.repo!r} does not match remote repository {slug!r}")
+        raise SystemExit(f"--repo {args.repo!r} does not match remote repository {slug!r}")
     metadata = json.loads(run("gh", "api", f"repos/{slug}"))
     plan = json.loads(args.apply.read_text()) if args.apply else None
-    if args.apply and args.apply.resolve() == args.output.resolve():
-        parser.error("--output must differ from the preview supplied to --apply")
     candidates = validate_plan(plan, slug, metadata["default_branch"]) if plan is not None else []
     common = Path(run("git", "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
     if (common / "shallow").exists():
