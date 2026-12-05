@@ -11,17 +11,6 @@ namespace CoreJS.LinkedBehavior
 
 variable {W : World}
 
-/-- An isolated unit keeps the rows of region `q`. -/
-theorem isolated_rows {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit} (safe : IsolatedUnit q u)
-    {s t : State W} {f : Flow} (access : Access [] (Outside q) s)
-    (run : runUnit n u.env u.id u.stmt s = .ok f t) :
-    t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]? := by
-  obtain ⟨_, frame⟩ := isolatedFrame (w := W) hq n safe
-  obtain ⟨v, hv, rfl⟩ := runUnit_ok run
-  have keeps := frame.preserves { s with region := u.id + 1 } (CoreJS.LinkedBehavior.Access.withRegion access _) ⟨safe.1, trivial⟩
-  rw [hv] at keeps
-  exact ⟨keeps.heap, keeps.cells⟩
-
 theorem runUnit_region {n id : Nat} {env : Env} {st : Stmt} {s t : State W} {f : Flow}
     (run : runUnit n env id st s = .ok f t) : t.region = 0 := by
   obtain ⟨v, _, rfl⟩ := runUnit_ok run
@@ -38,22 +27,7 @@ def PivotReady (ready : State W) (pivot : LinkedUnit) (reads : List Addr) (s : S
   s.region = 0 ∧ s.heap[pivot.id + 1]? = ready.heap[pivot.id + 1]? ∧
     s.cells[pivot.id + 1]? = ready.cells[pivot.id + 1]? ∧ ∀ a ∈ reads, ReadReady pivot s a
 
-/-- Units isolated from region `r` keep its rows and reset the region. -/
-private theorem prefix_rows {r n : Nat} (hr : r ≠ 0) :
-    ∀ (us : List LinkedUnit), (∀ u ∈ us, IsolatedUnit r u) → ∀ (s t : State W),
-      Access [] (Outside r) s → runUnits n us s = .ok () t →
-        t.heap[r]? = s.heap[r]? ∧ t.cells[r]? = s.cells[r]? ∧ (s.region = 0 → t.region = 0)
-  | [], _, s, t, _, run => by cases run; exact ⟨rfl, rfl, id⟩
-  | u :: us, iso, s, t, access, run => by
-    obtain ⟨flow, mid, step, tail⟩ := bind_ok run
-    have isolated := iso u List.mem_cons_self
-    obtain ⟨heap, cells⟩ := isolated_rows hr isolated access step
-    obtain ⟨heap', cells', region'⟩ := prefix_rows hr us
-      (fun v hv => iso v (List.mem_cons_of_mem _ hv)) mid t
-      (isolated_access hr isolated access step) tail
-    exact ⟨heap'.trans heap, cells'.trans cells, fun _ => region' (runUnit_region step)⟩
-
-private theorem put_region {s : State W} (h : s.region = 0) (r : Nat) (H : Array Obj)
+theorem put_region {s : State W} (h : s.region = 0) (r : Nat) (H : Array Obj)
     (C : Array Binding) :
     ({ ({ s with region := r } : State W).put r H C with region := 0 } : State W) = s.put r H C := by
   cases s
@@ -65,77 +39,29 @@ theorem CommuteOn.mono {α β : Type} {P Q : State W → Prop} {A : M W α} {B :
     (h : CommuteOn P A B) (imp : ∀ s, Q s → P s) : CommuteOn Q A B :=
   fun s hs => h s (imp s hs)
 
-/-- An isolated unit that throws keeps the envelope outside `q`, and throws a value inside it. -/
-theorem isolated_throw {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit} (safe : IsolatedUnit q u)
-    {s t : State W} {v : Val} (access : Access [] (Outside q) s)
-    (run : unitStep n u s = .throw v t) : Access [] (Outside q) t ∧ SafeVal (Outside q) v := by
-  obtain ⟨_, frame⟩ := isolatedFrame (w := W) hq n safe
-  have hp := frame.accessible _ (Access.withRegion access (u.id + 1)) ⟨safe.1, trivial⟩
-  unfold unitStep runUnit at run
-  rw [inRegion_result] at run
-  cases h : execStmt n u.env u.stmt { s with region := u.id + 1 } with
-  | throw v' t' =>
-    rw [h] at run hp
-    cases run
-    exact ⟨hp.2, hp.1⟩
-  | ok _ _ => rw [h] at run; cases run
-  | unknown _ _ => rw [h] at run; cases run
-  | fuel => rw [h] at run; cases run
-
-/-- Units isolated from `q` that throw keep the envelope outside `q`, and throw a
-value inside it. -/
-theorem runUnits_throw_isolated {q n : Nat} (hq : q ≠ 0) :
-    ∀ (us : List LinkedUnit), (∀ u ∈ us, IsolatedUnit q u) → ∀ (s t : State W) (v : Val),
-      Access [] (Outside q) s → runUnits n us s = .throw v t →
-        Access [] (Outside q) t ∧ SafeVal (Outside q) v
-  | [], _, _, _, _, _, run => by cases run
-  | u :: us, iso, s, t, v, access, run => by
-    rw [runUnits_cons_apply] at run
-    cases h : unitStep n u s with
-    | ok f t1 =>
-      rw [h] at run
-      exact runUnits_throw_isolated hq us (fun x hx => iso x (List.mem_cons_of_mem _ hx)) t1 t v
-        (isolated_access hq (iso u List.mem_cons_self) access h) run
-    | throw v' t' =>
-      rw [h] at run
-      cases run
-      exact isolated_throw hq (iso u List.mem_cons_self) access h
-    | unknown _ _ => rw [h] at run; cases run
-    | fuel => rw [h] at run; cases run
-
-/-- Replacing region `q` after isolated units throw leaves the view unchanged. -/
-theorem view_put_isolated {q n : Nat} (hq : q ≠ 0) {us : List LinkedUnit}
-    (iso : ∀ u ∈ us, IsolatedUnit q u) {s t : State W} {v : Val} (access : Access [] (Outside q) s)
-    (run : runUnits n us s = .throw v t) (H : Array Obj) (C : Array Binding) :
-    View (t.put q H C) v = View t v := by
-  obtain ⟨access', safe⟩ := runUnits_throw_isolated hq us iso s t v access run
-  exact view_put access' safe (unprotected_away q _).region H C
-
 /-- A checked reading pivot that completes ends with the same uncaught
 exceptions in both orders. With no reads this is the plain pivot. -/
 theorem checkedReads_throw {ready : State W} {pre crossed suffix : List LinkedUnit}
-    {pivot : LinkedUnit} {reads : List Addr} (n : Nat)
+    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} (n : Nat)
     (localStep : Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M W Flow))
-    (checks : CheckedReads ready pre crossed pivot reads) (region0 : ready.region = 0)
+    (checks : CheckedReads ready pre crossed pivot reads A) (region0 : ready.region = 0)
     (hinit : ∀ t, runUnits n pre ready = .ok () t → ∀ a ∈ reads, ReadReady pivot t a)
     (completes : ∀ t : State W, PivotReady ready pivot reads t →
       ∃ f u, execStmt n pivot.env pivot.stmt { t with region := pivot.id + 1 } = .ok f u)
     (v : Val) (out : Array String) (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) :
     ThrowsAt n (pre ++ crossed ++ [pivot] ++ suffix) ready v out world view ↔
       ThrowsAt n (pre ++ [pivot] ++ crossed ++ suffix) ready v out world view := by
-  have hr : pivot.id + 1 ≠ 0 := by omega
-  let P : State W → Prop := fun s => ReadsAccess pivot reads s ∧ PivotReady ready pivot reads s
+  let P : State W → Prop := fun s => ReadsAccess reads A s ∧ PivotReady ready pivot reads s
   have hprefix : ∀ t, runUnits n pre ready = .ok () t → P t := by
     intro t run
-    obtain ⟨heap, cells, region⟩ := prefix_rows hr pre
-      (fun u hu => checks.pivot.scope u (List.mem_append_left _ hu)) ready t checks.pivot.access run
+    obtain ⟨_, heap, cells, region⟩ := KeptPivot.prefix checks.pivot pre
+      (fun u hu => List.mem_append_left _ hu) ready t checks.pivot.access run
     exact ⟨checks.prefix n t run, region region0, heap, cells, hinit t run⟩
   have hkeep : ∀ u ∈ crossed, ∀ t t' f, P t → unitStep n u t = .ok f t' → P t' := by
     intro u hu t t' f ht run
-    have own := checks.pivot.scope u (List.mem_append_right _ hu)
-    obtain ⟨heap, cells⟩ := isolated_rows hr own ht.1.1 run
+    obtain ⟨_, heap, cells, region⟩ := checks.pivot.step (List.mem_append_right _ hu) ht.1.1 run
     obtain ⟨_, heap0, cells0, init⟩ := ht.2
-    refine ⟨checks.keep n u hu t t' f ht.1 run, runUnit_region run, heap.trans heap0,
+    refine ⟨checks.keep n u hu t t' f ht.1 run, region, heap.trans heap0,
       cells.trans cells0, fun a ha => ?_⟩
     have region := checks.regions a ha
     have same := isolated_cellAt region.nonzero (region.crossed u hu) (ht.1.2 a ha) run rfl
@@ -161,9 +87,11 @@ theorem checkedReads_throw {ready : State W} {pre crossed suffix : List LinkedUn
       unitStep n u (t.put (pivot.id + 1) H C) = (unitStep n u t).put (pivot.id + 1) H C :=
     fun u hu t ht H C => FramesAt.runUnit_replace (checks.frame n hu t ht.1) H C
   have hidden : ∀ t, P t → ∀ v t', runUnits n crossed t = .throw v t' → ∀ H C,
-      View (t'.put (pivot.id + 1) H C) v = View t' v :=
-    fun t ht _ _ run H C => view_put_isolated hr
-      (fun u hu => checks.pivot.scope u (List.mem_append_right _ hu)) ht.1.1 run H C
+      View (t'.put (pivot.id + 1) H C) v = View t' v := by
+    intro t ht v t' run H C
+    obtain ⟨access, safe⟩ := KeptPivot.throw checks.pivot crossed
+      (fun u hu => List.mem_append_right _ hu) t t' v ht.1.1 run
+    exact view_put access safe checks.pivot.away H C
   exact runUnits_pivot_throw n (pivot.id + 1) pre crossed suffix pivot P ready hprefix hkeep hcomm
     completes' replace hidden v out world view
 
@@ -372,7 +300,8 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
 
 /-- After the prefix, a checked reading pivot's foreign reads are ready. -/
 theorem CheckedInit.initialized {w : World} {ready : State w} {pre crossed : List LinkedUnit}
-    {pivot : LinkedUnit} (reads : CheckedReads ready pre crossed pivot (foreignReads pivot))
+    {pivot : LinkedUnit} {A : HeapNode → Prop}
+    (reads : CheckedReads ready pre crossed pivot (foreignReads pivot) A)
     (init : CheckedInit ready pre pivot) (n : Nat) :
     ∀ t, runUnits n pre ready = .ok () t → ∀ c ∈ foreignReads pivot, ReadReady pivot t c := by
   intro t run c hc
@@ -416,40 +345,6 @@ theorem runUnits_idle {n : Nat} {pivot : LinkedUnit}
 theorem Local.of_false {r : Nat} {R : Addr → Prop} {α : Type} {m : M W α}
     (h : Local r (fun _ => False) m) : Local r R m :=
   fun s t a s' hst hm => h s t a s' ⟨hst.region, hst.region', hst.heap, hst.cells, fun _ f => f.elim⟩ hm
-
-/-- Units isolated from region `q` carry a replacement of it through every outcome. -/
-theorem runUnits_put_isolated {q n : Nat} (hq : q ≠ 0) :
-    ∀ (us : List LinkedUnit), (∀ u ∈ us, IsolatedUnit q u) → ∀ (s : State W),
-      Access [] (Outside q) s → ∀ H C, runUnits n us (s.put q H C) = (runUnits n us s).put q H C
-  | [], _, s, _, H, C => rfl
-  | u :: us, iso, s, access, H, C => by
-    obtain ⟨same, keep⟩ := unit_restore (n := n) hq (iso u List.mem_cons_self) access H C
-    rw [runUnits_cons_apply, runUnits_cons_apply]
-    unfold unitStep
-    rw [same]
-    cases h : runUnit n u.env u.id u.stmt s with
-    | ok f t =>
-      exact runUnits_put_isolated hq us (fun v hv => iso v (List.mem_cons_of_mem _ hv)) t
-        (keep f t h) H C
-    | throw | unknown | fuel => rfl
-
-theorem throwsAt_put_isolated {q n : Nat} (hq : q ≠ 0) {us : List LinkedUnit}
-    (iso : ∀ u ∈ us, IsolatedUnit q u) {s : State W} (access : Access [] (Outside q) s) (H C)
-    (v : Val) (out : Array String) (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) :
-    ThrowsAt n us (s.put q H C) v out world view ↔ ThrowsAt n us s v out world view := by
-  simp only [ThrowsAt, runUnits_put_isolated hq us iso s access H C]
-  constructor
-  · rintro ⟨t, run, hout, hworld, hview⟩
-    cases h : runUnits n us s with
-    | throw v' t' =>
-      rw [h] at run
-      simp only [Res.put, Res.throw.injEq] at run
-      obtain ⟨rfl, rfl⟩ := run
-      exact ⟨t', rfl, hout, hworld, (view_put_isolated hq iso access h H C).symm.trans hview⟩
-    | ok _ _ | unknown _ _ | fuel => rw [h] at run; simp [Res.put] at run
-  · rintro ⟨t, run, hout, hworld, hview⟩
-    exact ⟨t.put q H C, by rw [run]; rfl, hout, hworld,
-      (view_put_isolated hq iso access run H C).trans hview⟩
 
 /-- Two linked unit lists end normally in the same states at every bound, and
 above some bound with the same uncaught exceptions. -/
