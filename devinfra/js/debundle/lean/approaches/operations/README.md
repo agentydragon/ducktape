@@ -1011,9 +1011,10 @@ guarantee is weakened. An unknown name, a premise given twice (also through
 the profile) and two premises fixing one host read to different results are
 refused.
 
-| Profile            | Premise                                                                                                                                                                                   | What it admits                                                                                                                                                                      |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `standard-globals` | `unreplaced-Math`: throughout initialization, reading the global binding `Math` returns the unreplaced intrinsic `%Math%` and has no observable effects. It holds in any ECMAScript host. | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
+| Profile            | Premise                                                                                                                                                                                                  | What it admits                                                                                                                                                                      |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `standard-globals` | `unreplaced-Math`: throughout initialization, reading the global binding `Math` returns the unreplaced intrinsic `%Math%` and has no observable effects. It holds in any ECMAScript host.                | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
+| `standard-globals` | `unreplaced-Symbol`: throughout initialization, reading the global binding `Symbol` returns `%Symbol%`, and reading its `for` returns the intrinsic `%Symbol.for%`; neither read has observable effects. | A concretely lowered declaration initialized with `Symbol.for(<string literal>)` completes normally wherever it runs, so it can run ahead too.                                      |
 
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that
@@ -1032,7 +1033,19 @@ code cannot replace `Math` within a modeled run: an assignment to a global
 binding does not lower, and a property write to a host value such as
 `globalThis` is `unknown`.
 
-`unreplaced-Math` can also be given alone, as `--host-premise unreplaced-Math`.
+`%Symbol%.for` is writable, so `unreplaced-Symbol` premises both reads. What
+the intrinsic returns is ECMAScript's, not a premise: the GlobalSymbolRegistry
+holds one symbol per string for the whole agent, so CoreJS makes a registered
+symbol a function of its key (`Val.registeredSymbol`). `Symbol.for` reads and
+writes no state, and which unit registers a key first is unobservable. The
+[symbol registry fixture](fixtures/symbol_registry/) moves two
+`Symbol.for("app.element")` declarations, together and the second alone, into
+modules that run first; an object key, which ToString converts with user code,
+stays refused. A `const` initialized with a call stays an opaque unit in this
+route, so the fixture declares with `var`, as React's bundles do.
+
+Each premise can also be given alone, as `--host-premise unreplaced-Math` or
+`--host-premise unreplaced-Symbol`.
 
 The verdict adds `hostAssumptions`: `profile` (or `null`) and `premises`, each
 with `id`, `text` and `source` (`profile:<name>` or `flag`). It lists the
