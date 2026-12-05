@@ -514,6 +514,7 @@ lean_proof_test(
     modules = ["CoreJSResearch.WeakMapBoundary"],
     required_theorems = [
         "CoreJS.WeakMapBoundary.stableRead_newEmpty",
+        "CoreJS.WeakMapBoundary.sameShape_sameObservation",
     ],
     deps = [":weakmap_boundary_test_modules"],
 )

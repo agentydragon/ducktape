@@ -141,13 +141,14 @@ is constructed”.
 
 Under `--host-promise standard-globals`, the implied fact `unreplaced-WeakMap`
 makes the binding read return `%WeakMap%` without effects. The zero-argument
-construct with that same new target allocates an empty collection
-(`Obj.collection`) with the intrinsic prototype, and the pivot check accepts
-the declaration ([IntrinsicCollection.lean](../../EsmSplit/CoreJS/IntrinsicCollection.lean)).
-Without the fact, [WeakMapBoundary.lean](../../x/corejs_research/CoreJSResearch/WeakMapBoundary.lean)
-proves that a stable read of any other identity still ends unknown. Collection
-methods are host calls and end unknown. `new WeakMap([])` processes an iterable
-and stays unknown.
+construct with that same new target allocates an empty object with the
+intrinsic prototype, and the pivot check accepts the declaration
+([IntrinsicCollection.lean](../../EsmSplit/CoreJS/IntrinsicCollection.lean)).
+[WeakMapBoundary.lean](../../x/corejs_research/CoreJSResearch/WeakMapBoundary.lean)
+proves that without the fact a stable read of any other identity still ends
+unknown, and that the object record cannot carry the native brand. That is
+sound because collection methods and brand checks are host calls that end
+unknown. `new WeakMap([])` processes an iterable and stays unknown.
 
 This boundary adds no certified editor units. The other standalone
 zero-argument declaration, `elementWithCanvasCache` (1206), is captured by

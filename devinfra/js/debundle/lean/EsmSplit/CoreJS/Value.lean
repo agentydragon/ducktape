@@ -199,9 +199,6 @@ structure Obj where
   frozen : Bool := false
   /-- Internal Promise state, independent of ordinary properties. -/
   promise : Option PromiseSlot := none
-  /-- The internal slot of a keyed collection. Its entries are not modeled:
-  every method that reads or changes them is a host call. -/
-  collection : Option CollectionKind := none
 
 /-- A binding: `value` is `none` until it is initialized (the temporal dead zone). -/
 structure Binding where
@@ -915,9 +912,12 @@ def fromWorld (s : State W) : HostResult → Res W Val
   | .unknown why => .unknown why s
 
 /-- The object `new X()` creates for the intrinsic collection constructor `%X%`
-with no arguments: empty, with the intrinsic prototype. -/
+with no arguments: empty, with the intrinsic prototype. Its internal slot is
+not represented. That is sound only because every operation that could tell it
+from an ordinary object with the same prototype (the collection methods, brand
+checks such as `Object.prototype.toString`) is a host call that ends unknown. -/
 def collectionObject (k : CollectionKind) : Obj :=
-  { proto := some (collectionProto k), props := [], collection := some k }
+  { proto := some (collectionProto k), props := [] }
 
 /-- Construct the host value `name` as its own new target. `new X()` of an
 intrinsic collection constructor with no iterable reads only `%X%.prototype`,

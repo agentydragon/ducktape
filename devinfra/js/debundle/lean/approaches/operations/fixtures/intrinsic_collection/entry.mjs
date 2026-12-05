@@ -1,3 +1,4 @@
+/* global Foo */
 !(function () {
   console.log("prologue");
 })();

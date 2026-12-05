@@ -35,8 +35,9 @@ def main : IO Unit := do
   require ((HostPromise.ofId StableIntrinsic.standardMathPI.id).toOption.isNone) "an implied fact is not a promise"
   require ((HostPromise.ofId StableIntrinsic.unreplacedSymbol.id).toOption.isNone) "unreplaced-Symbol is not a promise"
   require ((HostPromise.ofId "unreplaced-WeakMap").toOption.isNone) "an implied binding fact is not a promise"
-  refuses (base.add (.unreplacedBinding "WeakMap" "test.otherWeakMap")) "contradicts `unreplaced-WeakMap`"
-    "a binding fact contradiction"
+  -- A test-only descriptor reading the binding `WeakMap` as another host value.
+  let otherWeakMap : StableIntrinsic := ⟨"test-other-WeakMap", "WeakMap", "test.otherWeakMap", "size", .undef⟩
+  refuses (base.add (.intrinsic otherWeakMap)) "contradicts `unreplaced-WeakMap`" "a binding fact contradiction"
   -- `Math.min` read through the unreplaced `Math` is the method's identity.
   let d := StableIntrinsic.standardMathPI
   require (d.evalValue? (d.memberExpr "min")).isSome "a Math method read is pure under unreplaced-Math"
