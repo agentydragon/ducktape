@@ -1263,6 +1263,19 @@ its complete ownership changes and final priority to the same source/spec graph
 identity. Preview and apply use the same full-assignment verifier and selector
 writer preflight; combining plans or changing inputs requires rechecking.
 
+### Declared module imports
+
+A module YAML may declare its static imports with `imports:`, an ordered list
+of `{module: <logical path of the same chunk>}` and `{chunk: <chunk ID>}`
+entries. Only the Lean operations CLI honours it
+([Import order](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/lean/approaches/operations/README.md#import-order)); the
+transform pipeline refuses a spec that sets it. Loading a spec rejects an
+empty list, a repeated entry, a `module:` entry naming the module itself or no
+logical module of its chunk, and an unknown entry key. Whether the list covers
+the module's dependencies, and whether its order yields a checked evaluation
+order, is the consumer's check. Omitting `imports:` leaves the order to the
+consumer.
+
 ## Unassigned source
 
 Every configured chunk selects one `unassigned_mode` destination policy:

@@ -337,6 +337,22 @@ For a new target, supply the complete final nonentry priority with
 for the graph and source arguments and [edit validation](cli.md#validate-by-default-mutating-commands)
 for what the edit gate checks. Run `debundle-run` to validate reconstruction.
 
+## Declaring a module's imports
+
+`imports:` in a module YAML fixes that module's static imports for the
+operations CLI, in order ([SPEC.md](../SPEC.md#declared-module-imports)):
+
+```yaml
+imports:
+  - module: features/views/table # read from: a named import
+  - chunk: vendor # an original provider, by chunk ID
+  - module: features/views/journalview # nothing read: a bare import that orders evaluation
+```
+
+Declare a list only where the derived order is wrong, e.g. to order a lazy
+import cycle. A declared list is never extended: when the module starts
+reading another module, add it here or the operations CLI refuses the move.
+
 ## Comments and notes
 
 Module YAMLs, binding annotations, and `claim_statement` entries accept
