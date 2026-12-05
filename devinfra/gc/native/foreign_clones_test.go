@@ -147,6 +147,7 @@ func TestForeignCloneDeletionWaitsOnlyForItsOwnPRs(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	events := startGitCleanup(ctx, gitPlan{
 		path: source, cloneBases: bases, deleteForeignClones: true,
+		cloneRecoveryDir: t.TempDir(),
 		lookup: func(ctx context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
 			if slices.Contains(refs, defaultRef) {
 				defaultQueries.Add(1)
@@ -228,7 +229,7 @@ func TestForeignCloneRevalidatesBeforeRemovingIt(t *testing.T) {
 	untracked := filepath.Join(root, "new-work")
 	writeFixture(t, untracked, []byte("keep"))
 	var skip gitSkip
-	if err := clone.remove(t.Context(), source, item, nil); !errors.As(err, &skip) || !strings.Contains(skip.Error(), "uncommitted changes") {
+	if err := clone.remove(t.Context(), source, item, nil, t.TempDir(), source.path); !errors.As(err, &skip) || !strings.Contains(skip.Error(), "uncommitted changes") {
 		t.Fatalf("expected the newly dirty clone to be skipped, got %v", err)
 	}
 	assertClonePath(t, untracked, true)
@@ -302,4 +303,61 @@ func TestForeignCloneRemovalReleasesWaitingBaseAndCache(t *testing.T) {
 		t.Fatalf("expected the clone event to release the base and cache, got %v and %v", report.removals, report.rows[repoCacheEntries])
 	}
 	assertCacheEntry(t, entry, false)
+}
+
+func TestForeignCloneResumesInterruptedEraseWithoutBazelBase(t *testing.T) {
+	source := createGitRepository(t)
+	clone := fixtureClone(t, source, "https://github.example/acme/widgets")
+	parent := filepath.Dir(clone)
+	quarantine, err := os.MkdirTemp(parent, cloneTrashPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirID, err := ownedCloneDirectory(quarantine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payloadID, err := ownedCloneDirectory(clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := newCacheFixture(t)
+	t.Setenv("HOME", plan.outputRoot)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(plan.outputRoot, "state"))
+	recoveryDir := filepath.Join(stateDirectory(plan.outputRoot), "clone-recovery")
+	record := cloneReceipt{Source: source, Original: clone, Quarantine: quarantine, Directory: dirID, Payload: payloadID}
+	receiptPath, err := saveCloneReceipt(recoveryDir, record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(clone, filepath.Join(quarantine, trashPayload)); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	item := detachedClone{record, receiptPath}
+	if err := item.recover(ctx); !errors.As(err, new(cloneErasePending)) {
+		t.Fatalf("interrupted erase = %v, want pending recovery", err)
+	}
+
+	run := func(flags ...string) {
+		t.Helper()
+		var output bytes.Buffer
+		cmd := newCommand()
+		cmd.SetOut(&output)
+		cmd.SetErr(&output)
+		cmd.SetArgs(append([]string{"--repo", source, "--no-prs", "--bazel-output-user-root", plan.outputRoot}, flags...))
+		if err := cmd.ExecuteContext(t.Context()); err != nil {
+			t.Fatalf("workspace-gc %v: %v\n%s", flags, err, &output)
+		}
+		if !strings.Contains(output.String(), "Foreign clones 1/1 inspected · 1 eligible") {
+			t.Fatalf("missing recovery in summary: %s", &output)
+		}
+	}
+	run("--prune")
+	assertClonePath(t, quarantine, true)
+	assertClonePath(t, receiptPath, true)
+	run("--prune", "--delete-foreign-clones")
+	assertClonePath(t, quarantine, false)
+	assertClonePath(t, receiptPath, false)
 }

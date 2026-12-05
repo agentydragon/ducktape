@@ -130,6 +130,7 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 		plan := gitPlan{
 			path: opts.repo, worktrees: scope.worktrees, branches: scope.branches, prune: prune,
 			cloneBases: cloneBases, deleteForeignClones: deleteForeignClones,
+			cloneRecoveryDir: filepath.Join(stateDirectory(home), "clone-recovery"),
 		}
 		if !opts.noPRs {
 			plan.lookup = lookupPullRequests

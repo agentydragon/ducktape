@@ -25,6 +25,7 @@ type gitPlan struct {
 	lookup              pullRequests
 	cloneBases          <-chan baseFinding
 	deleteForeignClones bool
+	cloneRecoveryDir    string
 }
 
 type gitInventory struct {
@@ -545,7 +546,10 @@ func gitRemoval(item gitFinding, err error) gitOutcome {
 		outcome.status, outcome.reason = failed, err.Error()
 		var skip gitSkip
 		var warning gitRemovalWarning
+		var recovery cloneErasePending
 		switch {
+		case errors.As(err, &recovery):
+			outcome.status = pending
 		case errors.As(err, &skip), errors.Is(err, context.Canceled):
 			outcome.status = skipped
 		case errors.As(err, &warning):
