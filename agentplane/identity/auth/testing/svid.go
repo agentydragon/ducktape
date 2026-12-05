@@ -97,7 +97,7 @@ func newWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.
 	record := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: namespace, Name: name,
-			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(sandbox, sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind))},
+			Labels: map[string]string{sandboxapi.SandboxLabel: sandbox.Name, sandboxapi.SandboxUIDLabel: string(sandbox.UID)},
 		},
 		Spec: workloadapi.WorkloadCredentialSpec{
 			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)}},

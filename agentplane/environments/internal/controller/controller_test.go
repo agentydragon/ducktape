@@ -886,6 +886,10 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	connect(t, r, string(getPod(t, c).UID))
+	if record := getOrNil[workloadapi.WorkloadCredential](t, c, sandboxKey); record == nil || len(record.OwnerReferences) != 0 ||
+		record.Labels[sandboxapi.SandboxUIDLabel] != "uid-sandbox" {
+		t.Fatalf("the running Sandbox's WorkloadCredential = %v, want one held by its UID label", record)
+	}
 	r.Quiescer.(*fakeQuiescer).err = errors.New("Environment Runtime unreachable")
 	deleteSandbox(t, c)
 	reconcileOnce(t, r)
@@ -921,6 +925,10 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	var sandbox sandboxapi.Sandbox
 	if err := c.Get(context.Background(), sandboxKey, &sandbox); !apierrors.IsNotFound(err) {
 		t.Fatalf("Sandbox still present after its finalizer's work: %v", err)
+	}
+	// No owner reference ties the record to the Sandbox CR, so only teardown removes it.
+	if getOrNil[workloadapi.WorkloadCredential](t, c, sandboxKey) != nil {
+		t.Fatal("the WorkloadCredential outlived its Sandbox's teardown")
 	}
 }
 

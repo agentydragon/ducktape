@@ -17,6 +17,7 @@ import (
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -83,7 +84,8 @@ func issue(t *testing.T, ca *transporttesting.CA, namespace, name string, owner 
 	ctx := t.Context()
 	record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}, Spec: spec}
 	if owner != nil {
-		record.OwnerReferences = []metav1.OwnerReference{*owner}
+		// The Sandbox Controller's requester labels a Sandbox's record; it writes no owner reference.
+		record.Labels = map[string]string{sandboxapi.SandboxLabel: owner.Name, sandboxapi.SandboxUIDLabel: string(owner.UID)}
 	}
 	if err := objects.Create(ctx, record); err != nil {
 		t.Fatal(err)

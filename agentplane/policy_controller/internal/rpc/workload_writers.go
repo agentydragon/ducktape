@@ -11,12 +11,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
@@ -98,10 +96,7 @@ func workloadOwner(caller string, owner *policypb.WorkloadRegistrationOwner, exp
 		if !validRegistrationUID(owner.GetSandboxUid()) {
 			return result, status.Error(codes.InvalidArgument, "exact Sandbox UID is required")
 		}
-		result.Holder = requester.Controller{Reference: metav1.OwnerReference{
-			APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: owner.GetName(),
-			UID: types.UID(owner.GetSandboxUid()), Controller: new(true), BlockOwnerDeletion: new(true),
-		}}
+		result.Holder = requester.Sandbox{Name: owner.GetName(), UID: types.UID(owner.GetSandboxUid())}
 	case peertls.ActionsURI:
 		if owner.GetSandboxUid() != "" || !validRegistrationUID(owner.GetSubject().GetUid()) ||
 			len(validation.IsDNS1123Subdomain(owner.GetSubject().GetName())) != 0 {

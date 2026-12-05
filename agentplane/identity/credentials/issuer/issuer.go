@@ -177,13 +177,13 @@ func condition(record *workloadapi.WorkloadCredential, result outcome) metav1.Co
 }
 
 // The Secret belongs to the credential ID, including while its first Pod binding is accepted.
-// An initially ownerless, unbound record gets the stable name a standing Deployment needs;
-// rotating its ID later always selects a fresh name, even when the binding was cleared.
+// An initially unbound record of no Sandbox's, a standing workload's, gets the stable name its
+// Deployment needs; rotating its ID later always selects a fresh name, even when the binding was cleared.
 func secretName(record *workloadapi.WorkloadCredential, id string) string {
 	if id == record.Status.CredentialID && record.Status.SecretName != "" {
 		return record.Status.SecretName
 	}
-	if record.Status.CredentialID == "" && record.Status.SecretName == "" && metav1.GetControllerOfNoCopy(record) == nil && record.Spec.Binding == nil {
+	if _, _, isSandbox := record.Sandbox(); record.Status.CredentialID == "" && record.Status.SecretName == "" && !isSandbox && record.Spec.Binding == nil {
 		return "svid-" + record.Name
 	}
 	return "svid-" + record.Name + "-" + id

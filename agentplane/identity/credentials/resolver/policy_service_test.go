@@ -77,7 +77,7 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 	managed := issue(t, ca, servedNamespace, "resolve-managed", sandboxOwner("owner-managed"), managedSpec, managedSpec.Binding, credentialIDs[0])
 	proof := resolve(managed, identity.UID)
 	owner := proof.GetOwner()
-	if recordOwner := managed.record.OwnerReferences[0]; owner.GetApiVersion() != recordOwner.APIVersion || owner.GetKind() != recordOwner.Kind ||
+	if recordOwner := sandboxOwner("owner-managed"); owner.GetApiVersion() != recordOwner.APIVersion || owner.GetKind() != recordOwner.Kind ||
 		owner.GetName() != recordOwner.Name || owner.GetUid() != string(recordOwner.UID) || !owner.GetController() {
 		t.Fatalf("managed owner proof = %v, want %+v", owner, recordOwner)
 	}

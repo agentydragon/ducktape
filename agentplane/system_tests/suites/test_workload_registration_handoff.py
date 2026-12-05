@@ -20,6 +20,7 @@ from tenacity import AsyncRetrying, retry_if_exception_type, retry_if_result, st
 
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.crd_group import GROUP
+from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.deployment.pytest_plugin import load_stack_inputs
 from agentplane.system_tests.deployment.stack import StackInputs
@@ -535,17 +536,9 @@ async def _check_native_registration_lifecycle(
     view = await create(name)
     identity = await sandbox_identity(cluster, view)
     registration = json.loads(await cluster.kubectl("get", "workloadcredential", name, "-o", "json"))
-    sandbox = json.loads(await cluster.kubectl("get", "sandbox", name, "-o", "json"))
-    assert registration["metadata"]["ownerReferences"] == [
-        {
-            "apiVersion": sandbox["apiVersion"],
-            "kind": "Sandbox",
-            "name": name,
-            "uid": view.target.uid,
-            "controller": True,
-            "blockOwnerDeletion": True,
-        }
-    ]
+    assert not registration["metadata"].get("ownerReferences")
+    assert registration["metadata"]["labels"][SANDBOX_LABEL] == name
+    assert registration["metadata"]["labels"][SANDBOX_UID_LABEL] == view.target.uid
     assert registration["spec"]["subject"]["identity"] == {"name": identity.name, "uid": identity.uid}
     binding = {"podUID": view.kubernetes_diagnostics.pod.uid}
     assert registration["spec"]["binding"] == registration["status"]["acceptedBinding"] == binding
@@ -1429,7 +1422,8 @@ async def _interrupt_issuance(cluster: Cluster, create: Sandboxes, sandbox_name:
     assert _ready(record["status"])
     assert record["status"]["acceptedBinding"] == record["spec"]["binding"] == {"podUID": pod.uid}
     assert record["spec"]["pod"] == {"name": pod.name, "uid": pod.uid}
-    assert [owner["uid"] for owner in record["metadata"]["ownerReferences"]] == [view.target.uid]
+    assert record["metadata"]["labels"][SANDBOX_UID_LABEL] == view.target.uid
+    assert not record["metadata"].get("ownerReferences")
     (completed,) = await _issued_artifacts(cluster, uid, "certificates.cert-manager.io")
     assert completed["uid"] == certificate["uid"]
     assert completed["name"] == secret_name

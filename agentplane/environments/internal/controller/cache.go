@@ -16,7 +16,7 @@ import (
 // Sandbox label (Pods, PVCs, ConfigMaps and, with KubeVirt, VMs and VMIs) it holds only
 // objects carrying the label, so an unrelated object in the namespace is neither stored nor enqueued.
 // Events carry no labels: it holds those about any Pod. It holds every WorkloadCredential in the
-// namespace, watched by owner reference.
+// namespace, mapped to its Sandbox by the requester's labels.
 //
 // Every controller-created object filtered by the Sandbox label carries it.
 func CacheByObject(kubeVirt bool) (map[client.Object]cache.ByObject, error) {
