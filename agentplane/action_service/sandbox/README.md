@@ -15,7 +15,7 @@ commands in_, driven by an agent that lives elsewhere. They share the Pod recipe
 **A box has the Identity's egress authority.** The authenticated admission path sets
 `ExecutionRequest.caller` only after reviewing delegation; tool arguments cannot choose it. The
 service registers a workload with PolicyService for that Identity, pinned to its UID and bound to the
-box's Pod ([the record contract](../../docs/workload_authentication.md#workloadcredentials)). The issued
+box's Pod ([the record contract](../../docs/workload_authentication.md#workload-registrations)). The issued
 SVID is mounted into the egress sidecar alone, which presents it to the proxy. The proxy applies the
 Identity's egress rules. Workload containers receive only the local proxy address and public trust
 bundle; they mount neither a token nor an SVID.

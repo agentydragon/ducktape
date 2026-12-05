@@ -1,7 +1,7 @@
 # Workload identity
 
 Issues and resolves the SVIDs Agentplane workloads present
-([workload authentication](../../docs/workload_authentication.md#workloadcredentials)).
+([workload authentication](../../docs/workload_authentication.md#workload-registrations)).
 
 - `api/v1alpha1`: the `WorkloadCredential` shape PolicyService stores each workload registration in.
   Its owner writes `spec`; only the issuer writes `status`. Its required subject is an Identity in

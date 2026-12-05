@@ -26,9 +26,10 @@ The operator listed these directions without ranking them.
   creation, attachment and lifetime proposal against current Identity, setup and delivery behavior.
   The first implementation slice is a central Session that can continue with zero attachments.
 - [Kubernetes decoupling](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
-  PolicyService stores Identities, policy sets and bindings in PostgreSQL. The durable Sandbox
-  record will also move to an Agentplane database. Its shape remains open.
-  [Workload credential registrations will move to PolicyService](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin).
+  PolicyService stores Identities, policy sets, bindings and
+  [workload registrations](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin)
+  in PostgreSQL. The durable Sandbox record will also move to an Agentplane database. Its shape
+  remains open.
 - [Organization work on GitHub Pages](#17-two-binaries-and-the-go-layout). The Go plan has no
   selected file moves left. Settings parity and test selection have concrete experiments.
 - [Authored Thread and diagnostic History](#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
@@ -2850,7 +2851,7 @@ open within the Identity model:
   grant it PolicySets, and change or revoke those grants. The
   [sampler already delegates](../sampler/SPEC.md#identity-and-admission) for the recorded Identity.
   The trust boundary includes who may create or recreate the Identity, write a `WorkloadCredential` naming it
-  ([who writes](../docs/workload_authentication.md#workloadcredentials)) and bind policy to it; a UID pin in
+  ([who writes](../docs/workload_authentication.md#workload-registrations)) and bind policy to it; a UID pin in
   Dispatcher alone cannot override name-keyed bindings.
 - **Existing and Session-scoped identities.** A Session may name an authorized existing Identity,
   including its Environment's; it never deletes, or implicitly grants to, one it did not create. A
@@ -3882,8 +3883,8 @@ OwnerReference. That is what lets a local process attach.", the operator answere
 good". Registrations resolve to the Environment's current Identity. This changes the SPIFFE URI
 contract, Certificate admission and the receivers that require a Sandbox owner (History ingress,
 Dispatcher mailbox). Receivers accept the new form before issuers write it. The URI's contents and
-how revocation reaches receivers remain open (`WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN`). Starts
-after the [PostgreSQL registration handoff](../docs/workload_registration_cutover.md).
+how revocation reaches receivers remain open (`WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN`). Its
+prerequisite, workload registrations in PostgreSQL, landed on 2026-12-05.
 
 ### `WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN` — decide whether certificates and revocation replace the per-request credential lookup
 

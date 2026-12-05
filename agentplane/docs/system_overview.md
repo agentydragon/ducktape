@@ -230,7 +230,7 @@ do not project destination-audience ServiceAccount tokens and have no TokenRevie
 Kubernetes API credentials remain separate.
 
 Each runner incarnation has one Secret, issued by the Policy Controller for the Sandbox's
-`WorkloadCredential`. The Sandbox Controller projects it to Environment Runtime and the egress
+workload registration. The Sandbox Controller projects it to Environment Runtime and the egress
 sidecar only; workload containers have no mount. The KubeVirt launcher relay gets that same Secret
 through the existing Kyverno injection after a live check that the record has accepted the
 launcher's VMI for the VM's credential. Staging
@@ -335,7 +335,6 @@ flowchart LR
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
     dispatcher -->|resolve workload credential, environment-policy watches: Sessions SVID mTLS| policy[PolicyService]
     sandboxctl -->|workload resolution: Sandbox Controller SVID mTLS| policy
-    policy -->|native registration lookup| k8s
     pod -.->|Session gRPC over HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| sidecar
     guest -.->|Session gRPC over HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| relay
     sidecar -.->|mTLS proxy hop and CONNECT| egress
@@ -349,8 +348,8 @@ Managed Pod and guest callers receive `AGENTPLANE_SESSIONS_URL` at
 `sessions.<namespace>.svc.cluster.local:8080`. The egress sidecar or launcher relay maps that
 origin through central CONNECT and presents its Runner SVID to the Sessions listener. The central
 proxy carries the destination TLS bytes opaquely. In staging, Sessions uses its outbound service SVID
-to resolve the live workload credential through PolicyService in `agentplane-staging`. PolicyService
-still reads the Kubernetes registration. EnvironmentService resolves the workload credential via
+to resolve the live workload credential through PolicyService in `agentplane-staging`, which holds the
+registration in its own database. EnvironmentService resolves the workload credential via
 its own Sandbox Controller service SVID, with the same staging namespace scope. The receiver still
 checks the exact Sandbox UID and current ownership in Kubernetes. The Dispatcher checks the exact
 Identity UID before applying the Session method rules. No Dispatcher audience token is projected
@@ -766,7 +765,7 @@ flowchart LR
     app -->|ConnectionService RPCs and health: mTLS gRPC :8443| edge
     edge -->|mTLS: edge SVID + typed Connection delegation| actions
     edge -->|public MCP client metadata: gRPC| actions
-    actions -->|manage box Pods and their WorkloadCredentials| k8s
+    actions -->|manage box Pods| k8s
     actions -->|exec via Kubernetes API| workload
     workload --> box_sidecar
     runner --> sidecar -->|mTLS Runtime SVID :8888| egress
@@ -787,8 +786,8 @@ flowchart LR
     actions -->|REST + web push| github
 ```
 
-The required mTLS hop resolves the SVID's live `WorkloadCredential` before using its subject
-ServiceAccount as the policy subject; no bearer authenticates it. Rules uses that same
+The required mTLS hop resolves the SVID's live registration before using its subject
+Identity as the policy subject; no bearer authenticates it. Rules uses that same
 authentication policy
 and terminates TLS through an opaque central tunnel;
 the proxy never asserts the caller. History, Notifications, Sessions and Actions apply their
@@ -805,8 +804,8 @@ service prefixes select independent upstream connections and authentication.
 EgressAdmin admits only the exact configured service identities over mTLS. The App presents
 `spiffe://agentplane/app`; bearer credentials cannot authenticate its admin reads.
 
-Action command/build boxes present their own `WorkloadCredential`'s SVID, subject their caller's
-ServiceAccount; Haku UI/Anki present their standing records' SVIDs, subject `haku-ui`. Their
+Action command/build boxes present their own registration's SVID, subject their caller's
+Identity; Haku UI/Anki present their standing records' SVIDs, subject `haku-ui`. Their
 sidecars alone hold credentials. The later shared
 identity and SVID lifecycle is independent of Sandboxes; no Identity/account cutover is included
 here. Existing Sandbox processes need recreation to read the new mode/route configuration; image
@@ -824,8 +823,8 @@ is separate from the edge's Connection delegation. The App uses that TLS listene
 
 The Actions receiver accepts exact App and Notifications service SVID grants and live workload
 Identity SVIDs. In staging, Actions presents its service SVID to PolicyService to resolve live
-workload credentials in `agentplane-staging` and `haku-sandbox`. PolicyService still reads the native
-registrations. Actions retains Kubernetes access for box inventory and credential lifecycle.
+workload credentials in `agentplane-staging` and `haku-sandbox`. Actions retains Kubernetes access
+for box Pods, and ensures and revokes their registrations through PolicyService.
 Kubernetes TokenReview bearers grant no admission. App operator calls also require
 independently verified operator OIDC; Notifications receives read-only request access. MCP edge
 presents its exact service SVID with typed Connection delegation, and Session delegation likewise
@@ -841,7 +840,6 @@ flowchart LR
     session[Configured Session service actor] -->|mTLS + typed Session delegation| actions
     workload[Live workload Identity SVID] -->|mTLS: Identity grants| actions
     actions -->|resolve workload credential; watch Identity and policy: Actions SVID mTLS| policy[PolicyService]
-    policy -->|native registration lookup| k8s[Kubernetes API]
 ```
 
 ## Service definitions

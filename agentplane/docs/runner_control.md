@@ -107,7 +107,7 @@ Certificates must chain to the configured trust roots and permit the peer's clie
 A CA-valid certificate with the wrong URI is rejected.
 
 Before each workload incarnation the Sandbox Controller requests a credential through the
-Sandbox's [WorkloadCredential](workload_authentication.md#workloadcredentials); the Policy
+Sandbox's [WorkloadCredential](workload_authentication.md#workload-registrations); the Policy
 Controller mints its ID and cert-manager issues its certificate into a distinct Secret. The workload carries that ID. Proxy authorization checks the current Sandbox UID, current incarnation Pod, owner
 chain and credential ID. VM authorization checks the launcher, VMI and Sandbox-owned VM.
 An old credential ID never authorizes a replacement workload. Names and addresses
