@@ -75,7 +75,7 @@ Three findings:
 
 1. **Open with its environment deleted is incoherent.** It accepts mailbox appends it can never
    announce, and the notice worker loops. This is the "mailbox notices unavailable; retrying" log
-   (`MAILBOX_NOTICE_DELETED_ENVIRONMENT`, PR #22045). Nothing closes a Session when its
+   ([`MAILBOX_NOTICE_DELETED_ENVIRONMENT`](task_dag.md#mailbox_notice_deleted_environment--inbox-notices-retry-forever-after-sandbox-deletion)). Nothing closes a Session when its
    Sandbox is deleted ([`terminal.go`](../session_dispatcher/internal/store/terminal.go)).
 2. **Close keeps the Identity claim.** Identity ownership
    [decision 4](identity_ownership.md#settled-operator-2026-11-30) says "Stopping a Session drops its
@@ -129,7 +129,7 @@ removes the incoherent state for good. It holds whichever answer `SANDBOX_DELETE
 gets (block, confirm or cascade, below): after any of them no Session stays open on a deleted
 Sandbox, and `EndSandbox` is the backstop for deletions that bypass EnvironmentService.
 
-This replaces the narrow notice-scan fix in `MAILBOX_NOTICE_DELETED_ENVIRONMENT`: the scan already
+This replaces the narrow notice-scan fix in [`MAILBOX_NOTICE_DELETED_ENVIRONMENT`](task_dag.md#mailbox_notice_deleted_environment--inbox-notices-retry-forever-after-sandbox-deletion): the scan already
 skips closed Sessions. Sessions already open on a deleted Sandbox need a one-off close, in its own
 data PR (or by hand from the thread menu: one staging Session was looping on 2026-12-05, per #22045).
 To the operator's "I suppose the existing pings might be just leftovers we would clean up as a one
@@ -242,7 +242,7 @@ cancelled required subscriptions (option B there).
 
 The operator: "it would be good to make it either impossible or hard to delete a sandbox while it
 has open sessions", then "Or maybe deleting it should cascade? Idk. Tbd. It might be a similar question
-to identities." Options are recorded on `SANDBOX_DELETE_OPEN_SESSIONS` (PR #22045): block, confirm,
+to identities." Options are recorded on [`SANDBOX_DELETE_OPEN_SESSIONS`](task_dag.md#sandbox_delete_open_sessions--what-deleting-a-sandbox-does-to-its-open-sessions): block, confirm,
 cascade. That node decides it together with Identity deletion in `RECORD_COLOCATION_DESIGN`.
 
 Two facts bear on it. The App offers Delete only for a suspended Sandbox
