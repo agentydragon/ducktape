@@ -27,7 +27,7 @@ Scratch harness, never committed: a `js_test` moving each sampled unit (plus the
 - Filter fired on 77/93 probes. The proof refused all 77, each `unit N is not a local allocating declaration`. 0 false refusals; same verdict on every probe in both variants.
 - Bypass cost per filtered move: median +105 ms on `main.js` (946 → 1061 ms, 38 probes), +1 ms on `editor` (`chunk-PN7KOLDJ.js`, 39 probes). Unfiltered probes: no difference.
 - Full spec on devel: the filter never fires (70 linked checks, all `flagged=none`). The 49 refusals are back edges onto unclaimed units, e.g. Card's `E8=T(N())`. The may-throw classes surface once a spec claims those units (README [§ Full-spec refusals](../../../integration/excalidraw/README.md#full-spec-refusals), bucket 3).
-- Tana web: pending from `tana-lean-run` (gaffer-private #1548). [Production inventory](../debug/production_app_inventory/README.md) shows `may throw ahead` as the per-run blocker of the entry peel (292 s/run), so per-move savings there are untested.
+- Tana web: bounded runs only (below); full-spec list pending from `tana-lean-run` (gaffer-private #1548). [Production inventory](../debug/production_app_inventory/README.md) shows `may throw ahead` as the per-run blocker of the entry peel (292 s/run), so per-move savings there are untested.
 
 ## Census
 
@@ -37,7 +37,7 @@ Top-level units by outermost setup-time construct (acorn over the bbr bundle, `-
 | ------------------------------------------------------------------------------------------------------ | -----------------: | -------------------: | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | ----- |
 | `__commonJS` wrapper creation `X=Ve(cb)`                                                               |                 12 |                   14 | `utils` (65 units, es6-promise-pool; readers `change`, `store`, `newelement`, `restore`, `fonts`, `blob`), `scene/Scene` (lodash.throttle) | proof-internal + pinned-helper front end                     | B     |
 | closed IIFE `(()=>{let e={};return{…}})()`, identity IIFE, memo factories `function(){let e=null,…}()` | 0 (1 host-reading) |  4 (+1 host-reading) | `textMeasurements` `charWidth` (after recut), `textWrapping` behind it                                                                     | proof-internal                                               | C     |
-| TS enum IIFE `X=(e=>(e.A="a",…,e))(X\|\|{})`                                                           |                  0 |                    1 | Tana: pending                                                                                                                              | proof-internal                                               | C     |
+| TS enum IIFE `X=(e=>(e.A="a",…,e))(X\|\|{})`                                                           |                  0 |                    1 | Tana `app/feature_flags/catalog`                                                                                                           | proof-internal                                               | C     |
 | `Math.min`-style member identity, `Object.prototype.toString`                                          |                  4 |                  2+2 | `{min,PI}=Math` readers                                                                                                                    | proof-internal on `unreplaced-{Math,Object}`                 | D0    |
 | `new WeakMap/Map/Set/WeakSet()`, no arguments                                                          |                6+2 |                  1+1 | jotai `Kp=new WeakMap` (next jotai blocker), `cl`                                                                                          | host promise `unreplaced-{WeakMap,Map,Set,WeakSet}`          | D     |
 | `new Set/Map/WeakMap(array literal)`                                                                   |                  3 |                5+1+1 | analytics `ALLOWED_CATEGORIES_TO_TRACK`                                                                                                    | host promise + iteration promise                             | D2    |
@@ -49,6 +49,24 @@ Top-level units by outermost setup-time construct (acorn over the bbr bundle, `-
 | `navigator.*` / `devicePixelRatio` / `Symbol.for` / `toLocaleUpperCase`                                |       2 (`window`) |       10 / 1 / 1 / 1 | transformHandles, resizeTest (`isAndroid`); appState; constants (`ORIG_ID`); textMeasurements, textWrapping (`DUMMY_TEXT`)                 | host promises                                                | H     |
 | typed arrays, `new Array(n)` (pako)                                                                    |                  0 |                   16 | none measured                                                                                                                              | host promise + model                                         | later |
 | `new Random(Date.now())`, `document.createElement`                                                     |                  0 |                  1+4 | random                                                                                                                                     | not movable: world-step order / host objects                 | —     |
+
+### Tana web (bounded runs)
+
+`tana-lean-run`, entry `static/index-DI2GynTv`, `browser-page`. `src_k30`: first 30 owners in source order. `topo_k5`: first 5 in dependency order. Full spec still running. Direct `refused` readers only, so the cascade is larger.
+
+| Owner (unit)                                                | Initializer                                               | Class → PR                                                                                       | Direct readers blocked |
+| ----------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------: |
+| `infra/config/env` (23)                                     | `let TA={REACT_APP_ENV:mr.REACT_APP_ENV,…}`, `var mr={…}` | nested member reads of a `var` record: extend `PrefixProjection` to `var` facts (proof-internal) |                      5 |
+| `infra/logging/bufferedtanalogger` (32)                     | `const T=new Pge()`                                       | `new LocalClass()`: closed constructor body, as C (proof-internal)                               |                      1 |
+| `features/workspace/invite_state` (33)                      | `Mge=Object.defineProperty`                               | identity read, D0 on `unreplaced-Object`                                                         |                      1 |
+| `infra/firebase/clientconfig` (56)                          | `{apiKey:Me("REACT_APP_…"),…}`                            | local call, C if `Me`'s body is closed                                                           |                      0 |
+| `infra/storage/feature_flag_storage` (84)                   | `LS&&LS.createInstance({…})`                              | vendor call (localforage): vendor promise, G-style                                               |                      1 |
+| `app/bootstrap/firebasedebugglobals` (133)                  | `window.fbdb=…`                                           | host write, effect order: out of scope                                                           |                      0 |
+| `app/state/appstatecontext` (134), `app/async_scope` (5865) | `ut.createContext(void 0)`                                | G                                                                                                |                      0 |
+| `app/modalrouteidschema` (9285)                             | `R3t=Et(Wde)`                                             | unclassified vendor call                                                                         |                      0 |
+| `app/feature_flags/catalog` (79)                            | TS enum IIFE `$=(n=>(…))($\|\|{})`                        | C                                                                                                |      (back edge first) |
+
+For Tana the cheapest first steps are therefore C (enum, local class, closed local call), D0 (`Object.defineProperty` alias) and `var` record projection, not F. They unblock `infra/config/env` and its 5 readers.
 
 Not pre-filter lag: for every class the proof refuses identically (above). Each needs a proof-internal extension, a front-end pinning step, or a host promise.
 
@@ -153,7 +171,7 @@ Biggest unblock per cost first; parallel unless a dependency is named.
 
 1. **A. Derive the pre-filter** from the proof's dispatch predicates (see below). ~80 lines, 2 files, no behavior change. Lands first so B–H each extend one predicate.
 2. **B.** Pinned runtime exports + `__commonJS` creation → `utils` (+ readers), `Scene`.
-3. **C.** Closed IIFEs/enums → `charWidth`, Tana enums.
+3. **C.** Closed IIFEs/enums/local constructors → `charWidth`; Tana enum, `new Pge()`. Add `var`-record projection (Tana `infra/config/env` + 5 readers) alongside.
 4. **D0**, then **D** (owner approval) → jotai store, collections.
 5. **E** (after B; boundsCache after D) → getElementBounds cascade (~7 owners).
 6. **H** (owner approval per promise) → transformHandles, resizeTest, appState, constants, textMeasurements, textWrapping.
