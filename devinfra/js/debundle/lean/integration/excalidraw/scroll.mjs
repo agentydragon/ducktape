@@ -12,16 +12,19 @@ import { dumpParsed } from "../../translation/annotated_estree.mjs";
 
 const chunks = process.env.EXCALIDRAW_INPUTS.split(" ").find((file) => file.endsWith("/chunks"));
 assert(chunks);
-const authored = JSON.parse(readFileSync(process.env.EDITOR_LEAN_SPEC, "utf8"));
+const authored = JSON.parse(readFileSync(process.env.AUTHORED_PLACEMENTS, "utf8")).placements.find(
+  ({ chunk_id }) => chunk_id === "editor"
+).units;
 const scroll = "packages/excalidraw/scene/scroll.mjs";
 // Keep the two exported helpers as the namespace-refusal witness.
-assert.deepEqual(authored.modules[scroll], ["#1336", "#1337", "#1338"]);
+assert.deepEqual(
+  authored.filter(({ owner }) => owner + ".mjs" === scroll).map(({ ordinal }) => ordinal),
+  [1336, 1337, 1338]
+);
 const selected = ["#1337", "#1338"];
-const selectors = Object.values(authored.modules).flat();
-assert.equal(selectors.length, 1787);
-const all = Array.from({ length: selectors.length }, (_, i) => "#" + i);
-assert.deepEqual(new Set(selectors), new Set(all));
-const { entry } = authored;
+assert.equal(authored.length, 1787);
+const all = authored.map(({ ordinal }) => "#" + ordinal);
+const entry = "entry.mjs";
 const placement = (moved, outputEntry = entry) => ({
   entry: outputEntry,
   modules: { [outputEntry]: all.filter((id) => !moved.includes(id)), [scroll]: moved },
@@ -188,7 +191,7 @@ writeFileSync(
     {
       input: editor[1],
       selected: strictSelection,
-      units: selectors.length,
+      units: all.length,
       firstStatement: first.type,
       source: first.source?.lit,
       verdict,

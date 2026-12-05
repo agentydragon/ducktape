@@ -94,17 +94,6 @@ debundle_apply(
     tree_vendor_marks = "spec/vendor_marks.yaml",
 )
 
-filegroup(
-    name = "spec_graphs",
-    srcs = [":debundle"],
-    output_group = "dependency_graphs",
-    # CLEANUP(added 2026-12-05): Drop this exception once the Excalidraw Lean
-    #   specs come from the resolver's placement JSON or a Lean-native graph
-    #   instead of this Rust dependency-graph export
-    #   (`//devinfra/js/debundle/lean/integration/excalidraw:excalidraw_lean_specs`).
-    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
-)
-
 py_test(
     name = "test_debundle_tree",
     srcs = ["test_debundle_tree.py"],

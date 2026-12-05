@@ -2,15 +2,15 @@
 
 Run `excalidraw_authored_placements` and `visible_elements_region` in this
 package. The replay uses the pinned editor and main bytes from `excalidraw:bundle`
-and the full Rust-authored schedules and selected ownership export. It validates
-the original ordinals, resolved member names and actual evaluation order. The diagnostic plan is a sidecar. The separate ordinary certificate check
+and the selector resolver's authored (`spec_placements`) and selected ownership exports. It validates
+the original ordinals and resolved member names; Lean's diagnostic chooses the evaluation order. The diagnostic plan is a sidecar. The separate ordinary certificate check
 refuses the combined deployment manifest.
-[Measured replay and owner artifacts](https://app.buildbuddy.io/invocation/cad2e2ff-0988-42c9-b087-e2d2cf436852).
+[Measured replay and owner artifacts](https://app.buildbuddy.io/invocation/17e1aa09-b330-4d56-9928-e4d6b77d7491); [visible-elements region](https://app.buildbuddy.io/invocation/cad2e2ff-0988-42c9-b087-e2d2cf436852).
 
 | Request                            | Original executable rows | Concrete / opaque fallback / refused | Lean structural conflicts |
 | ---------------------------------- | -----------------------: | -----------------------------------: | ------------------------: |
-| Full editor                        |                    1,781 |                       1,705 / 68 / 8 |                    60,295 |
-| Full main                          |                    1,620 |                      1,566 / 37 / 17 |                   130,667 |
+| Full editor                        |                    1,781 |                       1,705 / 68 / 8 |                    63,929 |
+| Full main                          |                    1,620 |                      1,566 / 37 / 17 |                    74,171 |
 | Historical selected editor rows    |                      365 |                          364 / 1 / 0 |                    45,120 |
 | Historical selected main row       |                        1 |                            1 / 0 / 0 |                     1,300 |
 | Visible-elements source projection |                        6 |                            6 / 0 / 0 |                         0 |
@@ -18,11 +18,8 @@ refuses the combined deployment manifest.
 The editor has 1,787 total ordinals, including five static import rows and
 one standalone export row. Main has 1,628, including eight static import
 rows. These metadata rows are excluded from the executable denominator.
-The full authoring moves 403 editor rows to 37 nonentry owners, and all 1,628
-main rows to 43 nonentry owners, including 19 generated residual groups.
-Rust's full orders give 316,859 and 136,940 inversions respectively; those
-are all Rust schedule inversions, whereas the table counts Lean footprint
-conflicts only. For the historical subset the lowering columns count just
+The full authoring moves 452 editor rows to 47 nonentry owners and 71 main
+rows to 24 nonentry owners; unclaimed rows stay in the entry. For the historical subset the lowering columns count just
 the selected rows, but the order check still runs on the entire chunk with
 all unselected rows kept. The subset resolves to 365+1 distinct executable
 ordinals and the same number of selected bindings on this pinned source.

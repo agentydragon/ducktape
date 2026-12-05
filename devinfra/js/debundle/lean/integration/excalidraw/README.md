@@ -172,24 +172,23 @@ it is diagnostic evidence, not a certificate bypassing the checker's other premi
 
 For the main entry, the [first renderer placement](main.md) isolates the missing proof for a retained module metadata reader.
 
-## Building and replaying the authored Excalidraw specs
+## Replaying the authored Excalidraw placements
 
 ```sh
-bbr build --remote_build_event_upload=all //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_lean_specs
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_authored_placements
 ```
 
-The build translates the Rust debundler's `spec_graphs` reports into
-`excalidraw_lean_specs/editor.json` and `excalidraw_lean_specs/main.json` in
-the Bazel output directory for this package. Both are `lowersplit` specs.
+The replay reads the selector resolver's placement JSON:
+`excalidraw:spec_placements` (authored ownership alone) for the full view and
+`excalidraw:selected_deployment_placements` for the historical selected subset.
+Unclaimed units stay in the entry, which keeps the original chunk filename.
+Lean's `split_diagnostic` chooses the evaluation order for both views.
 
 Only `editor` and `main` have named module assignments in the Excalidraw spec.
 The shared roughjs chunk stays in its entry. The vendor swap on the roughjs
 entry stub is a separate transformation.
 
-The replay compares the full Rust owner maps and evaluation schedules with
-Lean's diagnostic plans and measures the historical selected subset on the
-same original chunks. See the [current strict fidelity report](strict_fidelity.md)
+See the [current strict fidelity report](strict_fidelity.md)
 for the executable-row denominators, per-owner artifacts, independent refusals,
 and the nearest host-independent feature region.
 
@@ -200,7 +199,7 @@ bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_scroll_ce
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_scroll_single_certificate
 ```
 
-The generated editor spec assigns `isOutsideViewPort` (unit 1336) and the two
+The authored editor placement assigns `isOutsideViewPort` (unit 1336) and the two
 exported helpers (1337 and 1338) to `packages/excalidraw/scene/scroll.mjs`.
 CI keeps the two exported helpers as the strict namespace-refusal replay. The
 on-demand single trial moves only `#1337`. Each keeps the other units in source

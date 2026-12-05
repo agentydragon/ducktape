@@ -1,4 +1,4 @@
-load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_run_binary", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
 
@@ -178,52 +178,14 @@ js_test(
     ),
 )
 
-# CLEANUP(added 2026-12-05): Generate the Lean specs from the resolver's placement
-#   JSON or a Lean-native graph, then drop this Rust dependency-graph input and
-#   its visibility exception.
-_EXCALIDRAW_GRAPHS = "//devinfra/js/debundle/rust_pipeline/excalidraw:spec_graphs"
-
-_EXCALIDRAW_SPEC_DIR = "excalidraw_lean_specs"
-
-_EXCALIDRAW_EDITOR_SPEC = _EXCALIDRAW_SPEC_DIR + "/editor.json"
-
-_EXCALIDRAW_MAIN_SPEC = _EXCALIDRAW_SPEC_DIR + "/main.json"
-
-js_binary(
-    name = "generate_excalidraw_lean_specs",
-    entry_point = "generate_specs.mjs",
-)
-
-js_run_binary(
-    name = "excalidraw_lean_specs",
-    testonly = True,
-    srcs = [_EXCALIDRAW_GRAPHS],
-    outs = [
-        _EXCALIDRAW_EDITOR_SPEC,
-        _EXCALIDRAW_MAIN_SPEC,
-    ],
-    args = [
-        "$(execpath " + _EXCALIDRAW_GRAPHS + ")",
-        "$(RULEDIR)/" + _EXCALIDRAW_SPEC_DIR,
-        "editor",
-        "main",
-    ],
-    tool = ":generate_excalidraw_lean_specs",
-)
-
-js_test(
-    name = "excalidraw_lean_specs_test",
-    data = [":generate_specs"],
-    entry_point = "generate_specs_test.mjs",
-)
+_AUTHORED_PLACEMENTS = "//devinfra/js/debundle/excalidraw:spec_placements"
 
 js_test(
     name = "excalidraw_authored_placements",
     size = "large",
     data = _SOURCE_AST_DATA + [
+        _AUTHORED_PLACEMENTS,
         _SPLIT_DIAGNOSTIC,
-        ":" + _EXCALIDRAW_EDITOR_SPEC,
-        ":" + _EXCALIDRAW_MAIN_SPEC,
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:canonical_deployment_placements",
         "//devinfra/js/debundle/excalidraw:inputs",
@@ -231,7 +193,6 @@ js_test(
         "//devinfra/js/debundle/lean:corejs",
         "//devinfra/js/debundle/lean:linked_input_test_runner",
         "//devinfra/js/debundle/lean:ordered_plan_move_census",
-        _EXCALIDRAW_GRAPHS,
         "//devinfra/js/debundle/lean/approaches/ordered_plan/testing:deployment_manifest",
         "//devinfra/js/debundle/lean/approaches/ordered_plan/testing:split",
         "//devinfra/js/debundle/lean/translation:syntax_inventory",
@@ -239,17 +200,15 @@ js_test(
     entry_point = "authored.mjs",
     env = dict(
         _SPLIT_DIAGNOSTIC_ENV,
+        AUTHORED_PLACEMENTS = "$(rootpath " + _AUTHORED_PLACEMENTS + ")",
         CANONICAL_PLACEMENTS = "$(rootpath //devinfra/js/debundle/excalidraw:canonical_deployment_placements)",
         COREJS = "$(rootpath //devinfra/js/debundle/lean:corejs)",
-        EDITOR_LEAN_SPEC = "$(rootpath :" + _EXCALIDRAW_EDITOR_SPEC + ")",
         EXCALIDRAW_INPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
         EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         LINKED_INPUT_CHECKER = "$(rootpath //devinfra/js/debundle/lean:linked_input_test_runner)",
         LOWERSPLIT = _LOWERSPLIT_ENV["LOWERSPLIT"],
-        MAIN_LEAN_SPEC = "$(rootpath :" + _EXCALIDRAW_MAIN_SPEC + ")",
         MOVE_CENSUS = "$(rootpath //devinfra/js/debundle/lean:ordered_plan_move_census)",
         SELECTED_PLACEMENTS = "$(rootpath //devinfra/js/debundle/excalidraw:selected_deployment_placements)",
-        SPEC_GRAPHS = "$(rootpath " + _EXCALIDRAW_GRAPHS + ")",
     ),
     tags = ["manual"],
 )
@@ -258,7 +217,7 @@ _EXCALIDRAW_SCROLL_DATA = [
     _SPLIT_DIAGNOSTIC,
     "//devinfra/js/debundle/lean/approaches/ordered_plan/testing:split",
     "//devinfra/js/debundle/lean/approaches/ordered_plan/testing:deployment_manifest",
-    ":" + _EXCALIDRAW_EDITOR_SPEC,
+    _AUTHORED_PLACEMENTS,
     "//devinfra/js/debundle/lean/translation:parser",
     "//devinfra/js/debundle/lean/translation:scope_metadata",
     "//devinfra/js/debundle/lean/translation:syntax_inventory",
@@ -270,7 +229,7 @@ _EXCALIDRAW_SCROLL_DATA = [
 
 _EXCALIDRAW_SCROLL_ENV = dict(
     _SPLIT_DIAGNOSTIC_ENV,
-    EDITOR_LEAN_SPEC = "$(rootpath :" + _EXCALIDRAW_EDITOR_SPEC + ")",
+    AUTHORED_PLACEMENTS = "$(rootpath " + _AUTHORED_PLACEMENTS + ")",
     EXCALIDRAW_INPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
     EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
     LOWERSPLIT = "$(rootpath //devinfra/js/debundle/lean:lowersplit)",
@@ -426,11 +385,6 @@ py_test(
     env = _EXCALIDRAW_BROWSER_ENV,
     main = _EXCALIDRAW_BROWSER_PY,
     deps = _EXCALIDRAW_BROWSER_DEPS,
-)
-
-js_library(
-    name = "generate_specs",
-    srcs = ["generate_specs.mjs"],
 )
 
 js_library(
