@@ -65,7 +65,10 @@ class _Wire:
             == server.copy_with(path="/", query=None, fragment=None),
             "Discovery attempted a request outside the MCP edge origin",
         )
-        _require(not request.url.userinfo and not request.url.query, "Unexpected credential-bearing request URL")
+        _require(
+            not request.url.userinfo and not request.url.query and not request.url.fragment,
+            "Discovery attempted a request with userinfo, a query, or a fragment",
+        )
         if request.method == "POST" and request.url != server:
             self.stage = "DCR request"
             _require(self.resource is not None and self.metadata is not None, "DCR attempted without discovery")
@@ -80,6 +83,8 @@ class _Wire:
         self.last_status = response.status_code
         if str(response.request.url) == self.server:
             _require(response.status_code == 401, "MCP must challenge an unauthenticated client")
+            authenticate = response.headers.get("www-authenticate", "")
+            _require(authenticate.partition(" ")[0].lower() == "bearer", "MCP 401 omitted its Bearer challenge")
             self.resource_metadata_url = extract_resource_metadata_from_www_auth(response)
             _require(self.resource_metadata_url is not None, "MCP 401 omitted resource_metadata challenge")
             self.stage = "protected-resource metadata"
@@ -93,7 +98,13 @@ class _Wire:
             _require(response.status_code == 200, "Advertised protected-resource metadata is unavailable")
             self.resource = ProtectedResourceMetadata.model_validate_json(response.content)
             _require(str(self.resource.resource) == self.server, "Protected-resource identity mismatch")
-            _require(bool(self.resource.authorization_servers), "No authorization server advertised")
+            issuers = self.resource.authorization_servers
+            _require(bool(issuers), "No authorization server advertised")
+            assert issuers
+            edge_origin = httpx2.URL(self.server).copy_with(path="/")
+            _require(
+                str(issuers[0]) == str(edge_origin), "Protected resource did not advertise the edge origin as issuer"
+            )
             self.stage = "authorization-server metadata"
         elif response.request.method == "GET":
             _require(response.status_code == 200, "Authorization-server metadata is unavailable")
@@ -101,7 +112,7 @@ class _Wire:
             assert self.resource is not None
             self.metadata = OAuthMetadata.model_validate_json(response.content)
             _require(
-                self.metadata.issuer in self.resource.authorization_servers, "Discovered issuer was not advertised"
+                self.metadata.issuer == self.resource.authorization_servers[0], "Discovered issuer was not advertised"
             )
             _require(self.metadata.registration_endpoint is not None, "Authorization server does not advertise DCR")
             _require(
@@ -122,7 +133,7 @@ async def register_client(server: str, redirect_uri: str) -> None:
     wire = _Wire(server)
     storage = TokenStorageAdapter(MemoryStore(), server_url=server)
     metadata = OAuthClientMetadata(
-        client_name=f"Agentplane DCR system test {uuid4()}",
+        client_name=f"Agentplane SDK registration test {uuid4()}",
         redirect_uris=[AnyUrl(redirect_uri)],
         grant_types=["authorization_code", "refresh_token"],
         response_types=["code"],

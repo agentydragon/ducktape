@@ -39,7 +39,7 @@ because it scales the app to zero after OAuth consent.
 | `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher queue, wake and replicas                   |
 | `//agentplane/system_tests/suites/mcp:test_actions`                    | MCP Actions and operator decisions                    |
 | `//agentplane/system_tests/suites/mcp:test_services`                   | App-backed delegated Action admission                 |
-| `//agentplane/system_tests/suites/mcp:test_services_mcp`               | MCP discovery, consent and policy binding             |
+| `//agentplane/system_tests/suites/mcp:test_services_mcp`               | MCP consent and Sandbox policy binding                |
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
 | `//agentplane/system_tests/suites/mcp:test_sampler_roll`               | Sampler replacement with live executor work           |
 | `//agentplane/system_tests/suites/mcp:test_gateway_crash`              | Abrupt Runtime proxy loss during a live executor read |
@@ -114,7 +114,7 @@ for VM image layout and lifecycle.
 - `test_delegation` continues an external MCP Connection with the app scaled down; the separate
   `test_parent_delegation` case drives a child Session through the actual `agentplane` CLI.
 - [`dcr.md`](dcr.md) covers external-client dynamic registration: the SDK component test
-  `//agentplane/mcp_edge/internal/authserver:sdk_dcr_test` and the deployed-edge scenario in `test_services_mcp`.
+  `//agentplane/mcp_edge/internal/authserver:sdk_dcr_test` and the deployed SDK connection setup in the MCP suites.
 - MCP operator login reads one named test Secret from the fixture API and keeps credentials in
   memory. The caller suppresses HTTP logging and refuses pytest `--showlocals` for the full exchange;
   do not add credential-bearing traces or artifacts ([`test_actions.py`](suites/mcp/test_actions.py),
