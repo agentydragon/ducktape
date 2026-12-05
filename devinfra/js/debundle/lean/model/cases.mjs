@@ -1171,6 +1171,37 @@ export const cases = [
     `,
   },
   {
+    name: "Symbol.for returns one registered symbol per string key, and Symbol.keyFor reads it back",
+    source: `
+      const S = Symbol;
+      const a = Symbol.for("app.key");
+      const b = S.for("app" + ".key");
+      console.log(typeof a, a === b, a === Symbol("app.key"), a === Symbol.for("other"), a === Symbol.iterator);
+      console.log(Symbol.for(12) === Symbol.for("12"), Symbol.for() === Symbol.for("undefined"), Symbol.for(null) === S.for("null"));
+      console.log(Symbol.keyFor(a), S.keyFor(Symbol.for("")), Symbol.keyFor(Symbol("app.key")), Symbol.keyFor(Symbol.iterator));
+      const record = { [a]: 1 };
+      console.log(record[b], b in record, "app.key" in record, Symbol.for("other") in record);
+    `,
+    end: "normal",
+  },
+  {
+    name: "Symbol.for of a symbol key throws ToString's TypeError",
+    source: `console.log("before"); Symbol.for(Symbol.for("key"));`,
+    end: "throw",
+  },
+  {
+    name: "Symbol.keyFor of a string throws a TypeError",
+    source: `console.log("before"); Symbol.keyFor("key");`,
+    end: "throw",
+  },
+  {
+    // ToString of an object calls its `toString`, which the model does not run.
+    name: "Symbol.for of an object key is unknown code",
+    source: `console.log("before"); Symbol.for({ toString() { return "key"; } });`,
+    end: "unknown",
+    expectedStop: { detail: "an object is converted to a primitive", left: 0, out: ["before"] },
+  },
+  {
     name: "an unmodeled member of the intrinsic Symbol is unknown code",
     source: `console.log("before"); const species = Symbol.species; console.log(typeof species);`,
     end: "unknown",

@@ -50,7 +50,7 @@ def reads : HostPremise → List (HostRef × HostValue)
 
 /-- Every premise the CLI accepts by name. -/
 def catalog : List HostPremise :=
-  [.intrinsic .standardMathPI]
+  [.intrinsic .standardMathPI, .intrinsic .unreplacedSymbol]
 
 def ofId (name : String) : Except String HostPremise :=
   match catalog.find? (·.id == name) with
@@ -69,7 +69,7 @@ namespace HostPremiseProfile
 /-- In any ECMAScript host, the standard global bindings the descriptors name
 still hold their intrinsics when the bundle initializes. -/
 def standardGlobals : HostPremiseProfile :=
-  { name := "standard-globals", premises := [.intrinsic .standardMathPI] }
+  { name := "standard-globals", premises := [.intrinsic .standardMathPI, .intrinsic .unreplacedSymbol] }
 
 def catalog : List HostPremiseProfile :=
   [standardGlobals]
