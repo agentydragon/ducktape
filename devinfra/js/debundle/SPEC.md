@@ -1268,7 +1268,7 @@ writer preflight; combining plans or changing inputs requires rechecking.
 A module YAML may declare its static imports with `imports:`, an ordered list
 of `{module: <logical path of the same chunk>}` and `{chunk: <chunk ID>}`
 entries. Only the Lean operations CLI honours it
-([Import order](lean/approaches/operations/README.md#import-order)); the
+([Import order](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/lean/approaches/operations/README.md#import-order)); the
 transform pipeline refuses a spec that sets it. Loading a spec rejects an
 empty list, a repeated entry, a `module:` entry naming the module itself or no
 logical module of its chunk, and an unknown entry key. Whether the list covers
