@@ -13,6 +13,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore",
     visibility = ["//agentplane/environments:__subpackages__"],
     deps = [
+        "//agentplane/crds:crds_go",
         "//agentplane/postgres",
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/wakeups",
