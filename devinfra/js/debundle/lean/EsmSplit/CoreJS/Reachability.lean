@@ -72,23 +72,28 @@ structure Access (cells : List (Option Addr)) (A : HeapNode → Prop) (s : State
   supplied : ∀ a, some a ∈ cells → A (.cell a)
   closed : ∀ a b, A a → Edge s a b → A b
 
-/-- Enumerate the allocated records by their real addresses, so protected sources can be skipped. -/
+/-- Enumerate the allocated records by their real addresses. -/
+private def rowsCheck (rows : Array (Array α)) (check : Addr → α → Bool) : Bool :=
+  rows.zipIdx.all fun (row, region) => row.zipIdx.all fun (item, index) => check ⟨region, index⟩ item
+
+private theorem rowsCheck_entry {rows : Array (Array α)} {check}
+    (ok : rowsCheck rows check = true) {a : Addr} {item : α}
+    (found : (rows[a.region]?).bind (·[a.index]?) = some item) : check a item = true := by
+  obtain ⟨row, hr, hi⟩ := Option.bind_eq_some_iff.mp found
+  have allRows := Array.all_eq_true_iff_forall_mem.mp ok
+  have allItems := allRows (row, a.region) (Array.mem_zipIdx_iff_getElem?.2 hr)
+  exact Array.all_eq_true_iff_forall_mem.mp allItems (item, a.index)
+    (Array.mem_zipIdx_iff_getElem?.2 hi)
+
 private def rowsClosed (rows : Array (Array α)) (node : Addr → HeapNode) (edges : α → List HeapNode)
     (allowed : HeapNode → Bool) : Bool :=
-  rows.zipIdx.all fun (row, region) =>
-    row.zipIdx.all fun (item, index) => !allowed (node ⟨region, index⟩) || (edges item).all allowed
+  rowsCheck rows fun a item => !allowed (node a) || (edges item).all allowed
 
 private theorem rowsClosed_edges {rows : Array (Array α)} {node edges allowed}
     (ok : rowsClosed rows node edges allowed = true) {a : Addr} {item : α}
     (found : (rows[a.region]?).bind (·[a.index]?) = some item) (src : allowed (node a) = true) :
     ∀ n ∈ edges item, allowed n = true := by
-  obtain ⟨row, hr, hi⟩ := Option.bind_eq_some_iff.mp found
-  have allRows := Array.all_eq_true_iff_forall_mem.mp ok
-  have allItems := allRows (row, a.region) (Array.mem_zipIdx_iff_getElem?.2 hr)
-  have entry :=
-    Array.all_eq_true_iff_forall_mem.mp allItems (item, a.index)
-      (Array.mem_zipIdx_iff_getElem?.2 hi)
-  simpa [src, List.all_eq_true] using entry
+  simpa [src, List.all_eq_true] using rowsCheck_entry ok found
 
 private theorem rowsClosed_of_edges {rows : Array (Array α)} {node edges allowed}
     (closed :
@@ -96,6 +101,7 @@ private theorem rowsClosed_of_edges {rows : Array (Array α)} {node edges allowe
         (rows[a.region]?).bind (·[a.index]?) = some item →
           allowed (node a) = true → ∀ n ∈ edges item, allowed n = true) :
     rowsClosed rows node edges allowed = true := by
+  unfold rowsClosed rowsCheck
   apply Array.all_eq_true_iff_forall_mem.mpr
   intro (row, region) hrow
   apply Array.all_eq_true_iff_forall_mem.mpr
@@ -126,6 +132,40 @@ theorem accessOk_sound {s : State W} {cells allowed} (ok : accessOk s cells allo
     cases edge with
     | obj ho hm => exact rowsClosed_edges objects ho hsrc _ hm
     | cell hc hm => exact rowsClosed_edges bindings hc hsrc _ hm
+
+/-- Incoming regions of the linked heap. Collapsing records to regions may add paths.
+It cannot lose an actual heap edge. -/
+structure IncomingRegions (s : State W) where
+  incoming : Std.HashMap Nat (Std.HashSet Nat)
+  complete : ∀ {src dst}, Edge s src dst →
+    src.addr.region ∈ incoming.getD dst.addr.region {}
+
+private def addRegions (rows : Array (Array α)) (edges : α → List HeapNode)
+    (incoming : Std.HashMap Nat (Std.HashSet Nat)) : Std.HashMap Nat (Std.HashSet Nat) := Id.run do
+  let mut incoming := incoming
+  for (row, src) in rows.zipIdx do
+    let mut targets : Std.HashSet Nat := {}
+    for item in row do
+      for node in edges item do
+        targets := targets.insert node.addr.region
+    for dst in targets do
+      incoming := incoming.insert dst ((incoming.getD dst {}).insert src)
+  return incoming
+
+def IncomingRegions.prepare? (s : State W) : Option (IncomingRegions s) := do
+  let incoming := addRegions s.cells Binding.nodes (addRegions s.heap Obj.nodes {})
+  let valid (src : Addr) (edges : List HeapNode) :=
+    edges.all fun dst => (incoming.getD dst.addr.region {}).contains src.region
+  if objects : rowsCheck s.heap (fun a o => valid a o.nodes) = true then
+    if bindings : rowsCheck s.cells (fun a b => valid a b.nodes) = true then
+      return ⟨incoming, by
+        intro src dst edge
+        cases edge with
+        | obj found mem =>
+          exact List.all_eq_true.mp (rowsCheck_entry objects found) _ mem
+        | cell found mem =>
+          exact List.all_eq_true.mp (rowsCheck_entry bindings found) _ mem⟩
+  none
 
 theorem accessOk_iff {s : State W} {cells allowed} :
     accessOk s cells allowed = true ↔ Access cells (fun n => allowed n = true) s := by
