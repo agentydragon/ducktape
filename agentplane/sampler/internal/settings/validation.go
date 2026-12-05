@@ -148,12 +148,23 @@ func (s Settings) Validate() error {
 			return fmt.Errorf("connection %s: %w", name, prefixValidationError("connections.*", err))
 		}
 	}
+	groupShapes := make(map[string]string)
 	for model, config := range s.Models {
 		if model == "" {
 			return invalidSetting("models", "model route must not be empty")
 		}
 		if err := config.Validate(); err != nil {
 			return fmt.Errorf("model %s: %w", model, prefixValidationError("models.*", err))
+		}
+		if group := config.ContextCompatibilityGroup; group != "" {
+			shape := string(config.API)
+			if config.API == protocol.APIStyleResponses {
+				shape += "/" + string(config.Responses.Dialect)
+			}
+			if previous, exists := groupShapes[group]; exists && previous != shape {
+				return invalidSettingWithCause("models.*.context_compatibility_group", "members must share one API shape", fmt.Errorf("group %q mixes API shapes %s and %s", group, previous, shape))
+			}
+			groupShapes[group] = shape
 		}
 		connection, ok := s.Connections[config.Connection]
 		if !ok {

@@ -982,7 +982,7 @@ async def test_chat_completions_tool_round_trip(
     config.models["test-model"] = ModelConfig(
         connection="provider",
         provider_model="chat-test-model",
-        chat_continuation_group="fixture-chat",
+        context_compatibility_group="fixture-chat",
         reasoning_efforts={"", "medium", "low"},
         api="chat_completions",
         exec_encoding="json",

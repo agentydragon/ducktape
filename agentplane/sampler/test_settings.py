@@ -53,6 +53,21 @@ def settings_data() -> dict[str, Any]:
     }
 
 
+def test_context_compatibility_group_requires_one_api_shape() -> None:
+    data = settings_data()
+    source = data["models"]["fixture-model"]
+    source["context_compatibility_group"] = "fixture"
+    target = data["models"]["target"] = {**source, "provider_model": "other"}
+    Settings.model_validate(data)
+    target["responses"] = {"dialect": "standard"}
+    with pytest.raises(ValidationError, match="mixes API shapes"):
+        Settings.model_validate(data)
+    del target["responses"]
+    target.update(api="chat_completions", exec_encoding="json")
+    with pytest.raises(ValidationError, match="mixes API shapes"):
+        Settings.model_validate(data)
+
+
 def test_actions_are_optional_and_only_accept_service_mtls() -> None:
     assert Settings(**settings_data()).actions is None
     configured = Settings.model_validate(

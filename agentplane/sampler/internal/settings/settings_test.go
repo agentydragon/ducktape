@@ -782,16 +782,43 @@ func TestModelConfigCompatibilityTracksContinuationSemantics(t *testing.T) {
 	}
 }
 
-func TestChatContinuationGroup(t *testing.T) {
-	old := ModelConfig{API: protocol.APIStyleChatCompletions, Connection: "tabby", ProviderModel: "old", ChatContinuationGroup: "qwen", ExecEncoding: protocol.ExecEncodingJSON}
+func TestContextCompatibilityGroupRequiresOneAPIShape(t *testing.T) {
+	s := fixtureSettings()
+	source := s.Models["test-model"]
+	source.ContextCompatibilityGroup = "fixture"
+	target := source
+	target.ProviderModel = "other"
+	s.Models["test-model"], s.Models["target"] = source, target
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if source.Compatible(target) {
+		t.Fatal("group membership alone cannot authorize a Responses switch")
+	}
+	for _, api := range []protocol.APIStyle{protocol.APIStyleResponses, protocol.APIStyleChatCompletions} {
+		target.API = api
+		target.Responses = responses.Config{Dialect: responses.DialectStandard}
+		if api == protocol.APIStyleChatCompletions {
+			target.Responses = responses.Config{}
+			target.ExecEncoding = protocol.ExecEncodingJSON
+		}
+		s.Models["target"] = target
+		if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "mixes API shapes") {
+			t.Fatalf("mixed group with %s: got %v", api, err)
+		}
+	}
+}
+
+func TestContextCompatibilityGroup(t *testing.T) {
+	old := ModelConfig{API: protocol.APIStyleChatCompletions, Connection: "tabby", ProviderModel: "old", ContextCompatibilityGroup: "qwen", ExecEncoding: protocol.ExecEncodingJSON}
 	next := old
 	next.ProviderModel = "new"
 	if !old.Compatible(next) || !next.Compatible(old) {
 		t.Fatal("group members should be compatible in both directions")
 	}
 	for name, change := range map[string]func(*ModelConfig){
-		"outside group":        func(c *ModelConfig) { c.ChatContinuationGroup = "" },
-		"different group":      func(c *ModelConfig) { c.ChatContinuationGroup = "other" },
+		"outside group":        func(c *ModelConfig) { c.ContextCompatibilityGroup = "" },
+		"different group":      func(c *ModelConfig) { c.ContextCompatibilityGroup = "other" },
 		"different connection": func(c *ModelConfig) { c.Connection = "other" },
 		"different encoding":   func(c *ModelConfig) { c.ExecEncoding = protocol.ExecEncodingFreeform },
 		"different API":        func(c *ModelConfig) { c.API = protocol.APIStyleResponses },
@@ -802,7 +829,7 @@ func TestChatContinuationGroup(t *testing.T) {
 			t.Errorf("allowed switch: %s", name)
 		}
 	}
-	old.ChatContinuationGroup, next.ChatContinuationGroup = "", ""
+	old.ContextCompatibilityGroup, next.ContextCompatibilityGroup = "", ""
 	if old.Compatible(next) {
 		t.Error("ungrouped routes must still require the same provider model")
 	}

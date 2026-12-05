@@ -207,7 +207,7 @@ class ModelConfig(BaseModel):
     api: Literal["responses", "anthropic_messages", "chat_completions"]
     responses: ResponsesConfig | None = None
     anthropic_messages: AnthropicMessagesConfig | None = None
-    chat_continuation_group: str | None = None
+    context_compatibility_group: str | None = None
     chat_compaction: ChatCompactionConfig | None = None
     exec_encoding: Literal["freeform", "json"]
     reasoning_efforts: set[str] = Field(min_length=1)
@@ -222,12 +222,11 @@ class ModelConfig(BaseModel):
             raise ValueError("model connection must not be empty")
         if self.provider_model == "":
             raise ValueError("model provider_model must not be empty")
-        if self.chat_continuation_group is not None and (
-            self.api != "chat_completions"
-            or not self.chat_continuation_group
-            or self.chat_continuation_group.strip() != self.chat_continuation_group
+        if self.context_compatibility_group is not None and (
+            not self.context_compatibility_group
+            or self.context_compatibility_group.strip() != self.context_compatibility_group
         ):
-            raise ValueError("chat_continuation_group requires a Chat Completions route and a nonblank, trimmed name")
+            raise ValueError("context_compatibility_group requires a nonblank, trimmed name")
         if self.chat_compaction is not None and self.api != "chat_completions":
             raise ValueError("chat_compaction requires the chat_completions API")
         if self.api == "responses":
@@ -440,7 +439,13 @@ class Settings(BaseModel):
             raise ValueError("shutdown budget must leave at least 15 seconds after the drain deadline")
         if any(not name for name in self.connections):
             raise ValueError("connection name must not be empty")
+        group_shapes: dict[str, str] = {}
         for model, config in self.models.items():
+            if group := config.context_compatibility_group:
+                shape = f"{config.api}/{config.responses.dialect}" if config.responses else config.api
+                previous = group_shapes.setdefault(group, shape)
+                if previous != shape:
+                    raise ValueError(f"context_compatibility_group {group!r} mixes API shapes {previous} and {shape}")
             header = config.response_header_timeout_seconds
             if (
                 header is not None

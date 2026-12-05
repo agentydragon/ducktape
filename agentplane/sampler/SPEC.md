@@ -384,11 +384,14 @@ unchanged, including any opaque compaction, and preserves the full transcript. T
 omit incompatible reasoning, as documented in
 [OpenAI's Responses reasoning guide](https://developers.openai.com/api/docs/guides/reasoning#reasoning-item-removal-across-requests).
 
-For Chat Completions, an operator can assign routes the same optional
-`chat_continuation_group` to allow switching provider models within a settled Session.
-Membership asserts that either model can consume the other's retained messages, reasoning,
-tool calls and results, and compaction handoffs. Both routes must also share their connection,
-exec encoding and chat compaction settings. The switch requires no active or queued work.
+An operator can assign model routes a `context_compatibility_group` to declare that each
+model can consume the context windows produced by every other member, including retained
+reasoning, tool calls and results, and compaction. All members must use one API shape.
+Responses Lite and Standard count as distinct shapes. The sampler rejects a mixed group at startup.
+
+Chat Completions supports switching between group members in a settled Session. Both routes
+must share their connection, exec encoding and chat compaction settings. The switch requires
+no active or queued work.
 A subsequent input uses the replacement model and the existing conversation window.
 
 A removed Chat Completions route can still be replaced by another Chat Completions route in an idle,

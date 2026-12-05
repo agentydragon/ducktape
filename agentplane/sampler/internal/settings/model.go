@@ -40,7 +40,7 @@ type ModelConfig struct {
 	API                          protocol.APIStyle                 `json:"api"`
 	Responses                    responses.Config                  `json:"responses,omitzero"`
 	AnthropicMessages            *anthropic.Config                 `json:"anthropic_messages,omitempty"`
-	ChatContinuationGroup        string                            `json:"chat_continuation_group,omitempty"`
+	ContextCompatibilityGroup    string                            `json:"context_compatibility_group,omitempty"`
 	ChatCompaction               *chatcompletions.CompactionConfig `json:"chat_compaction,omitempty"`
 	ExecEncoding                 protocol.ExecEncoding             `json:"exec_encoding"`
 	ReasoningEfforts             []string                          `json:"reasoning_efforts"`
@@ -62,8 +62,8 @@ func (c ModelConfig) Validate() error {
 	if c.ExecEncoding != protocol.ExecEncodingFreeform && c.ExecEncoding != protocol.ExecEncodingJSON {
 		return invalidSetting("exec_encoding", "exec_encoding must be freeform or json")
 	}
-	if c.ChatContinuationGroup != "" && (c.API != protocol.APIStyleChatCompletions || strings.TrimSpace(c.ChatContinuationGroup) != c.ChatContinuationGroup) {
-		return invalidSetting("chat_continuation_group", "requires a Chat Completions route and a group name without surrounding whitespace")
+	if strings.TrimSpace(c.ContextCompatibilityGroup) != c.ContextCompatibilityGroup {
+		return invalidSetting("context_compatibility_group", "group name must have no surrounding whitespace")
 	}
 	if c.ChatCompaction != nil {
 		if c.API != protocol.APIStyleChatCompletions {
@@ -133,17 +133,14 @@ func (c ModelConfig) Compatible(other ModelConfig) bool {
 	if c.Connection != other.Connection || c.API != other.API || c.ExecEncoding != other.ExecEncoding {
 		return false
 	}
-	if c.ProviderModel != other.ProviderModel && (c.API != protocol.APIStyleChatCompletions ||
-		c.ChatContinuationGroup == "" || c.ChatContinuationGroup != other.ChatContinuationGroup) {
-		return false
-	}
 	switch c.API {
 	case protocol.APIStyleResponses:
-		return c.Responses.Compatible(other.Responses)
+		return c.ProviderModel == other.ProviderModel && c.Responses.Compatible(other.Responses)
 	case protocol.APIStyleAnthropicMessages:
-		return c.Responses == other.Responses && c.AnthropicMessages.Compatible(other.AnthropicMessages)
+		return c.ProviderModel == other.ProviderModel && c.Responses == other.Responses && c.AnthropicMessages.Compatible(other.AnthropicMessages)
 	case protocol.APIStyleChatCompletions:
-		return c.ChatCompaction.Compatible(other.ChatCompaction)
+		sameGroup := c.ContextCompatibilityGroup != "" && c.ContextCompatibilityGroup == other.ContextCompatibilityGroup
+		return (c.ProviderModel == other.ProviderModel || sameGroup) && c.ChatCompaction.Compatible(other.ChatCompaction)
 	default:
 		return false
 	}
