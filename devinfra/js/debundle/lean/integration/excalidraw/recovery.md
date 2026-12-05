@@ -139,7 +139,7 @@ unrelated declaration fails the local-allocation check. Concrete linked
 execution under the browser-page profile reaches “host value window.WeakMap
 is constructed”.
 
-[WeakMapBoundary.lean](../../EsmSplit/CoreJS/WeakMapBoundary.lean) proves
+[WeakMapBoundary.lean](../../x/corejs_research/CoreJSResearch/WeakMapBoundary.lean) proves
 that even an effect-free stable binding read returning a stipulated constructor
 identity leads to that unknown result at sufficient fuel, with the input state
 unchanged. The world has no native construct operation. A future rule would

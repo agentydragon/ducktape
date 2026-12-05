@@ -1,5 +1,5 @@
 import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.LinkedSuffix
+import CoreJSResearch.LinkedSuffix
 
 /-! Conditional schedule obligation for the saved
 `cases/emission/lowering/split_declarator_fragments/spec.yaml`.

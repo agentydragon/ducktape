@@ -1,7 +1,7 @@
 import EsmSplit.Cli
 import EsmSplit.CoreJS.IndexedCheckedSplit
 import EsmSplit.CoreJS.IndexedSourceSchedule
-import EsmSplit.CoreJS.OrderedArrowInit
+import CoreJSResearch.OrderedArrowInit
 import EsmSplit.ESTreeEmit
 import EsmSplit.Approaches.OrderedPlan.Input
 import EsmSplit.SplitFiles

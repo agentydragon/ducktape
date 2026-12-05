@@ -1,6 +1,6 @@
 import EsmSplit.ESTree.Decode
-import EsmSplit.CoreJS.LinkedAsyncMethod
-import EsmSplit.CoreJS.PrimitiveAwait
+import CoreJSResearch.LinkedAsyncMethod
+import CoreJSResearch.PrimitiveAwait
 import Lean.Data.Json
 
 open CoreJS Lean

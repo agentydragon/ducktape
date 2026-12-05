@@ -1,9 +1,9 @@
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.LinkedPrimitiveAwait
-import EsmSplit.CoreJS.LinkedPrimitiveAwaitProof
-import EsmSplit.CoreJS.PrimitiveAwait
-import EsmSplit.CoreJS.ProgramTurn
+import CoreJSResearch.LinkedPrimitiveAwait
+import CoreJSResearch.LinkedPrimitiveAwaitProof
+import CoreJSResearch.PrimitiveAwait
+import CoreJSResearch.ProgramTurn
 import EsmSplit.CoreJS.StateMatch
 import EsmSplit.ESTreeEmit
 import EsmSplit.ESTreeUnits

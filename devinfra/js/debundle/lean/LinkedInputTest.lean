@@ -12,9 +12,9 @@ import EsmSplit.CoreJS.LinkedInputCensus
 import EsmSplit.CoreJS.ModuleLocation
 import EsmSplit.CoreJS.OpaqueInput
 import EsmSplit.CoreJS.StateMatch
-import EsmSplit.CoreJS.StaticStarExports
+import CoreJSResearch.StaticStarExports
 import EsmSplit.CoreJS.SyntaxMatch
-import EsmSplit.CoreJS.WrapperLoader
+import CoreJSResearch.WrapperLoader
 import EsmSplit.ESTreeEmit
 import EsmSplit.Approaches.OrderedPlan.Input
 

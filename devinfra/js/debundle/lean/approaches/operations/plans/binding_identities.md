@@ -1,6 +1,6 @@
 # Binding renames: remaining work
 
-Design (owner-picked): bindings carry identities. A presentation `d` maps them to display names and is consulted only where JavaScript exposes a spelling. A rename changes only `d`. Statements: [`PresentationDesign.lean`](../../../EsmSplit/Approaches/Operations/PresentationDesign.lean).
+Design (owner-picked): bindings carry identities. A presentation `d` maps them to display names and is consulted only where JavaScript exposes a spelling. A rename changes only `d`. Statements: [`PresentationDesign.lean`](../../../x/corejs_research/CoreJSResearch/PresentationDesign.lean).
 
 Landed: the rename operation ([README](../README.md#renaming-bindings)). The identity is the original spelling, and each original module's display table is `Renames` ([`Rename.lean`](../../../EsmSplit/Approaches/Operations/Rename.lean)). The printer spells through the table, rewriting identifiers inside copied callable text too. The output check maps the reparsed spellings back to identities before it compares CoreJS. CoreJS reads the `name` of a function or class named by a module-scope binding from the display table `d` (`State.display`), keyed by (declaring unit, spelling), and `Preserves` quantifies over every `d`. So the checked program never changes and every certificate holds under the output's presentation.
 
