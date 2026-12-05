@@ -19,6 +19,7 @@ py_library(
         "//agentplane/testing:go_process",
         "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
+        "//util:db_url",
         "//util:net",
         "@pypi//grpcio",
         "@pypi//protobuf",
