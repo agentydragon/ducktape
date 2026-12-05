@@ -373,7 +373,7 @@ def GraphState.rename (state : GraphState) (facts : GraphModule → RenameFacts)
   let some current := part.modules.find? (·.name == op.module) |
     refuse s!"the rename module `{op.module}` does not name a current module"
   let identity ← op.check (facts part.file) part.renames
-    fun unit => current.body.any (·.1 == part.base + unit)
+    (fun unit => current.body.any (·.1 == part.base + unit)) (opaqueMeans part.modules)
   return { state with parts := parts.set! index { part with renames := part.renames.set identity op.to } }
 
 /-- A layout refusal. `units` are graph-wide (`exportUnits`). -/
