@@ -19,11 +19,7 @@ in
     home.packages = [ cloneConfig ];
     home.activation.ducktapeCloneConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] (
       lib.concatMapStringsSep "\n" (path: ''
-        if [ -d ${lib.escapeShellArg path} ]; then
-          run ${cloneConfig}/bin/ducktape-clone-config apply ${lib.escapeShellArg path}
-        else
-          echo ${lib.escapeShellArg "Ducktape clone not present: ${path}"} >&2
-        fi
+        run ${cloneConfig}/bin/ducktape-clone-config apply-if-present ${lib.escapeShellArg path}
       '') cfg.paths
     );
   };

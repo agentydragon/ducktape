@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Nix package defines branches before including this file.
 usage() {
-  printf 'Usage: ducktape-clone-config {check|apply} [directory]\n' >&2
+  printf 'Usage: ducktape-clone-config {check|apply|apply-if-present} [directory]\n' >&2
   exit 2
 }
 
@@ -12,7 +12,15 @@ if ! declare -p branches >/dev/null 2>&1 || [[ ${#branches[@]} -eq 0 ]]; then
 fi
 action=$1
 repo=${2:-.}
-[[ $action == check || $action == apply ]] || usage
+[[ $action == check || $action == apply || $action == apply-if-present ]] || usage
+
+if [[ $action == apply-if-present ]]; then
+  if [[ ! -d $repo ]]; then
+    printf 'Ducktape clone not present: %s\n' "$repo" >&2
+    exit 0
+  fi
+  action=apply
+fi
 
 if ! git -C "$repo" rev-parse --show-toplevel >/dev/null 2>&1; then
   printf 'Not a Git worktree: %s\n' "$repo" >&2
