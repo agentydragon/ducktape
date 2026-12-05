@@ -46,7 +46,10 @@ would be for.
 
 The [replacement decision](../task_dag.md#thread_sync_without_electric--replace-electric-with-our-own-thread-stream)
 depends on which History representation the operator selects. The measurements above inform the
-cost of keeping Electric. <seams.md> describes how the fold-based candidates would run beside Electric:
+cost of keeping Electric. [Representation timing and standard sync patterns](representation_timing.md)
+compares replacing Electric over the fold now with waiting for the journal decision, and outlines
+protobuf, client-cache and recovery contracts to prototype. <seams.md> describes how the fold-based
+candidates would run beside Electric:
 
 - <option_window_poll.md> — the client long-polls a range of positions and fetches bodies by
   reference. The cheapest to build.

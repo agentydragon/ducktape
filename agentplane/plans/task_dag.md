@@ -2596,7 +2596,9 @@ other live browser view already follows gRPC watches through the app facade
   followers.
 
 [Thread sync](thread_sync/README.md) already scores replacements; the moving window meets every
-requirement row where Electric is short.
+requirement row where Electric is short. The [timing comparison](thread_sync/representation_timing.md)
+weighs building over the current fold against waiting for the journal decision, and describes the
+standard pagination, protobuf and watch contracts to prototype.
 
 Coupled to [`JOURNAL_REPRESENTATION_DESIGN`](#journal_representation_design--history-as-stored-journals): if History becomes harness journal storage rendered per kind,
 the synced fold tables, and Electric's job, go away, and the stream should follow journal records
