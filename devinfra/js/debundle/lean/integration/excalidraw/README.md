@@ -18,24 +18,32 @@ The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) gives the curr
 
 ## Full-spec refusals
 
-`operations_resolved` checks every authored owner. `operations_resolved_selected`
-checks only the bindings listed in `deployment_smoke_subset.json`. The subset
-leaves out each owner's unmovable members, such as `ORIG_ID` and
-`DEFAULT_ELEMENT_PROPS` in `constants` or `COLOR_PALETTE` in `colors`. That is
-why the selected view passes and the full view mostly fails. All runs below use
-`--host-profile browser-page` on devel `f160483`, except the combined run on
-`36b15cd`, where devel measured the same 12/158/49.
+`operations_resolved` checks every authored owner of the Lean spec
+([`excalidraw/spec`](../../../excalidraw/spec), resolved by `:spec_placements`).
+`operations_resolved_selected` checks only the bindings listed in
+`deployment_smoke_subset.json`. The subset leaves out each owner's unmovable
+members, such as `ORIG_ID` and `DEFAULT_ELEMENT_PROPS` in `constants` or
+`COLOR_PALETTE` in `colors`. That is why the selected view passes and the full
+view mostly fails. The Rust pipeline reads its own frozen copy (#22245), so the
+Rust gate no longer constrains this spec. All runs use
+`--host-profile browser-page`.
 
-| Spec                                                                                                                              | Owners accepted | Units | Refused |
-| --------------------------------------------------------------------------------------------------------------------------------- | --------------: | ----: | ------: |
-| devel ([bbr](https://app.buildbuddy.io/invocation/b7cefa16-2ca8-4b04-bf3e-5198aeeefd09))                                          |              12 |   158 |      49 |
-| devel + #22239 only (math owners, [bbr](https://app.buildbuddy.io/invocation/6cc5af85-d8dd-4f56-8e0a-1b3a4681b59b))               |              20 |   188 |      49 |
-| devel + #22242 only (constants/Shape/bounds, [bbr](https://app.buildbuddy.io/invocation/e1406111-8a1d-4bb1-ad58-168873c36959))    |              14 |   176 |      49 |
-| all extensions together, `excalidraw-full/wip` ([bbr](https://app.buildbuddy.io/invocation/9892793e-49f4-49ce-8cbd-3c896620a41f)) |              23 |   209 |      57 |
-| selected, every row                                                                                                               |              46 |   366 |       0 |
+| Spec                                                                                                                                    | Owners accepted | Units | Refused |
+| --------------------------------------------------------------------------------------------------------------------------------------- | --------------: | ----: | ------: |
+| devel before #22239 ([bbr](https://app.buildbuddy.io/invocation/b7cefa16-2ca8-4b04-bf3e-5198aeeefd09))                                  |              12 |   158 |      49 |
+| + math owners, #22239 ([bbr](https://app.buildbuddy.io/invocation/ba3d1c59-e461-4e6a-af62-af8dceac2f44))                                |              20 |   188 |      49 |
+| + constants/Shape/bounds/average, #22242 ([bbr](https://app.buildbuddy.io/invocation/9142da0a-bfce-4d69-b530-0f183db308c6))             |              22 |   207 |      49 |
+| + remaining proposals, helpers, App contexts, #22255 ([bbr](https://app.buildbuddy.io/invocation/62648d61-49a8-4707-858b-b924291051d7)) |              23 |   209 |      57 |
+| selected, every row                                                                                                                     |              46 |   366 |       0 |
 
-The Rust gate rejects #22242 (82- and 410-member atomic groups) and `average`
-(the same 82-member group); #22239 passes it.
+The 8 extra refusals in the last row are new owners that are placed
+semantically and wait on the checker items below.
+
+#22310 groups owners into runs and refuses a run as a whole. With the
+same spec on devel `10a7e17`, that measures 12/140/74, selected 38/327/8
+([bbr](https://app.buildbuddy.io/invocation/a6de21e8-96d8-4c0a-a3ae-0085d2ac33b1)).
+`typechecks`, `emitter`, `groups` and `math/angle` share a run with `change`,
+and `history` shares one with `App`, so they fail on those owners' refusals.
 
 ### Refusal buckets on devel
 
@@ -63,17 +71,6 @@ that rule gives 309 `main` units and 62 `editor` units.
 | i18n: `setLanguage` assigns `currentLang`/`currentLangData` and reads the `import()` locale map (`main` 817, 825) |                                                                                                                                 `t` alone blocks 13 `main` owners (overlaps the jotai row) |
 | file-system and image loaders (`editor` 354, 357, 1751, 1767)                                                     |                                                                                                                                                                   `data/json`, `data/blob` |
 
-### What the extension changed
-
-- Lean accepts every newly placed owner in #22239: `packages/math/{line,segment,rectangle,curve,polygon,ellipse,triangle,range}`.
-- #22242 brings `constants` to 82 units and `bounds` to 7, and adds `scene/shape` and `utils/geometry/shape`.
-- `components/ColorPicker/colorPickerUtils` (`calculateContrast`, `getContrastYIQ`) is accepted. Its jotai atom stays unclaimed.
-- The rest are semantically right claims that Lean still refuses: colors, random,
-  heading, sizeHelpers, resizeTest, transformHandles, the `utils.ts` prefix,
-  textMeasurements, `element/index`, analytics, the per-component jsx-runtime
-  aliases and the es6-promise-pool module. They wait on the checker rows below
-  and stay on the reference branch `excalidraw-full/wip` until then.
-
 ### Remaining blockers, by owners unblocked
 
 **Needs a checker extension**
@@ -81,12 +78,12 @@ that rule gives 309 `main` units and 62 `editor` units.
 1. **`import.meta.env` in vendor code.** Blocks 17 `main` owners. Eleven
    `main` units test `(import.meta.env ? import.meta.env.MODE : void 0) !== "production"`.
    In this esbuild build `import.meta.env` is undefined in every module, so
-   relocation would not change the result. The checker needs a premise for that.
+   relocation would not change the result. The checker needs a premise for that. The owner approved this premise, `import-meta-absent-env@1`, as a separate `--host-premise` flag.
 2. **Relocating `import()` and `import.meta.url`.** Blocks 12 `editor` owners
    (font subsetting), `data/{json,blob}` and the i18n loader. That is 7 `editor`
    and 1 `main` `import()` sites. Relocation needs the specifier rewritten
    relative to the new module, and an `import.meta.url` premise for
-   `WorkerPool.create`.
+   `WorkerPool.create`. The owner has not decided this item; the spec does not claim `workers.ts` or its readers.
 3. **Init-time calls to bundler and intrinsic helpers ("may throw ahead").** The
    remaining small owners hit these:
    - `__toESM(require_x())` namespace aliases: 254 in `main`, 5 in `editor`.
@@ -118,21 +115,38 @@ that rule gives 309 `main` units and 62 `editor` units.
    `getCenterForBounds` (so `heading` stays) and `getVisibleElements` (so `scroll`
    stays). A batch move would avoid it, but batch mode fails on App's `import()`.
 
-**Needs a spec recut** (proposals, not yet run)
+**Spec recuts tried** (none kept: each drops correct claims, and none makes
+the owner pass; each refusal points back to a checker item above)
 
-1. **`utils`: leave `PromisePool` and its `Pool` alias out.** In the combined
-   run `utils` (65 units) was refused only for es6-promise-pool's `__commonJS`
-   wrapper, which `Pool` reads. Without the two claims, 63 units should move,
-   and the owners that read `utils` would then find it accepted.
-2. **`App`: claim the contexts and their hooks without the `App` class.** The
-   hooks are `useApp` (`main` 1544, read by DragInput, SearchMenu,
-   CommandPalette and PasteChartDialog) and `useDevice` (1546, read by Actions,
-   LayerUI and IconPicker). Only the class contains `import()`. The contexts are
-   init-time `React.createContext(...)` calls on a `__toESM` alias, so this
-   recut also needs checker item 3.
-3. **`textMeasurements`: leave `DUMMY_TEXT` and `isMeasureTextSupported` out.**
-   The other units, and `textWrapping` behind them, no longer read the
-   `toLocaleUpperCase` call. The `charWidth` IIFE is still an init-time call.
+| Recut                                                                                                        | Next refusal                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `utils` without `PromisePool` and its `Pool` alias (63 units)                                                | Region exposure of `toBrandedType` (editor 601), even with `math/range` ordered first. [bbr](https://app.buildbuddy.io/invocation/dfbbfe40-9114-46d0-b1dc-bc5258e71f58) |
+| `App` as its contexts and hooks only, without the class and its state                                        | Main unit 75, `__toESM(require_react())`: may throw ahead (item 3). [bbr](https://app.buildbuddy.io/invocation/4241f8b3-fd8e-47bd-9103-2e8f2c510240)                    |
+| `textMeasurements` without `DUMMY_TEXT` and its readers `isMeasureTextSupported` and `getApproxMinLineWidth` | The `charWidth` IIFE: may throw ahead (item 3). [bbr](https://app.buildbuddy.io/invocation/dfbbfe40-9114-46d0-b1dc-bc5258e71f58)                                        |
+
+### CommonJS require thunks stay in the chunk
+
+`ns = __toESM(require_es6_promise_pool())` (editor unit 307) and
+`is = __toESM(require_lodash_throttle())` (306) stay unclaimed in the editor
+chunk. Each is the first call of a lazy CommonJS require thunk, which runs the
+vendor module body. First calls stay pinned because nothing yet proves a
+vendor module body free of observable effects. That is a modeling and proof
+gap; `vendor-proofs-design` is designing proven vendor-function summaries.
+
+- **`utils`** is refused only for `ns`: `PromisePool` reads it lazily, in its
+  constructor. A lazy read of a binding left in the chunk is still a refused
+  back edge ([no back edges](#full-spec-refusals)). Lazy cycles are admitted
+  only between moved owners.
+- **`scene/Scene`** is refused for four unclaimed Scene.ts helpers
+  (`getNonDeletedElements`, `validateIndicesThrottled`, `hashSelectionOpts`,
+  `isIdKey`; units 1688–1691). Claiming them would not help yet:
+  `validateIndicesThrottled = throttle(…)` reads `is` eagerly at module
+  initialization.
+
+Unblocking `utils` needs either a proof that es6-promise-pool's module body is
+effect-free, after which `ns` gets its own owner, or a policy decision on lazy
+reads of chunk bindings. `Scene` needs the lodash.throttle proof, because its
+read of `is` is eager.
 
 ## Diagnostic census
 

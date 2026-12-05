@@ -1,3 +1,11 @@
+note: >-
+  Refused until the es6-promise-pool require thunk can move: PromisePool reads
+  `ns = __toESM(require_es6_promise_pool())`, the thunk's first call, which
+  stays in the chunk because no proof yet shows the vendor module body is free
+  of observable effects. The constructor reads it lazily, but a lazy read of a
+  binding left in the chunk is still a back edge. See
+  lean/integration/excalidraw/README.md § CommonJS require thunks stay in the
+  chunk.
 # Upstream: packages/excalidraw/utils.ts in Excalidraw v0.18.1.
 source_matches:
   - match: |
@@ -379,8 +387,6 @@ source_matches:
       };
     bindings:
       - PromisePool
-      # The default import of es6-promise-pool, pinned by its use here.
-      - Pool
 
   - match: |
       var escapeDoubleQuotes = str => str.replace(/"/g, "&quot;");
