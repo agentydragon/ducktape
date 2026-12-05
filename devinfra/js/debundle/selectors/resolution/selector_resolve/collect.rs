@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use analysis_domain::item_views::StatementKind;
 use anyhow::Result;
+use js_ast::StatementKind;
 use selector_outcome::{
     Entity, EntityRef, InvalidSelectorError, MAX_CANDIDATES_PER_SELECTOR, Outcome, ProjectionError,
 };

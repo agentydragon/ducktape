@@ -4,11 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use analysis::{BindingId, ModuleId, ModuleRole};
 
-use analysis_domain::item_views::StatementKind;
 use analysis_model::DepKind;
 use analysis_vocabulary::execution_evidence::SourceLocation;
 use gate::AssignmentAnalysis;
 use graph::{report::atomic_group_key, report::source_unit_key};
+use js_ast::StatementKind;
 use serde::Serialize;
 
 use ownership_subset::SelectedModule;

@@ -188,25 +188,6 @@ pub fn class_of_item(item: &ModuleItem) -> Option<&Class> {
     }
 }
 
-pub fn classify_item(item: &ModuleItem) -> StatementKind {
-    let decl = match item {
-        ModuleItem::ModuleDecl(ModuleDecl::Import(_)) => return StatementKind::Import,
-        ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(decl)) => &decl.decl,
-        ModuleItem::ModuleDecl(_) => return StatementKind::Export,
-        ModuleItem::Stmt(Stmt::Decl(decl)) => decl,
-        _ => return StatementKind::SideEffect,
-    };
-    match binding_targets::decl_shape(decl) {
-        Some(binding_targets::DeclShape::Variable) => StatementKind::VarDecl,
-        Some(binding_targets::DeclShape::Function) => StatementKind::FnDecl,
-        Some(binding_targets::DeclShape::Class) => StatementKind::ClassDecl,
-        // An unsupported exported declaration is still an export, whereas
-        // an unsupported bare declaration is a side effect to the analyzer.
-        None if matches!(item, ModuleItem::ModuleDecl(_)) => StatementKind::Export,
-        None => StatementKind::SideEffect,
-    }
-}
-
 pub fn collect_declared_names(item: &ModuleItem) -> BTreeSet<Id> {
     match item {
         ModuleItem::Stmt(Stmt::Decl(decl)) => declaration_names(decl),
@@ -303,26 +284,4 @@ fn async_var_function_binding(var: &VarDecl) -> Option<Id> {
         _ => false,
     };
     is_async.then(|| binding.id.to_id())
-}
-
-#[derive(
-    Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize, strum::IntoStaticStr, strum::Display,
-)]
-#[serde(rename_all = "snake_case")]
-#[strum(serialize_all = "snake_case")]
-pub enum StatementKind {
-    /// `var X = ...`, `let X = ...`, `const X = ...`. RHS reads at-init.
-    VarDecl,
-    /// `function X() { ... }`. Hoisted; no at-init reads from body.
-    FnDecl,
-    /// `class X { ... }`. Extends, decorators, computed keys, and
-    /// static blocks read at-init.
-    ClassDecl,
-    /// `export { ... }`, `export X`, etc. Lazy reads (re-exports).
-    Export,
-    /// `import { ... } from ...`. Linked, no at-init body code.
-    Import,
-    /// Bare expression / control-flow / etc. that doesn't declare a
-    /// top-level binding.
-    SideEffect,
 }

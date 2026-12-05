@@ -27,8 +27,8 @@ use source_identity::SourceUnitOrdinal;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use analysis_domain::item_views::StatementKind;
 use anyhow::{Context, Result};
+use js_ast::StatementKind;
 use js_ast::statement_for_source_unit_ordinal;
 use rayon::prelude::*;
 use selector_backend_solver::solve_with_backend;

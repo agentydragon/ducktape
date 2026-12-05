@@ -17,7 +17,6 @@ use analysis_model::DepKind;
 use source_identity::SourceUnitOrdinal;
 use std::collections::{BTreeMap, BTreeSet};
 
-use analysis_domain::item_views::StatementKind;
 use analysis_vocabulary::execution_evidence::SourceLocation;
 use analysis_vocabulary::purity::Purity;
 use graph::report::{
@@ -25,6 +24,7 @@ use graph::report::{
     DependencyEdgeReport, DependencyGraphReport, LineRange, ModuleDestinationKind, ModuleEntry,
     ModuleKey, ModuleQuotientReport, SourceUnitReport,
 };
+use js_ast::StatementKind;
 use spec::ModulePath;
 
 /// A destination key whose string is the module's canonical path.
