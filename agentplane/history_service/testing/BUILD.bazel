@@ -165,6 +165,7 @@ py_library(
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:go_process",
+        "//agentplane/testing:kubernetes",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",

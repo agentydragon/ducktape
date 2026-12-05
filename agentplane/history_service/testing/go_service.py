@@ -15,6 +15,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequen
 from contextlib import AbstractAsyncContextManager, aclosing, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 from uuid import UUID, uuid4
 
 import grpc
@@ -53,6 +54,7 @@ from agentplane.testing.go_process import (
     go_process,
     restartable_go_process,
 )
+from agentplane.testing.kubernetes import CustomObjectsClient
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, workload_uri, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -209,7 +211,7 @@ class GoHistoryService:
         registered for a runner Pod when it has none and names that Identity or none. Otherwise a Sandbox of the
         writer's own, running as the Identity, is registered for a runner Pod.
         """
-        custom = k8s_client.CustomObjectsApi(self.api.api)
+        custom = cast(CustomObjectsClient, k8s_client.CustomObjectsApi(self.api.api))
         core = k8s_client.CoreV1Api(self.api.api)
         for namespace in {writer.namespace, self.policy_controller.namespace}:
             try:
