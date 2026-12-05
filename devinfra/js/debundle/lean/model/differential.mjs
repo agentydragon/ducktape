@@ -614,6 +614,7 @@ for (const c of broad ? hostRequestCases : []) {
       hostBindings: c.hostBindings,
       hostMembers: c.hostMembers,
       hostScripts: c.hostScripts,
+      hostTypes: c.hostTypes,
     },
     expectEnd: "normal",
     set: null,
