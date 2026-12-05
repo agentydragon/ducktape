@@ -63,8 +63,9 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   check them directly. The pinned upstream `controller-gen` binary and Go SDK run with declared
   Bazel inputs, so no generated Go file is committed.
 - [`controller.go`](internal/controller/controller.go): one reconcile per `Sandbox`. Its VM, VMI, ConfigMap,
-  WorkloadCredential, Pods and state PVC (by the Sandbox label) and the templates it names map back to it;
-  an Identity change retries every Sandbox. Every object the controller makes for a
+  Pods and state PVC (by the Sandbox label) and the templates it names map back to it;
+  an Identity change retries every Sandbox. A start waiting for its credential retries until
+  PolicyService reports it issued. Every object the controller makes for a
   Sandbox also carries the Sandbox's UID label (`agentplane.allegedly.works/sandbox-uid`), which names its
   Sandbox without an owner reference or the name.
 - [`teardown.go`](internal/controller/teardown.go): a deleted Sandbox's Pod and VM, then its PVCs and launch
@@ -86,10 +87,10 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   the next start; a running incarnation with one is replaced.
 - [`cmd/main.go`](cmd/main.go): the manager, its cache limited to one namespace.
 - [`cache.go`](internal/controller/cache.go): the cache holds only objects carrying the Sandbox label (ConfigMaps,
-  and the other kinds it creates or watches), every Identity and WorkloadCredential in the
-  namespace and Pod Events. Runtime facts come only from direct in-memory observation. The
-  Controller does not read per-Sandbox connection Leases or create per-Sandbox routing Services or
-  EndpointSlices; its Lease permission is for leader election.
+  and the other kinds it creates or watches), every Identity in the namespace and Pod Events.
+  Runtime facts come only from direct in-memory observation. The Controller does not read
+  per-Sandbox connection Leases or create per-Sandbox routing Services or EndpointSlices; its
+  Lease permission is for leader election.
   RBAC cannot select by label, so the Role
   still grants `list`/`watch` on those kinds.
 

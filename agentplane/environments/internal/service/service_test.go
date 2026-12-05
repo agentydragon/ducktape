@@ -15,6 +15,7 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -133,12 +134,18 @@ func serveDiscoveryWithOptions(t *testing.T, policy *policyservicetesting.Fixtur
 	return environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, service) })), delegated
 }
 
+// serveDiscoveryWithComponentReader reads registrations from the WorkloadCredentials among objects.
 func serveDiscoveryWithComponentReader(t *testing.T, objects client.WithWatch, catalog runtimeconfig.Catalog, wakeServiceCallers []string) environmentpb.EnvironmentServiceClient {
 	t.Helper()
 	policy := newPolicy(t, objects)
+	registrations, err := requester.New(objects, objects)
+	if err != nil {
+		t.Fatal(err)
+	}
 	service, err := New(discoveryNamespace, objects, policy.View(), catalog, discoveryLifecycle(t, policy, objects, wakeServiceCallers), Options{
 		Claims:         sandboxclaims.Disabled(),
 		ServiceReaders: sets.New(peertls.ActionsURI), ServiceManagers: sets.New(peertls.ActionsURI), ServiceLaunchers: sets.New(peertls.RuntimeProxyURI),
+		WorkloadInspector: registrations,
 	})
 	if err != nil {
 		t.Fatal(err)
