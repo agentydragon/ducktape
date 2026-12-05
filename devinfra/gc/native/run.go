@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"time"
 
@@ -65,7 +66,7 @@ func removeBases(ctx context.Context, jobs <-chan baseFinding, workers int, remo
 
 func runCleanup(
 	ctx context.Context, locations []baseLocation, workers int, prune bool, operations baseOperations,
-	report *baseReport, gitEvents <-chan any,
+	report *baseReport, gitEvents <-chan any, cache *repoCachePlan,
 ) error {
 	findings := scanBases(ctx, locations, workers, operations.inspect)
 	var jobs chan baseFinding
@@ -76,11 +77,25 @@ func runCleanup(
 		// continue around a busy disk without flooding it with metadata I/O.
 		results = removeBases(ctx, jobs, min(workers, 2), operations.remove)
 	}
+	var cacheEvents <-chan any
+	var removedBases chan string
+	if cache != nil {
+		events := make(chan any)
+		cacheEvents = events
+		// Each output base can be removed at most once. This buffer lets
+		// base removal continue while the cache scans or detaches entries.
+		notifications := make(chan string, len(locations))
+		removedBases = notifications
+		go func() {
+			defer close(events)
+			runRepoCache(ctx, *cache, prune, notifications, events)
+		}()
+	}
 	done := ctx.Done()
 	var waiting []baseFinding
 	waitingForWorktree := map[string][]baseFinding{}
 	freedWorktrees := map[string]bool{}
-	var gitErr error
+	var cleanupErr error
 	releaseBases := func(path string) {
 		freedWorktrees[path] = true
 		for _, base := range waitingForWorktree[path] {
@@ -96,10 +111,14 @@ func runCleanup(
 	update := time.NewTicker(250 * time.Millisecond)
 	defer update.Stop()
 
-	for findings != nil || results != nil || gitEvents != nil {
+	for findings != nil || results != nil || gitEvents != nil || cacheEvents != nil {
 		if findings == nil && gitEvents == nil && len(waiting) == 0 && jobs != nil {
 			close(jobs)
 			jobs = nil
+		}
+		if results == nil && removedBases != nil {
+			close(removedBases)
+			removedBases = nil
 		}
 		var next baseFinding
 		var ready chan<- baseFinding
@@ -151,9 +170,26 @@ func runCleanup(
 			case gitProblem:
 				report.log.Warn("Git cleanup", "error", item.err)
 				if item.fatal {
-					gitErr = errors.Join(gitErr, item.err)
+					cleanupErr = errors.Join(cleanupErr, item.err)
 				} else {
 					report.warn(item.err.Error())
+				}
+			}
+		case event, ok := <-cacheEvents:
+			if !ok {
+				cacheEvents = nil
+				continue
+			}
+			switch item := event.(type) {
+			case repoCacheInventory:
+				report.addInventory(repoCacheEntries, item.total, item.filesystems)
+			case repoCacheFinding:
+				report.cacheInspected(ctx, item)
+			case repoCacheOutcome:
+				report.cacheFinished(item.removalResult)
+			case repoCacheProblem:
+				if ctx.Err() == nil {
+					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("repo cache: %w", item.err))
 				}
 			}
 		case ready <- next:
@@ -164,9 +200,12 @@ func runCleanup(
 				continue
 			}
 			report.finished(result)
+			if removedBases != nil && result.status == removed {
+				removedBases <- result.path
+			}
 		case <-update.C:
 			report.progress(ctx.Err() != nil)
 		}
 	}
-	return gitErr
+	return cleanupErr
 }

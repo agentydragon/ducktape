@@ -33,10 +33,10 @@ func (r *baseReport) progressFrame(title string) progressFrame {
 		title += " · checking GitHub PRs"
 	}
 	frame := progressFrame{title: title, prune: r.prune}
-	for _, kind := range []itemKind{bazelBases, gitWorktrees, gitBranches} {
-		row, ok := r.gitRows[kind]
+	for _, kind := range []itemKind{bazelBases, gitWorktrees, gitBranches, repoCacheEntries} {
+		row, ok := r.rows[kind]
 		if kind == bazelBases && r.showBases {
-			row, ok = gitReportRow{total: r.total, verdicts: r.verdicts, removals: r.removals}, true
+			row, ok = reportRow{total: r.total, verdicts: r.verdicts, removals: r.removals}, true
 		}
 		if ok {
 			frame.rows = append(frame.rows, progressRow{

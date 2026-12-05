@@ -241,13 +241,13 @@ func TestGitHubWaitDoesNotHoldBazelAndWorktreeUnblocksItsBase(t *testing.T) {
 			}
 			return result
 		},
-	}, report, events)
+	}, report, events, nil)
 	if err != nil || ctx.Err() != nil {
 		t.Fatalf("cleanup failed or stalled: %v, %v", err, ctx.Err())
 	}
-	if report.removals[removed] != 2 || report.gitRows[gitWorktrees].removals[removed] != 1 ||
-		report.gitRows[gitBranches].removals[removed] != 1 {
-		t.Fatalf("expected two bases, one branch and one worktree removed: %+v %+v", report.removals, report.gitRows)
+	if report.removals[removed] != 2 || report.rows[gitWorktrees].removals[removed] != 1 ||
+		report.rows[gitBranches].removals[removed] != 1 {
+		t.Fatalf("expected two bases, one branch and one worktree removed: %+v %+v", report.removals, report.rows)
 	}
 	if branches := fixtureGit(t, root, "branch", "--format=%(refname:short)"); branches != "devel" {
 		t.Fatalf("unexpected remaining branches: %q", branches)
