@@ -48,9 +48,6 @@ impl SourceUnitStringIndex {
 pub(super) struct RelationSupportCache {
     empty_source_unit_pair_support: BTreeSet<(SourceUnitId, SourceUnitId)>,
     reads_member_of_source_unit_by_member: BTreeMap<String, BTreeSet<(SourceUnitId, SourceUnitId)>>,
-    makes_decorate_call_for_source_unit_all: BTreeSet<(SourceUnitId, SourceUnitId)>,
-    makes_decorate_call_for_source_unit_by_member:
-        BTreeMap<String, BTreeSet<(SourceUnitId, SourceUnitId)>>,
 }
 
 impl RelationSupportCache {
@@ -65,20 +62,6 @@ impl RelationSupportCache {
                 .insert((*source_unit, *object));
         }
 
-        for (source_unit, class_anchor, member) in &domains.makes_decorate_call_for_unit {
-            let support = (*source_unit, *class_anchor);
-            cache
-                .makes_decorate_call_for_source_unit_all
-                .insert(support);
-            if let Some(member) = member {
-                cache
-                    .makes_decorate_call_for_source_unit_by_member
-                    .entry(member.clone())
-                    .or_default()
-                    .insert(support);
-            }
-        }
-
         cache
     }
 
@@ -90,26 +73,12 @@ impl RelationSupportCache {
             .get(member)
             .unwrap_or(&self.empty_source_unit_pair_support)
     }
-
-    pub(super) fn makes_decorate_call_for_source_unit(
-        &self,
-        member: Option<&str>,
-    ) -> &BTreeSet<(SourceUnitId, SourceUnitId)> {
-        match member {
-            Some(member) => self
-                .makes_decorate_call_for_source_unit_by_member
-                .get(member)
-                .unwrap_or(&self.empty_source_unit_pair_support),
-            None => &self.makes_decorate_call_for_source_unit_all,
-        }
-    }
 }
 
 #[derive(Debug, Default)]
 struct DerivedFactRequirements {
     member_reads: bool,
     reads_member_of_unit: bool,
-    makes_decorate_call_for_unit: bool,
 }
 
 impl DerivedFactRequirements {
@@ -122,9 +91,6 @@ impl DerivedFactRequirements {
                 }
                 SelectorAtom::ReadsMemberOfSourceUnit { .. } => {
                     requirements.reads_member_of_unit = true;
-                }
-                SelectorAtom::MakesDecorateCallForSourceUnit { .. } => {
-                    requirements.makes_decorate_call_for_unit = true;
                 }
                 SelectorAtom::SourceUnitKind { .. }
                 | SelectorAtom::SourceUnitDeclaresBinding { .. }
@@ -144,8 +110,6 @@ pub(super) struct FactDomains {
     raw_member_reads: BTreeSet<(SourceUnitOrdinal, Option<String>, String)>,
     pub(super) member_reads: BTreeSet<(SourceUnitId, String)>,
     reads_member_of_unit: BTreeSet<(SourceUnitId, SourceUnitId, String)>,
-    decorate_calls: BTreeSet<(String, String, Option<String>)>,
-    makes_decorate_call_for_unit: BTreeSet<(SourceUnitId, SourceUnitId, Option<String>)>,
     pub(super) source_unit_kinds_index: SourceUnitStringIndex,
     pub(super) declared_bindings_index: SourceUnitStringIndex,
     pub(super) relation_supports: RelationSupportCache,
@@ -224,23 +188,6 @@ impl FactDomains {
                         member.clone(),
                     ));
                 }
-                SelectorFact::DecorateCallUse {
-                    callee,
-                    class_anchor,
-                    member,
-                    ..
-                } => {
-                    self.add_string(callee);
-                    self.add_string(class_anchor);
-                    if let Some(member) = member {
-                        self.add_string(member);
-                    }
-                    self.decorate_calls.insert((
-                        callee.clone(),
-                        class_anchor.clone(),
-                        member.clone(),
-                    ));
-                }
             }
         }
         self.source_unit_kinds_index = SourceUnitStringIndex::from_facts(source_unit_kinds);
@@ -249,7 +196,6 @@ impl FactDomains {
 
     pub(super) fn discard_unneeded_raw_relations(&mut self) {
         self.raw_member_reads.clear();
-        self.decorate_calls.clear();
     }
 
     pub(super) fn discard_full_domain_source_sets(&mut self) {
@@ -272,10 +218,6 @@ impl FactDomains {
 
         if requirements.reads_member_of_unit {
             self.derive_reads_member_of_unit(&member_reads_from_binding);
-        }
-
-        if requirements.makes_decorate_call_for_unit {
-            self.derive_makes_decorate_call_for_unit();
         }
     }
 
@@ -323,23 +265,6 @@ impl FactDomains {
                         (*source_unit, *object_source_unit, member.clone())
                     }),
                 );
-            }
-        }
-    }
-
-    fn derive_makes_decorate_call_for_unit(&mut self) {
-        let source_units_by_binding = &self.declared_bindings_index.source_units_by_value;
-        for (callee, class_anchor, member) in &self.decorate_calls {
-            let Some(callee_source_units) = source_units_by_binding.get(callee) else {
-                continue;
-            };
-            for source_unit in callee_source_units {
-                if let Some(class_source_units) = source_units_by_binding.get(class_anchor) {
-                    self.makes_decorate_call_for_unit
-                        .extend(class_source_units.iter().map(|class_source_unit| {
-                            (*source_unit, *class_source_unit, member.clone())
-                        }));
-                }
             }
         }
     }

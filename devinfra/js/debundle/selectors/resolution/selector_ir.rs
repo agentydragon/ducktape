@@ -96,11 +96,6 @@ pub enum SelectorAtom {
         object: SourceUnitTerm,
         member: StringTerm,
     },
-    MakesDecorateCallForSourceUnit {
-        source_unit: SourceUnitTerm,
-        class_anchor: SourceUnitTerm,
-        member: Option<StringTerm>,
-    },
 }
 
 pub enum SelectorOperand<'a> {
@@ -188,23 +183,6 @@ impl SelectorAtom {
                 source(object, "reads_member_of_source_unit.object"),
                 Some(string(member, "reads_member_of_source_unit.member")),
             ],
-            Self::MakesDecorateCallForSourceUnit {
-                source_unit,
-                class_anchor,
-                member,
-            } => [
-                source(
-                    source_unit,
-                    "makes_decorate_call_for_source_unit.source unit",
-                ),
-                source(
-                    class_anchor,
-                    "makes_decorate_call_for_source_unit.class_anchor",
-                ),
-                member
-                    .as_ref()
-                    .map(|member| string(member, "makes_decorate_call_for_source_unit.member")),
-            ],
         };
         operands.into_iter().flatten()
     }
@@ -275,17 +253,6 @@ impl SelectorAtom {
                 source_unit: remap_source_unit_term(source_unit, variable_map),
                 object: remap_source_unit_term(object, variable_map),
                 member: remap_string_term(member, variable_map),
-            },
-            Self::MakesDecorateCallForSourceUnit {
-                source_unit,
-                class_anchor,
-                member,
-            } => Self::MakesDecorateCallForSourceUnit {
-                source_unit: remap_source_unit_term(source_unit, variable_map),
-                class_anchor: remap_source_unit_term(class_anchor, variable_map),
-                member: member
-                    .as_ref()
-                    .map(|member| remap_string_term(member, variable_map)),
             },
         }
     }
@@ -674,11 +641,6 @@ pub enum SelectorFact {
         object: Option<String>,
         member: String,
     },
-    DecorateCallUse {
-        callee: String,
-        class_anchor: String,
-        member: Option<String>,
-    },
 }
 
 /// Append-only fact store for one solver invocation.
@@ -847,14 +809,14 @@ mod tests {
             },
             binding: const_str("ignored"),
         });
-        program.add_atom(SelectorAtom::MakesDecorateCallForSourceUnit {
+        program.add_atom(SelectorAtom::ReadsMemberOfSourceUnit {
             source_unit: SourceUnitTerm::Var {
                 id: kept_source_unit,
             },
-            class_anchor: SourceUnitTerm::Var {
+            object: SourceUnitTerm::Var {
                 id: referenced_source_unit,
             },
-            member: None,
+            member: const_str("field"),
         });
         program.add_atom(SelectorAtom::SourceUnitKind {
             source_unit: SourceUnitTerm::Var {

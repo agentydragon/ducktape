@@ -475,17 +475,6 @@ impl MemberSelectorProgramBuilder {
                 self.add_kind_atom(source_unit, target.kind);
                 Ok(())
             }
-            MemberSelectorSpec::MakesDecorateCall(target) => {
-                let class_anchor = self.source_unit_for_global_export(&target.class)?;
-                self.program
-                    .add_atom(SelectorAtom::MakesDecorateCallForSourceUnit {
-                        source_unit: source_unit_term(source_unit),
-                        class_anchor,
-                        member: target.member.as_deref().map(const_str),
-                    });
-                self.add_kind_atom(source_unit, target.kind);
-                Ok(())
-            }
         }
     }
 
@@ -552,18 +541,14 @@ pub enum SelectorIrLoweringError {
         reason: &'static str,
     },
     #[error(
-        "reads_member/makes_decorate_call \
-                 selector anchor `@{export_name}` does not name a lowered member in module \
-                 {logical_module}"
+        "reads_member selector anchor `@{export_name}` does not name a lowered member in \
+                 module {logical_module}"
     )]
     DanglingAnchor {
         logical_module: String,
         export_name: String,
     },
-    #[error(
-        "reads_member/makes_decorate_call \
-                 selector anchor `@{export_name}` is ambiguous across lowered members"
-    )]
+    #[error("reads_member selector anchor `@{export_name}` is ambiguous across lowered members")]
     AmbiguousAnchor { export_name: String },
     #[error(
         "relational selector anchor `@{export_name}` has no resolved source unit in the frozen base"

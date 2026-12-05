@@ -22,8 +22,6 @@ pub struct RawMemberSelector {
     pub binding: Option<BindingSelector>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reads_member: Option<ReadsMemberSelector>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub makes_decorate_call: Option<MakesDecorateCallSelector>,
 }
 
 /// Pin a member by the **member it reads** off an object, instead of by this
@@ -52,34 +50,6 @@ pub struct ReadsMemberSelector {
     pub kind: Option<BindingSourceKind>,
 }
 
-/// `makes_decorate_call` EDB: the unique declaring source_unit whose binding is the
-/// **callee** of an esbuild/TypeScript `__decorate`-style decorator application.
-/// The byte-identical-across-modules helper copies have
-/// no anchor in their own body; this selector pins each by the **class it
-/// decorates** — a separately-pinned entity — so the edge survives a rebuild
-/// while the helper's minified name does not.
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, Ord, PartialOrd)]
-#[serde(deny_unknown_fields)]
-pub struct MakesDecorateCallSelector {
-    /// The decorated class: the readable `name:` of another member that is the base
-    /// of the decorator application's 2nd argument (`C.prototype` or bare `C`).
-    /// Required — it is the re-minify-invariant anchor the selector rides ("the
-    /// helper that decorates `@ClassAnchor`"). Resolved like a `reads_member`
-    /// object anchor: the class's already-resolved minified binding rides the edge.
-    pub class: String,
-    /// Optional decorated **member name** (the 3rd-argument string literal,
-    /// `"isVisible"`). Narrows "the helper that decorates `@C`" to "the helper that
-    /// decorates `@C`'s `isVisible`" when needed. Absent ⟹ any decorated member of
-    /// the class (the common case — one helper decorates many members of one class).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub member: Option<String>,
-    /// Optional statement-kind constraint. The esbuild decorate helper is always a
-    /// `variable_declarator`; the constraint narrows past any non-var source_unit that
-    /// spuriously shares the class anchor on a full bundle.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<BindingSourceKind>,
-}
-
 #[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, Ord, PartialOrd)]
 #[serde(deny_unknown_fields)]
 pub struct BindingSelector {
@@ -95,15 +65,10 @@ impl RawMemberSelector {
     /// raw value after reporting the error, while semantic consumers require
     /// the returned `MemberSelectorSpec`.
     pub fn validate(&self) -> std::result::Result<MemberSelectorSpec, MemberSelectorError> {
-        match (&self.binding, &self.reads_member, &self.makes_decorate_call) {
-            (Some(binding), None, None) => Ok(MemberSelectorSpec::Binding(binding.clone())),
-            (None, Some(reads_member), None) => {
-                Ok(MemberSelectorSpec::ReadsMember(reads_member.clone()))
-            }
-            (None, None, Some(makes_decorate_call)) => Ok(MemberSelectorSpec::MakesDecorateCall(
-                makes_decorate_call.clone(),
-            )),
-            (None, None, None) => Err(MemberSelectorError::MissingSelector),
+        match (&self.binding, &self.reads_member) {
+            (Some(binding), None) => Ok(MemberSelectorSpec::Binding(binding.clone())),
+            (None, Some(reads_member)) => Ok(MemberSelectorSpec::ReadsMember(reads_member.clone())),
+            (None, None) => Err(MemberSelectorError::MissingSelector),
             _ => Err(MemberSelectorError::MultipleSelectors),
         }
     }
@@ -113,7 +78,6 @@ impl RawMemberSelector {
 pub enum MemberSelectorSpec {
     Binding(BindingSelector),
     ReadsMember(ReadsMemberSelector),
-    MakesDecorateCall(MakesDecorateCallSelector),
 }
 
 #[derive(
@@ -121,15 +85,9 @@ pub enum MemberSelectorSpec {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum MemberSelectorError {
-    #[error(
-        "members[].selector must include one of `binding`, \
-             `reads_member`, or `makes_decorate_call`"
-    )]
+    #[error("members[].selector must include one of `binding` or `reads_member`")]
     MissingSelector,
-    #[error(
-        "members[].selector must use exactly one of `binding`, \
-             `reads_member`, or `makes_decorate_call`"
-    )]
+    #[error("members[].selector must use exactly one of `binding` or `reads_member`")]
     MultipleSelectors,
 }
 

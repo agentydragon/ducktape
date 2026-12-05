@@ -22,14 +22,6 @@ fn string(value: &str) -> SelectorProjectedValue {
     SelectorProjectedValue::String(value.to_string())
 }
 
-fn decorate_call(callee: &str, class_anchor: &str, member: Option<&str>) -> SelectorFact {
-    SelectorFact::DecorateCallUse {
-        callee: callee.to_string(),
-        class_anchor: class_anchor.to_string(),
-        member: member.map(str::to_string),
-    }
-}
-
 fn fact_store(facts: Vec<SelectorFact>) -> SelectorFactStore {
     SelectorFactStore { facts }
 }
@@ -154,14 +146,16 @@ fn duplicate_variables_in_allowed_tuple_atoms_are_merged() {
     let mut program = SelectorProgram::default();
     let source_unit_var =
         program.add_variable(VariableDomain::SourceUnit, Some("source unit".to_string()));
-    program.add_atom(SelectorAtom::MakesDecorateCallForSourceUnit {
+    program.add_atom(SelectorAtom::ReadsMemberOfSourceUnit {
         source_unit: SourceUnitTerm::Var {
             id: source_unit_var,
         },
-        class_anchor: SourceUnitTerm::Var {
+        object: SourceUnitTerm::Var {
             id: source_unit_var,
         },
-        member: None,
+        member: StringTerm::Const {
+            value: "m".to_string(),
+        },
     });
 
     let facts = fact_store(vec![
@@ -171,10 +165,10 @@ fn duplicate_variables_in_allowed_tuple_atoms_are_merged() {
         declared_binding(10, "a"),
         declared_binding(20, "b"),
         declared_binding(30, "c"),
-        decorate_call("a", "a", None),
-        decorate_call("a", "b", None),
-        decorate_call("b", "b", None),
-        decorate_call("c", "a", None),
+        member_read(0, Some("a"), "m"),
+        member_read(0, Some("b"), "m"),
+        member_read(1, Some("b"), "m"),
+        member_read(2, Some("a"), "m"),
     ]);
 
     let model = compile_selector_problem(&program, &facts).unwrap();
@@ -333,10 +327,6 @@ fn relational_atoms_lower_to_allowed_tuple_constraints() {
         VariableDomain::SourceUnit,
         Some("object_source_unit".to_string()),
     );
-    let class_source_unit = program.add_variable(
-        VariableDomain::SourceUnit,
-        Some("class_source_unit".to_string()),
-    );
     let read_member = program.add_variable(VariableDomain::String, Some("read_member".to_string()));
 
     program.add_atom(SelectorAtom::ReadsMember {
@@ -356,17 +346,6 @@ fn relational_atoms_lower_to_allowed_tuple_constraints() {
             value: "value".to_string(),
         },
     });
-    program.add_atom(SelectorAtom::MakesDecorateCallForSourceUnit {
-        source_unit: SourceUnitTerm::Const {
-            source_unit: SourceUnitId(60),
-        },
-        class_anchor: SourceUnitTerm::Var {
-            id: class_source_unit,
-        },
-        member: Some(StringTerm::Const {
-            value: "field".to_string(),
-        }),
-    });
 
     let facts = fact_store(vec![
         source_unit_fact(40, 3, "function"),
@@ -375,17 +354,12 @@ fn relational_atoms_lower_to_allowed_tuple_constraints() {
         member_read(3, Some("objectBinding"), "value"),
         source_unit_fact(50, 4, "var_decl"),
         declared_binding(50, "objectBinding"),
-        source_unit_fact(60, 5, "function"),
-        declared_binding(60, "decorate"),
-        source_unit_fact(70, 6, "class"),
-        declared_binding(70, "Class"),
-        decorate_call("decorate", "Class", Some("field")),
     ]);
 
     let model = compile_selector_problem(&program, &facts).unwrap();
 
     assert_eq!(
-        satisfying_tuples_for(&model, &[ConstraintVariableId(0), ConstraintVariableId(3)]),
+        satisfying_tuples_for(&model, &[ConstraintVariableId(0), ConstraintVariableId(2)]),
         vec![
             vec![source_unit(40), string("size")],
             vec![source_unit(40), string("value")],
@@ -394,10 +368,6 @@ fn relational_atoms_lower_to_allowed_tuple_constraints() {
     assert_eq!(
         decoded_variable_domain(&model, ConstraintVariableId(1)),
         vec![source_unit(50)]
-    );
-    assert_eq!(
-        decoded_variable_domain(&model, ConstraintVariableId(2)),
-        vec![source_unit(70)]
     );
 }
 

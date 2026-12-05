@@ -257,13 +257,11 @@ pub fn extract_single_declarator_facts(
 #[derive(Debug, Default)]
 pub struct RelationalFactNeeds {
     pub member_reads: bool,
-    pub decorate_calls: bool,
 }
 
 #[derive(Debug, Default)]
 pub struct RelationalFacts {
     pub member_reads: Vec<(SourceUnitOrdinal, MemberReadFact)>,
-    pub decorate_calls: Vec<DecorateCallFact>,
 }
 
 /// A non-computed `obj.member` access. Only a bare identifier names the object.
@@ -273,39 +271,28 @@ pub struct MemberReadFact {
     pub member: String,
 }
 
-/// A structural match for an esbuild/TypeScript decorator application. The
-/// callee names the target binding and the class and optional member anchor it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DecorateCallFact {
-    pub callee: String,
-    pub class_anchor: String,
-    pub member: Option<String>,
-}
-
 /// Project each statement once for the requested relations. An unsupported
 /// subtree discards that statement's entire projection. Rows retain statement
 /// and node order.
 pub fn extract_relational_facts(module: &Module, needs: RelationalFactNeeds) -> RelationalFacts {
     let mut rows = RelationalFacts::default();
-    if !(needs.member_reads || needs.decorate_calls) {
+    if !needs.member_reads {
         return rows;
     }
 
     let mut ordinal = SourceUnitOrdinal(0);
     for item in &module.body {
         let statement_ordinal = ordinal;
-        if needs.member_reads {
-            ordinal.0 += js_ast::post_split_top_level_count(item);
-        }
+        ordinal.0 += js_ast::post_split_top_level_count(item);
         let mut extractor = Extractor::default();
         if extractor.module_item(item, statement_ordinal.0).is_err() {
             continue;
         }
         let facts = &extractor.facts;
-        let index = StatementFactIndex::new(facts, needs.decorate_calls);
+        let index = StatementFactIndex::new(facts);
         for &(node, kind) in &facts.node_kind {
             match kind {
-                NodeKind::Member if needs.member_reads => {
+                NodeKind::Member => {
                     if let Some((object, member)) = index.member(node) {
                         rows.member_reads.push((
                             statement_ordinal,
@@ -315,9 +302,6 @@ pub fn extract_relational_facts(module: &Module, needs: RelationalFactNeeds) -> 
                             },
                         ));
                     }
-                }
-                NodeKind::Call if needs.decorate_calls => {
-                    rows.decorate_calls.extend(index.decorate_call(node));
                 }
                 _ => {}
             }
@@ -331,11 +315,10 @@ struct StatementFactIndex<'a> {
     children: HashMap<(NodeId, u32), NodeId>,
     ident_names: HashMap<NodeId, &'a str>,
     prop_names: HashMap<NodeId, &'a str>,
-    strings: HashMap<NodeId, &'a str>,
 }
 
 impl<'a> StatementFactIndex<'a> {
-    fn new(facts: &'a ChunkFacts, decorate_calls: bool) -> Self {
+    fn new(facts: &'a ChunkFacts) -> Self {
         Self {
             facts,
             children: facts.child.iter().map(|&(p, i, c)| ((p, i), c)).collect(),
@@ -349,15 +332,6 @@ impl<'a> StatementFactIndex<'a> {
                 .iter()
                 .map(|(id, s)| (*id, s.as_str()))
                 .collect(),
-            strings: if decorate_calls {
-                facts
-                    .str_lit
-                    .iter()
-                    .map(|(id, s)| (*id, s.as_str()))
-                    .collect()
-            } else {
-                HashMap::new()
-            },
         }
     }
 
@@ -386,41 +360,6 @@ impl<'a> StatementFactIndex<'a> {
             .child(node, 0)
             .and_then(|node| self.ident(node, NodeKind::Ident));
         Some((object, property))
-    }
-
-    // The first argument must be an array literal of decorators. The class form
-    // is H([...], C); the member form is H([...], C.prototype, "member"[, flags]).
-    fn decorate_call(&self, node: NodeId) -> Option<DecorateCallFact> {
-        let callee = self.ident(self.child(node, 0)?, NodeKind::Ident)?;
-        if self.kind(self.child(node, 1)?) != NodeKind::Array || self.child(node, 5).is_some() {
-            return None;
-        }
-        let target = self.child(node, 2)?;
-        let class_anchor = match self.kind(target) {
-            NodeKind::Ident => self.ident(target, NodeKind::Ident)?,
-            NodeKind::Member => match self.member(target)? {
-                (Some(class), "prototype") => class,
-                _ => return None,
-            },
-            _ => return None,
-        };
-        let flags = self.child(node, 4);
-        let member = match self.child(node, 3) {
-            None if flags.is_none() => None,
-            Some(arg)
-                if flags.is_none_or(|flag| {
-                    matches!(self.kind(flag), NodeKind::NumLit | NodeKind::BigIntLit)
-                }) =>
-            {
-                Some(self.strings.get(&arg)?.to_string())
-            }
-            _ => return None,
-        };
-        Some(DecorateCallFact {
-            callee: callee.to_owned(),
-            class_anchor: class_anchor.to_owned(),
-            member,
-        })
     }
 }
 

@@ -245,14 +245,7 @@ fn relational_facts(src: &str, needs: RelationalFactNeeds) -> RelationalFacts {
 }
 
 fn member_reads(src: &str) -> Vec<(SourceUnitOrdinal, MemberReadFact)> {
-    relational_facts(
-        src,
-        RelationalFactNeeds {
-            member_reads: true,
-            ..Default::default()
-        },
-    )
-    .member_reads
+    relational_facts(src, RelationalFactNeeds { member_reads: true }).member_reads
 }
 
 #[test]
@@ -296,90 +289,5 @@ fn member_reads_by_ordinal_skips_computed_access() {
                 member: "kept".to_string(),
             },
         )],
-    );
-}
-
-fn decorate_calls(src: &str) -> Vec<DecorateCallFact> {
-    relational_facts(
-        src,
-        RelationalFactNeeds {
-            decorate_calls: true,
-            ..Default::default()
-        },
-    )
-    .decorate_calls
-}
-
-#[test]
-fn decorate_call_uses_records_property_decorator_without_flags() {
-    // The 3-argument property form `H([d], C.prototype, "m")` (no flags) is
-    // still a decorate application: the member literal is the last argument.
-    let facts = decorate_calls("H([Mobx.observable], C.prototype, \"animation\");\n");
-    assert_eq!(
-        facts,
-        vec![DecorateCallFact {
-            callee: "H".to_string(),
-            class_anchor: "C".to_string(),
-            member: Some("animation".to_string()),
-        }],
-    );
-}
-
-#[test]
-fn decorate_call_uses_records_class_decorator_shape() {
-    // The class-decorator form `H([d], C)` carries no member literal.
-    let facts = decorate_calls("H([ClassDecorator], C);\n");
-    assert_eq!(
-        facts,
-        vec![DecorateCallFact {
-            callee: "H".to_string(),
-            class_anchor: "C".to_string(),
-            member: None,
-        }],
-    );
-}
-
-#[test]
-fn decorate_call_uses_requires_array_first_argument() {
-    // Without the decorator-array first argument, a 2/3-argument call is an
-    // arbitrary call, not a decorate application — no row. The structural array
-    // guard is what keeps ordinary registration calls (`h(x, C.prototype, "m")`)
-    // from being misread as decorate applications.
-    let facts = decorate_calls("h(x, C.prototype, \"m\");\nObject.assign(C, D);\n");
-    assert!(facts.is_empty());
-}
-
-#[test]
-fn decorate_call_uses_requires_prototype_member_or_bare_class() {
-    // A 2nd argument that is a member other than `.prototype`, or a computed
-    // access, is not the decorate class anchor — fail-closed, no row.
-    let facts = decorate_calls(
-        "H([d], C.notPrototype, \"m\");\nH([d], C[k], \"m\");\nH([d], obj.deep.prototype, \"m\");\n",
-    );
-    assert!(facts.is_empty());
-}
-
-#[test]
-fn decorate_call_uses_skips_non_string_member_and_overlong_calls() {
-    // A non-string 3rd argument (the member slot) is not the decorate shape,
-    // and a 5th-or-later positional argument means it is some other call.
-    let facts =
-        decorate_calls("H([d], C.prototype, notAString);\nH([d], C.prototype, \"m\", 2, extra);\n");
-    assert!(facts.is_empty());
-}
-
-#[test]
-fn decorate_call_uses_tolerates_unmodeled_statement() {
-    let facts = decorate_calls(
-        "function f() { H([d], C.prototype, \"dropped\", 2); class C { [k: string]: number; } }\n\
-         H([d], C.prototype, \"kept\", 2);",
-    );
-    assert_eq!(
-        facts,
-        vec![DecorateCallFact {
-            callee: "H".to_string(),
-            class_anchor: "C".to_string(),
-            member: Some("kept".to_string()),
-        }],
     );
 }

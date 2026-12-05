@@ -9,8 +9,7 @@ use spec::annotations::{
     AnonymousStatement, BindingAnnotation, SourceMatch, SourceMatchBinding, SourceMatchClaim,
 };
 use spec::member_selectors::{
-    BindingSelector, MakesDecorateCallSelector, Member as SpecMember, RawMemberSelector,
-    ReadsMemberSelector,
+    BindingSelector, Member as SpecMember, RawMemberSelector, ReadsMemberSelector,
 };
 use spec::{
     BindingSourceKind, ChunkRenameMember, ChunkRenameSelector, ChunkRenames,
@@ -288,31 +287,6 @@ impl Member {
                 reads_member: Some(ReadsMemberSelector {
                     member: member.to_string(),
                     object: object.map(str::to_string),
-                    kind: parse_kind(kind),
-                }),
-                ..Default::default()
-            },
-        )
-    }
-
-    /// Pin a member as the **callee** of an esbuild `__decorate`-style decorator
-    /// application on a pinned class — "the helper that decorates `@class`" —
-    /// re-exported under `name`. Pins the byte-identical decorate-helper copies by
-    /// the class each decorates, not by their own body or minified name. `member`
-    /// optionally narrows to a specific decorated member literal; `kind` optionally
-    /// narrows the helper's own declaration kind (`variable_declarator`).
-    pub fn makes_decorate_call(
-        name: &'static str,
-        class: &'static str,
-        member: Option<&'static str>,
-        kind: Option<&'static str>,
-    ) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                makes_decorate_call: Some(MakesDecorateCallSelector {
-                    class: class.to_string(),
-                    member: member.map(str::to_string),
                     kind: parse_kind(kind),
                 }),
                 ..Default::default()

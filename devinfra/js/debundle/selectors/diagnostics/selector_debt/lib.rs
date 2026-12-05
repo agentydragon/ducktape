@@ -434,12 +434,11 @@ impl<'a> DebtTally<'a> {
                         export_name: member.name.clone(),
                     });
                 }
-                MemberSelectorSpec::ReadsMember(_) | MemberSelectorSpec::MakesDecorateCall(_) => {
-                    // Relational selectors are re-minify-proof by construction —
-                    // each rides an invariant identity (anchor member, property
-                    // name, decorated class, intrinsic method)
-                    // rather than the minified binding. They are the debt solution,
-                    // not name-pin debt, so they contribute nothing to the tallies.
+                MemberSelectorSpec::ReadsMember(_) => {
+                    // A relational selector rides an invariant identity (anchor
+                    // member, property name) rather than the minified binding. It
+                    // is the debt solution, not name-pin debt, so it contributes
+                    // nothing to the tallies.
                 }
             }
         }
