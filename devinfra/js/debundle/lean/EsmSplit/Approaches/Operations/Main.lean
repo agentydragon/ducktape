@@ -298,6 +298,10 @@ private structure KeepGoingReport where
   /-- Numbers (from 1) of the accepted operations. -/
   accepted : List Nat := []
   refused : List Json := []
+  /-- Refused import-cycle steps of several owners, `(chunk ID, owner)` pairs with the reason.
+  Not operations: their owners are retried one at a time, and each owner's final status is
+  its retry's. -/
+  cycleSteps : List (List (String × String) × String) := []
 
 /-- Resolved-mode options: resolver outputs, `ID=MODULE` bindings of each chunk ID
 to its module path relative to the entry, `(chunk ID, owner)` pairs to leave
@@ -393,9 +397,17 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
       return true
     | .error why =>
       let why := step.hint (← explain owners.toList why)
-      let refused := refusalJson { operation := number, refusal := why } step.toJson
+      let pairs := step.moves.map fun move => (move.chunk, move.owner)
+      if pairs.length > 1 then
+        set (state, accepted, { report with cycleSteps := report.cycleSteps ++ [(pairs, why.reason)] }, owners)
+        return false
+      -- The owner's import-cycle step was refused first: a note on its final refusal.
+      let note := (report.cycleSteps.find? fun (members, _) => pairs.all members.contains).map fun (_, reason) =>
+        ("cycleStepRefusal", Json.str reason)
+      let refused := Json.mkObj ([("operation", Lean.toJson number), ("request", step.toJson)] ++
+        why.fields ++ note.toList)
       set (state, accepted, { report with refused := report.refused ++ [refused] },
-        owners ++ (step.moves.map fun move => ((move.chunk, move.owner), why.reason)).toArray)
+        owners ++ (pairs.map (·, why.reason)).toArray)
       return false
   let sequential : IO (GraphState × Array Resolved.Move × KeepGoingReport) := do
     let ((), (state, accepted, checked, _)) ←
@@ -508,8 +520,12 @@ def main (args : List String) : IO UInt32 := do
     let renames ← renamed.get
     let fields := if renames.isEmpty then fields else fields ++ [("renames", .arr (renames.map (·.toJson)).toArray)]
     let checked ← kept.get
+    let cycleSteps := checked.cycleSteps.map fun (members, reason) => Json.mkObj [
+      ("owners", .arr (members.map fun (chunk, owner) => Json.str s!"{chunk}::{owner}").toArray),
+      ("reason", .str reason)]
     return if keepGoing then
-        fields ++ [("accepted", Lean.toJson checked.accepted), ("refused", .arr checked.refused.toArray)]
+        fields ++ [("accepted", Lean.toJson checked.accepted), ("refused", .arr checked.refused.toArray)] ++
+          (if cycleSteps.isEmpty then [] else [("cycleStepRefusals", .arr cycleSteps.toArray)])
       else fields
   let finish (fields : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
