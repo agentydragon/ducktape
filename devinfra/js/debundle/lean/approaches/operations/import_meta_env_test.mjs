@@ -41,7 +41,7 @@ for (const [name, flags, premises] of [
     "the premise on top of standard-globals",
     ["--host-profile", "standard-globals", ...premise],
     [
-      { id: "Math.PI@2", source: "profile:standard-globals" },
+      { id: "unreplaced-Math", source: "profile:standard-globals" },
       { id: "import-meta-absent-env", source: "flag" },
     ],
   ],
