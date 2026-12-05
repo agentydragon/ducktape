@@ -4,6 +4,8 @@ import type { Offset } from "@electric-sql/client";
 export interface SavedWindow {
   rows: [string, JsonValue][];
   lowest: string | null;
+  /** Highest row in the paged range; other subsets can add rows beyond it. */
+  highest?: string | null;
   exhausted: boolean;
   position: { handle: string; offset: Offset };
 }
