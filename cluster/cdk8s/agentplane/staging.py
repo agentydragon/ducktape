@@ -44,7 +44,7 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     TLS,
 )
-from agentplane.policy_controller.settings import WorkloadWriterNamespaces
+from agentplane.policy_controller.settings import WorkloadRegistrationStore, WorkloadWriterNamespaces
 from agentplane.sampler.settings import (
     ActionsConfig,
     AnthropicBlockBindingConfig,
@@ -945,6 +945,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
+        workload_registrations=WorkloadRegistrationStore.KUBERNETES,
         workload_writer_namespaces=workload_writers,
         # Match each receiver's existing WorkloadCredential read access before enabling its client.
         workload_reader_namespaces={
