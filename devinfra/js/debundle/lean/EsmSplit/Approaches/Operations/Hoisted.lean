@@ -82,8 +82,9 @@ private def describeUnits (source candidate : Program) (before after : List Link
   s!"{"; ".intercalate (ids.eraseDups.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
 
 /-- The first executable unit that runs ahead of a unit it followed in the
-source and is neither an allocation-only declaration or statement nor a
-declaration whose initializer `intrinsics` prove pure (`pureInitializer?`).
+source and is neither an allocation-only declaration or statement, a
+declaration whose initializer `intrinsics` prove pure (`pureInitializer?`), nor
+a declaration whose initializer is a member read `o.k`.
 The pivot proof relates normal completions only, so a unit run ahead must not
 throw: that would suppress output the source produces before an uncaught
 exception. This is only a fast pre-filter. Every unit run ahead is proven not to throw there by the linked
@@ -99,6 +100,9 @@ private def throwingAdvance? (intrinsics : List StableIntrinsic) (source candida
   for u in candidate do
     let i := position.getD u.id 0
     let pure := match u.stmt with
+      -- `PrefixProjection` replaces a read of a record literal's own data
+      -- property by a pure stand-in; the linked check refuses any other read.
+      | .decl _ _ (.get (.var _) (.str (.text _))) => true
       | .decl _ _ e => (pureInitializer? intrinsics e).isSome
       | _ => false
     if done < i && !u.stmt.quietAhead && u.stmt.allocs.isNone && !pure then

@@ -211,6 +211,21 @@ js_test(
 )
 
 js_test(
+    name = "stable_member_read_test",
+    data = [
+        "fixtures/computed_initializer/host.mjs",
+        "fixtures/stable_member_read/consumer.mjs",
+        "fixtures/stable_member_read/entry.mjs",
+        "fixtures/stable_member_read/operations.json",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean/translation:parser",
+    ],
+    entry_point = "stable_member_read_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "opaque_initializer_test",
     data = [
         "fixtures/opaque_initializer/entry.mjs",
