@@ -1,8 +1,23 @@
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 py_library(
+    name = "github",
+    srcs = ["github.py"],
+)
+
+py_library(
+    name = "cleanup",
+    srcs = ["cleanup.py"],
+    deps = [":github"],
+)
+
+py_library(
     name = "inventory",
     srcs = ["inventory.py"],
+    deps = [
+        ":cleanup",
+        ":github",
+    ],
 )
 
 py_binary(
@@ -13,9 +28,22 @@ py_binary(
 )
 
 py_test(
+    name = "test_cleanup",
+    srcs = ["test_cleanup.py"],
+    deps = [
+        ":cleanup",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
     name = "test_inventory",
     srcs = ["test_inventory.py"],
     deps = [
+        ":cleanup",
+        ":github",
         ":inventory",
         "//:conftest",
         "@pypi//pytest",

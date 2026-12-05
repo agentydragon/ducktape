@@ -5,46 +5,15 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import datetime as dt
-import itertools
 import json
-import subprocess
 import sys
 import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.parse import quote
 
-
-def run(*args: str, cwd: Path | None = None) -> str:
-    return subprocess.run(args, cwd=cwd, check=True, stdout=subprocess.PIPE, text=True).stdout
-
-
-def pages(endpoint: str) -> list[dict]:
-    return [item for page in json.loads(run("gh", "api", "--paginate", "--slurp", endpoint)) for item in page]
-
-
-def pr_history(slug: str, names: list[str]) -> dict[str, list[dict]]:
-    owner, repository = slug.split("/", 1)
-    histories = {}
-    for batch in itertools.batched(names, 50, strict=False):
-        fields = " ".join(
-            f"b{i}: pullRequests(headRefName: {json.dumps(name)}, first: 5, "
-            "orderBy: {field: UPDATED_AT, direction: DESC}) "
-            "{ nodes { number state url baseRefName headRefOid headRepository { nameWithOwner } } }"
-            for i, name in enumerate(batch)
-        )
-        query = f"query {{ repository(owner: {json.dumps(owner)}, name: {json.dumps(repository)}) {{ {fields} }} }}"
-        result = json.loads(run("gh", "api", "graphql", "-f", f"query={query}"))
-        if result.get("errors") or not result.get("data", {}).get("repository"):
-            raise ValueError(f"GitHub PR history query failed: {result.get('errors')}")
-        data = result["data"]["repository"]
-        for i, name in enumerate(batch):
-            histories[name] = [
-                node
-                for node in data[f"b{i}"]["nodes"]
-                if node["headRepository"] and node["headRepository"]["nameWithOwner"].casefold() == slug.casefold()
-            ]
-    return histories
+from devinfra.branch_inventory.cleanup import GitHubRemote, apply_candidates, preview, validate_plan
+from devinfra.branch_inventory.github import pages, pr_history, run
 
 
 def patch_equivalent(repo: Path, base: str, sha: str) -> bool:
@@ -111,7 +80,7 @@ def classify(
     rows = []
     for name, (sha, date) in sorted(refs.items()):
         history = histories.get(name, [])
-        exact_default_prs = [pr for pr in history if pr["headRefOid"] == sha and pr["baseRefName"] == default]
+        exact_prs = [pr for pr in history if pr["headRefOid"] == sha]
         if name == default:
             category = "default"
         elif name in protected:
@@ -122,9 +91,9 @@ def classify(
             category = "ancestor_of_default"
         elif name in patch_matches:
             category = "patch_equivalent"
-        elif any(pr["state"] == "MERGED" for pr in exact_default_prs):
+        elif any(pr["state"] == "MERGED" and pr["baseRefName"] == default for pr in exact_prs):
             category = "merged_pr_exact_tip"
-        elif any(pr["state"] == "CLOSED" for pr in exact_default_prs):
+        elif any(pr["state"] == "CLOSED" for pr in exact_prs):
             category = "closed_pr_exact_tip"
         else:
             category = "review"
@@ -136,7 +105,7 @@ def classify(
                 "category": category,
                 "compare_url": f"https://github.com/{slug}/compare/{quote(default, safe='')}...{quote(name, safe='')}",
                 "open_prs": open_prs.get(name, []),
-                "recent_pr_history": history,
+                "pr_history": history,
                 "same_tip_as": sorted(other for other in groups[sha] if other != name),
             }
         )
@@ -146,7 +115,7 @@ def classify(
         "default_sha": base,
         "generated_at": dt.datetime.now(dt.UTC).isoformat(),
         "patch_equivalence_checked": check_patches,
-        "recent_pr_history_checked": check_history,
+        "pr_history_checked": check_history,
         "counts": dict(sorted(Counter(row["category"] for row in rows).items())),
         "branches": rows,
     }
@@ -156,20 +125,28 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--remote", default="origin", help="Git remote to inventory (default: origin)")
     parser.add_argument("--repo", help="GitHub owner/repo; defaults to gh's repository for this checkout")
-    parser.add_argument("--output", type=Path, required=True, help="Path for the JSON inventory")
+    parser.add_argument(
+        "--output", type=Path, help="JSON preview path (default: stdout); required for the apply ledger"
+    )
+    parser.add_argument("--apply", type=Path, help="delete only candidates from this previously reviewed preview")
     parser.add_argument(
         "--patch-equivalence", action="store_true", help="also compare individual commits by patch ID (slower)"
     )
-    parser.add_argument("--pr-history", action="store_true", help="look up up to five recent PRs per branch")
     parser.add_argument("--workers", type=int, default=4, help="parallel patch comparisons (default: 4)")
     args = parser.parse_args()
     if args.workers < 1:
         parser.error("--workers must be positive")
+    if args.apply and not args.output:
+        parser.error("--apply requires --output for the results ledger")
     remote_url = run("git", "remote", "get-url", args.remote).strip()
     slug = json.loads(run("gh", "repo", "view", remote_url, "--json", "nameWithOwner"))["nameWithOwner"]
     if args.repo and args.repo.casefold() != slug.casefold():
         parser.error(f"--repo {args.repo!r} does not match remote repository {slug!r}")
     metadata = json.loads(run("gh", "api", f"repos/{slug}"))
+    plan = json.loads(args.apply.read_text()) if args.apply else None
+    if args.apply and args.apply.resolve() == args.output.resolve():
+        parser.error("--output must differ from the preview supplied to --apply")
+    candidates = validate_plan(plan, slug, metadata["default_branch"]) if plan is not None else []
     common = Path(run("git", "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
     if (common / "shallow").exists():
         raise ValueError("shallow repositories cannot establish branch ancestry reliably")
@@ -190,6 +167,15 @@ def main() -> None:
             "+refs/heads/*:refs/heads/*",
             cwd=repo,
         )
+        if plan is not None:
+            ledger = apply_candidates(
+                GitHubRemote(slug, remote_url, repo), metadata["default_branch"], candidates, args.output
+            )
+            counts = Counter(result["status"] for result in ledger["results"])
+            print(f"Cleanup results: {dict(counts)}; ledger: {args.output}", file=sys.stderr)
+            if counts.get("error"):
+                raise SystemExit(1)
+            return
         print("Fetching protected branches and open pull requests...", file=sys.stderr)
         protected = {branch["name"] for branch in pages(f"repos/{slug}/branches?protected=true&per_page=100")}
         prs = pages(f"repos/{slug}/pulls?state=open&per_page=100")
@@ -202,11 +188,17 @@ def main() -> None:
             prs,
             check_patches=args.patch_equivalence,
             workers=args.workers,
-            check_history=args.pr_history,
+            check_history=True,
         )
-    args.output.write_text(json.dumps(report, indent=2) + "\n")
+        report["cleanup_candidates"] = preview(report)
+    rendered = json.dumps(report, indent=2) + "\n"
+    if args.output:
+        args.output.write_text(rendered)
+    else:
+        print(rendered, end="")
     print(f"{sum(report['counts'].values())} branches: {report['counts']}", file=sys.stderr)
-    print(f"Inventory written to {args.output}", file=sys.stderr)
+    print(f"Preview: {len(report['cleanup_candidates'])} cleanup candidates; no refs deleted", file=sys.stderr)
+    print(f"Inventory and cleanup preview written to {args.output or 'stdout'}", file=sys.stderr)
 
 
 if __name__ == "__main__":

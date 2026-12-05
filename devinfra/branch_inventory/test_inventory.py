@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
 import pytest
 import pytest_bazel
 
+from devinfra.branch_inventory.github import pr_history
 from devinfra.branch_inventory.inventory import classify, patch_equivalent
 
 
@@ -89,6 +91,33 @@ def test_patch_equivalence_does_not_ignore_unique_merges(tmp_path: Path) -> None
     git(tmp_path, "switch", "devel")
     git(tmp_path, "merge", "--no-ff", "side", "-m", "merge")
     assert not patch_equivalent(tmp_path, "side", "devel")
+
+
+def test_history_follows_pages_and_excludes_prs_from_forks(monkeypatch: pytest.MonkeyPatch) -> None:
+    queries = []
+
+    def gh(*args: str) -> str:
+        queries.append(args[-1])
+        first = len(queries) == 1
+        nodes = [{"number": 1 if first else 2, "headRepository": {"nameWithOwner": "owner/repo"}}]
+        if first:
+            nodes.append({"number": 3, "headRepository": {"nameWithOwner": "fork/repo"}})
+        return json.dumps(
+            {
+                "data": {
+                    "repository": {
+                        "b0": {
+                            "nodes": nodes,
+                            "pageInfo": {"hasNextPage": first, "endCursor": "next" if first else None},
+                        }
+                    }
+                }
+            }
+        )
+
+    monkeypatch.setattr("devinfra.branch_inventory.github.run", gh)
+    assert [pr["number"] for pr in pr_history("owner/repo", ["topic"])["topic"]] == [1, 2]
+    assert 'after: "next"' in queries[1]
 
 
 if __name__ == "__main__":
