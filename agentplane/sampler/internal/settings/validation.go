@@ -69,6 +69,36 @@ func prefixValidationError(prefix string, err error) error {
 	return &ValidationError{field: prefix, cause: "is invalid", err: err}
 }
 
+func (s Settings) validateContextCompatibilityGroups() error {
+	const field = "context_compatibility_groups"
+	membership := make(map[string]string)
+	for group, routes := range s.ContextCompatibilityGroups {
+		if group == "" || strings.TrimSpace(group) != group {
+			return invalidSetting(field, "group name must be nonblank and trimmed")
+		}
+		var shape string
+		for _, route := range routes {
+			model, ok := s.Models[route]
+			if !ok {
+				return invalidSettingWithCause(field, "unknown route", fmt.Errorf("group %q references unknown route %q", group, route))
+			}
+			if previous, exists := membership[route]; exists {
+				return invalidSettingWithCause(field, "duplicate route", fmt.Errorf("route %q listed twice across groups %q and %q", route, previous, group))
+			}
+			membership[route] = group
+			api := string(model.API)
+			if model.API == protocol.APIStyleResponses {
+				api += "/" + string(model.Responses.Dialect)
+			}
+			if shape != "" && shape != api {
+				return invalidSettingWithCause(field, "members must share one API shape", fmt.Errorf("group %q mixes API shapes %s and %s", group, shape, api))
+			}
+			shape = api
+		}
+	}
+	return nil
+}
+
 func (s Settings) Validate() error {
 	for name, entries := range map[string]int{
 		"history_export_page_entries": s.ExportPageEntries(),
@@ -165,6 +195,10 @@ func (s Settings) Validate() error {
 		if config.API == protocol.APIStyleAnthropicMessages && connection.Auth.Type != AuthTypeAnthropicAPIKey {
 			return invalidSettingWithCause("models.*.api", "anthropic_messages API requires anthropic_api_key connection auth", fmt.Errorf("model %s anthropic_messages API requires anthropic_api_key connection auth", model))
 		}
+	}
+
+	if err := s.validateContextCompatibilityGroups(); err != nil {
+		return err
 	}
 
 	history := s.HistoryTarget != ""
