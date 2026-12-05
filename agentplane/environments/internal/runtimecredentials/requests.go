@@ -4,6 +4,7 @@ package runtimecredentials
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -73,8 +74,10 @@ func (r Requests) RequestStart(ctx context.Context, sandbox *sandboxapi.Sandbox)
 }
 
 // RequestIncarnation asks for the credential bound to the incarnation the Sandbox
-// accepts. changed says the incarnation's recorded subject differs from the Sandbox's Identity,
-// and must go instead.
+// accepts. changed says the incarnation's credential no longer verifies, and it must go instead:
+// its recorded subject differs from the Sandbox's Identity, or its registration was replaced or is
+// gone. PolicyService binds only an existing registration, so an incarnation started before its
+// record was lost cannot recover it.
 func (r Requests) RequestIncarnation(ctx context.Context, sandbox *sandboxapi.Sandbox, binding requester.Binding) (issued requester.Issued, changed bool, pending *Gate, err error) {
 	subject, changed, blocked := r.credentialSubject(sandbox, true)
 	if changed {
@@ -84,6 +87,9 @@ func (r Requests) RequestIncarnation(ctx context.Context, sandbox *sandboxapi.Sa
 		return requester.Issued{}, false, blocked, nil
 	}
 	issued, pending, err = r.requestCredential(ctx, sandbox, subject, binding)
+	if errors.Is(err, requester.ErrRecordChanged) {
+		return requester.Issued{}, true, nil, nil
+	}
 	return issued, false, pending, err
 }
 
