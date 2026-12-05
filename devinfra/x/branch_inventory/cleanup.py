@@ -13,6 +13,7 @@ from urllib.parse import quote
 from devinfra.x.branch_inventory.github import pages, pr_history, run
 
 
+# TODO(https://github.com/agentydragon/ducktape/issues/22093): Decide branch-cleanup ownership with workspace-gc.
 def preview(report: dict) -> list[dict]:
     candidates = []
     for row in report["branches"]:

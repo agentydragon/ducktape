@@ -152,6 +152,7 @@ def _tip_within_pr_head(pg: pygit2.Repository, branch_oid: pygit2.Oid, pr: PrInf
     return branch_oid == head_oid or pg.descendant_of(head_oid, branch_oid)
 
 
+# TODO(https://github.com/agentydragon/ducktape/issues/22093): Decide branch-cleanup ownership with branch_inventory.
 def classify_branch(
     name: str, *, pg: pygit2.Repository, main: str, default_branch: str, pr: PrInfo | None, holder: Holder
 ) -> BranchClassification:
