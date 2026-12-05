@@ -107,14 +107,6 @@ func run(c config) error {
 	if err := store.Listen(ctx); err != nil {
 		return err
 	}
-	var mgr manager.Manager
-	var objects client.WithWatch
-	if c.KubernetesEnabled {
-		mgr, objects, err = setupKubernetes(c, store)
-		if err != nil {
-			return err
-		}
-	}
 	var environments policyrpc.EnvironmentReader
 	if peer := c.EnvironmentService; peer != nil {
 		connection, err := bearer.Dial(peer.Target, "", time.Duration(peer.RequestTimeoutSeconds*float64(time.Second)), &peer.TLS)
@@ -123,8 +115,14 @@ func run(c config) error {
 		}
 		defer connection.Close()
 		environments = environmentpb.NewEnvironmentServiceClient(connection)
-	} else if objects != nil {
-		environments = policyrpc.KubernetesEnvironments(objects)
+	}
+	var mgr manager.Manager
+	var objects client.WithWatch
+	if c.KubernetesEnabled {
+		mgr, objects, environments, err = setupKubernetes(c, store, environments)
+		if err != nil {
+			return err
+		}
 	}
 	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, environments, c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.ClaimOwners, store)
 	if err != nil {
@@ -192,16 +190,20 @@ func run(c config) error {
 	return group.Wait()
 }
 
-func setupKubernetes(c config, store *identitystore.Store) (manager.Manager, client.WithWatch, error) {
+// setupKubernetes builds the manager and its controllers. It returns environments, or without it, the reader of
+// Sandbox custom resources that stands in for EnvironmentService.
+func setupKubernetes(
+	c config, store *identitystore.Store, environments policyrpc.EnvironmentReader,
+) (manager.Manager, client.WithWatch, policyrpc.EnvironmentReader, error) {
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if err := policyapi.AddToScheme(scheme); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if err := sandboxapi.AddToScheme(scheme); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	ours := labels.SelectorFromSet(labels.Set{
 		policycontroller.ManagedByLabel:     policycontroller.FieldManager,
@@ -223,7 +225,7 @@ func setupKubernetes(c config, store *identitystore.Store) (manager.Manager, cli
 	}
 	if len(c.WorkloadNamespaces) != 0 {
 		if err := workloadapi.AddToScheme(scheme); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	issuesWorkloadCredentials := c.WorkloadIssuer != ""
@@ -234,7 +236,7 @@ func setupKubernetes(c config, store *identitystore.Store) (manager.Manager, cli
 	}
 	config, err := ctrl.GetConfig()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	config.WrapTransport = observability.WrapHTTPTransport(config.WrapTransport)
 	mgr, err := ctrl.NewManager(config, ctrl.Options{
@@ -249,11 +251,14 @@ func setupKubernetes(c config, store *identitystore.Store) (manager.Manager, cli
 		Cache:                   cache.Options{ByObject: byObject},
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	objects, err := client.NewWithWatch(config, client.Options{Scheme: scheme})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	if environments == nil {
+		environments = policyrpc.KubernetesEnvironments(objects)
 	}
 	sweepInterval := time.Duration(c.BindingSweepIntervalSeconds) * time.Second
 	reconciler := &policycontroller.Reconciler{
@@ -264,20 +269,21 @@ func setupKubernetes(c config, store *identitystore.Store) (manager.Manager, cli
 		AccountsNamespace:   c.AccountsNamespace,
 		Policies:            store,
 		PolicySweepInterval: sweepInterval,
+		Environments:        environments,
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if issuesWorkloadCredentials {
 		workloadCredentials := &issuer.Reconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Issuer: c.WorkloadIssuer}
 		if err := configureHandoffFixtureIssuer(c, mgr, workloadCredentials, store, sweepInterval); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if err := workloadCredentials.SetupWithManager(mgr); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
-	return mgr, objects, nil
+	return mgr, objects, environments, nil
 }
 
 // healthProbeServer serves /healthz and /readyz, with per-check subpaths, the way the manager's own probe server does.

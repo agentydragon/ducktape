@@ -8,9 +8,13 @@ import (
 	"slices"
 	"time"
 
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -279,10 +283,12 @@ func (r *Reconciler) ownersLive(ctx context.Context, refs []metav1.OwnerReferenc
 		return true, nil
 	}
 	for _, ref := range refs {
-		var object client.Object
 		switch ref.Kind {
 		case sandboxapi.SandboxKind:
-			object = &sandboxapi.Sandbox{}
+			live, err := r.sandboxLive(ctx, ref)
+			if err != nil || live {
+				return live, err
+			}
 		case "ManagedServiceAccount":
 			// Legacy record UID references cannot be carried across this cutover.
 			continue
@@ -304,22 +310,25 @@ func (r *Reconciler) ownersLive(ctx context.Context, refs []metav1.OwnerReferenc
 			if account.UID == ref.UID && account.DeletionTimestamp == nil && policyapi.Live(account.Spec.ExpiresAt, time.Now()) {
 				return true, nil
 			}
-			continue
 		default:
 			return false, fmt.Errorf("unsupported owner %s/%s", ref.Kind, ref.Name)
 		}
-		err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: r.PolicyNamespace, Name: ref.Name}, object)
-		if apierrors.IsNotFound(err) {
-			continue
-		}
-		if err != nil {
-			return false, err
-		}
-		if object.GetUID() == ref.UID {
-			return true, nil
-		}
 	}
 	return false, nil
+}
+
+// sandboxLive asks EnvironmentService whether the Sandbox incarnation ref names is recorded, a deleting one included.
+func (r *Reconciler) sandboxLive(ctx context.Context, ref metav1.OwnerReference) (bool, error) {
+	_, err := r.Environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
+		Target: &identitypb.EnvironmentTarget{Namespace: r.PolicyNamespace, Name: ref.Name, Uid: string(ref.UID)},
+	})
+	if status.Code(err) == codes.NotFound {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read Sandbox %s: %w", ref.Name, err)
+	}
+	return true, nil
 }
 
 func (r *Reconciler) setupDatabaseBindings(mgr manager.Manager) error {
