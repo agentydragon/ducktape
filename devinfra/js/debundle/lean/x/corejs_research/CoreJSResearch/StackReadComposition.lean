@@ -19,10 +19,10 @@ variable {W : World}
 open SharedStackString
 
 def receiver : Addr :=
-  ⟨0, 1⟩
+  ⟨1, 1⟩
 
 def getter : Addr :=
-  ⟨0, 2⟩
+  ⟨1, 2⟩
 
 def receiverObject : Obj :=
   { proto := none, props := [(.str "stack", .accessor (.obj getter) .undef true true)] }
@@ -34,7 +34,7 @@ def emptyObject : Obj :=
 unrelated object with an overriding getter. -/
 def initial (w : World) : State w :=
   { SharedStackString.initial w with
-    heap := #[#[emptyObject, receiverObject, emptyObject, StackReadBoundary.overrideObject]] }
+    heap := #[#[], #[emptyObject, receiverObject, emptyObject, StackReadBoundary.overrideObject]] }
 
 def marked (w : World) : State w :=
   { initial w with cells := #[#[{ value := some (.bool true), mutable := true }]] }
@@ -42,7 +42,7 @@ def marked (w : World) : State w :=
 def written (w : World) (stack : String) (value : Val) : State w :=
   { marked w with
     heap :=
-      #[#[{ proto := none, props := [(.str stack, .data value true true true)] }, receiverObject,
+      #[#[], #[{ proto := none, props := [(.str stack, .data value true true true)] }, receiverObject,
           emptyObject, StackReadBoundary.overrideObject]] }
 
 def writtenBeforeMark (w : World) (stack : String) (value : Val) : State w :=
@@ -124,14 +124,14 @@ theorem movedWithReachedReads (stack : String) (genuine : Val → Prop) (left ri
       .ok () (written W stack value) := by
     simp [setProp, setFrom, setOnReceiver, stringKey, registry, lookupProp, getState,
       State.objectCount, findProp, State.objAt, getObj, defineOwn, ownIndexWrite, applyDesc,
-      modifyObj, defineOwnProps, setOwn, initial, marked, written, SharedStackString.initial, emptyObject, receiverObject,
+      writeObj, World.sealedBy, modifyObj, defineOwnProps, setOwn, initial, marked, written, SharedStackString.initial, emptyObject, receiverObject,
       StackReadBoundary.overrideObject, bind, pure, lift, Except.pure]
   have putInitial (value : Val) :
     setProp noCall (.obj registry) (.str stack) value (initial W) =
       .ok () (writtenBeforeMark W stack value) := by
     simp [setProp, setFrom, setOnReceiver, stringKey, registry, lookupProp, getState,
       State.objectCount, findProp, State.objAt, getObj, defineOwn, ownIndexWrite, applyDesc,
-      modifyObj, defineOwnProps, setOwn, initial, marked, written, writtenBeforeMark, SharedStackString.initial, emptyObject,
+      writeObj, World.sealedBy, modifyObj, defineOwnProps, setOwn, initial, marked, written, writtenBeforeMark, SharedStackString.initial, emptyObject,
       receiverObject, StackReadBoundary.overrideObject, bind, pure, lift, Except.pure]
   have markWritten (value : Val) :
     setCell marker (.bool true) (writtenBeforeMark W stack value) =
@@ -173,7 +173,7 @@ theorem exampleWithOverride (stack : String) :
     original (siteRead (exampleCalls stack)) (initial W) = .ok () (written W stack (.num 1)) ∧
       moved (siteRead (exampleCalls stack)) (.num 1) (initial W) =
         .ok () (written W stack (.num 1)) ∧
-      getProp (exampleCalls stack 4) (.obj ⟨0, 3⟩) (.str "stack") (initial W) =
+      getProp (exampleCalls stack 4) (.obj ⟨1, 3⟩) (.str "stack") (initial W) =
         .throw (.str "unrelated getter threw") (initial W) := by
   let genuine : Val → Prop := fun v => v = .obj getter
   have leftHost : HostPair genuine (exampleCalls stack) (marked W) 0 1 stack := ⟨rfl, rfl, rfl⟩

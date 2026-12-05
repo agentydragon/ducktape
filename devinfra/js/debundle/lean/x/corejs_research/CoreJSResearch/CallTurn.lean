@@ -101,6 +101,7 @@ theorem execFinally_turn (n : Nat) (env : Env) (body finalizer : Stmt) :
     next cleanup _ => cases cleanup <;> rfl
   | unknown => rfl
   | fuel => rfl
+  | violated _ => rfl
 
 /-- The body is supplied as a turn-valued recursion edge, at the caller's
 chosen fuel. Lifting its ordinary instantiation preserves the incoming FIFO. -/

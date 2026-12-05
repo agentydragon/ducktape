@@ -33,6 +33,7 @@ def Result.Corresponds {α : Type} : Result W α → Result W α → Prop
   | .ok value left, .ok value' right => value = value' ∧ left.Corresponds right
   | .unknown why left, .unknown why' right => why = why' ∧ left.Corresponds right
   | .fuel, .fuel => True
+  | .violated x, .violated y => x = y
   | _, _ => False
 
 theorem _root_.CoreJS.Job.capture_corresponds (job : Job) : job.capture.Corresponds job := by

@@ -285,6 +285,16 @@ structure World where
   /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
   next request. It sees the program's objects only through what it was handed, and its own state. -/
   talk : Told → σ → Request × σ
+  /-- Region-0 objects the bundle promises no code modifies, by index, each with the id of
+  the promise a modification breaks (`writeObj`). -/
+  sealed : List (Nat × String) := []
+
+/-- The promise a modification of the object at `a` breaks. Sealed objects are in region 0. -/
+def World.sealedBy (W : World) (a : Addr) : Option String :=
+  if a.region = 0 then W.sealed.lookup a.index else none
+
+theorem World.sealedBy_of_region {W : World} {a : Addr} (h : a.region ≠ 0) : W.sealedBy a = none := by
+  simp [World.sealedBy, h]
 
 /-- The concrete world the linker check runs in. `LinkWorld` transports a checked
 link to every world. -/
@@ -311,12 +321,15 @@ structure State (W : World) where
   /-- How binding-derived names read, fixed when the run starts (`initialState`). Nothing writes it. -/
   display : Display
 
-/-- How a computation ends. `unknown`: it reached code the model does not define. `fuel`: the bound ran out. -/
+/-- How a computation ends. `unknown`: it reached code the model does not define. `fuel`: the bound ran out.
+`violated`: it modified an object the world seals (`World.sealed`), breaking the promise `promise`; like
+`fuel`, such a run is outside what is modeled and constrains nothing. -/
 inductive Res (W : World) (α : Type) where
   | ok (a : α) (s : State W)
   | throw (v : Val) (s : State W)
   | unknown (why : String) (s : State W)
   | fuel
+  | violated (promise : String)
 
 def M (W : World) (α : Type) : Type :=
   State W → Res W α
@@ -331,6 +344,7 @@ instance : Monad (M W) where
     | .throw v s' => .throw v s'
     | .unknown why s' => .unknown why s'
     | .fuel => .fuel
+    | .violated promise => .violated promise
 
 def getState : M W (State W) := fun s => .ok s s
 
@@ -344,6 +358,8 @@ def throwErr {α : Type} (kind : ErrorKind) (msg : String) : M W α :=
 def unknown {α : Type} (why : String) : M W α := fun s => .unknown why s
 
 def outOfFuel {α : Type} : M W α := fun _ => .fuel
+
+def violate {α : Type} (promise : String) : M W α := fun _ => .violated promise
 
 /-- Why an operation on values does not give a value. -/
 inductive Abort where
@@ -377,6 +393,27 @@ def alloc (o : Obj) : M W Addr := fun s =>
 
 def modifyObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
   .ok () { s with heap := s.heap.modify a.region (·.modify a.index f) }
+
+/-- Modify an object that existed before the current operation. Every such modification
+(`defineOwn`, property deletion, `[[SetPrototypeOf]]`) goes through here; `modifyObj` alone only
+initializes objects the same operation allocated. -/
+def writeObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
+  match W.sealedBy a with
+  | some promise => violate promise s
+  | none => modifyObj a f s
+
+theorem writeObj_ok {a : Addr} {f : Obj → Obj} {s t : State W} {x : Unit}
+    (h : (writeObj a f : M W Unit) s = .ok x t) : W.sealedBy a = none ∧ modifyObj a f s = .ok x t := by
+  cases hs : W.sealedBy a with
+  | some p => simp [writeObj, hs, violate] at h
+  | none =>
+    simp only [writeObj, hs] at h
+    exact ⟨rfl, h⟩
+
+theorem writeObj_of_region {a : Addr} (h : a.region ≠ 0) (f : Obj → Obj) :
+    (writeObj a f : M W Unit) = modifyObj a f := by
+  funext s
+  simp [writeObj, World.sealedBy_of_region h]
 
 def newCell (b : Binding) : M W Addr := fun s =>
   match s.cells[s.region]? with
@@ -1185,7 +1222,7 @@ def defineOwn (a : Addr) (k : PropertyKey) (d : Desc) : M W Unit := do
     else
       match ← lift (applyDesc (original.props.lookup k) d) with
       | some p =>
-        modifyObj a fun o =>
+        writeObj a fun o =>
             { o with props := defineOwnProps ((ownIndexWrite original k).getD none) o k p }
       | none =>
         throwErr .type s!"cannot redefine property: {k}"
@@ -1396,7 +1433,7 @@ def deleteProp (base key : Val) : M W Val := do
       pure (.bool true)
     | some p =>
       if p.configurable then
-        modifyObj a fun o => { o with props := o.props.filter (·.1 != k) }
+        writeObj a fun o => { o with props := o.props.filter (·.1 != k) }
         pure (.bool true)
       else
         throwErr .type s!"cannot delete property {k}"
@@ -1840,7 +1877,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
               (if object.frozen then "cannot change the prototype of a frozen object"
               else "cyclic __proto__ value")
         else
-          modifyObj a fun o => { o with proto := parent }
+          writeObj a fun o => { o with proto := parent }
           pure (arg 0)
       | .host name =>
         unknown s!"host value {name} is inspected"
@@ -1905,6 +1942,7 @@ def attempt {α : Type} (m : M W α) : M W (Except Val α) := fun s =>
   | .throw v s' => .ok (.error v) s'
   | .unknown why s' => .unknown why s'
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 /-- The binding at position `i` of what the code was handed. A name that the program does not declare is the host's,
 and the world holds it itself. -/

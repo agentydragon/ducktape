@@ -188,6 +188,7 @@ private theorem runAppend {w : World} (front suffix : List LinkedUnit) (start mi
     | throw
     | unknown
     | fuel => simp only [step, reduceCtorEq] at h
+    | violated _ => simp only [step, reduceCtorEq] at h
 
 private theorem runCons {w : World} {u : LinkedUnit} (us : List LinkedUnit) {start middle : Turn w}
     (h : runUnitWithCuts cuts 7 u start = .ok () middle) :

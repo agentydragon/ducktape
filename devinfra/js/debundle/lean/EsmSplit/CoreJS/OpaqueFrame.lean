@@ -19,6 +19,7 @@ def Res.put (result : Res W α) (r : Nat) (H : Array Obj) (C : Array Binding) : 
   | .throw v s => .throw v (s.put r H C)
   | .unknown why s => .unknown why (s.put r H C)
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 /-- The protected region and read bindings are unchanged; allocation stays in the current region. -/
 structure Preserves (r : Nat) (R : Addr → Prop) (s t : State W) : Prop where
@@ -32,6 +33,7 @@ def Res.Preserves (result : Res W α) (r : Nat) (R : Addr → Prop) (s : State W
   match result with
   | .ok _ t | .throw _ t | .unknown _ t => CoreJS.Preserves r R s t
   | .fuel => True
+  | .violated _ => True
 
 /-- A computation outside region `r` ignores replacements of that region and preserves the cells `R`.
 The allocation guard is needed because requests can allocate objects in the current region. -/
@@ -82,6 +84,7 @@ theorem Frames.bind {r : Nat} {R : Addr → Prop} {m : M W α} {f : α → M W �
     | throw v t => rfl
     | unknown why t => rfl
     | fuel => rfl
+    | violated _ => rfl
   · intro s hr
     rw [M.bind_apply]
     have hp := hm.preserves s hr
@@ -92,6 +95,7 @@ theorem Frames.bind {r : Nat} {R : Addr → Prop} {m : M W α} {f : α → M W �
     | throw v t => simpa only [h, Res.Preserves] using hp
     | unknown why t => simpa only [h, Res.Preserves] using hp
     | fuel => trivial
+    | violated _ => trivial
 
 theorem Frames.bind' {r : Nat} {R : Addr → Prop} {m : M W α} {f : α → M W β} (hm : Frames r R m)
     (hf : ∀ a, Frames r R (f a)) : Frames r R (m >>= f) :=
@@ -112,6 +116,7 @@ theorem Frames.attempt {r : Nat} {R : Addr → Prop} {m : M W α} (hm : Frames r
     | throw v t => simpa only [h, Res.Preserves] using hp
     | unknown why t => simpa only [h, Res.Preserves] using hp
     | fuel => trivial
+    | violated _ => trivial
 
 theorem frames_talk (r : Nat) (R : Addr → Prop) (told : Told) :
     Frames r R (talk told : M W Request) :=
@@ -253,7 +258,8 @@ theorem inRegion_result (id : Nat) (m : M W α) (s : State W) :
       | .ok a t => .ok a { t with region := 0 }
       | .throw v t => .throw v t
       | .unknown why t => .unknown why t
-      | .fuel => .fuel := by
+      | .fuel => .fuel
+      | .violated promise => .violated promise := by
   simp only [inRegion, M.bind_apply, modifyState]
   cases m { s with region := id + 1 } <;> rfl
 
@@ -319,6 +325,8 @@ theorem local_frame_units_commuteOn {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt}
   | unknown why t =>
     rw [ht] at hb'; cases hb'
   | fuel =>
+    rw [ht] at hb'; cases hb'
+  | violated _ =>
     rw [ht] at hb'; cases hb'
 
 /-- The reverse direction: a framed unit can move after the local allocating unit. -/

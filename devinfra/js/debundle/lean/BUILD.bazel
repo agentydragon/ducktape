@@ -1714,6 +1714,12 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "corejs_sealed_test",
+    src = "EsmSplit/CoreJS/SealedTest.lean",
+    deps = [":corejs_eval"],
+)
+
 lean_library(
     name = "corejs_run",
     srcs = ["EsmSplit/CoreJS/Run.lean"],

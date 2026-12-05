@@ -97,6 +97,7 @@ def describe {W : World} (state : GraphState) (r : Res W Unit) : Json :=
   | .throw v s => Json.mkObj ([("end", .str "throw"), ("value", .str (showVal v))] ++ common s)
   | .unknown why s => Json.mkObj ([("end", .str "unknown"), ("why", .str why)] ++ common s)
   | .fuel => Json.mkObj [("end", .str "fuel")]
+  | .violated promise => Json.mkObj [("end", .str "violated"), ("promise", .str promise)]
 
 def run (path : System.FilePath) (fuel : Nat) (lowered : Option (List String)) : IO Json := IO.FS.withTempDir fun work => do
   let some name := path.fileName | throw (IO.userError "expected an input filename")

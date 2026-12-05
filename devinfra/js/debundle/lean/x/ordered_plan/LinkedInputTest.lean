@@ -459,6 +459,7 @@ private def dependencyFreeProbe (m : CoreJS.Module) : Json :=
   match result with
   | .ok () _ => Json.mkObj [("status", .str "ok")]
   | .fuel => Json.mkObj [("status", .str "fuel")]
+  | .violated promise => Json.mkObj [("status", .str "violated"), ("promise", .str promise)]
   | .throw _ state => failed "throw" state.region
   | .unknown reason state => failed reason state.region
 

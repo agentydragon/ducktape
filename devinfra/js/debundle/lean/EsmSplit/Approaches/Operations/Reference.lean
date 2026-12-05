@@ -54,6 +54,8 @@ inductive Stop where
   | declined (what : String)
   /-- The unit exceeded the evaluation bound. -/
   | fuel
+  /-- The unit modified an object the world seals (`World.sealed`). -/
+  | violated (promise : String)
 
 inductive Ending where
   | normal
@@ -89,6 +91,7 @@ def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) : Refere
           else .model why
         .stopped stop id i
       | .fuel => .stopped .fuel id i
+      | .violated promise => .stopped (.violated promise) id i
   { ending := go (linkState referenceWorld [] link.ready) units.zipIdx, positions, units := units.length }
 
 /-- `ReferenceRun.of` on a dedicated thread, given up after `budgetMs`
@@ -152,6 +155,7 @@ def ReferenceRun.toJson (run : ReferenceRun) (locate : Nat → Option (String ×
         | .model why => ("model", why)
         | .declined what => ("reference-world", what)
         | .fuel => ("fuel", "the evaluation bound ran out")
+        | .violated promise => ("promise-violated", promise)
       let place := match locate unit with
         | some (module, ordinal) => [("module", .str module), ("ordinal", Lean.toJson ordinal)]
         | none => []

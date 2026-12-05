@@ -1214,7 +1214,8 @@ theorem evalExpr_cond (n : Nat) (env : Env) (test yes no : Expr) (s : State W) :
           s'
       | .throw v s' => .throw v s'
       | .unknown why s' => .unknown why s'
-      | .fuel => .fuel := by
+      | .fuel => .fuel
+      | .violated promise => .violated promise := by
   rw [evalExpr]
   cases h : evalExpr n env test s with
   | ok v s' =>
@@ -1311,7 +1312,7 @@ def deleteGlobal (name : Name) : GlobalReference → M W Bool
       pure true
     | some p =>
       if p.configurable then
-        modifyObj a fun o => { o with props := o.props.filter (·.1 != .str name) }
+        writeObj a fun o => { o with props := o.props.filter (·.1 != .str name) }
         pure true
       else
         pure false

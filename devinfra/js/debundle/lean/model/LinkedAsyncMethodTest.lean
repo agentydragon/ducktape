@@ -44,6 +44,7 @@ private def probe (request : Json) : Except String Json := do
   | .ok env turn => observed env turn
   | .throw _ _ => throw "unexpected top-level throw"
   | .fuel => throw "unexpected fuel exhaustion"
+  | .violated promise => throw s!"violated {promise}"
 
 def main : IO Unit := do
   let line ← (← IO.getStdin).getLine

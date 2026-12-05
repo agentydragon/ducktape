@@ -258,6 +258,7 @@ theorem swap_in_context {W : World} (fuel i j : Nat) (env1 env2 : Env) (name1 na
     | throw value state => rfl
     | unknown why state => rfl
     | fuel => rfl
+    | violated _ => rfl
 
 /-- Lift the literal/function swap through any shared earlier units. -/
 theorem swap_function_in_context {W : World} (fuel i j : Nat) (env1 env2 : Env) (name : Name)
@@ -275,6 +276,7 @@ theorem swap_function_in_context {W : World} (fuel i j : Nat) (env1 env2 : Env) 
     | throw value state => rfl
     | unknown why state => rfl
     | fuel => rfl
+    | violated _ => rfl
 
 /-- A finite sequence of independently justified adjacent swaps. -/
 inductive SafeReorder : List LinkedUnit → List LinkedUnit → Prop where
@@ -530,6 +532,7 @@ private def ending (r : Res World.probe Unit) : String :=
   | .throw .. => "other throw"
   | .unknown .. => "unknown"
   | .fuel => "fuel"
+  | .violated .. => "violated"
 
 /-- Moving a read ahead of its initializing declaration changes a normal
 completion into a TDZ throw, so it cannot use the literal swap rule. -/

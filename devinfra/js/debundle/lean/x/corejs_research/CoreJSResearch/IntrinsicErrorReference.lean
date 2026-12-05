@@ -54,6 +54,7 @@ def allocate : M W (Receipt W) := fun s =>
   | .throw v t => .throw v t
   | .unknown why t => .unknown why t
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 /-- `finish` represents the selected host's entire post-allocation behavior. A production bridge must
 justify that it implements the host operation, including effects and abrupt outcomes. -/

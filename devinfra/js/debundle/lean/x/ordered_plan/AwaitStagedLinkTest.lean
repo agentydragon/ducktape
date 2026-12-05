@@ -55,6 +55,7 @@ private def immediate (input : LinkedPrimitiveAwait.Input) (abrupt : Bool) :
   | .throw _ _ => .error "unexpected thrown value"
   | .unknown why _ => .error why
   | .fuel => .error "out of fuel before the checkpoint"
+  | .violated promise => .error s!"violated {promise}"
 
 private def drainAll (turn : Turn World.probe) : Except String (Turn World.probe) :=
   match drain 96 2 turn with

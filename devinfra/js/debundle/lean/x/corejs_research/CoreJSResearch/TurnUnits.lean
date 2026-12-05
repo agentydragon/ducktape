@@ -111,6 +111,7 @@ def invokeAwait (parts : AwaitBody) (closed : Env) (receiver : Val) (args : List
   | .ok promise next => .ok promise next
   | .unknown why stopped => .unknown why stopped
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 /-- At the staged boundary the verified ordinal and address choose a cut.
 Ordinary call dispatch still reads the actual closure; only that deferred
@@ -166,6 +167,7 @@ def runUnitsWithCuts (cuts : List (Name × Cut)) (fuel : Nat) : List LinkedUnit 
     | .throw why stopped => .throw why stopped
     | .unknown why stopped => .unknown why stopped
     | .fuel => .fuel
+    | .violated promise => .violated promise
 
 private theorem find_same {us vs : List LinkedUnit} (units : SameUnits us vs) (id : Nat) :
     match us.find? (·.id == id), vs.find? (·.id == id) with

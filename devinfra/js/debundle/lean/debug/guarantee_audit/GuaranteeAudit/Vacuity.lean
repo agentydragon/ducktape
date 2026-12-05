@@ -15,6 +15,7 @@ def NoVerdict {W : World} : Res W Unit → Prop
   | .throw .. => False
   | .unknown .. => True
   | .fuel => True
+  | .violated _ => True
 
 /-- **Vacuity.** If, in every allowed world, neither program completes normally
 or throws at any bound, `Preserves` holds, whatever either program prints or

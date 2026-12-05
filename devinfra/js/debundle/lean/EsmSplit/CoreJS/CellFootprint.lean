@@ -399,6 +399,7 @@ theorem CellFootprint.inRegion_replay {rd wr : Addr → Prop} {m : M W α} (h : 
   | throw v u => simp [hrun] at hm
   | unknown why u => simp [hrun] at hm
   | fuel => simp [hrun] at hm
+  | violated _ => simp [hrun] at hm
   | ok b u =>
     simp only [hrun, Res.ok.injEq] at hm
     obtain ⟨rfl, rfl⟩ := hm

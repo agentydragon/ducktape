@@ -98,6 +98,7 @@ theorem runUnits_filter_inert (fuel : Nat) (units : List LinkedUnit) (s : State 
       | throw value next => rfl
       | unknown why next => rfl
       | fuel => rfl
+      | violated _ => rfl
 
 /-- An inert unit can swap with its neighbor without changing any modeled
 result, including throws, unknown results and fuel exhaustion. -/
@@ -126,6 +127,7 @@ theorem runUnits_inert_adjacent (fuel : Nat) (pivot other : LinkedUnit) (suffix 
       | throw value after => simp only [M.bind_apply, hother]
       | unknown why after => simp only [M.bind_apply, hother]
       | fuel => simp only [M.bind_apply, hother]
+      | violated _ => simp only [M.bind_apply, hother]
     calc
       runUnits (fuel + 1) (pivot :: other :: suffix) s =
           runUnits (fuel + 1) (other :: suffix) { s with region := 0 } :=
@@ -169,6 +171,7 @@ private theorem runUnits_move_inert (fuel : Nat) (pivot : LinkedUnit)
     | throw value state => simp [M.bind_apply, hpre]
     | unknown why state => simp [M.bind_apply, hpre]
     | fuel => simp [M.bind_apply, hpre]
+    | violated _ => simp [M.bind_apply, hpre]
 
 /-- The two actual links for an authored plan start from the same ready state.
 The candidate units retain their plan execution order and their free names

@@ -29,6 +29,7 @@ inductive Result (W : World) (α : Type) where
   | ok (value : α) (turn : Turn W)
   | unknown (reason : String) (turn : Turn W)
   | fuel
+  | violated (promise : String)
 
 def isPrimitive : Val → Bool
   | .obj _ | .host _ | .error .. => false
@@ -44,6 +45,7 @@ private def liftCompletion (jobs : List Job) : Res W Val → Result W Val
   | .unknown why state => .unknown why ⟨state, jobs⟩
   | .throw _ state => .unknown "model: promise settlement threw" ⟨state, jobs⟩
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 private def suspend (promise : Addr) (operand : Val) (env : Env) (body : List Stmt)
     (turn : Turn W) : Result W Val :=
@@ -68,9 +70,11 @@ def launch (prototype : Addr) (prefixStep : Nat → M W Prefix) : Nat → Turn W
       | .throw reason t => liftCompletion turn.jobs (AsyncPrefix.finish promise (.throw reason t))
       | .unknown why t => .unknown why ⟨t, turn.jobs⟩
       | .fuel => .fuel
+      | .violated promise => .violated promise
     | .unknown why s => .unknown why ⟨s, turn.jobs⟩
     | .throw _ s => .unknown "model: promise allocation threw" ⟨s, turn.jobs⟩
     | .fuel => .fuel
+    | .violated promise => .violated promise
 
 /-- Launch a prefix that may already have updated the turn. In particular,
 suspension appends to the queue returned by the operand, not the entry queue. -/
@@ -87,9 +91,11 @@ def launchTurn (prototype : Addr) (prefixStep : Nat → TurnM W Prefix) : Nat �
         liftCompletion t.jobs (AsyncPrefix.finish promise (.throw reason t.state))
       | .unknown why t => .unknown why t
       | .fuel => .fuel
+      | .violated promise => .violated promise
     | .unknown why s => .unknown why ⟨s, turn.jobs⟩
     | .throw _ s => .unknown "model: promise allocation threw" ⟨s, turn.jobs⟩
     | .fuel => .fuel
+    | .violated promise => .violated promise
 
 theorem launchTurn_lift (prototype : Addr) (runPrefix : Nat → M W Prefix) (fuel : Nat)
     (turn : Turn W) :
@@ -131,6 +137,7 @@ private def restoreRegion (region : Nat) (jobs : List Job) : Res W Val → Resul
   | .unknown why state => .unknown why ⟨{ state with region }, jobs⟩
   | .throw _ state => .unknown "model: promise settlement threw" ⟨{ state with region }, jobs⟩
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 /-- Resume a continuation in the scheduler's current turn. A language throw
 settles the original Promise after its effects; a refusal retains its turn. -/
@@ -148,6 +155,7 @@ def runJobWith (job : Job) (body : TurnM W Val) (turn : Turn W) : Result W Unit 
       .unknown "model: promise settlement threw"
         { next with state := { next.state with region := turn.state.region } }
     | .fuel => .fuel
+    | .violated promise => .violated promise
   else .unknown "model: queued continuation requires a pending promise" turn
 
 private def jobBody (job : Job) (fuel : Nat) : M W Val := do
@@ -193,6 +201,7 @@ theorem runJob_sync (job : Job) (fuel : Nat) (s : State W) (rest : List Job) :
       cases AsyncPrefix.complete job.promise (.error why) after <;> rfl
     · rfl
     · rfl
+    · rfl
   · rfl
 
 inductive Drained where
@@ -211,6 +220,7 @@ def drain (fuel : Nat) : Nat → Turn W → Result W Drained
     | .ok () next => drain fuel quota next
     | .unknown why next => .unknown why next
     | .fuel => .fuel
+    | .violated promise => .violated promise
 
 @[simp]
 theorem launch_zero (prototype : Addr) (run : Nat → M W Prefix) (turn : Turn W) :
@@ -237,7 +247,8 @@ theorem drain_head (fuel quota : Nat) (s : State W) (job : Job) (rest : List Job
       match runJob job fuel s rest with
       | .ok () next => drain fuel quota next
       | .unknown why next => .unknown why next
-      | .fuel => .fuel :=
+      | .fuel => .fuel
+      | .violated promise => .violated promise :=
   rfl
 
 /-- A successful job contributes exactly the resumed computation's state, with
@@ -257,5 +268,6 @@ def TurnResult.checkpoint (jobFuel quota : Nat) :
     TurnResult W Unit → Option (PrimitiveAwait.Result W PrimitiveAwait.Drained)
   | .ok _ turn | .throw _ turn | .unknown _ turn => some (PrimitiveAwait.drain jobFuel quota turn)
   | .fuel => none
+  | .violated _ => none
 
 end CoreJS

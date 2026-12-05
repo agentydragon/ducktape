@@ -27,7 +27,8 @@ theorem M.bind_apply (m : M W α) (f : α → M W β) (s : State W) :
       | .ok a s' => f a s'
       | .throw v s' => .throw v s'
       | .unknown why s' => .unknown why s'
-      | .fuel => .fuel :=
+      | .fuel => .fuel
+      | .violated promise => .violated promise :=
   rfl
 
 theorem M.pure_bind (a : α) (f : α → M W β) : (pure a >>= f) = f a :=

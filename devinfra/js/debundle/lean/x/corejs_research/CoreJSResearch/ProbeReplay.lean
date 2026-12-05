@@ -422,6 +422,7 @@ private def transportResult {source : World} {α : Type} (target : World) (displ
   | .throw v s => .throw v (replaceWorld target display s)
   | .unknown why s => .unknown why (replaceWorld target display s)
   | .fuel => .fuel
+  | .violated promise => .violated promise
 
 /-- `n` in `target` under any presentation does what `m` did in `source`. The replayed operations never read
 the presentation. -/
@@ -444,6 +445,7 @@ private theorem replay_bind {source target : World} {α β : Type} {m : M source
   | throw value next => rfl
   | unknown why next => rfl
   | fuel => rfl
+  | violated _ => rfl
 
 private theorem replay_map {source target : World} {α β : Type} (f : α → β) {m : M source α}
     {n : M target α} (same : ReplayEquivalent m n) : ReplayEquivalent (f <$> m) (f <$> n) := by
@@ -451,6 +453,76 @@ private theorem replay_map {source target : World} {α β : Type} (f : α → β
   apply replay_bind same
   intro value
   exact replay_pure (f value)
+
+/-- `ReplayEquivalent` from states that allocate outside region 0. Region 0 holds the
+intrinsics a world may seal (`World.sealed`), so a write's outcome depends on the world
+only there. -/
+private def ReplayIn {source target : World} {α : Type} (m : M source α) (n : M target α) : Prop :=
+  ∀ display s, s.region ≠ 0 → n (replaceWorld target display s) = transportResult target display (m s)
+
+private theorem ReplayEquivalent.toIn {source target : World} {α : Type} {m : M source α}
+    {n : M target α} (h : ReplayEquivalent m n) : ReplayIn m n :=
+  fun display s _ => h display s
+
+/-- A successful run keeps the allocation region. -/
+private def KeepsRegion {w : World} {α : Type} (m : M w α) : Prop :=
+  ∀ s a t, m s = .ok a t → t.region = s.region
+
+private theorem keepsRegion_of_inert {w : World} {α : Type} {m : M w α} (h : Inert m) :
+    KeepsRegion m := by
+  intro s a t run
+  rw [h.ok run]
+
+/-- A state without objects, so every object is new relative to it. -/
+private def bare {w : World} (s : State w) : State w :=
+  { s with heap := #[] }
+
+private theorem extends_bare {w : World} (s : State w) : Extends (bare s) s :=
+  ⟨fun a o h => by simp [bare, State.objAt] at h, fun _ _ h => h, rfl, rfl, rfl⟩
+
+private theorem keepsRegion_of_keeps {w : World} {α : Type} {m : M w α}
+    (h : ∀ s, (m s).Keeps (bare s)) : KeepsRegion m := by
+  intro s a t run
+  have keeps := h s
+  rw [run] at keeps
+  exact keeps.region
+
+private theorem replayIn_bind {source target : World} {α β : Type} {m : M source α}
+    {n : M target α} {f : α → M source β} {g : α → M target β} (hm : ReplayIn m n)
+    (keep : KeepsRegion m) (hf : ∀ a, ReplayIn (f a) (g a)) : ReplayIn (m >>= f) (n >>= g) := by
+  intro display s hs
+  simp only [M.bind_apply, hm display s hs]
+  cases run : m s with
+  | ok a next => exact hf a display next (by rw [keep s a next run]; exact hs)
+  | throw value next => rfl
+  | unknown why next => rfl
+  | fuel => rfl
+  | violated _ => rfl
+
+private theorem replayIn_bind' {source target : World} {α β : Type} {m : M source α}
+    {n : M target α} {f : α → M source β} {g : α → M target β} (hm : ReplayIn m n)
+    (hf : ∀ a, ReplayEquivalent (f a) (g a)) : ReplayIn (m >>= f) (n >>= g) := by
+  intro display s hs
+  simp only [M.bind_apply, hm display s hs]
+  cases m s with
+  | ok a next => exact hf a display next
+  | throw value next => rfl
+  | unknown why next => rfl
+  | fuel => rfl
+  | violated _ => rfl
+
+private theorem replay_bind_in {source target : World} {α β : Type} {m : M source α}
+    {n : M target α} {f : α → M source β} {g : α → M target β} (hm : ReplayEquivalent m n)
+    (post : ∀ s a t, m s = .ok a t → t.region ≠ 0) (hf : ∀ a, ReplayIn (f a) (g a)) :
+    ReplayEquivalent (m >>= f) (n >>= g) := by
+  intro display s
+  simp only [M.bind_apply, hm display s]
+  cases run : m s with
+  | ok a next => exact hf a display next (post s a next run)
+  | throw value next => rfl
+  | unknown why next => rfl
+  | fuel => rfl
+  | violated _ => rfl
 
 private theorem replay_modify {source target : World} {f : State source → State source}
     {g : State target → State target}
@@ -465,11 +537,14 @@ private theorem replay_region {source : World} (target : World) (id : Nat) (s : 
   rfl
 
 private theorem replay_inRegion {source target : World} {α : Type} {m : M source α} {n : M target α}
-    (id : Nat) (h : ReplayEquivalent m n) : ReplayEquivalent (inRegion id m) (inRegion id n) := by
+    (id : Nat) (h : ReplayIn m n) : ReplayEquivalent (inRegion id m) (inRegion id n) := by
   unfold inRegion
-  apply replay_bind (replay_modify (fun _ s => replay_region target id s))
+  apply replay_bind_in (replay_modify (fun _ s => replay_region target id s))
+  · intro s _ t run
+    cases run
+    exact Nat.succ_ne_zero id
   intro _
-  apply replay_bind h
+  apply replayIn_bind' h
   intro a
   apply
     replay_bind
@@ -517,10 +592,39 @@ private theorem replay_alloc {source target : World} (obj : Obj) :
   | none => simp [h, transportResult, replaceWorld]
   | some objects => simp [h, transportResult, replaceWorld]
 
+/-- An allocation from a state outside region 0 is outside region 0 too. -/
+private theorem replayIn_alloc_bind {source target : World} {β : Type} (obj : Obj)
+    {f : Addr → M source β} {g : Addr → M target β}
+    (hf : ∀ addr : Addr, addr.region ≠ 0 → ReplayIn (f addr) (g addr)) :
+    ReplayIn (alloc obj >>= f) (alloc obj >>= g) := by
+  intro display s hs
+  have region : ∀ addr next, (alloc obj : M source Addr) s = .ok addr next →
+      addr.region ≠ 0 ∧ next.region = s.region := by
+    intro addr next h
+    simp only [alloc] at h
+    split at h <;> cases h
+    exact ⟨hs, rfl⟩
+  simp only [M.bind_apply, replay_alloc obj display s]
+  cases run : (alloc obj : M source Addr) s with
+  | ok addr next =>
+    obtain ⟨ha, hn⟩ := region addr next run
+    exact hf addr ha display next (by rw [hn]; exact hs)
+  | throw value next => rfl
+  | unknown why next => rfl
+  | fuel => rfl
+  | violated _ => rfl
+
 private theorem replay_modifyObj {source target : World} (addr : Addr) (f : Obj → Obj) :
     ReplayEquivalent (modifyObj addr f : M source Unit) (modifyObj addr f : M target Unit) := by
   intro display s
   simp [modifyObj, transportResult, replaceWorld]
+
+/-- Only a write to region 0 can meet a sealed intrinsic (`World.sealedBy`). -/
+private theorem replay_writeObj {source target : World} (addr : Addr) (ha : addr.region ≠ 0)
+    (f : Obj → Obj) :
+    ReplayEquivalent (writeObj addr f : M source Unit) (writeObj addr f : M target Unit) := by
+  simp only [writeObj_of_region ha]
+  exact replay_modifyObj addr f
 
 private theorem replay_newCell {source target : World} (binding : Binding) :
     ReplayEquivalent (newCell binding : M source Addr) (newCell binding : M target Addr) := by
@@ -725,8 +829,8 @@ private theorem replay_makeOpaque {source target : World} (code part : Nat)
   intro _
   exact replay_pure (Val.obj addr)
 
-private theorem replay_defineOwn {source target : World} (addr : Addr) (key : PropertyKey)
-    (desc : Desc) :
+private theorem replay_defineOwn {source target : World} (addr : Addr) (ha : addr.region ≠ 0)
+    (key : PropertyKey) (desc : Desc) :
     ReplayEquivalent (defineOwn addr key desc : M source Unit)
       (defineOwn addr key desc : M target Unit) := by
   unfold defineOwn
@@ -745,21 +849,18 @@ private theorem replay_defineOwn {source target : World} (addr : Addr) (key : Pr
       | none => exact replay_throwErr .type s!"cannot redefine property: {key}"
       | some
         property =>
-        apply
-          replay_bind
-            (replay_modifyObj addr fun current =>
-              { current with
-                props := defineOwnProps ((ownIndexWrite obj key).getD none) current key property })
-        intro _
-        exact replay_pure ()
+        exact
+          replay_writeObj addr ha fun current =>
+            { current with
+              props := defineOwnProps ((ownIndexWrite obj key).getD none) current key property }
 
-private theorem replay_createData {source target : World} (addr : Addr) (key : PropertyKey)
-    (value : Val) :
+private theorem replay_createData {source target : World} (addr : Addr) (ha : addr.region ≠ 0)
+    (key : PropertyKey) (value : Val) :
     ReplayEquivalent (createData addr key value : M source Unit)
       (createData addr key value : M target Unit) := by
   unfold createData
   exact
-    replay_defineOwn addr key
+    replay_defineOwn addr ha key
       { value := some value, writable := some true, enumerable := some true,
         configurable := some true }
 
@@ -824,75 +925,90 @@ private theorem replay_literalArithmetic {source target : World} :
 private theorem replay_padded {source target : World} (fuel : Nat) (env : Env) (e : Expr)
     (h : e.padded = true)
     (literal : ∀ b, b.isLiteral = true →
-      ReplayEquivalent (evalExpr fuel env b : M source Val) (evalExpr fuel env b : M target Val)) :
-    ReplayEquivalent (evalExpr (fuel + 1) env e : M source Val)
+      ReplayIn (evalExpr fuel env b : M source Val) (evalExpr fuel env b : M target Val)) :
+    ReplayIn (evalExpr (fuel + 1) env e : M source Val)
       (evalExpr (fuel + 1) env e : M target Val) := by
   obtain ⟨b, rfl, isLiteral⟩ := Expr.padded_iff h
   cases fuel with
-  | zero => exact replay_outOfFuel
+  | zero => exact replay_outOfFuel.toIn
   | succ => exact literal b isLiteral
 
+private theorem keepsRegion_evalExpr {w : World} (fuel : Nat) (env : Env) {expr : Expr}
+    (allocOnly : expr.allocOnly = true) : KeepsRegion (evalExpr fuel env expr : M w Val) :=
+  keepsRegion_of_keeps fun s => (allocOnly_keeps fuel).1 env expr (bare s) s allocOnly (extends_bare s)
+
+private theorem keepsRegion_createData {w : World} (addr : Addr) (key : PropertyKey) (value : Val) :
+    KeepsRegion (createData addr key value : M w Unit) :=
+  keepsRegion_of_keeps fun s =>
+    defineOwn_keeps addr key _ (extends_bare s) (by simp [bare, State.objAt])
+
+private theorem keepsRegion_toKey {w : World} (key : Val) : KeepsRegion (toKey key : M w PropertyKey) :=
+  keepsRegion_of_inert (by unfold toKey; exact inert_lift _)
+
+/-- Objects created here are allocated in the running region, so their property
+definitions never meet a sealed intrinsic. -/
 private theorem replay_allocOnly {source target : World} :
     ∀ (fuel : Nat),
       (∀ env expr,
           expr.allocOnly = true →
             noClassExpr expr →
             NamesResolved env expr.readsNow →
-            ReplayEquivalent (evalExpr fuel env expr : M source Val)
+            ReplayIn (evalExpr fuel env expr : M source Val)
               (evalExpr fuel env expr : M target Val)) ∧
         (∀ env exprs,
           allocOnlyAll exprs = true →
             noClassAll exprs →
             NamesResolved env (readsNowAll exprs) →
-            ReplayEquivalent (evalArgs fuel env exprs : M source (List Val))
+            ReplayIn (evalArgs fuel env exprs : M source (List Val))
               (evalArgs fuel env exprs : M target (List Val))) ∧
-        (∀ env addr props,
+        (∀ env (addr : Addr) props,
+          addr.region ≠ 0 →
           allocOnlyProps props = true →
             noClassProps props →
             NamesResolved env (readsNowProps props) →
-            ReplayEquivalent (evalProps fuel env addr props : M source Unit)
+            ReplayIn (evalProps fuel env addr props : M source Unit)
               (evalProps fuel env addr props : M target Unit)) := by
   intro fuel
   induction fuel with
   | zero =>
     refine ⟨?_, ?_, ?_⟩
-    · intro env expr _ _ _; exact replay_outOfFuel
-    · intro env exprs _ _ _; exact replay_outOfFuel
-    · intro env addr props _ _ _; exact replay_outOfFuel
+    · intro env expr _ _ _; exact replay_outOfFuel.toIn
+    · intro env exprs _ _ _; exact replay_outOfFuel.toIn
+    · intro env addr props _ _ _ _; exact replay_outOfFuel.toIn
   | succ fuel ih =>
     obtain ⟨ihExpr, ihArgs, ihProps⟩ := ih
     refine ⟨?_, ?_, ?_⟩
     · intro env expr allocOnly noClass resolved
       cases expr with
       | undef =>
-        simp only [evalExpr]; exact replay_pure Val.undef
+        simp only [evalExpr]; exact (replay_pure Val.undef).toIn
       | null =>
-        simp only [evalExpr]; exact replay_pure Val.null
+        simp only [evalExpr]; exact (replay_pure Val.null).toIn
       | bool value =>
-        simp only [evalExpr]; exact replay_pure (Val.bool value)
+        simp only [evalExpr]; exact (replay_pure (Val.bool value)).toIn
       | num value =>
-        simp only [evalExpr]; exact replay_pure (Val.num value)
+        simp only [evalExpr]; exact (replay_pure (Val.num value)).toIn
       | str value =>
-        simp only [evalExpr]; exact replay_pure (Val.str value)
+        simp only [evalExpr]; exact (replay_pure (Val.str value)).toIn
       | var name =>
         simp only [evalExpr]
         have bound := resolved.get (name := name) (by simp [Expr.readsNow])
         obtain ⟨addr, haddr⟩ := Option.isSome_iff_exists.mp bound
-        exact replay_readVar_bound env name addr haddr
+        exact (replay_readVar_bound env name addr haddr).toIn
       | host name =>
-        simp only [evalExpr]; exact replay_pure (Val.host name)
+        simp only [evalExpr]; exact (replay_pure (Val.host name)).toIn
       | this =>
-        simp only [evalExpr]; exact replay_pure env.this
+        simp only [evalExpr]; exact (replay_pure env.this).toIn
       | func f =>
-        simp only [evalExpr]; exact replay_makeFunc env f
+        simp only [evalExpr]; exact (replay_makeFunc env f).toIn
       | regexp data =>
         simp only [evalExpr]
-        exact replay_map Val.obj (replay_alloc (regexpObject data))
+        exact (replay_map Val.obj (replay_alloc (regexpObject data))).toIn
       | binary op left
         right =>
         have literal : (Expr.binary op left right).literalArithmetic = true := by
           simpa [Expr.allocOnly] using allocOnly
-        exact replay_literalArithmetic (fuel + 1) env (.binary op left right) literal
+        exact (replay_literalArithmetic (fuel + 1) env (.binary op left right) literal).toIn
       | seq first second =>
         refine replay_padded fuel env _ (by simpa [Expr.allocOnly] using allocOnly) fun b literal => ?_
         cases b <;> simp only [Expr.isLiteral, Bool.false_eq_true] at literal
@@ -904,7 +1020,7 @@ private theorem replay_allocOnly {source target : World} :
           simpa [Expr.readsNow] using resolved
         rw [evalExpr_localUnary (W := source) allocOnly.1 fuel env]
         rw [evalExpr_localUnary (W := target) allocOnly.1 fuel env]
-        apply replay_bind (ihExpr env operand allocOnly.2 noClassOperand resolvedOperand)
+        apply replayIn_bind' (ihExpr env operand allocOnly.2 noClassOperand resolvedOperand)
         intro value
         have same :
           unop (initialState source 0 []) op value = unop (initialState target 0 []) op value := by
@@ -917,9 +1033,9 @@ private theorem replay_allocOnly {source target : World} :
         have resolvedProps : NamesResolved env (readsNowProps props) := by
           simpa [Expr.readsNow] using resolved
         simp only [evalExpr]
-        apply replay_bind (replay_alloc { proto := some objectProto, props := [] })
-        intro addr
-        apply replay_bind (ihProps env addr props allocOnly noClassProps' resolvedProps)
+        apply replayIn_alloc_bind { proto := some objectProto, props := [] }
+        intro addr fresh
+        apply replayIn_bind' (ihProps env addr props fresh allocOnly noClassProps' resolvedProps)
         intro _
         exact replay_pure (Val.obj addr)
       | arr exprs =>
@@ -928,7 +1044,7 @@ private theorem replay_allocOnly {source target : World} :
         have resolvedExprs : NamesResolved env (readsNowAll exprs) := by
           simpa [Expr.readsNow] using resolved
         simp only [evalExpr]
-        apply replay_bind (ihArgs env exprs allocOnly noClassExprs resolvedExprs)
+        apply replayIn_bind' (ihArgs env exprs allocOnly noClassExprs resolvedExprs)
         intro values
         apply replay_bind (replay_alloc (arrayObject values))
         intro addr
@@ -939,7 +1055,7 @@ private theorem replay_allocOnly {source target : World} :
       cases exprs with
       | nil =>
         simp only [evalArgs]
-        exact replay_pure ([] : List Val)
+        exact (replay_pure ([] : List Val)).toIn
       | cons expr rest =>
         simp only [allocOnlyAll, Bool.and_eq_true] at allocOnly
         rcases noClass with ⟨noClassExpr', noClassRest⟩
@@ -952,21 +1068,22 @@ private theorem replay_allocOnly {source target : World} :
           intro name member
           simp [readsNowAll, member]
         simp only [evalArgs, Expr.argument_of_allocOnly allocOnly.1, pure]
-        apply replay_bind (ihExpr env expr allocOnly.1 noClassExpr' resolvedExpr)
+        apply replayIn_bind (ihExpr env expr allocOnly.1 noClassExpr' resolvedExpr)
+          (keepsRegion_evalExpr _ env allocOnly.1)
         intro value
-        apply replay_bind (ihArgs env rest allocOnly.2 noClassRest resolvedRest)
+        apply replayIn_bind' (ihArgs env rest allocOnly.2 noClassRest resolvedRest)
         intro values
         exact replay_pure (value :: values)
-    · intro env addr props allocOnly noClass resolved
+    · intro env addr props fresh allocOnly noClass resolved
       cases props with
-      | nil => exact replay_pure ()
+      | nil => exact (replay_pure ()).toIn
       | cons prop rest =>
         cases prop with
         | init key value =>
           cases fuel with
           | zero =>
             simp only [evalProps, evalExpr]
-            exact replay_outOfFuel
+            exact replay_outOfFuel.toIn
           | succ fuel =>
             simp only [allocOnlyProps, Bool.and_eq_true] at allocOnly
             rcases noClass with ⟨noClassValue, noClassRest⟩
@@ -985,34 +1102,41 @@ private theorem replay_allocOnly {source target : World} :
               intro name member
               simp [readsNowProps, member]
             simp only [evalProps]
-            apply replay_bind (ihExpr env key (Expr.allocOnly_of_propertyKey allocOnly.1.1)
+            apply replayIn_bind (ihExpr env key (Expr.allocOnly_of_propertyKey allocOnly.1.1)
               noClassKey resolvedKey)
+              (keepsRegion_evalExpr _ env (Expr.allocOnly_of_propertyKey allocOnly.1.1))
             intro keyValue
-            apply replay_bind (replay_lift _)
+            apply replayIn_bind (replay_lift _).toIn (keepsRegion_of_inert (inert_lift _))
             intro key
-            apply replay_bind (ihExpr env value allocOnly.1.2 noClassValue resolvedValue)
+            apply replayIn_bind (ihExpr env value allocOnly.1.2 noClassValue resolvedValue)
+              (keepsRegion_evalExpr _ env allocOnly.1.2)
             intro initValue
-            apply replay_bind (replay_createData addr key initValue)
+            apply replayIn_bind (replay_createData addr fresh key initValue).toIn
+              (keepsRegion_createData addr key initValue)
             intro _
-            exact ihProps env addr rest allocOnly.2 noClassRest resolvedRest
+            exact ihProps env addr rest fresh allocOnly.2 noClassRest resolvedRest
         | method key f =>
           cases key with
           | str name =>
             cases fuel with
             | zero =>
               simp only [evalProps, evalExpr]
-              exact replay_outOfFuel
+              exact replay_outOfFuel.toIn
             | succ fuel =>
               simp only [allocOnlyProps, noClassProps] at allocOnly noClass
               simp only [evalProps, evalExpr, M.pure_bind]
-              apply replay_bind (replay_toKey_string name)
+              apply replayIn_bind (replay_toKey_string name).toIn (keepsRegion_toKey _)
               intro key
-              apply replay_bind (replay_makeClassMethod env addr key "" f)
+              apply replayIn_bind (replay_makeClassMethod env addr key "" f).toIn
+                (keepsRegion_of_keeps fun s =>
+                  makeClassMethod_keeps env addr key "" f (extends_bare s))
               intro method
-              apply replay_bind (replay_createData addr key method)
+              apply replayIn_bind (replay_createData addr fresh key method).toIn
+                (keepsRegion_createData addr key method)
               intro _
               exact
-                ihProps env addr rest allocOnly noClass (by simpa [readsNowProps] using resolved)
+                ihProps env addr rest fresh allocOnly noClass
+                  (by simpa [readsNowProps] using resolved)
           | _ => simp only [allocOnlyProps, Bool.false_eq_true] at allocOnly
         | getter key f
         | setter key f
@@ -1021,7 +1145,7 @@ private theorem replay_allocOnly {source target : World} :
 
 private theorem replay_evalReplayable {source target : World} (fuel : Nat) (env : Env) (expr : Expr)
     (supported : replayableExpr env expr) :
-    ReplayEquivalent (evalExpr fuel env expr : M source Val)
+    ReplayIn (evalExpr fuel env expr : M source Val)
       (evalExpr fuel env expr : M target Val) := by
   rcases supported with ⟨allocOnly, noClass, resolved⟩
   exact
@@ -1068,7 +1192,25 @@ private def replaySuccessOfEquivalent {source : World} {α : Type} (m : (w : Wor
           intro target display
           rw [same target display s, h]
           rfl }
-  | .throw .. | .unknown .. | .fuel => none
+  | .throw .. | .unknown .. | .fuel | .violated .. => none
+
+/-- `replaySuccessOfEquivalent` from a state outside region 0. -/
+private def replaySuccessOfIn {source : World} {α : Type} (m : (w : World) → M w α)
+    (s : State source) (same : ∀ target, ReplayIn (m source) (m target)) :
+    Option (ReplaySuccess m s) :=
+  if hs : s.region ≠ 0 then
+    match h : m source s with
+    | .ok value next =>
+      some
+        { value := value
+          next := next
+          run := h
+          replay := by
+            intro target display
+            rw [same target display s hs, h]
+            rfl }
+    | .throw .. | .unknown .. | .fuel | .violated .. => none
+  else none
 
 /-- Eager class work on this route uses only literal keys, closure allocation,
 and writes to fresh objects. Field initializers and method bodies are retained. -/
@@ -1095,7 +1237,7 @@ private theorem instanceMembers_noStatic {ms : List ClassMember} (plain : instan
       all_goals exact ih plain _
 
 private theorem replay_instanceMembers {source target : World} (fuel : Nat) (env : Env)
-    (proto c : Addr) (ms : List ClassMember) (plain : instanceMembers ms = true) :
+    (proto c : Addr) (hp : proto.region ≠ 0) (ms : List ClassMember) (plain : instanceMembers ms = true) :
     ReplayEquivalent (evalMembers fuel env proto c ms : M source _) (evalMembers fuel env proto c ms : M target _) := by
   induction fuel generalizing ms with
   | zero => exact replay_outOfFuel
@@ -1127,7 +1269,7 @@ private theorem replay_instanceMembers {source target : World} (fuel : Nat) (env
           intro key
           apply replay_bind (replay_makeClassMethod env proto key _ f)
           intro value
-          apply replay_bind (replay_defineOwn proto key _)
+          apply replay_bind (replay_defineOwn proto hp key _)
           intro _
           apply replay_bind (ih _ plain)
           intro rest
@@ -1135,21 +1277,23 @@ private theorem replay_instanceMembers {source target : World} (fuel : Nat) (env
 
 private theorem replay_instanceClass {source target : World} (fuel : Nat) (env : Env)
     (name : DisplayName) (self : Bool) (ctor : Func) (ms : List ClassMember) (plain : instanceMembers ms = true) :
-    ReplayEquivalent (evalExpr fuel env (.cls name self ctor ms) : M source Val)
+    ReplayIn (evalExpr fuel env (.cls name self ctor ms) : M source Val)
       (evalExpr fuel env (.cls name self ctor ms) : M target Val) := by
   cases fuel with
-  | zero => exact replay_outOfFuel
+  | zero => exact replay_outOfFuel.toIn
   | succ n =>
     simp only [evalExpr]
-    apply replay_bind (replay_selfScope _ _ _)
+    apply replayIn_bind (replay_selfScope _ _ _).toIn
+      (keepsRegion_of_keeps fun s => selfScope_keeps _ _ _ (extends_bare s))
     intro scopedEnv
-    apply replay_bind (replay_alloc _)
-    intro proto
+    apply replayIn_alloc_bind _
+    intro proto hp
+    apply ReplayEquivalent.toIn
     apply replay_bind (replay_alloc _)
     intro addr
     apply replay_bind (replay_modifyObj proto _)
     intro _
-    apply replay_bind (replay_instanceMembers n scopedEnv proto addr ms plain)
+    apply replay_bind (replay_instanceMembers n scopedEnv proto addr hp ms plain)
     intro keys
     apply replay_bind (replay_modifyObj addr _)
     intro _
@@ -1173,10 +1317,10 @@ def checkInstanceClassCreation {p : Program} (linked : CheckedLink p World.probe
           apply replay_bind
           · apply replay_inRegion
             cases fuel with
-            | zero => exact replay_outOfFuel
+            | zero => exact replay_outOfFuel.toIn
             | succ n =>
               simp only [execStmt]
-              apply replay_bind (replay_instanceClass n env className self ctor ms plain)
+              apply replayIn_bind' (replay_instanceClass n env className self ctor ms plain)
               intro v
               apply replay_bind (replay_initVar env name v)
               intro _
@@ -1283,7 +1427,7 @@ private def checkReplayExpr {source : World} (allowLogical : Bool) :
   | 0, _, _, _ => none
   | n + 1, env, expr, s =>
     if supported : replayableExpr env expr then
-      replaySuccessOfEquivalent (fun w => evalExpr (W := w) (n + 1) env expr) s
+      replaySuccessOfIn (fun w => evalExpr (W := w) (n + 1) env expr) s
         (fun _ => replay_evalReplayable (n + 1) env expr supported)
     else
       match expr with
@@ -1417,8 +1561,10 @@ private def checkReplayProps {source : World} (allowLogical : Bool) :
   | n + 2, env, addr, .init (.str (.text name)) value :: rest, s => do
     let init ← checkReplayExpr allowLogical (n + 1) env value s
     let created ←
-      replaySuccessOfEquivalent (fun w => createData (W := w) addr (.str name) init.value) init.next
-          (fun _ => replay_createData addr (.str name) init.value)
+      if fresh : addr.region ≠ 0 then
+        replaySuccessOfEquivalent (fun w => createData (W := w) addr (.str name) init.value) init.next
+          (fun _ => replay_createData addr fresh (.str name) init.value)
+      else none
     let tail ← checkReplayProps allowLogical (n + 1) env addr rest created.next
     let createStep :=
       replaySuccessBind (f := fun w _ => evalProps (W := w) (n + 1) env addr rest) created tail
@@ -1472,24 +1618,24 @@ private theorem replay_initClosures {source target : World} (code : Nat)
 
 private theorem replay_execReplayable {source target : World} (fuel : Nat) (env : Env) (stmt : Stmt)
     (supported : replayableStmt env stmt) :
-    ReplayEquivalent (execStmt fuel env stmt : M source Flow)
+    ReplayIn (execStmt fuel env stmt : M source Flow)
       (execStmt fuel env stmt : M target Flow) := by
   rcases supported with hoisted | declaration | expression | opaqueClosures
   · rcases hoisted with ⟨names, rfl⟩ | ⟨f, rfl⟩
     · cases fuel with
-      | zero => exact replay_outOfFuel
-      | succ fuel => exact replay_pure Flow.normal
+      | zero => exact replay_outOfFuel.toIn
+      | succ fuel => exact (replay_pure Flow.normal).toIn
     · cases fuel with
-      | zero => exact replay_outOfFuel
-      | succ fuel => exact replay_pure Flow.normal
+      | zero => exact replay_outOfFuel.toIn
+      | succ fuel => exact (replay_pure Flow.normal).toIn
   · rcases declaration with ⟨kind, name, expr, rfl, supportedExpr⟩
     cases fuel with
-    | zero => exact replay_outOfFuel
+    | zero => exact replay_outOfFuel.toIn
     | succ fuel =>
       cases kind with
       | var =>
         unfold execStmt
-        apply replay_bind (replay_evalReplayable fuel env expr supportedExpr)
+        apply replayIn_bind' (replay_evalReplayable fuel env expr supportedExpr)
         intro value
         apply replay_bind (replay_writeVar env name value)
         intro _
@@ -1497,24 +1643,25 @@ private theorem replay_execReplayable {source target : World} (fuel : Nat) (env 
       | let_
       | const =>
         unfold execStmt
-        apply replay_bind (replay_evalReplayable fuel env expr supportedExpr)
+        apply replayIn_bind' (replay_evalReplayable fuel env expr supportedExpr)
         intro value
         apply replay_bind (replay_initVar env name value)
         intro _
         exact replay_pure Flow.normal
   · rcases expression with ⟨expr, rfl, supportedExpr⟩
     cases fuel with
-    | zero => exact replay_outOfFuel
+    | zero => exact replay_outOfFuel.toIn
     | succ fuel =>
       unfold execStmt
-      apply replay_bind (replay_evalReplayable fuel env expr supportedExpr)
+      apply replayIn_bind' (replay_evalReplayable fuel env expr supportedExpr)
       intro _
       exact replay_pure Flow.normal
   · rcases opaqueClosures with ⟨code, decls, funs, free, fns, rfl⟩
     cases fuel with
-    | zero => exact replay_outOfFuel
+    | zero => exact replay_outOfFuel.toIn
     | succ fuel =>
       unfold execStmt
+      apply ReplayEquivalent.toIn
       apply
         replay_bind
           (replay_initClosures code (opaqueCells env decls funs free) env decls fns
@@ -1566,7 +1713,7 @@ private def checkReplayStmt {source : World} (allowLogical : Bool) (fuel : Nat) 
     (stmt : Stmt) (s : State source) :
     Option (ReplaySuccess (fun w => execStmt (W := w) fuel env stmt) s) :=
   if let some supported := replayableStmtWitness env stmt then
-    replaySuccessOfEquivalent (fun w => execStmt (W := w) fuel env stmt) s
+    replaySuccessOfIn (fun w => execStmt (W := w) fuel env stmt) s
       (fun _ => replay_execReplayable fuel env stmt supported.down)
   else checkReplayStmtExtra allowLogical fuel env stmt s
 
@@ -1663,7 +1810,7 @@ private theorem runUnit_literalDeclaration {source target : World} (fuel : Nat) 
     (id : Nat) (stmt : Stmt) (literal : literalDeclaration stmt) (s : State source) :
     runUnit (W := target) fuel env id stmt (replaceWorld target display s) =
       transportResult target display (runUnit (W := source) fuel env id stmt s) := by
-  exact (replay_inRegion id (replay_execLiteralDeclaration fuel env stmt literal)) display s
+  exact (replay_inRegion id (replay_execLiteralDeclaration fuel env stmt literal).toIn) display s
 
 private theorem runUnit_replayable {source target : World} (fuel : Nat) (env : Env) (id : Nat)
     (stmt : Stmt) (supported : replayableStmt env stmt) (s : State source) :
@@ -1693,6 +1840,7 @@ private theorem runUnits_replayable {source target : World} (fuel : Nat) (units 
     | throw value next => rfl
     | unknown why next => rfl
     | fuel => rfl
+    | violated _ => rfl
 
 /-- Check the operations reached by the concrete probe. Own data reads are
 checked against the current heap; unsupported reads retain the fallback. -/

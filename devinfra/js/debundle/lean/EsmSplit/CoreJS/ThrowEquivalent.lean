@@ -56,7 +56,9 @@ def ThrowEquivalent (worlds : World → Prop) (source candidate : Program) : Pro
   ∀ w, worlds w → ∀ display v out (world : Host w) view,
     ThrowsWith w display source v out world view ↔ ThrowsWith w display candidate v out world view
 
-/-- The same normal outcomes and the same uncaught exceptions. -/
+/-- The same normal outcomes and the same uncaught exceptions. A run that ends `violated` broke a
+promise the world declares (`World.sealed`); it is outside the declared promises, and neither
+relation (nor `StopEquivalent`) constrains it. -/
 def Preserves (worlds : World → Prop) (source candidate : Program) : Prop :=
   NormalEquivalent worlds source candidate ∧ ThrowEquivalent worlds source candidate
 
@@ -209,7 +211,8 @@ theorem runUnits_cons_apply (n : Nat) (u : LinkedUnit) (us : List LinkedUnit) (s
       | .ok _ t => runUnits n us t
       | .throw v t => .throw v t
       | .unknown why t => .unknown why t
-      | .fuel => .fuel := by
+      | .fuel => .fuel
+      | .violated promise => .violated promise := by
   unfold unitStep
   rw [show runUnits n (u :: us) s = (runUnit n u.env u.id u.stmt >>= fun _ => runUnits n us) s
     from rfl, M.bind_apply]
@@ -252,6 +255,11 @@ theorem throwsAt_append {n : Nat} {a b : List LinkedUnit} {s : State W} {v : Val
       constructor
       · rintro ⟨_, bad, _⟩; cases bad
       · rintro (⟨_, bad, _⟩ | ⟨_, bad, _⟩) <;> cases bad
+    | violated _ =>
+      simp only []
+      constructor
+      · rintro ⟨_, bad, _⟩; cases bad
+      · rintro (⟨_, bad, _⟩ | ⟨_, bad, _⟩) <;> cases bad
 
 /-- Crossed units that ignore a replaced region carry the replacement through every outcome. -/
 theorem runUnits_put {n r : Nat} {P : State W → Prop} {H : Array Obj} {C : Array Binding}
@@ -268,7 +276,7 @@ theorem runUnits_put {n r : Nat} {P : State W → Prop} {H : Array Obj} {C : Arr
     | ok f t' =>
       exact runUnits_put keep replace us (fun v hv => mem v (List.mem_cons_of_mem _ hv)) t'
         (keep t t' f u hu ht h)
-    | throw | unknown | fuel => rfl
+    | throw | unknown | fuel | violated => rfl
 
 theorem runUnits_keep {n : Nat} {P : State W → Prop} {crossed : List LinkedUnit}
     (keep : ∀ t t' f u, u ∈ crossed → P t → unitStep n u t = .ok f t' → P t') :
@@ -282,7 +290,7 @@ theorem runUnits_keep {n : Nat} {P : State W → Prop} {crossed : List LinkedUni
       rw [h] at run
       exact runUnits_keep keep us (fun v hv => mem v (List.mem_cons_of_mem _ hv)) t1 t'
         (keep t t1 f u (mem u List.mem_cons_self) ht h) run
-    | throw | unknown | fuel => rw [h] at run; cases run
+    | throw | unknown | fuel | violated => rw [h] at run; cases run
 
 /-- Every exposed node lies in a closed envelope that holds the thrown value. -/
 theorem Exposed.envelope {A : HeapNode → Prop} {t : State W} {v : Val} (access : Access [] A t)
@@ -408,6 +416,7 @@ theorem runUnits_pivot_throw (n r : Nat) (pre crossed suffix : List LinkedUnit) 
         exact ⟨t', rfl, hout, hworld, (hidden t0 p0 _ t' h H C).symm.trans hview⟩
       | ok _ _ | unknown _ _ => rw [h] at hrun; simp [Res.put] at hrun
       | fuel => rw [h] at hrun; simp [Res.put] at hrun
+      | violated _ => rw [h] at hrun; simp [Res.put] at hrun
     · rintro ⟨t, hrun, hout, hworld, hview⟩
       exact ⟨t.put r H C, by rw [hrun]; rfl, hout, hworld, (hidden t0 p0 v t hrun H C).trans hview⟩
   exact source.trans candidate.symm
@@ -451,6 +460,11 @@ theorem stopsAt_append {n : Nat} {a b : List LinkedUnit} {s : State W}
         · exact ⟨why, t, ⟨rfl, rfl⟩, rest⟩
         · cases bad
     | fuel =>
+      simp only []
+      constructor
+      · rintro ⟨_, _, bad, _⟩; cases bad
+      · rintro (⟨_, _, bad, _⟩ | ⟨_, bad, _⟩) <;> cases bad
+    | violated _ =>
       simp only []
       constructor
       · rintro ⟨_, _, bad, _⟩; cases bad
@@ -513,6 +527,7 @@ theorem runUnits_pivot_stop (n r : Nat) (pre crossed suffix : List LinkedUnit) (
         exact ⟨_, t', rfl, hout, hworld, (hidden t0 p0 _ t' h H C).symm.trans hview⟩
       | ok _ _ | throw _ _ => rw [h] at hrun; simp [Res.put] at hrun
       | fuel => rw [h] at hrun; simp [Res.put] at hrun
+      | violated _ => rw [h] at hrun; simp [Res.put] at hrun
     · rintro ⟨why, t, hrun, hout, hworld, hview⟩
       exact ⟨why, t.put r H C, by rw [hrun]; rfl, hout, hworld,
         (hidden t0 p0 why t hrun H C).trans hview⟩

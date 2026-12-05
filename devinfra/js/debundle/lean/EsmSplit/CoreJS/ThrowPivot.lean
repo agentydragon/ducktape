@@ -229,7 +229,8 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
       Sized { t with region := pivot.id + 1 } := by
     intro w display t ht
     obtain ⟨_, heap, cells, _⟩ := ht
-    exact ⟨by simpa [heap, linkState] using heapRow, by simpa [cells, linkState] using cellRow⟩
+    exact ⟨by simpa [heap, linkState] using heapRow, by simpa [cells, linkState] using cellRow,
+      Nat.succ_ne_zero _⟩
   split at h
   · rename_i kind x e hs
     simp only [Bool.and_eq_true, Bool.or_eq_true] at h
@@ -381,7 +382,7 @@ theorem runUnits_idle {n : Nat} {pivot : LinkedUnit}
       have := runUnits_idle idle a b t (runUnit_region h)
       simp only [List.append_assoc] at this
       exact this
-    | throw | unknown | fuel => rfl
+    | throw | unknown | fuel | violated => rfl
 
 theorem Local.of_false {r : Nat} {R : Addr → Prop} {α : Type} {m : M W α}
     (h : Local r (fun _ => False) m) : Local r R m :=
