@@ -100,8 +100,7 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 	} else {
 		report.warn("Cannot open detail log: " + err.Error())
 	}
-	defer report.clearProgress()
-	report.progress(false)
+	defer report.stopProgress()
 
 	var operations baseOperations
 	if len(locations) != 0 {

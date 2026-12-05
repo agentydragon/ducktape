@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 func fixtureGit(t *testing.T, path string, args ...string) string {
@@ -264,7 +264,7 @@ func TestTerminalProgressFitsAndAligns(t *testing.T) {
 	for _, prune := range []bool{false, true} {
 		report.prune = prune
 		for _, width := range []int{30, 70, 79, 90} {
-			frame := report.progressFrameWithTitle(width, "Workspace cleanup")
+			frame := report.progressFrame("Workspace cleanup").render(width)
 			if !strings.Contains(frame, "Worktrees") || !strings.Contains(frame, "Branches") || lipgloss.Width(frame) > width {
 				t.Fatalf("bad progress layout at width %d in prune=%v:\n%s", width, prune, frame)
 			}
@@ -278,37 +278,20 @@ func TestTerminalProgressFitsAndAligns(t *testing.T) {
 	}
 }
 
-type progressWrites []string
+func TestProgressViewResizesWithBubbleTea(t *testing.T) {
+	report := newReport(io.Discard, io.Discard, false, false, false, nil)
+	report.addGitInventory(gitInventory{kind: gitWorktrees, total: 2})
+	report.gitInspected(gitFinding{kind: gitWorktrees, verdict: keep})
+	model := progressModel{frame: report.progressFrame("Workspace cleanup"), width: 80}
+	report.gitInspected(gitFinding{kind: gitWorktrees, verdict: candidate})
 
-func (writes *progressWrites) Write(data []byte) (int, error) {
-	*writes = append(*writes, string(data))
-	return len(data), nil
-}
-
-func TestTerminalProgressUpdatesWithoutBlanking(t *testing.T) {
-	var live terminalProgress
-	var writes progressWrites
-	live.paint(&writes, "Scan\nBazel bases 0/10")
-	live.paint(&writes, "Scan\nBazel bases 0/10")
-	if len(writes) != 1 || !strings.HasPrefix(writes[0], ansi.HideCursor) {
-		t.Fatalf("stable frame should write once and hide the cursor: %q", writes)
+	wide := model.View()
+	if !wide.AltScreen || !strings.Contains(wide.Content, "━") || !strings.Contains(wide.Content, "1/2") {
+		t.Fatalf("unexpected wide view: %q", wide.Content)
 	}
-
-	live.paint(&writes, "Scan\nBazel bases 1/10")
-	if len(writes) != 2 || strings.Contains(writes[1], ansi.EraseEntireLine) ||
-		!strings.Contains(writes[1], "Bazel bases 1/10"+ansi.EraseLineRight) {
-		t.Fatalf("changed frame should replace text in a single write: %q", writes)
-	}
-
-	live.paint(&writes, "Scan")
-	wantShrink := "\r" + ansi.CursorUp(1) + "Scan" + ansi.EraseLineRight + "\n\r" + ansi.EraseLineRight + ansi.CursorUp(1)
-	if len(writes) != 3 || writes[2] != wantShrink {
-		t.Fatalf("shrinking a frame should remove its old trailing line: %q", writes)
-	}
-
-	live.clear(&writes)
-	live.clear(&writes)
-	if len(writes) != 4 || !strings.HasSuffix(writes[3], ansi.ShowCursor) {
-		t.Fatalf("clearing the frame should restore the cursor once: %q", writes)
+	next, _ := model.Update(tea.WindowSizeMsg{Width: 30, Height: 24})
+	narrow := next.View()
+	if !narrow.AltScreen || !strings.Contains(narrow.Content, "Worktrees 1/2") || lipgloss.Width(narrow.Content) >= 30 {
+		t.Fatalf("unexpected narrow view: %q", narrow.Content)
 	}
 }

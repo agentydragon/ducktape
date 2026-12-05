@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/dustin/go-humanize"
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
@@ -46,8 +45,7 @@ type baseReport struct {
 	showAll     bool
 	sizes       bool
 	prune       bool
-	terminalFD  int
-	live        terminalProgress
+	live        *terminalProgress
 	showBases   bool
 	gitRows     map[itemKind]gitReportRow
 	checkingPRs bool
@@ -58,11 +56,8 @@ func newReport(out, progress io.Writer, prune, showAll, sizes bool, locations []
 	report := &baseReport{
 		out: out, progressOut: progress, prune: prune, showAll: showAll, sizes: sizes,
 		total: len(locations), verdicts: map[verdict]int{}, removals: map[removalStatus]int{},
-		log: slog.New(slog.NewTextHandler(io.Discard, nil)), terminalFD: -1,
+		log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
 		showBases: true, gitRows: map[itemKind]gitReportRow{},
-	}
-	if file, ok := progress.(*os.File); ok && os.Getenv("TERM") != "dumb" && term.IsTerminal(int(file.Fd())) {
-		report.terminalFD = int(file.Fd())
 	}
 	if prune {
 		paths := make([]string, 0, len(locations))
@@ -161,13 +156,11 @@ func (r *baseReport) inspected(ctx context.Context, finding baseFinding) {
 		r.warn(fmt.Sprintf("Review %q: %s", finding.location.path, finding.reason))
 	}
 	if r.showAll {
-		r.clearProgress()
 		fmt.Fprintf(r.out, "%s %q: %s\n", finding.verdict, finding.location.path, finding.reason)
 	}
 	// Exact sizing can be much slower than inspection. It runs only in
 	// preview when explicitly requested.
 	if r.sizes && finding.verdict == candidate {
-		r.clearProgress()
 		size, err := exec.CommandContext(ctx, "du", "-sx", "-B1", "--", finding.location.path).Output()
 		amount, _, _ := strings.Cut(string(size), "\t")
 		if n, parseErr := strconv.ParseUint(amount, 10, 64); err == nil && parseErr == nil {
@@ -189,7 +182,6 @@ func (r *baseReport) finished(result removalResult) {
 		r.warn(message)
 	}
 	if r.showAll {
-		r.clearProgress()
 		fmt.Fprintf(r.out, "%s %q\n", result.status, result.path)
 	}
 }
@@ -227,7 +219,6 @@ func (r *baseReport) gitInspected(item gitFinding) {
 		r.warn(fmt.Sprintf("Review %s %q: %s", strings.ToLower(string(item.kind)), item.item, item.reason))
 	}
 	if r.showAll {
-		r.clearProgress()
 		fmt.Fprintf(r.out, "%s %s %q: %s\n", item.kind, item.verdict, item.item, item.reason)
 	}
 }
@@ -239,7 +230,6 @@ func (r *baseReport) gitFinished(item gitOutcome) {
 		r.warn(fmt.Sprintf("%s %q: %s", item.status, item.item, item.reason))
 	}
 	if r.showAll {
-		r.clearProgress()
 		fmt.Fprintf(r.out, "%s %s %q\n", item.kind, item.status, item.item)
 	}
 }
@@ -252,152 +242,20 @@ func (r *baseReport) failures() int {
 	return count
 }
 
-func (r *baseReport) progress(stopping bool) {
-	if r.terminalFD < 0 {
-		return
-	}
-	width, _, err := term.GetSize(r.terminalFD)
-	if err != nil || width < 2 {
-		r.clearProgress()
-		return
-	}
-	title := "Workspace cleanup"
-	if stopping {
-		title = "Stopping workspace cleanup"
-	}
-	r.live.paint(r.progressOut, r.progressFrameWithTitle(width-1, title))
-}
-
-func (r *baseReport) progressFrameWithTitle(width int, title string) string {
-	var lines []string
-	if r.checkingPRs {
-		title += " · checking GitHub PRs"
-	}
-	style := lipgloss.NewStyle()
-	heading, subtle, filledBar := style, style, style
-	if os.Getenv("NO_COLOR") == "" {
-		heading, subtle = style.Bold(true), style.Faint(true)
-		filledBar = style.Foreground(lipgloss.Color("6"))
-	}
-	lines = append(lines, heading.MaxWidth(width).Render(title))
-	wide := width >= 58
-	if wide {
-		header := fmt.Sprintf("%-12s %10s %8s %6s %8s", "", "Inspected", "Eligible", "Kept", "Review")
-		if r.prune {
-			header += "  Removed"
-		}
-		lines = append(lines, subtle.Render(header))
-	}
-	for _, kind := range []itemKind{bazelBases, gitWorktrees, gitBranches} {
-		row, ok := r.gitRows[kind]
-		if kind == bazelBases && r.showBases {
-			row, ok = gitReportRow{total: r.total, verdicts: r.verdicts, removals: r.removals}, true
-		}
-		if !ok {
-			continue
-		}
-		count := fmt.Sprintf("%d/%d", row.scanned(), row.total)
-		var line string
-		if wide {
-			line = fmt.Sprintf("%-12s %10s %8d %6d %8d", kind, count, row.verdicts[candidate], row.verdicts[keep], row.verdicts[review])
-			if r.prune {
-				line += fmt.Sprintf(" %8d", row.removals[removed])
-			}
-		} else {
-			line = fmt.Sprintf("%s %s · %d eligible", kind, count, row.verdicts[candidate])
-			if r.prune {
-				line += fmt.Sprintf(" · %d removed", row.removals[removed])
-			}
-		}
-		barWidth := min(12, width-lipgloss.Width(line)-2)
-		if barWidth >= 4 && row.total > 0 {
-			done := min(barWidth, row.scanned()*barWidth/row.total)
-			line += "  " + filledBar.Render(strings.Repeat("━", done)) + strings.Repeat("─", barWidth-done)
-		}
-		lines = append(lines, style.MaxWidth(width).Render(line))
-	}
-	if r.prune && r.tracksSpace() {
-		lines = append(lines, lipgloss.NewStyle().MaxWidth(width).Render(r.spaceChanges()))
-	}
-	return strings.Join(lines, "\n")
-}
-
-func (r *baseReport) clearProgress() {
-	r.live.clear(r.progressOut)
-}
-
-// terminalProgress owns the live lines at the bottom of the terminal. The
-// cursor stays on the last line until the frame is replaced or cleared.
-type terminalProgress struct {
-	frame string
-}
-
-func (p *terminalProgress) paint(out io.Writer, frame string) {
-	if frame == p.frame {
-		return
-	}
-
-	var patch strings.Builder
-	oldLines := 0
-	if p.frame == "" {
-		patch.WriteString(ansi.HideCursor)
-	} else {
-		oldLines = strings.Count(p.frame, "\n") + 1
-		patch.WriteByte('\r')
-		if oldLines > 1 {
-			patch.WriteString(ansi.CursorUp(oldLines - 1))
-		}
-	}
-
-	// Print each replacement before erasing any leftover text. Submit the
-	// whole update together so the terminal never sees an empty frame.
-	rows := strings.Split(frame, "\n")
-	for i, row := range rows {
-		if i > 0 {
-			patch.WriteString("\n\r")
-		}
-		patch.WriteString(row)
-		patch.WriteString(ansi.EraseLineRight)
-	}
-	if extra := oldLines - len(rows); extra > 0 {
-		patch.WriteString(strings.Repeat("\n\r"+ansi.EraseLineRight, extra))
-		patch.WriteString(ansi.CursorUp(extra))
-	}
-	_, _ = io.WriteString(out, patch.String())
-	p.frame = frame
-}
-
-func (p *terminalProgress) clear(out io.Writer) {
-	if p.frame == "" {
-		return
-	}
-
-	var patch strings.Builder
-	for i := 0; i <= strings.Count(p.frame, "\n"); i++ {
-		if i > 0 {
-			patch.WriteString(ansi.CursorUp(1))
-		}
-		patch.WriteString("\r" + ansi.EraseEntireLine)
-	}
-	patch.WriteString(ansi.ShowCursor)
-	_, _ = io.WriteString(out, patch.String())
-	p.frame = ""
-}
-
 func (r *baseReport) tracksSpace() bool {
 	_, worktrees := r.gitRows[gitWorktrees]
 	return r.showBases || worktrees
 }
 
 func (r *baseReport) finish(interrupted bool) {
-	r.clearProgress()
+	r.stopProgress()
 	if output, ok := r.out.(*os.File); ok && os.Getenv("TERM") != "dumb" && term.IsTerminal(int(output.Fd())) {
 		if width, _, err := term.GetSize(int(output.Fd())); err == nil && width > 1 {
 			title := "Workspace cleanup complete"
 			if interrupted {
 				title = "Workspace cleanup interrupted"
 			}
-			lipgloss.Fprintln(output, r.progressFrameWithTitle(width-1, title))
+			lipgloss.Fprintln(output, r.progressFrame(title).render(width-1))
 			skippedCount, pendingCount, failedCount := r.removals[skipped], r.removals[pending], r.removals[failed]
 			for _, row := range r.gitRows {
 				skippedCount += row.removals[skipped]
