@@ -91,6 +91,7 @@ use_repo(
     agentplane_provider_k8s_api = "io_k8s_api",
     agentplane_provider_k8s_apimachinery = "io_k8s_apimachinery",
     agentplane_provider_k8s_client_go = "io_k8s_client_go",
+    agentplane_provider_kubevirt_api = "io_kubevirt_api",
 )
 
 # COSI Runtime's generated BUILD files import this transitive module directly.

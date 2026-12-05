@@ -50,3 +50,13 @@ agentplane_api_codegen(
     src = ":deepcopy_inputs",
     importpath = "github.com/agentydragon/ducktape/agentplane/sandboxes/api",
 )
+
+# The Crossplane provider compiles these against its own Kubernetes and KubeVirt dependency versions.
+filegroup(
+    name = "provider_api_sources",
+    srcs = [
+        "types.go",
+        ":deepcopy",
+    ],
+    visibility = ["//cluster/providers/agentplane/apis/v1alpha1:__pkg__"],
+)
