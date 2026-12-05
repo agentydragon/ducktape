@@ -2,7 +2,7 @@
 
 ## Codex workers driven from Claude Code
 
-The `codex_workers` skill (`skills/codex_workers/`) covers launching, monitoring, prompting,
+The `claude_codex_workers` skill (`skills/claude_codex_workers/`) covers launching, monitoring, prompting,
 resuming and debriefing local Codex workers. Remaining gaps:
 
 - [ ] Decide model and effort per task, and how many Codex workers may run at once. `AGENTS.md` names
