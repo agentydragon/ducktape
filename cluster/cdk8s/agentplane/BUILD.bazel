@@ -1323,6 +1323,7 @@ py_test(
         ":environment_sandbox",
         ":environment_service",
         ":notifications",
+        ":policy_controller",
         ":runner_gateway",
         ":sandbox_controller",
         ":staging",
