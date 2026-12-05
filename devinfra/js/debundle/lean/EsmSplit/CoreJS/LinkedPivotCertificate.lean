@@ -15,10 +15,10 @@ theorem checkedPivot_move {W : World} {ready : State W} {pre crossed suffix} {pi
     (checks : CheckedPivot ready pre crossed pivot) :
     runUnits n (pre ++ crossed ++ [pivot] ++ suffix) ready = .ok () final ↔
       runUnits n (pre ++ [pivot] ++ crossed ++ suffix) ready = .ok () final := by
-  refine runUnits_pivot_normal n final (fun _ => False) _ checks.access localStep ?_
+  refine runUnits_pivot_normal (G := fun _ => True) n final (fun _ => False) _ checks.access localStep ?_
   intro u hu
   obtain ⟨away, scope⟩ := checks.scope u hu
-  refine ⟨fun eq => away (congrArg (· + 1) eq), [], by simp, ?_⟩
+  refine ⟨fun eq => away (congrArg (· + 1) eq), trivial, [], by simp, ?_⟩
   rw [← capture_faithful n u.env u.stmt u.stmt.free (fun _ h => h)]
   have frames :=
     evaluatorFrames W (r := pivot.id + 1) (by omega) (R := fun _ => False) (fun _ _ h => h) n

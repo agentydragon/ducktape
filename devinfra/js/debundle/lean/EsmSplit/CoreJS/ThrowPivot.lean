@@ -18,7 +18,7 @@ theorem isolated_rows {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit} (safe : Isolat
     t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]? := by
   obtain ⟨_, frame⟩ := isolatedFrame (w := W) hq n safe
   obtain ⟨v, hv, rfl⟩ := runUnit_ok run
-  have keeps := frame.preserves { s with region := u.id + 1 } (CoreJS.LinkedBehavior.Access.withRegion access _) safe.1
+  have keeps := frame.preserves { s with region := u.id + 1 } (CoreJS.LinkedBehavior.Access.withRegion access _) ⟨safe.1, trivial⟩
   rw [hv] at keeps
   exact ⟨keeps.heap, keeps.cells⟩
 
@@ -70,7 +70,7 @@ theorem isolated_throw {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit} (safe : Isola
     {s t : State W} {v : Val} (access : Access [] (Outside q) s)
     (run : unitStep n u s = .throw v t) : Access [] (Outside q) t ∧ SafeVal (Outside q) v := by
   obtain ⟨_, frame⟩ := isolatedFrame (w := W) hq n safe
-  have hp := frame.accessible _ (Access.withRegion access (u.id + 1)) safe.1
+  have hp := frame.accessible _ (Access.withRegion access (u.id + 1)) ⟨safe.1, trivial⟩
   unfold unitStep runUnit at run
   rw [inRegion_result] at run
   cases h : execStmt n u.env u.stmt { s with region := u.id + 1 } with

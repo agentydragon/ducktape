@@ -18,8 +18,8 @@ theorem allocate_fresh {prototype addr : Addr} {s t : State W}
   · cases step
 
 theorem allocate_reachFrame {r R cells A} (prototype : Addr) (root : A (.obj prototype))
-    (outside : ∀ addr : Addr, addr.region ≠ r → A (.obj addr)) :
-    ReachFrame r R cells A (fun addr => A (.obj addr)) (allocate prototype : M W Addr) := by
+    (outside : ∀ addr : Addr, Runs G r addr.region → A (.obj addr)) :
+    ReachFrame G r R cells A (fun addr => A (.obj addr)) (allocate prototype : M W Addr) := by
   apply reachFrame_alloc _ _ outside
   intro node h
   simp [pendingObject, Obj.nodes, PromiseSlot.nodes] at h
@@ -72,7 +72,7 @@ theorem settlement_edges {A : HeapNode → Prop} {obj : Obj} {value : Val} (safe
 
 private theorem settle_reachFrame {r R cells A} (away : Away r R A) {promise : Addr}
     (hp : A (.obj promise)) {value : Val} (safe : SafeVal A value) (reject : Bool) :
-    ReachFrame r R cells A (SafeVal A)
+    ReachFrame G r R cells A (SafeVal A)
       (settle promise (if reject then .rejected value else .fulfilled value) : M W Val) := by
   unfold settle
   apply (reachFrame_getObj away hp).bind
@@ -104,7 +104,7 @@ private theorem complete_reachFrame {r R cells A} (away : Away r R A) (promise :
       match result with
       | .ok value => SafeVal A value
       | .error value => SafeVal A value) :
-    ReachFrame r R cells A (SafeVal A) (complete promise result : M W Val) := by
+    ReachFrame G r R cells A (SafeVal A) (complete promise result : M W Val) := by
   cases result with
   | error v => exact settle_reachFrame away hp safe true
   | ok v =>
@@ -114,9 +114,9 @@ private theorem complete_reachFrame {r R cells A} (away : Away r R A) (promise :
       | exact reachFrame_unknown r R cells A _ _
 
 theorem invokeBody_reachFrame {r R cells A} (away : Away r R A) (prototype : Addr)
-    (root : A (.obj prototype)) (outside : ∀ a : Addr, a.region ≠ r → A (.obj a)) {body : M W Val}
-    (run : ReachFrame r R cells A (SafeVal A) body) :
-    ReachFrame r R cells A (SafeVal A) (invokeBody prototype body) := by
+    (root : A (.obj prototype)) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) {body : M W Val}
+    (run : ReachFrame G r R cells A (SafeVal A) body) :
+    ReachFrame G r R cells A (SafeVal A) (invokeBody prototype body) := by
   unfold invokeBody
   apply (allocate_reachFrame prototype root outside).bind
   intro promise hp

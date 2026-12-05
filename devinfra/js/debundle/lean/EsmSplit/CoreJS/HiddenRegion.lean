@@ -17,7 +17,7 @@ theorem unit_restore {w : World} {n q} (hq : q ≠ 0) {u : LinkedUnit}
   have orig : (execStmt n e st : M w Flow) = execStmt n env st :=
     capture_faithful n env st st.free (fun _ h => h)
   rw [orig] at frame
-  refine ⟨?_, fun _ _ run => frame.runUnit_access safe.1 access run⟩
+  refine ⟨?_, fun _ _ run => frame.runUnit_access ⟨safe.1, trivial⟩ access run⟩
   let localState := { s with region := id + 1 }
   have scope : Access [] (Outside q) localState := by
     refine ⟨access.handed, access.supplied, ?_⟩
@@ -25,7 +25,7 @@ theorem unit_restore {w : World} {n q} (hq : q ≠ 0) {u : LinkedUnit}
     cases edge with
     | obj h m => exact access.closed _ _ hs (.obj h m)
     | cell h m => exact access.closed _ _ hs (.cell h m)
-  have same := frame.replace localState H C scope safe.1
+  have same := frame.replace localState H C scope ⟨safe.1, trivial⟩
   change
     ((execStmt n env st >>= _) (localState.put q H C)) =
       ((execStmt n env st >>= _) localState).put q H C

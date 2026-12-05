@@ -197,7 +197,7 @@ theorem isolated_cellAt {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
     ⟨access.handed, access.supplied, fun src dst hsrc edge => by
       cases edge with
       | obj ho hm => exact access.closed _ _ hsrc (.obj ho hm)
-      | cell hc' hm => exact access.closed _ _ hsrc (.cell hc' hm)⟩ safe.1
+      | cell hc' hm => exact access.closed _ _ hsrc (.cell hc' hm)⟩ ⟨safe.1, trivial⟩
   rw [hv] at keeps
   change (v.cells[c.region]?).bind (·[c.index]?) = (s.cells[c.region]?).bind (·[c.index]?)
   rw [hc, keeps.cells]
