@@ -3658,6 +3658,9 @@ flowchart LR
     SANDBOX_RECORD_DB -. if registration and Identity share a database .-> IDENTITY_CLAIMS_RETIRE
     KUBERNETES_DECOUPLING_DESIGN -. same direction .-> SANDBOX_RECORD_DB
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
+    UID_CANONICAL_REFERENCES[Unscheduled: UIDs as canonical references, names for lookup]
+    SANDBOX_RECORD_DB -. Environment references after the move .-> UID_CANONICAL_REFERENCES
+    SANDBOX_TEMPLATE_RECORD_DB -. template reference after the move .-> UID_CANONICAL_REFERENCES
     SESSION_SUBAGENT_DELEGATION[Design: a Session creates and messages a sub-Session]
     SESSION_ACCESS_GROUPING_DESIGN --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox target, grant and migration]
     SESSION_IDENTITY_AUTHZ --> SESSION_CROSS_IDENTITY_AUTHORITY[Deferred: acting on another Identity's Sessions]
@@ -3724,6 +3727,30 @@ the Identity database. `RECORD_COLOCATION_DESIGN` decides which references shoul
 which owner can enforce that rule. Retire each owner's claim and repair loop once its chosen rule
 works under concurrent binding and deletion. After the last owner moves, remove the claims table,
 RPCs, clients, settings and fixtures.
+
+### `UID_CANONICAL_REFERENCES` — use UIDs as canonical references and names for lookup
+
+**Direction (operator, 2026-12-05):** "yeah, i think we should probably just enforce unique names,
+and otherwise use uid as the canonical identifier". Names stay unique among live records of a kind
+and serve lookup and display. Stored references and requests between services carry UIDs. The
+[review inventory](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference) lists
+the name references to switch, one PR each:
+
+- **Environment references:** the acting Identity after `SANDBOX_RECORD_DB`, the template after
+  `SANDBOX_TEMPLATE_RECORD_DB`.
+- **Policy catalog:** a binding's PolicySets, a rule's EgressCredential and a grant's
+  KubernetesRoleSets; the name in the policy record key; unowned bindings and standing
+  registrations that follow an Identity name.
+- **Attribution:** egress decision history and a mailbox message's sender Environment.
+- **Caller edges:** EnvironmentService lookup by name, and targets without a Kubernetes namespace;
+  the CLI accepts names and shows the UIDs it resolved.
+
+**Open:** whether each Git declaration resolves its name once or on every reconcile (Crossplane's
+`IfNotPresent` or `Always`). Following a name decides whether a grant reaches a recreated Identity,
+so settle it with the deletion rule in `RECORD_COLOCATION_DESIGN`.
+
+**Exit:** no stored reference or request between services identifies an Agentplane record by name;
+names remain in lookups, display copies and Git declarations.
 
 ### `ENVIRONMENT_SERVICE_SOLE_OWNER` — EnvironmentService is the only reader and writer of Sandbox records
 

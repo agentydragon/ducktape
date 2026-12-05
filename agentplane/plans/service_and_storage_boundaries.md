@@ -27,6 +27,7 @@ in this document. The following parts still need a data or process decision.
 | Inference                 | The combined binary is on `devel`. Staging serves standalone inference.                                                                                      | Land the opt-in endpoint, verify the hosted and sampler paths through staging cutover and rollback, then retire the standalone deployment. [Inference cutover](#should-llm-ingress-run-in-the-central-egress-proxy)                          |
 | Command execution         | Dispatcher checks the execution Identity UID at admission and again before delivering queued Session commands. Standalone shell Actions run in Action boxes. | Choose the API for running a standalone command in an Environment. Enforce its Identity binding when accepting the command and again before executing queued work. [Command authorization](#who-can-run-commands-in-an-environment)          |
 | Kubernetes-free operation | An external MCP client completes a remote Action without an API server in the integration test.                                                              | Choose which other workflows a cluster-free installation must support and exercise their full paths. [Deployment examples and evidence](#which-capabilities-can-run-on-their-own)                                                            |
+| Canonical UIDs            | Sessions, Connections, Action requests, subscriptions and the Dispatcher queue reference records by UID.                                                     | Switch the name references this review lists to UIDs, starting after each record moves to a database. [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)                                                                      |
 | Database migrations       | Services run versioned Goose migrations at startup.                                                                                                          | Squash the migrations after the cutovers settle. Verify fresh and already-deployed schemas. [Later database cleanup](#what-the-review-can-change)                                                                                            |
 
 For completed work, see the [Identity and policy migrations](#boundaries-discussed-so-far), [Kubernetes account and grant migration](#who-owns-requests-for-kubernetes-accounts-and-access) and [egress credential migration](#where-does-an-egress-credential-get-its-value). Git-provisioned Identities already follow Crossplane → PolicyService → PostgreSQL. Identity deletion still checks native workload registrations until their handoff.
@@ -41,6 +42,7 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 - Where should first-party routes terminate? Who may spend through the inference gateway? [Sidecar routing](#how-should-a-sandbox-sidecar-reach-agentplane-services) · [Inference grants](#should-llm-ingress-run-in-the-central-egress-proxy)
 - Should receivers trust facts carried in the workload certificate and a pushed revocation list instead of asking PolicyService on every request? [Certificate verification](#can-certificates-and-revocation-replace-the-per-request-lookup)
 - For the registration handoff, is a pinned rollback image sufficient or should Pod admission enforce compatible issuer images? [Issuer rollback](#where-does-workload-registration-end-and-provisioning-begin)
+- Should a Git declaration resolve a name to a UID once, or on every reconcile so that it follows a reused name? [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)
 
 ## What Agentplane must support
 
@@ -517,6 +519,129 @@ historical attribution. Compare two consistent rules for live authority: refuse 
 until references are released, or allow deletion and refuse further use of the deleted UID.
 Owned grants can be removed with their owner; history can retain the old UID under either
 rule. Settle this contract across components before deciding which need shared storage.
+
+### Where does Agentplane use names, and where UIDs?
+
+**Direction, December 5.** The operator first offered a "tentative unconfirmed take": "use uids
+internally but allow lookup by name". In reply to the inventory below, they added: "yeah, i think
+we should probably just enforce unique names, and otherwise use uid as the canonical identifier".
+This review reads that as names unique among live records of a kind, which a lookup needs, and UIDs
+in every stored reference and every request between services. Display labels, such as a
+Connection's display name or a thread title, stay free text. It extends the convention above from
+Identities to every record. Inventory traced on `devel` at 29712d2e from code, not staging data.
+[Identity ownership](identity_ownership.md#what-names-an-identity) lists each Identity reference
+and what deletion does to it; the table below summarizes those.
+
+Every record kind already has a UID that a same-name successor does not share. Kubernetes assigns
+it to the Sandbox, SandboxTemplate and WorkloadCredential CRs, PolicyService to its records, and
+callers to Sessions. The question is which of the two each stored reference and request uses.
+
+| Record                                                                                                    | Stored key                                                                                                 | Referenced by other records                                                                                                                                                                                                                                                               | Addressed by callers                                                                                                                                                                            |
+| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity                                                                                                  | `uid` primary key; the name is unique among live records                                                   | Name and UID: Sessions, Connections, Action requests, mailbox senders, subscriptions, History, claims, Identity-owned bindings. Name only: `Sandbox.spec.identity`, unowned PolicyBindings, PolicySet `boundIdentity` selectors, standing WorkloadCredentials, egress decision history    | `GetIdentity` by name. `DeleteIdentity`, `GrantIdentityPolicyBinding` and `CreateSession` by name and UID. `CreateEnvironment` and `SetEnvironmentIdentity` by name. Web UI `/identities/:name` |
+| Environment (Sandbox CR)                                                                                  | Kubernetes namespace and name, plus its Kubernetes UID                                                     | Name and UID: Session placement, Dispatcher queue, History, launcher grants. Name with optional UID: PolicySet Environment and inbox-access selectors. Name only: mailbox `sender_sandbox`, `DispatchFilter.sandbox`. Named after it: its Pod, PVCs, WorkloadCredential and workload SVID | EnvironmentService requires namespace, name and UID together; create takes a name. CLI `environments get NAMESPACE NAME UID`. Web UI `/sandboxes/:name`                                         |
+| SandboxTemplate                                                                                           | Kubernetes namespace and name                                                                              | Name only: `Sandbox.spec.template`, launch presets, launcher-relay admission, derived ConfigMap and sidecar names                                                                                                                                                                         | `ListEnvironmentTemplates` returns names                                                                                                                                                        |
+| Session                                                                                                   | Caller-minted UUID; the App's thread title is presentation                                                 | By ID: Dispatcher, mailbox, subscriptions, History, claims, App thread                                                                                                                                                                                                                    | By ID in RPCs, the CLI and the web UI                                                                                                                                                           |
+| PolicySet, PolicyBinding, EgressCredential, KubernetesRoleSet, ServiceAccountGrant, ManagedServiceAccount | `policy_object` primary key is kind and name; `uid` is unique                                              | Name only among themselves: a binding's `policySets`, a rule's `credentialRef`, a grant's `roleSets`. Egress decisions record the admitting binding and PolicySet by name                                                                                                                 | Get and create by name. Update and delete by name with `record_uid` as a fence; the Crossplane provider supplies it from status                                                                 |
+| Workload registration                                                                                     | Kubernetes CR today. The prepared table keys `uid` and keeps the namespace and name unique among live rows | Named after its owner. Subject Identity by name and UID for Sandboxes and Action boxes, by name only for standing registrations                                                                                                                                                           | SVID URI `spiffe://agentplane/<namespace>/<name>/<credentialID>`; each new binding mints a credential ID                                                                                        |
+| Connection, Action request, subscription, mailbox entry                                                   | Opaque ID                                                                                                  | By ID, with the Identity pinned by name and UID                                                                                                                                                                                                                                           | By ID. A Connection's display name is presentation only                                                                                                                                         |
+
+Service SPIFFE IDs, inbox tags, Action groups and launch presets are names by design. They label
+configuration rather than records that are deleted and recreated.
+[Policy schema](../policy_controller/internal/identitystore/migrations/00004_policy_objects.sql) ·
+[Dispatcher schema](../session_dispatcher/migrations/dispatcher/00014_baseline.sql) ·
+[EnvironmentService](../environments/v1/environment_service.proto) ·
+[Sandbox types](../sandboxes/api/types.go)
+
+#### Where a name is the durable reference
+
+Most of these come from Kubernetes, where namespace and name are an object's key.
+
+1. **A Sandbox's acting Identity.** `spec.identity` holds a name. The controller resolves it at
+   each start and pins the UID in that incarnation's credential, so a running workload never
+   changes Identity. A stopped Sandbox resolves the name again at its next start. Today its claim
+   makes `DeleteIdentity` refuse, so no successor can appear while the Sandbox exists. If deletion
+   revoked instead ([simplification 1](#simplifications-to-review-next)), the next start would act
+   as a same-name successor.
+   [`readIdentity`](../environments/internal/controller/identity.go) · [Credential subject](../environments/internal/runtimecredentials/requests.go)
+2. **A Sandbox's template.** `spec.template` is read again at every start. The open template
+   rename, [#20747](https://github.com/agentydragon/ducktape/pull/20747), notes that a stopped
+   Sandbox would then fail its next start with `TemplateNotFound` until someone repoints it. The
+   template move must keep names stable for the same reason. An edit to a template reaches every
+   Sandbox naming it at its next start, and nothing records which content a Sandbox launched from.
+   [Template move](task_dag.md#sandbox_template_record_db--move-sandboxtemplates-into-the-agentplane-database)
+3. **References within the policy catalog.** Deleting a PolicySet or EgressCredential that others
+   name is not refused. The binding grants nothing for it until a record of that name exists again,
+   and [binding diagnostics](#what-does-binding-readiness-tell-an-operator) report it missing.
+   Recreating it under the same name grants again with no write to the binding. That includes
+   Identity-owned bindings, which pin their Identity's UID but name their PolicySets. Kubernetes
+   RBAC works the same way: a RoleBinding names its Role.
+   [Policy deletion](../policy_controller/internal/rpc/policy_crud.go)
+4. **Declarative subjects.** An unowned PolicyBinding names its Identity, and policy readers
+   follow the name. PolicyService also stores the UID it resolved on write and refuses
+   `DeleteIdentity` while the binding exists. Standing registrations and their Crossplane
+   declaration follow the live Identity of their name. The code cites an operator decision of
+   November 10: a record rendered from Git cannot know a UID.
+   [Reader matching](../policy/reader/index.go) · [`IdentitySubject`](../identity/credentials/api/v1alpha1/types.go)
+5. **Attribution by name.** Egress decision history stores the Identity name only, and its filter
+   spans every incarnation of that name. A mailbox message pins its sender Identity but names its
+   sender Sandbox. Later, records from two incarnations cannot be told apart.
+   [Decision filter](../egress/api/admin/egress_admin.proto) · [`MailboxMessage`](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)
+6. **No record can be renamed.** PolicySets, bindings and the other policy records use their name
+   in the primary key. A Crossplane Identity's external name is fixed at creation. A Sandbox's Pod,
+   PVCs and WorkloadCredential take its name. A rename means a new record and a rewrite of every
+   referrer, as #20747 shows.
+7. **Kubernetes namespaces in Agentplane APIs.** `EnvironmentTarget`, `DeleteIdentityRequest`,
+   `PolicyResourceIdentity`, `WorkloadRegistrationOwner` and the workload SVID carry one. A
+   [cluster-free installation](#what-agentplane-must-support) has none. The
+   [attachment key decision](#where-does-workload-registration-end-and-provisioning-begin) already
+   drops it from the SVID.
+
+#### Where callers must already hold a UID
+
+EnvironmentService refuses a read or change without namespace, name and UID, and offers no lookup
+by name; a caller lists Environments to find the UID. To create a Session, the CLI requires
+`--sandbox-uid` and `--identity-uid`. Getting an Environment takes `NAMESPACE NAME UID`. Identity
+and policy records can be read by name, and the web UI's `/sandboxes/:name` and `/identities/:name`
+routes take a name. The web UI's Identity delete check matches Sessions by name although Sessions
+pin a UID.
+[CLI](../cli/internal/session_dispatcher/session_dispatcher.go) · [Delete checks](identity_ownership.md#three-delete-checks-that-disagree)
+
+#### What the direction changes
+
+Read "internally" as every stored reference between records and every request between services.
+Names stay unique among live records of a kind, as Identity names are today, so a lookup by name
+has at most one answer.
+
+- **Stored references hold UIDs.** An Environment would record its acting Identity UID, as the
+  [Environment sketch](#sketch-two-ways-to-start-an-environment) already shows, and its template
+  UID. Bindings would point at PolicySets by UID, and rules at credentials. Egress history and
+  mailbox senders would record UIDs. A deleted target leaves a UID that never resolves to a
+  successor. That is what would let Identity deletion revoke authority yet keep the UID for
+  attribution; with today's name references, items 1, 3 and 4 above would adopt a successor.
+- **Names are resolved at the edges.** APIs, the CLI and the UI accept a name, resolve it to the
+  live UID and show both. A change resolves first and then fences on the UID, as `record_uid` does
+  for policy records. Names could then be editable, since nothing durable points at them. A
+  template rename would no longer break stopped Sandboxes.
+- **Kubernetes namespaces leave the Agentplane API.** A UID is unique without one. Objects the
+  provisioner creates can keep Kubernetes names; renaming existing PVCs would need the
+  [staging data preservation](../docs/staging_data_preservation.md) procedure.
+- **Git declarations still use names.** _Open:_ resolve once or on every reconcile. The planned
+  Crossplane kinds can resolve a name before calling the API. Crossplane's standard cross-resource
+  references make this an explicit choice per reference: resolve once (`IfNotPresent`, the default)
+  or on every reconcile (`Always`). Following a reused name becomes a visible property of the
+  declaration, not of the stored record. A successor is adopted on the provider's next reconcile,
+  not at once. Those references resolve against other managed resources, so a declaration naming an
+  API-created record needs a lookup through the Agentplane API instead.
+  [Reference policy](https://github.com/crossplane/crossplane-runtime/blob/v1.20.0/apis/common/v1/resource.go)
+
+Already consistent with the direction: Session IDs, Connections, Action requests, subscriptions,
+a Dispatcher queue keyed by Environment UID, [commands addressed to an Environment UID](#who-can-run-commands-in-an-environment)
+and the [attachment key](#where-does-workload-registration-end-and-provisioning-begin) by
+Environment UID and credential ID. The [decided Environment move](#what-is-an-environment-across-backends)
+carries today's record over as one row, name references included. Switching those to UIDs comes
+after the move, like the other refactors.
+[Task](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup)
 
 ### When is a distributed Identity claim worth keeping?
 
