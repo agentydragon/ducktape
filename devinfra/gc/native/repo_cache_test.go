@@ -234,3 +234,82 @@ func TestRepoCacheYieldsToBazelSharedLock(t *testing.T) {
 	}
 	assertCacheEntry(t, entry, true)
 }
+
+func TestRepoCacheResumesInterruptedErasure(t *testing.T) {
+	plan := newCacheFixture(t)
+	entry := createCacheEntry(t, plan, 1)
+	replaced := createCacheEntry(t, plan, 2)
+	removedByBazel := createCacheEntry(t, plan, 3)
+	contents, err := openRepoCache(plan.contents())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer contents.Close()
+	items, err := scanRepoCache(t.Context(), contents, hostState{})
+	if err != nil || len(items) != 3 {
+		t.Fatalf("expected three candidates, got %v, %v", items, err)
+	}
+	trash, results, err := plan.detachCacheEntries(t.Context(), contents, items)
+	if err != nil || trash == nil || len(results) != 3 {
+		t.Fatalf("expected three detached entries, got %v, %v", results, err)
+	}
+	defer trash.Close()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	pendingPaths := make(map[string]string)
+	for _, result := range results {
+		outcome := finishCacheEntry(ctx, trash, result)
+		if outcome.status != pending || outcome.trash == "" {
+			t.Fatalf("interrupted erasure should remain pending, got %+v", outcome)
+		}
+		if _, err := os.Stat(outcome.trash); err != nil {
+			t.Fatal(err)
+		}
+		pendingPaths[result.path] = outcome.trash
+	}
+	assertCacheEntry(t, entry, false)
+
+	// A real replacement cannot reuse the original inode while this
+	// directory remains reachable under another name.
+	otherTrash := filepath.Join(trash.Name(), "00000000-0000-0000-0000-000000000001")
+	badPath := pendingPaths[replaced]
+	if err := os.Rename(badPath, otherTrash); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(badPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, filepath.Join(badPath, "payload"), []byte("replacement"))
+	bazelPath := pendingPaths[removedByBazel]
+	if err := os.RemoveAll(bazelPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := reapCacheEntry(t.Context(), trash, filepath.Base(bazelPath)); err != nil {
+		t.Fatalf("erasure already performed by Bazel: %v", err)
+	}
+	if err := reapCacheEntry(t.Context(), trash, filepath.Base(badPath)); err == nil {
+		t.Fatal("eraser accepted a replaced directory")
+	}
+
+	preview := executeRepoCache(t, t.Context(), plan)
+	if !strings.Contains(preview, "Repo cache 2/2 inspected · 1 eligible · 0 kept · 1 review") {
+		t.Fatalf("unexpected preview: %s", preview)
+	}
+	goodPath := pendingPaths[entry]
+	if _, err := os.Stat(goodPath); err != nil {
+		t.Fatalf("preview erased detached entry: %v", err)
+	}
+	result := executeRepoCache(t, t.Context(), plan, "--delete")
+	if !strings.Contains(result, "1 removed · 0 skipped · 0 failed") {
+		t.Fatalf("unexpected cleanup result: %s", result)
+	}
+	if _, err := os.Stat(goodPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("rerun left detached entry: %v", err)
+	}
+	for _, path := range []string{badPath, otherTrash} {
+		if _, err := os.Stat(filepath.Join(path, "payload")); err != nil {
+			t.Errorf("rerun modified unrecognized trash %q: %v", path, err)
+		}
+	}
+}

@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 
 	"github.com/prometheus/procfs"
 	"golang.org/x/sys/unix"
@@ -53,6 +55,167 @@ func lockRepoCache(contents *os.File) (*os.File, error) {
 
 type repoCacheOutcome struct{ removalResult }
 
+// Include the detached directory identity in its name so a subsequent run
+// can resume our erasure without touching Bazel's own trash.
+var pendingCacheName = regexp.MustCompile(`^workspace-gc-([0-9a-f]+)-([0-9a-f]+)-[A-Z2-7]{26,}$`)
+
+func pendingCacheIdentity(name string) (identity, bool) {
+	parts := pendingCacheName.FindStringSubmatch(name)
+	if parts == nil {
+		return identity{}, false
+	}
+	device, devErr := strconv.ParseUint(parts[1], 16, 64)
+	inode, inoErr := strconv.ParseUint(parts[2], 16, 64)
+	return identity{Device: device, Inode: inode}, devErr == nil && inoErr == nil && inode != 0
+}
+
+func openCacheTrash(contents *os.File) (*os.File, error) {
+	trash, err := openChildDirectory(contents, repoCacheTrash)
+	if err != nil {
+		return nil, err
+	}
+	var stat unix.Stat_t
+	if err := unix.Fstat(int(trash.Fd()), &stat); err != nil || stat.Uid != uint32(os.Getuid()) {
+		trash.Close()
+		return nil, errors.Join(errors.New("cannot verify ownership of repo cache trash"), err)
+	}
+	return trash, nil
+}
+
+func scanPendingCacheEntries(ctx context.Context, contents *os.File, host hostState) []repoCacheFinding {
+	trash, err := openCacheTrash(contents)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+	if err != nil {
+		return []repoCacheFinding{{path: filepath.Join(contents.Name(), repoCacheTrash), verdict: review, reason: err.Error()}}
+	}
+	defer trash.Close()
+	names, err := trash.Readdirnames(-1)
+	if err != nil {
+		return []repoCacheFinding{{path: trash.Name(), verdict: review, reason: err.Error()}}
+	}
+	var findings []repoCacheFinding
+	for _, name := range names {
+		if ctx.Err() != nil {
+			break
+		}
+		expected, ok := pendingCacheIdentity(name)
+		if !ok {
+			continue
+		}
+		stat, err := statAt(trash, name)
+		if errors.Is(err, unix.ENOENT) {
+			continue
+		}
+		item := repoCacheFinding{path: filepath.Join(trash.Name(), name), verdict: review, recovery: true}
+		switch {
+		case err != nil:
+			item.reason = err.Error()
+		case !matchesPendingCacheEntry(stat, expected):
+			item.reason = "detached repo cache entry no longer matches its name"
+		case host.mountUnder(item.path) != "":
+			item.reason = "detached repo cache entry contains a mount"
+		default:
+			item.verdict, item.reason = candidate, "detached by a previous workspace-gc run"
+		}
+		findings = append(findings, item)
+	}
+	return findings
+}
+
+func matchesPendingCacheEntry(stat unix.Stat_t, expected identity) bool {
+	return stat.Mode&unix.S_IFMT == unix.S_IFDIR && stat.Uid == uint32(os.Getuid()) && fileIdentity(stat) == expected
+}
+
+func resumeCacheEntries(ctx context.Context, contents *os.File, items []repoCacheFinding, events chan<- any) {
+	if len(items) == 0 || ctx.Err() != nil {
+		return
+	}
+	var stat unix.Stat_t
+	err := unix.Fstat(int(contents.Fd()), &stat)
+	if err == nil && stat.Uid != uint32(os.Getuid()) {
+		err = errors.New("repo contents cache is owned by a different user")
+	}
+	if err == nil {
+		err = checkPath(contents.Name(), fileIdentity(stat))
+	}
+	var trash *os.File
+	if err == nil {
+		trash, err = openCacheTrash(contents)
+	}
+	if trash != nil {
+		defer trash.Close()
+	}
+	for _, item := range items {
+		result := removalResult{path: item.path, trash: item.path, status: pending}
+		switch {
+		case errors.Is(err, unix.ENOENT):
+			result.status, result.trash = removed, ""
+		case err != nil:
+			result.reason = err.Error()
+		default:
+			result = finishCacheEntry(ctx, trash, result)
+		}
+		events <- repoCacheOutcome{result}
+	}
+}
+
+func finishCacheEntry(ctx context.Context, trash *os.File, result removalResult) removalResult {
+	err := reapCacheEntry(ctx, trash, filepath.Base(result.trash))
+	switch {
+	case err == nil:
+		result.status, result.trash = removed, ""
+	case errors.Is(err, context.Canceled), errors.Is(err, unix.EWOULDBLOCK):
+		result.status, result.reason = pending, err.Error()
+	default:
+		result.status, result.reason = failed, err.Error()
+	}
+	return result
+}
+
+func reapCacheEntry(ctx context.Context, trash *os.File, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	expected, ok := pendingCacheIdentity(name)
+	if !ok {
+		return errors.New("unexpected repo cache trash name")
+	}
+	entry, err := openChildDirectory(trash, name)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer entry.Close()
+	if err := unix.Flock(int(entry.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return fmt.Errorf("acquire repo cache trash entry lock: %w", err)
+	}
+	var stat unix.Stat_t
+	if err := unix.Fstat(int(entry.Fd()), &stat); err != nil {
+		return err
+	}
+	if !matchesPendingCacheEntry(stat, expected) {
+		return errors.New("detached repo cache entry no longer matches its name")
+	}
+	if err := eraseDirectoryContents(ctx, entry); err != nil {
+		return err
+	}
+	stat, err = statAt(trash, name)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !matchesPendingCacheEntry(stat, expected) {
+		return errors.New("detached repo cache entry changed during erasure")
+	}
+	return unlinkEntryIfPresent(trash, name, unix.AT_REMOVEDIR)
+}
+
 func (p repoCachePlan) pruneEntries(ctx context.Context, contents *os.File, items []repoCacheFinding, events chan<- any) {
 	if len(items) == 0 || ctx.Err() != nil {
 		return
@@ -73,14 +236,7 @@ func (p repoCachePlan) pruneEntries(ctx context.Context, contents *os.File, item
 	}
 	for _, result := range results {
 		if result.trash != "" {
-			if err := eraseEntry(ctx, trash, filepath.Base(result.trash)); err != nil {
-				result.status, result.reason = failed, err.Error()
-				if errors.Is(err, context.Canceled) {
-					result.status = pending
-				}
-			} else {
-				result.status, result.trash = removed, ""
-			}
+			result = finishCacheEntry(ctx, trash, result)
 		}
 		events <- repoCacheOutcome{result}
 	}
@@ -122,13 +278,9 @@ func (p repoCachePlan) detachCacheEntries(ctx context.Context, contents *os.File
 	if err := unix.Mkdirat(int(contents.Fd()), repoCacheTrash, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, nil, err
 	}
-	trash, err := openChildDirectory(contents, repoCacheTrash)
+	trash, err := openCacheTrash(contents)
 	if err != nil {
 		return nil, nil, err
-	}
-	if err := unix.Fstat(int(trash.Fd()), &stat); err != nil || stat.Uid != uint32(os.Getuid()) {
-		trash.Close()
-		return nil, nil, errors.Join(errors.New("cannot verify ownership of repo cache trash"), err)
 	}
 	for _, item := range items {
 		result := removalResult{path: item.path, status: skipped}
@@ -187,7 +339,7 @@ func detachCacheEntry(ctx context.Context, contents, lock, trash *os.File, item 
 
 	// Match Bazel's ordering: remove the recorded inputs, then detach the
 	// now unreachable directory. Finish both steps before observing Ctrl-C.
-	destination := rand.Text()
+	destination := fmt.Sprintf("workspace-gc-%x-%x-%s", item.identity.Device, item.identity.Inode, rand.Text())
 	if err := unix.Unlinkat(int(hash.Fd()), name+recordedInputsSuffix, 0); err != nil {
 		result.status, result.reason = failed, err.Error()
 		return result

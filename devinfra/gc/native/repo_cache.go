@@ -42,6 +42,7 @@ type repoCacheFinding struct {
 	verdict  verdict
 	reason   string
 	promoted bool
+	recovery bool
 }
 
 type repoCacheInventory struct {
@@ -104,7 +105,11 @@ func scanRepoCache(ctx context.Context, contents *os.File, host hostState) ([]re
 			return nil, err
 		}
 		name := entry.Name()
-		if name == repoCacheTrash || name == repoCacheLock {
+		if name == repoCacheTrash {
+			findings = append(findings, scanPendingCacheEntries(ctx, contents, host)...)
+			continue
+		}
+		if name == repoCacheLock {
 			continue
 		}
 		if !repoHashName.MatchString(name) {
@@ -339,13 +344,17 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 		events <- repoCacheProblem{err}
 		return
 	}
-	var ready []repoCacheFinding
+	var ready, recovery []repoCacheFinding
 	waiting := map[string][]*deferredRepoCacheEntry{}
 	for _, item := range items {
 		if ctx.Err() != nil {
 			return
 		}
-		if item.verdict == candidate {
+		if item.verdict == candidate && item.recovery {
+			if prune {
+				recovery = append(recovery, item)
+			}
+		} else if item.verdict == candidate {
 			parents := refs[item.path]
 			switch {
 			case refsErr != nil:
@@ -370,6 +379,7 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 	if !prune {
 		return
 	}
+	resumeCacheEntries(ctx, contents, recovery, events)
 
 	promote := func(base string) {
 		for _, item := range waiting[base] {
