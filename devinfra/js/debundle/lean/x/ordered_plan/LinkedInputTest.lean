@@ -110,7 +110,7 @@ private def singletonPlacement (input : Json) : Except String Json := do
 private def expressionReadback (input : Json) : Except String Json := do
   let source ← programField input "source"
   let nodes ← ESTreeUnits.checkedNodes source (← textOf source)
-  let decoded ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs"
+  let decoded ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs" []
   let files := singleFile "entry.mjs" (← programField input "observed")
   let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files decoded.program .openWorldReferences
     (sourceNodes := some (.single "entry.mjs" nodes))
