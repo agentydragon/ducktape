@@ -218,7 +218,7 @@ def test_missing_revert_content_is_republished_then_pinned(repo: SimulatedReposi
     assert repo.events[-1] == ("delete", TAG_B)
 
 
-@pytest.mark.parametrize("failure", ["gate", "lookup", "failed-publish", "partial-publish"])
+@pytest.mark.parametrize("failure", ["gate", "gate-existing", "lookup", "failed-publish", "partial-publish"])
 def test_publication_failure_does_not_block_another_component(repo: SimulatedRepository, failure: str) -> None:
     left = output("//fake:left", "left.tar", "new left")
     right = output("//fake:right", "right.tar", "new right")
@@ -226,13 +226,16 @@ def test_publication_failure_does_not_block_another_component(repo: SimulatedRep
         PAIR.pkg, release_content_hash_from_digests([("left.tar", left.digest), ("right.tar", right.digest)])
     )
     ci = evidence(B, left, right)
-    if failure == "gate":
+    if failure in {"gate", "gate-existing"}:
         ci = replace(
             ci,
             tests=publication_test_verdicts.TestEvidence(
                 problem="failed test sweep", failed_labels=frozenset({PAIR.tests})
             ),
         )
+    if failure == "gate-existing":
+        repo.add_release(tag, 70, **{"left.tar": stamped_asset("left"), "right.tar": stamped_asset("right")})
+        repo.add_release(content_tag(PAIR.pkg, "f" * 64), 10)
     if failure == "lookup":
         repo.lookup_errors.add(tag)
     if failure == "failed-publish":
@@ -245,6 +248,8 @@ def test_publication_failure_does_not_block_another_component(repo: SimulatedRep
     repo.run(ci)
     assert pinned_tags(repo.sources) == {TAG_B}
     assert bool(repo.publish_attempts) == (failure in {"failed-publish", "partial-publish"})
+    if failure == "gate-existing":
+        assert tag in repo.inventory
 
 
 @pytest.mark.parametrize("invalid", ["missing-release", "missing-asset", "failed-download", "wrong-digest"])

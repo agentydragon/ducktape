@@ -32,8 +32,12 @@ can satisfy exact devel content.
 
 1. Derive desired content tags. Check the observed head before reading release
    assets. Unknown identities leave that package's pins and releases alone.
-2. Look up each desired tag. Only a known-missing tag can enter publication.
-   Reuse the current release planner's per-package test gate. The simulated
+2. Apply the current release planner's per-package test gate before looking up
+   each desired tag. This experiment also defers promotion of existing content
+   when push CI verified a failure in that package's gate. This extends the
+   publication-only gate in the current planner and proposed PR #15544.
+   Retention still protects existing pins and desired tags. Only a
+   known-missing tag can enter publication. The simulated
    publisher receives the exact eligible source and expected tag. Read the
    published release again after a successful publish. Require every pinned
    asset's digest to match downloaded bytes or its current pin hash. Already

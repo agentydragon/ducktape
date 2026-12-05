@@ -177,13 +177,13 @@ def reconcile(
     for release in sorted(releases, key=lambda release: release.pkg):
         if (tag := desired.get(release.pkg)) is None:
             continue
+        gate = evidence.tests.publication_gate(
+            release.pkg, release.tests, action="released or promoted", uses_default_config=release.uses_default_config
+        )
+        if gate is TestGate.BLOCK:
+            continue
         found = repo.published_release(tag)
         if found is LookupOutcome.MISSING:
-            gate = evidence.tests.publication_gate(
-                release.pkg, release.tests, action="released", uses_default_config=release.uses_default_config
-            )
-            if gate is TestGate.BLOCK:
-                continue
             if repo.devel_head() != head:
                 return
             if repo.publish(eligible_source, release, tag, gate):
