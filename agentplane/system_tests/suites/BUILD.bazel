@@ -727,6 +727,51 @@ py_test(
     ],
 )
 
+py_library(
+    name = "pod_platform_recipe",
+    srcs = ["pod_platform_recipe.py"],
+    deps = [
+        "//agentplane/system_tests/deployment:render_fixture",
+        "//agentplane/system_tests/deployment:rendered_fixture",
+        "//agentplane/system_tests/deployment:suite_deployment",
+    ],
+)
+
+py_binary(
+    name = "pod_platform_recipe_bin",
+    main_module = "agentplane.system_tests.suites.pod_platform_recipe",
+    deps = [":pod_platform_recipe"],
+)
+
+genrule(
+    name = "pod_platform_manifests",
+    outs = ["pod_platform_manifests.json"],
+    cmd = "JSII_NODE=\"$(execpath @nodejs_linux_amd64//:bin/node)\" \"$(execpath :pod_platform_recipe_bin)\" \"$@\"",
+    tools = [
+        ":pod_platform_recipe_bin",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
+)
+
+image_manifest(
+    name = "pod_platform_image_manifest",
+    testonly = True,
+    fixture = {
+        label: BACKEND_SERVICE_IMAGES[label]
+        for label in [
+            "//agentplane/action_service:service_image",
+            "//agentplane/egress/cmd:image",
+            "//agentplane/egress:sidecar_image",
+            "//agentplane/environments:image",
+            "//agentplane/llm_ingress:image",
+            "//agentplane/policy_controller:image",
+            "//agentplane/session_dispatcher:image",
+            "@postgres_18_minimal_linux_amd64",
+        ]
+    } | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
+    pki = PKI_IMAGES,
+)
+
 image_manifest(
     name = "pod_native_image_manifest",
     testonly = True,
@@ -804,6 +849,50 @@ py_test(
     data = [
         "//agentplane/crds",
         K3S_BINARY,
+        ":pod_platform_image_manifest",
+        ":pod_platform_manifests.json",
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "@cert_manager_v1_21_3_release//file",
+    ],
+    env = {
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath :pod_platform_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :pod_platform_image_manifest)",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
+        "test.runner-recycling-key": k3s_recycling_key(vm = False),
+    },
+    tags = K3S_TAGS,
+    deps = [
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/driver:action_cli",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:native_auth",
+        "//agentplane/system_tests/driver:native_platform",
+        "//agentplane/system_tests/driver:native_pod_pool",
+        "//agentplane/system_tests/driver:native_sandbox",
+        "//agentplane/system_tests/driver:policy_objects",
+        "//agentplane/system_tests/driver:sandbox",
+        "//agentplane/system_tests/scenarios:cert_manager_reissue",
+        "//agentplane/system_tests/scenarios:egress_native",
+        "//agentplane/system_tests/scenarios:workload_trust",
+        "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_workload_reader_roll",
+    size = "enormous",
+    srcs = ["test_workload_reader_roll.py"],
+    data = [
+        "//agentplane/crds",
+        K3S_BINARY,
         ":pod_native_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "//agentplane/system_tests/suites:pod_native_manifests.json",
@@ -824,22 +913,12 @@ py_test(
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/deployment:pytest_plugin",
-        "//agentplane/system_tests/driver:action_cli",
         "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:native_auth",
         "//agentplane/system_tests/driver:native_platform",
-        "//agentplane/system_tests/driver:native_pod_pool",
         "//agentplane/system_tests/driver:native_sandbox",
-        "//agentplane/system_tests/driver:policy_objects",
-        "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/scenarios:cert_manager_reissue",
-        "//agentplane/system_tests/scenarios:egress_native",
         "//agentplane/system_tests/scenarios:workload_reader_roll",
-        "//agentplane/system_tests/scenarios:workload_trust",
-        "//util:net",
         "@pypi//pytest",
-        "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
     ],
 )

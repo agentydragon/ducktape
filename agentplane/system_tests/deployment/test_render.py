@@ -202,6 +202,30 @@ def test_pod_profile_omits_mcp_edge_database_and_keeps_app_and_action_flows(runf
     )
 
 
+def test_pod_platform_fixture_keeps_native_trust_and_cli_routes(runfiles: Runfiles) -> None:
+    fixture = _read_fixture(runfiles, "K3S_POD_PLATFORM_FIXTURE_RLOCATION")
+    full = _read_fixture(runfiles, "K3S_POD_NATIVE_FIXTURE_RLOCATION")
+    receivers = {"history-service", "notifications"}
+    for kind in ("Deployment", "Service"):
+        platform_names = {doc["metadata"]["name"] for doc in fixture.objects if doc["kind"] == kind}
+        full_names = {doc["metadata"]["name"] for doc in full.objects if doc["kind"] == kind}
+        assert platform_names == full_names - receivers
+
+    # The CLI and the trust probes still use the ordinary workload's Pod, certificate and control route.
+    for kind, name in (
+        ("SandboxTemplate", fixture_chart.POD_TEMPLATE),
+        ("Certificate", "sessions-client-workload"),
+        ("Certificate", "environments-client-workload"),
+    ):
+        assert _resource(fixture.objects, kind, name) == _resource(full.objects, kind, name)
+    egress_settings = _resource(fixture.objects, "ConfigMap", "egress-go-settings")["data"]["settings.yaml"]
+    passthrough = {
+        target.rsplit(":", 1)[0].split(".", 1)[0]
+        for target in yaml.safe_load(egress_settings)["tls_passthrough_targets"]
+    }
+    assert passthrough == {"egress-admin", "actions", "sessions", "environments", "llm-ingress"}
+
+
 @pytest.mark.parametrize("location", ["K3S_DEFAULT_FIXTURE_RLOCATION", "K3S_FIXTURE_RLOCATION"])
 def test_default_and_mcp_profiles_keep_real_connection_service(runfiles: Runfiles, location: str) -> None:
     fixture = _read_fixture(runfiles, location)

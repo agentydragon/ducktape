@@ -17,7 +17,7 @@ from agentplane.system_tests.driver.identity import (
     create_scenario_identity,
     delete_scenario_identity,
 )
-from agentplane.system_tests.driver.native_platform import NativePlatformClients
+from agentplane.system_tests.driver.native_platform import NativeSandboxClients
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, SANDBOX_READY_SECONDS, Sandboxes
 from agentplane.system_tests.driver.sandbox_cleanup import delete_sandbox
 from agentplane.system_tests.driver.sandbox_ownership import release_owned_sandboxes, remember_sandbox
@@ -49,7 +49,7 @@ async def wait_until_running(
 
 @asynccontextmanager
 async def native_sandbox_scope(
-    cluster: Cluster, platform: NativePlatformClients, *, retain_identities: bool = False
+    cluster: Cluster, platform: NativeSandboxClients, *, retain_identities: bool = False
 ) -> AsyncIterator[Sandboxes]:
     """Own each acknowledged Sandbox UID before readiness work; retain Identity after uncertain create."""
     async with AsyncExitStack() as identities, AsyncExitStack() as sandboxes:

@@ -34,7 +34,8 @@ because it scales the app to zero after OAuth consent.
 | ---------------------------------------------------------------------- | ----------------------------------------------------- |
 | `//agentplane/system_tests/suites:test_pod`                            | App-backed Pod Sandbox scenarios                      |
 | `//agentplane/system_tests/suites:test_pod_storage`                    | Native Pod workspace replacement                      |
-| `//agentplane/system_tests/suites:test_pod_platform`                   | Native Pod workload trust and Egress credentials      |
+| `//agentplane/system_tests/suites:test_pod_platform`                   | Native Pod workload trust, Egress and CLI routes      |
+| `//agentplane/system_tests/suites:test_workload_reader_roll`           | Live Session continuity through workload reader rolls |
 | `//agentplane/system_tests/suites:test_session_deletion`               | Session deletion and native CLI History reads         |
 | `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher queue, wake and replicas                   |
 | `//agentplane/system_tests/suites/mcp:test_actions`                    | MCP Actions and operator decisions                    |
@@ -52,6 +53,10 @@ because it scales the app to zero after OAuth consent.
 | `//agentplane/system_tests/suites:test_vm_oom`                         | Manual Codex tool-OOM survival probe                  |
 | `//agentplane/system_tests/suites:test_vm_profile`                     | Manual tool-OOM probe with guest profiling            |
 | [`//agentplane/system_tests/x/vm_kvm:test_vm_kvm`](x/vm_kvm/README.md) | Cold KVM comparison, manual                           |
+
+The Pod platform suite deploys Environments, Dispatcher, Actions, Egress and PolicyService for
+trust, CLI reads and command box issuance. The workload reader roll starts the full native Pod
+stack, including History and Notifications, for its live Session and receiver checks.
 
 See [CI executor routing](../../devinfra/ci/README.md#where-bazel-ci-runs-tests) for pool selection and the paired evidence.
 The [VM fixture options](deployment/vm_fixture_architecture.md) record what each path retains,
