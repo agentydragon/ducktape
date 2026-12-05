@@ -995,14 +995,17 @@ guarantee composes across chained moves:
 The verdict's `guarantee` names what the published output's check established
 against the original (`Strength`); `guarantees` lists it per accepted move or batch:
 
-| Level          | Established                                                   | Rule                                    |
-| -------------- | ------------------------------------------------------------- | --------------------------------------- |
-| `all-outcomes` | equal runs at every bound and in every world, states included | exact order or exact exchanges          |
-| `up-to-stop`   | `Preserves` and `StopEquivalent`                              | linked pivot moves                      |
-| `endings`      | `Preserves` only                                              | a schedule that rotates a capture group |
+| Level          | Established                                                   | Rule                                                  |
+| -------------- | ------------------------------------------------------------- | ----------------------------------------------------- |
+| `all-outcomes` | equal runs at every bound and in every world, states included | exact order or exact exchanges                        |
+| `up-to-stop`   | `Preserves` and `StopEquivalent`                              | linked pivot moves and capture-group rotations        |
+| `endings`      | `Preserves` only                                              | a rotation whose units are not all proven to complete |
 
-Rotations reach only `endings`: a rotated unit may stop, and its local frame
-says nothing about a run that stops ([capture group test](capture_group_test.mjs)).
+A capture-group rotation ([capture group test](capture_group_test.mjs)) reaches
+`up-to-stop` when every rotated unit passes the completion check and the units
+before the group cannot reach their regions: the group then never stops, so a
+stop lies before or after it in both orders. Otherwise a rotated unit may stop,
+its local frame says nothing about a run that stops, and the move gets `endings`.
 
 A unit runs ahead of units it followed only when Lean proves it completes
 normally there ([`ReadyCompletion.lean`](../../EsmSplit/CoreJS/ReadyCompletion.lean)).

@@ -257,6 +257,113 @@ private theorem rotateAgree {intrinsics : List StableIntrinsic} {ready : State W
         fun u hu nq => rows u ((perm u).1 hu) nq w display n t ht)
       ok v out world view
 
+/-- Local units in distinct regions that each complete from a reset state
+keeping their own rows as in `ready` run to completion, in any order. -/
+private theorem runUnits_local_completes {w : World} {ready : State w} {n : Nat} :
+    ∀ (us : List LinkedUnit), (us.map (·.id)).Nodup → (∀ u ∈ us, PivotLocal w n u) →
+      (∀ u ∈ us, ∀ t : State w, PivotReady ready u [] t →
+        ∃ f s, execStmt n u.env u.stmt { t with region := u.id + 1 } = .ok f s) →
+      ∀ s : State w, s.region = 0 →
+      (∀ u ∈ us, s.heap[u.id + 1]? = ready.heap[u.id + 1]? ∧ s.cells[u.id + 1]? = ready.cells[u.id + 1]?) →
+      ∃ t, runUnits n us s = .ok () t
+  | [], _, _, _, s, _, _ => ⟨s, rfl⟩
+  | u :: us, nodup, locals, completes, s, region, rows => by
+    have hu : u ∈ u :: us := List.mem_cons_self
+    obtain ⟨f, s1, run⟩ := completes u hu s ⟨region, (rows u hu).1, (rows u hu).2, fun _ h => by simp at h⟩
+    obtain ⟨H, C, rfl, _⟩ := locals u hu _ _ f s1 (Sees.refl rfl) run
+    have step : unitStep n u s = .ok f (s.put (u.id + 1) H C) := by
+      rw [← put_region region]
+      exact runUnit_of run
+    simp only [List.map_cons, List.nodup_cons] at nodup
+    have rest := runUnits_local_completes us nodup.2 (fun v hv => locals v (List.mem_cons_of_mem _ hv))
+      (fun v hv => completes v (List.mem_cons_of_mem _ hv)) (s.put (u.id + 1) H C) region
+      (fun v hv => by
+        have ne : u.id + 1 ≠ v.id + 1 := fun eq => nodup.1 (by
+          rw [show u.id = v.id by omega]; exact List.mem_map_of_mem hv)
+        obtain ⟨heap, cells⟩ := rows v (List.mem_cons_of_mem _ hv)
+        simp only [State.put, set!_getElem?, ne, ↓reduceIte]
+        exact ⟨heap, cells⟩)
+    obtain ⟨t, rest⟩ := rest
+    exact ⟨t, by rw [runUnits_cons_apply, step]; exact rest⟩
+
+/-- Each unit's completion check holds above one common bound. -/
+private theorem completesAll {intrinsics : List StableIntrinsic} {ready : State World.probe} :
+    ∀ us : List LinkedUnit, (∀ u ∈ us, completionChecked intrinsics ready [] u = true) →
+      ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ display n, bound ≤ n → ∀ u ∈ us,
+        ∀ t : State w, PivotReady (linkState w display ready) u [] t →
+          ∃ f s, execStmt n u.env u.stmt { t with region := u.id + 1 } = .ok f s
+  | [], _ => ⟨0, fun _ _ _ _ _ _ h => by simp at h⟩
+  | u :: us, h => by
+    obtain ⟨b1, c1⟩ := completionChecked_sound (h u List.mem_cons_self)
+    obtain ⟨b2, c2⟩ := completesAll us fun v hv => h v (List.mem_cons_of_mem _ hv)
+    refine ⟨max b1 b2, fun w hw display n hn v hv => ?_⟩
+    rcases List.mem_cons.mp hv with rfl | hv
+    · exact c1 w hw display n (by omega)
+    · exact c2 w hw display n (by omega) v hv
+
+/-- A rotated group whose units all complete never stops, so both orders stop
+with the same effects: a stop lies before the group or after it. `rows`: after
+`pre`, every rotated unit's rows are as linked. -/
+private theorem rotateStops {intrinsics : List StableIntrinsic} {ready : State World.probe}
+    (pre group suffix : List LinkedUnit) (b : LinkedUnit) (hb : PivotLocalFor intrinsics b)
+    (locals : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n,
+      ∀ a ∈ group, b.id ≠ a.id ∧ PivotLocal w n a)
+    (nodup : ((b :: group).map (·.id)).Nodup) (bound : Nat)
+    (completes : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ display n, bound ≤ n → ∀ u ∈ b :: group,
+      ∀ t : State w, PivotReady (linkState w display ready) u [] t →
+        ∃ f s, execStmt n u.env u.stmt { t with region := u.id + 1 } = .ok f s)
+    (rows : ∀ w display n (t : State w), runUnits n pre (linkState w display ready) = .ok () t →
+      t.region = 0 ∧ ∀ u ∈ b :: group, t.heap[u.id + 1]? = (linkState w display ready).heap[u.id + 1]? ∧
+        t.cells[u.id + 1]? = (linkState w display ready).cells[u.id + 1]?) :
+    StopsAgree intrinsics ready (pre ++ [b] ++ group ++ suffix) (pre ++ group ++ [b] ++ suffix) := by
+  refine ⟨bound, fun w hw display n hn out world view => ?_⟩
+  have perm : ∀ u, u ∈ group ++ [b] ↔ u ∈ b :: group := fun u => by simp [or_comm]
+  have allLocal : ∀ u ∈ b :: group, PivotLocal w n u := by
+    intro u hu
+    rcases List.mem_cons.mp hu with rfl | hu
+    · exact hb w hw n
+    · exact (locals w hw n u hu).2
+  have nodup' : ((group ++ [b]).map (·.id)).Nodup :=
+    ((List.perm_append_singleton b group).map (·.id)).nodup_iff.mpr nodup
+  have ok : ∀ (s t : State w), runUnits n ([b] ++ group) s = .ok () t ↔
+      runUnits n (group ++ [b]) s = .ok () t := by
+    intro s t
+    simpa using rotateLocal n s t [] group [] b (hb w hw n) (locals w hw n)
+  simpa only [List.append_assoc] using
+    stopsAt_complete_segment (pre := pre) (a := [b] ++ group) (suffix := suffix) (linkState w display ready)
+      (fun t ht => runUnits_local_completes (b :: group) nodup allLocal
+        (fun u hu => completes w hw display n hn u hu) t (rows w display n t ht).1
+        (rows w display n t ht).2)
+      (fun t ht => runUnits_local_completes _ nodup' (fun u hu => allLocal u ((perm u).1 hu))
+        (fun u hu => completes w hw display n hn u ((perm u).1 hu)) t (rows w display n t ht).1
+        fun u hu => (rows w display n t ht).2 u ((perm u).1 hu))
+      ok out world view
+
+/-- The window `pre` cannot reach any rotated unit's region. -/
+private def keptAll? (ready : State World.probe) (incoming : Thunk (Option (IncomingRegions ready)))
+    (window : List PreparedUnit) :
+    (us : List PreparedUnit) → Option (PLift (∀ u ∈ us, ∃ A, KeptPivot ready (original window) [] u.unit A))
+  | [] => some ⟨fun _ h => by simp at h⟩
+  | u :: us => do
+    let ⟨k⟩ ← (checkWindow ready incoming window [] u.unit).toOption
+    let ⟨ks⟩ ← keptAll? ready incoming window us
+    return ⟨fun v hv => by
+      rcases List.mem_cons.mp hv with rfl | hv
+      · simpa [original] using k
+      · exact ks v hv⟩
+
+/-- After a run of window units, a kept unit's rows are as linked. -/
+private theorem kept_rows {ready : State World.probe} {window : List LinkedUnit} {u : LinkedUnit}
+    {A : HeapNode → Prop} (checks : KeptPivot ready window [] u A) (region0 : ready.region = 0)
+    {pre : List LinkedUnit} (sub : ∀ v ∈ pre, v ∈ window) (w : World) (display : Display) (n : Nat)
+    (t : State w) (run : runUnits n pre (linkState w display ready) = .ok () t) :
+    t.region = 0 ∧ t.heap[u.id + 1]? = (linkState w display ready).heap[u.id + 1]? ∧
+      t.cells[u.id + 1]? = (linkState w display ready).cells[u.id + 1]? := by
+  have kept := checks.forWorld w display
+  obtain ⟨_, heap, cells, region⟩ := KeptPivot.prefix kept pre (fun v hv => by simpa using sub v hv)
+    (linkState w display ready) t kept.access run
+  exact ⟨region region0, heap, cells⟩
+
 /-- Every prefix of `before` keeps the binding rows of `u`'s region, once the
 observer rows `qs` are masked in order. Each masked row is restored after the
 prefix; the prefix is isolated from it, so it reads nothing there. -/
@@ -324,15 +431,18 @@ private def checkRows? (ready : State World.probe) (before : List PreparedUnit) 
 /-- For crossed code X, a local group G and its later initializer b, prove
 X G b ≃ X b G ≃ b X G ≃ b G X ≃ G b X. Only the two rotations use
 local commutation; every crossing of X uses the regular linked move check.
-The rotations relate normal endings and throws only: a rotated unit may stop,
-and its local frame says nothing about a run that stops. -/
+The rotations relate stops too when every rotated unit passes the completion
+check and the window before them cannot reach their regions; otherwise they
+relate normal endings and throws only (`stops = false`): a rotated unit may
+stop, and its local frame says nothing about a run that stops. -/
 private def checkGroup? (intrinsics : List StableIntrinsic) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready)))
     (pre crossed group suffix : List PreparedUnit) (b : PreparedUnit) :
     Option
-      (PLift
-        (Agrees false intrinsics ready (original (pre ++ crossed ++ group ++ [b] ++ suffix))
-          (original (pre ++ group ++ [b] ++ crossed ++ suffix)))) :=
+      ((stops : Bool) ×
+        PLift
+          (Agrees stops intrinsics ready (original (pre ++ crossed ++ group ++ [b] ++ suffix))
+            (original (pre ++ group ++ [b] ++ crossed ++ suffix)))) :=
   do
   let ⟨hb⟩ ← checkedLocal? intrinsics b.unit
   -- Each rotation exchanges units that cannot throw from the states between them.
@@ -364,16 +474,65 @@ private def checkGroup? (intrinsics : List StableIntrinsic) (ready : State World
               runUnits n pre' (linkState w display ready) = .ok () t → OwnCells ready u t :=
           fun pre' hpre u hu nq => rows u (by simpa only [original, List.map_cons] using hu) nq
             pre' hpre
-        return ⟨by
-            have before := rotateAgree (ready := ready) (original pre ++ original crossed)
-              (original group) (original suffix) b.unit hb locals ids quietUnits
-              (rowsAt _ (by simp [original]))
-            have after := rotateAgree (ready := ready) (original pre) (original group)
-              (original crossed ++ original suffix) b.unit hb locals ids quietUnits
-              (rowsAt _ (by simp only [original, List.map_append]; exact List.prefix_append _ _))
+        have before := rotateAgree (ready := ready) (original pre ++ original crossed)
+          (original group) (original suffix) b.unit hb locals ids quietUnits
+          (rowsAt _ (by simp [original]))
+        have after := rotateAgree (ready := ready) (original pre) (original group)
+          (original crossed ++ original suffix) b.unit hb locals ids quietUnits
+          (rowsAt _ (by simp only [original, List.map_append]; exact List.prefix_append _ _))
+        -- The rotations also stop alike when every rotated unit completes from
+        -- its rows as linked, which no unit of the window before them can reach.
+        let strong : Option (PLift (StopsAgree intrinsics ready
+            (original pre ++ original crossed ++ [b.unit] ++ original group ++ original suffix)
+            (original pre ++ original crossed ++ original group ++ [b.unit] ++ original suffix) ∧
+          StopsAgree intrinsics ready
+            (original pre ++ [b.unit] ++ original group ++ (original crossed ++ original suffix))
+            (original pre ++ original group ++ [b.unit] ++ (original crossed ++ original suffix)))) := do
+          let ⟨region0⟩ ← if h : ready.region = 0 then some (PLift.up h) else none
+          let ⟨done⟩ ← if h : ((b :: group).all fun u => completionChecked intrinsics ready [] u.unit) = true then
+              some (PLift.up h) else none
+          let ⟨kept⟩ ← keptAll? ready incoming (pre ++ crossed) (b :: group)
+          have member : ∀ u ∈ b.unit :: original group, ∃ v ∈ b :: group, v.unit = u := by
+            intro u hu
+            rcases List.mem_cons.mp hu with rfl | hu
+            · exact ⟨b, List.mem_cons_self, rfl⟩
+            · obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+              exact ⟨v, List.mem_cons_of_mem _ hv, rfl⟩
+          have rowsFor : ∀ P : List LinkedUnit, (∀ v ∈ P, v ∈ original (pre ++ crossed)) →
+              ∀ w display n (t : State w), runUnits n P (linkState w display ready) = .ok () t →
+                t.region = 0 ∧ ∀ u ∈ b.unit :: original group,
+                  t.heap[u.id + 1]? = (linkState w display ready).heap[u.id + 1]? ∧
+                    t.cells[u.id + 1]? = (linkState w display ready).cells[u.id + 1]? := by
+            intro P sub w display n t run
+            obtain ⟨_, kb⟩ := kept b List.mem_cons_self
+            refine ⟨(kept_rows kb region0 sub w display n t run).1, fun u hu => ?_⟩
+            obtain ⟨v, hv, rfl⟩ := member u hu
+            obtain ⟨_, kv⟩ := kept v hv
+            exact (kept_rows kv region0 sub w display n t run).2
+          return ⟨by
+            obtain ⟨bound, completes⟩ := completesAll (intrinsics := intrinsics) (ready := ready)
+              (b.unit :: original group) fun u hu => by
+                obtain ⟨v, hv, rfl⟩ := member u hu
+                exact List.all_eq_true.mp done v hv
+            exact ⟨rotateStops (original pre ++ original crossed) (original group) (original suffix) b.unit
+                hb locals ids bound completes
+                (rowsFor _ fun v hv => by simpa [original] using hv),
+              rotateStops (original pre) (original group) (original crossed ++ original suffix) b.unit
+                hb locals ids bound completes
+                (rowsFor _ fun v hv => by simp only [original, List.map_append, List.mem_append]; exact Or.inl hv)⟩⟩
+        match strong with
+        | some ⟨stopsBefore, stopsAfter⟩ =>
+          return ⟨true, ⟨by
+            have before : Agrees true intrinsics ready _ _ := ⟨before, fun _ => stopsBefore⟩
+            have after : Agrees true intrinsics ready _ _ := ⟨after, fun _ => stopsAfter⟩
             simp only [original, List.map_append, List.map_cons, List.append_assoc,
               List.cons_append, List.nil_append] at before moveB moveGroup after ⊢
-            exact (Agrees.weaken before).symm.trans (moveB.trans (moveGroup.trans (Agrees.weaken after)))⟩
+            exact before.symm.trans (moveB.trans (moveGroup.trans after))⟩⟩
+        | none =>
+          return ⟨false, ⟨by
+            simp only [original, List.map_append, List.map_cons, List.append_assoc,
+              List.cons_append, List.nil_append] at before moveB moveGroup after ⊢
+            exact (Agrees.weaken before).symm.trans (moveB.trans (moveGroup.trans (Agrees.weaken after)))⟩⟩
       else
         none
     else
@@ -459,13 +618,13 @@ private def checkSchedule (intrinsics : List StableIntrinsic) (ready : State Wor
             suffix rest then
           let group := pivot :: g.members'
           let crossed' := crossed ++ g.skipped'
-          if let some ⟨move⟩ :=
+          if let some ⟨rotated, ⟨move⟩⟩ :=
               checkGroup? intrinsics ready incoming prefixRev.reverse crossed' group g.tail g.b then
             have : g.ids'.length < rest.length := g.shorter
             let next ←
               checkSchedule intrinsics ready incoming (g.b :: group.reverse ++ prefixRev) (crossed' ++ g.tail)
                 g.ids'
-            return ⟨next.units, next.moves + g.skipped'.length + group.length + 1, false && next.stops, by
+            return ⟨next.units, next.moves + g.skipped'.length + group.length + 1, rotated && next.stops, by
                 have gathered := g.equivalent
                 have before := move
                 have after := next.equivalent
