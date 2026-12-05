@@ -3,9 +3,10 @@
 `ducktape-clone-config check [directory]` reports fetch-policy drift;
 `ducktape-clone-config apply [directory]` applies the policy. Both default to
 the current directory. The policy lives in `nix/packages/ducktape-clone-config.nix`.
-Home Manager applies it on activation to the clone paths explicitly listed in
-each host's configuration. Other independent clones can be configured manually;
-linked worktrees share their clone's Git configuration.
+The shared Home Manager profile applies it on activation to `~/code/ducktape`
+by default; `ducktape.cloneConfig.paths` can override the paths or disable it
+with `[]`. Missing paths are skipped. Other independent clones can be configured
+manually; linked worktrees share their clone's Git configuration.
 
 The policy fetches `origin/devel` by default. To update another remote-tracking
 branch on demand, use `git fetch origin '+refs/heads/BRANCH:refs/remotes/origin/BRANCH'`.

@@ -24,8 +24,6 @@
 
   ducktape.codex.chatgptPackage = ducktapePackages.chatgpt;
 
-  ducktape.cloneConfig.paths = [ "${config.home.homeDirectory}/code/ducktape" ];
-
   ducktape.sessionBackup = {
     enable = true;
     host = "wyrm2";

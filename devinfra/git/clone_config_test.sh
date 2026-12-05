@@ -12,6 +12,12 @@ config() {
   bash -c 'script=$1; shift; branches=(devel); source "$script" "$@"' _ "$script" "$@"
 }
 
+# The source needs the policy supplied by the Nix package.
+if bash "$script" check "$root"; then
+  echo 'Unconfigured source unexpectedly accepted' >&2
+  exit 1
+fi
+
 git init -q --bare --initial-branch=devel "$root/origin.git"
 git init -q --initial-branch=devel "$root/writer"
 git -C "$root/writer" commit -q --allow-empty -m initial

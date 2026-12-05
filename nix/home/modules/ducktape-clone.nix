@@ -11,7 +11,7 @@ in
 {
   options.ducktape.cloneConfig.paths = lib.mkOption {
     type = lib.types.listOf lib.types.str;
-    default = [ ];
+    default = [ "${config.home.homeDirectory}/code/ducktape" ];
     description = "Ducktape clones whose Git fetch policy is applied on activation.";
   };
 

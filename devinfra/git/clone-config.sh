@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # The Nix package defines branches before including this file.
 usage() {
   printf 'Usage: ducktape-clone-config {check|apply} [directory]\n' >&2
@@ -5,6 +6,10 @@ usage() {
 }
 
 [[ $# -ge 1 && $# -le 2 ]] || usage
+if ! declare -p branches >/dev/null 2>&1 || [[ ${#branches[@]} -eq 0 ]]; then
+  printf 'Run the packaged ducktape-clone-config command, which provides the policy.\n' >&2
+  exit 2
+fi
 action=$1
 repo=${2:-.}
 [[ $action == check || $action == apply ]] || usage

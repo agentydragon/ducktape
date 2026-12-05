@@ -24,8 +24,6 @@
 
   ducktape.codex.chatgptPackage = ducktapePackages.chatgpt;
 
-  ducktape.cloneConfig.paths = [ "${config.home.homeDirectory}/code/ducktape" ];
-
   programs.gnome-shell.extensions = [
     { package = pkgsUnstable.gnomeExtensions.battery-time-3; }
   ];
