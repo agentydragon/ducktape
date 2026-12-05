@@ -259,7 +259,8 @@ private def cookedArgs? (p : Facts) (env : Env) : (raw : List Expr) → Option (
             Bool.false_eq_true, ↓reduceIte, M.bind_apply, value.same n s hs]
           rcases value.fixed n s with hf | hv
           · simp only [hf]
-          · simp only [hv, M.pure_bind, M.bind_apply, tail.same n s hs]⟩
+          · have done : (pure [value.value] : M w (List Val)) s = .ok [value.value] s := rfl
+            simp only [hv, done, tail.same n s hs]⟩
 
 /-- Numeric records additionally yield exact own descriptor facts for later
 reads. Mixed records require no descriptor facts to justify their creation. -/
