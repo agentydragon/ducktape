@@ -91,12 +91,12 @@ py_test(
 py_test(
     name = "test_pin_push",
     srcs = ["test_pin_push.py"],
-    data = [
-        "sync_and_push_pins.sh",
-        "//:.github/workflows/sync-pins.yml",
-    ],
+    data = ["//:.github/workflows/sync-pins.yml"],
     deps = [
+        ":artifacts",
+        ":sync_pins",
         "//:conftest",
+        "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",

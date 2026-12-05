@@ -10,6 +10,7 @@ evidence retains pins; release creation time never determines desired content.
 
 import argparse
 import base64
+import dataclasses
 import io
 import os
 import sys
@@ -25,6 +26,7 @@ if str(_REPO_ROOT) not in sys.path:
 import httpx
 from github import Auth, Github
 from github.GithubException import GithubException, UnknownObjectException
+from github.Repository import Repository
 
 from devinfra.ci.artifacts import REPO, Artifact, Pin, Sources, release_asset_url, sources_path, url_sha256
 from devinfra.ci.pin_publication import desired_tags, job_attempts, publication_source, read_build, source_configuration
@@ -56,34 +58,26 @@ def download_wheel(url: str) -> bytes:
     return response.content
 
 
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--source-commit", required=True, help="checked-out devel SHA (dry runs may inspect historical devel CI)"
-    )
-    parser.add_argument(
-        "--dry-run", action="store_true", help="verify candidates and print changes without writing pins"
-    )
-    args = parser.parse_args(argv)
-    gh_token = os.environ["GH_TOKEN"]
-    repo = Github(auth=Auth.Token(gh_token)).get_repo(REPO)
-    devel_sha = repo.get_branch("devel").commit.sha
-    if args.source_commit != devel_sha:
-        if not args.dry_run:
-            print("Devel advanced since checkout; retaining pins until the next sync")
-            return
-        devel_sha = args.source_commit
-        print("Historical dry run; no pin changes will be written")
+@dataclasses.dataclass(frozen=True)
+class PinUpdate:
+    sources: Sources
+    packages: list[str]
+
+    def contents(self) -> str:
+        return self.sources.model_dump_json(indent=2) + "\n"
+
+
+def plan_sync(repo: Repository, devel_sha: str, sources: Sources) -> PinUpdate | None:
     try:
         selected = publication_source(repo, devel_sha)
         config = source_configuration(repo, selected[0]) if selected else None
         checkout_config = source_configuration(repo, devel_sha) if selected and selected[0] != devel_sha else config
     except _SOURCE_ERRORS:
         print("CI source or configuration unavailable; retaining pins")
-        return
+        return None
     if selected is None or config is None or config.rbe_image is None or checkout_config is None:
         print("CI-eligible devel source is pending, unavailable or outside the scan limit; retaining pins")
-        return
+        return None
     source_commit, run = selected
     print(f"Selecting published content from CI-eligible devel source {source_commit}")
     artifacts_by_release: dict[str, dict[str, Artifact]] = defaultdict(dict)
@@ -111,7 +105,6 @@ def main(argv: list[str] | None = None) -> None:
         successful_jobs=successful_jobs,
         read=read_build,
     )
-    sources = Sources.model_validate_json(sources_path().read_text())
     candidates: dict[str, Pin] = {}
     for release in releases:
         if not (tag := tags.get(release.pkg)):
@@ -172,19 +165,107 @@ def main(argv: list[str] | None = None) -> None:
     updated = [pkg for pkg, pin in candidates.items() if pin != sources.pins.get(pkg)]
     if not updated:
         print("No pin changes")
+        return None
+    sources.pins.update(candidates)
+    return PinUpdate(sources, updated)
+
+
+_SYNC_ATTEMPTS = 4
+_PIN_PATH = "nix/artifact-pins.json"
+_COMMIT_MUTATION = """
+mutation CommitPins($input: CreateCommitOnBranchInput!) {
+  createCommitOnBranch(input: $input) {
+    commit { oid }
+  }
+}
+"""
+
+
+def _sync_and_push(repo: Repository) -> None:
+    token = os.environ["APP_TOKEN"]
+    with httpx.Client(headers={"Authorization": f"Bearer {token}"}, timeout=30.0) as client:
+        for _ in range(_SYNC_ATTEMPTS):
+            head = repo.get_branch("devel").commit.sha
+            pin_file = repo.get_contents(_PIN_PATH, ref=head)
+            if isinstance(pin_file, list):
+                raise SystemExit(f"Expected a pin file at {_PIN_PATH} in {head}")
+            update = plan_sync(repo, head, Sources.model_validate_json(pin_file.decoded_content))
+            if update is None:
+                if repo.get_branch("devel").commit.sha == head:
+                    print(f"No pin changes from {head}")
+                    return
+                print(f"devel advanced during pin sync from {head}")
+                continue
+
+            # Apply only to the exact branch tip whose pin file we used.
+            response = client.post(
+                "https://api.github.com/graphql",
+                json={
+                    "query": _COMMIT_MUTATION,
+                    "variables": {
+                        "input": {
+                            "branch": {"repositoryNameWithOwner": REPO, "branchName": "devel"},
+                            "expectedHeadOid": head,
+                            "message": {"headline": f"chore: sync artifact pins ({', '.join(update.packages)})"},
+                            "fileChanges": {
+                                "additions": [
+                                    {
+                                        "path": _PIN_PATH,
+                                        "contents": base64.b64encode(update.contents().encode()).decode(),
+                                    }
+                                ]
+                            },
+                        }
+                    },
+                },
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if errors := payload.get("errors"):
+                if all(error.get("type") == "STALE_DATA" for error in errors):
+                    print(f"devel advanced during pin write from {head}")
+                    continue
+                details = ", ".join(error.get("message", "Unknown GraphQL error") for error in errors)
+                raise SystemExit(f"GitHub rejected pin update: {details.replace(token, '[REDACTED]')}")
+            oid = payload["data"]["createCommitOnBranch"]["commit"]["oid"]
+            print(f"Updated: {' '.join(update.packages)} in {oid}")
+            return
+    raise SystemExit(f"devel kept advancing during {_SYNC_ATTEMPTS} pin-sync attempts")
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--source-commit", help="checked-out devel SHA (dry runs may inspect historical devel CI)")
+    mode.add_argument("--push", action="store_true", help="sync and push with the workflow's automation App")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="verify candidates and print changes without writing pins"
+    )
+    args = parser.parse_args(argv)
+    if args.push and args.dry_run:
+        parser.error("--dry-run requires --source-commit")
+    repo = Github(auth=Auth.Token(os.environ["GH_TOKEN"])).get_repo(REPO)
+    if args.push:
+        _sync_and_push(repo)
+        return
+    if args.source_commit != repo.get_branch("devel").commit.sha:
+        if not args.dry_run:
+            print("Devel advanced since checkout; retaining pins until the next sync")
+            return
+        print("Historical dry run; no pin changes will be written")
+    pin_file = sources_path()
+    update = plan_sync(repo, args.source_commit, Sources.model_validate_json(pin_file.read_text()))
+    if update is None:
         return
     if args.dry_run:
-        for pkg in updated:
-            print(f"Would update {pkg}: {candidates[pkg].url}")
+        for pkg in update.packages:
+            print(f"Would update {pkg}: {update.sources.pins[pkg].url}")
         return
-    sources.pins.update(candidates)
-    sources_path().write_text(sources.model_dump_json(indent=2) + "\n")
-    print(f"Updated: {' '.join(updated)}")
-
-    # Write updated package names for use in commit message
-    updated_file = Path(os.environ.get("GITHUB_OUTPUT", "/dev/null"))
-    with updated_file.open("a") as f:
-        f.write(f"updated={', '.join(updated)}\n")
+    pin_file.write_text(update.contents())
+    print(f"Updated: {' '.join(update.packages)}")
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with Path(output).open("a") as f:
+            f.write(f"updated={', '.join(update.packages)}\n")
 
 
 if __name__ == "__main__":

@@ -1,150 +1,118 @@
-"""Exercise the pin sync retry loop against an isolated local Git remote."""
+"""Exercise the pin workflow's compare-and-set against mocked GitHub responses."""
 
-import os
-import subprocess
-from pathlib import Path
+import base64
+import json
+from types import SimpleNamespace
 
+import httpx
 import pytest
 import pytest_bazel
 import yaml
 from python.runfiles import Runfiles
 
+from devinfra.ci import sync_pins
+from devinfra.ci.artifacts import REPO, Pin, Sources
 
-def git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
-
-
-def advance_writer_script(real_git: str) -> str:
-    return f"""
-set -euo pipefail
-{real_git} -C "$WRITER" config user.name Test
-{real_git} -C "$WRITER" config user.email test@example.invalid
-printf 'new source\\n' > "$WRITER/source.py"
-{real_git} -C "$WRITER" add source.py
-{real_git} -C "$WRITER" commit -m 'devel advances during pin sync'
-{real_git} -C "$WRITER" push origin devel
-"""
+PIN_PATH = "nix/artifact-pins.json"
+TOKEN = "test-app-private-token"
 
 
-@pytest.mark.parametrize("advance_at", ["never", "sync", "push", "receive", "auth"])
-def test_sync_recomputes_after_devel_advances(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, advance_at: str) -> None:
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    real_git = subprocess.run(["which", "git"], capture_output=True, text=True, check=True).stdout.strip()
-
-    origin = tmp_path / "origin.git"
-    origin.mkdir()
-    git(origin, "init", "--bare", "--initial-branch=devel")
-    writer = tmp_path / "writer"
-    git(origin, "clone", str(origin), str(writer))
-    git(writer, "config", "user.name", "Test")
-    git(writer, "config", "user.email", "test@example.invalid")
-    (writer / "nix").mkdir()
-    (writer / "nix/artifact-pins.json").write_text("old pin\n")
-    git(writer, "add", ".")
-    git(writer, "commit", "-m", "base")
-    git(writer, "push", "origin", "devel")
-    initial_source = git(writer, "rev-parse", "HEAD")
-
-    runner = tmp_path / "runner"
-    git(origin, "clone", str(origin), str(runner))
-    git(runner, "config", f"url.{origin}.insteadOf", "https://x-access-token:test@github.com/test/repo.git")
-
+def test_workflow_uses_python_push_mode() -> None:
     workspace = Runfiles.CreateOrRaise().root() / "ducktape"
     workflow = yaml.safe_load((workspace / ".github/workflows/sync-pins.yml").read_text())
-    sync_step = workflow["jobs"]["sync"]["steps"][-1]
-    assert sync_step["run"] == "pip install uv\ndevinfra/ci/sync_and_push_pins.sh\n"
-    script = workspace / "devinfra/ci/sync_and_push_pins.sh"
+    steps = workflow["jobs"]["sync"]["steps"]
+    assert steps[0]["with"]["persist-credentials"] is False
+    assert "uv run devinfra/ci/sync_pins.py --push" in steps[-1]["run"].splitlines()
 
-    fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    uv = fake_bin / "uv"
-    uv.write_text(
-        f"""#!/usr/bin/env bash
-set -euo pipefail
-source_commit="$4"
-printf '%s\\n' "$source_commit" >> "$SYNC_SOURCE_LOG"
-subject=$({real_git} -C "$PWD" log -1 --format=%s HEAD)
-if [[ "$subject" == "chore: sync artifact pins ("* ]]; then
-  pin_source=$({real_git} -C "$PWD" rev-parse HEAD^)
-else
-  pin_source=$source_commit
-fi
-printf 'pin for %s\\n' "$pin_source" > nix/artifact-pins.json
-printf 'updated=workspace-gc-native\\n' >> "$GITHUB_OUTPUT"
-if [[ "$ADVANCE_AT" == "sync" && ! -e "$SYNC_ADVANCED" ]]; then
-  {advance_writer_script(real_git)}
-  touch "$SYNC_ADVANCED"
-fi
-"""
+
+@pytest.mark.parametrize("scenario", ["normal", "stale", "no-change", "no-change-race", "forbidden", "keeps-moving"])
+def test_pin_sync_retries_only_stale_heads(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], scenario: str
+) -> None:
+    monkeypatch.setenv("APP_TOKEN", TOKEN)
+    monkeypatch.setenv("GH_TOKEN", "test-read-token")
+    checked_pins: list[str] = []
+    attempted_commits: list[str] = []
+    head = "1" * 40
+
+    def advance() -> None:
+        nonlocal head
+        head = f"{int(head[0]) + 1}" * 40
+
+    def get_contents(path: str, *, ref: str) -> SimpleNamespace:
+        assert path == PIN_PATH
+        assert ref == head
+        checked_pins.append(ref)
+        return SimpleNamespace(
+            decoded_content=Sources(pins={"unrelated": Pin(url=f"pin from {ref}", sha256="digest")}).model_dump_json()
+        )
+
+    repo = SimpleNamespace(
+        get_branch=lambda branch: SimpleNamespace(commit=SimpleNamespace(sha=head)), get_contents=get_contents
     )
-    uv.chmod(0o755)
+    monkeypatch.setattr(sync_pins, "Github", lambda **_: SimpleNamespace(get_repo=lambda _: repo))
 
-    git_wrapper = fake_bin / "git"
-    git_wrapper.write_text(
-        f"""#!/usr/bin/env bash
-set -euo pipefail
-if [[ "$1" == "push" && "$ADVANCE_AT" == "push" && ! -e "$PUSH_ADVANCED" ]]; then
-  {advance_writer_script(real_git)}
-  touch "$PUSH_ADVANCED"
-fi
-if [[ "$1" == "push" && "$ADVANCE_AT" == "receive" && ! -e "$PUSH_ADVANCED" ]]; then
-  {advance_writer_script(real_git)}
-  touch "$PUSH_ADVANCED"
-  actual=$({real_git} -C "$WRITER" rev-parse HEAD)
-  expected=$({real_git} -C "$PWD" rev-parse HEAD^)
-  printf '!\\tHEAD:refs/heads/devel\\t[remote rejected] (failed to update ref)\\n' >&2
-  printf "error: cannot lock ref 'refs/heads/devel': is at %s but expected %s\\n" "$actual" "$expected" >&2
-  exit 1
-fi
-if [[ "$1" == "push" && "$ADVANCE_AT" == "auth" ]]; then
-  echo "fatal: Authentication failed for 'https://x-access-token:test@github.com/test/repo.git'" >&2
-  exit 128
-fi
-exec {real_git} "$@"
-"""
+    def plan(actual_repo, source: str, sources: Sources) -> sync_pins.PinUpdate | None:
+        assert actual_repo is repo
+        assert sources.pins["unrelated"].url == f"pin from {source}"
+        if scenario == "no-change":
+            return None
+        if scenario == "no-change-race" and len(checked_pins) == 1:
+            advance()
+            return None
+        sources.pins["workspace-gc-native"] = Pin(url=f"desired at {source}", sha256="digest")
+        return sync_pins.PinUpdate(sources, ["workspace-gc-native"])
+
+    monkeypatch.setattr(sync_pins, "plan_sync", plan)
+
+    def commit(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url == "https://api.github.com/graphql"
+        assert request.headers["Authorization"] == f"Bearer {TOKEN}"
+        payload = json.loads(request.content)
+        assert "createCommitOnBranch" in payload["query"]
+        inputs = payload["variables"]["input"]
+        assert inputs["branch"] == {"repositoryNameWithOwner": REPO, "branchName": "devel"}
+        assert inputs["expectedHeadOid"] == checked_pins[-1] == head
+        assert inputs["message"] == {"headline": "chore: sync artifact pins (workspace-gc-native)"}
+        (addition,) = inputs["fileChanges"]["additions"]
+        assert addition["path"] == PIN_PATH
+        contents = Sources.model_validate_json(base64.b64decode(addition["contents"], validate=True))
+        assert contents.pins["unrelated"].url == f"pin from {head}"
+        assert contents.pins["workspace-gc-native"].url == f"desired at {head}"
+        attempted_commits.append(head)
+        if scenario == "keeps-moving" or (scenario == "stale" and len(attempted_commits) == 1):
+            advance()
+            # Retry from the error type, independently of GitHub's wording.
+            return httpx.Response(200, json={"errors": [{"type": "STALE_DATA", "message": "Branch moved"}]})
+        if scenario == "forbidden":
+            advance()
+            return httpx.Response(
+                200, json={"errors": [{"type": "FORBIDDEN", "message": f"Access denied for {TOKEN}"}]}
+            )
+        return httpx.Response(200, json={"data": {"createCommitOnBranch": {"commit": {"oid": "a" * 40}}}})
+
+    client = httpx.Client
+    monkeypatch.setattr(
+        sync_pins.httpx, "Client", lambda **kwargs: client(transport=httpx.MockTransport(commit), **kwargs)
     )
-    git_wrapper.chmod(0o755)
 
-    env = os.environ | {
-        "PATH": f"{fake_bin}:{os.environ['PATH']}",
-        "WRITER": str(writer),
-        "APP_TOKEN": "test",
-        "APP_SLUG": "test",
-        "APP_USER_ID": "1",
-        "GITHUB_REPOSITORY": "test/repo",
-        "ADVANCE_AT": advance_at,
-        "SYNC_SOURCE_LOG": str(tmp_path / "sync-sources"),
-        "SYNC_ADVANCED": str(tmp_path / "sync-advanced"),
-        "PUSH_ADVANCED": str(tmp_path / "push-advanced"),
-        "RUNNER_TEMP": str(tmp_path),
-    }
-    result = subprocess.run(["bash", str(script)], cwd=runner, env=env, capture_output=True, text=True, check=False)
-    if advance_at == "auth":
-        assert result.returncode != 0
-        assert "x-access-token:test@" not in result.stdout + result.stderr
-        assert git(origin, "rev-parse", "devel") == initial_source
-        assert len((tmp_path / "sync-sources").read_text().splitlines()) == 1
-        return
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-    final_source = git(writer, "rev-parse", "HEAD")
-    expected_source = final_source if advance_at != "never" else initial_source
-    committed_pins = git(origin, "show", "devel:nix/artifact-pins.json")
-    assert committed_pins == f"pin for {expected_source}"
-    assert git(origin, "log", "-1", "--format=%s", "devel") == "chore: sync artifact pins (workspace-gc-native)"
-    sources = (tmp_path / "sync-sources").read_text().splitlines()
-    assert sources[0] == initial_source
-    assert len(sources) == (2 if advance_at != "never" else 1)
-    if advance_at != "never":
-        assert sources[1] == final_source
-
-    pushed_pin_commit = git(origin, "rev-parse", "devel")
-    result = subprocess.run(["bash", str(script)], cwd=runner, env=env, capture_output=True, text=True, check=False)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert git(origin, "rev-parse", "devel") == pushed_pin_commit
-    assert "No pin changes from" in result.stdout
+    if scenario == "forbidden":
+        with pytest.raises(SystemExit, match="GitHub rejected pin update: Access denied for") as exc:
+            sync_pins.main(["--push"])
+        assert TOKEN not in str(exc.value)
+        assert attempted_commits == checked_pins == ["1" * 40]
+    elif scenario == "keeps-moving":
+        with pytest.raises(SystemExit, match="devel kept advancing during 4 pin-sync attempts"):
+            sync_pins.main(["--push"])
+        assert attempted_commits == checked_pins == [str(i) * 40 for i in range(1, 5)]
+    else:
+        sync_pins.main(["--push"])
+        expected = {"normal": ["1"], "stale": ["1", "2"], "no-change": [], "no-change-race": ["2"]}[scenario]
+        assert attempted_commits == [i * 40 for i in expected]
+        assert (
+            "No pin changes from" if scenario == "no-change" else "Updated: workspace-gc-native"
+        ) in capsys.readouterr().out
 
 
 if __name__ == "__main__":
