@@ -3832,16 +3832,16 @@ the record is then one service's change. Since 2026-12-04, `orchestration_v1` (#
 Session Dispatcher (#22026, #22027, #22029) read and wake Sandboxes through EnvironmentService, and
 neither holds Sandbox RBAC. Sandbox record access left outside Environments:
 
-- **Policy Controller:** launcher-grant and Sandbox-grant checks, and owner garbage collection of
-  Sandbox-owned policy records. The Sandbox check in `EnsureWorkloadRegistration` moves with the
-  [registration handoff](../docs/workload_registration_cutover.md).
+- **Policy Controller:** owner garbage collection of Sandbox-owned policy records (`ownersLive`), and
+  the `KubernetesEnvironments` fallback until it is deleted. Its launcher-grant, Sandbox-grant and
+  registration checks read EnvironmentService (#22170; staging sets `environment_service`).
 - **Session Dispatcher:** `sandboxes/api` constants only.
 - **Not record reads:** History ingress and the Dispatcher mailbox check that a credential's
   Kubernetes owner is a Sandbox (`ENVIRONMENT_ATTACHMENT_AUTH`). The Egress Role still grants
   Sandbox reads. KubeVirt launcher admission reads the Sandbox's UID and name in the chain as
   provisioning.
 
-Remaining slices, each its own PR: Policy Controller reads; Bazel visibility
+Remaining slices, each its own PR: delete the Policy Controller's `KubernetesEnvironments` fallback; Bazel visibility
 keeping `sandboxes/api`, `sandboxreader` and `environments/lifecycle` inside Environments.
 **Exit:** nothing outside `environments/` can import the Sandbox API or readers, and no deployment
 outside Environments holds Sandbox RBAC except operator diagnostics roles.

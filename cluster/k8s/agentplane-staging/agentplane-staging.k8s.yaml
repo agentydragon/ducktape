@@ -12621,6 +12621,15 @@ data:
       - agentplane-staging
       - haku-ci
       - haku-sandbox
+    environment_service:
+      target: environments.agentplane-staging.svc.cluster.local:8082
+      request_timeout_s: 15
+      tls:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        server_uri: spiffe://agentplane/sandbox-controller
+        cert_file: /run/agentplane/workload-tls/tls.crt
+        key_file: /run/agentplane/workload-tls/tls.key
+        client_uri: spiffe://agentplane/policy-controller
     database_max_connections: 8
     binding_sweep_interval_seconds: 60
 immutable: false
@@ -12866,6 +12875,14 @@ spec:
       toPorts:
         - ports:
             - port: "5432"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: environments
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8082"
               protocol: TCP
   endpointSelector:
     matchLabels:
