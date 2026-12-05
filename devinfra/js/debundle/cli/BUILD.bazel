@@ -233,6 +233,7 @@ rust_library(
         "gate.rs",
         "inspection_commands.rs",
         "integrity_explanation.rs",
+        "migrate_selectors.rs",
         "mod.rs",
         "module_apply.rs",
         "module_proposals.rs",

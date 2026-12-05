@@ -143,7 +143,8 @@ fn merge_batch_preserves_exact_filenames_claims_and_runtime() {
         serde_yaml::from_slice(&fs::read(fixture.modules.join("models/Beta.yaml")).unwrap())
             .unwrap();
     assert_eq!(beta["members"][0]["name"], "Beta");
-    assert_eq!(beta["anonymous_statements"][0]["note"], "startup output");
+    assert_eq!(beta["source_matches"][0]["claim_statement"], true);
+    assert_eq!(beta["source_matches"][0]["note"], "startup output");
     fixture.assert_runs("3\n");
 }
 
@@ -421,13 +422,14 @@ fn merge_preserves_claims_metadata_and_runtime_with_or_without_target_comments()
             .map(|m| m["selector"]["binding"]["name"].as_str().unwrap())
             .collect();
         assert_eq!(names, ["a", "b", "c"]);
-        assert_eq!(doc["source_matches"].as_sequence().unwrap().len(), 1);
+        assert_eq!(doc["source_matches"].as_sequence().unwrap().len(), 3);
         assert_eq!(doc["source_matches"][0]["bindings"][0]["name"], "Delta");
         assert_eq!(doc["annotations"]["Delta"]["note"], "binding debt");
-        let statements: Vec<_> = doc["anonymous_statements"]
+        let statements: Vec<_> = doc["source_matches"]
             .as_sequence()
             .unwrap()
             .iter()
+            .filter(|s| s["claim_statement"] == true)
             .map(|s| s["match"].as_str().unwrap())
             .collect();
         assert_eq!(
@@ -488,10 +490,11 @@ fn merge_preserves_anonymous_only_modules_and_runtime_order() {
     assert!(!fixture.modules.join("source.yaml").exists());
     let doc: Value =
         serde_yaml::from_slice(&fs::read(fixture.modules.join("target.yaml")).unwrap()).unwrap();
-    let statements: Vec<_> = doc["anonymous_statements"]
+    let statements: Vec<_> = doc["source_matches"]
         .as_sequence()
         .unwrap()
         .iter()
+        .filter(|s| s["claim_statement"] == true)
         .map(|s| s["match"].as_str().unwrap())
         .collect();
     assert_eq!(

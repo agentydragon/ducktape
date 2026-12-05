@@ -109,11 +109,14 @@ pub(super) fn load_selectors(
         );
         read_module_file(&file)?
     };
-    let collection = tokens[tokens.len() - 2];
     let index = tokens[tokens.len() - 1]
         .parse::<usize>()
         .context("selector entry index must be a non-negative integer")?;
     let origin = format!("{}#{pointer}", file.display());
+    let (collection, index) = match tokens[tokens.len() - 2] {
+        "source_matches" => authored_source_match_entry(&file, &tokens, index, &origin)?,
+        collection => (collection, index),
+    };
     match collection {
         "source_matches" => {
             let claim = module
@@ -162,6 +165,42 @@ pub(super) fn load_selectors(
         }
         _ => bail!("selector address must name a source_matches or anonymous_statements entry"),
     }
+}
+
+/// A `source_matches[]` entry addresses the authored list, where
+/// `claim_statement` entries (the module's anonymous statements, in order) sit
+/// among the binding claims: the typed collection and index it denotes.
+fn authored_source_match_entry(
+    file: &Path,
+    tokens: &[&str],
+    index: usize,
+    origin: &str,
+) -> Result<(&'static str, usize)> {
+    let document: serde_yaml::Value = serde_yaml::from_str(&std::fs::read_to_string(file)?)
+        .with_context(|| format!("parsing {}", file.display()))?;
+    let mut module = &document;
+    for token in &tokens[1..tokens.len() - 2] {
+        module = &module[decode_pointer_token(token)?.as_str()];
+    }
+    let entries = module["source_matches"]
+        .as_sequence()
+        .with_context(|| format!("selector address {origin} does not exist"))?;
+    ensure!(
+        index < entries.len(),
+        "selector address {origin} does not exist"
+    );
+    let claims_statement =
+        |entry: &serde_yaml::Value| entry["claim_statement"].as_bool() == Some(true);
+    let statement = claims_statement(&entries[index]);
+    let position = entries[..index]
+        .iter()
+        .filter(|entry| claims_statement(entry) == statement)
+        .count();
+    Ok(if statement {
+        ("anonymous_statements", position)
+    } else {
+        ("source_matches", position)
+    })
 }
 
 fn decode_pointer_token(token: &str) -> Result<String> {

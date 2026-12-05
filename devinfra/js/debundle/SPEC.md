@@ -1317,7 +1317,8 @@ mixed SCCs, and any remaining actual eager TDZ cycle.
 ## Entities
 
 An **entity** is one thing a spec places in a chunk: a module member, a
-`source_matches[].bindings[]` entry, or an `anonymous_statements[]` entry. Each
+`source_matches[].bindings[]` entry, or a `claim_statement` entry (an
+anonymous statement). Each
 entity's selector names the places it may occupy: a top-level declaration or
 import binding, or one top-level statement.
 
@@ -1394,17 +1395,20 @@ is not a place of that entity. A claimed free identifier is the entity's own
 binding, never a reference or a global. A claim of free identifiers only does
 not claim the matched statement.
 
-An anonymous statement written with a bare `match:` rather than `source_match:`
-skips alpha-renaming: its identifiers must equal the chunk's. Literals,
-operators, member property names, object keys and tree structure are
-significant.
+A `source_matches[]` entry with `exact: true` skips alpha-renaming: its
+identifiers must equal the chunk's. Literals, operators, member property names,
+object keys and tree structure are significant.
 
-An `anonymous_statements[].source_match.match` may contain a contiguous run of
+A `source_matches[]` entry with `claim_statement: true` claims an anonymous
+statement instead of `bindings[]`; its `match` may contain a contiguous run of
 top-level statements. The final statement is the only claimed place; preceding
 statements constrain the match through their shape and free identifiers and may
 be owned by other entities. The context form requires an anonymous final
-statement. A bare `anonymous_statements[].match` contains exactly one statement.
-A context window does not use a top-level `STMT_LIST` hole.
+statement. An `exact: true` entry contains exactly one statement. A context
+window does not use a top-level `STMT_LIST` hole. A module's anonymous
+statements are numbered by their order among its `claim_statement` entries.
+The legacy `anonymous_statements:` list (`match:` exact, `source_match:`
+template) loads as the same entities, in order; a module uses one spelling.
 
 ## Local selector explanations
 
@@ -4253,8 +4257,10 @@ An exact top-level anonymous call may carry the same timing premise directly
 when the audited call site is local to the spec:
 
 ```yaml
-anonymous_statements:
+source_matches:
   - match: "register(callback);"
+    claim_statement: true
+    exact: true
     no_reentry_call:
       callback_arguments: [0]
 ```
