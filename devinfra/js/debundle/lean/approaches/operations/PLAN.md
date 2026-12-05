@@ -60,13 +60,15 @@ Handling ideas below are untested sketches, not decisions.
       after constructing the parent again), `super()` in loops or mid-branch,
       `super.x` and `return` before the call. Sketch: `super(...)` as an
       expression with a per-call receiver binding state in `Eval`.
-- [ ] **More of the intrinsic `Symbol`.** Well-known members are modeled
+- [ ] **More of the intrinsic `Symbol`.** Well-known members and
+      `Symbol.for`/`keyFor` are modeled
       ([CoreJS well-known symbols](../../model/README.md)). Across the
       probed app's 96 chunks, `Symbol.for` appears 139 times (130 calls,
       mostly React-style `const x = Symbol.for("…")`) and `Symbol(` 152 times.
-      `Symbol.for` consts decode as opaque initializers today, so a realm
-      registry (`Symbol.for`/`keyFor`) would pay off only for the move gate.
-      `.description` and non-literal `Symbol(desc)` are not modeled.
+      Single `const` call initializers still decode as opaque units
+      (`opaqueConstInitializer`), so those registrations reach the model
+      only inside functions or as `var`/`let`. `.description` and
+      non-literal `Symbol(desc)` are not modeled.
 
 ### Larger items
 

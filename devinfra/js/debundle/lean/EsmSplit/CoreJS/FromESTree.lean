@@ -1265,9 +1265,10 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       if isSuperMember callee then
         return .callSuper (← memberKey cx.privates lower calleeMember) (← args.mapM (linkedArgument lower ∘ some))
             false
-      if ambientSymbolMember? callee == some "for" then
+      if ambientSymbolMember? callee == some "for" && !profile.readsBinding "Symbol" then
         -- Retain deferred arguments and their captures. Initialization stops at
-        -- the opaque callee reference before it can evaluate an argument.
+        -- the opaque callee reference before it can evaluate an argument. A profile that
+        -- reads the `Symbol` binding calls the member it reads (`symbolFor`).
         return .call (.prim (.opaqueAmbientMemberRef "Symbol" "for") [])
             (← args.mapM (linkedArgument lower ∘ some))
       let (base, key) ← linkedMember cx.privates lower calleeMember

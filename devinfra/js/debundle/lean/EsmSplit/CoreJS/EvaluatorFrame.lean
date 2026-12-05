@@ -186,7 +186,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
           cases key with
           | str name => exact make cells _ available f (.fixed (affix ++ name))
           | wellKnownSymbol sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
-          | symbol => exact reachFrame_unknown r R cells A _ _
+          | symbol | registeredSymbol => exact reachFrame_unknown r R cells A _ _
         exact
           evalProps_reachFrame_step away env ha (prev.call cells).getter
             (fun e => prev.expr cells env e safe) makeMethod
@@ -199,7 +199,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
           cases key with
           | str name => exact make cells _ available f (.fixed (affix ++ name))
           | wellKnownSymbol sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
-          | symbol => exact reachFrame_unknown r R cells A _ _
+          | symbol | registeredSymbol => exact reachFrame_unknown r R cells A _ _
         exact
           evalMembers_reachFrame_step away env hp hc (fun e => prev.expr cells env e safe)
             makeMethod (fun ms => prev.members cells env p c ms safe hp hc) ms

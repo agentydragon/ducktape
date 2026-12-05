@@ -32,7 +32,10 @@ test("the fixture logs the prologue and reads Math.PI and Math.E", () => {
 
 const profile = {
   profile: "standard-globals",
-  premises: [{ id: "unreplaced-Math", source: "profile:standard-globals" }],
+  premises: [
+    { id: "unreplaced-Math", source: "profile:standard-globals" },
+    { id: "unreplaced-Symbol", source: "profile:standard-globals" },
+  ],
 };
 const flagged = { profile: null, premises: [{ id: "unreplaced-Math", source: "flag" }] };
 

@@ -163,6 +163,8 @@ const isPrimitive = (v) => v === null || ["undefined", "boolean", "number", "str
 const isWellFormed = String.prototype.isWellFormed;
 const charCodeAt = String.prototype.charCodeAt;
 const symbolConstructor = Symbol;
+// The registry's methods, recorded as `<member>Registry` while the intrinsic still holds them.
+const registryMethods = { for: Symbol.for, keyFor: Symbol.keyFor };
 // Each is recorded as `<member>Symbol`, as `Run.hostRefs` reads it. Only the well-known symbol counts: Node 22
 // defines `Symbol.dispose` and `Symbol.asyncDispose` as its own `nodejs.dispose` and `nodejs.asyncDispose` symbols.
 const wellKnownSymbols = Object.fromEntries(
@@ -185,6 +187,12 @@ function symbolObservations() {
   return {
     symbolConstructor: stableConstructor,
     ...Object.fromEntries(WELL_KNOWN_SYMBOLS.map((key) => [`${key}Symbol`, stableSymbol(key, wellKnownSymbols[key])])),
+    ...Object.fromEntries(
+      Object.entries(registryMethods).map(([key, method]) => [
+        `${key}Registry`,
+        stableConstructor && Object.getOwnPropertyDescriptor(symbolConstructor, key)?.value === method,
+      ])
+    ),
   };
 }
 /** A primitive as `Decode.recordedPrimitive` of `Run.lean` reads it. */

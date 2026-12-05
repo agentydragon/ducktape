@@ -454,7 +454,7 @@ theorem safeOn_makeClassMethod {proto c : Addr} (env : Env) (home : Addr) (key :
   · cases key with
     | str => exact neverThrows_makeFunc _ f _ s
     | wellKnownSymbol => exact neverThrows_makeFunc _ f _ s
-    | symbol => trivial
+    | symbol | registeredSymbol => trivial
   · have k := makeClassMethod_keeps env home key affix f (Extends.refl s)
     rw [h] at k
     exact hs.of_objs k.objs
@@ -848,7 +848,7 @@ theorem ready_noThrow (n : Nat) :
             cases name with
             | str => exact neverThrows_makeFunc _ f _ s2
             | wellKnownSymbol => exact neverThrows_makeFunc _ f _ s2
-            | symbol => trivial
+            | symbol | registeredSymbol => trivial
           refine noThrow_bind made fun vv s3 h3 => ?_
           have keep : Extends s2 s3 := by
             have k := makeClassMethod_keeps env a name "" f (Extends.refl s2)

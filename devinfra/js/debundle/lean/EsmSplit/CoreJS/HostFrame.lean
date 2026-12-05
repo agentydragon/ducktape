@@ -70,6 +70,23 @@ private theorem reachFrame_hostObservation (r R cells A) {γ : Type}
           hr
     · exact hs
 
+/-- The registry symbol is a function of its key: no heap node, no state. -/
+theorem reachFrame_symbolFor (r R cells A) (key : Val) :
+    ReachFrame G r R cells A (SafeVal A) (symbolFor key : M W Val) :=
+  (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
+    reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+
+theorem reachFrame_symbolKeyFor (r R cells A) (v : Val) :
+    ReachFrame G r R cells A (SafeVal A) (symbolKeyFor v : M W Val) := by
+  cases v
+  case registeredSymbol | wellKnownSymbol | symbol =>
+    exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+  case host => exact reachFrame_unknown r R cells A _ _
+  all_goals
+    exact
+      ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ =>
+        ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val) :
     ReachFrame G r R cells A (SafeVal A) (hostCall name this args : M W Val) := by
   unfold hostCall
@@ -77,6 +94,10 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
   · exact
       ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ =>
         ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
+  split
+  · exact reachFrame_symbolFor r R cells A _
+  split
+  · exact reachFrame_symbolKeyFor r R cells A _
   split
   · exact reachFrame_unknown r R cells A _ _
   · rename_i this args _

@@ -413,7 +413,7 @@ theorem local_makeClassMethod (env : Env) (home : Addr) (key : PropertyKey) (aff
   cases key with
   | str => exact local_makeFunc _ f _
   | wellKnownSymbol => exact local_makeFunc _ f _
-  | symbol => exact local_unknown _
+  | symbol | registeredSymbol => exact local_unknown _
 
 theorem local_evalExpr_str (n : Nat) (env : Env) (key : JSString) :
     Local r R (evalExpr n env (.str key) : M W Val) := by

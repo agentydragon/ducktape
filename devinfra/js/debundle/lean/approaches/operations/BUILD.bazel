@@ -600,6 +600,18 @@ js_test(
 )
 
 js_test(
+    name = "symbol_registry_test",
+    data = [
+        "fixtures/symbol_registry/consumer.mjs",
+        "fixtures/symbol_registry/entry.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "symbol_registry_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "var_binding_test",
     data = [
         "fixtures/var_binding/consumer.mjs",

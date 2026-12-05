@@ -23,6 +23,11 @@ is a premise. -/
 def standardMathPI : StableIntrinsic :=
   ⟨"unreplaced-Math", "Math", "Math", "PI", .number 0x400921fb54442d18⟩
 
+/-- `Symbol.for` read through the unreplaced global `Symbol`. ECMAScript makes `%Symbol%.for` writable, so both reads
+are premised; what a call of the intrinsic returns is ECMAScript semantics (`symbolFor`). -/
+def unreplacedSymbol : StableIntrinsic :=
+  ⟨"unreplaced-Symbol", "Symbol", "intrinsic.Symbol", "for", .identity "intrinsic.Symbol.for"⟩
+
 def objectDefineProperty : StableIntrinsic :=
   ⟨"Object.defineProperty", "Object", "intrinsic.Object", "defineProperty",
     .identity "intrinsic.Object.defineProperty"⟩
