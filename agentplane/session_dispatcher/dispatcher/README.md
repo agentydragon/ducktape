@@ -124,7 +124,8 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
 - **Sandbox deleted** (seen on the Sandbox watch): commands proven unsent end `FAILED` (`sandbox_deleted`).
   Possibly forwarded commands and admitted inputs end `UNKNOWN`; admission evidence and other terminal
   outcomes are preserved. `GetDispatch`, `ListDispatches` and `WatchDispatches` continue to serve the
-  retained Session's receipts under the same read authority.
+  retained Session's receipts under the same read authority. Admission stays open: mailbox appends are
+  accepted, but no inbox notice is sent for them.
 - **Deletion admission fence**: cleanup retains an exact-UID tombstone in Dispatcher PostgreSQL.
   Later Session creation requests and queued commands cannot recreate deleted state, even from
   another replica's stale inventory. Admissions that commit before cleanup are included in cleanup.

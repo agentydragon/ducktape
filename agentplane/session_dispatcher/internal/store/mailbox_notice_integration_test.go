@@ -133,6 +133,22 @@ func TestMailboxNoticeSkipsEntriesTheSessionAcknowledged(t *testing.T) {
 	}
 }
 
+func TestMailboxNoticeSkipsSessionsWhoseEnvironmentWasDeleted(t *testing.T) {
+	store := mailboxFixture(t, "session-environment-deleted")
+	appendTestMessage(t, store, "session-environment-deleted", "before")
+	if err := store.EndSandbox(t.Context(), sandboxUID); err != nil {
+		t.Fatal(err)
+	}
+	appendTestMessage(t, store, "session-environment-deleted", "after")
+	next, err := store.PrepareDueMailboxNotices(t.Context(), time.Now().Add(time.Hour), testNoticeDebounce, testStoreCaller())
+	if err != nil || !next.IsZero() {
+		t.Fatalf("prepare after the environment was deleted: next %v, err %v", next, err)
+	}
+	if notice := latestNotice(t, store, "session-environment-deleted"); notice != nil {
+		t.Fatalf("notice for a deleted environment: %+v", notice)
+	}
+}
+
 func TestMailboxStatusReportsCountersAndWhyNoNoticeYet(t *testing.T) {
 	ctx := t.Context()
 	store := mailboxFixture(t, "session-status")

@@ -2676,7 +2676,7 @@ flowchart LR
     COMMAND_ADMISSION_REFUSAL_DESIGN[Decision: authoritative command admission refusals]
     SAMPLER_BLOCK_CAUSE_DESIGN[Decision: machine-readable sampler block causes]
     SESSION_AND_INBOX_LIFETIME[Decision: Session and inbox lifetimes after environment deletion]
-    MAILBOX_NOTICE_DELETED_ENVIRONMENT[Open bug: inbox notices retry forever after Sandbox deletion]
+    MAILBOX_NOTICE_DELETED_ENVIRONMENT[Blocked: remove the notice-scan band-aid at the root fix]
     SANDBOX_DELETE_OPEN_SESSIONS[Decision, not released: Sandbox deletion with open Sessions]
     DELIVERY_DESTINATION_CONTRACT[In progress: Session-ID command addressing]
     SESSION_HISTORY_PRESENTATION[Blocked: Session history and environment presentation]
@@ -3433,27 +3433,25 @@ sessions" (`SESSION_ARCHIVE_CONTRACT`).
 cross-service failure behavior identified before implementing central Session inbox lifetime changes.
 This decision does not block independently safe native-only addressing cleanup.
 
-### `MAILBOX_NOTICE_DELETED_ENVIRONMENT` — inbox notices retry forever after Sandbox deletion
+### `MAILBOX_NOTICE_DELETED_ENVIRONMENT` — remove the notice-scan band-aid at the root fix
 
-**Open bug, found 2026-12-05.** Both staging Sessions replicas log
-`mailbox notices unavailable; retrying` every 5 s for Session
-`f1537219-dbe7-40c6-94e7-45e32eb2b49b`, whose Sandbox is deleted and whose admission is open.
-`EndSandbox` sets `environment_deleted_at` but leaves admission open, and appends check only
-admission, so entries keep arriving. `PrepareDueMailboxNotices` skips only closed Sessions; the
-enqueue then fails the deleted-Sandbox fence and the worker rescans every 5 s. Any Session whose
-Sandbox is deleted with unannounced entries, or that receives one later, loops the same way.
-Closing the Session from the thread menu stops it for that Session.
+**Band-aid in place; root fix waits on `SESSION_AND_INBOX_LIFETIME`.** Found 2026-12-05: both staging
+Sessions replicas logged `mailbox notices unavailable; retrying` every 5 s for a Session whose Sandbox
+was deleted while its admission stayed open. `EndSandbox` sets `environment_deleted_at` but leaves
+admission open, and appends check only admission, so entries keep arriving; the notice enqueue failed
+the deleted-Sandbox fence and the worker rescanned. The operator (2026-12-05) asked to "Stop the
+mailbox notice retry loop for now narrowly with Todo to solve it at the root later and get rid of the
+current bandaid".
 
-Narrow fix, consistent with the selected policy above (keep collecting entries while delivery is
-unavailable): the notice scan skips Sessions without a live Environment, leaving entries readable
-and unannounced. What a stopped or restarted Session does with them belongs to
-`SESSION_AND_INBOX_LIFETIME`. **Exit:** a store test with a deleted Sandbox and an unannounced entry
-prepares no notice and returns no error, and staging logs no retry for such Sessions.
+The band-aid: `PrepareDueMailboxNotices` skips Sessions with `environment_deleted_at` set. Their
+entries stay readable and unannounced, and `WatchMailboxStatus` still reports them due with no notice
+coming.
 
-Proposed instead in [Session lifecycle](session_lifecycle.md#a-deleted-sandbox-stops-its-sessions):
+Root fix, proposed in [Session lifecycle](session_lifecycle.md#a-deleted-sandbox-stops-its-sessions):
 `EndSandbox` also closes admission, which the scan already skips, and a separate data PR closes
 Sessions already open on a deleted Sandbox. That ends collection after deletion, so it waits for the
-operator's answer on subscriptions.
+operator's answer on subscriptions. **Exit:** the root fix lands, no Session is open on a deleted
+Sandbox, and the `environment_deleted_at` filter is gone from the notice scan.
 
 ### `SANDBOX_DELETE_OPEN_SESSIONS` — what deleting a Sandbox does to its open Sessions
 

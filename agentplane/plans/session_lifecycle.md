@@ -67,15 +67,16 @@ The thread's ⋮ menu offers "Close Session (stops the current turn)" and "Reope
 | Queued commands        | Delivered; may wake per `wakeOnSend` | Held with the `SESSION_CLOSED` blocker; cancellable; never wake                                 | Settled at deletion: unsent `FAILED`, possibly forwarded `UNKNOWN`                         |
 | Current turn           | Runs                                 | Interrupted once (`close-abort:<session>:<turn>`) if activity shows it and the Sandbox is Ready | Sealed by the Runtime during deletion                                                      |
 | Mailbox appends, acks  | Accepted                             | `FAILED_PRECONDITION`; reads and watches work                                                   | Accepted                                                                                   |
-| Inbox notices          | Debounced `SubmitInput`              | None; announced after reopen                                                                    | Preparation fails the deleted-Sandbox lock; the worker logs and retries every 5 s, forever |
+| Inbox notices          | Debounced `SubmitInput`              | None; announced after reopen                                                                    | None; entries wait unannounced (the notice scan skips these Sessions: a band-aid, for now) |
 | Identity claim         | Held                                 | Held                                                                                            | Released                                                                                   |
 | Provider subscriptions | Active                               | Active; each append is refused and recorded as `processing_error`, retried after 60 s           | Active; appends accepted                                                                   |
 
 Three findings:
 
 1. **Open with its environment deleted is incoherent.** It accepts mailbox appends it can never
-   announce, and the notice worker loops. This is the "mailbox notices unavailable; retrying" log
-   ([`MAILBOX_NOTICE_DELETED_ENVIRONMENT`](task_dag.md#mailbox_notice_deleted_environment--inbox-notices-retry-forever-after-sandbox-deletion)). Nothing closes a Session when its
+   announce. The notice worker looped on them (the "mailbox notices unavailable; retrying" log) until a
+   band-aid made the scan skip such Sessions
+   ([`MAILBOX_NOTICE_DELETED_ENVIRONMENT`](task_dag.md#mailbox_notice_deleted_environment--remove-the-notice-scan-band-aid-at-the-root-fix)). Nothing closes a Session when its
    Sandbox is deleted ([`terminal.go`](../session_dispatcher/internal/store/terminal.go)).
 2. **Close keeps the Identity claim.** Identity ownership
    [decision 4](identity_ownership.md#settled-operator-2026-11-30) says "Stopping a Session drops its
@@ -129,9 +130,9 @@ removes the incoherent state for good. It holds whichever answer `SANDBOX_DELETE
 gets (block, confirm or cascade, below): after any of them no Session stays open on a deleted
 Sandbox, and `EndSandbox` is the backstop for deletions that bypass EnvironmentService.
 
-This replaces the narrow notice-scan fix in [`MAILBOX_NOTICE_DELETED_ENVIRONMENT`](task_dag.md#mailbox_notice_deleted_environment--inbox-notices-retry-forever-after-sandbox-deletion): the scan already
+This removes the notice-scan band-aid in [`MAILBOX_NOTICE_DELETED_ENVIRONMENT`](task_dag.md#mailbox_notice_deleted_environment--remove-the-notice-scan-band-aid-at-the-root-fix): the scan already
 skips closed Sessions. Sessions already open on a deleted Sandbox need a one-off close, in its own
-data PR (or by hand from the thread menu: one staging Session was looping on 2026-12-05, per #22045).
+data PR (or by hand from the thread menu: one staging Session looped on 2026-12-05, per #22045).
 To the operator's "I suppose the existing pings might be just leftovers we would clean up as a one
 off?": the existing ones yes, but a new Sandbox deletion would recreate the loop until deletion
 stops its Sessions.
