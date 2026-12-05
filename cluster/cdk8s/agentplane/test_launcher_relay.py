@@ -110,12 +110,10 @@ def reads(
     vm_owner_kind: str = "Sandbox",
     vmi_volumes: Sequence[dict] | None = (),
     vmi_filesystems: Sequence[dict] | None = (),
-    credential_kind: str = "VM",
     record_credential_id: str = RUNNER_CREDENTIAL_ID,
     record_owner_uid: str = "sb-uid",
     binding_vmi_uid: str = "vmi-uid",
     accepted_vmi_uid: str = "vmi-uid",
-    last_vmi_uid: str = "vmi-uid",
     vm_credential_id: str = RUNNER_CREDENTIAL_ID,
     vm_vmi_uid: str = "vmi-uid",
     vmi_credential_id: str = RUNNER_CREDENTIAL_ID,
@@ -145,10 +143,7 @@ def reads(
                 "ownerReferences": [owner(f"{GROUP}/{VERSION}", vm_owner_kind, sandbox_uid)],
             }
         },
-        "sandbox": {
-            "metadata": {"uid": sandbox_uid, "name": "sandbox-a"},
-            "status": {"runnerCredential": {"kind": credential_kind, "lastVmiUid": last_vmi_uid}},
-        },
+        "sandbox": {"metadata": {"uid": sandbox_uid, "name": "sandbox-a"}},
         "credential": {
             "metadata": {
                 "name": "sandbox-a",
@@ -550,12 +545,10 @@ def test_rejects_unproven_launcher(tmp_path: Path, policy: Policies, forgery: di
 @pytest.mark.parametrize(
     "binding",
     [
-        pytest.param({"credential_kind": "Pod"}, id="not-a-vm-binding"),
         pytest.param({"record_credential_id": "fedcba9876543210fedcba9876543210"}, id="record-id-mismatch"),
         pytest.param({"record_owner_uid": "replacement-sandbox"}, id="record-of-another-sandbox"),
         pytest.param({"binding_vmi_uid": "stale-vmi"}, id="record-bound-to-another-vmi"),
         pytest.param({"accepted_vmi_uid": "stale-vmi"}, id="record-accepted-another-vmi"),
-        pytest.param({"last_vmi_uid": "stale-vmi"}, id="status-vmi-mismatch"),
         pytest.param({"vm_vmi_uid": "stale-vmi"}, id="vm-annotation-vmi-mismatch"),
         pytest.param({"vmi_credential_id": "fedcba9876543210fedcba9876543210"}, id="vmi-label-mismatch"),
         pytest.param({"sandbox_uid": "replacement-sandbox"}, id="sandbox-owner-mismatch"),

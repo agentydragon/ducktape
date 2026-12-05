@@ -3838,7 +3838,8 @@ neither holds Sandbox RBAC. Sandbox record access left outside Environments:
 - **Session Dispatcher:** `sandboxes/api` constants only.
 - **Not record reads:** History ingress and the Dispatcher mailbox check that a credential's
   Kubernetes owner is a Sandbox (`ENVIRONMENT_ATTACHMENT_AUTH`). The Egress Role still grants
-  Sandbox reads. KubeVirt launcher admission reads the Sandbox chain as provisioning.
+  Sandbox reads. KubeVirt launcher admission reads the Sandbox's UID and name in the chain as
+  provisioning.
 
 Remaining slices, each its own PR: Policy Controller reads; Bazel visibility
 keeping `sandboxes/api`, `sandboxreader` and `environments/lifecycle` inside Environments.
@@ -3882,18 +3883,21 @@ reference could replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`). Related:
 
 **Authority switch steps (proposed 2026-12-05).** Each runs on staging before the next.
 
-1. Writes to the row: EnvironmentService, the lifecycle policy and the controller write it with
-   optimistic concurrency on a row version; the controller reconciles from the change feed, and a
-   deleted row stays until the controller's teardown finishes, as the CR's finalizer holds it now. The
-   management and lifecycle reads behind those writes, still API-server reads for the CR's
-   `resourceVersion`, move to the row with them. New Environments keep the CR's API-assigned UID
-   while the CR exists. Open, ask before this step: keep the CR as a projection of the row during a
-   soak, so rollback resumes from CRs, or cut over without one.
+1. Writes to the row, without a projection (operator, 2026-12-05: "Cut over without a projection").
+   From the switch the CR's spec and status stay as they were; the CR is only the owner-reference
+   anchor and new Environments' UID source. Rolling the switch back resumes from those CRs and loses
+   later changes. Before the switch, the readers of the CR's spec or status read Environments: the
+   Policy Controller's Sandbox checks (`ENVIRONMENT_SERVICE_SOLE_OWNER`) and the system-test driver.
+   Then a row store with Kubernetes write rules: version preconditions, finalizers, deletion marks,
+   and the CRD's schema and CEL rules on each write. Then the switch: EnvironmentService, the
+   lifecycle policy and the controller read and write the row, the controller reconciles from the
+   change feed, and the mirror goes. A deleted row stays until the controller's teardown finishes;
+   the controller then deletes the CR. New Environments keep the CR's API-assigned UID.
 2. Retire the CR per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
    the store assigns new UIDs, owner references go (the controller's ownership checks, its `Owns`
    watches and the WorkloadCredential's teardown move to the UID label), then CR instances (own data
    PR), CRD and RBAC.
-   Needs the Policy Controller off Sandbox CRs (`ENVIRONMENT_SERVICE_SOLE_OWNER`).
+   Needs the Policy Controller's owner cleanup off Sandbox CRs (`ENVIRONMENT_SERVICE_SOLE_OWNER`).
 
 ### `SANDBOX_TEMPLATE_RECORD_DB` — move SandboxTemplates into the Agentplane database
 
