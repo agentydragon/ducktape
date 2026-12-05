@@ -11,5 +11,6 @@ go_library(
         "//agentplane/environments/internal/recordstore",
         "//agentplane/sandboxes/api",
         "//agentplane/testing/postgres",
+        "@io_k8s_apimachinery//pkg/types",
     ],
 )

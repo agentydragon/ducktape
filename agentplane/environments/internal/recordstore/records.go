@@ -9,13 +9,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Records is where EnvironmentService and resume read and write Sandboxes: the custom resources, each write copied to
-// Store's row, or with Authoritative, Store's rows alone. A write fails with the API server's error either way:
-// Conflict when the record changed since the caller read it, AlreadyExists when a create's name is taken.
+// Records is where EnvironmentService and resume read and write Sandboxes: with Authoritative, Store's rows, and
+// otherwise the custom resources Objects serves. A write fails with the API server's error either way: Conflict when
+// the record changed since the caller read it, AlreadyExists when a create's name is taken.
+//
+// CLEANUP(added 2026-12-05): Drop Authoritative, making Store's rows the only Sandbox records, once the Environments
+// tests and the EnvironmentService serving fixture record their Sandboxes as rows. Every deployment sets it.
 type Records struct {
 	// Objects reads and writes the API server, uncached.
 	Objects client.Client
-	// Store holds the rows; nil while the record store is off.
+	// Store holds the rows.
 	Store *Store
 	// Authoritative makes Store's rows the records; it needs Store.
 	Authoritative bool
@@ -34,19 +37,7 @@ func (r Records) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error 
 	if r.Authoritative {
 		return apiError(sandbox, r.Store.Create(ctx, sandbox))
 	}
-	if err := r.Objects.Create(ctx, sandbox); err != nil {
-		return err
-	}
-	r.Store.Created(ctx, sandbox)
-	return nil
-}
-
-// Copy copies a Sandbox just read from the API server to its row, so a read of the row sees what the caller saw.
-// Authoritative rows are what the caller read.
-func (r Records) Copy(ctx context.Context, sandbox *sandboxapi.Sandbox) {
-	if !r.Authoritative {
-		r.Store.Created(ctx, sandbox)
-	}
+	return r.Objects.Create(ctx, sandbox)
 }
 
 // WriteSpec applies change to the spec of sandbox as read, writes the spec over that record, and sets sandbox to the
@@ -57,11 +48,7 @@ func (r Records) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, cha
 	if r.Authoritative {
 		return apiError(sandbox, r.Store.WriteSpec(ctx, sandbox))
 	}
-	if err := r.Objects.Patch(ctx, sandbox, client.MergeFromWithOptions(read, client.MergeFromWithOptimisticLock{})); err != nil {
-		return err
-	}
-	r.Store.Changed(ctx, sandbox)
-	return nil
+	return r.Objects.Patch(ctx, sandbox, client.MergeFromWithOptions(read, client.MergeFromWithOptimisticLock{}))
 }
 
 // RequestDeletion marks the record sandbox was read as deleted. The controller tears the Sandbox down, then removes
@@ -71,11 +58,7 @@ func (r Records) RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbo
 		return apiError(sandbox, r.Store.RequestDeletion(ctx, sandbox))
 	}
 	uid, version := sandbox.UID, sandbox.ResourceVersion
-	if err := r.Objects.Delete(ctx, sandbox, &client.Preconditions{UID: &uid, ResourceVersion: &version}); err != nil {
-		return err
-	}
-	r.Store.Refresh(ctx, r.Objects, client.ObjectKeyFromObject(sandbox))
-	return nil
+	return r.Objects.Delete(ctx, sandbox, &client.Preconditions{UID: &uid, ResourceVersion: &version})
 }
 
 // apiError is the API server's error for a refused row write.

@@ -15,13 +15,12 @@ Deployment when the cdk8s-authored settings ConfigMap changes.
 ## EnvironmentService listener
 
 `environment_service` optionally enables EnvironmentService on every replica, independently of
-leadership. Reconcilers and the Controller's observe-only Runtime facts remain leader-only. RPCs use an uncached
-Kubernetes client, including watch streams and guarded desired-state mutations; they never use the
-leader's Runtime facts as inventory. With `record_store.serve_reads`, Get, List and Watch read Sandboxes from
-their rows instead, and a watch re-reads on its rows' change notices and on every LISTEN connection change;
-mutations keep reading the API server. Explicit resume and `WakeEnvironment` have no database or
-wake-budget dependency: a configured wake executor reserves its own automatic-wake budget before it
-calls `WakeEnvironment`. Sessions still executes automatic wake in-process through the shared
+leadership. Reconcilers and the Controller's observe-only Runtime facts remain leader-only. RPCs read and write
+Sandboxes as their rows, and every other kind through an uncached Kubernetes client, including watch streams;
+they never use the leader's Runtime facts as inventory. A watch re-reads a Sandbox on its row's change notice
+and every Sandbox on each LISTEN connection change. Explicit resume and `WakeEnvironment` have no wake-budget
+dependency: a configured wake executor reserves its own automatic-wake budget before it calls
+`WakeEnvironment`. Sessions still executes automatic wake in-process through the shared
 lifecycle package.
 
 The listener uses `spiffe://agentplane/sandbox-controller`; configured per-method service roles,
@@ -73,9 +72,8 @@ diagnostics. Session activity and archival safety come from the Dispatcher.
 `environment_service.runtime_proxy` enables [Runtime forwarding](runtimeproxy/SPEC.md) on the
 same every-replica listener. It is omitted in deployment configuration until
 its accepting image is pinned. Each replica owns an independent Sandbox/Pod inventory and Runtime
-watch, including standbys; it never consumes the leader's lifecycle facts. With
-`record_store.serve_reads`, the inventory's Sandboxes are their rows, followed through change notices
-and re-read on every LISTEN connection change. Readiness additionally
+watch, including standbys; it never consumes the leader's lifecycle facts. The inventory's Sandboxes
+are their rows, followed through change notices and re-read on every LISTEN connection change. Readiness additionally
 requires a synchronized, healthy routing inventory, but no connected Runtime. Inventory or observer
 supervisor failure stops the process. Losing a Runtime watch removes only that replica's callable
 connection; calls retain Sandbox UID, Pod UID and boot-ID fencing and no automatic mutation replay.
@@ -362,12 +360,10 @@ proxy's per-replica Runtime observation and callable connection.
 - Then the Pod or VM is deleted. Once it, any VMI and every Pod or VM carrying the Sandbox's UID label
   are gone, the PVCs and the launch ConfigMap carrying that label are deleted, and once they are gone
   the controller revokes the Sandbox's WorkloadCredential, whose Certificates and Secrets go with it,
-  and lets the record go: the custom resource's finalizer clears, or with `record_store.authoritative`
-  the row is removed. An object another controller owns, such as a virt-launcher Pod, is waited for,
+  and removes the Sandbox's row. An object another controller owns, such as a virt-launcher Pod, is waited for,
   not deleted.
 - A Sandbox without a state PVC of its own never had a runner, so nothing is sealed.
-- Nothing forces a seal. A custom resource whose seal cannot complete is cleared by removing its
-  finalizer by hand, which leaves its children behind; a row has no such escape.
+- Nothing forces a seal: a Sandbox whose seal cannot complete stays recorded.
 - No child has an owner reference, so no deletion propagation removes the Pod or VM before the seal
   completes. Namespace deletion does, and the unsealed tail of a Session's journal is lost.
 

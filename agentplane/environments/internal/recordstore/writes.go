@@ -135,7 +135,7 @@ func (s *Store) write(
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `UPDATE sandbox_record SET object = $2,
-				resource_version = GREATEST(nextval('sandbox_record_version'), resource_version + 1), mirrored_at = now()
+				resource_version = GREATEST(nextval('sandbox_record_version'), resource_version + 1)
 			WHERE uid = $1 RETURNING resource_version::text`, next.UID, object).Scan(&next.ResourceVersion); err != nil {
 			return err
 		}

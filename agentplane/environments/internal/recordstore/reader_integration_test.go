@@ -105,22 +105,25 @@ func TestRowChangesWakeTheirSubscribers(t *testing.T) {
 	}
 	defer stopNames()
 
-	put(t, store, testSandbox("test-box", firstUID, "test-template", "5"))
-	received(t, ctx, changed, "followed row inserted")
-	if got := received(t, ctx, names, "insert"); got != followed {
-		t.Fatalf("insert named %v", got)
-	}
-	// A stale copy changes no row, so the next name is the next write's.
-	put(t, store, testSandbox("test-box", firstUID, "test-template-stale", "4"))
-	put(t, store, testSandbox("test-box-other", secondUID, "test-template", "6"))
-	if got := received(t, ctx, names, "second insert"); got.Name != "test-box-other" {
-		t.Fatalf("after a stale copy, the next change named %v", got)
-	}
-	if err := store.Sweep(ctx, testNamespace, func(context.Context) ([]types.UID, error) { return []types.UID{secondUID}, nil }); err != nil {
+	created := testSandbox("test-box", "", "test-template", "")
+	if err := store.Create(ctx, created); err != nil {
 		t.Fatal(err)
 	}
-	received(t, ctx, changed, "followed row swept")
-	if got := received(t, ctx, names, "sweep"); got != followed {
-		t.Fatalf("sweep named %v", got)
+	received(t, ctx, changed, "followed row created")
+	if got := received(t, ctx, names, "create"); got != followed {
+		t.Fatalf("create named %v", got)
+	}
+	if err := store.Create(ctx, testSandbox("test-box-other", "", "test-template", "")); err != nil {
+		t.Fatal(err)
+	}
+	if got := received(t, ctx, names, "second create"); got.Name != "test-box-other" {
+		t.Fatalf("the second create named %v", got)
+	}
+	if err := store.RequestDeletion(ctx, created); err != nil {
+		t.Fatal(err)
+	}
+	received(t, ctx, changed, "followed row's deletion")
+	if got := received(t, ctx, names, "deletion"); got != followed {
+		t.Fatalf("deletion named %v", got)
 	}
 }

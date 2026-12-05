@@ -140,9 +140,8 @@ def action_delegation_actor(env: Environment) -> ServiceAccountRef | None:
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(64)
 _DEFAULT_MEMORY_LIMIT = Size.mebibytes(256)
-# Per replica: the leader's record mirror and sweep, and with serve_reads every replica's Sandbox reads.
+# Per replica: the Sandbox record reads and writes, and the leader's reconciles.
 _DATABASE_CONNECTIONS = 4
-_RECORD_SWEEP_INTERVAL_SECONDS = 300
 _STARTUP_PERIOD_SECONDS = 5
 # migrate.Run allows two minutes to connect and two to migrate; /healthz answers only after both.
 _STARTUP_FAILURE_THRESHOLD = 60
@@ -303,12 +302,7 @@ class SandboxController(Construct):
             metrics_bind_address=f":{_METRICS_PORT.number}",
             health_probe_bind_address=f":{_HEALTH_PORT}",
             runner_gateway_target=environments.authority,
-            record_store=RecordStore(
-                database_max_connections=_DATABASE_CONNECTIONS,
-                sweep_interval_s=None if env.sandbox_records_authoritative else _RECORD_SWEEP_INTERVAL_SECONDS,
-                serve_reads=True,
-                authoritative=env.sandbox_records_authoritative,
-            ),
+            record_store=RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
         )
         SettingsFile(
             environments_scope,

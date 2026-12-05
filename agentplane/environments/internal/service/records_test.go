@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -31,9 +30,7 @@ func TestRowsServeEnvironmentReadsAndWakeWatches(t *testing.T) {
 		}
 		return sandbox
 	}
-	if err := records.Put(f.ctx, f.sandbox(t)); err != nil {
-		t.Fatal(err)
-	}
+	recordstoretesting.Record(t, db, f.sandbox(t))
 
 	one, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: f.target})
 	if err != nil {
@@ -61,18 +58,14 @@ func TestRowsServeEnvironmentReadsAndWakeWatches(t *testing.T) {
 		}
 	}
 
-	if err := records.Put(f.ctx, changed(func(sandbox *sandboxapi.Sandbox) { sandbox.Spec.WakeOnSend = true })); err != nil {
-		t.Fatal(err)
-	}
+	recordstoretesting.Record(t, db, changed(func(sandbox *sandboxapi.Sandbox) { sandbox.Spec.WakeOnSend = true }))
 	expectWakeOnSend(true, "a row change")
 
 	// Only the listener's connection change can surface a change whose notice it lost.
 	recordstoretesting.ChangeWithLostNotice(t, db, changed(func(sandbox *sandboxapi.Sandbox) { sandbox.Spec.WakeOnSend = false }))
 	expectWakeOnSend(false, "a change whose notice was lost")
 
-	if err := records.Sweep(f.ctx, f.target.Namespace, func(context.Context) ([]types.UID, error) { return nil, nil }); err != nil {
-		t.Fatal(err)
-	}
+	recordstoretesting.Forget(t, db, types.NamespacedName{Namespace: f.target.Namespace, Name: f.target.Name})
 	if _, err := one.Recv(); status.Code(err) != codes.NotFound {
 		t.Fatalf("Environment watch after the row was dropped = %v, want NotFound", err)
 	}

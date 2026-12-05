@@ -1049,9 +1049,7 @@ func TestRuntimeObserversFollowSandboxRows(t *testing.T) {
 		return &sandbox
 	}
 
-	if err := records.Put(ctx, current()); err != nil {
-		t.Fatal(err)
-	}
+	recordstoretesting.Record(t, db, current())
 	awaitConnection(t, g, string(f.sandbox.UID), "test-boot-"+string(f.pod.UID), ctx.Done())
 
 	replacement := f.pod.DeepCopy()

@@ -204,7 +204,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	}
 	service, err := New(namespace, observedObjects, identities, runtimeconfig.Catalog{}, manager, Options{
 		Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.CentralSamplerURI),
-		Records: setup.records, ServeRecords: setup.records != nil,
+		Records: setup.records, AuthoritativeRecords: setup.records != nil,
 	})
 	if err != nil {
 		t.Fatal(err)

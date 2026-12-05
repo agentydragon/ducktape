@@ -1,5 +1,5 @@
-// Package recordstore is the Environments database. It holds every Sandbox record in the controller's namespace:
-// a copy of the Sandbox custom resources, or with Records.Authoritative, the records themselves.
+// Package recordstore is the Environments database. With Records.Authoritative, its rows are the Sandbox records of
+// the controller's namespace.
 package recordstore
 
 import (
@@ -10,17 +10,13 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/lib/pq"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/resourceversion"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // Channel is notified, in the committing transaction, with the "namespace/name" key of every changed row.
@@ -182,159 +178,7 @@ func (s *Store) List(ctx context.Context, namespace, after string, limit int64) 
 	return items, next, nil
 }
 
-// Put records the Sandbox as observed. It replaces the row of its name, an earlier Sandbox's included, only when its
-// resource version is newer, so a stale copy never overwrites a newer one.
-func (s *Store) Put(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	version, object, err := encode(sandbox)
-	if err != nil {
-		return err
-	}
-	return s.change(ctx, sandbox.Namespace, sandbox.Name, `INSERT INTO sandbox_record (uid, namespace, name, object, resource_version)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (namespace, name) DO UPDATE SET uid = EXCLUDED.uid, object = EXCLUDED.object,
-			resource_version = EXCLUDED.resource_version, mirrored_at = now()
-		WHERE sandbox_record.resource_version < EXCLUDED.resource_version`,
-		sandbox.UID, sandbox.Namespace, sandbox.Name, object, version)
-}
-
-// Replace records a newer version of a Sandbox that has a row. Without one it writes nothing: the Sandbox's removal
-// was recorded first.
-func (s *Store) Replace(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	version, object, err := encode(sandbox)
-	if err != nil {
-		return err
-	}
-	return s.change(ctx, sandbox.Namespace, sandbox.Name, `UPDATE sandbox_record SET object = $2, resource_version = $3, mirrored_at = now()
-		WHERE uid = $1 AND resource_version < $3`, sandbox.UID, object, version)
-}
-
-// change runs one write to the named row and, when it changed a row, notifies Channel in the same transaction.
-func (s *Store) change(ctx context.Context, namespace, name, query string, args ...any) error {
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, query, args...)
-		if err != nil {
-			return err
-		}
-		changed, err := result.RowsAffected()
-		if err != nil || changed == 0 {
-			return err
-		}
-		return postgres.Notify(ctx, tx, Channel, key(namespace, name))
-	})
-}
-
 func key(namespace, name string) string { return namespace + "/" + name }
-
-// Created and Changed record a Sandbox their caller just wrote to the API server, so a read of its row sees the
-// caller's own write; only a create inserts a row. Neither fails the caller, whose write already happened: an error
-// leaves the row behind until the leader's mirror copies the change, and is logged. A nil Store records nothing.
-func (s *Store) Created(ctx context.Context, sandbox *sandboxapi.Sandbox) {
-	if s != nil {
-		logFailure(ctx, "record a created Sandbox", sandbox.Name, s.Put(ctx, sandbox))
-	}
-}
-
-func (s *Store) Changed(ctx context.Context, sandbox *sandboxapi.Sandbox) {
-	if s != nil {
-		logFailure(ctx, "record a changed Sandbox", sandbox.Name, s.Replace(ctx, sandbox))
-	}
-}
-
-// Refresh is Changed for a write the API server answers without the object, such as a delete: it records the named
-// Sandbox as objects, an uncached reader, returns it now, or drops its row once it is gone.
-func (s *Store) Refresh(ctx context.Context, objects client.Reader, name types.NamespacedName) {
-	if s != nil {
-		logFailure(ctx, "record a Sandbox's current state", name.Name, s.current(ctx, objects, name, s.Replace))
-	}
-}
-
-func logFailure(ctx context.Context, action, name string, err error) {
-	if err != nil {
-		slog.WarnContext(ctx, action+"; the leader's mirror copies it later", "sandbox", name, "error", err)
-	}
-}
-
-// current records the named Sandbox with write as objects returns it now, or drops its row when it is gone. objects
-// must read the API server: a row a create wrote after the read began then belongs to a Sandbox the read would have
-// returned, so it stays.
-func (s *Store) current(
-	ctx context.Context, objects client.Reader, name types.NamespacedName,
-	write func(context.Context, *sandboxapi.Sandbox) error,
-) error {
-	began, err := s.now(ctx)
-	if err != nil {
-		return err
-	}
-	var sandbox sandboxapi.Sandbox
-	err = objects.Get(ctx, name, &sandbox)
-	if apierrors.IsNotFound(err) {
-		return s.change(ctx, name.Namespace, name.Name,
-			`DELETE FROM sandbox_record WHERE namespace = $1 AND name = $2 AND mirrored_at < $3`, name.Namespace, name.Name, began)
-	}
-	if err != nil {
-		return err
-	}
-	return write(ctx, &sandbox)
-}
-
-// Sweep drops the namespace's rows whose Sandbox list does not return, except rows written after the sweep began:
-// those belong to Sandboxes created after the listing.
-func (s *Store) Sweep(ctx context.Context, namespace string, list func(context.Context) ([]types.UID, error)) error {
-	began, err := s.now(ctx)
-	if err != nil {
-		return err
-	}
-	present, err := list(ctx)
-	if err != nil {
-		return err
-	}
-	uids := make([]string, len(present))
-	for i, uid := range present {
-		uids[i] = string(uid)
-	}
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `DELETE FROM sandbox_record
-			WHERE namespace = $1 AND uid <> ALL($2::uuid[]) AND mirrored_at < $3 RETURNING name`, namespace, pq.Array(uids), began)
-		if err != nil {
-			return err
-		}
-		var dropped []string
-		for rows.Next() {
-			var name string
-			if err := rows.Scan(&name); err != nil {
-				rows.Close()
-				return err
-			}
-			dropped = append(dropped, name)
-		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return err
-		}
-		for _, name := range dropped {
-			if err := postgres.Notify(ctx, tx, Channel, key(namespace, name)); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-// now is the database's clock, which also stamps mirrored_at.
-func (s *Store) now(ctx context.Context) (time.Time, error) {
-	var now time.Time
-	return now, s.db.QueryRowContext(ctx, `SELECT now()`).Scan(&now)
-}
-
-// encode returns the Sandbox's resource version, refused unless it is the decimal integer KEP-5504 guarantees, and
-// its record.
-func encode(sandbox *sandboxapi.Sandbox) (string, []byte, error) {
-	version := sandbox.ResourceVersion
-	if _, err := resourceversion.CompareResourceVersion(version, version); err != nil {
-		return "", nil, fmt.Errorf("Sandbox %s/%s: %w", sandbox.Namespace, sandbox.Name, err)
-	}
-	object, err := record(sandbox)
-	return version, object, err
-}
 
 // record is the stored form of sandbox: its object with its kind, without its resource version, which has a column,
 // or its field ownership, which nothing reads.

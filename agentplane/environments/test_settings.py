@@ -31,7 +31,7 @@ def controller_settings() -> dict[str, object]:
         "runner_gateway_target": "runner-gateway.test.svc:8080",
         "runner_gateway_token_file": "/run/test/token",
         "identity_claims": {"mode": "disabled"},
-        "record_store": {"database_max_connections": 4, "sweep_interval_s": 300},
+        "record_store": {"database_max_connections": 4},
     }
 
 
@@ -101,42 +101,6 @@ def test_identity_claims_is_required_and_rejects_partial_blocks() -> None:
         Settings.model_validate(base | {"identity_claims": enabled}).model_dump(mode="json")["identity_claims"]
         == enabled
     )
-
-
-def test_record_store_is_required_and_serves_reads_only_with_the_environment_service() -> None:
-    base = controller_settings() | {"policy_service": policy_service()}
-    del base["record_store"]
-    with pytest.raises(ValidationError):
-        Settings.model_validate(base | {"environment_service": receiver_settings()})
-    record_store = {"database_max_connections": 4, "sweep_interval_s": 300, "serve_reads": True}
-    serving = Settings.model_validate(
-        base | {"environment_service": receiver_settings(), "record_store": record_store}
-    ).model_dump(mode="json")
-    assert serving["record_store"]["serve_reads"] is True
-    with pytest.raises(ValidationError):
-        Settings.model_validate(base | {"record_store": record_store})
-
-
-@pytest.mark.parametrize(
-    ("record_store", "valid"),
-    [
-        ({"serve_reads": True, "authoritative": True}, True),
-        ({"authoritative": True}, False),
-        ({"serve_reads": True, "authoritative": True, "sweep_interval_s": 300}, False),
-        ({"serve_reads": True}, False),
-    ],
-)
-def test_authoritative_record_store_serves_reads_without_a_mirror(record_store: dict[str, object], valid: bool) -> None:
-    settings = controller_settings() | {
-        "policy_service": policy_service(),
-        "environment_service": receiver_settings(),
-        "record_store": {"database_max_connections": 4} | record_store,
-    }
-    if valid:
-        assert Settings.model_validate(settings).model_dump(mode="json")["record_store"]["authoritative"] is True
-    else:
-        with pytest.raises(ValidationError):
-            Settings.model_validate(settings)
 
 
 def test_runtime_proxy_omission_does_not_add_a_deployment_key() -> None:

@@ -94,37 +94,14 @@ class IdentityClaimsEnabled(BaseModel):
 
 
 class RecordStore(BaseModel):
-    """The Environments database: the templates Sandboxes name, and every Sandbox record, as a copy while the custom
-    resources stay the authority or as the records themselves."""
+    """The Environments database: the templates Sandboxes name, and every Sandbox record."""
 
     model_config = ConfigDict(extra="forbid")
     database_max_connections: int = Field(ge=1, le=100, description="Bounds the database pool.")
-    sweep_interval_s: int | None = Field(
-        default=None,
-        gt=0,
-        exclude_if=lambda value: value is None,
-        description="Period of the mirror's sweep, which drops rows of Sandboxes deleted while no replica led; "
-        "authoritative rows have no mirror and take none.",
-    )
-    serve_reads: bool = Field(
-        default=False,
-        exclude_if=lambda value: not value,
-        description="Answer EnvironmentService Get, List and Watch from the rows instead of the API server.",
-    )
-    authoritative: bool = Field(
-        default=False,
-        exclude_if=lambda value: not value,
-        description="Make the rows the Sandbox records, which the controller, EnvironmentService and resume read and "
-        "write; nothing reads or copies the custom resources.",
-    )
-
-    @model_validator(mode="after")
-    def authoritative_rows(self) -> Self:
-        if self.authoritative and not self.serve_reads:
-            raise ValueError("record_store.authoritative needs serve_reads")
-        if self.authoritative != (self.sweep_interval_s is None):
-            raise ValueError("record_store.sweep_interval_s is required exactly when the mirror runs")
-        return self
+    # CLEANUP(added 2026-12-05): Drop serve_reads and authoritative once the staging image pin includes the
+    #   Environments binary that records Sandboxes only as rows; the binary before it needs both set.
+    serve_reads: Literal[True] = Field(default=True, description="EnvironmentService reads Sandboxes from the rows.")
+    authoritative: Literal[True] = Field(default=True, description="The rows are the Sandbox records.")
 
 
 class Settings(BaseModel):
@@ -178,6 +155,4 @@ class Settings(BaseModel):
         elif self.runner_gateway_token_file is None:
             raise ValueError("a bearer token file or service SVID is required")
         self.policy_service.tls.validate_caller(None, SANDBOX_CONTROLLER_URI)
-        if self.record_store.serve_reads and self.environment_service is None:
-            raise ValueError("record_store.serve_reads needs environment_service")
         return self

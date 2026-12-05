@@ -79,7 +79,6 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	if existing, err := a.retry(ctx, request); err != nil {
 		return nil, err
 	} else if existing != nil {
-		a.records.Copy(ctx, existing)
 		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
 	}
 
@@ -97,7 +96,6 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 		if existing == nil {
 			return nil, err
 		}
-		a.records.Copy(ctx, existing)
 		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
 	}
 	// The claim key holds the UID the create just assigned, so this is the earliest the claim can be made. The
