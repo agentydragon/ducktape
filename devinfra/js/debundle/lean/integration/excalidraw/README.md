@@ -16,6 +16,124 @@ CLI does with identity requests.
 
 The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) gives the current Rust output counts by input chunk and known original owner, with emitted bytes and historical overlap reported separately.
 
+## Full-spec refusals
+
+`operations_resolved` checks every authored owner. `operations_resolved_selected`
+checks only the bindings listed in `deployment_smoke_subset.json`. The subset
+leaves out each owner's unmovable members, such as `ORIG_ID` and
+`DEFAULT_ELEMENT_PROPS` in `constants` or `COLOR_PALETTE` in `colors`. That is
+why the selected view passes and the full view mostly fails. All runs below use
+`--host-profile browser-page` on devel `f160483`, except the combined run on
+`36b15cd`, where devel measured the same 12/158/49.
+
+| Spec                                                                                                                              | Owners accepted | Units | Refused |
+| --------------------------------------------------------------------------------------------------------------------------------- | --------------: | ----: | ------: |
+| devel ([bbr](https://app.buildbuddy.io/invocation/b7cefa16-2ca8-4b04-bf3e-5198aeeefd09))                                          |              12 |   158 |      49 |
+| devel + #22239 only (math owners, [bbr](https://app.buildbuddy.io/invocation/6cc5af85-d8dd-4f56-8e0a-1b3a4681b59b))               |              20 |   188 |      49 |
+| devel + #22242 only (constants/Shape/bounds, [bbr](https://app.buildbuddy.io/invocation/e1406111-8a1d-4bb1-ad58-168873c36959))    |              14 |   176 |      49 |
+| all extensions together, `excalidraw-full/wip` ([bbr](https://app.buildbuddy.io/invocation/9892793e-49f4-49ce-8cbd-3c896620a41f)) |              23 |   209 |      57 |
+| selected, every row                                                                                                               |              46 |   366 |       0 |
+
+The Rust gate rejects #22242 (82- and 410-member atomic groups) and `average`
+(the same 82-member group); #22239 passes it.
+
+### Refusal buckets on devel
+
+- **Back edge, 48 of 49 owners.** The owner reads a binding left in its chunk
+  that the chunk does not already export. The checker then reports "entry
+  exports resolve to different linked cells". A read of a binding the chunk
+  already exports is accepted; for example, `typechecks` reads the refused
+  `utils` owner's `assertNever`. Statuses: 330 `unclaimed` reads (267 distinct
+  units, 165 in `main` and 102 in `editor`), 17 `refused` and 10 `later`.
+  Eleven owners mix unclaimed reads with a cascade from another refused owner.
+  The checker detail is an order exchange in 22 owners, region exposure in 12
+  and retargeting alone in 14.
+- **Dynamic `import()`, 1 owner.** `components/App`: the class (main unit 1566) contains `import()`.
+
+### Roots: units that cannot move under today's checker
+
+A unit with `import()` or `import.meta` stays in its chunk. So does every
+non-exported unit that reads it, or whose binding it assigns. Closing over
+that rule gives 309 `main` units and 62 `editor` units.
+
+| Root                                                                                                              |                                                                                                                                                                             Owners blocked |
+| ----------------------------------------------------------------------------------------------------------------- | -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: |
+| bundled jotai `atom`/store: `import.meta.env` checks (`main` units 23–58)                                         |                                                                        17 `main` owners, every component except Card, PickerHeading, HotkeyLabel, ExcalidrawLogo, DragInput, ActionManager |
+| font subsetting: `WorkerPool` reads `import.meta.url`; the lazy `import()` loaders (`editor` 872, 877, 878)       | 12 `editor` owners through `Fonts` → `ExcalidrawFontFace` → `subset-main`: newElement, store, change, restore, clipboard, json, blob, both fonts owners, renderElement, both static scenes |
+| i18n: `setLanguage` assigns `currentLang`/`currentLangData` and reads the `import()` locale map (`main` 817, 825) |                                                                                                                                 `t` alone blocks 13 `main` owners (overlaps the jotai row) |
+| file-system and image loaders (`editor` 354, 357, 1751, 1767)                                                     |                                                                                                                                                                   `data/json`, `data/blob` |
+
+### What the extension changed
+
+- Lean accepts every newly placed owner in #22239: `packages/math/{line,segment,rectangle,curve,polygon,ellipse,triangle,range}`.
+- #22242 brings `constants` to 82 units and `bounds` to 7, and adds `scene/shape` and `utils/geometry/shape`.
+- `components/ColorPicker/colorPickerUtils` (`calculateContrast`, `getContrastYIQ`) is accepted. Its jotai atom stays unclaimed.
+- The rest are semantically right claims that Lean still refuses: colors, random,
+  heading, sizeHelpers, resizeTest, transformHandles, the `utils.ts` prefix,
+  textMeasurements, `element/index`, analytics, the per-component jsx-runtime
+  aliases and the es6-promise-pool module. They wait on the checker rows below
+  and stay on the reference branch `excalidraw-full/wip` until then.
+
+### Remaining blockers, by owners unblocked
+
+**Needs a checker extension**
+
+1. **`import.meta.env` in vendor code.** Blocks 17 `main` owners. Eleven
+   `main` units test `(import.meta.env ? import.meta.env.MODE : void 0) !== "production"`.
+   In this esbuild build `import.meta.env` is undefined in every module, so
+   relocation would not change the result. The checker needs a premise for that.
+2. **Relocating `import()` and `import.meta.url`.** Blocks 12 `editor` owners
+   (font subsetting), `data/{json,blob}` and the i18n loader. That is 7 `editor`
+   and 1 `main` `import()` sites. Relocation needs the specifier rewritten
+   relative to the new module, and an `import.meta.url` premise for
+   `WorkerPool.create`.
+3. **Init-time calls to bundler and intrinsic helpers ("may throw ahead").** The
+   remaining small owners hit these:
+   - `__toESM(require_x())` namespace aliases: 254 in `main`, 5 in `editor`.
+     Every React component has one for `react/jsx-runtime`. Card, PickerHeading,
+     HotkeyLabel and ExcalidrawLogo are refused only for this.
+   - `__commonJS` wrapper creation: 7 in `main`, 9 in `editor`. es6-promise-pool
+     blocks `utils` (65 units); lodash.throttle blocks `scene/Scene`.
+   - `__publicField(C, "f", new WeakMap)` static fields: 3 in `main`, 10 in `editor`.
+     `ElementBounds.boundsCache` blocks `getElementBounds`, and through it scroll,
+     collision, sizeHelpers, resizeElements, snapping and linearElementEditor.
+   - `new Set`/`Map`/`WeakMap`: 11 in `main`, 9 in `editor`, for example
+     analytics' `ALLOWED_CATEGORIES_TO_TRACK`.
+   - Host and intrinsic reads: `navigator.*` (`isAndroid` blocks transformHandles
+     and resizeTest), `devicePixelRatio` (appState), `Symbol.for` (`ORIG_ID`),
+     `"…".toLocaleUpperCase()` (`DUMMY_TEXT` blocks textMeasurements and
+     textWrapping), `new Random(Date.now())` (random) and
+     `getSpecificColorShades` calls (`COLOR_PALETTE`).
+
+   A `browser-page`-style premise for these (like `Math.PI@1`) covers most of it.
+   The bundler helpers are fixed, local functions and could get a proved summary.
+
+4. **Init-time member read of another live object.** `DEFAULT_ELEMENT_PROPS`
+   reads `COLOR_PALETTE.black` ("not a local allocating declaration"). It blocks
+   appState, newElement and restore.
+5. **Region exposure.** A non-exported declaration cannot move while an earlier
+   residual unit reads it. This blocks `getDiamondPoints` (read by
+   `deconstructDiamondElement`, so `element/utils` stays), `getBoundsFromPoints`
+   and `getLinearElementRotatedBounds` (read by `ElementBounds`),
+   `getCenterForBounds` (so `heading` stays) and `getVisibleElements` (so `scroll`
+   stays). A batch move would avoid it, but batch mode fails on App's `import()`.
+
+**Needs a spec recut** (proposals, not yet run)
+
+1. **`utils`: leave `PromisePool` and its `Pool` alias out.** In the combined
+   run `utils` (65 units) was refused only for es6-promise-pool's `__commonJS`
+   wrapper, which `Pool` reads. Without the two claims, 63 units should move,
+   and the owners that read `utils` would then find it accepted.
+2. **`App`: claim the contexts and their hooks without the `App` class.** The
+   hooks are `useApp` (`main` 1544, read by DragInput, SearchMenu,
+   CommandPalette and PasteChartDialog) and `useDevice` (1546, read by Actions,
+   LayerUI and IconPicker). Only the class contains `import()`. The contexts are
+   init-time `React.createContext(...)` calls on a `__toESM` alias, so this
+   recut also needs checker item 3.
+3. **`textMeasurements`: leave `DUMMY_TEXT` and `isMeasureTextSupported` out.**
+   The other units, and `textWrapping` behind them, no longer read the
+   `toLocaleUpperCase` call. The `charWidth` IIFE is still an init-time call.
+
 ## Diagnostic census
 
 Run the experimental Lean checker against the public, pinned Excalidraw bundle:
