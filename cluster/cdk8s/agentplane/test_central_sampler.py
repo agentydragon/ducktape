@@ -88,6 +88,29 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     chat_models = [model for model in config["models"].values() if model["api"] == "chat_completions"]
     assert chat_models
     assert all("chat_compaction" in model for model in chat_models)
+    assert config["context_compatibility_groups"] == {
+        "anthropic-api-claude5": [
+            "anthropic-api/ant-messages/claude-opus-5-5",
+            "anthropic-api/ant-messages/claude-sonnet-5-5",
+            "anthropic-api/ant-messages/claude-haiku-5-5",
+            "anthropic-api/ant-messages/claude-fable-5-2",
+        ],
+        "antigravity-gemini-flash": [
+            "antigravity/ant-messages/gemini-3-flash",
+            "antigravity/ant-messages/gemini-3.5-flash-lite",
+        ],
+        "chatgpt-sub-gpt6": [
+            "chatgpt-sub/oai-responses/gpt-6.2-astra",
+            "chatgpt-sub/oai-responses/gpt-6-luna",
+            "chatgpt-sub/oai-responses/gpt-6.2-sol",
+            "chatgpt-sub/oai-responses/gpt-6.1-terra",
+        ],
+        "tabby-qwen3.8-flash-next": [
+            "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k-chat-completions",
+            "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw",
+            "tabbyapi/oai-chat/qwen3.8-flash-next-abliterated",
+        ],
+    }
     llm_connection = config["connections"]["llm-ingress"]
     llm_service = llm_ingress.service(namespace)
     assert llm_connection["base_url"] == f"https://{llm_service.authority}"
