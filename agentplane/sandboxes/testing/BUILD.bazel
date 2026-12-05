@@ -1,3 +1,4 @@
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(
@@ -19,11 +20,12 @@ py_library(
         ":identity",
         "//agentplane:crd_group",
         "//agentplane:sandbox_resource",
+        "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/policy_controller/testing:workload_registrations",
         "//agentplane/proto:identity_pb2",
         "//agentplane/testing:kubernetes",
         "//agentplane/testing:kubernetes_apiserver",
-        "//agentplane/testing:tls",
         "@pypi//kubernetes_asyncio",
         "@pypi//protobuf",
     ],
