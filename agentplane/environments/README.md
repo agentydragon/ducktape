@@ -66,8 +66,7 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   WorkloadCredential, its Pods, VMI and state PVC (by the Sandbox label), and the
   templates and Identity it names (by a field index) map back to it. Every object the controller makes for a
   Sandbox also carries the Sandbox's UID label (`agentplane.allegedly.works/sandbox-uid`), which names its
-  Sandbox without an owner reference or the name; [`labels.go`](internal/controller/labels.go) adds it to
-  children made before it existed.
+  Sandbox without an owner reference or the name.
 - [`teardown.go`](internal/controller/teardown.go): a deleted Sandbox's Pod and VM, then its PVCs and launch
   ConfigMap, found by the UID label, deleted before the finalizer clears.
 - [`vm.go`](internal/controller/vm.go): a VM Sandbox's VirtualMachine (types from `kubevirt.io/api`), its run strategy,
