@@ -8,7 +8,6 @@ import pytest
 
 from agentplane.app.testing.gateway_fixtures import (
     dispatcher_database_url,
-    environments_database_url,
     gateway_service,
     sandbox_control,
     session_dispatcher,

@@ -1,0 +1,56 @@
+"""Where an EnvironmentService listens, bound before it starts."""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from agentplane.net.peertls.config import POLICY_CONTROLLER_URI, SANDBOX_CONTROLLER_URI, ClientTLS
+from agentplane.policy_controller.settings import EnvironmentServicePeer
+from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
+from util.net import Listener, listen_tcp
+
+_REQUEST_TIMEOUT_SECONDS = 10
+
+
+@dataclass(frozen=True)
+class EnvironmentServiceEndpoint:
+    """Where an EnvironmentService listens and the CA its peers trust, bound before it starts, so that a Policy
+    Controller it reads Identities from can name it."""
+
+    listener: Listener
+    ca: CertificateAuthority
+    ca_file: Path
+    directory: Path
+
+    @property
+    def target(self) -> str:
+        return f"localhost:{self.listener.port}"
+
+    def policy_controller_peer(self) -> EnvironmentServicePeer:
+        """EnvironmentService as a Policy Controller reads it for its Sandbox checks, with an SVID this CA issued."""
+        client_dir = self.directory / "policy-controller"
+        client_dir.mkdir(exist_ok=True)
+        cert_file, key_file = issue_workload_leaf(self.ca, POLICY_CONTROLLER_URI, client_dir)
+        return EnvironmentServicePeer(
+            target=self.target,
+            request_timeout_s=_REQUEST_TIMEOUT_SECONDS,
+            tls=ClientTLS(
+                ca_file=self.ca_file,
+                server_uri=SANDBOX_CONTROLLER_URI,
+                cert_file=cert_file,
+                key_file=key_file,
+                client_uri=POLICY_CONTROLLER_URI,
+            ),
+        )
+
+
+@contextmanager
+def environment_service_endpoint(ca: CertificateAuthority | None = None) -> Iterator[EnvironmentServiceEndpoint]:
+    """Bind an EnvironmentService listener, with `ca` or a fresh CA, for the context's life."""
+    with TemporaryDirectory(prefix="environments-test-") as work, listen_tcp() as listener:
+        directory = Path(work)
+        ca = ca or make_ca("EnvironmentService fixture")
+        ca_file, _ = write_ca(ca, directory, "ca")
+        yield EnvironmentServiceEndpoint(listener=listener, ca=ca, ca_file=ca_file, directory=directory)

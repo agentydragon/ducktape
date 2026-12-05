@@ -1,5 +1,5 @@
-"""A running Sandbox and its runner Pod on a real Kubernetes API server, recorded as the Sandbox
-Controller records them.
+"""A running Sandbox, recorded in an Environments database as the Sandbox Controller records it, and its runner Pod on
+a real Kubernetes API server.
 
 This fixture writes Pod and Sandbox status in place of the kubelet and Sandbox Controller, and requests the runner's
 workload registration through PolicyService as the Sandbox Controller does.
@@ -10,25 +10,23 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
-from typing import Any, cast
+from typing import Any
 from uuid import uuid4
 
 from kubernetes_asyncio import client as k8s_client
 
 from agentplane import sandbox_resource
-from agentplane.crd_group import GROUP, VERSION
+from agentplane.environments.testing.sandbox_records import SandboxRecords
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.policy_controller.testing.workload_registrations import request_registration
 from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination, ServiceAccount
 from agentplane.sandboxes.testing.identity import SandboxIdentity
-from agentplane.testing.kubernetes import CustomObjectsClient
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
 # gazelle:include_dep @pypi//protobuf
 
 SANDBOX = "test-runner"
-_MERGE_PATCH = "application/merge-patch+json"
 _RUNNER_CREDENTIAL_LABEL = "agentplane.allegedly.works/environment-runtime-credential"
 
 
@@ -37,11 +35,13 @@ class SandboxCluster:
     server: KubernetesApiServer
     # Serves the namespace, and issues its workload registrations.
     policy_controller: PolicyController
+    # The Environments database the Sandbox is recorded in.
+    records: SandboxRecords
     # The cluster's own namespace, so that tests can share one control plane.
     namespace: str
     # The Sandbox's, its Pod's and its ServiceAccount's.
     name: str
-    # The UIDs the API server gave the Sandbox and its Pod.
+    # The UIDs Environments gave the Sandbox and the API server its Pod.
     uid: str
     pod_uid: str
     # The exact Policy Identity the runner's workload registration names.
@@ -70,27 +70,19 @@ class SandboxCluster:
         """A token bound to the runner Pod, as its runner container holds one."""
         return await self.server.pod_token(self.namespace, self.name, [audience])
 
-    @property
-    def custom_objects(self) -> CustomObjectsClient:
-        return cast(CustomObjectsClient, k8s_client.CustomObjectsApi(self.server.api))
-
     async def sandbox(self) -> dict[str, Any]:
-        """The Sandbox as stored."""
-        return await self.custom_objects.get_namespaced_custom_object(
-            GROUP, VERSION, self.namespace, sandbox_resource.SANDBOXES_PLURAL, self.name
-        )
+        """The Sandbox as recorded."""
+        sandbox = await self.records.get(self.namespace, self.name)
+        assert sandbox is not None, f"Sandbox {self.namespace}/{self.name} is not recorded"
+        return sandbox
 
-    async def patch_sandbox_status(self, patch: dict[str, Any]) -> None:
-        """Merge `patch` into the status, which in a cluster only the Sandbox Controller writes."""
-        await self.custom_objects.patch_namespaced_custom_object_status(
-            GROUP,
-            VERSION,
-            self.namespace,
-            sandbox_resource.SANDBOXES_PLURAL,
-            self.name,
-            patch,
-            _content_type=_MERGE_PATCH,
-        )
+    async def patch_sandbox_status(self, status: dict[str, Any]) -> None:
+        """Merge `status` into the recorded status, which only the Sandbox Controller writes."""
+        await self.records.patch_status(self.namespace, self.name, status)
+
+    async def remove_sandbox(self) -> None:
+        """Remove the Sandbox's record, as the Sandbox Controller does once a deleted Sandbox's teardown ended."""
+        await self.records.remove(self.namespace, self.name, self.uid)
 
     @property
     def registration_owner(self) -> policy_service_pb2.WorkloadRegistrationOwner:
@@ -108,7 +100,7 @@ class SandboxCluster:
         )
         assert unbound.credential_id != self.credential_id
         pod_uid, uri = await _start_runner_pod(self.server, self.policy_controller, owner, unbound.credential_id)
-        await self.patch_sandbox_status({"status": {"incarnation": {"name": self.name, "uid": pod_uid}}})
+        await self.patch_sandbox_status({"incarnation": {"name": self.name, "uid": pod_uid}})
         return replace(self, pod_uid=pod_uid, credential_id=unbound.credential_id, environment_runtime_identity_uri=uri)
 
 
@@ -162,47 +154,24 @@ async def sandbox_cluster(
 ) -> AsyncIterator[SandboxCluster]:
     """A namespace of its own on `server` with one Ready, running Sandbox `name` and its runner Pod at 127.0.0.1.
 
-    The Sandbox's execution Identity is created through the namespace's Policy Controller, which `policy_controllers`
-    starts, so its UID is the one PolicyService assigned.
+    The namespace's Policy Controller, which `policy_controllers` starts, checks the Sandbox through the namespace's
+    EnvironmentService, and creates its execution Identity, so its UID is the one PolicyService assigned.
     """
     namespace = f"sandboxes-{uuid4().hex[:8]}-test"
     core = k8s_client.CoreV1Api(server.api)
-    custom = cast(CustomObjectsClient, k8s_client.CustomObjectsApi(server.api))
     await core.create_namespace(k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=namespace)))
     policy = await policy_controllers.serving(namespace, workload_registrations=True)
+    records = policy_controllers.sandbox_records
     identity = await policy.create_identity(f"{name}-identity", "Sandbox fixture execution Identity")
     identity_name = identity.identity.name
     identity_uid = identity.identity.uid
-    created = await custom.create_namespaced_custom_object(
-        GROUP,
-        VERSION,
-        namespace,
-        sandbox_resource.SANDBOXES_PLURAL,
-        {
-            "apiVersion": sandbox_resource.SANDBOX_API_VERSION,
-            "kind": sandbox_resource.SANDBOX_KIND,
-            "metadata": {"name": name},
-            "spec": {"template": "test-template", "running": True, "identity": {"name": identity_name}},
-        },
+    created = await records.create(
+        namespace, name, {"template": "test-template", "running": True, "identity": {"name": identity_name}}
     )
     uid = created["metadata"]["uid"]
     # The Sandbox Controller runs a Sandbox's Pods as the ServiceAccount of its name.
     await core.create_namespaced_service_account(
-        namespace,
-        k8s_client.V1ServiceAccount(
-            metadata=k8s_client.V1ObjectMeta(
-                name=name,
-                owner_references=[
-                    k8s_client.V1OwnerReference(
-                        api_version=sandbox_resource.SANDBOX_API_VERSION,
-                        kind=sandbox_resource.SANDBOX_KIND,
-                        name=name,
-                        uid=uid,
-                        controller=True,
-                    )
-                ],
-            )
-        ),
+        namespace, k8s_client.V1ServiceAccount(metadata=k8s_client.V1ObjectMeta(name=name))
     )
     owner = policy_service_pb2.WorkloadRegistrationOwner(
         namespace=namespace, name=name, sandbox_uid=uid, subject=Identity(name=identity_name, uid=identity_uid)
@@ -214,6 +183,7 @@ async def sandbox_cluster(
     cluster = SandboxCluster(
         server=server,
         policy_controller=policy,
+        records=records,
         namespace=namespace,
         name=name,
         uid=uid,
@@ -225,19 +195,17 @@ async def sandbox_cluster(
     )
     await cluster.patch_sandbox_status(
         {
-            "status": {
-                "operatingMode": sandbox_resource.OperatingMode.RUNNING.value,
-                "incarnation": {"name": name, "uid": pod_uid},
-                "conditions": [
-                    {
-                        "type": sandbox_resource.READY,
-                        "status": "True",
-                        "reason": "PodReady",
-                        "message": "",
-                        "lastTransitionTime": "2026-09-01T11:00:00Z",
-                    }
-                ],
-            }
+            "operatingMode": sandbox_resource.OperatingMode.RUNNING.value,
+            "incarnation": {"name": name, "uid": pod_uid},
+            "conditions": [
+                {
+                    "type": sandbox_resource.READY,
+                    "status": "True",
+                    "reason": "PodReady",
+                    "message": "",
+                    "lastTransitionTime": "2026-09-01T11:00:00Z",
+                }
+            ],
         }
     )
     yield cluster

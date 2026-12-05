@@ -15,7 +15,6 @@ from google.protobuf.json_format import MessageToDict, ParseDict
 
 from agentplane import sandbox_resource
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, spawn_go_app
-from agentplane.crd_group import GROUP, VERSION
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.net.peertls.config import POLICY_CONTROLLER_URI
 from agentplane.proto import identity_pb2
@@ -157,17 +156,16 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
         f"{route}:suspend", json=MessageToDict(environment_service_pb2.EnvironmentMutationRequest(target=target))
     )
     assert suspended.status_code == 200, suspended.text
-    await sandbox.custom_objects.patch_namespaced_custom_object_status(
-        GROUP,
-        VERSION,
-        target.namespace,
-        sandbox_resource.SANDBOXES_PLURAL,
-        target.name,
-        {"status": {"operatingMode": sandbox_resource.OperatingMode.SUSPENDED.value}},
-        _content_type="application/merge-patch+json",
+    await sandbox.records.patch_status(
+        target.namespace, target.name, {"operatingMode": sandbox_resource.OperatingMode.SUSPENDED.value}
     )
     deleted = await http.delete(route, params={"target.uid": target.uid})
     assert deleted.status_code == 200, deleted.text
+    deleting = await sandbox.records.get(target.namespace, target.name)
+    assert deleting is not None
+    assert deleting["metadata"]["deletionTimestamp"]
+    # The Sandbox Controller removes the record once teardown ends.
+    await sandbox.records.remove(target.namespace, target.name, target.uid)
     assert (await http.get(route, params=params)).status_code == 404
 
     invalid = await http.post(

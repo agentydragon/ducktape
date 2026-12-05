@@ -1,4 +1,4 @@
-"""A real Sandbox API record for tests that own their Kubernetes control plane."""
+"""A real Sandbox record for tests that own their Kubernetes control plane."""
 
 from collections.abc import AsyncIterator
 

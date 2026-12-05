@@ -82,7 +82,6 @@ py_library(
     deps = [
         ":go_service",
         ":protojson",
-        "//agentplane:sandbox_resource",
         "//agentplane:subjects",
         "//agentplane/history_service:channels",
         "//agentplane/history_service/api/history:history_service_pb2",
@@ -93,7 +92,6 @@ py_library(
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:kubernetes_apiserver",
         "@pypi//asyncpg",
-        "@pypi//kubernetes_asyncio",
         "@pypi//protobuf",
         "@pypi//sqlalchemy",
     ],
@@ -147,8 +145,6 @@ py_library(
     srcs = ["go_service.py"],
     data = ["//agentplane/history_service/cmd:history-service"],
     deps = [
-        "//agentplane:crd_group",
-        "//agentplane:sandbox_resource",
         "//agentplane:subjects",
         "//agentplane/grpc:calls",
         "//agentplane/history_service:client",
