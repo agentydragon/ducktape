@@ -10,6 +10,8 @@
 /.docker-certs/
 /bb-out
 **/node_modules/
+# Debundle module specs mirror bundled package paths below `node_modules/`.
+!devinfra/js/debundle/excalidraw/spec/modules/*/node_modules/
 **/.aspect/
 # Cargo/rust-analyzer target dirs (Bazel is the build system, not cargo)
 **/target/

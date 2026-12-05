@@ -40,10 +40,12 @@ source_matches:
         name: detectLineHeight
 
   - match: |
-      var selected = (fontSize, lineHeight) => EXPR(fontSize, lineHeight) + EXPR * 2;
+      var selected = (fontSize, lineHeight) => getLineHeightInPx(fontSize, lineHeight) + EXPR * 2;
     bindings:
       - local: selected
         name: getApproxMinLineHeight
+      # A bare product, pinned by its use here.
+      - getLineHeightInPx
 
   - match: |
       var selected = (font) => {
@@ -55,3 +57,54 @@ source_matches:
     bindings:
       - local: selected
         name: getMaxCharWidth
+
+  - match: |
+      var DUMMY_TEXT = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".toLocaleUpperCase();
+    bindings:
+      - DUMMY_TEXT
+
+  - match: |
+      var normalizeText = (text) => normalizeEOL(text).replace(/\t/g, "        ");
+    bindings:
+      - normalizeText
+
+  - match: |
+      var splitIntoLines = (text) => normalizeText(text).split(`\n`);
+    bindings:
+      - splitIntoLines
+
+  - match: |
+      var getLineWidth = (text, font) => (
+        textMetricsProvider || (textMetricsProvider = new CanvasTextMetricsProvider()),
+        textMetricsProvider.getLineWidth(text, font)
+      );
+    bindings:
+      - getLineWidth
+      # The lazily created provider and its default class, pinned by their use here.
+      - textMetricsProvider
+      - CanvasTextMetricsProvider
+
+  - match: |
+      var getTextWidth = (text, font) => {
+        let lines = splitIntoLines(text),
+          width = 0;
+        return lines.forEach(EXPR), width;
+      };
+    bindings:
+      - getTextWidth
+
+  - match: |
+      var getTextHeight = (text, fontSize, lineHeight) => {
+        let lineCount = splitIntoLines(text).length;
+        return getLineHeightInPx(fontSize, lineHeight) * lineCount;
+      };
+    bindings:
+      - getTextHeight
+
+  - match: |
+      var charWidth = (() => {
+        let cachedCharWidth = {};
+        return { calculate: EXPR, getCache: EXPR, clearCache: EXPR };
+      })();
+    bindings:
+      - charWidth

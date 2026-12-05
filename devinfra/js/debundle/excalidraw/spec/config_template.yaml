@@ -10,22 +10,38 @@ unassigned_mode:
     kind: coarse_atomic_groups
 import_order:
   editor:
+    - packages/excalidraw/colors
     - packages/excalidraw/constants
     - packages/math/vector
     - packages/math/utils
     - packages/math/point
+    - packages/math/line
+    - packages/math/segment
+    - packages/math/rectangle
+    - packages/math/curve
+    - packages/math/polygon
+    - packages/math/ellipse
+    - packages/math/triangle
+    - node_modules/es6-promise-pool/es6-promise-pool
     - packages/excalidraw/utils
+    - packages/math/range
     - packages/excalidraw/appstate
     - packages/excalidraw/change
     - packages/excalidraw/store
     - packages/excalidraw/emitter
+    - packages/excalidraw/random
     - packages/excalidraw/element/newelement
-    - packages/excalidraw/element/textwrapping
     - packages/excalidraw/element/textmeasurements
+    - packages/excalidraw/element/textwrapping
     - packages/excalidraw/element/typechecks
     - packages/excalidraw/clipboard
     - packages/excalidraw/data/json
     - packages/excalidraw/data/blob
+    - packages/excalidraw/scene/shape
+    - packages/utils/geometry/shape
+    - packages/excalidraw/element/bounds
+    - packages/excalidraw/element/sizehelpers
+    - packages/excalidraw/element/index
     - packages/excalidraw/scene/scroll
     - packages/excalidraw/data/restore
     - packages/excalidraw/scene/normalize
@@ -45,8 +61,9 @@ import_order:
     - packages/excalidraw/element/resizeelements
     - packages/excalidraw/groups
     - packages/excalidraw/element/transformhandles
-    - packages/excalidraw/element/bounds
     - packages/excalidraw/scene/comparisons
+    - packages/excalidraw/element/resizetest
+    - packages/excalidraw/element/heading
   main:
     - __auto/residual_groups/0007
     - __auto/residual_groups/0014
@@ -66,6 +83,7 @@ import_order:
     - __auto/residual_groups/0010
     - packages/excalidraw/components/colorpicker/pickerheading
     - __auto/residual_groups/0009
+    - packages/excalidraw/components/colorpicker/colorpickerutils
     - packages/excalidraw/components/colorpicker/hotkeylabel
     - __auto/residual_groups/0008
     - packages/excalidraw/history
@@ -83,6 +101,7 @@ import_order:
     - packages/excalidraw/scene/renderer
     - packages/excalidraw/element/textwysiwyg
     - packages/excalidraw/components/hyperlink/hyperlink
+    - packages/excalidraw/analytics
     - packages/excalidraw/actions/manager
     - packages/excalidraw/components/app
     - __auto/residual_groups/0015

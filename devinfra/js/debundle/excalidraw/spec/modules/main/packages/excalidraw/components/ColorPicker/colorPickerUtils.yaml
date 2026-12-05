@@ -1,0 +1,18 @@
+# Upstream owner: packages/excalidraw/components/ColorPicker/colorPickerUtils.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var calculateContrast = (r, g, b) => (r * 299 + g * 587 + b * 114) / 1e3 >= 160 ? "black" : "white";
+    bindings:
+      - calculateContrast
+
+  - match: |
+      var getContrastYIQ = (bgHex, isCustomColor) => {
+        if (isCustomColor) {
+          let style = new Option().style;
+          STMT;
+        }
+        if (bgHex === "transparent") return "black";
+        STMT_LIST;
+      };
+    bindings:
+      - getContrastYIQ
