@@ -7,16 +7,16 @@ Paths are relative to `devinfra/js/debundle/lean/`.
 ## Where it stops today
 
 - `throwingAdvance?` ([`Hoisted.lean`](../../../EsmSplit/Approaches/Operations/Hoisted.lean)) lets `o.k` and Number arithmetic declarations through to `checkLinkedSchedules` (#22059 and its follow-up; fixture [`stable_member_read`](../fixtures/stable_member_read/), [test](../stable_member_read_test.mjs)).
-- Excalidraw `operations_resolved_selected --host-profile browser-page` (bbr `dad46443-f763-4806-a75e-857c8dd6e48e`): `constants` (82 units) now passes the pre-filter and the projection proves `An=Ae.Excalifont` (2044) and `2 * DEFAULT_TRANSFORM_HANDLE_SPACING` (2048) ahead of the crossed units. It is refused later in the linked pivot check: `the linked state already exposes the region of unit 2097` (`LinkedPivotCheck.checkPivot`: a pointer in the linked state reaches that unit's region). Counting top-level declarators from `An` in the bundle's `chunk-PN7KOLDJ.js` puts `z8={name:"default",defaultTab:T8}` (`DEFAULT_SIDEBAR`) at 2097, a literal reading the string binding `T8` (`LIBRARY_SIDEBAR_TAB`). Nested reads leave it unchanged: 38 owners / 191 units on devel `4d39f6a947` (bbr `30d10276-4fe2-459d-b8cb-d163f3240343`) and with them (`4f658bd3-0731-4874-8c2c-5d01f530e9ea`), same refusal; full spec 12 / 158 with them (`7db1a066-745a-489d-ba71-d0f210a9d1fd`). This plan does not cover that refusal; it needs its own investigation.
+- Excalidraw `operations_resolved_selected --host-profile browser-page` (bbr `dad46443-f763-4806-a75e-857c8dd6e48e`): `constants` (82 units) now passes the pre-filter and the projection proves `An=Ae.Excalifont` (2044) and `2 * DEFAULT_TRANSFORM_HANDLE_SPACING` (2048) ahead of the crossed units. It is refused later in the linked pivot check: `the linked state already exposes the region of unit 2097` (`LinkedPivotCheck.checkPivot`: a pointer in the linked state reaches that unit's region). Counting top-level declarators from `An` in the bundle's `chunk-PN7KOLDJ.js` puts `z8={name:"default",defaultTab:T8}` (`DEFAULT_SIDEBAR`) at 2097, a literal reading the string binding `T8` (`LIBRARY_SIDEBAR_TAB`). Nested reads leave it unchanged: 38 owners / 191 units on devel `4d39f6a947` (bbr `30d10276-4fe2-459d-b8cb-d163f3240343`) and with them (`4f658bd3-0731-4874-8c2c-5d01f530e9ea`), same refusal; full spec 12 / 158 with them (`7db1a066-745a-489d-ba71-d0f210a9d1fd`). Primitive-field facts leave it unchanged too: 38 / 191 (`dd028029-4578-49a5-a8a8-b983a12419bf`), full spec 12 / 158 (`068896f8-97d7-48ca-8359-7d98734485a4`). This plan does not cover that refusal; it needs its own investigation.
 
 ## The invariant already exists
 
 [`PrefixProjection.lean`](../../../EsmSplit/CoreJS/PrefixProjection.lean) is the heap invariant plus frame lemma, applied to whole linked unit lists:
 
-- **Invariant** `Holds p s`: each fact `(c, .numbers fs)` says cell `c` holds `.obj a`, `s.objAt a = some o`, and `o.props.lookup (.str k) = some (.data (.num x) true true true)` for every `(k, x) ∈ fs`.
-- **Established** by a record declaration `.decl _ x (.obj ps)` with `ps = fs.map numericField`, distinct keys (`RecordOrigin.numericRecord_origin`).
+- **Invariant** `Holds p s`: each fact `(c, .fields fs)` says cell `c` holds `.obj a`, `s.objAt a = some o`, and `o.props.lookup (.str k) = some (.data x true true true)` for every `(k, e) ∈ fs` with `e.literalValue? = some x` (`undefined`, `null`, booleans, Numbers, strings).
+- **Established** by a record declaration `.decl _ x (.obj ps)` with static string keys, distinct, and allocation-only values (`RecordOrigin.literalRecord_origin`). Only primitive-literal fields get a fact; nested records, closures and reads may sit beside them.
 - **Frame**: allocation-only units keep it (`allocOnly_extends` → `Extends.objs/cells`, `Shape.transport`). Any other unit forgets every fact (`empty`).
-- **Read**: `.get (.var x) (.str k)` with a fact → stand-in `.seq .undef (.num x)`, equal at every fuel (`getProp_ownData`, own data property, so no prototype walk or getter). The stand-in is pure (`pureInitializer?`, [`LinkedPivotCheck.lean`](../../../EsmSplit/CoreJS/LinkedPivotCheck.lean)), so the ordinary local-pivot proof moves it.
+- **Read**: `.get (.var x) (.str k)` with a fact → stand-in `.seq .undef e` ("padded"), equal at every fuel (`evalExpr_paddedLiteral`, `getProp_ownData`, own data property, so no prototype walk or getter). The stand-in is pure (`pureInitializer?`, [`LinkedPivotCheck.lean`](../../../EsmSplit/CoreJS/LinkedPivotCheck.lean)), so the ordinary local-pivot proof moves it.
 - **Plugged in** at `checkLinkedSchedules` ([`LinkedPivotCertificate.lean`](../../../EsmSplit/CoreJS/LinkedPivotCertificate.lean)): when `checkRuns` refuses and the source holds such a read, both unit lists are projected (`prepareExact`, exact `runUnits` equality for every world and fuel) and `checkRuns` runs on the projections. Normal completion and `ThrowsAt` carry over through `RunsAgree.of_runs`.
 
 `FONT_FAMILY` is all-numeric with distinct keys, and the units between it and `An` in both orders (2038–2043: `bi={[ui]:100,[pn]:1e3}`, `Z0=e=>{…case Ae.Excalifont:…}`, `ta`/`We` literal records, `kl=1`, `Si=20`; all `var` declarators of one statement) are allocation-only, so the fact survives: the projection proves 2044.
@@ -25,31 +25,9 @@ Paths are relative to `devinfra/js/debundle/lean/`.
 
 ## (a) Invariant and lemmas
 
-Step 2 generalizes `.numbers` to primitive literal fields; steps 3–4 reuse it.
+Step 4 builds on the `.fields` facts. It needs `literalRecord_origin` to also return `a.region = s.region`.
 
 ```lean
--- RecordOrigin.lean
-def Expr.primitive? : Expr → Option Val  -- .undef .null .bool .num .str
-
-/-- Static distinct keys; values allocation-only; facts for literal-valued keys. -/
-theorem literalRecord_origin (fs : List (String × Expr)) (fresh : (fs.map Prod.fst).Nodup)
-    (allocs : ∀ f ∈ fs, f.2.allocOnly = true) {s t : State W}
-    (run : evalExpr n env (.obj (fs.map property)) s = .ok v t) :
-    ∃ a o, v = .obj a ∧ a.region = s.region ∧ t.objAt a = some o ∧
-      ∀ k e x, fs.lookup k = some e → e.primitive? = some x →
-        o.props.lookup (.str k) = some (.data x true true true)
-
--- PrefixProjection.lean
-| fields (fs : List (String × Val))   -- replaces `numbers`; Holds as above with `x`
-def padded (e : Expr) : Expr := .seq .undef e   -- costs two evaluator steps, like `o.k`
-
-private theorem read_padded (h : Holds p s) (lk : env.vars.lookup o = some c)
-    (fact : p.entries.lookup c = some (.fields fs)) (field : fs.lookup k = some x)
-    (lit : e.primitive? = some x) (n : Nat) :
-    evalExpr n env (.get (.var o) (.str (.text k))) s = evalExpr n env (padded e) s
-
--- LinkedPivotCheck.lean: `pureInitializer?` admits `padded e` for any `e.primitive?`.
-
 -- LinkedPivotInit.lean (step 4): an isolated unit keeps the whole region,
 -- `isolated_cellAt` becomes a corollary.
 theorem isolated_region {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit} (safe : IsolatedUnit q u)
@@ -78,7 +56,7 @@ Step-4 `step` for a unit the projection does not recognize: keep the facts of ea
 
 - `throwingAdvance?`: pre-filter only; soundness stays with the linked proof.
 - `PrefixProjection.prepareExact` → `checkLinkedSchedules` fallback → `checkRuns` → `checkMove` → `checkedLocal?`/`pureInitializer?` + `pivotAgree` (`completionChecked` via `pureInitializer?`).
-- `RecordOrigin.numericRecord_origin`, `ClassParents.getProp_ownData`, `allocOnly_extends`.
+- `RecordOrigin.literalRecord_origin`, `ClassParents.getProp_ownData`, `allocOnly_extends`.
 - Step 4 reuses `IsolatedUnit`, `unitEnvOk`, `isolatedFrame`/`evaluatorFrames`, `isolated_access`, `OwnsRegion.access` (`LinkedPivotReads.lean`, `LinkedPivotCheck.lean`).
 
 ## (c) Fragment
@@ -86,9 +64,9 @@ Step-4 `step` for a unit the projection does not recognize: keep the facts of ea
 Admitted:
 
 - Initializer `o.k`: `.get (.var o) (.str (.text k))`, non-computed string key.
-- `o`'s declarer: `.decl _ o (.obj ps)` with every key a static string (`.str (.text _)`), keys distinct, values allocation-only; a fact for `k` only when its value is a primitive literal (today: all values numbers).
-- Today and step 2: every unit between the declarer and the read in **each** order is allocation-only (`Extends`) or a recognized projection step. Step 4: or isolated from `o`'s region while that region is closed.
-- `o.k` as a leaf inside an object or array literal among allocation-only values (`DEFAULT_ELEMENT_PROPS = {roughness: ROUGHNESS.artist, …}`; `PrefixProjection.nestedReads`), replaced by `.seq .undef (.num x)` (`Expr.padded`, admitted by `allocOnly`/`ready`/`total`). Fixture [`nested_member_read`](../fixtures/nested_member_read/).
+- `o`'s declarer: `.decl _ o (.obj ps)` with every key a static string (`.str (.text _)`), keys distinct, values allocation-only; a fact for `k` only when its value is a primitive literal.
+- Today: every unit between the declarer and the read in **each** order is allocation-only (`Extends`) or a recognized projection step. Step 4: or isolated from `o`'s region while that region is closed.
+- `o.k` as a leaf inside an object or array literal among allocation-only values (`DEFAULT_ELEMENT_PROPS = {roughness: ROUGHNESS.artist, …}`; `PrefixProjection.nestedReads`), replaced by `.seq .undef e` for its primitive literal `e` (`Expr.padded`, admitted by `allocOnly`/`ready`/`total`). Fixture [`nested_member_read`](../fixtures/nested_member_read/).
 
 Refused (fact never made, or forgotten):
 
@@ -104,14 +82,11 @@ Refused (fact never made, or forgotten):
 
 Each PR adds a fixture under `approaches/operations/fixtures/` per [bug reproductions](../../../../docs/bug_reproductions.md), with a negative case for each refusal it touches.
 
-- **Step 2, `lean-literal-record-facts`**: `.numbers` → `.fields` (primitive values, mixed allocation-only records), `literalRecord_origin`, string/boolean/null/undefined leaves in `leaf?` (`Expr.padded` already admits them), `pureInitializer?` and `ExactProjectedSwap.checkClosed` cases. `RecordOrigin.lean` ~+80, `PrefixProjection.lean` ~+60/−30, `LinkedPivotCheck.lean` ~+30. ~250 lines.
 - **Step 4, `lean-region-framed-facts`**: the step-4 transport above. `LinkedPivotInit.lean` ~+30, `PrefixProjection.lean` ~+250 (new import of `LinkedPivotReads`/`LinkedPivotCheck`; check for cycles), fixture with an effectful unit between record and read. ~350 lines. Needed for reads across unrecognized units, e.g. `COLOR_PALETTE.black` read from another module.
-
-4 after 2.
 
 Other `constants` declarations after `An` that this plan does not cover, in bundle order (`chunk-PN7KOLDJ.js`): `MIME_TYPES = {…, ...IMAGE_MIME_TYPES}` (spread), `ALLOWED_PASTE_MIME_TYPES` (`Object.values`, spread), `EXPORT_SOURCE = window.… || window.location.origin`, then `LIBRARY_DISABLED_TYPES = new Set(…)` and `DEFAULT_ELEMENT_PROPS`. `constants` does not extract on this plan alone.
 
-`DEFAULT_ELEMENT_PROPS` (`Ee`) also reads `COLOR_PALETTE.black`/`.transparent` (`q`), whose literal calls code (`gray: gt("gray", pt)`), so `q` gets no fact under steps 2 and 4 either. Admitting it needs facts for the primitive fields of a record whose other fields run code. Its `ROUGHNESS.artist` read is the shape this plan's nested reads admit.
+`DEFAULT_ELEMENT_PROPS` (`Ee`) also reads `COLOR_PALETTE.black`/`.transparent` (`q`), whose literal calls code (`gray: gt("gray", pt)`), so `q` gets no fact under step 4 either. Admitting it needs facts for the primitive fields of a record whose other fields run code. Its `ROUGHNESS.artist` read is the shape this plan's nested reads admit.
 
 ## (e) Risks
 

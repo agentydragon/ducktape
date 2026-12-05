@@ -16,14 +16,15 @@ function run(args, expectedExit) {
   return JSON.parse(result.stdout);
 }
 
-test("move a read of a record literal's own data property ahead of a host call", () => {
+test("move reads of a record literal's own data properties ahead of a host call", () => {
   const out = path.join(process.env.TEST_TMPDIR, "stable-member-read");
   const verdict = run([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out], 0);
   assert.equal(verdict.status, "accepted");
   const consumer = path.join(fixture, "consumer.mjs");
   const original = observeModule(consumer, host);
   assert.deepEqual(original, {
-    output: '["sizes"]\n2 1 3 {"small":1,"large":2} {"thin":100,"bold":1000}\n',
+    output:
+      '["sizes"]\n2 1 3 {"small":1,"large":2} {"thin":100,"bold":1000}\n' + 'dark true null undefined dark {"ink":1}\n',
     exports: {},
   });
   const emittedConsumer = path.join(out, "consumer.mjs");
@@ -44,16 +45,29 @@ function checkMove(source, units, expectedExit) {
 // is allocation-only, so the read is what the check judges.
 const read = "var chosen = sizes.large; export { chosen };";
 
-test("move a record and its read past a host call", () => {
-  const source = `report(0); var sizes = { small: 1, large: 2 }; ${read}`;
-  assert.equal(checkMove(source, [1, 2], 0).status, "accepted");
-});
+const accepted = {
+  "a Number field": "{ small: 1, large: 2 }",
+  "a string field": '{ small: 1, large: "wide" }',
+  "a boolean field": "{ small: 1, large: false }",
+  "a null field": "{ large: null }",
+  "an undefined field": "{ large: undefined }",
+  // Fields that are not primitive literals get no fact but may sit beside the read one.
+  "a mixed record": '{ small: { inner: 1 }, large: "wide", pick: () => sizes.small }',
+};
+
+for (const [name, record] of Object.entries(accepted)) {
+  test(`move a record and its read past a host call: ${name}`, () => {
+    assert.equal(checkMove(`report(0); var sizes = ${record}; ${read}`, [1, 2], 0).status, "accepted");
+  });
+}
 
 const refused = {
   // Moving the read ahead of the write would read 2 instead of 3.
   "a write between the record and the read": "var sizes = { small: 1, large: 2 }; sizes.large = 3;",
   // `large` would come from `Object.prototype`, which the host may change.
   "a missing key": "var sizes = { small: 1 };",
+  // The nested record is a fresh object, which no stand-in reproduces.
+  "a non-primitive field": "var sizes = { large: { inner: 2 } };",
 };
 
 for (const [name, record] of Object.entries(refused)) {

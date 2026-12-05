@@ -28,24 +28,25 @@ def nestedReads : Expr → Bool
 private inductive Shape where
   | number (value : Float)
   | text (value : String)
-  | numbers (fields : List (String × Float))
+  /-- Primitive-literal fields of a record literal, keyed by name. -/
+  | fields (fields : List (String × Expr))
 
 private def Shape.Holds (s : State w) : Shape → Val → Prop
   | .number x, v => v = .num x
   | .text str, v => v = .str str
-  | .numbers fields, v =>
+  | .fields fs, v =>
     ∃ a o,
       v = .obj a ∧
         s.objAt a = some o ∧
-        ∀ k x,
-          fields.lookup k = some x → o.props.lookup (.str k) = some (.data (.num x) true true true)
+        ∀ k e x, fs.lookup k = some e → e.literalValue? = some x →
+          o.props.lookup (.str k) = some (.data x true true true)
 
 private theorem Shape.transport {s t : State w} {shape : Shape} (h : shape.Holds s v)
     (objects : ∀ a o, s.objAt a = some o → t.objAt a = some o) : shape.Holds t v := by
   cases shape with
   | number
   | text => exact h
-  | numbers =>
+  | fields =>
     obtain ⟨a, o, value, atObj, fields⟩ := h
     exact ⟨a, o, value, objects _ _ atObj, fields⟩
 
@@ -85,13 +86,13 @@ private theorem Holds.extend {s t : State w} (h : Holds p s) (ext : Extends s t)
       obtain ⟨v, m, cell, value⟩ := h.entry c sh mem
       exact ⟨v, m, ext.cells _ _ cell, sh.transport value ext.objs⟩⟩
 
-/-- An own data property of a numeric record. The read and its stand-in run
-out of fuel alike below two evaluator steps. -/
+/-- An own primitive data property of a record literal. The read and its
+stand-in run out of fuel alike below two evaluator steps. -/
 private theorem read_padded {s : State w} (h : Holds p s) (lk : env.vars.lookup x = some c)
-    (fact : p.entries.lookup c = some (.numbers fs)) (field : fs.lookup key = some number)
-    (n : Nat) :
+    (fact : p.entries.lookup c = some (.fields fs)) (field : fs.lookup key = some literal)
+    (lit : literal.literalValue? = some value) (n : Nat) :
     evalExpr n env (.get (.var x) (.str (.text key))) s =
-      evalExpr n env (.seq .undef (.num number)) s := by
+      evalExpr n env (.seq .undef literal) s := by
   obtain ⟨v, read, a, o, rfl, obj, fields⟩ := h.read lk fact
   cases n with
   | zero => rfl
@@ -99,8 +100,9 @@ private theorem read_padded {s : State w} (h : Holds p s) (lk : env.vars.lookup 
     cases n with
     | zero => rfl
     | succ n =>
-      have prop := getProp_ownData (callFn (W := w) (n + 1)) obj (fields _ _ field)
+      have prop := getProp_ownData (callFn (W := w) (n + 1)) obj (fields _ _ _ field lit)
       have keyResult : (pure (.str key) : M w Val) s = .ok (.str key) s := rfl
+      rw [evalExpr_paddedLiteral lit]
       simp only [evalExpr, M.bind_apply, read, keyResult, prop]
       rfl
 
@@ -145,9 +147,13 @@ private def key? (p : Facts) (env : Env) : (e : Expr) → Option (Key p env e)
         simp only [evalExpr, readVar, lk, M.bind_apply, getState, cell]; rfl⟩
   | _ => none
 
+private theorem padded_allocOnly {literal : Expr} (lit : literal.literalValue? = some value) :
+    (Expr.seq .undef literal).allocOnly = true := by
+  cases literal <;> simp_all [Expr.literalValue?, Expr.allocOnly, Expr.padded, Expr.isLiteral]
+
 /-- A value admitted during creation of a fresh record or array. The literal
 costs the evaluator steps of the source leaf and leaves the state unchanged:
-numeric literals, string reads, and own numeric reads `o.k` (two steps). -/
+primitive literals, string reads, and own primitive reads `o.k` (two steps). -/
 private structure Leaf (p : Facts) (env : Env) (e : Expr) where
   literal : Expr
   value : Val
@@ -166,20 +172,31 @@ private def keyLeaf (p : Facts) (env : Env) (e : Expr) (plain : e.argument = (fa
     | zero => rfl
     | succ n => rw [key.run n s h]; rfl⟩
 
+/-- `undefined`, `null`, a boolean or a Number stays as written. -/
+private def literalLeaf (p : Facts) (env : Env) (e : Expr) (lit : e.literalValue? = some value)
+    (allocs : e.allocOnly = true) (plain : e.argument = (false, e)) : Leaf p env e :=
+  ⟨e, value, allocs, plain, fun n _ => by
+      cases n with
+      | zero => exact Or.inl rfl
+      | succ n => exact Or.inr (by rw [evalExpr_literalValue lit]; rfl),
+    fun _ _ _ => rfl⟩
+
 private def leaf? (p : Facts) (env : Env) : (e : Expr) → Option (Leaf p env e)
-  | .num x =>
-    some ⟨.num x, .num x, rfl, rfl,
-      fun n _ => by cases n <;> first | exact Or.inl rfl | exact Or.inr rfl, fun _ _ _ => rfl⟩
+  | .undef => literalLeaf p env .undef rfl rfl rfl
+  | .null => literalLeaf p env .null rfl rfl rfl
+  | .bool b => literalLeaf p env (.bool b) rfl rfl rfl
+  | .num x => literalLeaf p env (.num x) rfl rfl rfl
   | .get (.var x) (.str (.text key)) => do
     let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
-    let ⟨.numbers fs, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
-    let ⟨number, ⟨field⟩⟩ ← found? (fs.lookup key)
-    return ⟨.seq .undef (.num number), .num number, rfl, rfl,
-      fun n _ => by
+    let ⟨.fields fs, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
+    let ⟨literal, ⟨field⟩⟩ ← found? (fs.lookup key)
+    let ⟨value, ⟨lit⟩⟩ ← found? literal.literalValue?
+    return ⟨.seq .undef literal, value, padded_allocOnly lit, rfl,
+      fun n s => by
         match n with
         | 0 | 1 => exact Or.inl rfl
-        | _ + 2 => exact Or.inr rfl,
-      fun n _ h => read_padded h lk fact field n⟩
+        | n + 2 => exact Or.inr (by rw [evalExpr_paddedLiteral lit]; rfl),
+      fun n _ h => read_padded h lk fact field lit n⟩
   | .str k => keyLeaf p env (.str k) rfl
   | .var x => keyLeaf p env (.var x) rfl
   | _ => none
@@ -262,18 +279,44 @@ private def cookedArgs? (p : Facts) (env : Env) : (raw : List Expr) → Option (
           · have done : (pure [value.value] : M w (List Val)) s = .ok [value.value] s := rfl
             simp only [hv, done, tail.same n s hs]⟩
 
-/-- Numeric records additionally yield exact own descriptor facts for later
-reads. Mixed records require no descriptor facts to justify their creation. -/
-private def numbers? :
+/-- Records with distinct static string keys and allocation-only values
+yield exact own descriptor facts for their primitive-literal fields. Other
+fields may hold anything; they get no fact. -/
+private def staticRecord? :
     (ps : List PropDef) →
-      Option ((fs : List (String × Float)) × PLift (ps = fs.map RecordOrigin.numericField))
+      Option ((fs : List (String × Expr)) × PLift (ps = fs.map RecordOrigin.property))
   | [] => some ⟨[], ⟨rfl⟩⟩
-  | .init (.str (.text k)) (.num x) :: ps => do
-    let ⟨fs, ⟨eq⟩⟩ ← numbers? ps
-    return ⟨(k, x) :: fs,
+  | .init (.str (.text k)) e :: ps => do
+    let ⟨fs, ⟨eq⟩⟩ ← staticRecord? ps
+    return ⟨(k, e) :: fs,
         ⟨by
           rw [eq]; rfl⟩⟩
   | _ => none
+
+private theorem property_allocs {fs : List (String × Expr)}
+    (h : allocOnlyProps (fs.map RecordOrigin.property) = true) : ∀ f ∈ fs, f.2.allocOnly = true := by
+  induction fs with
+  | nil => simp
+  | cons f fs ih =>
+    simp only [List.map_cons, RecordOrigin.property, allocOnlyProps, Bool.and_eq_true] at h
+    intro g mem
+    rcases List.mem_cons.mp mem with rfl | later
+    · exact h.1.2
+    · exact ih h.2 g later
+
+/-- The record a projection proves, possibly after replacing key and leaf
+reads by literals (`cooked?`). -/
+private structure Record (p : Facts) (env : Env) (e : Expr) where
+  props : List PropDef
+  allocs : allocOnlyProps props = true
+  same : ∀ {w} n (s : State w), Holds p s → evalExpr n env e s = evalExpr n env (.obj props) s
+
+private def record? (p : Facts) (env : Env) (e : Expr) (ps : List PropDef) (he : e = .obj ps) :
+    Option (Record p env e) :=
+  match cooked? p env ps with
+  | some c => some ⟨c.fields, c.allocs, fun n _ hs => he ▸ cookedObject c hs n⟩
+  | none =>
+    if allocs : allocOnlyProps ps = true then some ⟨ps, allocs, fun _ _ _ => by rw [he]⟩ else none
 
 /-- Substitute only initialized Number cells. The proof expression retains
 the operator tree and its fuel cost; the recorded result is available to a
@@ -386,23 +429,26 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
             ⟨Extends.refl _, fun _ h => by
               cases h; exact hv⟩⟩
   | .obj ps =>
-    let c ← cooked? p env ps
-    have same {w} n (s : State w) (hs : Holds p s) :
-      evalExpr n env e s = evalExpr n env (.obj c.fields) s := he ▸ cookedObject c hs n
-    let basic := keep p env (.obj c.fields) c.allocs
-    if let some ⟨fs, ⟨eq⟩⟩ := numbers? c.fields then
-      if fresh : (fs.map Prod.fst).Nodup then
-        return ⟨.obj c.fields, some (.numbers fs), @same, by
+    let r ← record? p env e ps he
+    let basic := keep p env (.obj r.props) r.allocs
+    if let some ⟨fs, ⟨eq⟩⟩ := staticRecord? r.props then
+      -- A record without primitive fields gets no fact, so it evicts none (`updated`).
+      if fresh : (fs.map Prod.fst).Nodup ∧ fs.any (·.2.literalValue?.isSome) then
+        return ⟨.obj r.props, some (.fields (fs.filter (·.2.literalValue?.isSome))), r.same, by
             intro w n s t v hs run
-            rw [same n s hs] at run
+            rw [r.same n s hs] at run
             refine ⟨(basic.result n s t v hs run).1, ?_⟩
             intro sh shapeEq
             cases shapeEq
+            have allocs := property_allocs (by rw [← eq]; exact r.allocs)
             rw [eq] at run
-            exact RecordOrigin.numericRecord_origin fs fresh run⟩
-    return ⟨.obj c.fields, none, @same, by
+            obtain ⟨a, o, rfl, obj, literals⟩ := RecordOrigin.literalRecord_origin fs fresh.1 allocs run
+            refine ⟨a, o, rfl, obj, ?_⟩
+            intro k e x found literal
+            exact literals k e x (List.mem_filter.mp (lookup_mem found)).1 literal⟩
+    return ⟨.obj r.props, none, r.same, by
         intro w n s t v hs run
-        rw [same n s hs] at run
+        rw [r.same n s hs] at run
         exact ⟨(basic.result n s t v hs run).1, by simp⟩⟩
   | .arr es =>
     -- An allocation-only array stays as written (`keep`); only reads need cooking.

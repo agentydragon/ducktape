@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.LinkedPivot
+import EsmSplit.CoreJS.LiteralValue
 import EsmSplit.CoreJS.Request.Allocation
 import EsmSplit.CoreJS.StableIntrinsic
 import EsmSplit.CoreJS.StringInitializer
@@ -75,23 +76,26 @@ def pureInitializer? (intrinsics : List StableIntrinsic) (e : Expr) :
           ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ fuel env, bound ≤ fuel →
             ∃ v, evalExpr (W := w) fuel env e = pure v)) :=
   do
-  -- A checked own numeric read uses this two-level expression to preserve fuel.
+  -- A checked own primitive read uses this two-level expression to preserve fuel.
   match h : e with
-  | .seq .undef (.num x) =>
-    return ⟨⟨by
-        intro w _ fuel env
-        rw [h]
-        cases fuel with
-        | zero => exact Or.inl rfl
-        | succ n =>
-          cases n with
+  | .seq .undef literal =>
+    match lit : literal.literalValue? with
+    | some value =>
+      return ⟨⟨by
+          intro w _ fuel env
+          rw [h]
+          cases fuel with
           | zero => exact Or.inl rfl
-          | succ => exact Or.inr ⟨.num x, rfl⟩,
-      2, by
-        intro w _ fuel env hf
-        rw [h]
-        obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 2 := ⟨fuel - 2, by omega⟩
-        exact ⟨.num x, rfl⟩⟩⟩
+          | succ n =>
+            cases n with
+            | zero => exact Or.inl rfl
+            | succ n => exact Or.inr ⟨value, evalExpr_paddedLiteral lit n env⟩,
+        2, by
+          intro w _ fuel env hf
+          rw [h]
+          obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 1 + 1 := ⟨fuel - 2, by omega⟩
+          exact ⟨value, evalExpr_paddedLiteral lit n env⟩⟩⟩
+    | none => pure ()
   | _ =>
     pure ()
   if let some a := stringInitializer? (fun _ => none) e then

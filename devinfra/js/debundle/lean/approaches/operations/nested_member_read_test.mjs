@@ -43,12 +43,17 @@ function checkMove(source, units, expectedExit) {
 const record = "var sizes = { small: 1, large: 2 };";
 
 // Each case moves the record and the literal reading it past `report`.
-for (const [name, literal] of Object.entries({
-  object: "{ pick: sizes.large, label: 'large' }",
-  array: "[sizes.small, sizes.large]",
+for (const [name, [declaration, literal]] of Object.entries({
+  "an object": [record, "{ pick: sizes.large, label: 'large' }"],
+  "an array": [record, "[sizes.small, sizes.large]"],
+  // String, boolean and null facts read beside boolean, null and undefined leaves.
+  "a primitive-field": [
+    "var sizes = { name: 'dark', strict: true, parent: null };",
+    "{ name: sizes.name, strict: sizes.strict, parent: sizes.parent, off: false, none: null, gone: undefined }",
+  ],
 })) {
-  test(`move an ${name} literal reading a record past a host call`, () => {
-    const source = `report(0); ${record} var chosen = ${literal}; export { chosen };`;
+  test(`move ${name} literal reading a record past a host call`, () => {
+    const source = `report(0); ${declaration} var chosen = ${literal}; export { chosen };`;
     assert.equal(checkMove(source, [1, 2], 0).status, "accepted");
   });
 }
