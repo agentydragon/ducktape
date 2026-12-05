@@ -102,6 +102,12 @@ private def editedText (source : Source) (span : Span) (edits : Array Edit) : Ex
     cursor := edit.span.stop
   return text ++ (← source.slice cursor span.stop)
 
+/-- Render one authenticated range with its binding renames and rebased dynamic requests. -/
+def Original.renderSlice (original : Original) (span : Span) (node : Node) : Except String String := do
+  unless span.start < span.stop do throw "empty source range"
+  let renames := original.renames.filter fun edit => span.start ≤ edit.span.start && edit.span.stop ≤ span.stop
+  editedText original.source span (← specifierEdits original.source node renames)
+
 /-- An outer callable's text covers every callable nested inside it. The structural
 comparison checks the children's syntax as well. -/
 private partial def callableTexts (source : Original) (planned : Bool) (node : Node)
@@ -109,10 +115,7 @@ private partial def callableTexts (source : Original) (planned : Bool) (node : N
   if let some range := callableRange node then
     let some span := range | throw "missing callable source range"
     unless span.start < span.stop do throw "empty callable source range"
-    let text ← if planned then do
-        let renames := source.renames.filter fun edit => span.start ≤ edit.span.start && edit.span.stop ≤ span.stop
-        editedText source.source span (← specifierEdits source.source node renames)
-      else source.source.slice span.start span.stop
+    let text ← if planned then source.renderSlice span node else source.source.slice span.start span.stop
     return texts.push text
   node.children.foldlM (init := texts) fun texts child => callableTexts source planned child texts
 
