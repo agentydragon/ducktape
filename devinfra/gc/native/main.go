@@ -15,87 +15,134 @@ import (
 	"github.com/spf13/cobra"
 )
 
+type commandOptions struct {
+	outputRoot, repo      string
+	showAll, sizes, noPRs bool
+	workers               int
+}
+
+type cleanupScope struct {
+	bases, worktrees, branches bool
+}
+
 func newCommand() *cobra.Command {
-	var (
-		outputRoot string
-		prune      bool
-		showAll    bool
-		sizes      bool
-		workers    int
-	)
+	opts := commandOptions{}
 	root := &cobra.Command{
 		Use: "workspace-gc", Short: "Inspect and reclaim stale local development state",
 		SilenceUsage: true, SilenceErrors: true,
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
-	bases := &cobra.Command{
-		Use: "bazel-bases", Short: "Inspect unused Bazel output bases",
-		Args: cobra.NoArgs,
-		RunE: func(command *cobra.Command, _ []string) error {
-			ctx := command.Context()
-			if workers < 1 {
-				return errors.New("--workers must be at least 1")
-			}
-			if sizes && prune {
-				return errors.New("--sizes is available in preview mode")
-			}
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return err
-			}
-			if outputRoot == "" {
-				cache, err := os.UserCacheDir()
-				if err != nil {
-					return err
-				}
-				account, err := user.Current()
-				if err != nil {
-					return err
-				}
-				outputRoot = filepath.Join(cache, "bazel", "_bazel_"+account.Username)
-			}
-			locations, discoveryErr := discoverBases(outputRoot, filepath.Join(home, ".claude", "session-env"))
-			report := newReport(command.OutOrStdout(), command.ErrOrStderr(), prune, showAll, sizes, locations)
-			if log, err := report.openLog(home); err == nil {
-				defer log.Close()
-			} else {
-				report.warn("Cannot open detail log: " + err.Error())
-			}
-			report.progress(false)
+	flags := root.PersistentFlags()
+	flags.StringVar(&opts.outputRoot, "bazel-output-user-root", "", "Override the default Bazel output user root")
+	flags.StringVar(&opts.repo, "repo", ".", "Path inside the Git repository to inspect")
+	flags.BoolVar(&opts.noPRs, "no-prs", false, "Skip GitHub PR lookups")
+	flags.BoolVar(&opts.showAll, "all", false, "Show individual findings and removals")
+	flags.BoolVar(&opts.sizes, "sizes", false, "Measure allocated size of eligible Bazel bases in preview")
+	flags.IntVar(&opts.workers, "workers", min(runtime.GOMAXPROCS(0), 8), "Concurrent Bazel inspections")
 
-			if len(locations) != 0 {
-				proc, err := procfs.NewDefaultFS()
-				if err != nil {
-					return err
-				}
-				read := func(ctx context.Context) (hostState, error) { return readHost(ctx, proc) }
-				initial, err := read(ctx)
-				if err != nil {
-					report.finish(ctx.Err() != nil)
-					return err
-				}
-				runBases(ctx, locations, workers, prune, baseOperations{
-					inspect: func(location baseLocation) baseFinding { return inspectBase(location, initial) },
-					remove:  func(ctx context.Context, item baseFinding) removalResult { return removeBase(ctx, item, read) },
-				}, report)
-			}
-			report.finish(ctx.Err() != nil)
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if report.removals[failed]+report.removals[pending] > 0 {
-				return errors.Join(discoveryErr, errors.New("some output-base deletions are incomplete"))
-			}
-			return discoveryErr
-		},
-	}
-	bases.Flags().StringVar(&outputRoot, "bazel-output-user-root", "", "Override the default Bazel output user root")
-	bases.Flags().BoolVar(&prune, "delete", false, "Remove eligible output bases")
-	bases.Flags().BoolVar(&showAll, "all", false, "Show individual findings and removals")
-	bases.Flags().BoolVar(&sizes, "sizes", false, "Measure allocated size of eligible bases in preview")
-	bases.Flags().IntVar(&workers, "workers", min(runtime.GOMAXPROCS(0), 8), "Concurrent inspections")
-	root.AddCommand(bases)
+	all := cleanupScope{bases: true, worktrees: true, branches: true}
+	opts.bind(root, all, "prune")
+	root.AddCommand(
+		opts.bind(&cobra.Command{Use: "all", Short: "Inspect Git worktrees, local branches, and Bazel bases"}, all, "prune"),
+		opts.bind(&cobra.Command{Use: "worktrees", Short: "Inspect Git worktrees"}, cleanupScope{worktrees: true}, "prune"),
+		opts.bind(&cobra.Command{Use: "branches", Short: "Inspect local Git branches"}, cleanupScope{branches: true}, "prune"),
+		opts.bind(&cobra.Command{Use: "bazel-bases", Short: "Inspect unused Bazel output bases"}, cleanupScope{bases: true}, "delete"),
+	)
 	return root
+}
+
+func (opts *commandOptions) bind(command *cobra.Command, scope cleanupScope, flag string) *cobra.Command {
+	var prune bool
+	command.Flags().BoolVar(&prune, flag, false, "Remove eligible items in this command's scope")
+	command.Args = cobra.NoArgs
+	command.RunE = func(command *cobra.Command, _ []string) error { return opts.run(command, scope, prune) }
+	return command
+}
+
+func defaultBazelOutputRoot() (string, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	account, err := user.Current()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(cache, "bazel", "_bazel_"+account.Username), nil
+}
+
+func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune bool) error {
+	ctx := command.Context()
+	if opts.workers < 1 {
+		return errors.New("--workers must be at least 1")
+	}
+	if opts.sizes && prune {
+		return errors.New("--sizes is available in preview mode")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	var locations []baseLocation
+	var baseErr error
+	if scope.bases {
+		if opts.outputRoot == "" {
+			opts.outputRoot, baseErr = defaultBazelOutputRoot()
+		}
+		if baseErr == nil {
+			locations, baseErr = discoverBases(opts.outputRoot, filepath.Join(home, ".claude", "session-env"))
+		}
+	}
+	report := newReport(command.OutOrStdout(), command.ErrOrStderr(), prune, opts.showAll, opts.sizes, locations)
+	report.showBases = scope.bases
+	if log, err := report.openLog(home); err == nil {
+		defer log.Close()
+	} else {
+		report.warn("Cannot open detail log: " + err.Error())
+	}
+	report.progress(false)
+
+	var operations baseOperations
+	if len(locations) != 0 {
+		operations, err = bazelOperations(ctx)
+		if err != nil {
+			baseErr = errors.Join(baseErr, err)
+			locations = nil
+		}
+	}
+	var events <-chan any
+	if scope.worktrees || scope.branches {
+		plan := gitPlan{path: opts.repo, worktrees: scope.worktrees, branches: scope.branches, prune: prune}
+		if !opts.noPRs {
+			plan.lookup = lookupPullRequests
+		}
+		events = startGitCleanup(ctx, plan)
+	}
+	err = runCleanup(ctx, locations, opts.workers, prune, operations, report, events)
+	report.finish(ctx.Err() != nil)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if report.failures() > 0 {
+		err = errors.Join(err, errors.New("some deletions are incomplete"))
+	}
+	return errors.Join(baseErr, err)
+}
+
+func bazelOperations(ctx context.Context) (baseOperations, error) {
+	proc, err := procfs.NewDefaultFS()
+	if err != nil {
+		return baseOperations{}, err
+	}
+	read := func(ctx context.Context) (hostState, error) { return readHost(ctx, proc) }
+	initial, err := read(ctx)
+	if err != nil {
+		return baseOperations{}, err
+	}
+	return baseOperations{
+		inspect: func(location baseLocation) baseFinding { return inspectBase(location, initial) },
+		remove:  func(ctx context.Context, item baseFinding) removalResult { return removeBase(ctx, item, read) },
+	}, nil
 }
 
 func main() {

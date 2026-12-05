@@ -49,11 +49,12 @@ func fileIdentity(stat unix.Stat_t) identity {
 }
 
 type baseFinding struct {
-	location  baseLocation
-	verdict   verdict
-	reason    string
-	workspace string
-	identity  identity
+	location          baseLocation
+	verdict           verdict
+	reason            string
+	workspace         string
+	identity          identity
+	waitsForWorkspace bool
 }
 
 type hostState struct {
@@ -372,7 +373,7 @@ func inspectBase(location baseLocation, host hostState) baseFinding {
 	if within(finding.workspace, location.path) {
 		return set(review, "workspace lies inside the output base")
 	}
-	_, err = os.Lstat(finding.workspace)
+	workspaceStat, err := os.Lstat(finding.workspace)
 	if errors.Is(err, os.ErrNotExist) {
 		return set(candidate, "workspace is absent")
 	}
@@ -380,11 +381,17 @@ func inspectBase(location baseLocation, host hostState) baseFinding {
 		return set(review, fmt.Sprintf("inspect workspace: %v", err))
 	}
 	resolved, err = filepath.EvalSymlinks(finding.workspace)
+	if errors.Is(err, os.ErrNotExist) && workspaceStat.IsDir() {
+		if _, freshErr := os.Lstat(finding.workspace); errors.Is(freshErr, os.ErrNotExist) {
+			return set(candidate, "workspace is absent")
+		}
+	}
 	if err != nil || resolved != finding.workspace {
 		return set(review, "workspace path changed or uses a symlink")
 	}
 	if finding.workspace != "/tmp" && within(finding.workspace, "/tmp") {
 		return set(candidate, "workspace is under /tmp")
 	}
+	finding.waitsForWorkspace = true
 	return set(keep, "workspace still exists")
 }
