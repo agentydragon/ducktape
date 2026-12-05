@@ -25,8 +25,8 @@ lean_library(
     srcs = ["GuaranteeAudit/Probe.lean"],
     deps = [
         "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean:operations_graph",
-        "//devinfra/js/debundle/lean:split_files",
     ],
 )
 

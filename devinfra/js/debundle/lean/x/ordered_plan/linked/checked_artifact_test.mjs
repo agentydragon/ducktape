@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { checkedArtifact } from "../testing/split.mjs";
 import { observe, prepare, root } from "./harness.mjs";
 
-if (process.env.SPLIT_PROOF_ASSERT_NO_LEAN === "1") {
+if (process.env.DEBUNDLE_LEAN_ASSERT_NO_LEAN === "1") {
   assert(!(process.env.PATH ?? "").split(path.delimiter).some((dir) => existsSync(path.join(dir, "lean"))));
 }
 

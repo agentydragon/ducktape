@@ -1,7 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
-load("//devinfra/js/debundle/lean:splitter_launcher.bzl", "splitter_binary")
+load("//devinfra/js/debundle/lean:lean_cli_launcher.bzl", "lean_cli_binary")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
 
@@ -61,12 +61,12 @@ eslint_test(
     srcs = [":lint_sources"],
 )
 
-splitter_binary(
+lean_cli_binary(
     name = "lowersplit",
     core = ":lowersplit_core",
 )
 
-splitter_binary(
+lean_cli_binary(
     name = "split_diagnostic",
     core = ":lowersplit_diagnostic_core",
 )
@@ -255,7 +255,7 @@ lean_library(
         "//devinfra/js/debundle/lean:effects",
         "//devinfra/js/debundle/lean:estree_decode",
         "//devinfra/js/debundle/lean:estree_node",
-        "//devinfra/js/debundle/lean:split_files",
+        "//devinfra/js/debundle/lean:module_files",
     ],
 )
 
@@ -283,8 +283,8 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_order_preserving_split",
         "//devinfra/js/debundle/lean:corejs_placement_constructor",
         "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean:plan",
-        "//devinfra/js/debundle/lean:split_files",
     ],
 )
 
@@ -382,7 +382,7 @@ test_runner(
         "//devinfra/js/debundle/lean:corejs_indexed_checked_split",
         "//devinfra/js/debundle/lean:corejs_indexed_source_schedule",
         "//devinfra/js/debundle/lean:estree_emit",
-        "//devinfra/js/debundle/lean:split_files",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_ordered_arrow_init",
     ],
 )
@@ -502,8 +502,8 @@ test_runner(
         "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean:plan",
-        "//devinfra/js/debundle/lean:split_files",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_linked_primitive_await",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_linked_primitive_await_proof",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_primitive_await",
@@ -522,8 +522,8 @@ test_runner(
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean:split",
-        "//devinfra/js/debundle/lean:split_files",
     ],
 )
 
@@ -534,7 +534,7 @@ test_runner(
         ":lowersplit_input",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_units",
-        "//devinfra/js/debundle/lean:split_files",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/x/corejs_research:corejs_deferred_class_creation",
     ],
 )

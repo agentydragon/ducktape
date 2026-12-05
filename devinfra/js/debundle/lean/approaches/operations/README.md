@@ -562,9 +562,9 @@ that contains it, so the stand-in only needs to stand for the module, not to
 be checked line by line. Publication copies it byte for byte, and the output
 check compares those bytes with the input instead of reparsing it.
 Operations collects typed stand-in summaries in Lean when the source parser is Lean. The native
-resolver refuses direct `eval` in stand-in modules. With `SPLIT_PROOF_JS_FRONTEND=acorn`, summaries
-default to Acorn through the Node helper. Set `SPLIT_PROOF_STAND_IN_FRONTEND=acorn` or
-`SPLIT_PROOF_STAND_IN_FRONTEND=native` to select the summary frontend independently.
+resolver refuses direct `eval` in stand-in modules. With `DEBUNDLE_LEAN_JS_FRONTEND=acorn`, summaries
+default to Acorn through the Node helper. Set `DEBUNDLE_LEAN_STAND_IN_FRONTEND=acorn` or
+`DEBUNDLE_LEAN_STAND_IN_FRONTEND=native` to select the summary frontend independently.
 `--lower-all` lowers every module instead.
 
 **Premise (stand-ins).** The JavaScript evaluation of an untouched module,
@@ -1119,8 +1119,8 @@ generated imports and export lists and uses source ranges to retain the original
 executable statements and declarators. Binding renames and rebased dynamic import requests apply to
 those ranges. The staged-output checker verifies the generated JavaScript before publication.
 
-With `SPLIT_PROOF_JS_FRONTEND=acorn`, the default printer is `node`. Set
-`SPLIT_PROOF_OUTPUT_PRINTER=node` or `SPLIT_PROOF_OUTPUT_PRINTER=native` to select a printer explicitly.
+With `DEBUNDLE_LEAN_JS_FRONTEND=acorn`, the default printer is `node`. Set
+`DEBUNDLE_LEAN_OUTPUT_PRINTER=node` or `DEBUNDLE_LEAN_OUTPUT_PRINTER=native` to select a printer explicitly.
 
 ## Renaming bindings
 

@@ -4,10 +4,10 @@ import EsmSplit.CoreJS.IndexedSourceSchedule
 import CoreJSResearch.OrderedArrowInit
 import EsmSplit.ESTreeEmit
 import OrderedPlan.Input
-import EsmSplit.SplitFiles
+import EsmSplit.ModuleFiles
 
 open Lean (Json toJson)
-open CoreJS EsmSplit EsmSplit.Approaches.OrderedPlan EsmSplit.SplitFiles CoreJS.LinkedBehavior
+open CoreJS EsmSplit EsmSplit.Approaches.OrderedPlan EsmSplit.ModuleFiles CoreJS.LinkedBehavior
 
 private def ensure (ok : Bool) (why : String) : Except String Unit :=
   unless ok do

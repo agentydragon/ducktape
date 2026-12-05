@@ -55,10 +55,10 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 
 `operations` parses JavaScript with the [native Lean parser](native_js/README.md), prints with the Lean printer and verifies output in Lean. The Bazel `operations` target ships only the Lean launcher and core. Use `//devinfra/js/debundle/lean:operations_with_node` to select Acorn, Node printing, or the Acorn output audit:
 
-- `SPLIT_PROOF_JS_FRONTEND=acorn`: Acorn parser. The default printer becomes `node`, and output verification becomes Acorn.
-- `SPLIT_PROOF_OUTPUT_PRINTER=node|native`: choose the printer explicitly.
-- `SPLIT_PROOF_OUTPUT_AUDIT=1`: compare Acorn and Lean verdicts on staged output before publication or during `--check-output`.
-- `SPLIT_PROOF_OUTPUT_FRONTEND=acorn|native`: choose output verification explicitly. `native` selects Lean alone, even with the audit enabled.
+- `DEBUNDLE_LEAN_JS_FRONTEND=acorn`: Acorn parser. The default printer becomes `node`, and output verification becomes Acorn.
+- `DEBUNDLE_LEAN_OUTPUT_PRINTER=node|native`: choose the printer explicitly.
+- `DEBUNDLE_LEAN_OUTPUT_AUDIT=1`: compare Acorn and Lean verdicts on staged output before publication or during `--check-output`.
+- `DEBUNDLE_LEAN_OUTPUT_FRONTEND=acorn|native`: choose output verification explicitly. `native` selects Lean alone, even with the audit enabled.
 
 Both frontends accept the existing ESTree JSON inputs.
 
