@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/runtimeproxy"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -24,9 +25,12 @@ type runtimeProxy struct {
 	server *runtimeproxy.Server
 	cache  cache.Cache
 	health *watchhealth.Health
+	// rows, when set, answers Sandbox reads and its change notices replace the Sandbox informer.
+	rows *recordstore.Store
 }
 
-func newRuntimeProxy(c RuntimeProxyConfig, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, identities auth.IdentityUIDReader) (*runtimeProxy, error) {
+// newRuntimeProxy reads Sandboxes from rows when they are set, and from a Sandbox informer otherwise.
+func newRuntimeProxy(c RuntimeProxyConfig, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, identities auth.IdentityUIDReader, rows *recordstore.Store) (*runtimeProxy, error) {
 	if err := c.ValidateCredentials(); err != nil {
 		return nil, err
 	}
@@ -48,17 +52,23 @@ func newRuntimeProxy(c RuntimeProxyConfig, namespace string, apiConfig *rest.Con
 	if err != nil {
 		return nil, err
 	}
+	var objects client.Reader = inventory
+	discovering := []client.Object{&sandboxapi.Sandbox{}, &corev1.Pod{}}
+	if rows != nil {
+		objects = recordstore.Reader{Store: rows, Objects: inventory}
+		discovering = []client.Object{&corev1.Pod{}}
+	}
 	// No bearer accounts or workload SVID resolver are installed on the proxy's methods.
 	// Only the four exact service allowlists confer authority; delegation stays absent.
 	server, err := runtimeproxy.New(runtimeproxy.Config{
 		Namespace: namespace, RunnerSecurity: c.RunnerSecurity,
 		RuntimeReaders: c.Readers, SessionServices: c.SessionCallers,
 		ControllerServices: c.ControllerCallers, ExecutorServices: c.ExecutorCallers,
-	}, inventory, health, identities)
+	}, objects, health, identities)
 	if err != nil {
 		return nil, err
 	}
-	for _, watched := range []client.Object{&sandboxapi.Sandbox{}, &corev1.Pod{}} {
+	for _, watched := range discovering {
 		informer, err := inventory.GetInformer(context.Background(), watched)
 		if err != nil {
 			return nil, err
@@ -67,12 +77,15 @@ func newRuntimeProxy(c RuntimeProxyConfig, namespace string, apiConfig *rest.Con
 			return nil, err
 		}
 	}
-	return &runtimeProxy{server: server, cache: inventory, health: health}, nil
+	return &runtimeProxy{server: server, cache: inventory, health: health, rows: rows}, nil
 }
 
 func (p *runtimeProxy) run(ctx context.Context) error {
 	workers, ctx := errgroup.WithContext(ctx)
 	workers.Go(func() error { return p.cache.Start(ctx) })
+	if p.rows != nil {
+		workers.Go(func() error { return p.server.FollowSandboxRows(ctx, p.rows) })
+	}
 	workers.Go(func() error {
 		if !p.cache.WaitForCacheSync(ctx) {
 			return fmt.Errorf("Runtime proxy inventory did not synchronize: %w", ctx.Err())

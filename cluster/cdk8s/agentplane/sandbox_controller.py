@@ -139,7 +139,7 @@ def action_delegation_actor(env: Environment) -> ServiceAccountRef | None:
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(64)
 _DEFAULT_MEMORY_LIMIT = Size.mebibytes(256)
-# Per replica; only the leader's record mirror and sweep use the pool.
+# Per replica: the leader's record mirror and sweep, and with serve_reads every replica's Sandbox reads.
 _DATABASE_CONNECTIONS = 4
 _RECORD_SWEEP_INTERVAL_SECONDS = 300
 _STARTUP_PERIOD_SECONDS = 5
