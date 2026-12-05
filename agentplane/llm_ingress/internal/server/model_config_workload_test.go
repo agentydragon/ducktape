@@ -284,7 +284,7 @@ func TestWorkloadModelConfigGRPCRejectsUntrustedExpiredAndUnacceptedLeavesBefore
 
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			_, err = modelconfigpb.NewModelConfigServiceClient(client).GetModelConfig(
+			_, err := modelconfigpb.NewModelConfigServiceClient(client).GetModelConfig(
 				ctx,
 				&modelconfigpb.GetModelConfigRequest{Model: "configured"},
 			)
