@@ -221,7 +221,7 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 	sibling := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-sibling-sandbox"), first.Identity)
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "test-other-sandbox")
 	account := workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-account-sandbox")
-	service, _ := newService(t, testTiming)
+	service, _ := newService(t, testSilenceLimit)
 	connect := serveSVIDIngress(t, service, namespace, policy)
 
 	session := uuid.New()
