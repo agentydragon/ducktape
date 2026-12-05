@@ -986,6 +986,23 @@ guarantee composes across chained moves:
   and host effects at that point. The heap the host can reach then is the same:
   every object and binding reachable from the thrown value or from objects
   already handed to the host (`View`).
+- **Stops**, at level `up-to-stop` or `all-outcomes`. A run that reaches code the model
+  does not define ends `unknown`. If either program stops, the other stops with
+  the same output, host effects and heap reachable from handed objects
+  (`StopEquivalent`). Nothing after a stop is modeled, so nothing after it is
+  claimed. `Preserves` alone says nothing about runs that stop.
+
+The verdict's `guarantee` names what the published output's check established
+against the original (`Strength`); `guarantees` lists it per accepted move or batch:
+
+| Level          | Established                                                   | Rule                                    |
+| -------------- | ------------------------------------------------------------- | --------------------------------------- |
+| `all-outcomes` | equal runs at every bound and in every world, states included | exact order or exact exchanges          |
+| `up-to-stop`   | `Preserves` and `StopEquivalent`                              | linked pivot moves                      |
+| `endings`      | `Preserves` only                                              | a schedule that rotates a capture group |
+
+Rotations reach only `endings`: a rotated unit may stop, and its local frame
+says nothing about a run that stops ([capture group test](capture_group_test.mjs)).
 
 A unit runs ahead of units it followed only when Lean proves it completes
 normally there ([`ReadyCompletion.lean`](../../EsmSplit/CoreJS/ReadyCompletion.lean)).
