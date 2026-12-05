@@ -1,6 +1,6 @@
 // How many top-level units of a bundle only allocate? A unit built from literals, names, object and array literals,
 // function and arrow expressions and plain classes runs no code but its own and reads through no object: the shape of
-// the first footprint rule to prove against a model ([`PLAN.md`](../PLAN.md) § Direction). A count by syntax.
+// the first footprint rule to prove against a model ([historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md) § Direction). A count by syntax.
 //
 //   node allocate_only_census.mjs <bundle.json> <footprints.jsonl>
 //

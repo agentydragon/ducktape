@@ -1,0 +1,39 @@
+# Operations CLI: acceptance contract
+
+What `//devinfra/js/debundle/lean:operations` guarantees for an accepted run. Behavior and formats: [operations README](approaches/operations/README.md). Open work: [operations PLAN](approaches/operations/PLAN.md).
+
+## Target
+
+Input: the chunks of one captured deployment and a log of operations (moves, batches, renames), written by hand or converted from the selector resolver's ownership export. Output: readable JavaScript modules at the paths the operations name. A reviewer can start at an output such as `settings/store.js`, find the source units it owns, and see which check admitted each changed binding or evaluation boundary.
+
+The deployment also defines which public entry URLs clients may use, how their imports resolve, and which loader or host assumptions the claim needs. If a client can request another chunk after startup, the target covers that request's observable behavior within the declared contract. That needs evidence beyond equality of the two initialization runs. [Public clients and deployment realization](docs/import_guarantees.md). Deployment-level evidence not yet met: [operations PLAN § Deployment-level evidence](approaches/operations/PLAN.md#deployment-level-evidence).
+
+### Contiguous modules are not a requirement
+
+Owner decision (2026-12-04): nothing in the splitter, the operations CLI, the selector resolver or the spec format may require each output module to be a contiguous run of source units. Rollup-style bundles often emit modules contiguously, and the Tana and Excalidraw specs may end up contiguous, but that is not evidence that every capture or every readable split is. Keep non-contiguous placement expressible and checkable:
+
+- Treat contiguity as a heuristic or a diagnostic (e.g. the resolver's `sandwiched` spec-gap rows), never as an acceptance condition or a format restriction.
+- Prefer designs that work for interleaved owners; where a shortcut only works for contiguous runs, keep the general path and make the shortcut an optimization.
+- A change that would make non-contiguous specs hard to support later (schema, selector semantics, checker premises) needs the owner's sign-off first.
+
+## Acceptance
+
+Each accepted operation is checked against the **original** program, never against an earlier operation's output. Its layout must establish:
+
+- every executable source unit occurs exactly once, at the owner the operations assign;
+- linking the entry exposes the same public names, resolving to the corresponding live cells;
+- `Preserves` ([`ThrowEquivalent.lean`](EsmSplit/CoreJS/ThrowEquivalent.lean)) in every modeled world that satisfies the selected [host profile](approaches/operations/README.md#host-profiles): the same normal outcomes, with the full final state including output and host effects, and the same uncaught exceptions, with the same thrown value, output, host effects and host-reachable heap at that point. `Preserves` composes across chained operations.
+
+A refused operation changes nothing. With `--keep-going` the result equals the strict run of the log without the refused operations ([Keep going past refusals](approaches/operations/README.md#keep-going-past-refusals)). A refusal says that this checker could not prove the layout. It does not say the layout is wrong.
+
+**Publication boundary.** After printing, the CLI reparses the complete staged output tree and checks that it lowers to the constructed CoreJS graph before it renames the tree into place. [Artifact check](EsmSplit/CoreJS/ConstructedOutput.lean)
+
+## Trusted and tested
+
+The theorems quantify over CoreJS execution. Applying them to JavaScript relies on the parser, binding annotations, lowering and the CoreJS model. Lean's kernel checks the proofs at build time. The compiled checker, filesystem operations and runtime are part of the implementation boundary. Node and browser tests exercise particular observations. [CoreJS tests](model/README.md) · [Import and deployment guarantees](docs/import_guarantees.md)
+
+## Extending coverage
+
+Represent each new premise as local, checkable evidence tied to a source unit, binding or order constraint, checked against the actual linked schedule. Test combinations, alternative valid evidence, and a near miss where the precondition matters. Keep workload-specific observations in fixtures. Earlier design and workload measurements: [historical PLAN](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md).
+
+The legacy ordered-plan route (`lowersplit`) has its own whole-plan contract: [`approaches/ordered_plan/README.md`](approaches/ordered_plan/README.md).

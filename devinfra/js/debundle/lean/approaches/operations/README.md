@@ -785,7 +785,7 @@ that read them ([cli.md](../../../docs/cli.md#assemble-selector-proposals-for-an
 so their `later` rows only remain inside an owner cycle, listed under
 `order_cycles`.
 `sandwiched` rows are hints, not errors: an owner need not be contiguous
-([non-contiguous modules stay supported](../../PLAN.md#contiguous-modules-are-not-a-requirement)).
+([non-contiguous modules stay supported](../../SPEC.md#contiguous-modules-are-not-a-requirement)).
 
 ### Renaming moved members
 

@@ -1,7 +1,7 @@
 # Class-field and blocker census
 
 This investigation compares the tree before #20001 (`4413445e`) with the
-identical tree committed as `f689082d`. The [N4 results](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/lean/PLAN.md#proof-track)
+identical tree committed as `f689082d`. The [N4 results](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md#proof-track)
 report the allocation counts and certificate comparison. The [blocker census](blockers.md)
 ranks overlapping syntax features and their combinations.
 

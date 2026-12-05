@@ -16,7 +16,7 @@ proved JavaScript behavior merely because both sides are unknown.
 
 The CoreJS model, parser and scope annotations, lowering, and host semantics are
 trusted or separately tested as described in [the target theorem and trusted
-parts](../PLAN.md#target).
+parts](../SPEC.md#target).
 
 ## Public-client contract
 

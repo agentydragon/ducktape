@@ -7,7 +7,7 @@ selectors are gone (`cross_ref` #22057, `makes_decorate_call` #22120,
 pins and references. § 3 is the language work beyond this plan.
 
 Constraints: skeletons, never unit ordinals; nothing bakes output-module
-contiguity in (<../lean/PLAN.md> § "Contiguous modules are not a requirement");
+contiguity in (<../lean/SPEC.md> § "Contiguous modules are not a requirement");
 readable for spec authors.
 
 ## 2. One template language (for owner review)

@@ -1,6 +1,6 @@
 # Lessons from the split-proof experiment
 
-Recorded on 2026-11-21, after taking the experiment from a 12-statement example to a 9,707-unit production bundle. The contracts are in [`../README.md`](../README.md); the work that follows from these lessons is in [`../PLAN.md`](../PLAN.md). This file records what broke, what misled, and what the measurements said.
+Recorded on 2026-11-21, after taking the experiment from a 12-statement example to a 9,707-unit production bundle. The contracts are in [`../README.md`](../README.md); the work that follows from these lessons is in [historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md). This file records what broke, what misled, and what the measurements said.
 
 ## The proved part held, and everything around it leaked
 
