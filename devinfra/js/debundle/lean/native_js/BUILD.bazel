@@ -70,10 +70,27 @@ lean_binary(
     deps = [":main"],
 )
 
+lean_library(
+    name = "typed_differential_main",
+    testonly = True,
+    srcs = ["NativeJs/TypedDifferentialTest.lean"],
+    deps = [
+        ":input",
+        "//devinfra/js/debundle/lean:estree_decode",
+    ],
+)
+
+lean_binary(
+    name = "typed_differential",
+    testonly = True,
+    deps = [":typed_differential_main"],
+)
+
 js_test(
     name = "differential_test",
     data = [
         ":native_js",
+        ":typed_differential",
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/lean/approaches/operations:native_js_fixtures",
         "//devinfra/js/debundle/lean/integration/library_splits:native_js_fixtures",
@@ -89,6 +106,7 @@ js_test(
         ]),
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         "NATIVE_JS": "$(rootpath :native_js)",
+        "NATIVE_JS_TYPED": "$(rootpath :typed_differential)",
     },
     no_copy_to_bin = [
         "//devinfra/js/debundle/lean/approaches/operations:native_js_fixtures",
