@@ -73,7 +73,6 @@ class Settings(BaseModel):
     litellm_url: HttpEndpointUrl = Field(description="Internal LiteLLM base URL.")
     log_levels: LogLevels
     rpc: Listener
-    kubeconfig: Path | None = Field(default=None, description="Kubeconfig to use; omit for in-cluster.")
 
     @model_validator(mode="after")
     def validate_identity_attribution(self) -> Settings:
