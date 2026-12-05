@@ -20,7 +20,6 @@ wait_for_api() {
 wait_for_api k get --raw=/readyz
 test -c /dev/kvm
 
-apply agentplane-crds
 apply cert-manager
 apply kubevirt-operator
 apply kyverno

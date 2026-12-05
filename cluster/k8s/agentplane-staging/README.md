@@ -146,7 +146,7 @@ restore the database-backed PolicyService before unpausing the managed declarati
 
 The GitOps cutover removes the legacy `Identity`, `PolicySet`, and `PolicyBinding` CRDs in
 `agentplane.allegedly.works` from the install list.
-The `agentplane-crds` Kustomization uses `prune: false`, so the reviewed rollout must also delete
+Flux does not prune CRDs, so the reviewed rollout must also delete
 the three retired CRDs explicitly after verifying the PostgreSQL catalog and grant parity. Kubernetes
 deletes any remaining legacy objects with their CRDs. Check external declarations and clients before
 deleting the CRDs. To roll back after deletion, restore the previous CRD install list before restoring

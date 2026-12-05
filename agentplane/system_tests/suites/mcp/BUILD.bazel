@@ -52,7 +52,6 @@ py_test(
         "--durations=0",
     ],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":mcp_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -105,7 +104,6 @@ py_test(
     size = "enormous",
     srcs = ["test_services.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":mcp_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -147,7 +145,6 @@ py_test(
     size = "enormous",
     srcs = ["test_gateway_crash.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":central_native_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -200,7 +197,6 @@ py_test(
     size = "enormous",
     srcs = ["test_delegation.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":mcp_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -251,7 +247,6 @@ py_test(
     size = "enormous",
     srcs = ["test_parent_delegation.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":mcp_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -343,7 +338,6 @@ py_test(
     size = "enormous",
     srcs = ["test_services_mcp.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":mcp_services_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
@@ -385,7 +379,6 @@ py_test(
     size = "enormous",
     srcs = ["test_services_central.py"],
     data = [
-        "//agentplane/crds",
         K3S_BINARY,
         ":central_native_image_manifest",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",

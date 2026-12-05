@@ -443,7 +443,7 @@ is accepted.
 
 ## Action policy sets and bindings
 
-`PolicySet` and `PolicyBinding` (CRDs in `agentplane/crds/`) supply Action policies. The Go
+`PolicySet` and `PolicyBinding` supply Action policies. The Go
 [`informer`](internal/admission/informer/informer.go) watches the policy namespace's sets, bindings and
 Identities and maintains the effective Action-rule index. The generated policy view and admission use
 the same missing, refused and resolved-set information; the Action Service does not write PolicyBinding

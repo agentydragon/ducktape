@@ -63,9 +63,8 @@ diagnostics while suspended.
   outcomes stay uncertain; callers reconcile the same intent before deciding whether to retry.
 - A manager may change or clear `spec.identity` with an optimistic, UID/resourceVersion-fenced
   write. The current Sandbox must report `stopStage: Stopped` (or have no first status report);
-  otherwise the change fails `FAILED_PRECONDITION`. The CRD's CEL admission rule enforces the same
-  for custom resources. Retained Sessions
-  do not prevent rebinding and keep their recorded Identity. Dispatcher rechecks the live Identity
+  otherwise the change fails `FAILED_PRECONDITION`. Retained Sessions do not prevent rebinding and
+  keep their recorded Identity. Dispatcher rechecks the live Identity
   at admission, placement and command delivery; their next command fails `execution_identity_changed`.
   The selected Identity is revalidated by UID during the write, but deletion and same-name recreation
   after that read remain a cross-resource race because the Sandbox spec stores only a name.

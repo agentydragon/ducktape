@@ -39,7 +39,7 @@ REFERENCE = re.compile(_REGISTRY_PREFIX + r"([\w./-]+)[:@]([\w.:-]+)")
 WORKLOADS = (
     "pods,deployments,statefulsets,daemonsets,replicasets,replicationcontrollers,"
     "jobs,cronjobs,podtemplates,environmenttemplates.agentplane.m.allegedly.works,"
-    "sandboxes.agentplane.allegedly.works,sandboxtemplates.extensions.agents.x-k8s.io,"
+    "sandboxtemplates.extensions.agents.x-k8s.io,"
     "sandboxwarmpools.extensions.agents.x-k8s.io,virtualmachines.kubevirt.io,"
     "virtualmachineinstances.kubevirt.io"
 )

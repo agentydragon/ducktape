@@ -49,10 +49,7 @@ agentplane/mcp_edge/internal/mcpserver/tools.json
 # The Python Action Service generates these golden vectors; sandbox/test_golden checks exact output.
 agentplane/action_service/sandbox/golden.json
 
-# controller-gen owns this Agentplane CRD snapshot; test_generate checks exact output.
-agentplane/crds/manifests/crd-sandboxes.yaml
-
-# kubeconform schemas dumped from the Agentplane CRDs by `bb run //agentplane/crds:generate_bin`
+# kubeconform schemas dumped from pinned CRDs (cluster/schemas/BUILD.bazel)
 cluster/schemas/**
 
 # Root kustomization.yaml - prettier mangles the resources list

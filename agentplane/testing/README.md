@@ -19,8 +19,8 @@ here or in the owning service's `testing/`.
 - [`go_process.py`](go_process.py): run a built Go service as a child; `go_process` waits for gRPC health SERVING,
   stops with TERM + grace (SIGQUIT goroutine dump on overrun), asserts exit 0. `GoProcess.paused()` simulates an
   outage; `restartable_go_process` restarts with a callback while stopped.
-- [`kubernetes_apiserver.py`](kubernetes_apiserver.py): real kube-apiserver + etcd (envtest, Agentplane CRDs, no
-  scheduler/kubelet). `control_plane()` loop-free, session-shareable; `kubernetes_api()` per-loop client;
+- [`kubernetes_apiserver.py`](kubernetes_apiserver.py): real kube-apiserver + etcd (envtest, no scheduler/kubelet).
+  `control_plane()` loop-free, session-shareable; `kubernetes_api()` per-loop client;
   `kubernetes_apiserver()` a control plane of one test's own. `KubernetesApiServer.pod_token` mints Pod-bound SA
   tokens; `dry_run_admitted`/`wait_until_refused` for admission policy.
 - [`kubernetes_apiserver_fixtures.py`](kubernetes_apiserver_fixtures.py): `kubeconfig` (session) + `api_server`

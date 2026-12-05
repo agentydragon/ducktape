@@ -1,5 +1,6 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
-load("//agentplane/crds:api_codegen.bzl", "agentplane_api_codegen")
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_path", "go_test")
+load("//devinfra/go:controller_gen.bzl", "controller_deepcopy")
+load("//devinfra/python:defs.bzl", "py_test")
 
 go_library(
     name = "api",
@@ -46,8 +47,15 @@ go_library(
     ],
 )
 
-agentplane_api_codegen(
-    src = ":deepcopy_inputs",
+go_path(
+    name = "deepcopy_gopath",
+    mode = "copy",
+    deps = [":deepcopy_inputs"],
+)
+
+controller_deepcopy(
+    name = "deepcopy",
+    gopath = ":deepcopy_gopath",
     importpath = "github.com/agentydragon/ducktape/agentplane/sandboxes/api",
 )
 
@@ -59,4 +67,18 @@ filegroup(
         ":deepcopy",
     ],
     visibility = ["//cluster/providers/agentplane/apis/v1alpha1:__pkg__"],
+)
+
+py_test(
+    name = "test_template_admission",
+    srcs = ["test_template_admission.py"],
+    data = ["//cluster/providers/agentplane/apis/v1alpha1:environment_template_crd"],
+    deps = [
+        "//:conftest",
+        "//agentplane/testing:crd_admission",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
+    ],
 )

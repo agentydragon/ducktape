@@ -131,23 +131,21 @@ def test_docker_namespace_guard_refuses_unprepared_action(
     assert not mount_commands
 
 
-@pytest.mark.parametrize("changed", ["binary", "crd", "release", "image", "helper", "layer_mode", "data_directory"])
+@pytest.mark.parametrize("changed", ["binary", "release", "image", "helper", "layer_mode", "data_directory"])
 def test_infrastructure_inputs_change_compatibility(
     tmp_path: Path, changed: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     binary = tmp_path / "k3s"
-    crd = tmp_path / "crd.yaml"
     helper = tmp_path / "extension.py"
     layout = tmp_path / "image"
     layout.mkdir()
-    for path in (binary, crd, helper, layout / "index.json"):
+    for path in (binary, helper, layout / "index.json"):
         path.write_text("before")
     releases: list[dict[str, Any]] = [{"kind": "Deployment", "metadata": {"name": "test-controller"}}]
 
     def fingerprint(*, layers_in_memory: bool = True) -> str:
         return baseline.fingerprint(
             binary,
-            [crd],
             releases,
             {"test-infra:unset": layout},
             layers_in_memory=layers_in_memory,
@@ -156,10 +154,8 @@ def test_infrastructure_inputs_change_compatibility(
 
     previous = fingerprint()
     match changed:
-        case "binary" | "crd" | "helper" | "image":
-            {"binary": binary, "crd": crd, "helper": helper, "image": layout / "index.json"}[changed].write_text(
-                "after"
-            )
+        case "binary" | "helper" | "image":
+            {"binary": binary, "helper": helper, "image": layout / "index.json"}[changed].write_text("after")
         case "release":
             releases[0]["spec"] = {"replicas": 2}
         case "layer_mode":
@@ -188,15 +184,10 @@ def test_fingerprint_is_stable_across_input_order(tmp_path: Path) -> None:
         (layout / "index.json").write_text(name)
         layouts[name] = layout
         helpers[name] = layout / "index.json"
-    first = baseline.fingerprint(binary, [], [], layouts, layers_in_memory=True, helpers=helpers)
+    first = baseline.fingerprint(binary, [], layouts, layers_in_memory=True, helpers=helpers)
     assert (
         baseline.fingerprint(
-            binary,
-            [],
-            [],
-            dict(reversed(layouts.items())),
-            layers_in_memory=True,
-            helpers=dict(reversed(helpers.items())),
+            binary, [], dict(reversed(layouts.items())), layers_in_memory=True, helpers=dict(reversed(helpers.items()))
         )
         == first
     )

@@ -1,10 +1,9 @@
-"""Resource identity and controller vocabulary for Agentplane's Sandbox CRD."""
+"""Resource identity and controller vocabulary for Agentplane's Sandbox records."""
 
 from enum import StrEnum
 
 from agentplane.crd_group import GROUP, VERSION
 
-SANDBOXES_PLURAL = "sandboxes"
 SANDBOX_KIND = "Sandbox"
 SANDBOX_API_VERSION = f"{GROUP}/{VERSION}"
 # Every object the Sandbox Controller makes for a Sandbox carries its name and UID labels, which make it the Sandbox's;

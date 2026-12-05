@@ -79,10 +79,7 @@ cluster/k8s/litellm/crossplane-keys/kustomization.yaml linguist-generated=true
 cluster/k8s/agents/airlock/kustomization.yaml linguist-generated=true
 cluster/k8s/agents/plaid-mcp/kustomization.yaml linguist-generated=true
 cluster/k8s/buildbuddy-kvm-worker/kustomization.yaml linguist-generated=true
-# Written by the cluster generator beside the Agentplane CRD files.
-agentplane/crds/manifests/kustomization.yaml linguist-generated=true
-# kubeconform schemas of the Agentplane CRDs — `bb run //agentplane/crds:generate_bin`
-# output, pinned by //agentplane/crds:test_generate.
+# kubeconform schemas dumped from pinned CRDs (cluster/schemas/BUILD.bazel).
 cluster/schemas/**/*.json linguist-generated=true
 
 # Artifacts captured from live Claude Code containers — not our source code

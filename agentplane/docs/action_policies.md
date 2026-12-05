@@ -12,7 +12,7 @@ for it.
 
 Two PolicyService kinds, `PolicySet` and `PolicyBinding`, plus the `Identity` kind as the caller
 principal. GitOps declares both as `agentplane.m.allegedly.works/v1alpha1` records of the Agentplane
-Crossplane provider (`cluster/providers/agentplane`, not the Sandbox CRDs in `agentplane/crds/`),
+Crossplane provider (`cluster/providers/agentplane`),
 whose `spec.forProvider` carries the spec in the table; the Action Service watches the records the
 provider reconciles.
 

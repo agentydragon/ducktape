@@ -82,7 +82,7 @@ The same binary embeds Goose migrations and applies them before request handling
 startup attempts. Integration tests exercise real PostgreSQL and queue-to-Runner delivery over
 the separate Environments mTLS receiver on RBE.
 The cross-language Notification acceptance runs a real Kubernetes API server and etcd through
-`envtest`, installs the Agentplane CRDs and issues Pod-bound ServiceAccount tokens. Narrow
+`envtest` and issues Pod-bound ServiceAccount tokens. Narrow
 consumer tests continue using lightweight gRPC peers.
 
 ## Deployment

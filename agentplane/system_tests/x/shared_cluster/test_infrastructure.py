@@ -23,7 +23,7 @@ def manifests(runfiles: Runfiles) -> dict[str, list[dict[str, Any]]]:
         root = PurePosixPath("opt/agentplane-test-cluster")
         members = {PurePosixPath(member.name): member for member in layer}
         objects = {}
-        for name in ("cert-manager", "trust-manager", "kubevirt-operator", "kubevirt", "kyverno", "agentplane-crds"):
+        for name in ("cert-manager", "trust-manager", "kubevirt-operator", "kubevirt", "kyverno"):
             source = layer.extractfile(members[root / f"{name}.yaml"])
             assert source is not None
             objects[name] = [doc for doc in yaml.safe_load_all(source) if doc]

@@ -1,6 +1,6 @@
 # Sandbox Controller
 
-Reconciles Agentplane's own `Sandbox` (`agentplane/crds/manifests/crd-sandboxes.yaml`) into Pods,
+Reconciles each Sandbox, a row of the Environments database, into Pods,
 a KubeVirt VirtualMachine, or a Firecracker launcher Pod, and the state PVC. A Sandbox is its state,
 running or not; an **incarnation** is one Pod, or one run of the VM. The template it names, a record in the
 Environments database, sets exactly one of `pod`, `vm`, or `firecracker`.

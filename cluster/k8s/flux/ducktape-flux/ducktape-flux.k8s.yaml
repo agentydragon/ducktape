@@ -168,7 +168,6 @@ spec:
     - cluster/generated/
     - cluster/parked/
     - secrets/shared/
-    - agentplane/crds/manifests/
     - props/deploy/
     - tf/gitops/
   timeout: 5m

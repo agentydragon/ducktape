@@ -1,8 +1,8 @@
 load("@aspect_rules_ts//ts:proto.bzl", "ts_proto_library")
-load("@io_bazel_rules_go//go:def.bzl", "go_library")
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_path")
 load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
-load("//agentplane/crds:api_codegen.bzl", "agentplane_api_codegen")
+load("//devinfra/go:controller_gen.bzl", "controller_deepcopy")
 
 genrule(
     name = "generated_policy_types",
@@ -82,8 +82,15 @@ go_library(
     ],
 )
 
-agentplane_api_codegen(
-    src = ":deepcopy_inputs",
+go_path(
+    name = "deepcopy_gopath",
+    mode = "copy",
+    deps = [":deepcopy_inputs"],
+)
+
+controller_deepcopy(
+    name = "deepcopy",
+    gopath = ":deepcopy_gopath",
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1",
 )
 
