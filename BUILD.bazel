@@ -123,6 +123,11 @@ exports_files([
     "ruff.toml",
 ])
 
+exports_files(
+    ["nix/artifact-pins.json"],
+    visibility = ["//devinfra/ci:__pkg__"],
+)
+
 # The SOPS creation_rules, pinned by //cluster/validation:test_rotations_config:
 # a rotation whose state file matches no rule cannot be encrypted at all.
 filegroup(

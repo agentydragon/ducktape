@@ -69,6 +69,9 @@ pins:
 Every published pin corresponds 1:1 to a same-named entry in `nix/artifact-pins.json`. A new
 release can be listed here before its first publish; PR-time source overrides build and check the
 new package, then `sync-pins.yml` adds its pin after the release is reachable from `devel`.
+`//devinfra/ci:test_artifact_pins` requires existing Ducktape pins to use canonical asset URLs for
+the registered release group and filename. This is the release-tag cutover gate. It fails until
+`sync-pins.yml` has moved every Ducktape pin to the `release/<group>/sha256-<hash>` namespace.
 
 ```text
 releases:
@@ -83,8 +86,8 @@ releases:
 
 Every pin assigned to a release has equal standing. `release-artifact` hashes
 the complete, filename-addressed asset set to build the release tag suffix and
-uploads every asset. For backward compatibility, a one-asset release retains
-the SHA-256 of that asset as its release identity.
+uploads every asset. A one-asset release uses that asset's SHA-256 as its release
+identity.
 
 `release_assets.py` resolves each asset path from the build event stream by target
 label and checks its basename against `filename`. The planner uses the same

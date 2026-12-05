@@ -74,8 +74,9 @@ def test_publish_tag_round_trips_through_pin_sync_and_retention(
 @pytest.mark.parametrize(
     ("tag", "component"),
     [
-        ("skill-example-check-0123abc", "skill-example-check"),
         ("release/skill-example-check/sha256-012345abcdef", "skill-example-check"),
+        ("skill-example-check-0123abc", None),
+        ("skill-example-check-012345abcdef", None),
         ("release/skill-example-check/sha256-0123abc", None),
         ("release/skill-example-check/sha256-012345abcdeg", None),
         ("release/skill/example-check/sha256-012345abcdef", None),

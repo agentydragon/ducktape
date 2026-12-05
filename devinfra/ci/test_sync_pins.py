@@ -30,8 +30,8 @@ class FakeRepo:
 def test_rejects_feature_release_and_caches_provenance() -> None:
     repo = FakeRepo({"feature": "diverged", "old-devel": "ahead"})
     reachable: dict[str, bool] = {}
-    feature = SimpleNamespace(target_commitish="feature", tag_name="artifact-feature")
-    old_devel = SimpleNamespace(target_commitish="old-devel", tag_name="artifact-old")
+    feature = SimpleNamespace(target_commitish="feature", tag_name="release/example/sha256-aaaaaaaaaaaa")
+    old_devel = SimpleNamespace(target_commitish="old-devel", tag_name="release/example/sha256-bbbbbbbbbbbb")
 
     assert not release_is_on_devel(repo, feature, "current-devel", reachable)
     assert release_is_on_devel(repo, old_devel, "current-devel", reachable)
@@ -87,11 +87,11 @@ def test_pin_sync_never_publishes_incompatible_wheel_set(
     # Hooks precede util in the real artifact inventory.
     filenames = {name: f"{name}.whl" for name in ("ducktape-git-hooks", "ducktape-util", "unrelated")}
 
-    def release(name: str, revision: str, *, namespaced: bool = False) -> SimpleNamespace:
-        digest = revision * (12 if namespaced else 7)
+    def release(name: str, revision: str) -> SimpleNamespace:
+        digest = revision * 12
         return SimpleNamespace(
-            tag_name=f"release/{name}/sha256-{digest}" if namespaced else f"{name}-{digest}",
-            url_tag=f"release%2F{name}%2Fsha256-{digest}" if namespaced else f"{name}-{digest}",
+            tag_name=f"release/{name}/sha256-{digest}",
+            url_tag=f"release%2F{name}%2Fsha256-{digest}",
             created_at=int(revision),
             draft=False,
             prerelease=False,
@@ -100,9 +100,9 @@ def test_pin_sync_never_publishes_incompatible_wheel_set(
 
     old_util = release("ducktape-util", "1")
     old_hooks = release("ducktape-git-hooks", "1")
-    latest_util = release("ducktape-util", "2", namespaced=True) if new_util else old_util
-    latest_hooks = release("ducktape-git-hooks", "2", namespaced=True) if new_hooks else old_hooks
-    old_unrelated = release("unrelated", "1", namespaced=True)
+    latest_util = release("ducktape-util", "2") if new_util else old_util
+    latest_hooks = release("ducktape-git-hooks", "2") if new_hooks else old_hooks
+    old_unrelated = release("unrelated", "1")
     latest_unrelated = release("unrelated", "2")
     releases = [old_util, latest_util, old_unrelated, latest_unrelated]
     # A missing release listing must still check the currently pinned hooks wheel.
