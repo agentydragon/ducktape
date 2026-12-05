@@ -57,10 +57,10 @@ func TestSandboxValidatorAppliesTheCRDsSchemaAndRules(t *testing.T) {
 		{name: "schema: empty template", obj: sandbox(func(s *sandboxapi.Sandbox) { s.Spec.Template = "" }), fields: []string{"spec.template"}},
 		{name: "CEL: idle suspension under a minute", obj: sandbox(shortIdle), fields: []string{"spec.idleSuspendAfter"}},
 		{
+			// The rule sits on the whole object, so its error has no path.
 			name:   "transition rule: identity changed while running",
 			obj:    sandbox(both(running, withIdentity("test-identity-b"))),
 			old:    sandbox(both(running, withIdentity("test-identity-a"))),
-			// The rule sits on the whole object, so its error has no path.
 			fields: []string{"<nil>"},
 		},
 		{
