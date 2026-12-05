@@ -29,11 +29,10 @@ operations fixtures, and targeted positive and negative cases. Binder numbers ar
 The reference scope traversal also visits dynamic import options so references
 in those expressions participate in comparison.
 
-Set `SPLIT_PROOF_JS_FRONTEND=native` when running `operations` or `lowersplit` to
-load JavaScript source directly into the checker’s typed syntax. This covers
-entry modules and full dependency reads. Resolved placements still check the
-SHA-256 of the bytes being parsed. Acorn remains the default and can be selected
-explicitly with `SPLIT_PROOF_JS_FRONTEND=acorn`.
+`operations` and `lowersplit` load JavaScript source directly into the checker's
+typed syntax by default. This covers entry modules and full dependency reads.
+Resolved placements check the SHA-256 of the bytes being parsed. Set
+`SPLIT_PROOF_JS_FRONTEND=acorn` to use Acorn for source loading.
 
 Both modes accept annotated ESTree JSON snapshots where the splitter accepts
 them today. The Node frontend also handles printing, output checks, and
