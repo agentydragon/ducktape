@@ -86,10 +86,12 @@ structure GraphModule where
   ast : ESTree.Program
   source : String
   nodes : Array ESTree.TopLevel
+  writtenImports : Option (List String) := none
 
-def GraphModule.fromAST (name : String) (ast : ESTree.Program) : Except String GraphModule := do
+def GraphModule.fromAST (name : String) (ast : ESTree.Program)
+    (writtenImports : Option (List String) := none) : Except String GraphModule := do
   let some source := ast.sourceText | throw "missing source text"
-  return { name, ast, source, nodes := ← ESTreeUnits.checkedNodes ast source }
+  return { name, ast, source, nodes := ← ESTreeUnits.checkedNodes ast source, writtenImports }
 
 /-- Resolve only ordinary static requests from the parsed source, with the same
 URL rules the linker will use. The host must load the source and emitted files
