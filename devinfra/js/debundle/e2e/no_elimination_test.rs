@@ -131,3 +131,52 @@ fn no_elimination_accepts_use_site_anchors() {
     assert!(result.status.success(), "{}", result.stderr);
     assert_both_copies_claimed(output);
 }
+
+/// `--outcomes-out` beside `--out`: the command's result and the outcome of
+/// each entity by export name.
+fn resolve_outcomes(extra: &[&str]) -> (CommandResult, Vec<(String, Value)>) {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = workspace.path().join("outcomes.json");
+    let mut args = vec!["--outcomes-out", path.to_str().unwrap()];
+    args.extend(extra);
+    let (result, _) = resolve_placement(elimination_fixture(), &args);
+    let report: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let outcomes = report
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["placement"]["entity"]["export"]
+                    .as_str()
+                    .unwrap()
+                    .to_string(),
+                row["outcome"].clone(),
+            )
+        })
+        .collect();
+    (result, outcomes)
+}
+
+#[test]
+fn outcomes_out_records_how_each_selector_resolved() {
+    let (result, outcomes) = resolve_outcomes(&[]);
+    assert!(result.status.success(), "{}", result.stderr);
+    let [(plain, plain_outcome), (special, special_outcome)] = outcomes.as_slice() else {
+        panic!("{outcomes:#?}");
+    };
+    assert_eq!((plain.as_str(), special.as_str()), ("Plain", "Special"));
+    assert_eq!(plain_outcome["resolved_by"]["by"], "elimination");
+    assert_eq!(special_outcome["resolved_by"]["by"], "own_selector");
+}
+
+#[test]
+fn outcomes_out_is_written_when_a_claim_fails() {
+    let (result, outcomes) = resolve_outcomes(&["--no-elimination"]);
+    assert!(!result.status.success(), "{}", result.stderr);
+    let plain = outcomes
+        .iter()
+        .find(|(name, _)| name == "Plain")
+        .unwrap_or_else(|| panic!("{outcomes:#?}"));
+    assert_eq!(plain.1["kind"], "ambiguous");
+}

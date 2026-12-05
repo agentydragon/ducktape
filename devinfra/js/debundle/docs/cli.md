@@ -579,8 +579,12 @@ chunk, or `debundle_resolve_placements(chunks = [...], proposal_fragments =
 {...})` for a batch; fragment values are `OWNER` and `CHUNK::OWNER`,
 respectively. The unfiltered output filename is set with `canonical_out`. `--no-elimination`
 (rule attribute `no_elimination = True`) fails the command for a selector that
-is unique only by elimination (<selector_resolution.md> § Strict resolution). The
-normal Rust emitter uses its own authored tree and gate.
+is unique only by elimination (<selector_resolution.md> § Strict resolution).
+`--outcomes-out FILE` (rule attribute `outcomes_out`) also writes every
+selector's outcome record (<../SPEC.md> § Outcomes, `resolved_by` included) as
+one JSON array in selector-identity order, even when a claim then fails the
+command. Diff it before and after a spec rewrite that must not move anything.
+The normal Rust emitter uses its own authored tree and gate.
 
 ### Residual placement
 
