@@ -55,6 +55,7 @@ esbuild(
     splitting = True,
     target = ["es2022"],
     visibility = [
+        "//devinfra/js/debundle/lean/debug/guarantee_audit:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/native_js:__pkg__",
         "//devinfra/js/debundle/rust_pipeline/excalidraw:__pkg__",
@@ -119,7 +120,10 @@ run_binary(
     ],
     out_dirs = ["chunks"],
     tool = ":gen_inputs_bin",
-    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/debug/guarantee_audit:__pkg__",
+        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
+    ],
 )
 
 # Chunks and their JS list share bazel-bin, the root the generated config's
