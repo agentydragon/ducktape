@@ -74,9 +74,13 @@ js_test(
     name = "operations_resolved_bench",
     size = "large",
     # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
+    # `import-meta-absent-env`: the esbuild bundle keeps jotai's and zustand's `import.meta.env`
+    # reads; a page sees `undefined`.
     args = [
-        "--host-profile",
+        "--host-promise",
         "standard-globals",
+        "--host-promise",
+        "import-meta-absent-env",
     ],
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
