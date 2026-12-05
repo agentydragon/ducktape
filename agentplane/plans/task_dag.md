@@ -3867,11 +3867,10 @@ If registration shares a database with Identity, a reference could replace the S
 
 **Remaining: retire the CR** per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
 
-1. Drop the unread `mirrored_at` column in a migration of its own.
-2. Move the Environments tests and the EnvironmentService serving fixture, which the App, sampler, Dispatcher
+1. Move the Environments tests and the EnvironmentService serving fixture, which the App, sampler, Dispatcher
    and Runtime e2e tests start, off Sandbox CRs. Then drop `recordstore.Records.Authoritative`, the
    controller's CR mode and the Policy Controller's `KubernetesEnvironments`.
-3. Delete the Sandbox CRD from `agentplane/crds`, then from the cluster by hand: its Kustomization does not
+2. Delete the Sandbox CRD from `agentplane/crds`, then from the cluster by hand: its Kustomization does not
    prune. Move or delete the manual `x/vm_kvm` cleanup probe, which still creates a Sandbox CR.
 
 ### `ENVIRONMENT_RECORD_GRANULARITY` — reconsider the Environment record's granularity
