@@ -70,3 +70,17 @@ test("refuse a getter record ahead of a host call", () => {
   const source = `report(0); var sizes = { get large() { report(1); return 2; } }; ${read}`;
   assert.match(checkMove(source, [1, 2], 1).reason, /unit 1 may throw ahead/);
 });
+
+// `SIDE_RESIZING_THRESHOLD = 2 * DEFAULT_TRANSFORM_HANDLE_SPACING`: the
+// projection replaces a read of a known Number binding by its value.
+const scaled = "var threshold = 2 * spacing; export { threshold };";
+
+test("move Number arithmetic over a known binding past a host call", () => {
+  assert.equal(checkMove(`report(0); var spacing = 2; ${scaled}`, [1, 2], 0).status, "accepted");
+});
+
+// `2 * {}` calls `valueOf`, which the host may change.
+test("refuse arithmetic over an object operand", () => {
+  const verdict = checkMove(`report(0); var spacing = {}; ${scaled}`, [1, 2], 1);
+  assert.match(verdict.reason, /unit 2 is not a local allocating declaration/);
+});

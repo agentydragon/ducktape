@@ -6,8 +6,8 @@ Paths are relative to `devinfra/js/debundle/lean/`.
 
 ## Where it stops today
 
-- Excalidraw `operations_resolved_selected --host-profile browser-page` at `lean-computed-keys` (#22018) head (bbr `2f2d7f0e-e8ad-4c22-a7cc-5d554646b90e`): `constants` (82 units) refused with `unit 2044 may throw ahead of units it follows in the source`. Unit 2044 is `An=Ae.Excalifont`. Without a host profile (bbr `ebf91873-6598-43aa-810e-6ffa61002da3`) the same filter stops earlier, at unit 2027 (a `navigator`/`window` read).
-- The refusal comes from `throwingAdvance?` ([`Hoisted.lean`](../../../EsmSplit/Approaches/Operations/Hoisted.lean)). It runs before `checkLinkedSchedules` and admits only `quietAhead`, `allocs` and `pureInitializer?` units, so a member read never reaches the proof.
+- `throwingAdvance?` ([`Hoisted.lean`](../../../EsmSplit/Approaches/Operations/Hoisted.lean)) lets `o.k` and Number arithmetic declarations through to `checkLinkedSchedules` (#22059 and its follow-up; fixture [`stable_member_read`](../fixtures/stable_member_read/), [test](../stable_member_read_test.mjs)).
+- Excalidraw `operations_resolved_selected --host-profile browser-page` (bbr `dad46443-f763-4806-a75e-857c8dd6e48e`): `constants` (82 units) now passes the pre-filter and the projection proves `An=Ae.Excalifont` (2044) and `2 * DEFAULT_TRANSFORM_HANDLE_SPACING` (2048) ahead of the crossed units. It is refused later in the linked pivot check: `the linked state already exposes the region of unit 2097` (`LinkedPivotCheck.checkPivot`: a pointer in the linked state reaches that unit's region). Unit 2097's source is not yet identified; counting declarators in the npm `0.18.1` dist puts `LIBRARY_SIDEBAR_TAB = "library"` there, read by `DEFAULT_SIDEBAR` (unverified against the bundle). Owners stay 36 / 184 units. This plan does not cover that refusal; it needs its own investigation.
 
 ## The invariant already exists
 
@@ -19,7 +19,7 @@ Paths are relative to `devinfra/js/debundle/lean/`.
 - **Read**: `.get (.var x) (.str k)` with a fact → stand-in `.seq .undef (.num x)`, equal at every fuel (`getProp_ownData`, own data property, so no prototype walk or getter). The stand-in is pure (`pureInitializer?`, [`LinkedPivotCheck.lean`](../../../EsmSplit/CoreJS/LinkedPivotCheck.lean)), so the ordinary local-pivot proof moves it.
 - **Plugged in** at `checkLinkedSchedules` ([`LinkedPivotCertificate.lean`](../../../EsmSplit/CoreJS/LinkedPivotCertificate.lean)): when `checkRuns` refuses and the source holds such a read, both unit lists are projected (`prepareExact`, exact `runUnits` equality for every world and fuel) and `checkRuns` runs on the projections. Normal completion and `ThrowsAt` carry over through `RunsAgree.of_runs`.
 
-`FONT_FAMILY` is all-numeric with distinct keys, and the units between it and `An` in both orders (2038–2043: `bi={[ui]:100,[pn]:1e3}`, `Z0=e=>{…case Ae.Excalifont:…}`, `ta`/`We` literal records, `kl=1`, `Si=20`; all `var` declarators of one statement) are allocation-only, so the fact should survive. Unverified until step 1 runs.
+`FONT_FAMILY` is all-numeric with distinct keys, and the units between it and `An` in both orders (2038–2043: `bi={[ui]:100,[pn]:1e3}`, `Z0=e=>{…case Ae.Excalifont:…}`, `ta`/`We` literal records, `kl=1`, `Si=20`; all `var` declarators of one statement) are allocation-only, so the fact survives: the projection proves 2044.
 
 **Rejected: a per-move stable-read pivot** (OwnData through `CheckedRegion` of the read binding's region, the shape of `prefix_key`). `checkRegion` requires every pre unit to be isolated from that region or its owner. `Z0` (2039, `getFontFamilyFallbacks`, `case Ae.Excalifont:`) sits between `Ae` and `An` and captures `Ae`'s cell, so the pivot would still be refused. Projection crosses `Z0` through `Extends` without any region condition.
 
@@ -86,8 +86,8 @@ Step-4 `step` for a unit the projection does not recognize: keep the facts of ea
 Admitted:
 
 - Initializer `o.k`: `.get (.var o) (.str (.text k))`, non-computed string key.
-- `o`'s declarer: `.decl _ o (.obj ps)` with every key a static string (`.str (.text _)`), keys distinct, values allocation-only; a fact for `k` only when its value is a primitive literal (step 1: all values numbers).
-- Steps 1–3: every unit between the declarer and the read in **each** order is allocation-only (`Extends`) or a recognized projection step. Step 4: or isolated from `o`'s region while that region is closed.
+- `o`'s declarer: `.decl _ o (.obj ps)` with every key a static string (`.str (.text _)`), keys distinct, values allocation-only; a fact for `k` only when its value is a primitive literal (today: all values numbers).
+- Today and steps 2–3: every unit between the declarer and the read in **each** order is allocation-only (`Extends`) or a recognized projection step. Step 4: or isolated from `o`'s region while that region is closed.
 - Step 3: `o.k` as a leaf inside an object or array literal (`DEFAULT_ELEMENT_PROPS = {roughness: ROUGHNESS.artist, …}`), via `padded` admitted by `allocOnly`/`ready`/`total`/`readsNow`.
 
 Refused (fact never made, or forgotten):
@@ -104,18 +104,17 @@ Refused (fact never made, or forgotten):
 
 Each PR adds a fixture under `approaches/operations/fixtures/` per [bug reproductions](../../../../docs/bug_reproductions.md), with a negative case for each refusal it touches.
 
-1. **`lean-stable-read-gate`**: `throwingAdvance?` admits `.decl _ _ (.get (.var _) (.str _))` (`Hoisted.lean` ~+8). Fixture `stable_member_read`: `report(); var sizes = {small: 1, large: 2}; var chosen = sizes.large;` moved ahead of `report`; negatives `sizes.large = 3` between, getter record, missing key. README ~+10. ~100 lines total. Acceptance: Excalidraw selected run with `--host-profile browser-page` gets past `An`; record the next refusal. If projection still refuses `An`, find out why and fix it in this PR.
 2. **`lean-literal-record-facts`**: `.numbers` → `.fields` (primitive values, mixed allocation-only records), `literalRecord_origin`, `padded` for strings/booleans/null/undefined, `pureInitializer?` and `ExactProjectedSwap.checkClosed` cases. `RecordOrigin.lean` ~+80, `PrefixProjection.lean` ~+60/−30, `LinkedPivotCheck.lean` ~+30. ~250 lines.
 3. **`lean-nested-member-reads`**: `padded` in the fragment; `Leaf` with a 2-step cost for `o.k`. `Fragment.lean` ~+15, `Frame.lean` (`allocOnly_keeps`) ~+25, `ReadyInitializer.lean` ~+25, `ReadyCompletion.lean` ~+40, local/frame cases (`decl_local`, `ExpressionFrame`) ~+30, `PrefixProjection.lean` ~+50. ~250 lines. Independent of 2 except for string leaves.
 4. **`lean-region-framed-facts`**: the step-4 transport above. `LinkedPivotInit.lean` ~+30, `PrefixProjection.lean` ~+250 (new import of `LinkedPivotReads`/`LinkedPivotCheck`; check for cycles), fixture with an effectful unit between record and read. ~350 lines. Needed for reads across unrecognized units, e.g. `COLOR_PALETTE.black` read from another module.
 
-1 lands first. 2 and 3 can run in parallel after it; 4 after 2.
+2 and 3 can run in parallel; 4 after 2.
 
 Other `constants` blockers after `An`, from upstream `constants.ts` (order in the bundle unverified), not in this plan: `MIME_TYPES = {…, ...IMAGE_MIME_TYPES}` (spread), `ALLOWED_PASTE_MIME_TYPES` (`Object.values`, spread), `LIBRARY_DISABLED_TYPES = new Set(…)`, `EXPORT_SOURCE = window.… || window.location.origin`. `constants` does not extract on this plan alone.
 
 ## (e) Risks
 
-- **The projection may not fire on Excalidraw.** Any unrecognized unit between `Ae` and `An` in either order forgets the fact. Step 1 measures this first.
+- **The projection may not fire on other reads.** Any unrecognized unit between record and read in either order forgets the fact. It fires for `An`.
 - **Fact limit** (`defaultFactLimit = 32`): newer facts evict older ones; a far read refuses. Step 4 may need a larger limit or region-keyed eviction. Measure before changing it.
 - **Closedness is fragile**: any reader closure (`Z0`) ends it. Lifting that needs frames over a region _set_ (`Outside Q`), i.e. generalizing `evaluatorFrames` beyond `Unprotected r R`. That is large and not planned.
 - **Cost**: step 4 adds a capture check per unit per closed region on both lists, and an `accessOk` per candidate region. Keep the candidate set bounded and profile against the 30 s budget.
