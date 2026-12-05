@@ -81,6 +81,7 @@ py_library(
         "//agentplane:subjects",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//kubernetes_asyncio",
+        "@pypi//more_itertools",
         "@pypi//tenacity",
         "@rules_python//python/runfiles",
     ],
