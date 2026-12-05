@@ -189,8 +189,10 @@ Connection-only methods and cannot use Session provenance.
 
 An Identity caller is admitted while a live `PolicyBinding` of the policy namespace names its
 Identity incarnation, whether or not the binding grants an Action rule; the index answers only
-while that Identity of that UID exists, and a watch rechecks it before every frame. No Identity is
-a service reader. It is recorded by name and UID on its requests and cancellation events, and owns,
+while that Identity of that UID exists, and a watch rechecks it before every frame. While the index
+cannot tell, as readiness reports, every Identity caller is refused `UNAVAILABLE` rather than
+`UNAUTHENTICATED`, so a live caller retries. No Identity is a service reader. It is recorded by
+name and UID on its requests and cancellation events, and owns,
 reads, cancels and spends idempotency keys by incarnation: a later Identity of the same name shares
 nothing with it, as it shares none of its bindings. Its policy is the bindings naming its Identity.
 `orchestration_v1` can launch for an Identity caller and records that caller on the resulting

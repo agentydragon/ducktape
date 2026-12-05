@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -138,6 +140,11 @@ func TestWorkloadSVIDRequiresItsLiveCredentialAndIdentityBinding(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// While the policy index cannot tell whom it admits, a live workload is told to retry, not that its credentials
+	// are invalid.
+	s.index.Health.RecordFailure(reader.PolicyBindings, errors.New("test PolicyBinding stream failure"))
+	wantCode(t, "a live workload while the policy index is unavailable", read(callerCertificate), codes.Unavailable)
+	s.index.Health.RecordSuccess(reader.PolicyBindings)
 	s.removeCallerBinding(t)
 	wantCode(t, "Identity without a binding", read(callerCertificate), codes.Unauthenticated)
 	s.revokeCertificate(t, otherCertificate)
@@ -241,7 +248,8 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	namespace.identities.GrantIdentityPolicy(t, identity, set.Name)
 
 	eventually.Eventually(t, "Identity PolicyBinding", func() bool {
-		return s.index.AdmitsIdentity(identity)
+		admitted, _ := s.index.AdmitsIdentity(identity)
+		return admitted
 	})
 	submitted, err := s.client.SubmitActionRequest(delegated(identityRef), request)
 	if err != nil {
@@ -293,7 +301,8 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	namespace.identities.GrantIdentityPolicy(t, successor, set.Name)
 
 	eventually.Eventually(t, "replacement Identity PolicyBinding", func() bool {
-		return s.index.AdmitsIdentity(successor)
+		admitted, _ := s.index.AdmitsIdentity(successor)
+		return admitted
 	})
 	samplerCA := transporttesting.NewCA(t)
 	samplerLeaf := samplerCA.Issue(t, peertls.CentralSamplerURI)

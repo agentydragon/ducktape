@@ -22,10 +22,10 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-// Callers says whether a live PolicyBinding names a workload Identity incarnation.
-// An implementation logs its refusals.
+// Callers says whether a live PolicyBinding names a workload Identity incarnation, and whether it can tell now: while
+// it cannot, it admits nothing. An implementation logs its refusals.
 type Callers interface {
-	AdmitsIdentity(identity auth.Identity) bool
+	AdmitsIdentity(identity auth.Identity) (admitted, available bool)
 }
 
 // ErrDraining is a call that reaches a service that no longer accepts work.
@@ -33,6 +33,10 @@ var ErrDraining = errors.New("Action Service is draining")
 
 // ErrUnauthenticated does not disclose whether the presented Identity exists or is admitted.
 var ErrUnauthenticated = status.Error(codes.Unauthenticated, "invalid credentials")
+
+// errCallersUnavailable refuses every Identity alike while Callers cannot tell whom it admits, as the service's
+// readiness already reports, so a caller retries instead of taking its credentials for rejected.
+var errCallersUnavailable = status.Error(codes.Unavailable, "the Action Service cannot read its callers' PolicyBindings")
 
 // ErrorMapper translates handler failures using the RPC service's domain contract.
 type ErrorMapper func(context.Context, error) error
@@ -209,8 +213,8 @@ func (g *Gate) authenticate(ctx context.Context) (Admission, error) {
 // workloadIdentity admits an Identity incarnation a live PolicyBinding names, as itself. No Identity is a service
 // reader: the reader allowlist names exact service SPIFFE IDs.
 func (g *Gate) workloadIdentity(identity auth.Identity) (Admission, error) {
-	if !g.callers.AdmitsIdentity(identity) {
-		return Admission{}, ErrUnauthenticated
+	if err := g.admitIdentity(identity); err != nil {
+		return Admission{}, err
 	}
 	return Admission{Principal: store.IdentityPrincipal{Identity: store.Identity{Name: identity.Name, UID: identity.UID}}}, nil
 }
@@ -468,8 +472,8 @@ func (g *Gate) connectionIdentity(proof auth.Admission) (auth.Identity, error) {
 	default:
 		return effective, ErrUnauthenticated
 	}
-	if !g.callers.AdmitsIdentity(effective) {
-		return auth.Identity{}, ErrUnauthenticated
+	if err := g.admitIdentity(effective); err != nil {
+		return auth.Identity{}, err
 	}
 	return effective, nil
 }
@@ -481,10 +485,23 @@ func (g *Gate) sessionIdentity(proof auth.Admission) (auth.Identity, error) {
 	if !ok || delegated.Actor.SPIFFEID != peertls.CentralSamplerURI || delegated.Provenance.GetSession() == nil {
 		return auth.Identity{}, ErrUnauthenticated
 	}
-	if !g.callers.AdmitsIdentity(delegated.EffectiveCaller) {
-		return auth.Identity{}, ErrUnauthenticated
+	if err := g.admitIdentity(delegated.EffectiveCaller); err != nil {
+		return auth.Identity{}, err
 	}
 	return delegated.EffectiveCaller, nil
+}
+
+// admitIdentity refuses an Identity incarnation no live PolicyBinding names, and every Identity while Callers cannot
+// tell.
+func (g *Gate) admitIdentity(identity auth.Identity) error {
+	admitted, available := g.callers.AdmitsIdentity(identity)
+	if !available {
+		return errCallersUnavailable
+	}
+	if !admitted {
+		return ErrUnauthenticated
+	}
+	return nil
 }
 
 func serviceReadMethod(method string) bool {
