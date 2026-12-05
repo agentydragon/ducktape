@@ -299,6 +299,15 @@ export class Shape {
   }
 }
 
+/** Opens one shape, injectable at the window boundary for deterministic stream-message tests. */
+export type ShapeFactory = (
+  url: string,
+  onMessages: (messages: Message<Row>[]) => void,
+  onError: (error: unknown) => void,
+  onAttempt: (failure: string | null) => void,
+  from: ShapePosition | null
+) => Shape;
+
 /** The bodies of one payload field that a reader shows, from the field's shape. */
 export class PayloadShape extends Listeners {
   readonly #url: string;
