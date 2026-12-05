@@ -119,6 +119,8 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert (sandbox_controller.NAME, "8080") not in ingress
     # Sessions reaches Sandboxes only through EnvironmentService, without Kubernetes API credentials.
     assert find_resource(docs, "ServiceAccount", runner_gateway.NAME)["automountServiceAccountToken"] is False
+    pod = find_resource(docs, "Deployment", runner_gateway.NAME)["spec"]["template"]["spec"]
+    assert pod["automountServiceAccountToken"] is False
     assert not any(
         doc["kind"] in {"ClusterRole", "ClusterRoleBinding"} and "token-reviewer" in doc["metadata"]["name"]
         for doc in docs

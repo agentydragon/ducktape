@@ -79,7 +79,7 @@ spec:
         app.kubernetes.io/name: sessions
         cdk8s.io/metadata.addr: agentplane-runner-gateway-sessions-deployment-c8f786e6
     spec:
-      automountServiceAccountToken: true
+      automountServiceAccountToken: false
       containers:
         - env:
             - name: AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL
