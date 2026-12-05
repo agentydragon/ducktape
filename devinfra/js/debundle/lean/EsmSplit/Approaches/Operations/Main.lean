@@ -509,7 +509,7 @@ def main (args : List String) : IO UInt32 := do
       -- function and class names, which resolver members routinely include.
       let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work =>
-        runResolved premises entry outDir work chunks.toList bound.toList options standIns keepGoing renameMembers
+        runResolved promises entry outDir work chunks.toList bound.toList options standIns keepGoing renameMembers
           moves renamed kept refusal batchRefusal
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
     if flagged.renames.isSome then throw (IO.userError "--renames applies only to --placements")
