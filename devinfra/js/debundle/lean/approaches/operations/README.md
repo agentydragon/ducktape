@@ -603,7 +603,7 @@ can move with it: concretely, `import.meta.url` there lowers to one host value
 for the whole deployment. `./x`, `../x`, `x` and `http:x` still resolve
 against the module's path.
 
-Under the [`import-meta-absent-env@1`](#host-profiles) premise, an
+Under the [`import-meta-absent-env`](#host-profiles) premise, an
 `import.meta.env` read does not pin its unit either.
 
 Any other unit that contains `import()` or `import.meta` is pinned: it stays
@@ -1037,11 +1037,11 @@ binding does not lower, and a property write to a host value such as
 
 `unreplaced-Math` can also be given alone, as `--host-premise unreplaced-Math`.
 
-| Premise                    | Statement                                                                                                                                                                                                                                                                                               | What it admits                                                                                                                                                                     |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `import-meta-absent-env@1` | Throughout the run, no module's `import.meta` has an own property `env`. Its prototype is `null` (ECMA-262), so `import.meta.env` is `undefined` without effects in every module. HTML hosts provide only `url` and `resolve`; Bun (`import.meta.env` is `process.env`) and a Vite dev server break it. | A unit whose only `import.meta` uses are `import.meta.env` reads moves, in a module whose code cannot add `env` (below). Bundled jotai and zustand guard dev code with such reads. |
+| Premise                  | Statement                                                                                                                                                                                                                                                                                               | What it admits                                                                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `import-meta-absent-env` | Throughout the run, no module's `import.meta` has an own property `env`. Its prototype is `null` (ECMA-262), so `import.meta.env` is `undefined` without effects in every module. HTML hosts provide only `url` and `resolve`; Bun (`import.meta.env` is `process.env`) and a Vite dev server break it. | A unit whose only `import.meta` uses are `import.meta.env` reads moves, in a module whose code cannot add `env` (below). Bundled jotai and zustand guard dev code with such reads. |
 
-Under `import-meta-absent-env@1`, `import.meta.env` lowers to one host read,
+Under `import-meta-absent-env`, `import.meta.env` lowers to one host read,
 `HostRef.importMeta "env"`, the same in every module, and the premise is the
 hypothesis `w.StableRead (.importMeta "env") .undef`. That lowering is
 faithful only because every module's read agrees, which the premise states.

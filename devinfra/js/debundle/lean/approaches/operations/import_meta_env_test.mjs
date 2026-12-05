@@ -7,7 +7,7 @@ import { observeModule } from "../../TestSupport/observe_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "import_meta_env");
 const source = readFileSync(path.join(fixture, "entry.mjs"), "utf8");
-const premise = ["--host-premise", "import-meta-absent-env@1"];
+const premise = ["--host-premise", "import-meta-absent-env"];
 
 /** A copy of the fixture whose entry is `entry`, with the consumer beside it. */
 function input(entry) {
@@ -36,13 +36,13 @@ test("the fixture reads import.meta.env as undefined in Node", () => {
 });
 
 for (const [name, flags, premises] of [
-  ["the premise alone", premise, [{ id: "import-meta-absent-env@1", source: "flag" }]],
+  ["the premise alone", premise, [{ id: "import-meta-absent-env", source: "flag" }]],
   [
     "the premise on top of standard-globals",
     ["--host-profile", "standard-globals", ...premise],
     [
       { id: "Math.PI@2", source: "profile:standard-globals" },
-      { id: "import-meta-absent-env@1", source: "flag" },
+      { id: "import-meta-absent-env", source: "flag" },
     ],
   ],
 ]) {

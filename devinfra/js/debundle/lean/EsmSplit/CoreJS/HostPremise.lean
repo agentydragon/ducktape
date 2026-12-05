@@ -26,7 +26,7 @@ namespace HostPremise
 
 def id : HostPremise → String
   | .intrinsic d => d.id
-  | .importMetaAbsent key => s!"import-meta-absent-{key}@1"
+  | .importMetaAbsent key => s!"import-meta-absent-{key}"
 
 def Satisfied : HostPremise → World → Prop
   | .intrinsic d, w => d.Satisfied w
@@ -38,7 +38,7 @@ abbrev Worlds (ps : List HostPremise) (w : World) : Prop :=
 def text : HostPremise → String
   | .intrinsic d => d.assumption
   | .importMetaAbsent key =>
-    s!"import-meta-absent-{key}@1: Throughout the run, no module's import.meta object has an own property {key}; its prototype is null (ECMA-262), so import.meta.{key} evaluates to undefined with no observable effects in every module. HTML hosts provide only url and resolve."
+    s!"import-meta-absent-{key}: Throughout the run, no module's import.meta object has an own property {key}; its prototype is null (ECMA-262), so import.meta.{key} evaluates to undefined with no observable effects in every module. HTML hosts provide only url and resolve."
 
 /-- The stable intrinsics among `ps`, for checks that use only those. -/
 def intrinsics (ps : List HostPremise) : List StableIntrinsic :=
