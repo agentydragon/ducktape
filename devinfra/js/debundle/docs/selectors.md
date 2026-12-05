@@ -67,16 +67,12 @@ template with `AST_CONTAINS_BINDING(Anchor)` (§ Syntactic holes). These live un
 `binding`; each names another spec member by its readable `name:`, written
 `@Name` in prose. They match through facts derived from the chunk, not through
 templates (<../SPEC.md> § Matching), in the same joint program as every other
-selector. An anchor names a member anywhere in the chunk, except that
-`intrinsic_alias`'s `referenced_by` names a member of the entity's own module:
-esbuild emits a byte-identical helper per module, so the helpers' readable names
-repeat across modules.
+selector. An anchor names a member anywhere in the chunk.
 
-| Selector              | Pins the entity that…                                       | Required fields             |
-| --------------------- | ----------------------------------------------------------- | --------------------------- |
-| `reads_member`        | reads `.member` (optionally off `@object`)                  | `member`                    |
-| `makes_decorate_call` | is the callee decorating `@class`                           | `class`                     |
-| `intrinsic_alias`     | aliases `Object.<property>` and is read by `@referenced_by` | `property`, `referenced_by` |
+| Selector              | Pins the entity that…                      | Required fields |
+| --------------------- | ------------------------------------------ | --------------- |
+| `reads_member`        | reads `.member` (optionally off `@object`) | `member`        |
+| `makes_decorate_call` | is the callee decorating `@class`          | `class`         |
 
 Each takes an optional `kind:` (`function_declaration`, `class_declaration`,
 `variable_declarator`, …) to disambiguate when several source units stand in the

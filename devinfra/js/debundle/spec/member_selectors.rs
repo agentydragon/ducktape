@@ -24,8 +24,6 @@ pub struct RawMemberSelector {
     pub reads_member: Option<ReadsMemberSelector>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub makes_decorate_call: Option<MakesDecorateCallSelector>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub intrinsic_alias: Option<IntrinsicAliasSelector>,
 }
 
 /// Pin a member by the **member it reads** off an object, instead of by this
@@ -82,35 +80,6 @@ pub struct MakesDecorateCallSelector {
     pub kind: Option<BindingSourceKind>,
 }
 
-/// Pin a member that is an **intrinsic-method alias off the unshadowed global
-/// `Object`** (`var X = Object.defineProperty` / `var X =
-/// Object.getOwnPropertyDescriptor`) by the helper that **references** it, instead
-/// of by this member's own (re-minify-fragile) minified name. These are the esbuild
-/// decorate-trio's two companions: byte-identical across modules, with no anchor in
-/// their own body — no `source_match` can pin them (N identical copies, the anchor
-/// is the global `Object`, not a spec member). The one re-minify-invariant edge each
-/// carries is that it is read **only inside** its trio's `__decorate` helper body, so
-/// the selector pairs the structural recognition of `var X = Object.<property>` with
-/// an inverse-`references` edge to the helper. `referenced_by` names that helper —
-/// now a stable `@Name` because `makes_decorate_call` pins it; the intrinsic
-/// `property` is a spec-level method name the bundler does not rewrite. Resolved
-/// through the dependency graph's `intrinsic_alias` EDB: the unique declaring source_unit whose
-/// binding is the `Object.<property>` alias referenced by the helper.
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, Ord, PartialOrd)]
-#[serde(deny_unknown_fields)]
-pub struct IntrinsicAliasSelector {
-    /// The intrinsic method name aliased off the global `Object` (`defineProperty`,
-    /// `getOwnPropertyDescriptor`). Required — the re-minify-invariant label half of
-    /// the relation ("the `Object.<property>` alias").
-    pub property: String,
-    /// The helper that references this alias: the readable `name:` of another member
-    /// (the trio's `__decorate` helper, itself pinned by `makes_decorate_call`).
-    /// Required — the disambiguating anchor that picks the unique copy among the N
-    /// byte-identical aliases. Resolved like a `makes_decorate_call` class anchor:
-    /// the helper's already-resolved minified binding rides the `references` edge.
-    pub referenced_by: String,
-}
-
 #[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, Ord, PartialOrd)]
 #[serde(deny_unknown_fields)]
 pub struct BindingSelector {
@@ -126,23 +95,15 @@ impl RawMemberSelector {
     /// raw value after reporting the error, while semantic consumers require
     /// the returned `MemberSelectorSpec`.
     pub fn validate(&self) -> std::result::Result<MemberSelectorSpec, MemberSelectorError> {
-        match (
-            &self.binding,
-            &self.reads_member,
-            &self.makes_decorate_call,
-            &self.intrinsic_alias,
-        ) {
-            (Some(binding), None, None, None) => Ok(MemberSelectorSpec::Binding(binding.clone())),
-            (None, Some(reads_member), None, None) => {
+        match (&self.binding, &self.reads_member, &self.makes_decorate_call) {
+            (Some(binding), None, None) => Ok(MemberSelectorSpec::Binding(binding.clone())),
+            (None, Some(reads_member), None) => {
                 Ok(MemberSelectorSpec::ReadsMember(reads_member.clone()))
             }
-            (None, None, Some(makes_decorate_call), None) => Ok(
-                MemberSelectorSpec::MakesDecorateCall(makes_decorate_call.clone()),
-            ),
-            (None, None, None, Some(intrinsic_alias)) => {
-                Ok(MemberSelectorSpec::IntrinsicAlias(intrinsic_alias.clone()))
-            }
-            (None, None, None, None) => Err(MemberSelectorError::MissingSelector),
+            (None, None, Some(makes_decorate_call)) => Ok(MemberSelectorSpec::MakesDecorateCall(
+                makes_decorate_call.clone(),
+            )),
+            (None, None, None) => Err(MemberSelectorError::MissingSelector),
             _ => Err(MemberSelectorError::MultipleSelectors),
         }
     }
@@ -153,7 +114,6 @@ pub enum MemberSelectorSpec {
     Binding(BindingSelector),
     ReadsMember(ReadsMemberSelector),
     MakesDecorateCall(MakesDecorateCallSelector),
-    IntrinsicAlias(IntrinsicAliasSelector),
 }
 
 #[derive(
@@ -163,12 +123,12 @@ pub enum MemberSelectorSpec {
 pub enum MemberSelectorError {
     #[error(
         "members[].selector must include one of `binding`, \
-             `reads_member`, `makes_decorate_call`, or `intrinsic_alias`"
+             `reads_member`, or `makes_decorate_call`"
     )]
     MissingSelector,
     #[error(
         "members[].selector must use exactly one of `binding`, \
-             `reads_member`, `makes_decorate_call`, or `intrinsic_alias`"
+             `reads_member`, or `makes_decorate_call`"
     )]
     MultipleSelectors,
 }

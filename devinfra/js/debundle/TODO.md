@@ -38,26 +38,16 @@ a second priority queue.
 
 ### Selector reference census
 
-Owner-requested (option C). `selector_resolve` keeps its own narrow census
-(`selectors/resolution/source_unit_census.rs`) only to feed `intrinsic_alias`
-the `SourceUnitReferencesBinding` facts.
-`//devinfra/js/debundle:source_unit_census_equivalence_test` holds it equal to
-the analysis collector's buckets while both exist.
+Owner-requested (option C). No selector reads references any more.
+`selectors/resolution/source_unit_census.rs` still computes each unit's
+`referenced` top-level bindings, and only the static spec-gap report
+(`spec_gaps.rs`, through `selector_ownership::UnitReferences`) reads them.
+`//devinfra/js/debundle:source_unit_census_equivalence_test` holds them equal
+to the analysis collector's buckets while both exist.
 
-- **Goal:** no reference census at all.
-- **Step 1:** pilot replacing `intrinsic_alias` (113 uses, all Tana web). All 66
-  esbuild decorator-helper copies have the shape
-  `var A = Object.defineProperty, B = Object.getOwnPropertyDescriptor, D = (n,e,t,r) => {…}; class X {…}`.
-  Replace their 2 `intrinsic_alias` + 1 `makes_decorate_call` entries with one
-  template spanning the `var` statement plus the adjacent decorated class.
-  Measure unique resolution, and how often the class does not directly follow
-  the helper.
-- **Step 2:** migrate the 66 gaffer-private `cross_ref` uses (Claude web 52,
-  Tana web 10, Claude CLI 4) to the `AST_CONTAINS_BINDING(Anchor)` template
-  hole. Ducktape no longer reads `cross_ref`, so those specs need the
-  migration before their Ducktape pin moves past its removal. Then delete
-  `intrinsic_alias` and the census.
-- **Done when** `selector_resolve` has no census and the equivalence test is
+- **Next:** feed the spec-gap report from the analysis collector or the
+  dependency graph, then drop `referenced` and its visitor.
+- **Done when** the census has no reference walk and the equivalence test is
   gone.
 
 ### Remaining dispatch order

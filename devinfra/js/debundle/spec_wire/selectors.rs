@@ -72,10 +72,6 @@ pub fn encode_raw_member_selector(
             .makes_decorate_call
             .as_ref()
             .map(encode_makes_decorate_call_selector),
-        intrinsic_alias: value
-            .intrinsic_alias
-            .as_ref()
-            .map(encode_intrinsic_alias_selector),
     }
 }
 
@@ -91,10 +87,6 @@ pub fn decode_raw_member_selector(
         makes_decorate_call: v
             .makes_decorate_call
             .map(decode_makes_decorate_call_selector)
-            .transpose()?,
-        intrinsic_alias: v
-            .intrinsic_alias
-            .map(decode_intrinsic_alias_selector)
             .transpose()?,
     })
 }
@@ -154,24 +146,6 @@ pub fn decode_makes_decorate_call_selector(
         class: required(v.class)?,
         member: v.member,
         kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
-    })
-}
-
-pub fn encode_intrinsic_alias_selector(
-    value: &spec::member_selectors::IntrinsicAliasSelector,
-) -> pb::IntrinsicAliasSelector {
-    pb::IntrinsicAliasSelector {
-        property: Some(value.property.clone()),
-        referenced_by: Some(value.referenced_by.clone()),
-    }
-}
-
-pub fn decode_intrinsic_alias_selector(
-    v: pb::IntrinsicAliasSelector,
-) -> Result<spec::member_selectors::IntrinsicAliasSelector> {
-    Ok(spec::member_selectors::IntrinsicAliasSelector {
-        property: required(v.property)?,
-        referenced_by: required(v.referenced_by)?,
     })
 }
 

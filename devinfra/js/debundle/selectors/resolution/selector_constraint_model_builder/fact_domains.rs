@@ -51,8 +51,6 @@ pub(super) struct RelationSupportCache {
     makes_decorate_call_for_source_unit_all: BTreeSet<(SourceUnitId, SourceUnitId)>,
     makes_decorate_call_for_source_unit_by_member:
         BTreeMap<String, BTreeSet<(SourceUnitId, SourceUnitId)>>,
-    intrinsic_alias_referenced_by_property:
-        BTreeMap<String, BTreeSet<(SourceUnitId, SourceUnitId)>>,
 }
 
 impl RelationSupportCache {
@@ -81,14 +79,6 @@ impl RelationSupportCache {
             }
         }
 
-        for (source_unit, property, referenced_by) in &domains.intrinsic_alias_referenced_by {
-            cache
-                .intrinsic_alias_referenced_by_property
-                .entry(property.clone())
-                .or_default()
-                .insert((*source_unit, *referenced_by));
-        }
-
         cache
     }
 
@@ -113,15 +103,6 @@ impl RelationSupportCache {
             None => &self.makes_decorate_call_for_source_unit_all,
         }
     }
-
-    pub(super) fn intrinsic_alias_referenced_by(
-        &self,
-        property: &str,
-    ) -> &BTreeSet<(SourceUnitId, SourceUnitId)> {
-        self.intrinsic_alias_referenced_by_property
-            .get(property)
-            .unwrap_or(&self.empty_source_unit_pair_support)
-    }
 }
 
 #[derive(Debug, Default)]
@@ -129,7 +110,6 @@ struct DerivedFactRequirements {
     member_reads: bool,
     reads_member_of_unit: bool,
     makes_decorate_call_for_unit: bool,
-    intrinsic_alias_referenced_by: bool,
 }
 
 impl DerivedFactRequirements {
@@ -146,9 +126,6 @@ impl DerivedFactRequirements {
                 SelectorAtom::MakesDecorateCallForSourceUnit { .. } => {
                     requirements.makes_decorate_call_for_unit = true;
                 }
-                SelectorAtom::IntrinsicAlias { .. } => {
-                    requirements.intrinsic_alias_referenced_by = true;
-                }
                 SelectorAtom::SourceUnitKind { .. }
                 | SelectorAtom::SourceUnitDeclaresBinding { .. }
                 | SelectorAtom::ProjectedAllowedTuples { .. }
@@ -164,14 +141,11 @@ pub(super) struct FactDomains {
     source_units: BTreeSet<SourceUnitId>,
     strings: BTreeSet<String>,
     source_unit_statement_ordinals: BTreeSet<(SourceUnitId, SourceUnitOrdinal)>,
-    raw_source_unit_references_binding: BTreeSet<(SourceUnitId, String)>,
     raw_member_reads: BTreeSet<(SourceUnitOrdinal, Option<String>, String)>,
     pub(super) member_reads: BTreeSet<(SourceUnitId, String)>,
     reads_member_of_unit: BTreeSet<(SourceUnitId, SourceUnitId, String)>,
     decorate_calls: BTreeSet<(String, String, Option<String>)>,
     makes_decorate_call_for_unit: BTreeSet<(SourceUnitId, SourceUnitId, Option<String>)>,
-    intrinsic_aliases: BTreeSet<(String, String)>,
-    intrinsic_alias_referenced_by: BTreeSet<(SourceUnitId, String, SourceUnitId)>,
     pub(super) source_unit_kinds_index: SourceUnitStringIndex,
     pub(super) declared_bindings_index: SourceUnitStringIndex,
     pub(super) relation_supports: RelationSupportCache,
@@ -234,15 +208,6 @@ impl FactDomains {
                     self.add_string(binding);
                     declared_bindings.insert((*source_unit, binding.clone()));
                 }
-                SelectorFact::SourceUnitReferencesBinding {
-                    source_unit,
-                    binding,
-                } => {
-                    self.add_source_unit(*source_unit);
-                    self.add_string(binding);
-                    self.raw_source_unit_references_binding
-                        .insert((*source_unit, binding.clone()));
-                }
                 SelectorFact::MemberRead {
                     statement_ordinal,
                     object,
@@ -276,14 +241,6 @@ impl FactDomains {
                         member.clone(),
                     ));
                 }
-                SelectorFact::IntrinsicAliasUse {
-                    binding, property, ..
-                } => {
-                    self.add_string(binding);
-                    self.add_string(property);
-                    self.intrinsic_aliases
-                        .insert((binding.clone(), property.clone()));
-                }
             }
         }
         self.source_unit_kinds_index = SourceUnitStringIndex::from_facts(source_unit_kinds);
@@ -291,10 +248,8 @@ impl FactDomains {
     }
 
     pub(super) fn discard_unneeded_raw_relations(&mut self) {
-        self.raw_source_unit_references_binding.clear();
         self.raw_member_reads.clear();
         self.decorate_calls.clear();
-        self.intrinsic_aliases.clear();
     }
 
     pub(super) fn discard_full_domain_source_sets(&mut self) {
@@ -321,10 +276,6 @@ impl FactDomains {
 
         if requirements.makes_decorate_call_for_unit {
             self.derive_makes_decorate_call_for_unit();
-        }
-
-        if requirements.intrinsic_alias_referenced_by {
-            self.derive_intrinsic_alias_referenced_by();
         }
     }
 
@@ -389,30 +340,6 @@ impl FactDomains {
                             (*source_unit, *class_source_unit, member.clone())
                         }));
                 }
-            }
-        }
-    }
-
-    fn derive_intrinsic_alias_referenced_by(&mut self) {
-        let source_units_by_binding = &self.declared_bindings_index.source_units_by_value;
-        let mut raw_referencers_by_binding: BTreeMap<&str, Vec<SourceUnitId>> = BTreeMap::new();
-        for (referencer, binding) in &self.raw_source_unit_references_binding {
-            raw_referencers_by_binding
-                .entry(binding.as_str())
-                .or_default()
-                .push(*referencer);
-        }
-        for (binding, property) in &self.intrinsic_aliases {
-            let Some(alias_source_units) = source_units_by_binding.get(binding) else {
-                continue;
-            };
-            if let Some(referencers) = raw_referencers_by_binding.get(binding.as_str()) {
-                self.intrinsic_alias_referenced_by
-                    .extend(alias_source_units.iter().flat_map(|alias_source_unit| {
-                        referencers
-                            .iter()
-                            .map(|referencer| (*alias_source_unit, property.clone(), *referencer))
-                    }));
             }
         }
     }

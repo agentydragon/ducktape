@@ -9,8 +9,8 @@ use spec::annotations::{
     AnonymousStatement, BindingAnnotation, SourceMatch, SourceMatchBinding, SourceMatchClaim,
 };
 use spec::member_selectors::{
-    BindingSelector, IntrinsicAliasSelector, MakesDecorateCallSelector, Member as SpecMember,
-    RawMemberSelector, ReadsMemberSelector,
+    BindingSelector, MakesDecorateCallSelector, Member as SpecMember, RawMemberSelector,
+    ReadsMemberSelector,
 };
 use spec::{
     BindingSourceKind, ChunkRenameMember, ChunkRenameSelector, ChunkRenames,
@@ -314,26 +314,6 @@ impl Member {
                     class: class.to_string(),
                     member: member.map(str::to_string),
                     kind: parse_kind(kind),
-                }),
-                ..Default::default()
-            },
-        )
-    }
-
-    /// Pin a member as an **intrinsic-method alias off the unshadowed global
-    /// `Object`** (`var X = Object.<property>`) referenced by a known helper,
-    /// re-exported under `name`.
-    pub fn intrinsic_alias(
-        name: &'static str,
-        property: &'static str,
-        referenced_by: &'static str,
-    ) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                intrinsic_alias: Some(IntrinsicAliasSelector {
-                    property: property.to_string(),
-                    referenced_by: referenced_by.to_string(),
                 }),
                 ..Default::default()
             },

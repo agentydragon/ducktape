@@ -22,25 +22,11 @@ fn string(value: &str) -> SelectorProjectedValue {
     SelectorProjectedValue::String(value.to_string())
 }
 
-fn source_unit_reference(source_unit: usize, binding: &str) -> SelectorFact {
-    SelectorFact::SourceUnitReferencesBinding {
-        source_unit: SourceUnitId(source_unit),
-        binding: binding.to_string(),
-    }
-}
-
 fn decorate_call(callee: &str, class_anchor: &str, member: Option<&str>) -> SelectorFact {
     SelectorFact::DecorateCallUse {
         callee: callee.to_string(),
         class_anchor: class_anchor.to_string(),
         member: member.map(str::to_string),
-    }
-}
-
-fn intrinsic_alias(binding: &str, property: &str) -> SelectorFact {
-    SelectorFact::IntrinsicAliasUse {
-        binding: binding.to_string(),
-        property: property.to_string(),
     }
 }
 
@@ -168,16 +154,14 @@ fn duplicate_variables_in_allowed_tuple_atoms_are_merged() {
     let mut program = SelectorProgram::default();
     let source_unit_var =
         program.add_variable(VariableDomain::SourceUnit, Some("source unit".to_string()));
-    program.add_atom(SelectorAtom::IntrinsicAlias {
+    program.add_atom(SelectorAtom::MakesDecorateCallForSourceUnit {
         source_unit: SourceUnitTerm::Var {
             id: source_unit_var,
         },
-        property: StringTerm::Const {
-            value: "defineProperty".to_string(),
-        },
-        referenced_by: SourceUnitTerm::Var {
+        class_anchor: SourceUnitTerm::Var {
             id: source_unit_var,
         },
+        member: None,
     });
 
     let facts = fact_store(vec![
@@ -187,13 +171,10 @@ fn duplicate_variables_in_allowed_tuple_atoms_are_merged() {
         declared_binding(10, "a"),
         declared_binding(20, "b"),
         declared_binding(30, "c"),
-        intrinsic_alias("a", "defineProperty"),
-        intrinsic_alias("b", "defineProperty"),
-        intrinsic_alias("c", "defineProperty"),
-        source_unit_reference(10, "a"),
-        source_unit_reference(20, "a"),
-        source_unit_reference(20, "b"),
-        source_unit_reference(10, "c"),
+        decorate_call("a", "a", None),
+        decorate_call("a", "b", None),
+        decorate_call("b", "b", None),
+        decorate_call("c", "a", None),
     ]);
 
     let model = compile_selector_problem(&program, &facts).unwrap();
@@ -356,10 +337,6 @@ fn relational_atoms_lower_to_allowed_tuple_constraints() {
         VariableDomain::SourceUnit,
         Some("class_source_unit".to_string()),
     );
-    let intrinsic_referencer = program.add_variable(
-        VariableDomain::SourceUnit,
-        Some("intrinsic_referencer".to_string()),
-    );
     let read_member = program.add_variable(VariableDomain::String, Some("read_member".to_string()));
 
     program.add_atom(SelectorAtom::ReadsMember {
@@ -390,17 +367,6 @@ fn relational_atoms_lower_to_allowed_tuple_constraints() {
             value: "field".to_string(),
         }),
     });
-    program.add_atom(SelectorAtom::IntrinsicAlias {
-        source_unit: SourceUnitTerm::Const {
-            source_unit: SourceUnitId(80),
-        },
-        property: StringTerm::Const {
-            value: "defineProperty".to_string(),
-        },
-        referenced_by: SourceUnitTerm::Var {
-            id: intrinsic_referencer,
-        },
-    });
 
     let facts = fact_store(vec![
         source_unit_fact(40, 3, "function"),
@@ -414,18 +380,12 @@ fn relational_atoms_lower_to_allowed_tuple_constraints() {
         source_unit_fact(70, 6, "class"),
         declared_binding(70, "Class"),
         decorate_call("decorate", "Class", Some("field")),
-        source_unit_fact(80, 7, "var_decl"),
-        declared_binding(80, "define"),
-        intrinsic_alias("define", "defineProperty"),
-        source_unit_fact(90, 8, "function"),
-        declared_binding(90, "aliasUser"),
-        source_unit_reference(90, "define"),
     ]);
 
     let model = compile_selector_problem(&program, &facts).unwrap();
 
     assert_eq!(
-        satisfying_tuples_for(&model, &[ConstraintVariableId(0), ConstraintVariableId(4)]),
+        satisfying_tuples_for(&model, &[ConstraintVariableId(0), ConstraintVariableId(3)]),
         vec![
             vec![source_unit(40), string("size")],
             vec![source_unit(40), string("value")],
@@ -438,10 +398,6 @@ fn relational_atoms_lower_to_allowed_tuple_constraints() {
     assert_eq!(
         decoded_variable_domain(&model, ConstraintVariableId(2)),
         vec![source_unit(70)]
-    );
-    assert_eq!(
-        decoded_variable_domain(&model, ConstraintVariableId(3)),
-        vec![source_unit(90)]
     );
 }
 

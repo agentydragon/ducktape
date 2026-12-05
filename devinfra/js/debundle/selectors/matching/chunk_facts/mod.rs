@@ -20,13 +20,9 @@ mod tests;
 use extractor::Extractor;
 use std::collections::{BTreeMap, HashMap};
 
-use binding_targets::binding_names;
 use js_ast::source_unit_ordinal_for_statement;
 use source_identity::{SourceUnitOrdinal, StatementId};
-use swc_ecma_ast::{
-    AssignTarget, Decl, Expr, Module, ModuleDecl, ModuleItem, SimpleAssignTarget, Stmt,
-    VarDeclarator,
-};
+use swc_ecma_ast::{Expr, Module, ModuleDecl, ModuleItem, VarDeclarator};
 
 pub type NodeId = u32;
 
@@ -262,14 +258,12 @@ pub fn extract_single_declarator_facts(
 pub struct RelationalFactNeeds {
     pub member_reads: bool,
     pub decorate_calls: bool,
-    pub intrinsic_aliases: bool,
 }
 
 #[derive(Debug, Default)]
 pub struct RelationalFacts {
     pub member_reads: Vec<(SourceUnitOrdinal, MemberReadFact)>,
     pub decorate_calls: Vec<DecorateCallFact>,
-    pub intrinsic_aliases: Vec<IntrinsicAliasFact>,
 }
 
 /// A non-computed `obj.member` access. Only a bare identifier names the object.
@@ -288,26 +282,12 @@ pub struct DecorateCallFact {
     pub member: Option<String>,
 }
 
-/// A bare binding initialized from a non-computed member of the unshadowed
-/// global `Object`. The resolver joins it to the helper that references it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IntrinsicAliasFact {
-    pub binding: String,
-    pub property: String,
-}
-
 /// Project each statement once for the requested relations. An unsupported
 /// subtree discards that statement's entire projection. Rows retain statement
 /// and node order.
-pub fn extract_relational_facts(
-    module: &Module,
-    mut needs: RelationalFactNeeds,
-) -> RelationalFacts {
-    if needs.intrinsic_aliases && module_top_level_binds_object(module) {
-        needs.intrinsic_aliases = false;
-    }
+pub fn extract_relational_facts(module: &Module, needs: RelationalFactNeeds) -> RelationalFacts {
     let mut rows = RelationalFacts::default();
-    if !(needs.member_reads || needs.decorate_calls || needs.intrinsic_aliases) {
+    if !(needs.member_reads || needs.decorate_calls) {
         return rows;
     }
 
@@ -338,9 +318,6 @@ pub fn extract_relational_facts(
                 }
                 NodeKind::Call if needs.decorate_calls => {
                     rows.decorate_calls.extend(index.decorate_call(node));
-                }
-                NodeKind::VarDeclarator if needs.intrinsic_aliases => {
-                    rows.intrinsic_aliases.extend(index.intrinsic_alias(node));
                 }
                 _ => {}
             }
@@ -445,70 +422,6 @@ impl<'a> StatementFactIndex<'a> {
             member,
         })
     }
-
-    fn intrinsic_alias(&self, node: NodeId) -> Option<IntrinsicAliasFact> {
-        let binding = self.ident(self.child(node, 0)?, NodeKind::BindingIdent)?;
-        let (object, property) = self.member(self.child(node, 1)?)?;
-        if object != Some("Object") {
-            return None;
-        }
-        Some(IntrinsicAliasFact {
-            binding: binding.to_owned(),
-            property: property.to_owned(),
-        })
-    }
-}
-
-/// `true` when any top-level declaration (incl. block-hoisted `var`s) or import
-/// specifier of `module` binds the name `Object`, shadowing the global intrinsic.
-/// The structural sibling of `analysis::facts::unshadowed_global_object_aliases`'s
-/// shadow scan, specialized to the single name `Object`; kept here (not borrowed
-/// from the `analysis` crate) so `chunk_facts` stays dependency-light.
-fn module_top_level_binds_object(module: &Module) -> bool {
-    module.body.iter().any(|item| match item {
-        ModuleItem::Stmt(Stmt::Decl(decl)) => decl_binds_object(decl),
-        ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(export)) => decl_binds_object(&export.decl),
-        ModuleItem::ModuleDecl(ModuleDecl::Import(import)) => import
-            .specifiers
-            .iter()
-            .any(|spec| spec.local().sym == "Object"),
-        // A bare `Object = ...` assignment (reassignment of the global) shadows the
-        // intrinsic identity just as a declaration does; treat it as binding.
-        ModuleItem::Stmt(stmt) => stmt_reassigns_object(stmt),
-        _ => false,
-    })
-}
-
-/// `true` when a declaration binds the name `Object` at the top level. A `var`
-/// hoists out of blocks, so its name may appear nested; a `let`/`const`/`function`/
-/// `class` binds directly.
-fn decl_binds_object(decl: &Decl) -> bool {
-    match decl {
-        Decl::Class(class) => class.ident.sym.as_ref() == "Object",
-        Decl::Fn(func) => func.ident.sym.as_ref() == "Object",
-        Decl::Var(var) => var
-            .decls
-            .iter()
-            .flat_map(|declarator| binding_names(&declarator.name))
-            .any(|(sym, _)| sym.as_ref() == "Object"),
-        _ => false,
-    }
-}
-
-/// `true` when a top-level statement reassigns the bare global `Object`
-/// (`Object = ...`). A reassignment defeats the intrinsic-identity guard exactly
-/// like a shadowing declaration, so the alias must fail closed.
-fn stmt_reassigns_object(stmt: &Stmt) -> bool {
-    let Stmt::Expr(expr_stmt) = stmt else {
-        return false;
-    };
-    let Expr::Assign(assign) = expr_stmt.expr.as_ref() else {
-        return false;
-    };
-    matches!(
-        &assign.left,
-        AssignTarget::Simple(SimpleAssignTarget::Ident(ident)) if ident.id.sym.as_ref() == "Object"
-    )
 }
 
 /// Per-top-level-statement coverage of the extractor over a chunk: how many
