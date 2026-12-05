@@ -9,7 +9,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
@@ -33,11 +32,9 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"k8s.io/apimachinery/pkg/runtime"
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -265,8 +262,7 @@ func connectIdentityClient(t *testing.T, ca *transporttesting.CA, workload workl
 }
 
 // newServer serves the API over the shared database, emptied of earlier tests' subscriptions, with a hub listening to
-// the channel the watches follow. Workload credentials live on the API server, where newServer replaces the earlier
-// test's with fresh ones.
+// the channel the watches follow. Its workloads register in a PolicyService of their own.
 func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	t.Helper()
 	config := serverConfig{
@@ -285,18 +281,6 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { hub.Close() })
-	scheme := runtime.NewScheme()
-	if err := workloadapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	kubeClient, err := client.New(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The earlier test's workloads share names with this test's.
-	if err := kubeClient.DeleteAllOf(t.Context(), &workloadapi.WorkloadCredential{}, client.InNamespace(testNamespace)); err != nil {
-		t.Fatal(err)
-	}
 	// Identities live in this test's PolicyService only, so its workloads and the service's Identity reads share it.
 	policy := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI)
 	identityWorkload := newIdentityWorkload(t, policy, sandboxName)
