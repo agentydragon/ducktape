@@ -4,6 +4,6 @@
   "uuid": "aiquota@allegedly.works",
   "settings-schema": "org.gnome.shell.extensions.aiquota",
   "version": 1,
-  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
   "url": "https://github.com/agentydragon/ducktape"
 }
