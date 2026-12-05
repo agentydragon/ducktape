@@ -140,14 +140,15 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert notifications_settings["namespace"] == STAGING_NAMESPACE
 
 
-def test_staging_switches_both_registration_writers(
+def test_staging_switches_every_registration_writer(
     settings: Settings, staging_manifests: list[dict[str, Any]], controller_permissions: set[Permission]
 ) -> None:
-    assert settings.workload_writer_namespaces is not None
-    assert settings.workload_writer_namespaces.model_dump() == {
-        "sandbox_controller": [STAGING_NAMESPACE],
-        "actions": [STAGING_NAMESPACE],
-    }
+    writers = settings.workload_writer_namespaces
+    assert writers is not None
+    assert writers.sandbox_controller == {STAGING_NAMESPACE}
+    assert writers.actions == {STAGING_NAMESPACE}
+    # Every other namespace the issuer serves holds standing declarations.
+    assert writers.standing == settings.workload_namespaces - {STAGING_NAMESPACE}
     actions = config_map_yaml(staging_manifests, "actions-settings", "settings.yaml")
     assert actions["policy_service_workload_writer"] is True
     config = config_map_yaml(staging_manifests, "environments-settings", "config.yaml")
