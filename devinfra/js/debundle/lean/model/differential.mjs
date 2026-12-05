@@ -608,7 +608,13 @@ for (const c of broad ? hostRequestCases : []) {
   jobs.push({
     label: `host request: ${c.name}`,
     source: c.source,
-    ast: { ...astOf(c.source), hostMembers: c.hostMembers, hostScripts: c.hostScripts },
+    ast: {
+      ...astOf(c.source),
+      profile: c.profile,
+      hostBindings: c.hostBindings,
+      hostMembers: c.hostMembers,
+      hostScripts: c.hostScripts,
+    },
     expectEnd: "normal",
     set: null,
     hostRequestCase: c,

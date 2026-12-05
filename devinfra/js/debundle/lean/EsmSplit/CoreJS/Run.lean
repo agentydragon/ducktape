@@ -26,7 +26,7 @@ those calls: the next call of the model has to be the next one of the recording,
 receiver and arguments, and ends as it did there. `world` in the output says where the model's calls left the
 recording, if they did, and `left` how many recorded calls the model did not make. A call of a host value that hands
 the world objects follows `"hostScripts"` (`hostLeft`: those it did not reach), and `"hostMembers"` lists the members of
-host values the world reads as host values. A recording with
+host values the world reads as host values, `"hostBindings"` the globals it reads as host values. A recording with
 `"iteratorSymbol": true` supplies the stable, effect-free observation of the ambient `Symbol.iterator`.
 `"symbolConstructor": true` supplies the stable, effect-free observation of the ambient `Symbol` intrinsic, and
 `"forRegistry"`/`"keyForRegistry": true` that of its unreplaced `for`/`keyFor` method.
@@ -374,9 +374,16 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
         | [.str receiver, .str key] => pure (HostRef.property receiver key, s!"{receiver}.{key}")
         | _ => throw s!"not a host member: {m.compress}"
     | .error _ => pure []
+  -- `"hostBindings": [name, …]`: a global binding that reads as the host value `name`.
+  let bindings ←
+    match j.getObjVal? "hostBindings" with
+    | .ok all => (← all.getArr?).toList.mapM fun b => do
+        let name ← b.getStr?
+        pure (HostRef.binding name, name)
+    | .error _ => pure []
   return symbolRefs ++
       (if symbolConstructor then [(.binding "Symbol", "intrinsic.Symbol")] else []) ++
-      registry.map (fun key => (.property "intrinsic.Symbol" key, s!"intrinsic.Symbol.{key}")) ++ members
+      registry.map (fun key => (.property "intrinsic.Symbol" key, s!"intrinsic.Symbol.{key}")) ++ members ++ bindings
 
 end Decode
 
