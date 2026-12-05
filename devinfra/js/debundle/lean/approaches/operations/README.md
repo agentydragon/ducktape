@@ -158,8 +158,8 @@ therefore equals the strict run without its refused operations when that run
 reads the input the same way. For example, the refused operations' sources are
 named by other operations or `--lower-all` is set, and operation 1 was accepted.
 
-With `--placements`, a refused owner's units stay in their chunk, exactly as
-with `--exclude`. Each move is converted after the previous one is checked
+With `--placements`, a refused step's owners stay in their chunk, exactly as
+with `--exclude`. Each step is converted after the previous one is checked
 (`Resolved.convert`), so later owners' `importOrder` never names a refused
 target. The run equals the strict run with every refused owner excluded. The
 verdict's `moves` lists only the accepted moves.
@@ -726,26 +726,46 @@ reads the graph as usual, then converts each chunk before any move runs:
   row's `members` must be declared by that unit. Any mismatch refuses the run;
   nothing is remapped.
 - **Moves.** One move per owner, in `import_order`, from the chunk to
-  `<chunk dir>/<chunk ID>/<owner>.mjs`. Its `importOrder` lists the providers
-  of the chunk's imports that the units use, then earlier targets holding units
-  they mention (in creation order), then the chunk itself for a back edge.
-  `--exclude CHUNK::OWNER` leaves an owner's units in the chunk.
+  `<chunk dir>/<chunk ID>/<owner>.mjs`. `--exclude CHUNK::OWNER` leaves an
+  owner's units in the chunk.
+- **Runs.** A run is a maximal interval of `import_order` covered by owners
+  that read a later owner. Its owners form one step; every other owner is a
+  step of its own.
+- **Import lists.** Each move [declares](#import-order) its target's import
+  list. The spec's `imports:` (the export's `module_imports`) is used as
+  written: `module:` entries name targets of the same chunk, `chunk:` entries
+  the module of a `--chunk` binding (a binding without a placement only names
+  a module for these entries). Otherwise the list is derived: within a run,
+  the owner's predecessor first; then the providers of the chunk's imports
+  that its units use, the other moved owners it reads (in `import_order`), and
+  the chunk itself for a back edge. Each step also declares the chunk's list:
+  its own imports, then every moved owner in `import_order`, a run as its last
+  owner first. DFS then evaluates the moved modules in `import_order`
+  ([plan](plans/lazy_cycles.md)), and the schedule check decides whether that
+  order preserves the source's behavior.
 
-The moves form one [batch](#batches); `--sequential` checks each as its own
-operation instead. The verdict carries the converted `moves` (chunk, owner,
-target, units, `importOrder` and `members`), so a refusal names owners: the
-batch refusal's `implicated` positions, or `operation N` with `--sequential`.
-With `--keep-going`, a refused batch is reported as `batchRefusal` and the
-owners are then checked one at a time as below.
+The steps form one [batch](#batches); `--sequential` checks each step as its
+own operation instead. The verdict carries the converted `moves` (chunk,
+owner, target, units, `importOrder` and `members`), so a refusal names owners:
+the batch refusal's `implicated` positions, or `operation N` (a step) with
+`--sequential`. With `--keep-going`, a refused batch is reported as
+`batchRefusal` and the steps are then checked one at a time as below; a run
+is accepted or refused whole.
+
+An authored list is never repaired. A list that omits a dependency, names an
+owner that did not move, or repeats an entry is refused
+([Import order](#import-order)). Any other refusal of a step whose authored
+list differs from the derived one starts with
+`<chunk>::<owner>: authored imports [...]; derived list would be [...]`.
 
 ### No back edges
 
 A moved owner may not read a binding that stays in its chunk (owner decision,
 2026-12-04). Such a spec misstates the original module DAG: bundlers emit
 dependencies first, and nothing imports from the entry. The check keeps
-refusing these moves; real source cycles may later be admitted, but only
-between extracted modules. A read through a name the chunk already exports
-is not refused today ([facade pattern](#existing-esm-graphs)).
+refusing these moves. Import cycles between moved owners are admitted: a read
+of a later owner puts both in one run. A read through a name the chunk already
+exports is not refused today ([facade pattern](#existing-esm-graphs)).
 
 A refusal caused by such a read (the chunk would gain an export) carries
 `missingDependencies`, one row per binding and reading module:
@@ -761,7 +781,6 @@ A refusal caused by such a read (the chunk would gain an export) carries
 | `status`    | The declaring unit                                                                      |
 | ----------- | --------------------------------------------------------------------------------------- |
 | `unclaimed` | has no owner: a spec gap                                                                |
-| `later`     | belongs to an `owner` later in `import_order`, not yet moved: an order problem          |
 | `refused`   | belongs to an `owner` whose move was refused (`ownerRefusal`): a `--keep-going` cascade |
 | `excluded`  | belongs to an `owner` left in the chunk by `--exclude`                                  |
 | `owned`     | belongs to an `owner` already in the checked layout                                     |

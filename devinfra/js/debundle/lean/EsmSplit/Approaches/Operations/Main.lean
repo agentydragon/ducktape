@@ -337,18 +337,15 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
   let operations := if options.sequential then steps.map (·.operation)
     else if steps.isEmpty then [] else [Resolved.Step.batch steps]
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
-  let explain (applied : List Resolved.Move) (refused : List ((String × String) × String)) (why : Refusal) :=
-    ({ excluded, applied := applied.map fun m => (m.chunk, m.owner), refused } : Resolved.Progress).explainRefusal
-      chunks resolved why
-  -- A batch puts every owner in the checked layout; a sequential log those before the refused step.
+  let explain (refused : List ((String × String) × String)) (why : Refusal) :=
+    ({ excluded, refused } : Resolved.Progress).explainRefusal chunks resolved why
+  -- A refusal names the authored import lists of the refused step: all moves of a batch.
   let explainLog {σ : Type} (result : Except LogRefusal σ) : Except String (Except LogRefusal σ) :=
     match result with
     | .ok state => pure (.ok state)
     | .error r => do
-      let (applied, refused) := if options.sequential
-        then ((steps.take (r.operation - 1)).flatMap (·.moves), (steps[r.operation - 1]?.map (·.moves)).getD [])
-        else (resolved, resolved)
-      let why ← explain applied [] r.refusal
+      let refused := if options.sequential then (steps[r.operation - 1]?.map (·.moves)).getD [] else resolved
+      let why ← explain [] r.refusal
       return .error { r with refusal := ({ moves := refused, imports := [] } : Resolved.Step).hint why }
   unless keepGoing do
     moves.set resolved
@@ -371,7 +368,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
       set (next, accepted ++ step.moves.toArray, { report with accepted := report.accepted ++ [number] }, owners)
       return true
     | .error why =>
-      let why := step.hint (← explain accepted.toList owners.toList why)
+      let why := step.hint (← explain owners.toList why)
       let refused := refusalJson { operation := number, refusal := why } step.toJson
       set (state, accepted, { report with refused := report.refused ++ [refused] },
         owners ++ (step.moves.map fun move => ((move.chunk, move.owner), why.reason)).toArray)

@@ -238,28 +238,64 @@ test("a back edge to a unit no owner claims is a spec gap", () => {
   assert.match(verdict.refusal.reason, /`area`, unit 2, unclaimed/);
 });
 
-test("a back edge to an owner later in import order is an order problem, and its refusal cascades", () => {
-  const later = split(
-    "later",
-    reorder(["text/describe", "geometry/size", "geometry/area"]),
-    ["--sequential"],
-    ["--keep-going", "--renames=off"]
+test("owners that read later owners move as one run, evaluated in import order", async () => {
+  // `describe` reads the later `area` inside a function: a run of all three owners.
+  const run = split("run", reorder(["text/describe", "geometry/size", "geometry/area"]), ["--sequential"]);
+  assert.equal(run.status, 0, JSON.stringify(run.verdict));
+  // Each owner after the first imports its predecessor first.
+  assert.deepEqual(
+    run.verdict.moves.map(({ owner, importOrder }) => [owner, importOrder]),
+    [
+      ["text/describe", ["main/geometry/area.mjs"]],
+      ["geometry/size", ["main/text/describe.mjs"]],
+      ["geometry/area", ["main/geometry/size.mjs"]],
+    ]
   );
-  assert.equal(later.status, 2, JSON.stringify(later.verdict));
-  assert.deepEqual(later.verdict.refused.map(dependencies), [[["text/describe", "area", 2, "later", "geometry/area"]]]);
+  // The chunk enters the run at its last owner.
+  assert.match(tree(run.out)["main.js"], /^import "\.\/main\/geometry\/area\.mjs";/m);
+  const original = path.join(tmp, "run-original");
+  mkdirSync(original);
+  copyFileSync(source, path.join(original, "main.js"));
+  const before = await load(original, "main.js");
+  const after = await load(run.out, "main.js");
+  assert.equal(after.describe(), before.describe());
+});
 
-  // `area` reads `height` from the later `size` and is refused; `describe` then reads the refused `area`.
-  const cascade = split(
-    "cascade",
-    reorder(["geometry/area", "geometry/size", "text/describe"]),
-    ["--sequential"],
-    ["--keep-going", "--renames=off"]
+// The spec's `imports:` lists, as the resolver passes them through.
+const authored = (lists) => (p) => ({ ...p, module_imports: lists });
+
+test("an authored import list replaces the derived one", () => {
+  const { status, verdict } = split(
+    "authored",
+    authored({ "text/describe": [{ module: "geometry/area" }, { module: "geometry/size" }] })
   );
-  assert.equal(cascade.status, 2, JSON.stringify(cascade.verdict));
-  const [areaRefusal, describeRefusal] = cascade.verdict.refused;
-  assert.deepEqual(dependencies(areaRefusal), [["geometry/area", "height", 1, "later", "geometry/size"]]);
-  assert.deepEqual(dependencies(describeRefusal), [["text/describe", "area", 2, "refused", "geometry/area"]]);
-  assert.equal(describeRefusal.missingDependencies[0].ownerRefusal, areaRefusal.reason);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.deepEqual(verdict.moves[2].importOrder, ["main/geometry/area.mjs", "main/geometry/size.mjs"]);
+});
+
+test("an authored import list that conflicts with the layout is refused, never repaired", () => {
+  const missing = split("authored-missing", authored({ "text/describe": [{ module: "geometry/size" }] }));
+  assert.equal(missing.status, 1, JSON.stringify(missing.verdict));
+  assert.match(
+    missing.verdict.reason,
+    /main\/text\/describe\.mjs: imports: missing main\/geometry\/area\.mjs \(read by units \[5\]\)/
+  );
+
+  // Any other refusal names the authored list and the derived one.
+  const hinted = split(
+    "authored-hint",
+    authored({ "text/describe": [{ chunk: "main" }, { module: "geometry/size" }] }),
+    ["--exclude", "main::geometry/area"]
+  );
+  assert.equal(hinted.status, 1, JSON.stringify(hinted.verdict));
+  assert.match(
+    hinted.verdict.reason,
+    /^operation 1: main::text\/describe: authored imports \[main\.js, main\/geometry\/size\.mjs\]; derived list would be \[main\.js\] \(/
+  );
+
+  const unbound = split("authored-unbound", authored({ "text/describe": [{ chunk: "vendor" }] }));
+  assert.equal(unbound.status, 1, JSON.stringify(unbound.verdict));
+  assert.match(unbound.verdict.reason, /imports: chunk `vendor` has no --chunk binding/);
 });
 
 test("refuse an export that does not identify the input", () => {

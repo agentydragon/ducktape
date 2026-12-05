@@ -29,6 +29,14 @@ structure Move where
   derived : List String
   authored : Bool
 
+def Move.toJson (move : Move) : Json :=
+  let op := move.operation
+  Json.mkObj [
+    ("chunk", .str move.chunk), ("owner", .str move.owner), ("source", .str op.source),
+    ("target", .str op.target), ("units", Lean.toJson op.units), ("importOrder", Lean.toJson op.importOrder.order),
+    ("members", Json.mkObj (move.members.map fun (unit, names) =>
+      (toString unit, Json.mkObj (names.map fun (source, readable) => (source, .str readable)))))]
+
 /-- The moves of one run of `import_order` (or one owner outside any run),
 checked together, and the chunk's import list after them. -/
 structure Step where
@@ -43,14 +51,6 @@ def Step.toJson (step : Step) : Json :=
   | [move] => move.toJson
   | moves => Json.mkObj [("moves", .arr (moves.map Move.toJson).toArray),
       ("imports", Json.mkObj (step.imports.map fun (m, order) => (m, Lean.toJson order)))]
-
-def Move.toJson (move : Move) : Json :=
-  let op := move.operation
-  Json.mkObj [
-    ("chunk", .str move.chunk), ("owner", .str move.owner), ("source", .str op.source),
-    ("target", .str op.target), ("units", Lean.toJson op.units), ("importOrder", Lean.toJson op.importOrder.order),
-    ("members", Json.mkObj (move.members.map fun (unit, names) =>
-      (toString unit, Json.mkObj (names.map fun (source, readable) => (source, .str readable)))))]
 
 /-- A rename of a moved binding to the resolver's readable name. -/
 structure Rename where
@@ -163,7 +163,9 @@ def convert {σ : Type} (input : GraphInput) (chunks : List (String × String ×
     let base := (input.files.extract 0 index).foldl (· + ·.1.nodes.size) 0
     -- Fingerprint: the frontend checked `source_sha256` against the bytes it parsed.
     -- Census: the export must number units exactly as `ESTreeUnits.nodes` does.
-    let spec ← (parseResolvedSpec placement chunk file module.nodes.size).mapError fun why => s!"chunk {chunk}: {why}"
+    -- `module_imports` is read below; the shared parser refuses fields its other callers would ignore.
+    let ownership := Json.mkObj ((← placement.getObj?).toList.filter (·.1 != "module_imports"))
+    let spec ← (parseResolvedSpec ownership chunk file module.nodes.size).mapError fun why => s!"chunk {chunk}: {why}"
     let rows := Std.HashMap.ofList (original.body.map fun (id, stmt) => (id - base, stmt))
     let summaries := module.nodes.mapIdx fun i node =>
       (rows[i]?.map (summarizeUnit [] node)).getD default
@@ -178,7 +180,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List (String × String ×
     let authored : List (String × List Json) ← match placement.getObjVal? "module_imports" with
       | .error _ => pure []
       | .ok lists => (← lists.getObj?).toList.mapM fun (owner, entries) => return (owner, (← entries.getArr?).toList)
-    let order := (← placement.getObjValAs? (List String) "import_order").filter (!excluded.contains (chunk, ·))
+    let order := (← placement.getObjValAs? (List String) "import_order").filter fun owner => !excluded.contains (chunk, owner)
     let selectedOf (owner : String) : List Nat :=
       ((spec.modules.lookup (owner ++ ".mjs")).getD []).filterMap fun
         | .stmt i => some i
@@ -212,7 +214,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List (String × String ×
         let backEdge := (mentioned k).any fun unit => (ownerOf[unit]?).all (!present ·)
         let derived := (chain ++ providersOf selected ++ owners ++ (if backEdge then [file] else [])).eraseDups
         let list ← match authored.lookup owner with
-          | some entries => entries.mapM (importPath chunk file chunkModules)
+          | some entries => entries.mapM fun entry => importPath chunk file chunkModules entry
           | none => pure derived
         moves := moves.push {
           chunk, owner, derived, authored := (authored.lookup owner).isSome
@@ -235,8 +237,6 @@ inductive Standing where
   | excluded (owner : String)
   /-- The owner's own move was refused earlier, so this refusal cascades from it. -/
   | refused (owner reason : String)
-  /-- The owner comes later in `import_order` and has not moved yet: an order problem. -/
-  | later (owner : String)
   /-- The owner's move is in the checked layout. -/
   | owned (owner : String)
 
@@ -244,7 +244,6 @@ def Standing.status : Standing → String
   | .unclaimed => "unclaimed"
   | .excluded _ => "excluded"
   | .refused .. => "refused"
-  | .later _ => "later"
   | .owned _ => "owned"
 
 def Standing.describe : Standing → String
@@ -253,14 +252,12 @@ def Standing.describe : Standing → String
   | .refused owner reason =>
     let reason := if reason.length ≤ 160 then reason else (reason.take 160).toString ++ "…"
     s!"owned by {owner}, whose move was refused: {reason}"
-  | .later owner => s!"claimed by {owner}, later in import order"
   | .owned owner => s!"owned by {owner}"
 
-/-- What the operation log has done with each owner so far. `applied` and
-`refused` hold `(chunk ID, owner)` pairs; `refused` also the refusal reason. -/
+/-- What the operation log has done with owners that did not move: `(chunk ID, owner)`
+pairs, with the refusal reason for `refused`. -/
 structure Progress where
   excluded : List (String × String) := []
-  applied : List (String × String) := []
   refused : List ((String × String) × String) := []
 
 /-- Explain each back edge of a refusal (`Graph.BackEdge`) with the resolver's
@@ -282,7 +279,8 @@ def explain (chunks : List (String × String × Json)) (moves : List Move) (prog
         pure <| if progress.excluded.contains (chunk, owner) then .excluded owner
           else match progress.refused.lookup (chunk, owner) with
             | some reason => .refused owner reason
-            | none => if progress.applied.contains (chunk, owner) then .owned owner else .later owner
+            -- An owner that reads a later one moves in the same step, so every other owner has moved.
+            | none => .owned owner
       | .ok .null | .error _ => pure .unclaimed
       | .ok other => throw s!"chunk {chunk}: unit {declaring} has owner {other.compress}"
     for (reader, readers) in edge.readers do
@@ -295,7 +293,7 @@ def explain (chunks : List (String × String × Json)) (moves : List Move) (prog
         | none => sentences.push (label, #[sentence])
       let owner : Standing → Option String
         | .unclaimed => none
-        | .excluded o | .refused o _ | .later o | .owned o => some o
+        | .excluded o | .refused o _ | .owned o => some o
       rows := rows.push <| Json.mkObj <|
         [("readerModule", .str reader)] ++
         (move.map fun m => [("readerChunk", .str m.chunk), ("readerOwner", .str m.owner)]).getD [] ++
