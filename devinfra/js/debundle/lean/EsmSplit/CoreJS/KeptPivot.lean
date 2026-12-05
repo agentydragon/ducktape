@@ -197,7 +197,7 @@ def checkKept? {w} (ready : State w) (pre crossed : List PreparedUnit) (pivot : 
           refine ⟨ne, fun a ha => ⟨?_, ?_⟩, fun node hn => ?_⟩
           · simp [keptAllowed, HeapNode.addr, ha, hk, ne]
           · simp [keptAllowed, HeapNode.addr, ha, hk, ne]
-          · exact List.all_eq_true.mp nodes node (by rw [v.exactNodes]; exact hn) }⟩
+          · exact List.all_eq_true.mp nodes node ((v.exactNodes node).mpr hn) }⟩
   none
 
 /-- The records a node points to in `ready`. -/
@@ -288,7 +288,7 @@ private def checkRegionEnvelope? {w} (ready : State w) (index : IncomingRegions 
                   simp at ok
                 · simp [allowed, HeapNode.addr, ha, ok.1]
                 · simp [allowed, HeapNode.addr, ha, ok.1]
-                · exact List.all_eq_true.mp ok.2 node (by rw [v.exactNodes]; exact hn) }⟩⟩
+                · exact List.all_eq_true.mp ok.2 node ((v.exactNodes node).mpr hn) }⟩⟩
   none
 
 /-- The window's envelope: everything outside the pivot's region when no row
@@ -300,7 +300,7 @@ def checkWindow {w} (ready : State w) (incoming : Thunk (Option (IncomingRegions
   if let some index := incoming.get then
     if let some checks := checkRegionEnvelope? ready index pre crossed pivot then
       return checks
-  match checkPivot ready pre crossed pivot with
+  match checkPivot ready incoming pre crossed pivot with
   | .ok ⟨checks⟩ => return ⟨⟨_, checks.kept⟩⟩
   | .error (.coded code message) => throw (.coded code message)
   | .error why =>
