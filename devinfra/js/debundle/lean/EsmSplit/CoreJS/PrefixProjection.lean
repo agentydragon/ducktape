@@ -149,7 +149,7 @@ private def key? (p : Facts) (env : Env) : (e : Expr) → Option (Key p env e)
 
 private theorem padded_allocOnly {literal : Expr} (lit : literal.literalValue? = some value) :
     (Expr.seq .undef literal).allocOnly = true := by
-  cases literal <;> simp_all [Expr.literalValue?, Expr.allocOnly]
+  cases literal <;> simp_all [Expr.literalValue?, Expr.allocOnly, Expr.padded, Expr.isLiteral]
 
 /-- A value admitted during creation of a fresh record or array. The literal
 costs the evaluator steps of the source leaf and leaves the state unchanged:
