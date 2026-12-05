@@ -689,6 +689,7 @@ def environment(*, identity_catalog: bool) -> Environment:
         ),
         actions=ActionsProps(
             central_sampler_session_delegation=True,
+            policy_service_workload_writer=True,
             hostname=_ACTIONS_HOSTNAME,
             operator_oidc=_FEDERATION_TARGET,
             caller_service_account_namespaces=frozenset({STAGING_NAMESPACE, haku_namespace.NAMESPACE}),

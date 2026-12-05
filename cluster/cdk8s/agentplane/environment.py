@@ -189,6 +189,9 @@ class ActionsProps:
     orchestration_v1: OrchestrationProps | None = None
     # None offers no existing-environment Session delegation groups.
     session_delegation: SessionDelegationProps | None = None
+    # Manage Action-box registrations through PolicyService; its `workload_writer_namespaces.actions` must cover
+    # the namespace.
+    policy_service_workload_writer: bool = False
 
 
 @dataclass(frozen=True)
