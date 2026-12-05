@@ -107,9 +107,9 @@ js_test(
     entry_point = "checked_artifact_test.mjs",
     env = {
         "CHECKED_ARTIFACT": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:checked_artifact_test_runner)",
-        "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
-        "SPLIT_PROOF_OUTPUT_AUDIT": "1",
-        "SPLIT_PROOF_TIMINGS": "1",
+        "DEBUNDLE_LEAN_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        "DEBUNDLE_LEAN_OUTPUT_AUDIT": "1",
+        "DEBUNDLE_LEAN_TIMINGS": "1",
     },
 )
 
@@ -125,8 +125,8 @@ js_test(
     entry_point = "sparse_checked_artifact_test.mjs",
     env = {
         "CHECKED_ARTIFACT": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:checked_artifact_test_runner)",
-        "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
-        "SPLIT_PROOF_TEST_SPARSE": "1",
+        "DEBUNDLE_LEAN_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        "DEBUNDLE_LEAN_TEST_SPARSE": "1",
     },
 )
 
@@ -174,8 +174,8 @@ js_test(
     entry_point = "staged_ast_gate_test.mjs",
     env = dict(
         _TEST_ENV,
+        DEBUNDLE_LEAN_TIMINGS = "1",
         SPLIT_DIAGNOSTIC = "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:split_diagnostic)",
-        SPLIT_PROOF_TIMINGS = "1",
     ),
 )
 
@@ -227,6 +227,6 @@ js_test(
     entry_point = "await_staged_link_test.mjs",
     env = {
         "AWAIT_STAGED_LINK": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:await_staged_link_test_runner)",
-        "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        "DEBUNDLE_LEAN_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
     },
 )

@@ -6,15 +6,15 @@ load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load(":executable_test.bzl", "executable_test", "test_runner")
-load(":splitter_launcher.bzl", "splitter_binary")
+load(":lean_cli_launcher.bzl", "lean_cli_binary")
 
 # Experiments under x/ build on the shared libraries here.
 package(default_visibility = ["//devinfra/js/debundle/lean:__subpackages__"])
 
-# Templates of the executable_test and splitter_binary macros, used from x/ordered_plan too.
+# Templates of the executable_test and lean_cli_binary macros, used from x/ordered_plan too.
 exports_files([
     "checked_split_test.sh",
-    "lowersplit.sh",
+    "launcher.sh",
 ])
 
 npm_link_all_packages(name = "node_modules")
@@ -1043,8 +1043,8 @@ lean_library(
 )
 
 lean_library(
-    name = "split_files",
-    srcs = ["EsmSplit/SplitFiles.lean"],
+    name = "module_files",
+    srcs = ["EsmSplit/ModuleFiles.lean"],
     deps = [
         ":estree_decode",
         ":estree_encode",
@@ -1472,20 +1472,20 @@ lean_library(
         ":corejs_linked_input",
         ":estree_emit",
         ":estree_units",
+        ":module_files",
         ":operations_graph",
         ":operations_move",
         ":operations_resolved",
-        ":split_files",
     ],
 )
 
-splitter_binary(
+lean_cli_binary(
     name = "operations",
     core = ":operations_core",
     with_node = False,
 )
 
-splitter_binary(
+lean_cli_binary(
     name = "operations_with_node",
     core = ":operations_core",
 )
@@ -2901,6 +2901,6 @@ test_runner(
     deps = [
         ":corejs_authenticated_source",
         ":corejs_linked_behavior",
-        ":split_files",
+        ":module_files",
     ],
 )

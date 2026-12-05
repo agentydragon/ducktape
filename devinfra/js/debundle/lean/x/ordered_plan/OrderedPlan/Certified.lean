@@ -6,14 +6,14 @@ import EsmSplit.CoreJS.PlacementConstructor
 import EsmSplit.ESTreeEmit
 import OrderedPlan.Input
 import EsmSplit.Plan
-import EsmSplit.SplitFiles
+import EsmSplit.ModuleFiles
 
 /-! Check an authored, order-preserving split against a supplied
 plan, then publish or independently check the realized artifact. -/
 
 namespace EsmSplit.Approaches.OrderedPlan
 
-open Lean EsmSplit.SplitFiles
+open Lean EsmSplit.ModuleFiles
 
 namespace CertificateJson
 
@@ -132,7 +132,7 @@ def certified (args : List String) : IO UInt32 := do
     let manifest ← readDeploymentManifest args.manifest
     let certificate ←
       IO.ofExcept (CertificateJson.decode (← IO.FS.readFile manifest.certificateFile))
-    let timings := (← IO.getEnv "SPLIT_PROOF_TIMINGS") == some "1"
+    let timings := (← IO.getEnv "DEBUNDLE_LEAN_TIMINGS") == some "1"
     IO.FS.withTempDir fun work =>
       checkDeployment args.manifest out work certificate args.checkOnly timings
     IO.println (Json.mkObj [("status", toJson "certified"), ("requested", toJson args.requested),

@@ -2,9 +2,9 @@ import CoreJSResearch.DeferredClassCreation
 import EsmSplit.ESTreeEmit
 import EsmSplit.ESTreeUnits
 import OrderedPlan.Input
-import EsmSplit.SplitFiles
+import EsmSplit.ModuleFiles
 
-open Lean CoreJS EsmSplit EsmSplit.Approaches.OrderedPlan SplitFiles
+open Lean CoreJS EsmSplit EsmSplit.Approaches.OrderedPlan ModuleFiles
 
 private def sourceSlice (text : String) (node : ESTree.TopLevel) : Except String String := do
   -- The authenticated fixture is ASCII. Acorn offsets also count characters here.

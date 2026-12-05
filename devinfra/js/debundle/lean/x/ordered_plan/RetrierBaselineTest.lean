@@ -6,9 +6,9 @@ import EsmSplit.ESTreeEmit
 import EsmSplit.ESTreeUnits
 import OrderedPlan.Input
 import EsmSplit.Split
-import EsmSplit.SplitFiles
+import EsmSplit.ModuleFiles
 
-open Lean EsmSplit SplitFiles
+open Lean EsmSplit ModuleFiles
 
 private def refusal {α : Type} (result : Except String α) : Option String :=
   match result with

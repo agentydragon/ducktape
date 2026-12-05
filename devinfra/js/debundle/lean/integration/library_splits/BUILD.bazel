@@ -398,7 +398,7 @@ js_test(
     entry_point = "retrier_pending_test.mjs",
     env = {
         "RETRIER_PENDING": "$(rootpath //devinfra/js/debundle/lean:retrier_pending_runner)",
-        "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        "DEBUNDLE_LEAN_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
     },
 )
 
@@ -418,7 +418,7 @@ js_test(
     env = {
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
         "RETRIER_BASELINE": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:retrier_baseline_runner)",
-        "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        "DEBUNDLE_LEAN_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
     },
 )
 
@@ -435,7 +435,7 @@ js_test(
     entry_point = "retrytask_class_test.mjs",
     env = {
         "RETRYTASK_CLASS": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:retrytask_class_runner)",
-        "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        "DEBUNDLE_LEAN_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
     },
 )
 

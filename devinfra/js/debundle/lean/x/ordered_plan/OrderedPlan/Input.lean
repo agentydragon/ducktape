@@ -3,13 +3,13 @@ import EsmSplit.CoreJS.Split
 import EsmSplit.ESTree.Decode
 import EsmSplit.ESTree.Node
 import EsmSplit.Effects
-import EsmSplit.SplitFiles
+import EsmSplit.ModuleFiles
 
 /-! Source, footprints and placement shared by the certified split and the diagnostic preview. -/
 
 namespace EsmSplit.Approaches.OrderedPlan
 
-open Lean EsmSplit.SplitFiles
+open Lean EsmSplit.ModuleFiles
 
 /-- What a top-level `export` statement publishes: each public name, with the local binding it stands for, if any. -/
 def published : ESTree.ModuleItem → List (String × Option String)

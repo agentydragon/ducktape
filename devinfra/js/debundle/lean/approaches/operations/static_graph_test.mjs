@@ -36,7 +36,7 @@ test("an unchanged dependency the model cannot lower takes part as an opaque sta
   assert.equal(original, "total 18\n");
   for (const frontend of ["acorn", "native"]) {
     const out = path.join(tmp, `stand-in-emitted-${frontend}`);
-    const env = { ...process.env, SPLIT_PROOF_STAND_IN_FRONTEND: frontend };
+    const env = { ...process.env, DEBUNDLE_LEAN_STAND_IN_FRONTEND: frontend };
     const result = split(input, out, "entry.mjs", [], env);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const verdict = JSON.parse(result.stdout);
@@ -54,8 +54,8 @@ test("Operations refuses direct eval in a stand-in by default and supports Acorn
     'export const total = 6; export function describe(value) { return eval("value"); }'
   );
   const env = { ...process.env };
-  delete env.SPLIT_PROOF_JS_FRONTEND;
-  delete env.SPLIT_PROOF_STAND_IN_FRONTEND;
+  delete env.DEBUNDLE_LEAN_JS_FRONTEND;
+  delete env.DEBUNDLE_LEAN_STAND_IN_FRONTEND;
 
   const out = path.join(tmp, "stand-in-eval-default");
   const refused = split(input, out, "entry.mjs", [], env);
@@ -64,8 +64,8 @@ test("Operations refuses direct eval in a stand-in by default and supports Acorn
   assert.equal(existsSync(out), false);
 
   for (const [flag, label] of [
-    ["SPLIT_PROOF_STAND_IN_FRONTEND", "stand-in"],
-    ["SPLIT_PROOF_JS_FRONTEND", "source"],
+    ["DEBUNDLE_LEAN_STAND_IN_FRONTEND", "stand-in"],
+    ["DEBUNDLE_LEAN_JS_FRONTEND", "source"],
   ]) {
     const rollback = path.join(tmp, `stand-in-eval-acorn-${label}`);
     const accepted = split(input, rollback, "entry.mjs", [], { ...env, [flag]: "acorn" });
@@ -96,7 +96,7 @@ export { state }
     JSON.stringify([{ source: "entry.mjs", target: "separate.mjs", units: [2] }])
   );
   const out = path.join(tmp, "native-printer-asi-out");
-  const result = split(input, out, "entry.mjs", [], { ...process.env, SPLIT_PROOF_OUTPUT_PRINTER: "native" });
+  const result = split(input, out, "entry.mjs", [], { ...process.env, DEBUNDLE_LEAN_OUTPUT_PRINTER: "native" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "separate.mjs"]);
   assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /if \(true\) \/\* keep \*\/ state = 1;\n\(\(\) =>/);
@@ -159,7 +159,7 @@ test("split a relative .js provider under an ESM package scope", async () => {
 
 test("default source loading uses the native parser for full providers", async () => {
   const env = { ...process.env };
-  delete env.SPLIT_PROOF_JS_FRONTEND;
+  delete env.DEBUNDLE_LEAN_JS_FRONTEND;
   const input = copyInput("native-source", "js_graph");
   writeFileSync(path.join(input, "package.json"), '{"type":"module"}');
   const entry = path.join(input, "entry.js");
@@ -186,7 +186,7 @@ test("reject an import write inside a retained opaque function before publicatio
   writeFileSync(entry, `${readFileSync(entry, "utf8")}\nfunction mutate() { while (true) { answer = 0; break; } }\n`);
   for (const frontend of ["native", "acorn"]) {
     const out = path.join(tmp, `verbatim-write-${frontend}`);
-    const env = { ...process.env, SPLIT_PROOF_JS_FRONTEND: frontend };
+    const env = { ...process.env, DEBUNDLE_LEAN_JS_FRONTEND: frontend };
     const result = split(input, out, "entry.js", ["--lower-all"], env);
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.equal(JSON.parse(result.stdout).reason, "entry.js: assignment to imported binding answer");

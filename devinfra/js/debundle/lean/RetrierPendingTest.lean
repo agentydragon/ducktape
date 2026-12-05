@@ -1,8 +1,8 @@
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.SplitFiles
+import EsmSplit.ModuleFiles
 
-open Lean CoreJS EsmSplit SplitFiles
+open Lean CoreJS EsmSplit ModuleFiles
 
 private def observe (program : Program) (state : State World.probe) : Except String Json := do
   let some exports := LinkedBehavior.exports World.probe program | throw "missing public cells"
