@@ -156,7 +156,7 @@ flowchart LR
     xprovider -->|PolicyService declarations: provider SVID mTLS| policy
     xprovider -->|EnvironmentService template RPCs: provider SVID mTLS via environments:8082| sandboxctl
     sandboxctl --> k8s
-    sandboxctl -->|leader mirrors Sandbox records; EnvironmentService and the Runtime proxy read them, woken by NOTIFY| environmentsdb
+    sandboxctl -->|Sandbox records: EnvironmentService writes them, the controller writes status, all read them, woken by NOTIFY| environmentsdb
     sandboxctl -->|Quiesce and suspend admission: service SVID mTLS to every-replica proxy| sandboxctl
     gw -->|EnvironmentService inventory, uncached reads + WakeEnvironment; HarnessHost creation, commands + WatchSessions via environments:8082, Sessions SVID mTLS| sandboxctl
     sandboxctl -->|proxy / Executor: runtime-proxy SVID; independent watches and fenced calls| runtime
