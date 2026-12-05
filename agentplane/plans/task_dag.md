@@ -3819,8 +3819,8 @@ neither holds Sandbox RBAC. Sandbox record access left outside Environments:
 - **Session Dispatcher:** `sandboxes/api` constants only.
 - **Not record reads:** History ingress and the Dispatcher mailbox check that a credential's
   Kubernetes owner is a Sandbox (`ENVIRONMENT_ATTACHMENT_AUTH`). The Egress Role still grants
-  Sandbox reads. KubeVirt launcher admission reads the Sandbox's UID and name in the chain as
-  provisioning.
+  Sandbox reads. KubeVirt launcher admission reads the VirtualMachine's Sandbox labels, not the
+  Sandbox.
 
 Remaining slices, each its own PR: delete the Policy Controller's `KubernetesEnvironments` fallback; Bazel visibility
 keeping `sandboxes/api`, `sandboxreader` and `environments/lifecycle` inside Environments.
