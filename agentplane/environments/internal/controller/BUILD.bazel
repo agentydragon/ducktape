@@ -36,7 +36,6 @@ go_library(
         "//agentplane/environments/internal/runtimecredentials",
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/identity/auth",
-        "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/requester",
         "//agentplane/policy/identitycache",
         "//agentplane/policy/identityclaims",
