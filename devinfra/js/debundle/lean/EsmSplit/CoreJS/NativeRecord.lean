@@ -3,7 +3,7 @@ import EsmSplit.CoreJS.Eval
 namespace CoreJS.NativeRecord
 
 def preset :=
-  "native-browser-record@1"
+  "native-browser-record"
 
 def slot : Name :=
   ":import.meta"

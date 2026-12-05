@@ -17,10 +17,10 @@ def main : IO Unit := do
   require (base.premises.map (·.2) == ["profile:standard-globals"]) "profile premises carry their source"
   refuses (base.withProfile profile) "--host-profile is given twice" "second profile"
   refuses (base.add (.intrinsic .standardMathPI) "flag") "is given twice" "duplicate premise"
-  -- `Math.PI@1` reads the binding `Math` as `window.Math`; `Math.PI@2` as the unreplaced `Math`.
-  refuses (base.add (.intrinsic .mathPI) "flag") "contradicts `Math.PI@2`" "contradicting premises"
+  -- `Math.PI` reads the binding `Math` as `window.Math`; `unreplaced-Math` as the unreplaced `Math`.
+  refuses (base.add (.intrinsic .mathPI) "flag") "contradicts `unreplaced-Math`" "contradicting premises"
   let some explicit := (({} : HostAssumptions).add (.intrinsic .standardMathPI) "flag").toOption
     | throw (IO.userError "explicit premise refused")
-  require (explicit.profile.isNone && explicit.list.map (·.id) == ["Math.PI@2"]) "explicit premise without profile"
-  require ((HostPremise.ofId "Math.E@1").toOption.isNone) "unknown premise"
+  require (explicit.profile.isNone && explicit.list.map (·.id) == ["unreplaced-Math"]) "explicit premise without profile"
+  require ((HostPremise.ofId "Math.E").toOption.isNone) "unknown premise"
   require ((HostPremiseProfile.ofName "node").toOption.isNone) "unknown profile"

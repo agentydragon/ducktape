@@ -9,7 +9,7 @@ certified emission and independent disk checking agreed on structural normal
 completion. Chromium exercised the original and overlaid editors and compared all
 611 public export names. The source hash was
 `fa1cfc7930fe3c0e2b4d95e6cb14ebde21068014cd92db303622509d9a0d455c`.
-Both runs used the browser-page contract with stable `Math.PI@1` and the actual test origin.
+Both runs used the browser-page contract with stable `Math.PI` and the actual test origin.
 
 ## Candidate selection and observed limits
 

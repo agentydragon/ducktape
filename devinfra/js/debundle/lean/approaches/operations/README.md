@@ -992,9 +992,9 @@ guarantee is weakened. An unknown name, a premise given twice (also through
 the profile) and two premises fixing one host read to different results are
 refused.
 
-| Profile            | Premise                                                                                                                                                                             | What it admits                                                                                                                                                                      |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `standard-globals` | `Math.PI@2`: throughout initialization, reading the global binding `Math` returns the unreplaced intrinsic `%Math%` and has no observable effects. It holds in any ECMAScript host. | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
+| Profile            | Premise                                                                                                                                                                                   | What it admits                                                                                                                                                                      |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `standard-globals` | `unreplaced-Math`: throughout initialization, reading the global binding `Math` returns the unreplaced intrinsic `%Math%` and has no observable effects. It holds in any ECMAScript host. | A `const`, `let` or `var` declaration initialized with `Math.PI` or `Math.PI / <number literal>` completes normally wherever it runs, so it can run ahead of the units it followed. |
 
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that
@@ -1013,7 +1013,7 @@ code cannot replace `Math` within a modeled run: an assignment to a global
 binding does not lower, and a property write to a host value such as
 `globalThis` is `unknown`.
 
-`Math.PI@2` can also be given alone, as `--host-premise Math.PI@2`.
+`unreplaced-Math` can also be given alone, as `--host-premise unreplaced-Math`.
 
 The verdict adds `hostAssumptions`: `profile` (or `null`) and `premises`, each
 with `id`, `text` and `source` (`profile:<name>` or `flag`). It lists the
@@ -1023,7 +1023,7 @@ and `var HALF = Math.PI / 2` ahead of a logging prologue: each is refused
 without premises, accepted with the profile or the premise alone, and the
 consumer prints the same output.
 
-The ordered-plan route's `browser-page` contract still uses `Math.PI@1`,
+The ordered-plan route's `browser-page` contract still uses `Math.PI`,
 which premises the property value as a host observation of `window.Math`.
 
 ## Import order

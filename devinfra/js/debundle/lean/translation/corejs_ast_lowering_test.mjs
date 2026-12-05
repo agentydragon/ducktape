@@ -126,10 +126,10 @@ const nodeCensus = censusFor(["--node-recording"]);
 assert.deepEqual([nodeCensus.hostProfile, nodeCensus.allocate, nodeCensus.opaque], ["node-recording", 2, 0]);
 const ecmaStable = contract("ecma-stable", {
   profile: "ecmascript",
-  stableIntrinsicValues: ["Object.defineProperty@1"],
+  stableIntrinsicValues: ["Object.defineProperty"],
 });
 assert.deepEqual(censusFor(["--host-contract", ecmaStable]), ecmaCensus);
-const browserStable = contract("browser-stable", { profile: "browser-page", stableIntrinsicValues: ["Math.PI@1"] });
+const browserStable = contract("browser-stable", { profile: "browser-page", stableIntrinsicValues: ["Math.PI"] });
 assert.deepEqual(censusFor(["--host-contract", browserStable]), browserCensus);
 // Both reports use the certified contract reader and preserve the same
 // first refusals, including for supported stable-intrinsic contracts.
@@ -147,7 +147,7 @@ for (const [contractPath, expected] of [
 }
 const invalidContract = contract("invalid-stable", {
   profile: "browser-page",
-  stableIntrinsicValues: ["Object.defineProperty@1"],
+  stableIntrinsicValues: ["Object.defineProperty"],
 });
 const malformedContract = file("malformed-contract.json", "{");
 for (const [binary, mode] of [

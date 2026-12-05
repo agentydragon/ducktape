@@ -102,7 +102,7 @@ adds 52 bindings in upstream `utils.ts`, the font-family fallback helper in
 [larger proposal replay](https://app.buildbuddy.io/invocation/42f75333-d929-48d0-b051-bab21229909f)
 certified 292 bindings in 30 owners using the same import planner. It also
 selected scroll/geometry proposals, `math/utils::average` and its SVG consumer,
-and `SHIFT_LOCKING_ANGLE` under the explicit `Math.PI@1` browser contract.
+and `SHIFT_LOCKING_ANGLE` under the explicit `Math.PI` browser contract.
 
 - **Wrong public surface:** requesting `calculateScrollCenter` plus its
   direct private dependencies exposed the class alias `pb$1` at cell
