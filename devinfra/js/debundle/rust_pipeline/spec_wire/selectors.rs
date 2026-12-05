@@ -42,6 +42,8 @@ pub fn decode_logical_module(v: pb::LogicalModule) -> Result<spec::LogicalModule
             .collect::<Result<_>>()?,
         comment: v.comment,
         note: v.note,
+        // The pipeline refuses `imports:` when it loads a spec, so the wire never carries one.
+        imports: None,
     })
 }
 

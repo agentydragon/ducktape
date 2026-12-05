@@ -27,15 +27,23 @@ pub fn load_transform_spec_source(source: &TransformSpecSource) -> Result<Transf
     Ok(load_transform_spec_with_roots(source)?.0)
 }
 
+/// Loads a spec for the transform pipeline, which does not implement declared
+/// import lists: a module with `imports:` is refused rather than ignored.
 pub fn load_transform_spec_with_roots(
     source: &TransformSpecSource,
 ) -> Result<(TransformSpec, BTreeMap<String, Vec<PathBuf>>)> {
-    match source {
-        TransformSpecSource::Flat { path } => {
-            Ok((read_flat_transform_spec(path)?, BTreeMap::new()))
+    let (spec, roots) = match source {
+        TransformSpecSource::Flat { path } => (read_flat_transform_spec(path)?, BTreeMap::new()),
+        TransformSpecSource::Tree(options) => compile_spec_tree_with_roots(options)?,
+    };
+    for (chunk, modules) in &spec.logical_modules {
+        if let Some((module, _)) = modules.iter().find(|(_, module)| module.imports.is_some()) {
+            bail!(
+                "{chunk}::{module}: `imports:` lists need the operations CLI; the transform pipeline cannot honour them"
+            );
         }
-        TransformSpecSource::Tree(options) => compile_spec_tree_with_roots(options),
     }
+    Ok((spec, roots))
 }
 
 /// Spec, source and package inputs shared by runs and assessment-only callers.
