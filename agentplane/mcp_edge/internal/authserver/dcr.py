@@ -8,6 +8,7 @@ boundary. No response bodies, callback queries, or client credentials are report
 import asyncio
 import logging
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx2
@@ -101,9 +102,13 @@ class _Wire:
             issuers = self.resource.authorization_servers
             _require(bool(issuers), "No authorization server advertised")
             assert issuers
-            edge_origin = httpx2.URL(self.server).copy_with(path="/")
+            issuer = urlsplit(str(issuers[0]))
+            edge = urlsplit(self.server)
             _require(
-                str(issuers[0]) == str(edge_origin), "Protected resource did not advertise the edge origin as issuer"
+                (issuer.scheme, issuer.netloc) == (edge.scheme, edge.netloc)
+                and issuer.path in ("", "/")
+                and not (issuer.query or issuer.fragment),
+                "Protected resource did not advertise the edge origin as issuer",
             )
             self.stage = "authorization-server metadata"
         elif response.request.method == "GET":
