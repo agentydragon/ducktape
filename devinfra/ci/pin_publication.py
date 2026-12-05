@@ -275,9 +275,9 @@ def read_pin_test_evidence(*, source_commit: str, run_id: str, attempt: str, rbe
     identity = str(invocation_id(run_id=run_id, attempt=attempt, role="test"))
     try:
         tests = final_test_invocation(identity, lambda identifier: bes.read(identifier, timeout=45))
-    except bes.BuildBuddyError, KeyError, TypeError, ValueError, IndexError:
+    except (bes.BuildBuddyError, KeyError, TypeError, ValueError, IndexError) as error:
         # The backend error can carry private invocation details.
-        return TestEvidence(problem="BuildBuddy test evidence unavailable")
+        return TestEvidence(problem=f"BuildBuddy test evidence unavailable ({type(error).__name__})")
     return verify(
         tests if tests.invocation_id else None,
         invocation_id_value=identity,
