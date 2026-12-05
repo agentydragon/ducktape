@@ -25,7 +25,8 @@ The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) gives the curr
 members, such as `ORIG_ID` and `DEFAULT_ELEMENT_PROPS` in `constants` or
 `COLOR_PALETTE` in `colors`. That is why the selected view passes and the full
 view mostly fails. The Rust pipeline reads its own frozen copy (#22245), so the
-Rust gate no longer constrains this spec. All runs use
+Rust gate no longer constrains this spec. Both targets pass
+`--host-profile standard-globals`; the runs below used its predecessor,
 `--host-profile browser-page`.
 
 | Spec                                                                                                                                    | Owners accepted | Units | Refused |
