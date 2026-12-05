@@ -120,6 +120,11 @@ Use VPA recommendations as sizing evidence, then set requests through the CNPG
 The VPA 1.7.1 recommender skips init-container metrics, including restartable
 Barman sidecars, so size those separately. [CNPG 1.30 VPA guidance](https://cloudnative-pg.io/docs/1.30/resource_management/#integration-with-the-vertical-pod-autoscaler-vpa) · [VPA 1.7.1 recommender](https://github.com/kubernetes/autoscaler/blob/vertical-pod-autoscaler-1.7.1/vertical-pod-autoscaler/pkg/recommender/input/cluster_feeder.go)
 
+## Restoring
+
+Recovery from barman-cloud backups is drilled by hand, not on a schedule:
+<runbooks/cnpg_restore_drill.md>.
+
 ## Changing database requests
 
 Changing `Cluster.spec.resources` rolls the PostgreSQL Pods. For a healthy
