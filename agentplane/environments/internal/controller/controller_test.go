@@ -517,7 +517,10 @@ func TestChildrenMadeWithoutTheUIDLabelGetIt(t *testing.T) {
 	if err := controllerutil.SetControllerReference(sandbox, controlled, r.Scheme(), controllerutil.WithBlockOwnerDeletion(false)); err != nil {
 		t.Fatal(err)
 	}
-	foreign := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "test-foreign-configmap", Labels: nameLabelOnly}}
+	foreign := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "test-foreign-claim", Labels: nameLabelOnly},
+		Spec:       *template.Spec.StateVolume.Claim.DeepCopy(),
+	}
 	for _, object := range []client.Object{controlled, foreign} {
 		if err := c.Create(context.Background(), object); err != nil {
 			t.Fatal(err)
@@ -528,8 +531,8 @@ func TestChildrenMadeWithoutTheUIDLabelGetIt(t *testing.T) {
 	if labels := getPVC(t, c).Labels; labels[sandboxapi.SandboxLabel] != sandbox.Name || labels[sandboxapi.SandboxUIDLabel] != string(sandbox.UID) {
 		t.Errorf("state PVC labels = %v, want the Sandbox's name and UID", labels)
 	}
-	if labels := getOrNil[corev1.ConfigMap](t, c, client.ObjectKeyFromObject(foreign)).Labels; len(labels) != 1 {
-		t.Errorf("a ConfigMap the Sandbox does not control was labelled %v", labels)
+	if labels := getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(foreign)).Labels; len(labels) != 1 {
+		t.Errorf("a PVC the Sandbox does not control was labelled %v", labels)
 	}
 }
 

@@ -13,13 +13,13 @@ import (
 )
 
 // CLEANUP(added 2026-12-05): delete labelChildren and its call once no Sandbox child on staging lacks the UID label:
-//   `kubectl -n agentplane-staging get pods,pvc,configmaps,vm -l 'agentplane.allegedly.works/sandbox,!agentplane.allegedly.works/sandbox-uid'`
+//   `kubectl -n agentplane-staging get pods,pvc,vm -l 'agentplane.allegedly.works/sandbox,!agentplane.allegedly.works/sandbox-uid'`
 //   lists nothing that a Sandbox controls.
 
-// labelChildren adds the Sandbox's UID label to the Pods, PVCs, ConfigMaps and VMs it controls that were made
-// without it.
+// labelChildren adds the Sandbox's UID label to the Pods, PVCs and VMs it controls that were made without it. The
+// launch ConfigMap takes it from ensureLaunch's next apply.
 func (r *Reconciler) labelChildren(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	lists := []client.ObjectList{&corev1.PodList{}, &corev1.PersistentVolumeClaimList{}, &corev1.ConfigMapList{}}
+	lists := []client.ObjectList{&corev1.PodList{}, &corev1.PersistentVolumeClaimList{}}
 	if r.KubeVirt {
 		lists = append(lists, &kubevirtv1.VirtualMachineList{})
 	}
@@ -32,9 +32,8 @@ func (r *Reconciler) labelChildren(ctx context.Context, sandbox *sandboxapi.Sand
 			if !metav1.IsControlledBy(child, sandbox) || child.GetLabels()[sandboxapi.SandboxUIDLabel] == string(sandbox.UID) {
 				return nil
 			}
-			patch := client.MergeFrom(child.DeepCopyObject().(client.Object))
 			child.SetLabels(withSandboxLabels(child.GetLabels(), sandbox))
-			return r.Patch(ctx, child, patch)
+			return r.Update(ctx, child)
 		}); err != nil {
 			return err
 		}
