@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kubevirtv1 "kubevirt.io/api/core/v1"
@@ -28,10 +28,10 @@ const (
 	EnvironmentRuntimeWorkloadTrustFile       = "workload-ca.crt"
 )
 
-func withEnvironmentRuntimeTLS(template *sandboxapi.SandboxTemplate, spec *corev1.PodSpec, secretName string) *unready {
+func withEnvironmentRuntimeTLS(template *recordstore.Template, spec *corev1.PodSpec, secretName string) *unready {
 	i := slices.IndexFunc(spec.Containers, func(container corev1.Container) bool { return container.Name == EnvironmentRuntimeContainer })
 	if i < 0 {
-		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("SandboxTemplate %s has no %s container", template.Name, EnvironmentRuntimeContainer)}
+		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s has no %s container", template.Name, EnvironmentRuntimeContainer)}
 	}
 	proxy := slices.IndexFunc(spec.InitContainers, func(container corev1.Container) bool { return container.Name == EnvironmentRuntimeEgressSidecar })
 	proxyIsInit := proxy >= 0
@@ -47,7 +47,7 @@ func withEnvironmentRuntimeTLS(template *sandboxapi.SandboxTemplate, spec *corev
 	// without declaring the volume itself, so check every container before injection.
 	if slices.ContainsFunc(spec.Volumes, func(volume corev1.Volume) bool { return volume.Name == EnvironmentRuntimeTLSVolumeName }) ||
 		slices.ContainsFunc(spec.Containers, reservedMount) || slices.ContainsFunc(spec.InitContainers, reservedMount) {
-		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("SandboxTemplate %s defines the reserved Environment Runtime TLS volume or mount", template.Name)}
+		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the reserved Environment Runtime TLS volume or mount", template.Name)}
 	}
 	mode := int32(0440)
 	spec.Volumes = append(spec.Volumes, corev1.Volume{
@@ -86,14 +86,14 @@ func withEnvironmentRuntimeTLS(template *sandboxapi.SandboxTemplate, spec *corev
 	return nil
 }
 
-func withEnvironmentRuntimeTLSDisk(template *sandboxapi.SandboxTemplate, instance *kubevirtv1.VirtualMachineInstanceSpec, secretName string) *unready {
+func withEnvironmentRuntimeTLSDisk(template *recordstore.Template, instance *kubevirtv1.VirtualMachineInstanceSpec, secretName string) *unready {
 	reserved := []string{EnvironmentRuntimeTLSVolumeName, EnvironmentRuntimeTrustVolumeName, EnvironmentRuntimeWorkloadTrustVolumeName}
 	if slices.ContainsFunc(instance.Volumes, func(volume kubevirtv1.Volume) bool {
 		return slices.Contains(reserved, volume.Name)
 	}) || slices.ContainsFunc(instance.Domain.Devices.Filesystems, func(filesystem kubevirtv1.Filesystem) bool {
 		return slices.Contains(reserved, filesystem.Name)
 	}) {
-		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("SandboxTemplate %s defines the reserved Environment Runtime TLS volume", template.Name)}
+		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the reserved Environment Runtime TLS volume", template.Name)}
 	}
 	instance.Volumes = append(instance.Volumes, kubevirtv1.Volume{
 		Name: EnvironmentRuntimeTLSVolumeName,

@@ -21,7 +21,11 @@ from agentplane.system_tests.driver.environment_transport import (
     ENVIRONMENT_SERVICE,
     EnvironmentServiceClient,
 )
-from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_SVID_SECRET, RUNTIME_PROXY_TEST_READER_SECRET
+from agentplane.system_tests.driver.native_auth import (
+    CROSSPLANE_PROVIDER_TEST_SVID_SECRET,
+    NATIVE_CLIENT_SVID_SECRET,
+    RUNTIME_PROXY_TEST_READER_SECRET,
+)
 from agentplane.system_tests.driver.tls import service_svid_credentials
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
@@ -130,6 +134,14 @@ async def native_environment_client(
         channel_credentials=credentials,
         server_name=f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local",
     ) as environment:
+        yield environment
+
+
+@asynccontextmanager
+async def template_writer_client(cluster: Cluster) -> AsyncIterator[EnvironmentServiceClient]:
+    """EnvironmentService as the fixture's template writer, which writes the templates Sandboxes name."""
+    credentials = await service_svid_credentials(cluster, CROSSPLANE_PROVIDER_TEST_SVID_SECRET)
+    async with native_environment_client(cluster, credentials) as environment:
         yield environment
 
 

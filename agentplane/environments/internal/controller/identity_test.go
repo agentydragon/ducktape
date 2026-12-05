@@ -59,7 +59,7 @@ func defaultIdentityOf(t *testing.T, r *Reconciler) auth.Identity {
 // it is empty.
 func newIdentityReconciler(t *testing.T, identity string, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
-	r, c := newReconciler(t, true, append(objects, testTemplate("test-image:v1"))...)
+	r, c := newReconciler(t, true, testTemplate("test-image:v1"), objects...)
 	sandbox := getSandbox(t, c)
 	sandbox.Spec.Identity = nil
 	if identity != "" {

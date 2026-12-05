@@ -56,19 +56,20 @@ func validateLaunchOrigin(origin *environmentpb.EnvironmentLaunchOrigin) error {
 	return nil
 }
 
-func (s *Service) templateAccess(ctx context.Context) (*management.Access, error) {
+// templateLister admits the services that launch or manage Environments to list the templates they can name.
+func (s *Service) templateLister(ctx context.Context) error {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	switch admitted := admission.(type) {
 	case auth.ServiceAdmission:
 		if !s.serviceLaunchers.Has(admitted.Caller.SPIFFEID) && !s.serviceManagers.Has(admitted.Caller.SPIFFEID) {
-			return nil, status.Error(codes.PermissionDenied, "service caller cannot list environment templates")
+			return status.Error(codes.PermissionDenied, "service caller cannot list environment templates")
 		}
-		return management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID})
+		return nil
 	default:
-		return nil, status.Error(codes.PermissionDenied, "caller cannot list environment templates")
+		return status.Error(codes.PermissionDenied, "caller cannot list environment templates")
 	}
 }
 
@@ -83,13 +84,15 @@ func (s *Service) mutationTarget(target *identitypb.EnvironmentTarget) (string, 
 }
 
 func (s *Service) ListEnvironmentTemplates(ctx context.Context, _ *emptypb.Empty) (*environmentpb.ListEnvironmentTemplatesResponse, error) {
-	access, err := s.templateAccess(ctx)
-	if err != nil {
+	if err := s.templateLister(ctx); err != nil {
 		return nil, err
 	}
-	names, err := access.ListTemplates(ctx)
+	if s.records == nil {
+		return nil, status.Error(codes.FailedPrecondition, "environment templates need the record store")
+	}
+	names, err := s.records.TemplateNames(ctx)
 	if err != nil {
-		return nil, managementError(ctx, err)
+		return nil, templateError(ctx, err)
 	}
 	return &environmentpb.ListEnvironmentTemplatesResponse{Names: names}, nil
 }

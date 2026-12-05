@@ -224,7 +224,7 @@ func TestIdleSuspendDeadlineRestartsWithControllerMemoryTimer(t *testing.T) {
 		Claims: sandboxclaims.Disabled(),
 		Client: r.Client, Objects: r.Objects, KubeVirt: r.KubeVirt,
 		Quiescer: r.Quiescer, Credentials: r.Credentials, Identities: r.Identities, Now: r.Now,
-		States: NewRuntimeStates(nil, r.Now),
+		States: NewRuntimeStates(nil, r.Now), Templates: r.Templates,
 	}
 	reconcileOnce(t, restarted)
 	got := getSandbox(t, c).Status.IdleSuspendAt

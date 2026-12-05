@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
@@ -69,7 +70,7 @@ func (ReplacePod) isOutcome()    {}
 
 // Decide requests credentials and returns the child/status action for the controller. Template is
 // required only when there is no child and needsRuntime is true. Objects are never mutated.
-func (r Requests) Decide(ctx context.Context, sandbox *sandboxapi.Sandbox, w Workload, needsRuntime bool, template *sandboxapi.SandboxTemplate) (Outcome, error) {
+func (r Requests) Decide(ctx context.Context, sandbox *sandboxapi.Sandbox, w Workload, needsRuntime bool, template *recordstore.Template) (Outcome, error) {
 	switch {
 	case w.Pod != nil:
 		return r.ensurePod(ctx, sandbox, w)

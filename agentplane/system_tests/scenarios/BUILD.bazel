@@ -474,8 +474,6 @@ py_library(
     name = "workload_trust",
     srcs = ["workload_trust.py"],
     deps = [
-        "//agentplane:crd_group",
-        "//agentplane:sandbox_resource",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/system_tests/driver:cluster",

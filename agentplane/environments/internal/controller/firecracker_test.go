@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
@@ -27,7 +28,7 @@ func (s *testFirecrackerStatus) Read(context.Context, *corev1.Pod) (FirecrackerS
 	return s.state, s.err
 }
 
-func firecrackerTemplate() *sandboxapi.SandboxTemplate {
+func firecrackerTemplate() *recordstore.Template {
 	template := testTemplate("launcher:v1")
 	template.Spec.Pod.Spec.Containers[0].VolumeMounts = nil
 	template.Spec.Firecracker = &sandboxapi.FirecrackerTemplate{
@@ -74,7 +75,7 @@ func TestFirecrackerRenderAndLayout(t *testing.T) {
 
 func TestFirecrackerSuspendResumeKeepsPodAndChecksSupervisorUID(t *testing.T) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: sandboxName, Namespace: namespace, UID: "pod-one", Labels: map[string]string{EnvironmentBackendLabel: "firecracker"}, Annotations: map[string]string{FirecrackerRunningAnnotation: "true"}}}
-	r, c := newReconciler(t, true, pod)
+	r, c := newReconciler(t, true, nil, pod)
 	status := &testFirecrackerStatus{state: FirecrackerState{PodUID: "wrong", Phase: "suspended"}}
 	r.FirecrackerStatus = status
 	sandbox := getSandbox(t, c)
@@ -342,7 +343,7 @@ func TestFirecrackerLauncherLossAfterStatusConflictRetainsState(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			restarted := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), Identities: r.Identities, States: NewRuntimeStates(nil, r.Now), Now: r.Now, Quiescer: &fakeQuiescer{}}
+			restarted := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), Identities: r.Identities, States: NewRuntimeStates(nil, r.Now), Now: r.Now, Quiescer: &fakeQuiescer{}, Templates: r.Templates}
 			if _, err := restarted.Reconcile(ctx, request); err != nil {
 				t.Fatal(err)
 			}

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"sort"
 	"time"
 	"unicode/utf8"
 
@@ -65,20 +64,6 @@ func New(
 		return nil, err
 	}
 	return &Access{namespace: namespace, identities: identities, claims: claims, records: records, reader: reader, actor: actor}, nil
-}
-
-// ListTemplates returns the sorted names of templates in the Sandbox namespace.
-func (a *Access) ListTemplates(ctx context.Context) ([]string, error) {
-	var templates sandboxapi.SandboxTemplateList
-	if err := a.records.Objects.List(ctx, &templates, client.InNamespace(a.namespace)); err != nil {
-		return nil, fmt.Errorf("list SandboxTemplates: %w", err)
-	}
-	names := make([]string, 0, len(templates.Items))
-	for _, template := range templates.Items {
-		names = append(names, template.Name)
-	}
-	sort.Strings(names)
-	return names, nil
 }
 
 // Create validates and creates a running Sandbox, applying the process defaults and recording an

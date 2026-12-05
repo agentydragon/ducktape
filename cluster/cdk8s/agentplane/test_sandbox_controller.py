@@ -109,9 +109,7 @@ def test_controller_uses_its_mounted_service_certificate(
     assert listener.client_ca_file is None
 
 
-def test_controller_mirrors_records_into_its_own_retained_database(
-    staging_manifests: list[dict[str, Any]], controller_settings: Settings
-) -> None:
+def test_controller_mirrors_records_into_its_own_retained_database(staging_manifests: list[dict[str, Any]]) -> None:
     deployment = find_resource(staging_manifests, "Deployment", sandbox_controller.NAME)
     namespace = deployment["metadata"]["namespace"]
     container = one(deployment["spec"]["template"]["spec"]["containers"])
@@ -122,7 +120,6 @@ def test_controller_mirrors_records_into_its_own_retained_database(
     uri = urlsplit(credentials["spec"]["target"]["template"]["data"][ref["key"]])
     assert (uri.path, uri.username) == (f"/{database['name']}", database["owner"])
     assert database["databaseReclaimPolicy"] == "retain"
-    assert controller_settings.record_store is not None
 
     policy = find_resource(staging_manifests, "CiliumNetworkPolicy", sandbox_controller.NAME)["spec"]
     assert any(

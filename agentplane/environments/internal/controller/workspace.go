@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -24,7 +25,7 @@ func layoutMismatch(message string) *unready {
 	return &unready{reason: "VolumeLayoutMismatch", message: message}
 }
 
-func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate) (*unready, error) {
+func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandboxapi.Sandbox, template *recordstore.Template) (*unready, error) {
 	workspace := template.Spec.WorkspaceVolume
 	pvc, err := r.claim(ctx, sandbox, WorkspaceVolumeName(sandbox.Name))
 	if err != nil {

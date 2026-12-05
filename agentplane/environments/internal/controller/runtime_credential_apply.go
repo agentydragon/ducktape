@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -40,7 +41,7 @@ func credentialGate(gate *runtimecredentials.Gate) *unready {
 }
 
 func (r *Reconciler) ensureRuntimeCredential(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, needsRuntime bool) (workload, *unready, error) {
-	var template *sandboxapi.SandboxTemplate
+	var template *recordstore.Template
 	if w.pod == nil && w.vm == nil && w.vmi == nil && needsRuntime {
 		var blocked *unready
 		var err error

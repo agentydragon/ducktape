@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
-import copy
 import json
 import ssl
 import tempfile
@@ -22,15 +21,15 @@ from enum import StrEnum
 from pathlib import Path
 from uuid import uuid4
 
-from agentplane.crd_group import GROUP
+from google.protobuf.json_format import MessageToDict
+
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2
-from agentplane.sandbox_resource import SANDBOX_API_VERSION
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward
 from agentplane.system_tests.driver.environment_transport import is_ready
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, scenario_identity
-from agentplane.system_tests.driver.native_platform import native_environment_client
+from agentplane.system_tests.driver.native_platform import native_environment_client, template_writer_client
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE
 from agentplane.system_tests.driver.sandbox_cleanup import delete_sandbox
 from agentplane.system_tests.driver.tls import service_root_certificates
@@ -280,8 +279,8 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
     Ready. Swapping the same file to the Sandbox's own credential makes it Ready, so Environments was
     dialing that address and only the issuer differed. The real runner `view` stays connected."""
     name = f"systest-impostor-{uuid4().hex[:8]}"
-    base = await _object(cluster, f"sandboxtemplates.{GROUP}", POD_TEMPLATE)
-    spec = copy.deepcopy(base["spec"])
+    async with template_writer_client(cluster) as templates:
+        spec = MessageToDict((await templates.get_template(POD_TEMPLATE)).spec)
     pod = spec["pod"]["spec"]
     config_volume = next(v for v in pod["volumes"] if v["name"] == _RUNTIME_CONFIG_VOLUME)
     base_config = await _object(cluster, "configmap", config_volume["configMap"]["name"])
@@ -301,6 +300,7 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
     pod["volumes"].append({"name": "impostor-leaf", "secret": {"secretName": name}})
     async with contextlib.AsyncExitStack() as cleanup:
         environment = await cleanup.enter_async_context(native_environment_client(cluster))
+        templates = await cleanup.enter_async_context(template_writer_client(cluster))
         identity = await cleanup.enter_async_context(scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
         await cluster.kubectl(
             "create",
@@ -314,18 +314,8 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
             },
         )
         cleanup.push_async_callback(cluster.kubectl, "delete", "configmap", name, "--wait=false")
-        await cluster.kubectl(
-            "create",
-            "-f",
-            "-",
-            body={
-                "apiVersion": SANDBOX_API_VERSION,
-                "kind": "SandboxTemplate",
-                "metadata": {"name": name, "namespace": cluster.namespace},
-                "spec": spec,
-            },
-        )
-        cleanup.push_async_callback(cluster.kubectl, "delete", f"sandboxtemplates.{GROUP}", name, "--wait=false")
+        template = await templates.create_template(name, spec)
+        cleanup.push_async_callback(templates.delete_template, template)
         target = await environment.create_environment(
             environment_service_pb2.CreateEnvironmentRequest(name=name, template=name, identity=identity["name"])
         )

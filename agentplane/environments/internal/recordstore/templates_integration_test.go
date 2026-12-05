@@ -1,9 +1,12 @@
 package recordstore
 
 import (
+	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
@@ -117,5 +120,53 @@ func TestConcurrentRetriesOfAKeyedCreateMakeOneTemplate(t *testing.T) {
 		if errs[i] != nil || uids[i] != uids[0] {
 			t.Fatalf("attempt %d = %s, %v; want every attempt to return %s", i, uids[i], errs[i], uids[0])
 		}
+	}
+}
+
+func TestTemplateWritesNotifyTheirName(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	store, _ := openMigrated(t)
+	if err := store.Listen(ctx); err != nil {
+		t.Fatal(err)
+	}
+	names := make(chan string, 8)
+	_, stop, err := store.SubscribeTemplateNames(func(name string) { names <- name })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+
+	created, err := store.CreateTemplate(ctx, testTemplate, templateSpec("test-state"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := received(t, ctx, names, "create"); got != testTemplate {
+		t.Fatalf("create named %q", got)
+	}
+	// A create refused for a taken name changes nothing, so the next name is the next write's.
+	if _, err := store.CreateTemplate(ctx, testTemplate, templateSpec("test-state"), nil); !errors.Is(err, ErrTemplateExists) {
+		t.Fatalf("second create of the name = %v, want ErrTemplateExists", err)
+	}
+	if _, err := store.CreateTemplate(ctx, "test-template-other", templateSpec("test-state"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := received(t, ctx, names, "second create"); got != "test-template-other" {
+		t.Fatalf("after a refused create, the next change named %q", got)
+	}
+	if _, err := store.UpdateTemplate(ctx, testTemplate, created.UID, templateSpec("test-updated")); err != nil {
+		t.Fatal(err)
+	}
+	if got := received(t, ctx, names, "update"); got != testTemplate {
+		t.Fatalf("update named %q", got)
+	}
+	if err := store.DeleteTemplate(ctx, testTemplate, created.UID); err != nil {
+		t.Fatal(err)
+	}
+	if got := received(t, ctx, names, "delete"); got != testTemplate {
+		t.Fatalf("delete named %q", got)
+	}
+	if got, err := store.TemplateNames(ctx); err != nil || !slices.Equal(got, []string{"test-template-other"}) {
+		t.Fatalf("template names = %v, %v", got, err)
 	}
 }

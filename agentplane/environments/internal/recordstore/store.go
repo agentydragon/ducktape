@@ -49,13 +49,13 @@ func Open(ctx context.Context, databaseURL string, maxConnections int) (*Store, 
 	return &Store{db: db, databaseURL: databaseURL}, nil
 }
 
-// Listen starts following Channel, which the Subscribe methods and Ready need. It returns once the LISTEN connection
-// is up; the connection reconnects by itself, and every reconnect wakes the subscribers.
+// Listen starts following Channel and TemplateChannel, which the Subscribe methods and Ready need. It returns once the
+// LISTEN connection is up; the connection reconnects by itself, and every reconnect wakes the subscribers.
 func (s *Store) Listen(ctx context.Context) error {
 	if s.changes != nil {
 		return errors.New("Sandbox record store is already listening")
 	}
-	hub, err := wakeups.Listen(ctx, s.databaseURL, Channel)
+	hub, err := wakeups.Listen(ctx, s.databaseURL, Channel, TemplateChannel)
 	if err != nil {
 		return fmt.Errorf("listen to Sandbox record changes: %w", err)
 	}

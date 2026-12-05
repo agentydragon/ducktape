@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
@@ -28,7 +29,7 @@ func workspaceBinding(sandbox *sandboxapi.Sandbox) *sandboxapi.WorkspaceBinding 
 	return sandbox.Status.Volumes.Workspace
 }
 
-func workspaceTemplate(kind string, layout sandboxapi.VolumeLayoutType) *sandboxapi.SandboxTemplate {
+func workspaceTemplate(kind string, layout sandboxapi.VolumeLayoutType) *recordstore.Template {
 	template := testWorkspaceVMTemplate("guest:v1")
 	w := template.Spec.WorkspaceVolume
 	w.Layout = sandboxapi.VolumeLayout{Type: layout}
@@ -101,22 +102,22 @@ func TestWorkspaceCreationRecordsLayoutAndRendersSupportedAttachments(t *testing
 }
 
 func TestWorkspaceChangeRefusesResumeAndRetainsClaimAndHaltedVM(t *testing.T) {
-	changes := map[string]func(*sandboxapi.SandboxTemplate){
-		"layout": func(s *sandboxapi.SandboxTemplate) {
+	changes := map[string]func(*recordstore.Template){
+		"layout": func(s *recordstore.Template) {
 			s.Spec.WorkspaceVolume.Layout = sandboxapi.VolumeLayout{Type: sandboxapi.DirectoryTree}
 			s.Spec.VM.Template.Spec.Domain.Devices.Disks = slices.DeleteFunc(s.Spec.VM.Template.Spec.Domain.Devices.Disks, func(d kubevirtv1.Disk) bool { return d.Name == workspaceVolume })
 		},
-		"filesystem": func(s *sandboxapi.SandboxTemplate) { s.Spec.WorkspaceVolume.Layout.Filesystem = "xfs" },
-		"mode": func(s *sandboxapi.SandboxTemplate) {
+		"filesystem": func(s *recordstore.Template) { s.Spec.WorkspaceVolume.Layout.Filesystem = "xfs" },
+		"mode": func(s *recordstore.Template) {
 			mode := corev1.PersistentVolumeBlock
 			s.Spec.WorkspaceVolume.Claim.VolumeMode = &mode
 			s.Spec.WorkspaceVolume.Layout.Type = sandboxapi.BlockFilesystem
 		},
-		"claim": func(s *sandboxapi.SandboxTemplate) {
+		"claim": func(s *recordstore.Template) {
 			s.Spec.WorkspaceVolume.Claim.Resources.Requests[corev1.ResourceStorage] = resource.MustParse("3Gi")
 		},
-		"removed": func(s *sandboxapi.SandboxTemplate) { s.Spec.WorkspaceVolume = nil },
-		"pod":     func(s *sandboxapi.SandboxTemplate) { *s = *workspaceTemplate("pod", sandboxapi.DirectoryTree) },
+		"removed": func(s *recordstore.Template) { s.Spec.WorkspaceVolume = nil },
+		"pod":     func(s *recordstore.Template) { *s = *workspaceTemplate("pod", sandboxapi.DirectoryTree) },
 	}
 	for name, change := range changes {
 		t.Run(name, func(t *testing.T) {
@@ -132,7 +133,7 @@ func TestWorkspaceChangeRefusesResumeAndRetainsClaimAndHaltedVM(t *testing.T) {
 			reconcileOnce(t, r)
 			before := getVM(t, c)
 			change(template)
-			replaceTemplate(t, c, template)
+			replaceTemplate(t, r, template)
 			setRunning(t, c, true)
 			reconcileOnce(t, r)
 			after := getWorkspacePVC(t, c)
@@ -313,7 +314,7 @@ func TestLaunchGateKeepsEndedWorkloadBeforeReplacement(t *testing.T) {
 	// The Identity goes, so no replacement may start: the gate must keep the ended Pod.
 	deleteIdentity(t, r, defaultIdentityOf(t, r))
 	template.Spec.WorkspaceVolume.Layout = sandboxapi.VolumeLayout{Type: sandboxapi.RawDiskImage, Filesystem: "ext4"}
-	replaceTemplate(t, c, template)
+	replaceTemplate(t, r, template)
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil {
 		t.Fatal("launch gate bypassed the retained-volume validation before deleting the ended Pod")
@@ -326,7 +327,7 @@ func TestDirectoryWorkspaceSurvivesCompatibleVMToPodTransition(t *testing.T) {
 	claim := getWorkspacePVC(t, c)
 	setRunning(t, c, false)
 	reconcileOnce(t, r)
-	replaceTemplate(t, c, workspaceTemplate("pod", sandboxapi.DirectoryTree))
+	replaceTemplate(t, r, workspaceTemplate("pod", sandboxapi.DirectoryTree))
 	setRunning(t, c, true)
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
@@ -341,7 +342,7 @@ func TestKindChangeCannotDiscardCustomVMDataVolumeDisks(t *testing.T) {
 	setRunning(t, c, false)
 	reconcileOnce(t, r)
 	before := getVM(t, c)
-	replaceTemplate(t, c, testTemplate("runner:v1"))
+	replaceTemplate(t, r, testTemplate("runner:v1"))
 	setRunning(t, c, true)
 	reconcileOnce(t, r)
 	if getPod(t, c) != nil || !equality.Semantic.DeepEqual(before.Spec, getVM(t, c).Spec) {
@@ -364,7 +365,7 @@ func TestSealedSuspendedSandboxCanDeleteDespiteChangedWorkspaceLayout(t *testing
 		t.Fatal(err)
 	}
 	template.Spec.WorkspaceVolume.Layout.Filesystem = "xfs"
-	replaceTemplate(t, c, template)
+	replaceTemplate(t, r, template)
 	deleteSandbox(t, c)
 	// One pass deletes the VM, the next its volumes, the last lets the Sandbox go.
 	for range 3 {
@@ -386,7 +387,7 @@ func TestTemplateEditAfterBindingPersistenceCannotChangeValidatedAttachment(t *t
 			}
 			if sandbox, ok := obj.(*sandboxapi.Sandbox); ok && workspaceBinding(sandbox) != nil && !changed {
 				changed = true
-				replaceTemplate(t, c, workspaceTemplate("vm", sandboxapi.DirectoryTree))
+				replaceTemplate(t, r, workspaceTemplate("vm", sandboxapi.DirectoryTree))
 			}
 			return nil
 		},

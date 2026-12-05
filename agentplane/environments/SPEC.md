@@ -2,8 +2,8 @@
 
 Reconciles Agentplane's own `Sandbox` (`agentplane/crds/manifests/crd-sandboxes.yaml`) into Pods,
 a KubeVirt VirtualMachine, or a Firecracker launcher Pod, and the state PVC. A Sandbox is its state,
-running or not; an **incarnation** is one Pod, or one run of the VM. Its `SandboxTemplate` sets
-exactly one of `pod`, `vm`, or `firecracker`.
+running or not; an **incarnation** is one Pod, or one run of the VM. The template it names, a record in the
+Environments database, sets exactly one of `pod`, `vm`, or `firecracker`.
 
 ## Deployment settings
 
@@ -34,7 +34,7 @@ RPCs for up to five seconds before force-closing them. Leadership loss shuts dow
 its RPC listener; clients reconnect and reconcile uncertain mutation outcomes without automatic replay.
 
 EnvironmentService admits workload and exact-role service SVIDs only, without TokenReview. Configure
-service SVID allowlists and typed service delegation. `template_writers` lists the service SVIDs that may read and write templates, and needs `record_store`. The staging render grants no TokenReview
+service SVID allowlists and typed service delegation. `template_writers` lists the service SVIDs that may read and write templates. The staging render grants no TokenReview
 (`test_workload_trust.py`) and Sandbox Pods project no Dispatcher or History audience token
 (`test_egress.py`), so no projected-token cleanup remains here.
 
@@ -86,7 +86,7 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
 
 ## State PVC
 
-- Every Sandbox gets one PVC, `<sandbox>-state`, created from its `SandboxTemplate`'s claim when
+- Every Sandbox gets one PVC, `<sandbox>-state`, created from its template's claim when
   the Sandbox is created, whether or not it is running.
 - `stateVolume.layout` is required and accepts `DirectoryTree` for Pod and VM templates, or
   `RawDiskImage` with `ext4` for Firecracker; both use a `Filesystem` claim.
@@ -161,7 +161,7 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   either never changes a running Pod or VM, its kind included.
 - Runtime control uses the Environment Runtime as an mTLS server. The Environments Runtime proxy is its command client;
   the Sandbox Controller has a dedicated SVID authorized only for passive state observation. The
-  controller exposes no transport choice on a `SandboxTemplate` and labels workloads only with the
+  controller exposes no transport choice on a template and labels workloads only with the
   credential ID each incarnation was started with.
   Its direct `WatchState(observe_only=true)` names the accepted workload Pod UID (the
   virt-launcher Pod UID for a VM). Runtime uses this authenticated observation to bind the

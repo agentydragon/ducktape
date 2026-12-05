@@ -449,19 +449,6 @@ func (c *lostCreateClient) Create(ctx context.Context, object client.Object, opt
 	return apierrors.NewAlreadyExists(sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource(), object.GetName())
 }
 
-func TestListTemplates(t *testing.T) {
-	access, _ := newAccess(t,
-		&sandboxapi.SandboxTemplate{ObjectMeta: metav1.ObjectMeta{Name: "z-template", Namespace: namespace}},
-		&sandboxapi.SandboxTemplate{ObjectMeta: metav1.ObjectMeta{Name: "a-template", Namespace: namespace}})
-	names, err := access.ListTemplates(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fmt.Sprint(names) != "[a-template z-template]" {
-		t.Fatalf("templates = %v", names)
-	}
-}
-
 type createOutcomeClient struct {
 	client.Client
 	outcome func(context.Context, client.Object) error

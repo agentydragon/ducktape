@@ -20,7 +20,7 @@ the App has no raw-proxy grant. The Sessions binary serves neither EnvironmentSe
 and Executor, and starts no direct Runtime watches.
 
 Reconciles `Sandbox` into retained state and optional workspace PVCs and, while running as the
-`Identity` its spec names, one Pod or KubeVirt VM from its `SandboxTemplate`. Contract: [`SPEC.md`](SPEC.md). The CRDs are in
+`Identity` its spec names, one Pod or KubeVirt VM from the template it names. Contract: [`SPEC.md`](SPEC.md). The CRDs are in
 [`agentplane/crds`](../crds/BUILD.bazel). The integration app submits Sandbox desired state and
 operator grants through the Kubernetes API; this controller reconciles each Sandbox and owns its
 status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
@@ -63,8 +63,9 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   check them directly. The pinned upstream `controller-gen` binary and Go SDK run with declared
   Bazel inputs, so no generated Go file is committed.
 - [`controller.go`](internal/controller/controller.go): one reconcile per `Sandbox`. Its VM, VMI, ConfigMap,
-  WorkloadCredential, Pods and state PVC (by the Sandbox label) and the templates it names map back to it;
-  an Identity change retries every Sandbox. Every object the controller makes for a
+  WorkloadCredential, Pods and state PVC (by the Sandbox label) map back to it; a template's record store notice
+  ([`templates.go`](internal/controller/templates.go)) retries the Sandboxes naming it, and an Identity change
+  retries every Sandbox. Every object the controller makes for a
   Sandbox also carries the Sandbox's UID label (`agentplane.allegedly.works/sandbox-uid`), which names its
   Sandbox without an owner reference or the name.
 - [`teardown.go`](internal/controller/teardown.go): a deleted Sandbox's Pod and VM, then its PVCs and launch
@@ -100,7 +101,8 @@ retain their creation records and are never reapplied from a changed template.
 ## Running
 
 The cdk8s construct in `cluster/cdk8s/agentplane/sandbox_controller.py` owns the Environments
-Deployment and RBAC. SandboxTemplates live in `environment_sandbox.py`. CI publishes the serving
+Deployment and RBAC. The templates' specs are rendered in `environment_sandbox.py`, and staging declares them as
+EnvironmentTemplate records (`staging.py`). CI publishes the serving
 image as `agentplane-environments`. The process reads strict YAML settings from the path in
 `AGENTPLANE_ENVIRONMENTS_CONFIG_FILE`. Static settings are authored in [`settings.py`](settings.py).
 
@@ -115,7 +117,7 @@ VirtualMachines and VMIs. Without that API, VM Sandboxes report `Running=False` 
 in-cluster config or `KUBECONFIG`, serves metrics on `:8080` and `/healthz`/`/readyz`
 on `:8081`, and replicas elect a leader by a Lease in the namespace.
 
-With the optional `record_store` block, every replica migrates the Environments PostgreSQL database
+With the required `record_store` block, every replica migrates the Environments PostgreSQL database
 (URL in `AGENTPLANE_ENVIRONMENTS_DATABASE_URL`) before the manager starts. The leader then copies each
 Sandbox in the namespace into `sandbox_record`, one row per name holding the whole object and, in its
 own column, its resource version; it removes the row once the API server no longer has the name. A
@@ -142,9 +144,13 @@ deleted Sandbox's row once its teardown ends; it is woken by row notices and rel
 connection returns. The mirror is off. Rows have no admission, so EnvironmentService checks what the CRD did:
 an Identity changes only while nothing runs.
 
-The record store also holds `environment_template` rows, written through EnvironmentService's
-template RPCs by the services in `environment_service.template_writers`
-([service README](internal/service/README.md)). Nothing reads them yet.
+The record store also holds the templates Sandboxes name, as `environment_template` rows written through
+EnvironmentService's template RPCs by the services in `environment_service.template_writers`
+([service README](internal/service/README.md)): in staging the Crossplane provider, in the system tests the
+fixture's stand-in for it. Each write NOTIFYs `environment_template_changes` with the template's name. The
+controller reads a Sandbox's template from its row at each start, retries the Sandboxes naming a template when its
+notice arrives, and those naming any template when the LISTEN connection drops or returns. `ListEnvironmentTemplates`
+lists the rows.
 
 ## Design notes
 

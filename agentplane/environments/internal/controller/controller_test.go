@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -19,6 +20,7 @@ import (
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
+	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -51,9 +53,20 @@ var (
 	launchKey  = client.ObjectKey{Namespace: namespace, Name: LaunchConfigMapName(sandboxName)}
 )
 
-func testTemplate(image string) *sandboxapi.SandboxTemplate {
-	return &sandboxapi.SandboxTemplate{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: templateName},
+// replaceTemplate stores template under its name in r's template store, as a template writer would.
+func replaceTemplate(t *testing.T, r *Reconciler, template *recordstore.Template) {
+	t.Helper()
+	templates := r.Templates.(testTemplates)
+	if _, ok := templates[template.Name]; !ok {
+		t.Fatalf("no template %s to replace", template.Name)
+	}
+	templates[template.Name] = recordstore.Template{Name: template.Name, UID: templates[template.Name].UID, Spec: *template.Spec.DeepCopy()}
+}
+
+func testTemplate(image string) *recordstore.Template {
+	return &recordstore.Template{
+		Name: templateName,
+		UID:  uuid.MustParse("00000000-0000-4000-8000-000000000001"),
 		Spec: sandboxapi.SandboxTemplateSpec{
 			Pod: &corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app.kubernetes.io/name": "test-runner"}},
@@ -73,7 +86,8 @@ func testTemplate(image string) *sandboxapi.SandboxTemplate {
 	}
 }
 
-func newReconciler(t *testing.T, running bool, objects ...client.Object) (*Reconciler, client.WithWatch) {
+// newReconciler is a controller over the fixture Sandbox, which names template; nil stores no template.
+func newReconciler(t *testing.T, running bool, template *recordstore.Template, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
 	scheme := testscheme.New(t)
 	addCertificateKind(scheme)
@@ -114,6 +128,10 @@ func newReconciler(t *testing.T, running bool, objects ...client.Object) (*Recon
 		Client: c, Objects: c, KubeVirt: true, Quiescer: &fakeQuiescer{},
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
 		Credentials: testRequester(t, c), Identities: policy.View(), Now: func() time.Time { return testNow },
+		Templates: testTemplates{},
+	}
+	if template != nil {
+		r.Templates.(testTemplates)[template.Name] = recordstore.Template{Name: template.Name, UID: template.UID, Spec: *template.Spec.DeepCopy()}
 	}
 	registerIdentities(t, r, policy, identity)
 	return r, c
@@ -609,15 +627,7 @@ func TestStartResolvesTheTemplateAsItIsThen(t *testing.T) {
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
 
-	template := testTemplate("test-image:v2")
-	var current sandboxapi.SandboxTemplate
-	if err := c.Get(context.Background(), client.ObjectKeyFromObject(template), &current); err != nil {
-		t.Fatal(err)
-	}
-	current.Spec = template.Spec
-	if err := c.Update(context.Background(), &current); err != nil {
-		t.Fatal(err)
-	}
+	replaceTemplate(t, r, testTemplate("test-image:v2"))
 	setRunning(t, c, true)
 	reconcileOnce(t, r)
 	pod := getPod(t, c)
@@ -663,7 +673,7 @@ func TestSuspendedThenResumedPodRunsTheCurrentTemplateAndRecordsItsSpec(t *testi
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	before := getPod(t, c)
-	replaceTemplate(t, c, testTemplate("test-image:v2"))
+	replaceTemplate(t, r, testTemplate("test-image:v2"))
 	setRunning(t, c, false)
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
@@ -697,33 +707,31 @@ func TestUnrunnableSandboxStartsNoWorkload(t *testing.T) {
 
 	for _, tc := range []struct {
 		name, reason   string
+		template       *recordstore.Template
 		objects        []client.Object
 		noKubeVirt     bool
 		noStatePVC     bool
 		noWorkspacePVC bool
 	}{
 		{name: "MissingTemplateBlocksStart", reason: "TemplateNotFound", noStatePVC: true},
-		{name: "TemplateDefiningTheStateVolumeIsRefused", reason: "TemplateInvalid", objects: []client.Object{stateVolumeDefined}},
-		{name: "StateVolumeTheSandboxDoesNotOwnIsNotUsed", reason: "StateVolumeConflict", objects: []client.Object{
-			testTemplate("test-image:v1"),
+		{name: "TemplateDefiningTheStateVolumeIsRefused", reason: "TemplateInvalid", template: stateVolumeDefined},
+		{name: "StateVolumeTheSandboxDoesNotOwnIsNotUsed", reason: "StateVolumeConflict", template: testTemplate("test-image:v1"), objects: []client.Object{
 			&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: StateVolumeName(sandboxName)}},
 		}},
-		{name: "ForeignLaunchConfigMapBlocksThePod", reason: "ConfigMapConflict", objects: []client.Object{
-			testTemplate("test-image:v1"),
+		{name: "ForeignLaunchConfigMapBlocksThePod", reason: "ConfigMapConflict", template: testTemplate("test-image:v1"), objects: []client.Object{
 			&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: LaunchConfigMapName(sandboxName)}},
 		}},
-		{name: "TemplateWithoutAnEnvironmentRuntimeContainerIsRefused", reason: "TemplateInvalid", objects: []client.Object{noRuntimeContainer}},
-		{name: "TemplateWithBothKindsIsRefused", reason: "TemplateInvalid", objects: []client.Object{bothKinds}, noStatePVC: true},
-		{name: "VMTemplateWithoutKubeVirtStaysUnreadyWithoutStartingWorkload", reason: "KubeVirtMissing", objects: []client.Object{testVMTemplate("test-guest:v1")}, noKubeVirt: true},
-		{name: "WorkspaceVolumeTheSandboxDoesNotOwnIsNotUsed", reason: "VolumeLayoutMismatch", objects: []client.Object{
-			testWorkspaceVMTemplate("test-guest:v1"),
+		{name: "TemplateWithoutAnEnvironmentRuntimeContainerIsRefused", reason: "TemplateInvalid", template: noRuntimeContainer},
+		{name: "TemplateWithBothKindsIsRefused", reason: "TemplateInvalid", template: bothKinds, noStatePVC: true},
+		{name: "VMTemplateWithoutKubeVirtStaysUnreadyWithoutStartingWorkload", reason: "KubeVirtMissing", template: testVMTemplate("test-guest:v1"), noKubeVirt: true},
+		{name: "WorkspaceVolumeTheSandboxDoesNotOwnIsNotUsed", reason: "VolumeLayoutMismatch", template: testWorkspaceVMTemplate("test-guest:v1"), objects: []client.Object{
 			&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: WorkspaceVolumeName(sandboxName)}},
 		}},
-		{name: "TemplateDefiningTheWorkspaceVolumeItselfIsRefused", reason: "VolumeLayoutMismatch", objects: []client.Object{workspaceVolumeDefined}, noWorkspacePVC: true},
-		{name: "PodTemplateWithAWorkspaceVolumeIsRefused", reason: "VolumeLayoutMismatch", objects: []client.Object{podWithWorkspaceVolume}},
+		{name: "TemplateDefiningTheWorkspaceVolumeItselfIsRefused", reason: "VolumeLayoutMismatch", template: workspaceVolumeDefined, noWorkspacePVC: true},
+		{name: "PodTemplateWithAWorkspaceVolumeIsRefused", reason: "VolumeLayoutMismatch", template: podWithWorkspaceVolume},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, c := newReconciler(t, true, tc.objects...)
+			r, c := newReconciler(t, true, tc.template, tc.objects...)
 			r.KubeVirt = !tc.noKubeVirt
 			reconcileOnce(t, r)
 			if pod, vm := getPod(t, c), getVM(t, c); pod != nil || vm != nil {
@@ -1240,6 +1248,7 @@ func TestFailedQuiesceWaitsAcrossNoStageEventsAndControllerRestart(t *testing.T)
 		Client: c, Objects: c, KubeVirt: true, Quiescer: afterRestart,
 		States:      NewRuntimeStates(nil, func() time.Time { return now }),
 		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return now },
+		Templates: r.Templates,
 	}
 	// A resume followed by another suspend continues this same Environment Runtime's quiesce operation; it does not
 	// make a new request intent that reopens the per-incarnation retry budget.
@@ -1498,6 +1507,7 @@ func TestControllerTakeoverConservativelySealsAcceptedIncarnation(t *testing.T) 
 		Client: c, Objects: c, KubeVirt: true, Quiescer: quiescer,
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
 		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return testNow },
+		Templates: r.Templates,
 	}
 	setRunning(t, c, false)
 	reconcileOnce(t, restarted)
