@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -61,15 +60,15 @@ func lookupPullRequests(ctx context.Context, repo gitRepository, refs []string, 
 }
 
 func fetchPullRequests(ctx context.Context, client *http.Client, endpoint, token, slug string, refs []string, results chan<- pullRequestBatch) {
-	names := map[string]bool{}
+	seen := map[string]bool{}
+	branches := make([]string, 0, len(refs))
 	for _, ref := range refs {
-		names[strings.TrimPrefix(ref, "refs/heads/")] = true
+		name := strings.TrimPrefix(ref, "refs/heads/")
+		if !seen[name] {
+			seen[name] = true
+			branches = append(branches, name)
+		}
 	}
-	branches := make([]string, 0, len(names))
-	for name := range names {
-		branches = append(branches, name)
-	}
-	sort.Strings(branches)
 
 	const batchSize = 50
 	var group errgroup.Group

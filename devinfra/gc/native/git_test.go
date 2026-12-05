@@ -475,6 +475,113 @@ exec "$GC_REAL_GIT" "$@"
 	}
 }
 
+func TestBatchGitAncestry(t *testing.T) {
+	path := createGitRepository(t)
+	fixtureGit(t, path, "commit", "--allow-empty", "-m", "landed")
+	setFixtureDefault(t, path)
+	repo, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ancestor := fixtureGit(t, path, "rev-parse", "HEAD~")
+	side := fixtureGit(t, path, "commit-tree", "-m", "side", "-p", ancestor, ancestor+"^{tree}")
+	sideDescendant := fixtureGit(t, path, "commit-tree", "-m", "descendant", "-p", side, side+"^{tree}")
+	fixtureGit(t, path, "tag", "-a", "-m", "annotated side", "side-tag", side)
+	sideTag := fixtureGit(t, path, "rev-parse", "refs/tags/side-tag")
+	got := batchGitAncestry(t.Context(), repo, []gitWorktree{{tip: repo.mainTip}, {tip: ancestor}}, []gitBranch{
+		{tip: repo.mainTip}, {tip: side}, {tip: sideDescendant}, {tip: sideTag},
+	}, true)
+	for tip, want := range map[string]bool{repo.mainTip: true, ancestor: true, side: false, sideDescendant: false, sideTag: false} {
+		if value, ok := got[tip]; !ok || value != want {
+			t.Errorf("batched ancestry of %s = %t (present=%t), want %t", tip, value, ok, want)
+		}
+	}
+}
+
+func TestGitWorktreeProofRunsWhileBranchProofsAreBusy(t *testing.T) {
+	root := createGitRepository(t)
+	landed := fixtureWorktree(t, root, "landed")
+	repo, err := openGitRepository(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trees, err := repo.worktrees(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := fixtureGit(t, root, "commit-tree", "-m", "one", "-p", repo.mainTip, repo.mainTip+"^{tree}")
+	second := fixtureGit(t, root, "commit-tree", "-m", "two", "-p", repo.mainTip, repo.mainTip+"^{tree}")
+	bin := canonicalTemp(t)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper := filepath.Join(bin, "git")
+	writeFixture(t, wrapper, []byte(`#!/bin/sh
+if [ "$3" = merge-tree ]; then
+    touch "$GC_PROOF_DIR/$7.started"
+    while [ ! -f "$GC_PROOF_DIR/release" ]; do sleep 0.02; done
+fi
+exec "$GC_REAL_GIT" "$@"
+`))
+	if err := os.Chmod(wrapper, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GC_REAL_GIT", git)
+	t.Setenv("GC_PROOF_DIR", bin)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	done := make(chan struct{})
+	events := make(chan any)
+	inspections := make(chan gitInspection, 1)
+	go func() {
+		defer close(done)
+		defer close(events)
+		runGitPipeline(ctx, repo, true, trees,
+			[]gitBranch{{"refs/heads/one", first}, {"refs/heads/two", second}},
+			map[string]bool{repo.mainTip: true, first: false, second: false}, inspections, nil, events)
+	}()
+	defer func() {
+		cancel()
+		writeFixture(t, filepath.Join(bin, "release"), nil)
+		close(inspections)
+		for range events {
+		}
+		<-done
+	}()
+
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			t.Fatal("branch workers did not both start")
+		case <-tick.C:
+			_, firstErr := os.Stat(filepath.Join(bin, first+".started"))
+			_, secondErr := os.Stat(filepath.Join(bin, second+".started"))
+			if firstErr != nil || secondErr != nil {
+				continue
+			}
+		}
+		break
+	}
+	inspections <- gitInspection{target: gitTarget{worktree: &trees[1]}}
+	for {
+		select {
+		case <-ctx.Done():
+			t.Fatal("busy branch workers held up worktree cleanup")
+		case event := <-events:
+			if outcome, ok := event.(gitOutcome); ok && outcome.item == landed {
+				if outcome.status != removed {
+					t.Fatalf("expected worktree removal, got %+v", outcome)
+				}
+				return
+			}
+		}
+	}
+}
+
 func TestTerminalProgressFitsAndAligns(t *testing.T) {
 	var out bytes.Buffer
 	report := newReport(&out, &out, true, false, false, nil)
