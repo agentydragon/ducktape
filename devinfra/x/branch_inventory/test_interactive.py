@@ -39,6 +39,14 @@ def test_editor_groups_each_branch_by_reason(tmp_path: Path) -> None:
     assert text.count("delete\tlanded") == 1
 
 
+def test_editor_shows_local_branch_status(tmp_path: Path) -> None:
+    candidates = [{**candidate("local-match", "a" * 40), "local_status": "matching"}]
+    captured = tmp_path / "captured.txt"
+    command = editor(tmp_path, f'cp "$1" "{captured}"')
+    assert edit_selection(candidates, command, tmp_path) == candidates
+    assert "local=matching" in captured.read_text()
+
+
 def test_editor_can_cancel_or_clear_selection(tmp_path: Path) -> None:
     candidates = [candidate("topic", "a" * 40)]
     assert edit_selection(candidates, "false", tmp_path) is None
