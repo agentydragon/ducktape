@@ -156,7 +156,7 @@ entity evidence, native frame lookup, follows and their removed ranges, and open
 events. Normal watch positions are ordinals over the caller's retained Sessions, so a cursor does
 not reveal gaps from another principal; configured backend service readers retain the existing
 service-wide opening cursor. Each RPC resolves its workload credential through PolicyService,
-which checks the live Kubernetes registration. Watch/follow streams end at their lease so continued
+which checks the live registration. Watch/follow streams end at their lease so continued
 reads require a newly authorized call.
 Backend reads are granted by `reader_service_callers`; there is no `reader_accounts` setting, and the
 strict settings model refuses the key. Errors carry a gRPC status and fixed detail:

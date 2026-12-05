@@ -81,7 +81,7 @@ credentials, or accept the weaker guarantee everywhere.
 Deferred design question from the workload identity cutover (2026-11-12); revisit if credential
 lookup latency is measured as a cost. Each accepted binding gets a fresh `WorkloadCredential` ID, so
 a replacement cannot reuse credentials left on a terminating Pod, VM disk or Firecracker snapshot
-([credential IDs](../docs/workload_authentication.md#workloadcredentials)). Decide whether the
+([credential IDs](../docs/workload_authentication.md#workload-registrations)). Decide whether the
 binding checks alone make that redundant, or whether a stable ID with a Pod-binding check is
 preferable.
 

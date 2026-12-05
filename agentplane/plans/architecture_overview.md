@@ -384,11 +384,10 @@ Held until one is chosen:
   disposable on its own while the state PVC and metadata stay with the history (09:42).
 - **Sandbox children** (Pod or VM, state and workspace PVCs, ServiceAccount). Owned by the Sandbox
   and removed with it; both PVCs survive suspension.
-- **Workload credentials.** `WorkloadCredential` remains a native CR for registration and issuer
-  status. Sandbox registrations may bind an accepted Pod or VMI; standing declarations can remain
-  unbound. PolicyService serves the staging admission resolvers, and the Sandbox Controller's staging
-  writer uses its API, while Kubernetes remains the registration authority pending the database
-  cutover.
+- **Workload credentials.** Registrations and their issuer status live in PolicyService's
+  PostgreSQL database (since 2026-12-05); the issuer realizes each as a cert-manager Certificate and
+  Secret. Sandbox registrations may bind an accepted Pod or VMI; standing declarations can remain
+  unbound.
 - **Kubernetes effects.** PolicyService stores policy and account/grant intent; its leader realizes
   native ServiceAccounts and bindings. The Sandbox Controller reconciles native children from the
   Sandbox record.
@@ -403,10 +402,9 @@ Held until one is chosen:
   browser. Operator: agent traces and big objects should not go into the control-plane etcd
   (2026-10-18 22:39).
 - **Policy Controller store.** PostgreSQL holds Identity, policy, Kubernetes account/grant intent,
-  and egress credential definition records. The Crossplane declarations reconcile through
+  egress credential definition and workload registration records. The Crossplane declarations reconcile through
   PolicyService. Egress source values remain in Kubernetes Secrets; the database stores references
-  and presentation rules, not secret material. `WorkloadCredential` registrations and `Sandbox`
-  records remain Kubernetes-backed today.
+  and presentation rules, not secret material. `Sandbox` records remain Kubernetes-backed today.
 - **Which Sandbox wrote a Session.** History records the namespace, name, and controller-owned Sandbox UID
   from the Sandbox's own ServiceAccount, which its runner authenticates as; it checks that UID on every
   push and keeps the globally unique Session ID
