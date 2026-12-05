@@ -54,7 +54,7 @@ intended, such as the [lockfile workflows](lockfiles.md).
 
 ## CI boundaries
 
-[pre-commit.yml](../../.github/workflows/pre-commit.yml) checks changed files on
+[Lint and syntax checks](../../.github/workflows/pre-commit.yml) checks changed files on
 PRs and all files on pushes/manual runs. The same required job installs pinned
 Ansible and Galaxy roles for Ansible changes, pushes, and manual runs, then
 checks the top-level playbooks.

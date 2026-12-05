@@ -1,7 +1,5 @@
-# Pre-commit checks
-#
-# Runs pre-commit safety checks and formatters; Bazel aspects run in bazel-ci.yml.
-name: Pre-commit checks
+# Runs local hooks and CI-only Ansible syntax checks. Bazel lint aspects run in bazel-ci.yml.
+name: Lint and syntax checks
 
 on:
   push:
@@ -16,6 +14,7 @@ concurrency:
 
 jobs:
   pre-commit:
+    # The devel ruleset requires this check name.
     name: Pre-commit checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
