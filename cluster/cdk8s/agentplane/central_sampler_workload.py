@@ -89,6 +89,7 @@ class CentralSampler(Construct):
             connections=dict(props.connections),
             actions=props.actions,
             models=dict(props.models),
+            context_compatibility_groups=dict(props.context_compatibility_groups),
             platform_instructions=platform_instructions(env, session_runtime=SessionRuntime.CENTRAL_SAMPLER),
             service_callers=[GATEWAY_SESSIONS_URI],
             admin_service_callers=list(props.admin_service_callers),

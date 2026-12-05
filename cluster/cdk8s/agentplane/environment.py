@@ -58,6 +58,7 @@ class CentralSamplerProps:
     max_live_sessions: int
     rpc_timeout_seconds: int
     lease_seconds: int
+    context_compatibility_groups: Mapping[str, list[str]] = field(default_factory=dict)
     admin_service_callers: tuple[str, ...] = ()
     # The settings carry each credential file path; this map names only the Secret key
     # projected there, keyed by connection name.

@@ -578,9 +578,6 @@ def environment(*, identity_catalog: bool) -> Environment:
                     provider_model=route.id,
                     response_header_timeout_seconds=360 if route.upstream.provider == Provider.TABBYAPI else None,
                     api="chat_completions",
-                    context_compatibility_group="tabby-qwen3.8-flash-next"
-                    if route in TABBY_FLASH_NEXT_CHAT_ROUTES
-                    else None,
                     exec_encoding="json",
                     reasoning_efforts={"", *route.reasoning_efforts},
                     auto_compact_tokens=192 * 1024,
@@ -605,6 +602,12 @@ def environment(*, identity_catalog: bool) -> Environment:
                     ),
                 )
                 for route in STAGING_APP_MODELS.central_sampler_chat
+            },
+            context_compatibility_groups={
+                "tabby-qwen3.8-flash-next": [
+                    chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
+                    for route in TABBY_FLASH_NEXT_CHAT_ROUTES
+                ]
             },
             connections={
                 "llm-ingress": ConnectionConfig(
