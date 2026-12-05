@@ -1,7 +1,5 @@
-# Pre-commit checks
-#
-# Runs pre-commit safety checks and formatters; Bazel aspects run in bazel-ci.yml.
-name: Pre-commit checks
+# Runs local hooks and CI-only Ansible syntax checks. Bazel lint aspects run in bazel-ci.yml.
+name: Lint and syntax checks
 
 on:
   push:
@@ -15,8 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pre-commit:
-    name: Pre-commit checks
+  lint-and-syntax:
+    name: Lint and syntax checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -35,10 +33,6 @@ jobs:
       - uses: ./.github/actions/setup-nix-devtools
         with:
           installables: ".#precommit"
-
-      - name: Install Ansible Galaxy roles
-        if: steps.changed-files.outputs.needs_ansible_roles == 'true'
-        uses: ./.github/actions/ansible-galaxy-roles
 
       - name: Run pre-commit
         env:
@@ -65,3 +59,32 @@ jobs:
           else
             pre-commit run --all-files --show-diff-on-failure -v
           fi
+
+      - name: Install pinned Ansible
+        if: steps.changed-files.outputs.needs_ansible_roles == 'true'
+        run: nix profile install .#ansible
+
+      - name: Install Ansible Galaxy roles
+        if: steps.changed-files.outputs.needs_ansible_roles == 'true'
+        uses: ./.github/actions/ansible-galaxy-roles
+
+      - name: Check Ansible playbook syntax
+        if: steps.changed-files.outputs.needs_ansible_roles == 'true'
+        run: |
+          set -euo pipefail
+          git ls-files -z -- ':(glob)ansible/*.yaml' ':(exclude)ansible/inventory.yaml' ':(exclude)ansible/requirements.yaml' > "$RUNNER_TEMP/ansible-playbooks"
+          mapfile -d '' -t playbooks < "$RUNNER_TEMP/ansible-playbooks"
+          ansible/scripts/run-syntax-check.sh "${playbooks[@]}"
+
+  # Remove after Crossplane has applied the new required check context.
+  legacy-pre-commit-check:
+    name: Pre-commit checks
+    needs: lint-and-syntax
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require successful lint and syntax checks
+        env:
+          RESULT: ${{ needs.lint-and-syntax.result }}
+        run: test "$RESULT" = success
