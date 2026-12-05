@@ -215,13 +215,53 @@ func TestTerminalProgressFitsAndAligns(t *testing.T) {
 	report.addGitInventory(gitInventory{kind: gitBranches, total: 6})
 	report.gitInspected(gitFinding{kind: gitWorktrees, item: "a", verdict: candidate})
 	report.gitFinished(gitOutcome{kind: gitWorktrees, item: "a", status: removed})
-	for _, width := range []int{30, 80} {
-		frame := report.progressFrameWithTitle(width, "Workspace cleanup")
-		if !strings.Contains(frame, "Worktrees") || !strings.Contains(frame, "Branches") || lipgloss.Width(frame) > width {
-			t.Fatalf("bad progress layout at width %d:\n%s", width, frame)
+	for _, prune := range []bool{false, true} {
+		report.prune = prune
+		for _, width := range []int{30, 70, 79, 90} {
+			frame := report.progressFrameWithTitle(width, "Workspace cleanup")
+			if !strings.Contains(frame, "Worktrees") || !strings.Contains(frame, "Branches") || lipgloss.Width(frame) > width {
+				t.Fatalf("bad progress layout at width %d in prune=%v:\n%s", width, prune, frame)
+			}
+			if width >= 70 && (!strings.Contains(frame, "━") || !strings.Contains(frame, "─")) {
+				t.Fatalf("missing the live progress bar at width %d in prune=%v:\n%s", width, prune, frame)
+			}
 		}
 	}
 	if out.Len() != 0 {
 		t.Fatalf("unexpected per-item output: %q", out.String())
+	}
+}
+
+type progressWrites []string
+
+func (writes *progressWrites) Write(data []byte) (int, error) {
+	*writes = append(*writes, string(data))
+	return len(data), nil
+}
+
+func TestTerminalProgressUpdatesWithoutBlanking(t *testing.T) {
+	var live terminalProgress
+	var writes progressWrites
+	live.paint(&writes, "Scan\nBazel bases 0/10")
+	live.paint(&writes, "Scan\nBazel bases 0/10")
+	if len(writes) != 1 || !strings.HasPrefix(writes[0], "\x1b[?25l") {
+		t.Fatalf("stable frame should write once and hide the cursor: %q", writes)
+	}
+
+	live.paint(&writes, "Scan\nBazel bases 1/10")
+	if len(writes) != 2 || strings.Contains(writes[1], "\x1b[2K") ||
+		!strings.Contains(writes[1], "Bazel bases 1/10\x1b[K") {
+		t.Fatalf("changed frame should replace text in a single write: %q", writes)
+	}
+
+	live.paint(&writes, "Scan")
+	if len(writes) != 3 || writes[2] != "\r\x1b[1AScan\x1b[K\n\r\x1b[K\x1b[1A" {
+		t.Fatalf("shrinking a frame should remove its old trailing line: %q", writes)
+	}
+
+	live.clear(&writes)
+	live.clear(&writes)
+	if len(writes) != 4 || !strings.HasSuffix(writes[3], "\x1b[?25h") {
+		t.Fatalf("clearing the frame should restore the cursor once: %q", writes)
 	}
 }
