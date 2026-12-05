@@ -39,10 +39,12 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 `operations` and `lowersplit` use the [native Lean parser](native_js/README.md) for
 JavaScript source. Set `SPLIT_PROOF_JS_FRONTEND=acorn` to select the Acorn parser.
 Both modes accept the existing ESTree JSON inputs.
+Native JavaScript source loading also selects Lean output verification by default.
+Acorn source loading and annotated ESTree inputs use Acorn output verification by default.
 Set `SPLIT_PROOF_OUTPUT_AUDIT=1` to compare Acorn and Lean verdicts on staged
 output before publication or during `--check-output`.
-Set `SPLIT_PROOF_OUTPUT_FRONTEND=native` to use Lean alone for output verification.
-This selection takes precedence over the audit and also works with `--check-output`.
+Set `SPLIT_PROOF_OUTPUT_FRONTEND=acorn` to select Acorn output verification explicitly.
+Set `SPLIT_PROOF_OUTPUT_FRONTEND=native` to select Lean alone, including when the audit is enabled.
 
 ## Request a CoreJS guarantee
 

@@ -111,7 +111,7 @@ private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.Origin
     (program : CoreJS.Program) (restore : String → ESTree.Program → ESTree.Program)
     (pinned : List String := []) (standIns : List CoreJS.Module := []) :
     IO Unit := do
-  let result ← certifyOutput parts out work false false fun readback => do
+  let result ← certifyOutput parts out work false false (preferNative := true) fun readback => do
     let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
       files.insert name (restore name p)
     let verified : Except String Unit := do

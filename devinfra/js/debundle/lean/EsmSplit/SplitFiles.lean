@@ -325,7 +325,7 @@ private def auditOutput {α : Type} (reference candidate : IO (Except Certificat
 /-- Verify every staged module before publishing the directory by rename. -/
 def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FilePath)
     (checkOnly timings : Bool) (check : Readback → IO (Except CertificationRefusal α))
-    (checkPhase : Option String := none) :
+    (checkPhase : Option String := none) (preferNative := false) :
     IO (Except CertificationRefusal α) := do
   let names := parts.flatMap (·.programs.keys)
   IO.ofExcept (EsmSplit.validateModulePaths names)
@@ -338,9 +338,11 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
       ancestor := if ancestor.isEmpty then segment else ancestor ++ "/" ++ segment
       if routes.contains ancestor then
         throw (IO.userError s!"output module {name} crosses output file {ancestor}")
+  let audit := (← IO.getEnv "SPLIT_PROOF_OUTPUT_AUDIT") == some "1"
   let native ←
     match ← IO.getEnv "SPLIT_PROOF_OUTPUT_FRONTEND" with
-    | none | some "acorn" => pure false
+    | none => if preferNative && !audit then useNativeFrontend else pure false
+    | some "acorn" => pure false
     | some "native" => pure true
     | some value =>
       throw (IO.userError s!"unknown SPLIT_PROOF_OUTPUT_FRONTEND '{value}' (expected acorn or native)")
@@ -358,7 +360,6 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
   let verifyWith (read : IO Readback) := do
     let observed ← timePhase timings "output_comparison" fun _ => read
     checkWithTimings observed
-  let audit := (← IO.getEnv "SPLIT_PROOF_OUTPUT_AUDIT") == some "1"
   let verify dir := do
     let leanRead := compareNativeDirectory parts dir
     if native then return ← verifyWith leanRead

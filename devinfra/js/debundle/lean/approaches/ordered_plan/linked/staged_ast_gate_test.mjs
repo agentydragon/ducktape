@@ -222,7 +222,8 @@ assert.match(entryText, /const value = seed/);
 assert.equal(invoke([...accepted, "--check-output"]).status, 0);
 const nativeReread = invoke([...accepted, "--check-output"], {
   SPLIT_PROOF_JS_FRONTEND: "native",
-  SPLIT_PROOF_OUTPUT_FRONTEND: "native",
+  SPLIT_PROOF_OUTPUT_FRONTEND: undefined,
+  SPLIT_PROOF_OUTPUT_AUDIT: "0",
   SPLIT_PROOF_MODULE_IO: path.join(root, "missing-module-io"),
 });
 assert.equal(nativeReread.verdict.status, "certified", nativeReread.stdout + nativeReread.stderr);
